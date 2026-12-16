@@ -1,0 +1,3068 @@
+{
+ "status": "CONFIRMED 2026-12-15 by the reviewer, every class on a random sample (seed 20261215; see each class's review). Written by the builder.",
+ "corpus": "~/Data/Code/Claude/rig/rig/v1/r073/proj-review/final.jsonl.gz (unchanged)",
+ "how": "each row: id, the class judge.py --proj gave it at b27073c03, want_proj as labelled, and corrected (a verdict, or DROP)",
+ "the_376": "judge lines, not rows: a row may fall in two classes (4 and 5, or two class-5 kinds). 376 lines = 202 rows (198 class A, 4 class B) + 24 class C rows; see each class; after M1, 18 bp.part.vals rows (30 judge lines) join class A: 406 lines at ccb640fa4",
+ "classes": [
+  {
+   "class": "A",
+   "example": "bp.part.for:own:own:ret:none:--",
+   "labels": {
+    "MARK->OK": 72,
+    "MARK->OWN": 144
+   },
+   "why": "bp.part.{arr,find,for,fori,get,if,last,mat,pay,rev,sli,vals}:*:ret:*, the header written bare over a `?` parameter (`fun f(s: ?(R?))` / `if s as v` / `return v.name`; `for v in s` with `s: ?List[R]`; `match s`, `s.find(..) as v`, ...). A name a header binds over a read view is a read view (spec, B+; its own example `for q in ps` with `ps: ?List[P]`), so `v.name` is one: OK, or OWN where the owner changes after (chgo, chgt). The label came from bplus/twins.py's patch, wf(mark and hm == '-'), which treats a bare header as for use whatever it reads. Corrected = the label of the same family's parameter twin (bp.parm.*), which the generator computes with wf(False). The 18 bp.part.vals rows join after M1 (ccb640fa4), when `for v in s.values()` over a `?` parameter became a view as the other forms are.",
+   "rows": 216,
+   "judge_lines": 360,
+   "review": "CONFIRMED 2026-12-15 (reviewer, round 2; review/REVIEW-projection.md): 15 drawn with random.seed(20261215), random.sample(sorted ids of class A, 15); each checked by hand (a bare header over a `?` parameter, so the kept part is a read view) and run flag on at ccb640fa4: verdict = corrected for all 15 (6 OK, 9 OWN), = the keep-`?` sibling row's label; the 6 OK run clean with RIG_SANITIZE=1 and --release and print what the sibling prints on main. Sample: bp.part.if:own:deep:ret:chgt:--, bp.part.find:own:otr:ret:chgo:--, bp.part.last:own:own:ret:chgt:--, bp.part.fori:own:otr:ret:none:--, bp.part.mat:own:item:ret:none:--, bp.part.mat:own:ocl:ret:none:--, bp.part.rev:own:deep:ret:chgo:--, bp.part.get:own:otr:ret:chgo:--, bp.part.mat:own:osl:ret:chgt:--, bp.part.find:own:own:ret:chgt:--, bp.part.sli:own:otr:ret:chgt:--, bp.part.fori:own:item:ret:none:--, bp.part.vals:own:own:ret:none:--, bp.part.arr:own:own:ret:chgt:--, bp.part.mat:own:otr:ret:none:--"
+  },
+  {
+   "class": "B",
+   "example": "bptrap.part_fld#?-",
+   "labels": {
+    "MARK->OK": 3,
+    "MARK->OWN": 1
+   },
+   "why": "bptrap.part_{fld,sl,call2,fld_own}#?-: `for x in ?ps` then `k = x.name` (or a slice of it, or `tail(x.name)`). The `?` written on the header makes `x` a read view, so the part is one. The label is today's verdict: proj.py's PROJ_OK list, which relabels the traps the rule changes, lacks part_*. part_fld_own changes the owner after: OWN.",
+   "rows": 4,
+   "judge_lines": 4,
+   "review": "CONFIRMED 2026-12-15 (reviewer, round 2; review/REVIEW-projection.md): all 4, flag on at ccb640fa4: verdict = corrected (3 OK run clean, sanitize and --release, same output as the `#??` sibling on main; part_fld_own OWN). Sample: bptrap.part_call2#?-, bptrap.part_fld#?-, bptrap.part_fld_own#?-, bptrap.part_sl#?-"
+  },
+  {
+   "class": "C",
+   "in_the_376": 24,
+   "example": "bp.part.while:own:deep:ret:chgo:--",
+   "why": "bp.part.while:*:ret:*: `while s as v` / `return v.name` / `break`: the `break` after `return` is unreachable code, on main and flag on, `?` forms included, so the rows test nothing. All 72 such rows are invalid; 24 of them are among the 376 (42 judge lines: 6 class 3, 18+18 class 5); the reviewer counted 6 (the class 3 ones), but every one of the 72 has the `break`. Corrected: DROP.",
+   "rows": 72,
+   "judge_lines": 54,
+   "in_the_376_judge_lines": 42,
+   "review": "CONFIRMED 2026-12-15 (reviewer, round 2; review/REVIEW-projection.md): 10 drawn with the same seed after A, random.sample(sorted ids of class C, 10); all 10 rejected flag on for unreachable code; on main 3 bare ones (C02 C03 C07) stop at their MARK first, but every one of the 72 rows has `return` then `break` in f (checked textually), so each is invalid. Sample: bp.part.while:own:ocl:ret:none:-?, bp.part.while:own:deep:ret:none:??, bp.part.while:own:own:ret:none:--, bp.part.while:own:osl:ret:chgo:--, bp.part.while:own:deep:ret:chgt:-?, bp.part.while:own:ocl:ret:chgt:??, bp.part.while:own:item:ret:chgo:-?, bp.part.while:own:otr:ret:chgt:--, bp.part.while:own:own:ret:chgo:-?, bp.part.while:own:own:ret:none:-?"
+  }
+ ],
+ "rows": [
+  {
+   "id": "bp.part.for:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.for:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.fori:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.find:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.arr:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.last:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.if:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.pay:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.mat:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.get:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.sli:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:own:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:osl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:ocl:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:otr:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:deep:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.rev:own:item:ret:none:-",
+   "cls": "A"
+  },
+  {
+   "id": "bptrap.part_fld#?-",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "cls": "B"
+  },
+  {
+   "id": "bptrap.part_sl#?-",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "cls": "B"
+  },
+  {
+   "id": "bptrap.part_call2#?-",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "cls": "B"
+  },
+  {
+   "id": "bp.part.for:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.for:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.for:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.fori:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.fori:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.find:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.find:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.arr:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.arr:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.last:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.last:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.if:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.if:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.pay:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.pay:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.mat:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.mat:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.get:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.get:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.sli:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.sli:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:own:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:own:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:osl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:osl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:ocl:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:ocl:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:otr:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:otr:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:deep:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:deep:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:item:ret:chgo:-",
+   "cls": "A"
+  },
+  {
+   "id": "bp.part.rev:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.rev:own:item:ret:chgt:-",
+   "cls": "A"
+  },
+  {
+   "id": "bptrap.part_fld_own#?-",
+   "judged": [
+    "4 wants MARK, the loan check rejects"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "cls": "B"
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:deep:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:item:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:item:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:item:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:ocl:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:osl:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:otr:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgo:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgo:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgo:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgo:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgt:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgt:-?",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgt:?-",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:chgt:??",
+   "judged": [],
+   "want_proj": "OWN",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:none:--",
+   "judged": [
+    "5 error not at the keep",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:own:ret:none:-?",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.while:own:own:ret:none:?-",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": true
+  },
+  {
+   "id": "bp.part.while:own:own:ret:none:??",
+   "judged": [
+    "3 safe, rejected: unreachable code: this statement follows a _"
+   ],
+   "want_proj": "OK",
+   "corrected": "DROP",
+   "cls": "C",
+   "in_376": false
+  },
+  {
+   "id": "bp.part.vals:own:deep:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:deep:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:deep:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:deep:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:deep:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:deep:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:item:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:item:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:item:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:item:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:item:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:item:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:ocl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:ocl:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:ocl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:ocl:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:ocl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:ocl:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:osl:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:osl:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:osl:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:osl:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:osl:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:osl:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:otr:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:otr:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:otr:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:otr:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:otr:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:otr:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:own:ret:chgo:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:own:ret:chgo:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:own:ret:chgt:--",
+   "judged": [
+    "4 wants MARK, the loan check rejects",
+    "5 the fix is not offered"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OWN",
+   "from_row": "bp.parm.vals:own:own:ret:chgt:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  },
+  {
+   "id": "bp.part.vals:own:own:ret:none:--",
+   "judged": [
+    "2 no mark asked for"
+   ],
+   "want_proj": "MARK",
+   "corrected": "OK",
+   "from_row": "bp.parm.vals:own:own:ret:none:-",
+   "cls": "A",
+   "note": "after M1 (ccb640fa4): `for v in s.values()` over a `?` parameter now binds views"
+  }
+ ]
+}

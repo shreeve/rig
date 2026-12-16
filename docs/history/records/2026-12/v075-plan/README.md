@@ -1,0 +1,20 @@
+# Rig 0.7.5: the plan and its design (as of 2026-12-15)
+
+Copies of the 0.7.5 working papers, taken when 0.7.4 was finished, so
+the next lead has them in the repository. [HANDOFF.md](../../../../../HANDOFF.md)
+gives the order of work and the open decisions; these give the detail.
+The probes they name (`scout-probes/`, `missing-marks/`,
+`soundness-probes/`, `usability-probes/`) are in
+`~/Data/Code/Claude/rig/rig/v1/r075/`.
+
+<!-- TODO(post-tag): refresh these copies from v1/r075/ if they changed
+after 2026-12-15 20:45. -->
+
+| File | What |
+|---|---|
+| [PLAN.md](PLAN.md) | The owner-approved plan: items 1-10, closing 0.7.x, process, the scout's results, item 1's findings |
+| [DESIGN-propagation.md](DESIGN-propagation.md) | Items 2-4 as one design, read-view propagation across value-producing expressions; its first page is the owner's, with six decisions, pending |
+| [REVIEW-design-soundness.md](REVIEW-design-soundness.md), [REVIEW-design-usability.md](REVIEW-design-usability.md) | The two independent reviews of that design; the design's section 8 answers them |
+| [MISSING-MARKS.md](MISSING-MARKS.md) | Item 1: the 388 programs main accepts without the `?` they need, by cause, and their migration |
+| [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |
+| [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
