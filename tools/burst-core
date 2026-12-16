@@ -4,6 +4,13 @@
 #
 #   ssh burst bash -s SHA [AREA...] < tools/burst-core
 #
+# To bisect a commit that predates the native runner, give specific areas:
+#
+#   ssh burst bash -s -- --bisect SHA AREA... < tools/burst-core
+#
+# That mode runs the selected tests as one Ripsaw job with eight workers.
+# Its verdict identifies the shared job. It is not a release gate.
+#
 # SHA is a full commit (on any branch or PR of the repository); AREAs
 # narrow the run as `swarm test/rig.rip AREA...` does. It clones Rig at
 # SHA and Trig's main (for the oracle) into a folder of their own on
@@ -24,45 +31,73 @@
 # rest of it, so every command runs with stdin from /dev/null.
 main() {
 set -u
+bisect=0
+if [[ ${1:-} == --bisect ]]; then bisect=1; shift; fi
 SHA=${1:-}; shift || true
 [[ $SHA =~ ^[a-fA-F0-9]{40}$ ]] || { echo "burst-core: give the full sha"; return 2; }
+if ((bisect)); then
+  (($#)) || { echo "burst-core: --bisect needs a test area" >&2; return 2; }
+  for area in "$@"; do
+    case $area in ''|-*|all) echo "burst-core: --bisect needs specific test areas" >&2; return 2 ;; esac
+  done
+fi
 if [[ ${RIPSAW_ACTIVE:-} == 1 ]]; then
   echo "burst-core: run this driver outside Ripsaw so Swarm can submit each case" >&2
   return 2
 fi
 # Do not inherit a local opt-out or an override from the caller.
-unset RIG_UNIT_LAUNCHER
-export PATH=$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
+unset RIG_UNIT_LAUNCHER RIPSAW_HOME
+export PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 export NEXUS=$HOME/src/nexus/bin/nexus TMPDIR=$HOME/cpuq-spill/t
 unset RIG_NO_CRASH_REPORT
 for t in bun rip swarm zig ripsaw; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
 [ -x "$NEXUS" ] || { echo "burst-core: no nexus at $NEXUS"; return 2; }
-mkdir -p "$TMPDIR"
-find "$HOME/cpuq/worktrees" -maxdepth 2 -path '*/rig-core-*/.stopped' -mmin +60 2>/dev/null | while read -r f; do rm -rf "${f%/.stopped}"; done
+if command -v mete >/dev/null 2>&1; then
+  echo "burst-core: obsolete launcher on PATH, check the host before running this gate" >&2
+  return 2
+fi
+# Make the real setup work visible to the idle guard, including a slow fetch.
+setup() { ripsaw run -l rig:setup -t 20m -- "$@"; }
+mkdir -p "$TMPDIR" || return 1
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
+mkdir -m 700 "$D" || return 1
 # The folder is deleted only when no swarm of this run can still have Ripsaw
 # tasks in it: `finished` is 1 before the first swarm starts, 0 while one
 # runs, and 1 again once its summary was read (`ran`). A run that ends
 # any other way (INT, TERM, HUP, PIPE after an ssh drop, a killed swarm,
 # a failed `ran`) leaves its folder, marked .stopped, for the next run to
 # sweep after an hour.
-finished=1
+finished=0
 trap 'exit 130' INT TERM HUP PIPE
-trap 'cd ~; if [ $finished = 1 ]; then rm -rf "$D"; else mkdir -p "$D"; touch "$D/.stopped" 2>/dev/null; fi' EXIT
-git clone -q git@github.com:shreeve/rig.git "$D/rig" || return 1
-git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
-git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; return 1; }
-# An older runner may silently run an unpooled suite. Check the target
-# commit before launching Swarm.
-if ! grep -Fq 'ripsaw run -l rig:unit --' "$D/rig/test/rig.rip" ||
-   ! grep -Fq -- '--max-label' "$D/rig/test/rig.rip"; then
+trap 'cd ~; if [ $finished = 1 ]; then rm -rf -- "${D:?}"; else touch "${D:?}/.stopped" 2>/dev/null; fi' EXIT
+setup bash -c '
+  set -u
+  D=$1 SHA=$2
+  git clone -q git@github.com:shreeve/rig.git "$D/rig" || exit 1
+  git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
+  git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; exit 1; }
+' _ "$D" "$SHA" || { echo "burst-core: Ripsaw setup failed" >&2; return 1; }
+finished=1
+find "$HOME/cpuq/worktrees" -maxdepth 2 -type f -path '*/rig-core-*/.stopped' -mmin +60 -print0 2>/dev/null |
+  while IFS= read -r -d '' f; do
+    d=${f%/.stopped}
+    [[ ${d##*/} =~ ^rig-core-[[:xdigit:]]{10}-[0-9]+$ ]] && rm -rf -- "${d:?}"
+  done
+# Accept the native marker and the first runner with the same guarantee.
+if ((bisect)); then
+  echo "burst-core: BISECT, one Ripsaw job per Swarm run"
+elif ! grep -Fq '# burst-core: native-ripsaw-runner 1' "$D/rig/test/rig.rip" &&
+     ! { grep -Fq 'refusing an unpooled suite' "$D/rig/test/rig.rip" &&
+         grep -Fq -- '--max-label' "$D/rig/test/rig.rip"; }; then
   echo "burst-core: revision $SHA lacks the Ripsaw suite runner" >&2
   return 2
 fi
-git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig" || return 1
+finished=0
+setup git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig" || return 1
+finished=1
 export TRIG=$D/trig RIG_BUILD_STORE=$D/store
 cd "$D/rig" || return 1
-echo "burst-core: rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
+echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
 start=$(date +%s)
 # A run that ended with no summary, or with jobs left to do, did not run
 # them all: a killed swarm leaves its queue in .swarm/todo.
@@ -70,9 +105,25 @@ ran() {
   grep " jobs by " "$1" | tail -1 | grep . || { echo "burst-core: the suite DID NOT RUN"; tail -20 "$1"; return 1; }
   [ -z "$(ls .swarm/todo 2>/dev/null)" ] || { echo "burst-core: the run stopped with $(ls .swarm/todo | wc -l) jobs left"; return 1; }
 }
+# A historical runner can start commands outside its own launcher. Keep
+# its whole tree in one attempt. Native runners submit each case directly.
+suite() {
+  local workers=$1
+  shift
+  if ((bisect)); then
+    ripsaw run -l rig:bisect --max-label 1 --memory-max 48G -t 2h -- \
+      swarm test/rig.rip "$@" -w 8 -q
+  else
+    swarm test/rig.rip "$@" -w "$workers" -q
+  fi
+}
 finished=0
-swarm test/rig.rip "$@" -w "${RIG_SUITE_W:-64}" -q > suite.out 2>&1
+suite "${RIG_SUITE_W:-64}" "$@" > suite.out 2>&1
+rc=$?
 ran suite.out || return 1
+if ((rc != 0)) && [[ -z $(ls .swarm/died 2>/dev/null) ]]; then
+  echo "burst-core: suite exited $rc without a failed area"; return 1
+fi
 finished=1
 dead=$(ls .swarm/died 2>/dev/null)
 if [ -n "$dead" ]; then
@@ -94,8 +145,10 @@ if [ -n "$dead" ]; then
   if [ -n "${areas// /}" ]; then
     echo "burst-core: rerunning (8 workers): $areas"; rm -rf .swarm
     finished=0
-    swarm test/rig.rip $areas -w 8 -q > rerun.out 2>&1
+    suite 8 $areas > rerun.out 2>&1
+    rc=$?
     ran rerun.out || return 1
+    ((rc == 0)) || { echo "burst-core: rerun failed ($rc)"; tail -20 rerun.out; return 1; }
     finished=1
     dead=$(ls .swarm/died 2>/dev/null)
   fi
@@ -114,6 +167,10 @@ if [ -n "$dead" ]; then
   [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
   return 1
 fi
-echo "burst-core: GREEN"
+if ((bisect)); then
+  echo "burst-core: BISECT passed (one Ripsaw job per Swarm run)"
+else
+  echo "burst-core: GREEN"
+fi
 }
 main "$@" < /dev/null
