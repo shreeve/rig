@@ -1,0 +1,127 @@
+# tools/drop-redundant-views: it removes each written `?` that the
+# projection (RIG_PROJECTION=1) makes redundant, and only where the Zig
+# stays the same; a file whose removal changes the Zig is put back whole
+# and named with why; test/ is never read; a Markdown file's ```rig
+# blocks are edited, a `reject` block never; a dry run changes nothing.
+source "$ROOT/test/cli/_lib.sh"
+
+tool() { python3 "$ROOT/tools/drop-redundant-views" "$@"; }
+
+mkdir -p tree/test
+cat >tree/lib.rig <<'RIG'
+pub obj R
+  pub name: String
+  pub n: Int
+
+pub fun nm(r: ?R) -> ?String
+  ?r.name
+
+pub fun first(rs: ?List[R]) -> ?R
+  ?rs[0]
+RIG
+cat >tree/bad.rig <<'RIG'
+use lib
+
+pub fun tag(r: ?lib.R) -> ?String
+  ?r.name
+RIG
+cat >tree/main.rig <<'RIG'
+use bad
+use lib
+
+fun ln(r: ?lib.R) -> Int
+  print(?r.name, r.n, ?r.name)
+  r.name.len
+
+sub main()
+  r = lib.R(name: String("a!"), n: 1)
+  rs = List[lib.R]()
+  !rs.push(lib.R(name: String("b"), n: 2))
+  print(lib.nm(?r), ln(?r), lib.first(?rs).n, bad.tag(?r))
+RIG
+cat >tree/test/twin.rig <<'RIG'
+obj R
+  name: String
+
+fun nm(r: ?R) -> ?String
+  ?r.name
+
+sub main()
+  print(nm(?R(name: String("t"))))
+RIG
+cat >doc.md <<'MD'
+# A doc
+
+```rig
+obj R
+  name: String
+
+fun nm(r: ?R) -> ?String
+  ?r.name
+
+sub main()
+  print(nm(?R(name: String("d"))))
+```
+
+```output
+d
+```
+
+```rig reject
+obj R
+  name: String
+
+fun keep(r: ?R) -> String
+  ?r.name
+```
+
+```error
+expected `String`
+```
+MD
+cp -R tree tree.before
+cp doc.md doc.before
+
+# A stand-in for a removal that changes the Zig: while bad.rig has lost
+# its `?`, the program's package differs.
+cat >rig-wrap <<SH
+#!/bin/sh
+"$RIG" "\$@"; rc=\$?
+if [ -f bad.rig ] && ! grep -q '?r.name' bad.rig && [ -f "\$RIG_OUT_DIR/__rig_main.zig" ]; then
+  echo '// changed' >> "\$RIG_OUT_DIR/__rig_main.zig"
+fi
+exit \$rc
+SH
+chmod +x rig-wrap
+
+# ---- a dry run counts and changes nothing.
+out=$(tool --rig "$PWD/rig-wrap" tree doc.md 2>err.txt)
+expect_rc $? 1 "a dry run with a file put back: $(cat err.txt)"
+expect_has "$out" "tree      " "the tree's row: $out"
+expect_eq "$(grep '^tree ' <<<"$out" | tr -s ' ')" "tree 5 4 1" "found, removed, reverted in tree"
+expect_eq "$(grep '^doc.md ' <<<"$out" | tr -s ' ')" "doc.md 1 1 0" "found, removed, reverted in the doc"
+expect_has "$out" "REVERTED tree/bad.rig (1 marks): " "the file put back"
+expect_has "$out" "Zig of main.rig: __rig_main.zig" "why it was put back"
+expect_has "$out" "REFUSED doc.md:" "the reject block's mark"
+expect_has "$out" "SKIPPED: 1 test files (under test/)" "test/ is skipped"
+expect_has "$out" "(dry run: nothing written" "a dry run says so"
+diff -r tree.before tree >/dev/null || fail "a dry run changed the tree: $(diff -r tree.before tree)"
+cmp -s doc.before doc.md || fail "a dry run changed the doc"
+
+# ---- --write applies the removals that keep the Zig, and only those.
+out=$(tool --write --rig "$PWD/rig-wrap" tree doc.md 2>err.txt)
+expect_rc $? 1 "--write: $(cat err.txt)"
+expect_eq "$(sed -n 6p tree/lib.rig)" "  r.name" "lib.rig's value"
+expect_eq "$(sed -n 9p tree/lib.rig)" "  rs[0]" "lib.rig's element"
+expect_eq "$(sed -n 5p tree/main.rig)" "  print(r.name, r.n, r.name)" "two marks on one line"
+expect_eq "$(sed -n 12p tree/main.rig)" "  print(lib.nm(?r), ln(?r), lib.first(?rs).n, bad.tag(?r))" "an owner's \`?\` stays"
+cmp -s tree.before/bad.rig tree/bad.rig || fail "bad.rig was written"
+cmp -s tree.before/test/twin.rig tree/test/twin.rig || fail "a test was written"
+expect_eq "$(sed -n 8p doc.md)" "  r.name" "the doc's block"
+expect_eq "$(sed -n 23p doc.md)" "  ?r.name" "the reject block is left"
+out=$(RIG_PROJECTION=1 "$RIG" check tree/main.rig 2>&1) || fail "the written tree does not check: $out"
+
+# ---- a second run finds nothing left but what it put back.
+out=$(tool --rig "$PWD/rig-wrap" tree 2>err.txt)
+expect_eq "$(grep '^tree ' <<<"$out" | tr -s ' ')" "tree 1 0 1" "a second run"
+exit 0
