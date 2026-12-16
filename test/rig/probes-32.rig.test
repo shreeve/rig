@@ -23,7 +23,7 @@ test "review-step45-f03 write slice assign", '''
   set(!a)
   print(v, a)
 
-fail "review-step45-f05 read slice copy", "`s[0]` owns a `String`, which can't be copied out by `return`: write `+s[0]` to clone it"
+fail "review-step45-f05 read slice copy", "type mismatch: expected `String`, got `?String`; `s[0]` is reached through a read view, so it is one: write `+s[0]` to clone it"
   # copying an owner out of a read slice must be rejected
   fun first(s: []String) -> String
     s[0]

@@ -31999,8 +31999,8 @@ test "names h98e s2_fld", release: true, '''
       v => k = v
     print(k)
 
-fail "names h98e s2_kcall", "22:7: type mismatch: expected `?String`, got `String`; pass it as a `?String` with `?pass(?xs)[0]` or `?pass(?xs)[0][..]`"
-  # mark
+test "names h98e s2_kcall", "alpha beta gamma delta epsilon"
+  # An element reached through the read view `pass(?xs)` is one.
   obj P
     name: String
     n: Int

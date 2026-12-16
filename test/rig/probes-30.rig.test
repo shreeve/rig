@@ -280,7 +280,7 @@ test "review-step1-round2-q40 hint", "Random(state: 1)"
   r = rnd.Random.new(1)
   print(random.Random.new(1))
 
-fail "review-step1-round2-q70 rng slices", "`s[0]` is a unique `random.Random`, which can't be copied out by `return`, has no clone, and can't be moved out of what holds it"
+fail "review-step1-round2-q70 rng slices", "type mismatch: expected `random.Random`, got `?random.Random`; `s[0]` is reached through a read view, so it is one, and a `random.Random` has no clone"
   fun firsts(s: []random.Random) -> random.Random
     s[0]
 

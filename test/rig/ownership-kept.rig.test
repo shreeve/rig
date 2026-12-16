@@ -398,7 +398,7 @@ fail "a name a header binds over an owner is for use", "24:17: `v` is for use: t
       keep = tail(x)
     print(keep, out.len)
 
-fail "a name a header binds over an owner is for use in a value it gives", "17:12: `v` is for use: the `match` that binds it reads `@name` with no `?`; to keep it in the value returned, write `?v`, or `match ?@name`", "21:12: `a` is for use: the `as` that binds it reads `p.name` with no `?`; to keep it in the value returned, write `?a`, or `?p.name.split_once(\":\") as a, _`", "31:19: `v` is for use: the `for` it comes from reads `p.name` with no `?`; to keep it in the value returned, write `?v`, or `for line in ?p.name.lines()`", "38:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `r`, write `?a`, or `match ?l`", "41:5: `v` is for use: the `as` that binds it reads `o` with no `?`; to keep `v[1..]` in `s`, write `?v[1..]`, or `?o as v`", "45:32: `b` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?b`, or `match ?l`", "46:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?a`, or `match ?l`", errors: 7, whole: true
+fail "a name a header binds over an owner is for use in a value it gives", "38:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `r`, write `?a`, or `match ?l`", "41:5: `v` is for use: the `as` that binds it reads `o` with no `?`; to keep `v[1..]` in `s`, write `?v[1..]`, or `?o as v`", "45:32: `b` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?b`, or `match ?l`", "46:16: `a` is for use: the `match` that binds it reads `l` with no `?`; to keep it in `w`, write `?a`, or `match ?l`", errors: 4, whole: true
   enum Item
     named(n: String)
     other
@@ -680,7 +680,10 @@ test "a field of a header's name is kept as a field of a `?P` is", whole: true, 
       print(name, label, age)
     one(?ps[0])
 
-fail "an owned field of a header's name takes its own `?`", "14:10: a view of `p.name` is kept here, so it is written `?p.name`", "29:12: a view of `p.name` is kept here, so it is written `?p.name`", "35:14: a view of `p.name` is kept here, so it is written `?p.name`", "41:12: a view of `p.name` is kept here, so it is written `?p.name`", "46:12: a view of `p.name` is kept here, so it is written `?p.name`", "52:14: a view of `p.name` is kept here, so it is written `?p.name`", "58:12: a view of `p.name` is kept here, so it is written `?p.name`", errors: 7, whole: true
+fail "an owned field of a header's name takes its own `?`", "32:12: a view of `p.name` is kept here, so it is written `?p.name`", "38:14: a view of `p.name` is kept here, so it is written `?p.name`", "44:12: a view of `p.name` is kept here, so it is written `?p.name`", errors: 3, whole: true
+  # Through a name a header binds reading an owner bare, `p.name` is
+  # written `?p.name`; through a read view (`p: ?P`, `for p in ?ps`,
+  # `match ?e`, `if ?o as p`) it is a read view already.
   obj P
     name: String
     label: ?String

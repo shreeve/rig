@@ -311,13 +311,13 @@ fail "cell store value holding view", "cannot store a view of `vw` in a `Cell`",
   park(+a)
   print("done")
 
-fail "cell temporary viewed named leaf", "35:8: cannot make a view of `a if c else mkc()`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", "37:8: cannot make a view of `mkh().e if c else mkh().d`: it may be `mkh().e`, a part of the temporary `mkh()`, which a view of the branching value would copy; put the sigil on", "39:14: cannot make a view of `r if c else mkr()`: it may be `r`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 3
-  # A temporary given as a read view lives in its statement's slot (Core §3).
-  # A branching value with a leaf a name holds, or a part of a temporary, is
-  # no temporary: viewing it would copy that leaf into the slot, which forks
-  # a Cell the value holds (a type holding a Cell, or declared `unique`, is
-  # unique, Core §1), as it would duplicate an owner or a `*` handle. A view
-  # is made of each branch instead (`?a if c else ?mkc()`).
+fail "cell temporary viewed named leaf", "37:8: cannot make a write view of `mkh().e if c else mkh().d`: it may be `mkh().e`, a part of the temporary `mkh()`, which a view of the branching value would copy; put the sigil on", errors: 1
+  # A temporary given as a view lives in its statement's slot (Core §3).
+  # A view of a branching value is a view of each branch (`?(r if c else
+  # mkr())` is `?r if c else ?mkr()`), so no leaf a name holds is copied
+  # into the slot, which would fork a Cell the value holds (a type holding
+  # a Cell, or declared `unique`, is unique, Core §1). A write view of a
+  # part of a temporary is not made: bind the temporary first.
 
   obj C
     c: Cell[Int]
@@ -346,9 +346,9 @@ fail "cell temporary viewed named leaf", "35:8: cannot make a view of `a if c el
 
   a = mkc()
   c = a.c.get() > 0
-  bump(?(a if c else mkc()))
+  bump(!(a if c else mkc()))
   bump(!a if c else !mkc())
-  bump(?(mkh().e if c else mkh().d))
+  bump(!(mkh().e if c else mkh().d))
   r = mkr()
   print(look(?(r if c else mkr())))
   print(a.c.get(), r.seed)

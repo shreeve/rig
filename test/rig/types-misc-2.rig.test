@@ -4809,7 +4809,8 @@ fail "a temporary a method would keep as bytes", "a view of the temporary `made(
 # A statement that holds a call of a text method is checked, rewritten,
 # and checked again: what the first check found is found again.
 
-fail "a view of a branch beside a text method", "cannot make a view of `t if k == 1 else u`: it may be `t`"
+test "a view of a branch beside a text method", "3"
+  # `?(t if k == 1 else u)` is `?t if k == 1 else ?u`.
   fun two(a: ?String, b: ?String) -> Int
     a.len + b.len
 

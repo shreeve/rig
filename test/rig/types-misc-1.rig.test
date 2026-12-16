@@ -5625,7 +5625,7 @@ fail "lasting view stored is rejected", "19:15: `head(v)` keeps a view of `v` in
   !hs.push(Holder(seen: head(v)))
   print(count(head(v)), xs.len, hs.len)
 
-fail "lasting view written", "26:8: `head(b.items[..])` keeps a view of `b.items[..]` in the value it returns; write `head(?b.items[..])`", "35:10: `head(v)` keeps a view of `v` while `r` lives; write `head(?v)`", "36:6: `b.all()` keeps a view of `b` while `xs` lives; write `?b.all()`", "37:23: `head(v)` keeps a view of `v` while `h` lives; write `head(?v)`", "38:15: `head(v)` keeps a view of `v` while `h.seen` lives; write `head(?v)`", "44:20: `head(v)` keeps a view of `v` while `nested` lives; write `head(?v)`", errors: 6
+fail "lasting view written", "35:10: `head(v)` keeps a view of `v` while `r` lives; write `head(?v)`", "36:6: `b.all()` keeps a view of `b` while `xs` lives; write `?b.all()`", "37:23: `head(v)` keeps a view of `v` while `h` lives; write `head(?v)`", "38:15: `head(v)` keeps a view of `v` while `h.seen` lives; write `head(?v)`", "44:20: `head(v)` keeps a view of `v` while `nested` lives; write `head(?v)`", errors: 5
   # A view kept in a binding is written (Core sentence 4). A call whose
   # result keeps a view of an argument or its self, and whose result is
   # stored in a binding, a field, or a return, writes that view: the view

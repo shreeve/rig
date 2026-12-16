@@ -2646,7 +2646,9 @@ fail "a field of a branch kept with no mark is written back in parentheses, so i
     k = (a if c else b).name
     print(k)
 
-fail "a field of a branch of views kept with no mark is written back in parentheses", "write `+(?a if c else ?b).name` to clone it or `?(?a if c else ?b).name` to view it"
+test "a field of a branch of views kept with no mark is written back in parentheses", "b"
+  # A field reached through a branch of read views is a read view: `k`
+  # keeps it with no mark.
   obj R
     name: String
 
