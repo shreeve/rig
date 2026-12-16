@@ -107,12 +107,21 @@ FILTER = os.path.join(HERE, "filter.txt")
 GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
 
 
+# The sources gen.py reaches an owner through a read view by.
+PROJECTED = ("self", "qpar", "view", "fview", "par", "cview", "sview")
+
+
 def changed(c, r=None):
     """Why a program of the review's corpus is changed on purpose since,
     or None. --compare counts these apart from the rest."""
     f = c["fam"]
+    # The projection relabels a keep through a read view: a source that is
+    # one (`@xs` in a `?@` method, `qb.xs`, `vw`, `pass_xs(vw)`, `vw[0..]`),
+    # or a header with its `?`, whose names are read views and so are their
+    # owned parts. Only the want changes, and only from MARK.
     if r is not None and r["want"] != c["want"] and c["want"] == "MARK" and r["want"] in ("OK", "OWN") \
-            and all(r[k] == c[k] for k in ("fam", "mark", "line", "fixes", "cls", "src")):
+            and all(r[k] == c[k] for k in ("fam", "mark", "line", "fixes", "cls", "src")) \
+            and (f.partition(":")[2].split(":")[0] in PROJECTED or "?" in c["mark"]):
         return "the projection's wants (CORE §2): a place reached through a read view needs no `?`"
     if fnmatch.fnmatchcase(f, "loop:*:point:*"):
         return "loops.py's `point` re-points to other values, and wants OK"
