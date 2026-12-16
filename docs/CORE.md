@@ -45,9 +45,12 @@ In Rust's terms, a read view is a `&T`, and a write view of an
 ordinary value is a `&mut T`.
 
 **The ownership principle.** *Moving ownership, cloning an owned resource,
-granting write access, and creating a retained read view are explicit.
-Temporary reads may be implicit.* The first three are written `<x`, `+x`,
-and `!x`, and the fourth, a read view that is kept, `?x` (sentence 4).
+granting write access, and creating a retained read view are explicit,
+and read intent is written once along each ownership path. Temporary
+reads may be implicit.* The first three are written `<x`, `+x`, and `!x`,
+and the fourth, a read view that is kept, `?x`: a kept read view has one
+`?` between it and its owner, in a type (`p: ?P`) or on a value (`?p`),
+and what is read through it needs no other (sentence 4).
 
 ```rig reject
 sub main()
@@ -189,13 +192,15 @@ sub main()
 ## 2. The core, in ten sentences
 
 **1. A bare name or place only reads.** It copies plain data and read
-views, and reads owners and handles in place; a write view of a value
-that copies (§1: plain data, or a read view) reads the value it sees,
-so `x = w` with `w: !Int` copies the Int, and with `w: !Point` the
-Point. It never clones, writes, or drops, and it moves only where the
+views, and a place reached through an established read view is one
+(sentence 4): with `p: ?P`, `k = p.name` makes `k` a `?String`. It reads
+owners and handles in place; a write view of a value that copies (§1:
+plain data, or a read view) reads the value it sees, so `x = w` with
+`w: !Int` copies the Int, and with `w: !Point` the Point. It never clones, writes, or drops, and it moves only where the
 value leaves for good: `return x`, alone or as a part of `return x, y`,
 `break x`, or `x` as the last value of the function or block that
-declares `x`. *(built:* copies, `return x`, a function's last value, a
+declares `x`. *(built:* copies, a place reached through a read view
+(`k = p.name` of a `p: ?P`), `return x`, a function's last value, a
 block's last value when the block declares the name, `break x` of a
 name the loop declares, and reading in place: an argument where a view
 is expected (`size(v)` for a `?List[Int]` parameter), and a header's
@@ -370,29 +375,127 @@ whichever the context expects** ([§4](#4-one-view-table)). Nothing
 changes what a read view sees while it is in use, except a cell's own
 calls (sentence 9). *(built)*
 
-**Write `?` to keep a view. Leave it out to use one.** A view is kept by a
-name, a field, or a `return`, and by a call, closure, or task that holds on
-to it; and a result that holds a view is kept the same way: `r = ?v`,
-`r = head(?v)`, `xs = ?b.all()`, `!p.watch(?t)`, `!xs.push(head(?v))`. An
-existing read view can be forwarded without another `?`: `return v` of a
-`v: ?T`. On plain data, `?` creates a view instead of copying the value.
-Anywhere else a view is only used and needs no `?`: an argument, a method's
-self, what `print` and `String` read, and a header's subject with every
-place a call there reads (`for line in body.lines()`), which is read-only
-while the loop walks it. A `?` may be written for a use too, and no `?` lets
-a view outlive what it views. Every `!` is written, so a held write view
-given bare where a read view goes is only read. *(built)*
+**Use a value without a mark. Write `?` to keep a read view. Once
+established, a read view flows naturally through subsequent reads.** A
+view is kept by a name, a field, or a `return`, and by a call, closure, or
+task that holds on to it; and a result that holds a view is kept the same
+way: `r = ?v`, `r = head(?v)`, `xs = ?b.all()`, `!p.watch(?t)`,
+`!xs.push(head(?v))`. Anywhere else a view is only used and needs no `?`:
+an argument, a method's self, what `print` and `String` read, and a
+header's subject with every place a call there reads
+(`for line in body.lines()`), which is read-only while the loop walks it.
+Plain data is copied; on plain data, `?` makes a view instead. No view
+outlives what it views, whatever is written. A `?` may be written for a use
+too, or on a read view already established, and changes nothing there.
+Every `!` is written, so a held write view given bare where a read view
+goes is only read. *(built*, but for a `?` over a returned branch of read
+views: `return ?(a if c else b)` of `a, b: ?String` is rejected today,
+where `return ?a if c else ?b` is accepted*)*
 
-**When a header reads an owned value with no `?`, the names it binds are for
-use: to keep one, or a part of one, write the `?` there (`best = ?line`) or
-on the header (`for line in ?text.lines()`).** The header is a `for`, a
-`match`, a `matches`, or an `if` or `while ... as`. Both places make the same
-program. A header's `?` covers the views the header makes; a new view of an
-owned field takes its own (`b = ?p.name`), as one of a field of any `p: ?P`
-does. A value that is already a view, one read by `?`, held in a name, or
-found in what the header reads, gives its names as views, to forward bare.
-Plain data is copied, and needs no mark. No `?` keeps a value the header
-makes: a view of `mk().name` ends with the header that calls `mk`. *(built)*
+**A read view is established where its `?` is written: in a type or on a
+value.** In a type: a `?T` parameter, field, or element, a name declared
+`?T`, or `@` of a `?@` method. On a value: `?x`, as in `?rr`,
+`for p in ?ps`, or `first(?rs)`. What is read from an established read view
+is one too, with no other `?`: a name bound to it; a field, element, or
+slice of it, through any handle or box on the way (sentence 8); a name a
+header binds from it; a call's read-view result when every input the
+result may view (sentence 7) is established; and a value that is one of
+several, as an `if`, `match`, or `??` value is, when each of them is
+established. So a kept read view has one `?` between it and its owner. A
+place `x` reached this way means exactly `?x`: the same checks, the same
+loans, the same code. With `p: ?P`, `k = p.name` keeps a view and
+`return p.name` returns one; with `rs: ?List[P]`, so does
+`k = first(rs).name`; with `a, b: ?P`, so does `k = (a if c else b).name`,
+a view of what `a` and `b` view. In a generic body this holds at every
+`T`: `x = b.value` of a `b: ?Box[T]` makes `x` a `?T`, unless `T`'s bound
+says it copies (`[T: Copy]`). A value that copies is still copied
+(`n = p.n`), and where an owner is expected the place is still a view:
+`s: String = p.name` is rejected, offering `+p.name`. Nothing is reached
+inside a cell (sentence 9). *(built*; `k = first(rs).name` of an
+`rs: ?List[P]` works and has no suite test yet*)*
+
+**A new view of something you own or can write takes its one `?`.** An
+owner, a handle, and a write view are not established read views; neither
+is a name a header binds from one with no `?` (it is for use, below), nor a
+call's result given one bare. A view kept of any of them is new: it leaves
+its place read-only while it lives (sentence 5), so its `?` is written,
+once, where the owner is read: `k = ?p.name`, `k = ?w.name` of a `w: !P`,
+`k = ?s.name` of a handle `s`, `for p in ?ps`, `k = first(?rs).name`. A
+`?` where the view is kept says the same and, for a value that is not
+plain data, makes the same code:
+`k = ?p.name` inside `for p in ps`, `k = ?first(rs).name`. A whole owner
+kept takes a choice: `<rr` moves it, `+rr` clones it, `?rr` views it. A
+value made in the statement has no owner to keep it: a view of
+`mk().name` ends with its statement (§3). *(built)*
+
+```rig reject
+obj P
+  name: String
+
+sub main()
+  ps = List[P]()
+  !ps.push(P(name: String("ann")))
+  k: ?String = ""
+  for p in ps
+    k = p.name
+  print(k)
+```
+
+```error
+`?p.name`
+```
+
+```rig reject
+obj P
+  name: String
+
+fun first(rs: ?List[P]) -> ?P
+  rs[0]
+
+sub main()
+  rs = List[P]()
+  !rs.push(P(name: String("ann")))
+  k = first(rs).name
+  print(k)
+```
+
+```error
+write `+first(rs).name` to clone it
+```
+
+```rig
+obj P
+  name: String
+
+fun first(rs: ?List[P]) -> ?P
+  rs[0]
+
+sub main()
+  ps = List[P]()
+  !ps.push(P(name: String("ann")))
+  k: ?String = ""
+  for p in ?ps
+    k = p.name
+  j = first(?ps).name
+  print(k, j, first(?ps).name.len)
+```
+
+```output
+ann ann 3
+```
+
+**When a header reads something you own or can write with no `?`, the
+names it binds are for use: to keep one, or a part of one, write the `?` on
+the header (`for p in ?ps`, `for line in ?text.lines()`) or there
+(`k = ?p.name`, `best = ?line`).** The header is a `for`, a `match`, a
+`matches`, or an `if` or `while ... as`. Both places make the same program.
+A name for use is the owner's place under another name, not an established
+read view, so nothing read from it is one. A header that reads an
+established read view, or whose values are read views (`for v in vs` of a
+`vs: List[?P]`), binds established read views: after `for p in ?ps`,
+`k = p.name` keeps a view of `ps`. Plain data is copied, and needs no mark.
+No `?` keeps a value the header makes: a view of `mk().name` ends with the
+header that calls `mk`. *(built)*
 
 ```rig
 fun longest(text: ?String) -> ?String
@@ -592,8 +695,8 @@ call returns unless the call keeps it: after `head(!v)`, in its own
 statement or through `r = head(!v)`, `v` is read-only, not unusable,
 while the result lives. A view reached through a
 read view that a value holds counts as that view, not as a view of
-the holder. A view reached through a write view that a binding holds
-(`!s.value`, `s: !Slot`) counts as that view, path for path, and as a
+the holder, and is kept with no `?` (sentence 4). A view reached
+through a write view that a binding holds (`!s.value`, `s: !Slot`) counts as that view, path for path, and as a
 view of the binding that ends with the binding's scope. So `if
 !@slots[j] as s` may `return !s.value` `from @`, but nothing in that
 scope, its defers included, may use `s` while the view lives.
@@ -908,8 +1011,12 @@ box. A value is held one way on the heap, as `^T`, `*T`, or `~T`, so a
 holding sigil over a held value (`^*T`, `**T`, `*~T`) is rejected; an
 API object is held the same three ways, `^{A}`, `*{A}`, and `~{A}`
 (§4). Handles only read (a `Cell` inside one changes by a marked call:
-sentence 9). `~h` holds the counted value weakly, and `*w` is the way
-back: a new handle while the value lives, `none` after. *(built)*
+sentence 9). A handle or box held in a name is no read view: a view kept
+of a part of `s: *P` is written `?s.name`. On the way from an established
+read view, a `*` or `^` is read through: with `r: ?R` and a field
+`h: *In`, `k = r.h.name` keeps a view. `~h` holds the counted value
+weakly, and `*w` is the way back: a new handle while the value lives,
+`none` after. *(built)*
 
 ```rig
 obj User
@@ -941,6 +1048,12 @@ which is a `Signal`, a channel, an actor (SPEC §18), or an object with
 a `Cell` field. A cell changes only through its own calls, each one
 complete step, so a write view of it leaves its place read-only, not
 unusable, and many views of it may be in use at once (§4).
+Nothing is reached inside a cell, in any spelling: a place in what a cell
+holds (`r.hc[0]` of a field `hc: *Cell[List[String]]`) is rejected bare,
+with `?`, and with `+`, through any handle, box, or view on the way, since
+the cell's own calls may change or release it under any reader. What a cell
+holds comes out only through those calls. The cell itself is a place like
+any other: `k = r.c` of a `r: ?R` keeps `?r.c`.
 A value that holds a `Cell` lives only behind `*` (`*Cell(0)`, or a
 field of a value made with `*`); it is never a local, parameter,
 element, or type argument by value. A `Cell` of one word may go to
@@ -1197,24 +1310,27 @@ Only code inside `raw` may break these rules. *(built)*
 
 ## 3. Temporaries
 
-*(built.* A view of a branching value that may be a name's,
-`?(a if c else b)`, is *planned*; today the sigil goes on each branch,
-`?a if c else ?b`, except for plain data passed bare (below).*)*
+*(built)*
 
-**A branch is a value, never a place.** Wherever a branching value, or
-a path from one, is used where it stands as a view (a sigil, a `for`'s
-`?` or `!`, a header's subject, an argument where a view goes, or a
-write view passed or bound), a view of it is made there, and a leaf a
-name holds is rejected, with the one exception below: the sigil goes on
-each branch instead, `?a if c else ?b` or `!a if c else !b`. A branch of
-read views copies the view it takes, and is only read. The exception: a
-branch whose leaves are all plain data, or a path from one, passed bare
+**A branch is a value, never a place.** A `?` over a branch is a `?` on
+each branch: `?(a if c else b)` is `?a if c else ?b`, and
+`k = ?(a if c else b).name` keeps a view of `a.name` or `b.name`. A branch
+whose every value is an established read view is one (sentence 4): it
+copies the view it takes, counts as a view of what each value views, and a
+place reached through it is a read view. Otherwise, wherever a branching
+value, or a path from one, is used where it stands as a view (a `!`, a
+`for`'s `!`, a header's subject, or a write view passed or bound), a view
+of it is made there, and a leaf a name holds is rejected, with the one
+exception below: the sigil goes on each branch instead,
+`!a if c else !b`. Given bare where a read view goes, a branch is viewed
+where it stands, as `f(a)` is `f(?a)`: `f(a if c else b)` is
+`f(?a if c else ?b)`, and a call that keeps a view of it takes those `?`s
+written. The exception: a branch whose leaves are all plain data, or a path from one, passed bare
 where a read view goes (`m.get(o ?? 2)`, `f(a if c else b)`,
 `f((p if c else q).x)`, `f(o?)`), is a value made there, and
 the call views a copy of the leaf it gives as a temporary of its
 statement, as it views a call's result. Write no sigil there: `?(o ??
-2)` is rejected. A leaf that owns a resource (a `String`, a `List`, an
-object owning one) and a write view keep the sigil on each branch.
+2)` is rejected. A write view keeps the sigil on each branch.
 *(built)*
 
 ```rig
@@ -1245,7 +1361,7 @@ sub main()
 20
 ```
 
-```rig pending
+```rig
 sub main()
   a = String("a")
   b = String("b")
@@ -1898,14 +2014,17 @@ sub main()
 `List`, arrays, and fields hold any value but a write view; only a
 object field may hold a `Cell`. Each field and element is a place:
 
-- `p.f` and `v[i]` read it (sentence 1);
+- `p.f` and `v[i]` read it (sentence 1), and reached through an
+  established read view are read views of it (sentence 4);
 - `?p.f`, `!p.f`, `?v[i]`, and `!v[i]` make views of it;
 - `<p.f` and `<v[i]` take an optional one, leaving `none`, and `<p.f`
   moves any other field of an object a local owns;
 - assigning to it drops the old value.
 
-**A field is a place of its own.** A path is a name and the fields
-after it, through what a write view the name holds sees, and through
+**A field is a place of its own.** A path here is what a use touches
+(the ownership path of sentence 4, from an owner to a view kept of it,
+also runs through elements, handles, and calls). A path is a name and
+the fields after it, through what a write view the name holds sees, and through
 a box. It stops at an element, a handle, or an optional's value, and
 a view limits the path so far: `?v[i]` and `!v[j]` both limit `v`, and
 `?h.f` with `h: *T` limits `h`. A use touches the path
@@ -2653,7 +2772,9 @@ no pass decides them again by looking at syntax.
   a loan; cloneable; how a read view is represented (a copy, or a
   pointer). *(built)*
 - **Per expression, one classification** of what it hands over: a
-  place, a made value, a sigil's view, branches, or a jump (a call that
+  place, a made value, a sigil's view (a place reached through an
+  established read view is its `?x`, and a `?` over a branch is one on
+  each branch), branches, or a jump (a call that
   never returns is one here); and of what the
   loans its value carries name: a place, a value made in its statement,
   both, or neither, composed from its parts (a name names a place, a
@@ -2672,7 +2793,8 @@ no pass decides them again by looking at syntax.
 ## 10. How a feature earns its way in
 
 - It fits one paragraph on this page, with no exception list.
-- Its rules follow the value's type, never where the value came from.
+- Its rules follow the value's type and the marks the program writes,
+  never where the value came from.
 - It is written as a desugaring into forms this page already covers.
 - A second round of soundness fixes stops it for redesign.
 - It passes the regression corpus, and runs clean under the sanitizer.
