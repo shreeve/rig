@@ -1192,3 +1192,82 @@ fail "a bare join of owners kept by a call asks for each `?`, as a bare owner do
     vs = List[?R]()
     !vs.push(a if c else b)
     print(vs.len)
+
+fail "a place reached through a read view, of a type with no clone, is not told to clone", "`s[0]` is reached through a read view, so it is one, and a `random.Random` has no clone"
+  use std.random
+
+  fun firsts(s: []random.Random) -> random.Random
+    s[0]
+
+  sub main()
+    a = [random.Random.new(1), random.Random.new(2)]
+    print(firsts(?a[..]))
+
+fail "a sigil on a path's base is reported as written, its hint the one `?` would give", "`(?p).items`: put the sigil on the whole path, not its base: `print(own(+p.items))`", "`(?p).items`: put the sigil on the whole path, not its base: `x = ?p.items`"
+  obj P
+    items: List[Int]
+
+  fun own(v: List[Int]) -> Int
+    v.len
+
+  sub main()
+    p = P(items: List())
+    print(own((?p).items))
+    x = (?p).items
+    print(x.len)
+
+test "a view of a join of `?String` views is the join, as a `?` on each branch is", "x y x"
+  fun pick(a: ?String, b: ?String, c: Bool) -> ?String
+    return ?(a if c else b)
+
+  fun pick2(a: ?String, b: ?String, c: Bool) -> ?String
+    ?(?a if c else ?b)
+
+  sub main()
+    x = String("x")
+    y = String("y")
+    print(pick(?x, ?y, true), pick(?x, ?y, false), pick2(?x, ?y, true))
+
+fail "a generic body that orders and copies a `T` reached through a view names both bounds at once", "`fun largest[T]` copies a `T` and orders `T`s: write `[T: Copy + Ord]`"
+  fun largest[T](xs: []T) -> T?
+    return none if xs.len == 0
+    best = xs[0]
+    for x in xs
+      best = x if x > best else best
+    best
+
+  sub main()
+    print(largest([3, 9, 4]))
+
+fail "a generic body that adds and copies a `T` reached through a view names both bounds at once", "`fun total[T]` copies a `T` and adds `T`s: write `[T: Copy + Num]`"
+  fun total[T](xs: ?List[T]) -> T
+    s = xs[0]
+    for x in ?xs[1..]
+      s = s + x
+    s
+
+  sub main()
+    l: List[Int] = List()
+    !l.push(1)
+    print(total(?l))
+
+test "a field of a call's result that views a read view's element is a read view", '''
+  ab
+  ab 2
+'''
+  obj R
+    name: String
+
+  fun first(rs: ?List[R]) -> ?R
+    rs[0]
+
+  sub show(rs: ?List[R])
+    print(first(rs).name)
+    k = first(rs).name
+    n = first(rs).name.len
+    print(k, n)
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("ab")))
+    show(?rs)
