@@ -1271,3 +1271,213 @@ test "a field of a call's result that views a read view's element is a read view
     rs = List[R]()
     !rs.push(R(name: String("ab")))
     show(?rs)
+
+# The reference checker (test/oracle) once read these subjects as a view of a
+# temporary the header made: each keeps the loan on its source, so changing
+# the source while the view lives is rejected.
+
+fail "a payload returned from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  # `getgh(e).e` is reached through the view `getgh(e)` returns, which
+  # views `e`: the payload `inner` returns keeps `e` from changing.
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T]) -> ?T
+    match getgh(e).e
+      .a(r) => ?r
+      .b(r) => ?r
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    v = inner(?e)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a guarded payload returned from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T]) -> ?T
+    match getgh(e).e
+      .a(r) if gok(?r) => ?r
+      .a(r) => ?r
+      .b(r) => ?r
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    v = inner(?e)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a payload stored from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T], k: ?T) -> ?T
+    saved = k
+    match getgh(e).e
+      .a(r) => saved = ?r
+      .b => pass
+    saved
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    k = String("k")
+    v = inner(?e, ?k)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a guarded payload stored from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T], k: ?T) -> ?T
+    saved = k
+    match getgh(e).e
+      .a(r) if gok(?r) => saved = ?r
+      _ => pass
+    saved
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    k = String("k")
+    v = inner(?e, ?k)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a payload of a part of a branch of read views keeps each branch's loan", "cannot reassign `x` while a read view of it is still in use", errors: 1
+  # `(xa if … else ya).e` is a read view of each branch's part (joins):
+  # the payload `r` views `x` or `y`, so neither changes while it lives.
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    e: E
+
+  sub main()
+    x = W(e: .a(r: Res(n: 1, t: String("one"))))
+    y = W(e: .a(r: Res(n: 2, t: String("two"))))
+    xa = ?x
+    ya = ?y
+    match (xa if x.e != y.e else ya).e
+      .a(r) =>
+        x = W(e: .b)
+        print(r.t)
+      .b => pass
+
+fail "a name an `as` binds from a branch of read views keeps each branch's loan", "cannot assign to `a.o` while a read view of `a` is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    o: E?
+
+  sub f(a: !W, b: !W, c: Bool)
+    if (?a if c else ?b).o as y
+      a.o = none
+      match y
+        .a(r) => print(r.t)
+        .b => pass
+
+  sub main()
+    x = W(o: E.a(r: Res(n: 1, t: String("one"))))
+    y = W(o: none)
+    f(!x, !y, true)
+
+fail "a payload kept from a branch of read views keeps each branch's loan", "cannot reassign `h2` while a read view of it is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b(r: Res)
+
+  obj H
+    e: E
+
+  sub main()
+    h1 = H(e: E.a(r: Res(n: 1, t: String("one"))))
+    h2 = H(e: E.b(r: Res(n: 2, t: String("two"))))
+    k = Res(n: 0, t: String("k"))
+    saved = ?k
+    match (?h1 if k.n > 5 else ?h2).e
+      .a(r) if r.n > 7 => saved = ?r
+      .a(r) => saved = ?r
+      .b(r) => saved = ?r
+    h2 = H(e: E.a(r: Res(n: 3, t: String("three"))))
+    print(saved.t)
+
+fail "a payload returned from a branch of read view parameters keeps the caller's loans", "cannot reassign `x` while a read view of it is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    e: E
+
+  fun f(a: ?W, b: ?W, c: Bool) -> ?String
+    match (a if c else b).e
+      .a(r) => ?r.t
+      .b => "none"
+
+  sub main()
+    x = W(e: .a(r: Res(n: 1, t: String("one"))))
+    y = W(e: .b)
+    s = f(?x, ?y, true)
+    x = W(e: .b)
+    print(s)
