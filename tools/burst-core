@@ -7,17 +7,17 @@
 # SHA is a full commit (on any branch or PR of the repository); AREAs
 # narrow the run as `swarm test/rig.rip AREA...` does. It clones Rig at
 # SHA and Trig's main (for the oracle) into a folder of their own on
-# burst's ZFS, runs the suite (test/rig.rip builds rig and sends each job
-# through mete itself), reruns the areas whose jobs died with 8 workers,
+# burst, runs the suite (test/rig.rip builds rig and sends each job
+# through Ripsaw itself), reruns the areas whose jobs died with 8 workers,
 # prints the verdict, and deletes the folder. It exits 0 only when every
 # job ran and none died. Burst is for correctness: never time anything.
 # A run that is stopped (its ssh dropped, ^C, a kill) leaves its folder,
-# marked `.stopped`: mete tasks of its suite may still be finishing in
+# marked `.stopped`. Ripsaw tasks of its suite may still be finishing in
 # it, and deleting it under them makes them fail on missing build files.
 # Each run first deletes the folders of runs stopped over an hour ago.
 #
 # RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
-# slows the run, as mete shares the CPUs fairly between projects.
+# slows the run, as Ripsaw shares the CPUs across projects.
 #
 # The whole script is one function, read before it runs: bash reads a
 # piped script as it goes, and a command that read stdin would eat the
@@ -25,16 +25,22 @@
 main() {
 set -u
 SHA=${1:-}; shift || true
-[ ${#SHA} -eq 40 ] || { echo "burst-core: give the full sha"; return 2; }
-export PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
+[[ $SHA =~ ^[a-fA-F0-9]{40}$ ]] || { echo "burst-core: give the full sha"; return 2; }
+if [[ ${RIPSAW_ACTIVE:-} == 1 ]]; then
+  echo "burst-core: run this driver outside Ripsaw so Swarm can submit each case" >&2
+  return 2
+fi
+# Do not inherit a local opt-out or an override from the caller.
+unset RIG_UNIT_LAUNCHER
+export PATH=$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin
 export NEXUS=$HOME/src/nexus/bin/nexus TMPDIR=$HOME/cpuq-spill/t
 unset RIG_NO_CRASH_REPORT
-for t in bun rip swarm zig mete; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
+for t in bun rip swarm zig ripsaw; do command -v $t >/dev/null || { echo "burst-core: no $t on burst"; return 2; }; done
 [ -x "$NEXUS" ] || { echo "burst-core: no nexus at $NEXUS"; return 2; }
 mkdir -p "$TMPDIR"
 find "$HOME/cpuq/worktrees" -maxdepth 2 -path '*/rig-core-*/.stopped' -mmin +60 2>/dev/null | while read -r f; do rm -rf "${f%/.stopped}"; done
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
-# The folder is deleted only when no swarm of this run can still have mete
+# The folder is deleted only when no swarm of this run can still have Ripsaw
 # tasks in it: `finished` is 1 before the first swarm starts, 0 while one
 # runs, and 1 again once its summary was read (`ran`). A run that ends
 # any other way (INT, TERM, HUP, PIPE after an ssh drop, a killed swarm,
@@ -46,6 +52,13 @@ trap 'cd ~; if [ $finished = 1 ]; then rm -rf "$D"; else mkdir -p "$D"; touch "$
 git clone -q git@github.com:shreeve/rig.git "$D/rig" || return 1
 git -C "$D/rig" fetch -q origin "$SHA" 2>/dev/null
 git -C "$D/rig" checkout -q --detach "$SHA" || { echo "burst-core: no commit $SHA"; return 1; }
+# An older runner may silently run an unpooled suite. Check the target
+# commit before launching Swarm.
+if ! grep -Fq 'ripsaw run -l rig:unit --' "$D/rig/test/rig.rip" ||
+   ! grep -Fq -- '--max-label' "$D/rig/test/rig.rip"; then
+  echo "burst-core: revision $SHA lacks the Ripsaw suite runner" >&2
+  return 2
+fi
 git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig" || return 1
 export TRIG=$D/trig RIG_BUILD_STORE=$D/store
 cd "$D/rig" || return 1
@@ -79,7 +92,7 @@ if [ -n "$dead" ]; then
   areas=$(printf '%s\n' $areas | sort -u | tr '\n' ' ')
   dead=""
   if [ -n "${areas// /}" ]; then
-    echo "burst-core: rerunning alone (8 workers): $areas"; rm -rf .swarm
+    echo "burst-core: rerunning (8 workers): $areas"; rm -rf .swarm
     finished=0
     swarm test/rig.rip $areas -w 8 -q > rerun.out 2>&1
     ran rerun.out || return 1
