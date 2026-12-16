@@ -163,10 +163,12 @@ shasum -a 256 -c projection-corpus-v0.7.4.jsonl.gz.sha256
 ```
 
 Regenerate it from `tools/` (any machine with Python 3; the generators
-are seeded, so the output is the same each time):
+are seeded, so the output is the same each time). Write outside `tools/`,
+whose `traps.jsonl` is a different, committed file:
 
 ```sh
-python3 proj.py corpus.jsonl && python3 traps.py traps.jsonl && cat corpus.jsonl traps.jsonl > all.jsonl
+mkdir -p /tmp/corpus && python3 proj.py /tmp/corpus/corpus.jsonl && python3 traps.py /tmp/corpus/traps.jsonl
+cat /tmp/corpus/corpus.jsonl /tmp/corpus/traps.jsonl > /tmp/corpus/all.jsonl
 ```
 
 That gives the same 100,247 rows, in the same order, with the same
@@ -182,4 +184,4 @@ of field come from running a compiler, not from the generators:
 
 The essential cases also live in the suites: the traps in
 `tools/traps.jsonl` and `tools/traps-m1.jsonl`, the projection's own
-tests under `test/`, and test/views' permanent rows.
+tests under the repository's `test/`, and test/views' permanent rows.
