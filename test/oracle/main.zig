@@ -20,7 +20,9 @@
 //! For each program it loads and checks the program as `rig check` does,
 //! which gives production's verdict per function: rejected when the
 //! ownership checker reported an error inside the function, accepted
-//! otherwise, skipped when sema stopped the module first. It then lowers
+//! otherwise, skipped when sema found errors in the module, whether they
+//! stopped it or, as resolved copy bounds do, let ownership run beside
+//! them (the program is rejected either way). It then lowers
 //! every function of the program's own modules to the core (lower.zig)
 //! and checks it (flow.zig), which accepts, rejects, or abstains. Each
 //! function both decide differently is a difference. One the compiler
@@ -350,7 +352,7 @@ fn checkProgram(
         for (units.items) |unit| {
             totals.functions += 1;
             const span = m.parser.span(unit.decl);
-            const prod: Prod = if (!m.own_ran) .sema else blk: {
+            const prod: Prod = if (!m.own_ran or diag.hasTypeErrorsIn(m.sema.diagnostics.items[0..m.own_diags[0]])) .sema else blk: {
                 for (m.sema.diagnostics.items[m.own_diags[0]..m.own_diags[1]]) |d| {
                     if (d.severity == .@"error" and d.module == 0 and d.pos >= span.start and d.pos < span.end) break :blk .reject;
                 }
