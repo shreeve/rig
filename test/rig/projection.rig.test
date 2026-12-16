@@ -1,8 +1,6 @@
-# env: RIG_PROJECTION=1
-# The implicit read-view projection, an experiment behind RIG_PROJECTION=1:
-# a place reached through a read view is itself a read view, read as if
-# written `?x`; plain data is still copied. Each case here is checked,
-# built, and run with the switch set (test/rig.rip, "# env:").
+# The implicit read-view projection: a place reached through a read view
+# is itself a read view, read as if written `?x`; plain data is still
+# copied.
 
 test "a field of a read view parameter, returned", "a!"
   obj R

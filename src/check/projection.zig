@@ -1,4 +1,4 @@
-//! The implicit read-view projection, behind `RIG_PROJECTION=1`
+//! The implicit read-view projection, on unless `RIG_PROJECTION=0`
 //! (`sema.projection`): a place reached through a read view is itself a
 //! read view, and plain data is still copied. It is a spelling only:
 //! such a place `x` is read as if written `?x`. It is decided in one
