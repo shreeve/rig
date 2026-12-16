@@ -1991,8 +1991,11 @@ is `*(w?)`, so a gone value is propagated with `(*w)?`. Between two values `^` i
 and a prefix `^` touches its operand. `<x` alone on a line drops `x`
 now; where a value is expected, it moves it there. A sigil may reach
 into a place: `+p.a` clones the handle in a field, `<p.f` takes an optional
-field, and `?xs[0]` makes a view of an element. [SPEC §7](../SPEC.md#7-ownership)
-says what each does.
+field, and `?xs[0]` makes a view of an element. A value is used without
+a mark, `?` is written to keep a read view, and once established a read
+view flows through the reads after it: with `p: ?Person`, `k = p.name`
+keeps a view with no other `?` ([CORE](CORE.md) sentence 4).
+[SPEC §7](../SPEC.md#7-ownership) says what each does.
 
 ### Closures
 
