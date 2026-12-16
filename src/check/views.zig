@@ -1268,6 +1268,13 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
     const base = if (hands(self, operand).hasStorage()) StmtCheck.placeOf(self, operand).base else operand;
     if (base != .list) return;
     const ty = self.ctx.typeOf(base) orelse return;
+    // With the projection, a join that is a read view already
+    // (`?(a if c else b)` of `a, b: ?String`) views what each branch
+    // views, as `?a if c else ?b` does (Rule J): no slot holds it.
+    if (sema.projection and Projection.spreads(base)) switch (self.ctx.types.get(ty)) {
+        .read_view, .string_view => return,
+        else => {},
+    };
     if (sema.moves(self.ctx, ty) == .yes or self.ctx.types.get(ty) == .write_view) if (!try viewsBranch(self, operand, whole, .read)) return;
     try self.ctx.record(.temp_drops, base, {});
 }

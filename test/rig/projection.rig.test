@@ -1217,3 +1217,15 @@ fail "a sigil on a path's base is reported as written, its hint the one `?` woul
     print(own((?p).items))
     x = (?p).items
     print(x.len)
+
+test "a view of a join of `?String` views is the join, as a `?` on each branch is", "x y x"
+  fun pick(a: ?String, b: ?String, c: Bool) -> ?String
+    return ?(a if c else b)
+
+  fun pick2(a: ?String, b: ?String, c: Bool) -> ?String
+    ?(?a if c else ?b)
+
+  sub main()
+    x = String("x")
+    y = String("y")
+    print(pick(?x, ?y, true), pick(?x, ?y, false), pick2(?x, ?y, true))
