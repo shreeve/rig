@@ -8060,8 +8060,10 @@ pub const Emitter = struct {
             .share => try self.emitShare(sexp),
             .box => try self.emitBox(sexp),
             .clone => {
-                // `+b` of a viewed handle clones the handle it views.
-                const operand = ir.Clone.operand(sexp);
+                // `+b` of a viewed handle clones the handle it views. The
+                // projection's `?` of a place written bare clones the
+                // place, as written.
+                const operand = self.seeProjected(ir.Clone.operand(sexp));
                 const ty = self.typeOf(operand).?;
                 switch (self.facts.layout(.cloneable, ty)) {
                     .bump => switch (self.facts.types.get(self.peelViews(ty))) {
@@ -8463,7 +8465,13 @@ pub const Emitter = struct {
         const kind = sexp.kind().?;
         const op = @tagName(kind);
         const is_eq = kind == .@"==" or kind == .@"!=";
-        const operands = [2]Sexp{ ir.get(sexp, .left), ir.get(sexp, .right) };
+        // A comparison reads its operands in place: the projection's `?`
+        // of a place written bare compares the place.
+        const compares = is_eq or kind == .@"<" or kind == .@"<=" or kind == .@">" or kind == .@">=";
+        const operands: [2]Sexp = if (compares)
+            .{ self.seeProjected(ir.get(sexp, .left)), self.seeProjected(ir.get(sexp, .right)) }
+        else
+            .{ ir.get(sexp, .left), ir.get(sexp, .right) };
         // An optional resource made here and compared with `none` is
         // dropped by the test.
         if (is_eq) for ([2]usize{ 0, 1 }) |i| {
@@ -10316,7 +10324,7 @@ pub const Emitter = struct {
             // `rig.hash(x)`, of the value self reaches.
             .hash => {
                 try self.w.writeAll(rt(.hash) ++ "(");
-                try self.emitExpr(ir.Member.object(callee));
+                try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
                 return self.w.writeAll(")");
             },
             .swap_bytes => {
@@ -12912,6 +12920,13 @@ pub const Emitter = struct {
     // -------------------------------------------------------------------------
     // Type queries (all from sema's facts)
     // -------------------------------------------------------------------------
+
+    /// `e`, or, where `e` is the projection's `?` of a place written
+    /// bare (`SemContext.isProjected`), that place: read in place, by a clone,
+    /// a comparison, or a hash, it makes the code the place does.
+    fn seeProjected(self: *Emitter, e: Sexp) Sexp {
+        return if (e.isKind(.read) and self.facts.node(.isProjected, e)) ir.Read.operand(e) else e;
+    }
 
     /// The type sema recorded for an expression. Poison types count as
     /// unknown.

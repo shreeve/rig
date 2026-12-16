@@ -3022,7 +3022,12 @@ pub fn declaredParams(self: *Checker, m: Field, module: ?u32, skip: usize) ?[]co
 /// viewed branch by branch (`Projection.distributeArgs`).
 fn argBranches(self: *Checker, args: []const Sexp, f: FunctionType, info: Checker.ParamInfo) Error!void {
     for (args) |a| {
-        if (Projection.spreads(if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a)) break;
+        const v = switch (a.kind() orelse continue) {
+            .kwarg => ir.Kwarg.value(a),
+            .match, .@"if" => a,
+            else => continue,
+        };
+        if (Projection.spreads(v)) break;
     } else return;
     const slots = try argSlots(self, args, f, info);
     try Projection.distributeArgs(self, slots.values, slots.types);

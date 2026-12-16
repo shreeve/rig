@@ -283,11 +283,8 @@ fn project(self: *Checker, e: Sexp, a: At, obj_ty: TypeId, ty: TypeId, as_self: 
     a.slot.* = read;
     try self.projected.put(self.ctx.allocator, read.list.id, {});
     try self.projected.put(self.ctx.allocator, inner.list.id, {});
-    if (as_self) {
-        const bits = p.marks.getPtr(.self_sigil);
-        if (read.list.id >= bits.bit_length) try bits.resize(p.base.allocator(), @max(read.list.id + 1, 2 * bits.bit_length), false);
-        bits.set(read.list.id);
-    }
+    try p.mark(.projected, read);
+    if (as_self) try p.mark(.self_sigil, read);
     const saved = self.pretyped;
     const saved_ty = self.pretyped_ty;
     defer {
@@ -330,9 +327,8 @@ pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
     a.slot.* = read;
     try self.projected.put(self.ctx.allocator, read.list.id, {});
     try self.projected.put(self.ctx.allocator, inner.list.id, {});
-    const bits = p.marks.getPtr(.self_sigil);
-    if (read.list.id >= bits.bit_length) try bits.resize(p.base.allocator(), @max(read.list.id + 1, 2 * bits.bit_length), false);
-    bits.set(read.list.id);
+    try p.mark(.projected, read);
+    try p.mark(.self_sigil, read);
 }
 
 /// `e`, a field, element, or slice just typed `ty`, as a value, as the
@@ -460,17 +456,30 @@ fn throughTyped(self: *Checker, e: Sexp, obj_ty: TypeId) Error!bool {
     return throughFrom(self, ir.get(e, .object), obj_ty);
 }
 
-/// `through` from object `p` of type `ty` toward its root. A root that
-/// is no view (a name, a call) ends it before a Cell is looked for.
+/// `through` from object `p` of type `ty` toward its root: no Cell on
+/// the way to the view found. A root that is no view (a name, a call)
+/// ends it before a Cell is looked for.
 fn throughFrom(self: *Checker, first: Sexp, first_ty: TypeId) Error!bool {
     var p = first;
     var ty = first_ty;
     var depth: u32 = 0;
     while (depth < 64) : (depth += 1) {
         if (self.isPoison(ty)) return false;
-        if (isViewType(self, ty)) return !sigilBase(self, p) and try isStart(self, p, 0);
+        if (isViewType(self, ty)) return !sigilBase(self, p) and try isStart(self, p, 0) and !cellBefore(self, first, first_ty, p);
         if (!p.isKind(.member) and !p.isKind(.index)) return false;
-        if (isCellValue(self, ty)) return false;
+        p = ir.get(p, .object);
+        ty = self.ctx.typeOf(p) orelse return false;
+    }
+    return false;
+}
+
+/// Whether a Cell value stands on the path from `first`, typed
+/// `first_ty`, to `view`, a part of it (`throughFrom`).
+fn cellBefore(self: *Checker, first: Sexp, first_ty: TypeId, view: Sexp) bool {
+    var p = first;
+    var ty = first_ty;
+    while (!CompatCheck.sameSite(p, view)) {
+        if (isCellValue(self, ty)) return true;
         p = ir.get(p, .object);
         ty = self.ctx.typeOf(p) orelse return false;
     }
@@ -862,9 +871,9 @@ fn redundant(self: *Checker, read: Sexp, operand: Sexp, ty: TypeId) Error!bool {
 /// needs none: `ViewCheck.viewsBranch`). `kind` is the view's: a write
 /// view takes its `!` on each branch as written.
 pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!void {
-    if (!sema.projection or kind != .read or operand != .list or made(self, operand)) return;
+    if (!sema.projection or kind != .read or operand != .list) return;
     const root = branchRoot(operand);
-    if (root == .nil) return;
+    if (root == .nil or made(self, operand)) return;
     try spread(self, root, true);
 }
 

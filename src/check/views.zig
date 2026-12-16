@@ -1348,6 +1348,15 @@ pub fn rejectResourceTemporary(self: *Checker, operand: Sexp, ty: TypeId) Error!
 
 pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     const obj = ir.Member.object(e);
+    // The place the projection made `?e` of, its object typed as found,
+    // where it was found no module, number type, or type to name.
+    if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| {
+        const saved = self.expect.in_place;
+        defer self.expect.in_place = saved;
+        self.expect.in_place = obj;
+        self.expect.view_used = obj;
+        return CallCheck.memberOf(self, e, obj, obj_ty);
+    };
     const field_node = ir.Member.name(e);
     const field = self.text(field_node);
     const pos = srcPos(field_node, self.startOf(obj));
@@ -1368,8 +1377,6 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     // is taking a part of its parent, which the ownership checker
     // rejects.
     self.expect.view_used = obj;
-    // The place the projection made `?e` of, its object typed as found.
-    if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| return CallCheck.memberOf(self, e, obj, obj_ty);
     const saved_path_object = self.expect.path_object;
     defer self.expect.path_object = saved_path_object;
     self.expect.path_object = obj;
