@@ -235,6 +235,14 @@ test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.
 test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
 test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects prod-strict `Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied (`Wrap.get` copies `@v`, a `T` reached through the read view `@`)
 
+# A generic body that returns a `match` binding read in place over a view
+# of a local (`lv = ?l; match lv.o`, a branch with `?l`, `getw(?l).o`)
+# returns a view of the local; the oracle's in-place header read carries
+# no loan on it into the `return` (final review M1; 0.7.5 item 7).
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_view_of_it.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_branch.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_call.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
+
 # The rest are rejections the compiler makes and the oracle does not. The
 # oracle checks the ownership core (Core §1 to §7) on lowered functions,
 # and these rest on what it does not read: a signature's `from` and

@@ -1481,3 +1481,74 @@ fail "a payload returned from a branch of read view parameters keeps the caller'
     s = f(?x, ?y, true)
     x = W(e: .b)
     print(s)
+
+fail "a generic body returns no `match` binding that views a local through a view of it", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `lv = ?l` views the local `l`, so `v`, which `match lv.o` binds, does
+  # too: returning it would outlive `l`. The reference checker does not
+  # see this yet (test/oracle/differences).
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "a generic body returns no `match` binding that views a local through a branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `?(a if c else ?l).o` may be `l`'s, so returning `v` may return a
+  # view of the local `l`.
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match ?(a if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "a generic body returns no `match` binding that views a local through a call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `getw(?l).o` is reached through a view of the local `l`, so `v` is
+  # one of `l` too.
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun getw[T](w: ?W[T]) -> ?W[T] from w
+    w
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match getw(?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
