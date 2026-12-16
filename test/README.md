@@ -383,7 +383,7 @@ are cases of `test/rig/ownership-names.rig.test`. By hand:
 
 ```bash
 test/views/views.py                        # the sample, one shard
-mete run -l rig:views -n 64 -t 60m -- test/views/views.py --set full --shard mete
+ripsaw run -l rig:views -n 64 -t 60m -- test/views/views.py --set full --shard ripsaw
 test/views/views.py --set full --report    # the last run's shards: + new, - gone
 test/views/views.py --set full --update    # rewrite known.txt's lines they covered
 test/views/views.py --apply FILE           # apply a report's +/- lines (burst's)

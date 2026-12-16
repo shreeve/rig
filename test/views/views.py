@@ -6,7 +6,7 @@ gives it, held to that verdict and to test/views/known.txt.
     test/views/views.py                      # the sample, every step, one shard
     test/views/views.py --set full           # every program (by hand: hours of CPU)
     test/views/views.py --shard 3/8          # the families that hash to shard 3 of 8
-    test/views/views.py --shard mete         # shard METE_INDEX of METE_COUNT (mete run -n)
+    test/views/views.py --shard ripsaw       # RIPSAW_INDEX of RIPSAW_COUNT (ripsaw run -n)
     test/views/views.py --steps check,zig    # only those steps (check, run, oracle, zig)
     test/views/views.py --report             # the last run's findings against known.txt,
                                              # every shard's: `+ CLASS ID  # what` new, `- CLASS ID` gone
@@ -900,7 +900,7 @@ def shard(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--set", choices=("sample", "full"), default="sample")
-    ap.add_argument("--shard", default="1/1", help="K/N, or `mete` for METE_INDEX/METE_COUNT")
+    ap.add_argument("--shard", default="1/1", help="K/N, or `ripsaw` for RIPSAW_INDEX/RIPSAW_COUNT")
     ap.add_argument("--steps", default=",".join(STEPS))
     ap.add_argument("--rig", default=os.path.join(ROOT, "bin", "rig"))
     ap.add_argument("--oracle", default=os.path.join(ROOT, "bin", "rig-oracle"))
@@ -924,7 +924,11 @@ def main():
     args.steps = [s for s in args.steps.split(",") if s]
     if set(args.steps) - set(STEPS):
         ap.error(f"--steps: each is one of {', '.join(STEPS)}")
-    sh = f"{os.environ['METE_INDEX']}/{os.environ['METE_COUNT']}" if args.shard == "mete" else args.shard
+    sh = args.shard
+    if sh == "ripsaw":
+        if not (os.getenv("RIPSAW_INDEX") and os.getenv("RIPSAW_COUNT")):
+            ap.error("--shard ripsaw needs a task started with ripsaw run -n N")
+        sh = f"{os.environ['RIPSAW_INDEX']}/{os.environ['RIPSAW_COUNT']}"
     m = re.fullmatch(r"(\d+)/(\d+)", sh)
     if not m or not 1 <= int(m[1]) <= int(m[2]):
         ap.error("--shard is K/N, 1 <= K <= N")

@@ -193,7 +193,7 @@ const usage =
     \\  RIG_UNIT_LAUNCHER
     \\                   A command, split on spaces, that a split build
     \\                   (--units=N, N > 1) runs each unit's Zig compile
-    \\                   under: `mete run --` runs `mete run -- zig
+    \\                   under. `ripsaw run --` runs `ripsaw run -- zig
     \\                   build-obj ...`. The link, and a build of one
     \\                   unit, run Zig directly
     \\  RIG_RUN_STARTED  A file run and test delete at once, and create
