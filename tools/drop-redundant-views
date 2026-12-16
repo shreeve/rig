@@ -26,7 +26,10 @@ edited there. Each program that reads it (a root) is emitted, flag on,
 before and after: debug (`rig emit`, or `rig test` for a root with no
 `sub main`) and --release (`rig build --release`, or `rig test
 --release`, with ZIG set to a stand-in that fails, so Rig writes its
-package and nothing is compiled). Every file of every package must be
+package and nothing is compiled). That is the real release Zig: `rig
+emit --release` is a usage error, and the one emit input a release build
+changes is `places` (src/main.zig, emitPackage: no place marks, no site
+table; a release build is never split into units). Every file of every package must be
 byte-identical, with one exception that is checked exactly, not loosely:
 a debug package's site table, and any `FILE.rig:LINE:COL` text, name Rig
 columns, and a removed `?` moves the columns after it on its line one to
