@@ -329,7 +329,7 @@ obj Note
 
 fun count(n: ?^Note?) -> Int
   if n as x
-    1 + count(?x.next)
+    1 + count(x.next)
   else
     0
 

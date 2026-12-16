@@ -4489,7 +4489,7 @@ obj Name: Eq + Hash + Print
 
   sub print(?@, out: !Printer)
     !out.text("Name ")
-    !out.value(?@text)
+    !out.value(@text)
 
 obj Version: Ord
   major: Int
@@ -12459,9 +12459,9 @@ sub insert(slot: !^Node?, key: Int)
 
 sub walk(slot: ?^Node?)
   if slot as n
-    walk(?n.left)
+    walk(n.left)
     print(n.key)
-    walk(?n.right)
+    walk(n.right)
 
 sub main()
   root: ^Node? = none

@@ -200,12 +200,12 @@ fun big_int_set_string(s: ?String) -> BigInt?
 # Go: (std) math/big/int.go:542 Int.Float64: the float64 nearest `x`,
 # ties to even.
 fun big_int_float64(x: ?BigInt) -> Float
-  n = nat_bit_len(?x.abs)
+  n = nat_bit_len(x.abs)
   return 0.0 if n == 0
 
   # Fast path: no more than 53 significant bits.
-  if n <= 53 or n < 64 and n - nat_trailing_zero_bits(?x.abs) <= 53
-    f = Float(nat_low64(?x.abs))
+  if n <= 53 or n < 64 and n - nat_trailing_zero_bits(x.abs) <= 53
+    f = Float(nat_low64(x.abs))
     return -f if x.neg else f
 
   # Go `new(Float).SetInt(x).Float64()`: SetInt is exact at its
@@ -217,7 +217,7 @@ fun big_int_float64(x: ?BigInt) -> Float
 # (Go: (std) math/big/float.go:601 SetInt and float.go:961 Float64, for
 # an integer of at least 2^53, so never a subnormal).
 fun big_int_to_float_prec(x: ?BigInt, prec: Int) -> Float
-  first = nat_round(?x.abs, prec)
+  first = nat_round(x.abs, prec)
   second = nat_round(?first.mant, 53)
   # At most 2^53, so exact.
   f = Float(nat_low64(?second.mant))
@@ -451,7 +451,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += nat_add(?pa[j].abs, ?pb[j].abs).len
+        t += nat_add(pa[j].abs, pb[j].abs).len
       t
     ), measure(|?a, ?b, n|
       t = 0
@@ -464,7 +464,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += nat_mul(?pa[j].abs, ?pb[j].abs).len
+        t += nat_mul(pa[j].abs, pb[j].abs).len
       t
     ), measure(|?a, ?b, n|
       t = 0
@@ -477,7 +477,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += nat_shl(?pa[j].abs, 77).len
+        t += nat_shl(pa[j].abs, 77).len
       t
     ), measure(|?a, n|
       t = 0
@@ -490,7 +490,7 @@ sub main()
       t = 0
       for i in 0..n
         j = i % K
-        t += nat_shr(?pa[j].abs, 37).len
+        t += nat_shr(pa[j].abs, 37).len
       t
     ), measure(|?a, n|
       t = 0
