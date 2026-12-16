@@ -152,7 +152,9 @@ RIG
 out=$(fixes --apply kept 2>err.txt)
 expect_rc $? 0 "names kept from a header: $(cat err.txt)"
 expect_eq "$(sed -n 5p kept/lib.rig)" "    best = ?line if line.len > best.len" "a name kept in a module"
-expect_eq "$(sed -n 12p kept/main.rig)" "    .named(n) => return ?n" "a payload returned"
+# `match o.item` over `o: ?Out` reads `?o.item` (a place reached through a
+# read view is one), so the payload it binds is a read view already.
+expect_eq "$(sed -n 12p kept/main.rig)" "    .named(n) => return n" "a payload returned"
 expect_eq "$(sed -n 19,25p kept/main.rig)" '    !seen.push(?line)
   for line in ?text.lines()
     !seen.push(line)

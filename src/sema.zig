@@ -16011,9 +16011,10 @@ pub fn maybeDropGlue(ctx: *const SemContext, ty: TypeId) bool {
 
 /// An answer about a type that may hold a type parameter by value:
 /// `depends` when each instance answers for itself.
-/// The implicit read-view projection (`check/projection.zig`), an
-/// experiment the switch `RIG_PROJECTION=1` turns on for the process.
-pub var projection: bool = false;
+/// The implicit read-view projection (`check/projection.zig`): on unless
+/// `RIG_PROJECTION=0` turns it off for the process (kept for one release,
+/// to compare and to bisect).
+pub var projection: bool = true;
 /// With the projection on, `RIG_PROJECTION_STATS=1` prints each written
 /// `?` it makes redundant (`Projection.noteWritten`): a count, no more.
 pub var projection_stats: bool = false;

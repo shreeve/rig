@@ -171,8 +171,10 @@ fail "a chain's result that is kept keeps its `?`", "3:6: `t.lines()` keeps a vi
   xs = t.lines().collect()
   print(xs.len)
 
-fail "a returned view is marked where it is made", "7:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "10:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "14:17: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", "15:15: `head(b.l)` keeps a view of `b.l` in the value it returns; write `head(?b.l)`", errors: 4
-  # As the function's last statement too, and on each branch.
+test "a returned view through a read view is returned as it is", "two\nc\nx x x"
+  # `b.l` is reached through the read view `b`, so it is one: `head(b.l)`
+  # returns a view of the caller's list, with no mark, as the function's
+  # last statement too, and on each branch.
   obj B
     l: List[String]
   fun head(a: ?List[String]) -> ?String
@@ -188,6 +190,7 @@ fail "a returned view is marked where it is made", "7:15: `head(b.l)` keeps a vi
       return head(b.l)
     return head(b.l)
   b = B(l: List())
+  !b.l.push(String("x"))
   print(one(b), two(b), each(b, true))
 
 test "a read view held already is returned as it is", "ab ab ab ab"
@@ -212,7 +215,9 @@ test "a read view held already is returned as it is", "ab ab ab ab"
   t = String("cd")
   print(same(s), last(s), either(s, t, true), branch(t, s, false))
 
-fail "a returned place is viewed with `?`, on each branch", "6:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "9:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:5: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "12:21: returning a view of `@n` keeps it, so it is written `?@n`", "16:12: returning a view of `@n` keeps it, so it is written `?@n`", "20:12: returning a view of `@n` keeps it, so it is written `?@n`", "21:12: returning a view of `@a[i]` keeps it, so it is written `?@a[i]`", "24:12: returning a view of `@a` keeps it, so it is written `?@a`", errors: 8
+test "a returned place through a `?@` self is returned as it is", "x x x a a 1"
+  # Through a `?@` self, `@a[i]`, `@n` and `@a` are read views already, so
+  # each is returned as it is, on each branch too.
   obj P
     a: List[String]
     n: String
@@ -238,7 +243,9 @@ fail "a returned place is viewed with `?`, on each branch", "6:12: returning a v
     fun six(?@) -> ?List[String]
       return @a
 
-  print(P(a: List(), n: String("a")).one(0))
+  p = P(a: List(), n: String("a"))
+  !p.a.push(String("x"))
+  print(p.one(0), p.two(0), p.three(0, true), p.three(0, false), p.five(0), p.six().len)
 
 fail "a view of what the function owns is not returned, marked or not", "9:10: cannot return a view of `s`, which belongs to this function", "13:10: cannot return a view of `p`, which belongs to this function", "16:10: cannot return a view of `p`: a parameter taken by value belongs to this function and ends with it; take `p: ?P` to return a view of the caller's value", "21:15: cannot return a view of `xs`, which belongs to this function", errors: 4
   obj P

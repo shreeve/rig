@@ -280,7 +280,7 @@ fail "review-box-p155", "cannot reassign `h` while a read view of it is still in
     h = H(h2: H2(r: none))
     print(x.n)
 
-fail "review-box-p158", "`h.rinner().r` owns a `^R?`, which can't be copied by `=`: write `?h.rinner().r` to view it"
+fail "review-box-p158", "cannot reassign `h` while a read view of it is still in use", errors: 1
   obj R
     n: Int
 

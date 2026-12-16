@@ -512,7 +512,7 @@ test "audit-typecheck-t3", "1"
   k = P.mk
   print(k().x)
 
-fail "audit-typecheck-w1", "`w.f` is a `*N` handle, which can't be copied by `=`: write `+w.f` for another handle or `?w.f` to view it"
+fail "audit-typecheck-w1", "cannot move out of `w.f`: `w` is a view", errors: 1
   obj N
     v: Int
 

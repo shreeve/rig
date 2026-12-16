@@ -650,7 +650,7 @@ test "generic instance unit variant", '''
   e = empty(Res(n: 1))
   print(e)
 
-fail "generic payload view moved", "24:23: cannot move out of `v`: it is a view of `get(o)`", "30:14: cannot move out of `v`: it is a view of `o if c else o2`", "36:8: cannot move out of `v`: it is a view of `getw(w).o`", "43:14: cannot move out of `x`: it is a view of `getw(w).o`", errors: 4
+fail "generic payload view moved", "24:23: cannot move out of `v`: it is a view of `get(o)`", "30:14: cannot move out of `v`: it is a view of `o if c else o2`", "36:8: cannot move out of `v`: it is a view of `getw(w).o`", errors: 3
   # A `match` binding of a `T` in a value the match reads without taking
   # it is a view of that value, whatever the subject: a view a call
   # returns, a branching value, or a field or element of either, as of a
@@ -690,16 +690,29 @@ fail "generic payload view moved", "24:23: cannot move out of `v`: it is a view 
         <d
       _ => <d
 
-  fun whole[T](w: ?W[T]) -> Opt[T]
-    match getw(w).o
-      x =>
-        return x
-
   o: Opt[Int] = .some(v: 1)
   w: W[Int] = W(o: .some(v: 2))
   print(moved(?o, 0))
   print(returned(?o, ?o, true, 0))
   print(dropped(?w, 0))
+
+fail "a whole match subject through a read view is a view, not moved", "cannot move out of `x`: it is a view of `getw(w)`", errors: 1
+  # `getw(w).o` is reached through the read view `getw(w)`, so it is one,
+  # and a name binding the whole subject is a view of it: returning it
+  # moves out of a view. (Kept apart from the case above: this one is
+  # rejected while checking types, which stops the ownership checks.)
+  enum Opt[T]
+    some(v: T)
+    nothing
+  obj W[T]
+    o: Opt[T]
+  fun getw[T](w: ?W[T]) -> ?W[T] from w
+    w
+  fun whole[T](w: ?W[T]) -> Opt[T]
+    match getw(w).o
+      x =>
+        return x
+  w: W[Int] = W(o: .some(v: 2))
   _ = whole(?w)
 
 fail "generic stores a view where none may go", "13:7: `cell[?List[Int]]` instantiates `Cell[?List[Int]]`", "13:17: `signal[?List[Int]]` instantiates `Signal[?List[Int]]`", errors: 2

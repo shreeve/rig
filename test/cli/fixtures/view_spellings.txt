@@ -1066,24 +1066,34 @@ fun names() -> List[String]
   !l.push(text())
   <l
 
+sub main()
+  l = names()
+  a = match ¡l
+    [v, ..] => ¿v
+    _ => "none"
+  print(a)
+=== a name a header binds through a read view is one, kept with no `?`
+obj P
+  name: String
+  n: Int
+
+fun text() -> String
+  String("a long enough text:b\nand its second line")
+
 fun longest(p: ?P) -> ?String
-  match ¡p.name
+  match ¿p.name
     "" => "none"
     v => ¿v
 
 fun pick(p: ?P) -> ?String
   if p.name[1..] matches "x"
     return "x"
-  match ¡p.name[1..]
+  match ¿p.name[1..]
     v => return ¿v
 
 sub main()
-  l = names()
-  a = match ¡l
-    [v, ..] => ¿v
-    _ => "none"
   p = P(name: text(), n: 1)
-  print(a, longest(?p), pick(?p))
+  print(longest(?p), pick(?p))
 === a name kept while its owner changes ! 33: cannot change `l` while a read view of it is still in use
 enum Item
   named(n: String)

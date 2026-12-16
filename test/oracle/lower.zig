@@ -1521,7 +1521,7 @@ const Lowerer = struct {
         // reads a place's: each binding sees its
         // payload through the view (Core s1), and a generic body's copy
         // of one is the instance's question where the binding is used.
-        const in_place = how == .read and self.kinds.generic and (!value.isKind(.read) or self.viewsHeldView(value));
+        const in_place = how == .read and self.kinds.generic and (!value.isKind(.read) or self.viewsHeldView(value) or self.partOfHeldView(value));
         if (!value.isKind(.write) and !self.isPlaceSyntax(named)) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
         const h = try self.hold(v, "the `as` value", pos);
         try self.popRegion(pos);
@@ -1663,12 +1663,31 @@ const Lowerer = struct {
         const operand = ir.Read.operand(value);
         if (!operand.isKind(.member) and !operand.isKind(.index)) return false;
         const root = chainRoot(operand);
+        if (root.isKind(.@"if")) return self.branchOfReadViews(root);
         if (!root.isKind(.call)) return false;
         const ty = self.ctx.typeOf(root) orelse return false;
         // Only a read view (Core §3's `?pass(xs)[0]`): a part of a slice
         // or a `?String` a call returns is a copy the header holds, as
         // the compiler has it.
         return self.ctx.types.get(ty) == .read_view;
+    }
+
+    /// Whether `e`, `a if c else b`, is a read view on every branch
+    /// (`?a if c else ?b`, or names that hold read views): a part of it
+    /// is in what those views see, a read view of each branch (Core §3,
+    /// joins), not in a temporary the header made.
+    fn branchOfReadViews(self: *Lowerer, e: Sexp) bool {
+        const els = ir.If.@"else"(e);
+        if (els == .nil) return false;
+        for ([2]Sexp{ blockTail(ir.If.then(e)), blockTail(els) }) |leaf| {
+            if (leaf.isKind(.@"if")) {
+                if (!self.branchOfReadViews(leaf)) return false;
+                continue;
+            }
+            const ty = self.ctx.typeOf(leaf) orelse return false;
+            if (self.ctx.types.get(ty) != .read_view) return false;
+        }
+        return true;
     }
 
     fn madeSubject(self: *Lowerer, named: Sexp) bool {

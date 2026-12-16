@@ -486,7 +486,9 @@ pub fn main(init: std.process.Init) !void {
     const allocator = std.heap.smp_allocator;
     const io = init.io;
     const env: Env = .{ .map = init.environ_map };
-    sema.projection = env.flag("RIG_PROJECTION");
+    // The read-view projection is the rule; `RIG_PROJECTION=0` turns it
+    // off for this release, to compare and to bisect.
+    sema.projection = !std.mem.eql(u8, env.get("RIG_PROJECTION") orelse "1", "0");
     sema.projection_stats = sema.projection and env.flag("RIG_PROJECTION_STATS");
     sema.projection_verify = sema.projection and env.flag("RIG_PROJECTION_VERIFY");
     const args = try init.minimal.args.toSlice(allocator);

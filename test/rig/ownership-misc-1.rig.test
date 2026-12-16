@@ -2493,7 +2493,7 @@ fail "branch write view places passed", "9:7: cannot make a write view of `a if 
   y = 2
   f(!x, !y, true)
 
-fail "branch write views narrowed to read", "18:10: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "19:13: a view of `a` is kept here, so it is written `?a`", "19:25: a view of `b` is kept here, so it is written `?b`", "25:10: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", errors: 4
+fail "branch write views narrowed to read", "18:10: `sl(a if c else b)` keeps a view of `a` while `s` lives; write `sl(?a if c else ?b)`", "19:13: a view of `a` is kept here, so it is written `?a`", "19:25: a view of `b` is kept here, so it is written `?b`", "25:10: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`", errors: 4
   # A write view that goes where a read view does becomes a read view where
   # it stands: a branch of names holding write views, or `o?` of one, gets
   # a read view through each branch, so the view of the name taken is kept.
@@ -6257,7 +6257,7 @@ fail "labeled break carries move", "use of `rc` after move"
       break $outer
   print(rc.payload)
 
-fail "a view of a branch of places", "31:9: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "35:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "39:17: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "42:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b)[0].o`", "46:9: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?(?a if c else ?b)[0].v`", "50:11: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "55:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "60:11: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?(?a if c else ?b).e`", "65:8: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?(?a if c else ?b).o`", "69:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b).o`", "74:15: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "79:9: cannot make a view of `o ?? !d`: it may be `o`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?o ?? !d`", "83:9: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", errors: 13
+fail "a view of a branch of places", "37:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "44:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b)[0].o`", "57:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "71:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b).o`", "76:15: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "81:9: cannot make a view of `o ?? !d`: it may be `o`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?o ?? !d`", errors: 6
   # A branch is a value, never a place: a view (`?` or `!`) of a branch
   # (`a if c else b`, `a ?? b`, `e catch h`, `e?`, `e!`), or of a path
   # of fields, elements, and method calls from one, stands only where
@@ -6266,7 +6266,9 @@ fail "a view of a branch of places", "31:9: cannot make a view of `a if c else b
   # copy of that leaf's value, a write view included (Core §3: a view of
   # a branching value that may be a name's is planned). A view is made
   # of each branch instead, in a statement, an argument, a method's
-  # self, and every header.
+  # self, and every header. A read view of a branch of `if`/`else` is
+  # a read view of each branch (`?(a if c else b)` is `?a if c else ?b`),
+  # so only the write views, and `??` with a write view, stay rejected.
 
   obj Res
     n: Int
@@ -6345,9 +6347,10 @@ fail "a view of a branch of places", "31:9: cannot make a view of `a if c else b
 
   pass
 
-fail "a view of a branch names the owner", "9:11: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of", "15:14: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 2
+fail "a view of a branch names the owner", "10:11: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of", errors: 1
   # A view of a branching value that may be a value a name holds would
-  # view a copy of it: make a view of each branch instead.
+  # view a copy of it: make a view of each branch instead. `?(a if c
+  # else b)` is that already, `?a if c else ?b`; `?o?` is not.
 
 
   fun size(s: ?String) -> Int
@@ -10788,9 +10791,10 @@ test "take hint applied", '''
   x = <h.o
   print(x == none)
 
-fail "take hint where take allowed", "12:7: `p.o` owns a `Bag?`, which can't be copied by `=`: write `+p.o` to clone it or `?p.o` to view it", "16:7: `rc.o` owns a `Bag?`, which can't be copied by `=`: write `+rc.o` to clone it or `?rc.o` to view it", "20:7: `h.o` owns a `Bag?`, which can't be copied by `=`: write `<h.o` to move it out, `+h.o` to clone it, or `?h.o` to view it", "25:7: `h.o` owns a `Bag?`, which can't be copied by `=`: write `<h.o` to take it out (leaving `none`), `+h.o` to clone it, or `?h.o` to view it", "29:7: `p.o` owns a `Bag?`, which can't be copied by `=`: write `<p.o` to take it out (leaving `none`), `+p.o` to clone it, or `?p.o` to view it", errors: 5
+fail "take hint where take allowed", "17:7: `rc.o` owns a `Bag?`, which can't be copied by `=`: write `+rc.o` to clone it or `?rc.o` to view it", "21:7: `h.o` owns a `Bag?`, which can't be copied by `=`: write `<h.o` to move it out, `+h.o` to clone it, or `?h.o` to view it", "26:7: `h.o` owns a `Bag?`, which can't be copied by `=`: write `<h.o` to take it out (leaving `none`), `+h.o` to clone it, or `?h.o` to view it", "30:7: `p.o` owns a `Bag?`, which can't be copied by `=`: write `<p.o` to take it out (leaving `none`), `+p.o` to clone it, or `?p.o` to view it", errors: 4
   # The copy rejection offers `<p.o` to take an optional field out only
-  # where the take is accepted: not through a read view or a shared handle;
+  # where the take is accepted: not through a shared handle (through a
+  # read view, `p.o` is a read view already, so nothing is copied);
   # out of a parameter, which is fixed, `<h.o` moves the field (Core §5).
 
   obj Bag
@@ -10886,9 +10890,9 @@ test "take optional field", '''
   print((!s).pop(), (!s).pop())
   print("end")
 
-fail "a view of a branch to a generic with its type inferred", "7:10: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", errors: 1
-  # Inference checks the argument quietly first; the check that reports
-  # decides the view again, so its error is not lost with the quiet one's.
+test "a view of a branch to a generic with its type inferred", "1"
+  # `?(a if c else b)` is `?a if c else ?b`, so it is accepted; inference
+  # checks the argument quietly first, and the check that reports agrees.
   fun look[T](x: ?T) -> Int
     1
 
@@ -10897,7 +10901,8 @@ fail "a view of a branch to a generic with its type inferred", "7:10: cannot mak
 
   print(pick(String("a"), String("b"), true))
 
-fail "a view of a branch to a generic with its type given", "cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 1
+test "a view of a branch to a generic with its type given", "1"
+  # `?(a if c else b)` is `?a if c else ?b`, with the type given too.
   fun look[T](x: ?T) -> Int
     1
 
@@ -10906,7 +10911,8 @@ fail "a view of a branch to a generic with its type given", "cannot make a view 
 
   print(pick(String("a"), String("b"), true))
 
-fail "a view of a branch in a closure given to a generic", "cannot make a view of `s if x > 0 else t`: it may be `s`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?s if x > 0 else ?t`", errors: 1
+test "a view of a branch in a closure given to a generic", "2"
+  # `?(s if x > 0 else t)` is `?s if x > 0 else ?t`, in a closure too.
   fun look(x: ?String) -> Int
     x.len
 

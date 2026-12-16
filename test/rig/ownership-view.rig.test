@@ -735,7 +735,7 @@ fail "a plain value viewed bare is a temporary", "28:12: a view of the temporary
 
   pass
 
-fail "a branch viewed in place names the fix of each leaf", "24:11: cannot make a view of `o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; drop the sigil: passed bare, `o ?? 2` is plain data, which the call views as a copy", "25:11: cannot make a view of `a if c else o ?? 2`: it may be `a`, a value a name holds, which a view of the branching value would copy; drop the sigil", "26:5: cannot make a write view of `o ?? a`: it may be `o`, a value a name holds, which a view of the branching value would copy; view each branch: `!a`, and what it unwraps in a header, `if !o as x`", "27:12: cannot make a view of `qo ?? Q(s: String(\"x\"))`: it may be `qo`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?qo as x`", "28:12: cannot make a view of `qq if c else qo ?? Q(s: String(\"x\"))`: it may be `qq`, a value a name holds, which a view of the branching value would copy; view each branch: `?qq`, and what it unwraps in a header, `if ?qo as x`", "29:7: cannot make a view of `a if c else o ?? 2`: it may be `a`, a value a name holds, which a view of the branching value would copy; view each branch: `?a`, and what it unwraps in a header, `if ?o as x`"
+fail "a branch viewed in place names the fix of each leaf", "24:11: cannot make a view of `o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; drop the sigil: passed bare, `o ?? 2` is plain data, which the call views as a copy", "25:11: cannot make a view of `a if c else o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; drop the sigil: passed bare, `a if c else o ?? 2` is plain data, which the call views as a copy", "26:5: cannot make a write view of `o ?? a`: it may be `o`, a value a name holds, which a view of the branching value would copy; view each branch: `!a`, and what it unwraps in a header, `if !o as x`", "27:12: cannot make a view of `qo ?? Q(s: String(\"x\"))`: it may be `qo`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?qo as x`", "28:12: cannot make a view of `qq if c else qo ?? Q(s: String(\"x\"))`: it may be `qo`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?qo as x`", "29:7: cannot make a view of `a if c else o ?? 2`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`"
   # A sigil written on a branch of plain data passed to a call is
   # dropped: passed bare, the call views a copy. Elsewhere a branch is
   # viewed branch by branch, and what `??` unwraps is viewed in a
@@ -767,10 +767,9 @@ fail "a branch viewed in place names the fix of each leaf", "24:11: cannot make 
   x = ?(a if c else o ?? 2)
   print(x)
 
-fail "a branch of plain data viewed where no read view of it goes names each branch's view", "18:15: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if c else ?b`", "18:38: cannot make a view of `a1 if c else a2`: it may be `a1`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a1 if c else ?a2`"
-  # Dropping the sigil is the fix only where the parameter is a read
-  # view of plain data: an optional view, `(?P)?`, and a slice, `[]Int`,
-  # take no copy of a bare branch, so each branch is viewed.
+test "a branch of plain data viewed where no read view of it goes names each branch's view", "1 2"
+  # `?(a if c else b)` is `?a if c else ?b`, so an optional view, `(?P)?`,
+  # and a slice, `[]Int`, take a view of a bare branch.
   obj P
     x: Int
 

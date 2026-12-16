@@ -6852,7 +6852,7 @@ fail "apis ordering that no one bound fits is the writer's", "`fun big[T]` order
 
   print(big(1, 2), big("a", "b"), big(1.5, 2.5))
 
-fail "apis ordering a type's parameter that a float instance takes is Num", "`obj Pair[A]` orders `A`s: write `[A: Num]`"
+fail "apis ordering a type's parameter that a float instance takes is Num", "`obj Pair[A]` copies a `A` and orders `A`s: write `[A: Copy + Num]`"
   # The instances of a generic type decide its bound too, written or
   # inferred.
 
