@@ -124,4 +124,32 @@ out=$(RIG_PROJECTION=1 "$RIG" check tree/main.rig 2>&1) || fail "the written tre
 # ---- a second run finds nothing left but what it put back.
 out=$(tool --rig "$PWD/rig-wrap" tree 2>err.txt)
 expect_eq "$(grep '^tree ' <<<"$out" | tr -s ' ')" "tree 1 0 1" "a second run"
+
+# ---- docs/history and docs/releases are left alone however the PATH
+# names them: here `docs`, and each of them by itself.
+mkdir -p docs/history docs/releases docs/learn
+for d in history releases learn; do
+  cat >docs/$d/r.rig <<'RIG'
+obj R
+  name: String
+
+fun nm(r: ?R) -> ?String
+  ?r.name
+
+sub main()
+  print(nm(?R(name: String("h"))))
+RIG
+done
+cp -R docs docs.before
+out=$(tool --write --rig "$RIG" docs 2>err.txt)
+expect_rc $? 0 "--write docs: $(cat err.txt)"
+expect_eq "$(grep '^docs/learn ' <<<"$out" | tr -s ' ')" "docs/learn 1 1 0" "docs/learn is edited"
+grep -q history <<<"$out" && fail "docs/history is read: $out"
+grep -q releases <<<"$out" && fail "docs/releases is read: $out"
+cmp -s docs.before/history/r.rig docs/history/r.rig || fail "docs/history was written"
+cmp -s docs.before/releases/r.rig docs/releases/r.rig || fail "docs/releases was written"
+expect_eq "$(sed -n 5p docs/learn/r.rig)" "  r.name" "docs/learn's mark"
+out=$(tool --write --rig "$RIG" docs/history docs/releases/r.rig 2>err.txt)
+grep -q "^docs" <<<"$out" && fail "naming docs/history or a file of docs/releases reads it: $out"
+cmp -s docs.before/history/r.rig docs/history/r.rig || fail "docs/history, named, was written"
 exit 0

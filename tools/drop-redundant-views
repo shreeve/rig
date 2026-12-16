@@ -7,9 +7,9 @@ program emits stays the same.
 A PATH is a directory (every `.rig` and `.md` file under it), a `.rig`
 file, or a Markdown file, whose ```rig blocks alone are read and edited.
 Anything under a folder named `test` is skipped: the suite keeps both
-spellings there as twins. Under a directory, docs/history and
-docs/releases are skipped too (superseded), as are hidden folders,
-`.zig-cache`, and `zig-out`.
+spellings there as twins. Anything under docs/history or docs/releases
+is skipped too (superseded), however the PATH names it (`docs`, `.`,
+`docs/history`), as are hidden folders, `.zig-cache`, and `zig-out`.
 
 Which marks: the compiler says. With RIG_PROJECTION=1 and
 RIG_PROJECTION_STATS=1, checking a program prints each written `?` the
@@ -109,22 +109,27 @@ class Tree:
         return text.replace(self.work + os.sep, "" if self.top is None else self.top.rstrip(os.sep) + os.sep)
 
 
+def superseded(path):
+    """Whether `path` is in docs/history or docs/releases, read from its
+    absolute path, so whatever PATH reached it."""
+    parts = os.path.abspath(path).split(os.sep)
+    return any(a == "docs" and b in ("history", "releases") for a, b in zip(parts, parts[1:]))
+
+
 def walk(path):
     """The `.rig` and `.md` files under directory `path`, and those
     skipped as tests."""
     out, tests = [], []
     for d, dirs, names in os.walk(path):
-        rel = os.path.relpath(d, path)
         keep = []
         for x in sorted(dirs):
-            sub = os.path.normpath(os.path.join(rel, x))
             if x.startswith(".") or x in SKIP_DIRS - {"test"}:
                 continue
             if x == "test":
                 for d2, _, n2 in os.walk(os.path.join(d, x)):
                     tests += [os.path.join(d2, n) for n in n2 if n.endswith(".rig") or n.endswith(".md")]
                 continue
-            if sub.replace(os.sep, "/").endswith(("docs/history", "docs/releases")):
+            if superseded(os.path.join(d, x)):
                 continue
             keep.append(x)
         dirs[:] = keep
@@ -593,6 +598,8 @@ def main():
             sys.exit(2)
         if under_test(path):
             skipped_tests.append(path)
+            continue
+        if superseded(path):
             continue
         if os.path.isdir(path):
             found, tests = walk(path)
