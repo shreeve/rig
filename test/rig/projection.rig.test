@@ -1,0 +1,1586 @@
+# The implicit read-view projection: a place reached through a read view
+# is itself a read view, read as if written `?x`; plain data is still
+# copied.
+
+test "a field of a read view parameter, returned", "a!"
+  obj R
+    name: String
+    n: Int
+
+  fun nm(r: ?R) -> ?String
+    r.name
+
+  sub main()
+    r = R(name: String("a!"), n: 1)
+    print(nm(?r))
+
+test "a field kept in a binding, then the owner changes after its last use", "a! b!"
+  obj R
+    name: String
+
+  fun first(r: ?R) -> ?String
+    k = r.name
+    k
+
+  sub main()
+    rr = R(name: String("a!"))
+    k = first(?rr)
+    a = +k
+    rr = R(name: String("b!"))
+    print(a, rr.name)
+
+test "an element's field through a loop over a read view", "r1!"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("r0!")))
+    !rs.push(R(name: String("r1!")))
+    k: ?String = "q"
+    for r in ?rs
+      k = r.name
+    print(k)
+    !rs.clear()
+
+test "an index then a field, and a slice of a field", "x1 1!"
+  obj R
+    xs: List[String]
+    name: String
+
+  fun f(rs: ?List[R]) -> ?String
+    rs[0].xs[1]
+
+  fun g(r: ?R) -> ?String
+    r.name[1..]
+
+  sub main()
+    rs = List[R]()
+    xs = List[String]()
+    !xs.push(String("x0"))
+    !xs.push(String("x1"))
+    !rs.push(R(xs: <xs, name: String("a1!")))
+    print(f(?rs), g(?rs[0]))
+
+test "a method of a field of self, in a read method", "i! x!"
+  obj In
+    name: String
+
+    fun nam(?@) -> ?String
+      ?@name
+
+  obj Q
+    inn: In
+    xs: List[String]
+
+    fun g(?@) -> ?String
+      @inn.nam()
+
+    fun h(?@) -> ?String
+      @xs[0]
+
+  sub main()
+    q = Q(inn: In(name: String("i!")), xs: List[String]())
+    !q.xs.push(String("x!"))
+    print(?q.g(), ?q.h())
+
+test "a field given to a call, and a method on a field, kept", "a! a!"
+  obj In
+    name: String
+
+  obj R
+    inn: In
+    name: String
+
+  fun nm(i: ?In) -> ?String
+    ?i.name
+
+  fun f(r: ?R) -> ?String
+    k = nm(r.inn)
+    k
+
+  fun g(r: ?R) -> ?String
+    k = r.name.trim()
+    k
+
+  sub main()
+    r = R(inn: In(name: String("a!")), name: String("a!"))
+    print(f(?r), g(?r))
+
+test "an array of projected places", "a i"
+  obj In
+    name: String
+
+  obj R
+    name: String
+    inn: In
+
+  sub main()
+    rr = R(name: String("a"), inn: In(name: String("i")))
+    r = ?rr
+    a = [r.name, r.inn.name]
+    print(a[0], a[1])
+
+test "a generic body over a read view of a Box", "7 s!"
+  obj Box[T]
+    value: T
+
+  fun get[T](b: ?Box[T]) -> ?T
+    b.value
+
+  sub main()
+    bi = Box(value: 7)
+    bs = Box(value: String("s!"))
+    print(get(?bi), get(?bs))
+
+test "a Map's value through a read view", "m1"
+  obj R
+    m: Map[Int, String]
+
+  fun f(r: ?R) -> ?String
+    r.m.get(1) ?? "none"
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("m1"))
+    r = R(m: <m)
+    print(f(?r))
+
+test "a header over a projected place binds views", "o! who!"
+  obj In
+    name: String
+
+  enum Tok
+    who(p: In)
+    num(n: Int)
+
+  obj R
+    o: String?
+    tk: Tok
+
+  fun f(r: ?R) -> ?String
+    if r.o as v
+      return v
+    "none"
+
+  fun g(r: ?R) -> ?String
+    match r.tk
+      .who(p) => p.name
+      .num => "num"
+
+  sub main()
+    r = R(o: String("o!"), tk: Tok.who(p: In(name: String("who!"))))
+    print(f(?r), g(?r))
+
+test "a view held in a field starts a path with that view's loans", "a b"
+  obj R
+    name: String
+
+  obj W
+    r: ?R
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    w = W(r: ?a)
+    k = w.r.name
+    w = W(r: ?b)
+    print(k, w.r.name)
+
+test "plain data is copied: an Int and a plain object", "1 2 9 9"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj R
+    n: Int
+    pt: Pt
+
+  sub main()
+    rr = R(n: 1, pt: Pt(x: 2, y: 3))
+    r = ?rr
+    n = r.n
+    pt = r.pt
+    rr = R(n: 9, pt: Pt(x: 9, y: 9))
+    print(n, pt.x, rr.n, rr.pt.x)
+
+test "a closure and a task capture a projected place", "3 3"
+  obj R
+    name: String
+
+  fun work(v: ?String) -> Int
+    v.len
+
+  sub main()
+    rr = R(name: String("abc"))
+    r = ?rr
+    k = r.name
+    c = |?k| k.len
+    j = work(r.name)&
+    print(c(), >j)
+
+test "a clone of a projected slice", "bc"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> String
+    +r.name[1..]
+
+  sub main()
+    r = R(name: String("abc"))
+    print(f(?r))
+
+fail "the owner changes while a projected view is in use", "while a read view of it is still in use"
+  obj R
+    name: String
+
+  fun nm(r: ?R) -> ?String
+    r.name
+
+  sub main()
+    rr = R(name: String("a"))
+    k = nm(?rr)
+    rr = R(name: String("b"))
+    print(k)
+
+fail "a loop's list cleared while a projected element is kept", "still in use"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k: ?String = "q"
+    for r in ?rs
+      k = r.name
+    !rs.clear()
+    print(k)
+
+fail "from an owner, keeping a view still takes a `?`", "?rr.name"
+  obj R
+    name: String
+
+  sub main()
+    rr = R(name: String("a"))
+    k = rr.name
+    print(k)
+
+fail "from a write view, a kept read view still takes a `?`", "?w.name"
+  obj R
+    name: String
+
+  sub f(w: !R)
+    k = w.name
+    print(k)
+
+  sub main()
+    rr = R(name: String("a"))
+    f(!rr)
+
+fail "a call given an owner bare is no read view to start from", "`?first(rs).name`"
+  obj R
+    name: String
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k = first(rs).name
+    print(k)
+
+fail "a local handle is no read view", "?s.name"
+  obj In
+    name: String
+
+  sub main()
+    s = *In(name: String("a"))
+    k = s.name
+    print(k)
+
+fail "no projection rescues a temporary", "pass(mkr()).name"
+  obj R
+    name: String
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  fun mkr() -> R
+    R(name: String("a"))
+
+  sub main()
+    k = pass(mkr()).name
+    print(k)
+
+fail "an owner type expected: the error offers a clone, not a view", "+r.name"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = r.name
+    s.len
+
+  sub main()
+    rr = R(name: String("a"))
+    print(f(?rr))
+
+fail "a loop over an owner, bare, binds names for use: no read view to start from", "?r.name"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    k: ?String = "q"
+    for r in rs
+      k = r.name
+    print(k)
+
+fail "a generic call given a projected place: the error offers a clone", "+r.name"
+  obj R
+    name: String
+
+  fun idv[T](x: T) -> T
+    x
+
+  fun f(r: ?R) -> Int
+    s: String = idv(r.name)
+    s.len
+
+  sub main()
+    rr = R(name: String("a"))
+    print(f(?rr))
+
+test "an optional place where a generic optional view goes", "2 2"
+  obj O
+    paths: List[String]?
+
+  fun n[T](p: (?List[T])?) -> Int
+    if p as v
+      return v.len
+    0
+
+  fun f(o: ?O) -> Int
+    n(o.paths)
+
+  fun g(o: ?O) -> Int
+    n(?o.paths)
+
+  sub main()
+    xs = List[String]()
+    !xs.push(String("a"))
+    !xs.push(String("b"))
+    o = O(paths: <xs)
+    print(f(?o), g(?o))
+
+test "a loop over a Map, a slice, and a chain, each reached through a read view", "v1 x1 x0"
+  obj R
+    m: Map[Int, String]
+    xs: List[String]
+
+  fun fm(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.m
+      k = v.value
+    k
+
+  fun fs(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.xs[1..]
+      k = v
+    k
+
+  fun fc(r: ?R) -> ?String
+    k: ?String = "none"
+    for v in r.xs.reverse()
+      k = v
+    k
+
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("v1"))
+    xs = List[String]()
+    !xs.push(String("x0"))
+    !xs.push(String("x1"))
+    r = R(m: <m, xs: <xs)
+    print(fm(?r), fs(?r), fc(?r))
+
+test "a header over a found element read with a `?` binds a view", "b!"
+  obj P
+    name: String
+    n: Int
+
+  sub main()
+    ps = List[P]()
+    !ps.push(P(name: String("a!"), n: 1))
+    !ps.push(P(name: String("b!"), n: 3))
+    k: ?String = "none"
+    if ?ps.find(|q| q.n > 2) as v
+      k = v.name
+    print(k)
+
+fail "a chain over an owner, bare, is no read view to start from", "?v.name"
+  obj R
+    name: String
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    for v in rs.reverse()
+      k = v.name
+      print(k)
+
+fail "a loop over a call given an owner bare binds names for use", "?v.name"
+  obj R
+    name: String
+
+  fun pass(rs: ?List[R]) -> ?List[R]
+    rs
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("a")))
+    for v in pass(rs)
+      k = v.name
+      print(k)
+
+fail "an owner type expected for a method's result on a projected place: a clone", "write `+r.name.trim()` to clone it"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = r.name.trim()
+    s.len
+
+  sub main()
+    rr = R(name: String(" a "))
+    print(f(?rr))
+
+test "the clone that error offers", "1"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    s: String = +r.name.trim()
+    s.len
+
+  sub main()
+    rr = R(name: String(" a "))
+    print(f(?rr))
+
+fail "a Map loop over an owner, bare, binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a")))
+    k: ?String = "q"
+    for a, v in m
+      k = v.name
+      print(a)
+    print(k)
+
+fail "a Map loop over an owner's field, bare, binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  obj MH
+    m: Map[Int, In]
+
+  sub main()
+    mh = MH(m: Map[Int, In]())
+    !mh.m.put(1, In(name: String("a")))
+    k: ?String = "q"
+    for a, v in mh.m
+      print(a)
+      k = v.name
+    print(k)
+
+fail "a Map loop over a write view binds its values for use", "?v.name"
+  obj In
+    name: String
+
+  sub f(m: !Map[Int, In], out: !List[?String]) keeps m
+    for a, v in m
+      print(a)
+      !out.push(v.name)
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a")))
+    l = List[?String]()
+    f(!m, !l)
+    print(l[0])
+
+test "a Map loop over a read view, or with its `?` written, binds views", "a! a!"
+  obj In
+    name: String
+
+  fun f(m: ?Map[Int, In]) -> ?String
+    k: ?String = "q"
+    for _, v in m
+      k = v.name
+    k
+
+  fun g(m: ?Map[Int, In]) -> ?String
+    k: ?String = "q"
+    for _, v in ?m
+      k = v.name
+    k
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    print(f(?m), g(?m))
+
+fail "a generic body returning a projected field as its type parameter: the twin's message", "write `[T: Copy]`"
+  obj Bx[T]
+    value: T
+
+  fun cp[T](b: ?Bx[T]) -> T
+    b.value
+
+  sub main()
+    b = Bx(value: 3)
+    print(cp(?b))
+
+test "a Map loop over an owner with its `?` written binds views", "a!"
+  obj In
+    name: String
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    k: ?String = "q"
+    for _, v in ?m
+      k = v.name
+    print(k)
+
+test "a Map loop over a read view held in a field of an owner or a write view binds views (Q2)", "a! a!"
+  obj In
+    name: String
+
+  obj HV
+    m: ?Map[Int, In]
+
+  fun f(w: !HV) -> ?String
+    k: ?String = "q"
+    for _, v in w.m
+      k = v.name
+    k
+
+  sub main()
+    m = Map[Int, In]()
+    !m.put(1, In(name: String("a!")))
+    hv = HV(m: ?m)
+    k: ?String = "q"
+    for _, v in hv.m
+      k = v.name
+    print(k, f(!hv))
+
+test "a field of a join of read views, only read, takes no `?`", "a a"
+  obj R
+    name: String
+
+  sub show(a: ?R, b: ?R, c: Bool, o: (?R)?)
+    print((a if c else b).name, (o ?? a).name)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?x, ?y, true, ?x)
+
+test "a loop over a List of read views binds views (Q2), as its elements are", "a"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    vs = List[?R]()
+    !vs.push(?x)
+    k: ?String = "none"
+    for v in vs
+      k = v.name
+    print(k)
+
+test "a Cell reached through a read view is a read view of it, as `?s.c` is: a change through the handle shows", "5"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    k = s.c
+    !h.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+test "a Cell kept with its `?` written is a view: a change through the handle shows", "5"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    k = ?s.c
+    !h.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+test "a handle of a Cell reached through a read view is a read view of it, as `?s.h` is", "5"
+  obj S
+    h: *Cell[Int]
+
+  sub show(s: ?S, h: *Cell[Int])
+    k = s.h
+    !h.set(5)
+    print(k.get())
+
+  sub main()
+    h = *Cell(1)
+    s = S(h: +h)
+    show(?s, +h)
+
+test "a field of a join of read views kept takes no `?`: each branch's view is kept", "b b a"
+  obj R
+    name: String
+
+  sub show(a: ?R, b: ?R, c: Bool, o: (?R)?)
+    k = (a if c else b).name
+    j = ?(a if c else b).name
+    m = (o ?? b).name
+    print(k, j, m)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?x, ?y, false, ?x)
+
+test "a `?` written over a join of owners is a `?` on each branch", "b"
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 3
+    k = ?(a if c else b).name
+    print(k)
+
+test "a `?` written over a join of an owner and a read view views each", "a b"
+  obj R
+    name: String
+
+  sub show(a: R, b: ?R, c: Bool)
+    k = ?(a if c else b).name
+    print(k, ?(b if c else a).name)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(<x, ?y, true)
+
+fail "a join of an owner and a read view, bare, is today's type error", "incompatible types `?R` and `R`"
+  obj R
+    name: String
+
+  sub show(a: R, b: ?R, c: Bool)
+    k = (b if c else a).name
+    print(k)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(<x, ?y, true)
+
+fail "a view kept of a join loans every branch's source: the second", "cannot reassign `y` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    a = ?x
+    b = ?y
+    c = x.name.len > 5
+    k = (a if c else b).name
+    y = R(name: String("c"))
+    print(k)
+
+fail "a view kept of a join loans every branch's source: the first, `?` written over owners", "cannot reassign `x` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    c = x.name.len > 5
+    k = ?(x if c else y).name
+    x = R(name: String("c"))
+    print(k)
+
+fail "a value made in a join under a `?` is viewed where it is: kept, the view of the temporary is named", "a view of the temporary `mk()` outlives its statement"
+  obj R
+    name: String
+
+  fun mk() -> R
+    R(name: String("m"))
+
+  sub main()
+    b = R(name: String("b"))
+    c = b.name.len > 3
+    print(?(mk() if c else b).name)
+    k = ?(mk() if c else b).name
+    print(k)
+
+test "a join of joins of read views, a join given to a call, and a call's view of one kept", "c 1 b"
+  obj R
+    name: String
+
+  fun id(s: ?String) -> ?String
+    s
+
+  sub show(a: ?R, b: ?R, e: ?R, c: Bool, d: Bool)
+    k = ((a if c else b) if d else e).name
+    n = (a if c else b).name.len
+    j = id((a if c else b).name)
+    print(k, n, j)
+
+  sub main()
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    z = R(name: String("c"))
+    show(?x, ?y, ?z, false, false)
+
+test "a join in a loop over a read view, and one with a name a `match` binds from read views", "r1 b"
+  obj R
+    name: String
+
+  sub show(rs: ?List[R], a: ?R, b: ?R, n: Int)
+    k: ?String = "none"
+    for r in rs
+      k = (r if r.name.len > 1 else a).name
+    v = match n
+      1 => a
+      _ => b
+    j = v.name
+    print(k, j)
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("r1")))
+    x = R(name: String("a"))
+    y = R(name: String("b"))
+    show(?rs, ?x, ?y, 2)
+
+test "a join of read views in a generic body", "2 y"
+  obj Box[T]
+    value: T
+
+  fun pick[T](a: ?Box[T], b: ?Box[T], c: Bool) -> ?T
+    k = (a if c else b).value
+    k
+
+  sub main()
+    p = Box(value: 1)
+    q = Box(value: 2)
+    s = Box(value: String("x"))
+    t = Box(value: String("y"))
+    print(pick(?p, ?q, false), pick(?s, ?t, false))
+
+test "a join with a name a loop binds over an owner is only read bare", "a"
+  obj R
+    name: String
+
+  sub show(a: ?R, rs: List[R], c: Bool)
+    for r in rs
+      print((a if c else r).name)
+
+  sub main()
+    x = R(name: String("a"))
+    rs = List[R]()
+    !rs.push(R(name: String("b")))
+    show(?x, <rs, true)
+
+fail "a join with a name a loop binds over an owner, kept, takes a `?`", "?(a if c else r).name"
+  obj R
+    name: String
+
+  sub show(a: ?R, rs: List[R], c: Bool)
+    k: ?String = "none"
+    for r in rs
+      k = (a if c else r).name
+    print(k)
+
+  sub main()
+    x = R(name: String("a"))
+    rs = List[R]()
+    !rs.push(R(name: String("b")))
+    show(?x, <rs, true)
+
+test "a join of owners given bare where a read view goes is viewed branch by branch, for the call", "3 bbb"
+  fun ln(s: ?String) -> Int
+    s.len
+
+  fun id(s: ?String) -> ?String
+    s
+
+  sub main()
+    a = String("aa")
+    b = String("bbb")
+    c = a.len > 5
+    print(ln(a if c else b), id(a if c else b))
+
+fail "a join of owners given bare, the call's view of it kept, takes the `?`s", "write `id(?a if c else ?b)`"
+  fun id(s: ?String) -> ?String
+    s
+
+  sub main()
+    a = String("aa")
+    b = String("bbb")
+    c = a.len > 5
+    k = id(a if c else b)
+    print(k)
+
+fail "a Cell field of a local handle (no read view) kept bare is still rejected, offering `?s.c`", "write `?s.c` to view it"
+  obj C
+    c: Cell[Int]
+
+  sub main()
+    s = *C(c: Cell(1))
+    h = +s
+    k = s.c
+    !h.c.set(5)
+    print(k.get())
+
+test "a Cell reached through a read view and a field held by a handle (`s.i.c`) is a read view of it", "5"
+  obj In
+    c: Cell[Int]
+
+  obj C
+    i: *In
+
+  sub show(s: ?C, h: *C)
+    k = s.i.c
+    !h.i.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(i: *In(c: Cell(1)))
+    show(?h, +h)
+
+test "a Cell reached through a handle in a field, `?` written, is a view: a change shows", "5"
+  obj In
+    c: Cell[Int]
+
+  obj C
+    i: *In
+
+  sub show(s: ?C, h: *C)
+    k = ?s.i.c
+    !h.i.c.set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(i: *In(c: Cell(1)))
+    show(?h, +h)
+
+test "an optional handle of a Cell reached through a read view is a read view of it", '''
+  1
+  0
+'''
+  obj C
+    oc: (*Cell[Int])?
+
+  sub show(s: ?C, h: *C)
+    k = s.oc
+    if k as c
+      print(c.get())
+    print(0)
+
+  sub main()
+    h = *C(oc: *Cell(1))
+    show(?h, +h)
+
+test "a handle of a Cell in a List reached through a read view is a read view of it", "5"
+  fun mkl() -> List[*Cell[Int]]
+    l = List[*Cell[Int]]()
+    !l.push(*Cell(1))
+    l
+
+  obj C
+    cs: List[*Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.cs[0]
+    !h.cs[0].set(5)
+    print(k.get())
+
+  sub main()
+    h = *C(cs: mkl())
+    show(?h, +h)
+
+test "a List of Cells reached through a read view is a read view: no Cell is copied, and a change shows", "5"
+  fun mkl() -> List[*Cell[Int]]
+    l = List[*Cell[Int]]()
+    !l.push(*Cell(1))
+    l
+
+  obj C
+    cs: List[*Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.cs
+    !h.cs[0].set(5)
+    print(k[0].get())
+
+  sub main()
+    h = *C(cs: mkl())
+    show(?h, +h)
+
+test "a Map of Cells reached through a read view is a read view", "1"
+  fun mkm() -> Map[Int, *Cell[Int]]
+    m = Map[Int, *Cell[Int]]()
+    !m.put(1, *Cell(1))
+    m
+
+  obj C
+    m: Map[Int, *Cell[Int]]
+
+  sub show(s: ?C, h: *C)
+    k = s.m
+    print(k.len)
+
+  sub main()
+    h = *C(m: mkm())
+    show(?h, +h)
+
+fail "an element of a Cell's List reached through a read view is today's error: nothing reaches inside a Cell", "cannot read or overwrite an element of a `Cell[List[String]]` in place"
+  fun mkh() -> *Cell[List[String]]
+    l = List[String]()
+    !l.push(String("x"))
+    *Cell(<l)
+
+  obj C
+    hl: *Cell[List[String]]
+
+  sub show(s: ?C, h: *C)
+    k = s.hl[0]
+    print(1)
+    print(k)
+
+  sub main()
+    h = *C(hl: mkh())
+    show(?h, +h)
+
+test "a Cell's own call on a Cell reached through a read view reads it, as before", "1 5"
+  obj C
+    c: Cell[Int]
+
+  sub show(s: ?C, h: *C)
+    a = s.c.get()
+    !h.c.set(5)
+    print(a, s.c.get())
+
+  sub main()
+    h = *C(c: Cell(1))
+    show(?h, +h)
+
+test "a plain field of a call given `?rs` is copied: the owner may change after", "30"
+  obj P
+    name: String
+    age: Int
+
+  fun first(xs: ?List[P]) -> ?P
+    ?xs[0]
+
+  sub main()
+    rs = List[P]()
+    !rs.push(P(name: String("ann"), age: 30))
+    k = first(?rs).age
+    rs = List[P]()
+    print(k)
+
+fail "a `?` over a call's plain field keeps a view of it: not the same program as `first(?rs).age`", "cannot reassign `rs` while a read view of it is still in use"
+  obj P
+    name: String
+    age: Int
+
+  fun first(xs: ?List[P]) -> ?P
+    ?xs[0]
+
+  sub main()
+    rs = List[P]()
+    !rs.push(P(name: String("ann"), age: 30))
+    k = ?first(rs).age
+    rs = List[P]()
+    print(k)
+
+test "one generic body projects at T = Int and T = String, in either order, and through a nested generic", '''
+  7 s 7
+  n 3
+  s 7 s
+'''
+  obj Box[T]
+    value: T
+
+  fun get[T](b: ?Box[T]) -> ?T
+    b.value
+
+  fun deep[T](b: ?Box[Box[T]]) -> ?T
+    x = b.value
+    x.value
+
+  sub main()
+    i = Box(value: 7)
+    s = Box(value: String("s"))
+    print(get(?i), get(?s), get(?i))
+    bb = Box(value: Box(value: String("n")))
+    bi = Box(value: Box(value: 3))
+    print(deep(?bb), deep(?bi))
+    print(get(?s), get(?i), get(?s))
+
+fail "an error at a projected place names it as written, with no `?` the program did not write", "cannot move out of `r.name`: `r` is a view"
+  obj R
+    name: String
+
+  sub main()
+    rr = R(name: String("a"))
+    r = ?rr
+    m = <r.name
+    print(m)
+
+fail "a header over a call's view result of an owner read bare binds for use: its parts take a `?`", "a view of `v.q.name` is kept here, so it is written `?v.q.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    q: P
+    n: Int
+
+  sub main()
+    s = List[R]()
+    !s.push(R(q: P(name: String("a"), n: 1), n: 5))
+    k: ?String = "none"
+    if s.find(|q| q.n > 2) as v
+      k = v.q.name
+    print(k)
+
+test "a generic value whose parameters are all bounded `Copy` is plain data: reached through a read view, it copies", "3 2"
+  # The packed fill copies an `Entry[K, V]`; with both plain, it copies.
+  obj Entry[K, V]
+    key: K
+    val: V
+
+  pub fun spread[K: Copy + Owned, V: Copy + Owned](es: ?List[Entry[K, V]], n: Int) -> List[Entry[K, V]]
+    filler = es[0]
+    List.filled(n, filler)
+
+  fun spread_private[K, V](es: ?List[Entry[K, V]], n: Int) -> Int
+    if $plain(K) and $plain(V)
+      a = es[0]
+      b = a
+      c = a
+      _ = b
+      _ = c
+    n
+
+  sub main()
+    v: List[Entry[Int, Bool]] = List()
+    !v.push(Entry(key: 1, val: true))
+    w: List[Entry[String, Bool]] = List()
+    !w.push(Entry(key: String("k"), val: true))
+    s = spread(?v, 3)
+    print(s.len, spread_private(?w, 2))
+
+test "a read through a view in a `$plain(T)` branch copies, as without the rule", "7 d 7 7 1"
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      return b.value
+    d
+
+  fun typed[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      x: T = b.value
+      return x
+    d
+
+  fun kept[T](b: ?Box[T], d: T) -> T
+    if $plain(T)
+      k = b.value
+      return k
+    d
+
+  fun listed[T](xs: ?List[T]) -> Int
+    if $plain(T)
+      a = xs[0]
+      ys = List[T]()
+      !ys.push(a)
+      return ys.len
+    0
+
+  sub main()
+    i = Box(value: 7)
+    s = Box(value: String("s"))
+    l = List[Int]()
+    !l.push(4)
+    print(cp(?i, 3), cp(?s, String("d")), typed(?i, 3), kept(?i, 3), listed(?l))
+
+test "a header subject reached through a view a made value holds is left as written", '''
+  a
+  a
+'''
+  obj In
+    name: String
+
+  enum Tok
+    who(p: In)
+    num(n: Int)
+
+  obj R
+    o: In?
+    tk: Tok
+
+  obj W
+    r: ?R
+
+  fun wrap(r: ?R) -> W
+    W(r: r)
+
+  sub show(r: ?R)
+    if wrap(r).r.o as v
+      print(v.name)
+
+  sub showm(r: ?R)
+    match W(r: r).r.tk
+      .who(p) => print(p.name)
+      .num(n) => print(n)
+
+  sub main()
+    a = R(o: In(name: String("a")), tk: Tok.who(p: In(name: String("a"))))
+    show(?a)
+    showm(?a)
+
+test "a Cell's own call through a read view reads the Cell as written", "1"
+  obj C
+    log: Cell[List[Int]]
+
+  sub show(s: ?C)
+    print(s.log.get(0) ?? -1)
+
+  sub main()
+    h = *C(log: Cell(List[Int]()))
+    !h.log.push(1)
+    show(?h)
+
+fail "a bare join of owners kept by a call asks for each `?`, as a bare owner does", "write `!vs.push(?a if c else ?b)`"
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 0
+    vs = List[?R]()
+    !vs.push(a if c else b)
+    print(vs.len)
+
+fail "a place reached through a read view, of a type with no clone, is not told to clone", "`s[0]` is reached through a read view, so it is one, and a `random.Random` has no clone"
+  use std.random
+
+  fun firsts(s: []random.Random) -> random.Random
+    s[0]
+
+  sub main()
+    a = [random.Random.new(1), random.Random.new(2)]
+    print(firsts(?a[..]))
+
+fail "a sigil on a path's base is reported as written, its hint the one `?` would give", "`(?p).items`: put the sigil on the whole path, not its base: `print(own(+p.items))`", "`(?p).items`: put the sigil on the whole path, not its base: `x = ?p.items`"
+  obj P
+    items: List[Int]
+
+  fun own(v: List[Int]) -> Int
+    v.len
+
+  sub main()
+    p = P(items: List())
+    print(own((?p).items))
+    x = (?p).items
+    print(x.len)
+
+test "a view of a join of `?String` views is the join, as a `?` on each branch is", "x y x"
+  fun pick(a: ?String, b: ?String, c: Bool) -> ?String
+    return ?(a if c else b)
+
+  fun pick2(a: ?String, b: ?String, c: Bool) -> ?String
+    ?(?a if c else ?b)
+
+  sub main()
+    x = String("x")
+    y = String("y")
+    print(pick(?x, ?y, true), pick(?x, ?y, false), pick2(?x, ?y, true))
+
+fail "a generic body that orders and copies a `T` reached through a view names both bounds at once", "`fun largest[T]` copies a `T` and orders `T`s: write `[T: Copy + Ord]`"
+  fun largest[T](xs: []T) -> T?
+    return none if xs.len == 0
+    best = xs[0]
+    for x in xs
+      best = x if x > best else best
+    best
+
+  sub main()
+    print(largest([3, 9, 4]))
+
+fail "a generic body that adds and copies a `T` reached through a view names both bounds at once", "`fun total[T]` copies a `T` and adds `T`s: write `[T: Copy + Num]`"
+  fun total[T](xs: ?List[T]) -> T
+    s = xs[0]
+    for x in ?xs[1..]
+      s = s + x
+    s
+
+  sub main()
+    l: List[Int] = List()
+    !l.push(1)
+    print(total(?l))
+
+fail "beside a generic body's bound error, another function's ownership errors show", "`fun cp[T]` copies a `T`: write `[T: Copy]`", "use of `s` after move", errors: 2
+  # The bound error stands alone in `cp`'s body, but the ownership
+  # check still runs, so `helper`'s use after a move is reported now,
+  # not once `[T: Copy]` is written.
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T]) -> T
+    b.value
+
+  fun helper(s: String) -> Int
+    t = <s
+    print(s)
+    1
+
+  sub main()
+    i = Box(value: 7)
+    print(cp(?i), helper(String("x")))
+
+fail "beside a generic body's bound error, the same body's ownership errors show", "`fun cp[T]` copies a `T`: write `[T: Copy]`", "use of `s` after move", errors: 2
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T], s: String) -> T
+    t = <s
+    print(s)
+    b.value
+
+  sub main()
+    i = Box(value: 7)
+    print(cp(?i, String("x")))
+
+test "a field of a call's result that views a read view's element is a read view", '''
+  ab
+  ab 2
+'''
+  obj R
+    name: String
+
+  fun first(rs: ?List[R]) -> ?R
+    rs[0]
+
+  sub show(rs: ?List[R])
+    print(first(rs).name)
+    k = first(rs).name
+    n = first(rs).name.len
+    print(k, n)
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("ab")))
+    show(?rs)
+
+# The reference checker (test/oracle) once read these subjects as a view of a
+# temporary the header made: each keeps the loan on its source, so changing
+# the source while the view lives is rejected.
+
+fail "a payload returned from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  # `getgh(e).e` is reached through the view `getgh(e)` returns, which
+  # views `e`: the payload `inner` returns keeps `e` from changing.
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T]) -> ?T
+    match getgh(e).e
+      .a(r) => ?r
+      .b(r) => ?r
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    v = inner(?e)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a guarded payload returned from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T]) -> ?T
+    match getgh(e).e
+      .a(r) if gok(?r) => ?r
+      .a(r) => ?r
+      .b(r) => ?r
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    v = inner(?e)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a payload stored from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T], k: ?T) -> ?T
+    saved = k
+    match getgh(e).e
+      .a(r) => saved = ?r
+      .b => pass
+    saved
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    k = String("k")
+    v = inner(?e, ?k)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a guarded payload stored from a part of a call's view keeps the caller's loan", "cannot reassign `e` while a read view of it is still in use", errors: 1
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  obj GH[T]
+    e: G[T]
+
+  fun getgh[T](h: ?GH[T]) -> ?GH[T] from h
+    h
+
+  fun gok[T](v: ?T) -> Bool
+    true
+
+  fun inner[T](e: ?GH[T], k: ?T) -> ?T
+    saved = k
+    match getgh(e).e
+      .a(r) if gok(?r) => saved = ?r
+      _ => pass
+    saved
+
+  sub main()
+    e: GH[String] = GH(e: .a(r: String("one")))
+    k = String("k")
+    v = inner(?e, ?k)
+    e = GH(e: .b(r: String("two")))
+    print(v)
+
+fail "a payload of a part of a branch of read views keeps each branch's loan", "cannot reassign `x` while a read view of it is still in use", errors: 1
+  # `(xa if … else ya).e` is a read view of each branch's part (joins):
+  # the payload `r` views `x` or `y`, so neither changes while it lives.
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    e: E
+
+  sub main()
+    x = W(e: .a(r: Res(n: 1, t: String("one"))))
+    y = W(e: .a(r: Res(n: 2, t: String("two"))))
+    xa = ?x
+    ya = ?y
+    match (xa if x.e != y.e else ya).e
+      .a(r) =>
+        x = W(e: .b)
+        print(r.t)
+      .b => pass
+
+fail "a name an `as` binds from a branch of read views keeps each branch's loan", "cannot assign to `a.o` while a read view of `a` is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    o: E?
+
+  sub f(a: !W, b: !W, c: Bool)
+    if (?a if c else ?b).o as y
+      a.o = none
+      match y
+        .a(r) => print(r.t)
+        .b => pass
+
+  sub main()
+    x = W(o: E.a(r: Res(n: 1, t: String("one"))))
+    y = W(o: none)
+    f(!x, !y, true)
+
+fail "a payload kept from a branch of read views keeps each branch's loan", "cannot reassign `h2` while a read view of it is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b(r: Res)
+
+  obj H
+    e: E
+
+  sub main()
+    h1 = H(e: E.a(r: Res(n: 1, t: String("one"))))
+    h2 = H(e: E.b(r: Res(n: 2, t: String("two"))))
+    k = Res(n: 0, t: String("k"))
+    saved = ?k
+    match (?h1 if k.n > 5 else ?h2).e
+      .a(r) if r.n > 7 => saved = ?r
+      .a(r) => saved = ?r
+      .b(r) => saved = ?r
+    h2 = H(e: E.a(r: Res(n: 3, t: String("three"))))
+    print(saved.t)
+
+fail "a payload returned from a branch of read view parameters keeps the caller's loans", "cannot reassign `x` while a read view of it is still in use", errors: 1
+  obj Res
+    n: Int
+    t: String
+
+  enum E
+    a(r: Res)
+    b
+
+  obj W
+    e: E
+
+  fun f(a: ?W, b: ?W, c: Bool) -> ?String
+    match (a if c else b).e
+      .a(r) => ?r.t
+      .b => "none"
+
+  sub main()
+    x = W(e: .a(r: Res(n: 1, t: String("one"))))
+    y = W(e: .b)
+    s = f(?x, ?y, true)
+    x = W(e: .b)
+    print(s)
+
+fail "a generic body returns no `match` binding that views a local through a view of it", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `lv = ?l` views the local `l`, so `v`, which `match lv.o` binds, does
+  # too: returning it would outlive `l`. The reference checker does not
+  # see this yet (test/oracle/differences).
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "a generic body returns no `match` binding that views a local through a branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `?(a if c else ?l).o` may be `l`'s, so returning `v` may return a
+  # view of the local `l`.
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match ?(a if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "a generic body returns no `match` binding that views a local through a call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `getw(?l).o` is reached through a view of the local `l`, so `v` is
+  # one of `l` too.
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun getw[T](w: ?W[T]) -> ?W[T] from w
+    w
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match getw(?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))

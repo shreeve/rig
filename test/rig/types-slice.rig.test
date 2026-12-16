@@ -1,6 +1,6 @@
 # types: tests whose names start `slice`.
 
-fail "slice argument needs read view", "31:6: `zero` writes the elements of `w[1..]`, and a slice is a read view unless it is written `!`; write `zero(!w[1..])`", "32:11: `own` takes a `List[Int]`, which owns its elements, and `v[..]` only views `v`'s", "32:24: `pair` takes a `[2]Int`, which owns its elements, and `w[..2]` only views `w`'s", "32:38: `name` takes a `String`, which owns its bytes, and `t[1..]` only views `t`'s; write `name(String(?t[1..]))` to pass a copy", "32:52: type mismatch: expected `?[]Int`, got `[]Int`", "33:5: a slice of an array or List views it; write `?w[1..]`", "34:11: a slice of an array or List views it; write `?w[..2]`", "26:3: a slice of an array or List views it; write `?a[1..]`", errors: 8
+fail "slice argument needs read view", "31:6: `zero` writes the elements of `w[1..]`, and a slice is a read view unless it is written `!`; write `zero(!w[1..])`", "32:11: `own` takes a `List[Int]`, which owns its elements, and `v[..]` only views `v`'s", "32:24: `pair` takes a `[2]Int`, which owns its elements, and `w[..2]` only views `w`'s", "32:38: `name` takes a `String`, which owns its bytes, and `t[1..]` only views `t`'s; write `name(String(?t[1..]))` to pass a copy", "32:52: type mismatch: expected `?[]Int`, got `[]Int`", "33:5: a slice of an array or List views it; write `?w[1..]`", "34:11: a slice of an array or List views it; write `?w[..2]`", errors: 7
   # A slice argument is given as a read view where its parameter takes
   # the read view it makes: a `[]T`, a String, or an optional of one.
   # Anywhere else it says what to write: `!xs[a..b]` where a `![]T`
@@ -292,10 +292,11 @@ fail "slice fill copy views", "8:6: a write view is never stored inside a value,
   a = [1, 2]
   print(a[0])
 
-fail "slice of branch write views", "9:13: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `(?a if c else ?b)[1..]`", "10:14: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `(?a if c else ?b)[..2]`", errors: 2
+fail "slice of branch write views", "10:13: cannot make a view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `(?a if c else ?b)[1..]`", errors: 1
   # A slice of a branching value whose branches are write views a name
   # holds would copy a write view: a view is made of each branch
-  # instead, and the hint writes the slice that way.
+  # instead, and the hint writes the slice that way. A read view of the
+  # branch, `?(a if c else b)[..2]`, is that already.
 
   fun keep(s: ?String) -> ?String
     s

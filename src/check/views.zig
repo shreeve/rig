@@ -38,6 +38,7 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
+const Projection = @import("projection.zig");
 
 /// What `!x`, `e`, puts on `x`, given the view it makes (Core §4): a
 /// read loan when that is a write view of a value that changes by a
@@ -59,10 +60,15 @@ pub fn recordLoan(self: *Checker, e: Sexp, view: TypeId) Error!void {
 
 pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId {
     const operand = ir.get(e, .operand);
+    if (sema.projection) try Projection.distribute(self, operand, kind);
     try recordUse(self, operand, .view);
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
     self.expect.in_place = operand;
+    // A sigil's operand is read as written, never as `?x`.
+    const saved_path_object = self.expect.path_object;
+    defer self.expect.path_object = saved_path_object;
+    self.expect.path_object = operand;
     if (rig.isRangeIndex(operand)) {
         return viewSlice(self, operand, kind);
     }
@@ -174,9 +180,16 @@ pub fn readViewOf(self: *Checker, e: Sexp, base: TypeId) Error!TypeId {
 /// there, a view, a jump, or a constant (`Color.red`), which no
 /// binding holds. `.nil` when there is none.
 pub fn heldLeaf(self: *Checker, leaves: []const Sexp) Error!Sexp {
+    return heldLeafIn(self, leaves, false);
+}
+
+/// `heldLeaf`; with `views_ok` (a read view of the branch), a leaf that
+/// is a read view already holds no value the view would copy
+/// (`Projection.viewLeaf`).
+fn heldLeafIn(self: *Checker, leaves: []const Sexp, views_ok: bool) Error!Sexp {
     for (leaves) |leaf| switch (hands(self, leaf).kind) {
         .made, .view, .jump => {},
-        .place, .part_of_made, .branches, .none => if (!try isConstant(self, leaf)) return leaf,
+        .place, .part_of_made, .branches, .none => if (!try isConstant(self, leaf) and !(views_ok and Projection.viewLeaf(self, leaf))) return leaf,
     };
     return .nil;
 }
@@ -218,7 +231,8 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.valueLeaves(self.ctx.allocator, viewed, &leaves);
-    const place = try heldLeaf(self, leaves.items);
+    const views_ok = kind == .read;
+    const place = try heldLeafIn(self, leaves.items, views_ok);
     try self.ctx.putIn(.check, .branch_views, CompatCheck.nodeId(viewed), place == .nil);
     if (place == .nil) return true;
     const a = self.ctx.arena.allocator();
@@ -230,7 +244,7 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
     var opened: std.ArrayList([]const u8) = .empty;
     var others: std.ArrayList([]const u8) = .empty;
     for (leaves.items) |leaf| {
-        if (try heldLeaf(self, &.{leaf}) == .nil) continue;
+        if (try heldLeafIn(self, &.{leaf}, views_ok) == .nil) continue;
         const shown = CallCheck.sourceText(self, leaf);
         if (unwrapped(self, leaf) or coalescedLeaf(self, viewed, leaf)) {
             try opened.append(a, try a.print("`if {c}{s} as x`", .{ sigil, shown }));
@@ -1254,6 +1268,13 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
     const base = if (hands(self, operand).hasStorage()) StmtCheck.placeOf(self, operand).base else operand;
     if (base != .list) return;
     const ty = self.ctx.typeOf(base) orelse return;
+    // With the projection, a join that is a read view already
+    // (`?(a if c else b)` of `a, b: ?String`) views what each branch
+    // views, as `?a if c else ?b` does (Rule J): no slot holds it.
+    if (sema.projection and Projection.spreads(base)) switch (self.ctx.types.get(ty)) {
+        .read_view, .string_view => return,
+        else => {},
+    };
     if (sema.moves(self.ctx, ty) == .yes or self.ctx.types.get(ty) == .write_view) if (!try viewsBranch(self, operand, whole, .read)) return;
     try self.ctx.record(.temp_drops, base, {});
 }
@@ -1347,7 +1368,17 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     // is taking a part of its parent, which the ownership checker
     // rejects.
     self.expect.view_used = obj;
-    if (!hands(self, obj).hasStorage()) return CallCheck.memberOf(self, e, obj, try synthReadTemp(self, obj));
+    // The place the projection made `?e` of, its object typed as found.
+    if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| return CallCheck.memberOf(self, e, obj, obj_ty);
+    const saved_path_object = self.expect.path_object;
+    defer self.expect.path_object = saved_path_object;
+    self.expect.path_object = obj;
+    if (!hands(self, obj).hasStorage()) {
+        const obj_ty = try synthReadTemp(self, obj);
+        self.expect.path_object = saved_path_object;
+        if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+        return CallCheck.memberOf(self, e, obj, obj_ty);
+    }
     // A field read of a group as written reads the field's parameter
     // once the group is rewritten (`rig.GroupUse`).
     if (self.in_group_body and obj == .src) if (CallCheck.lookupQuiet(self, obj)) |id| if (self.ctx.symbols.items[id].flags.group) {
@@ -1360,7 +1391,10 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
         try self.group_uses.append(self.ctx.allocator, .{ .group = self.ctx.symbols.items[id].decl_pos, .pos = obj.src.pos, .member = if (read) e.list.id else 0 });
         return ty;
     };
-    return CallCheck.memberOf(self, e, obj, try synthOperand(self, obj));
+    const obj_ty = try synthOperand(self, obj);
+    self.expect.path_object = saved_path_object;
+    if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+    return CallCheck.memberOf(self, e, obj, obj_ty);
 }
 
 /// `U8.max`, `Int.min`, `F64.max`: the greatest or least value of a
@@ -1852,6 +1886,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
         try recordAdapted(self, e, actual, expected);
         return;
     }
+    if (try Projection.ownerExpected(self, e, actual, expected)) return;
     if (try eraseBox(self, e, actual, into)) return;
     if (try eraseShared(self, e, actual, into)) return;
     if (try handleThroughView(self, e, actual, into)) return;
@@ -2510,6 +2545,7 @@ pub fn viewedSubject(self: *const Checker, e: Sexp) bool {
 /// Whether the source writes `?` right before `e`: a `for`'s own, which
 /// its mode holds.
 pub fn markedBefore(self: *const Checker, e: Sexp) bool {
+    if (Projection.made(self, e)) return true;
     const at = self.ctx.span(e).start;
     return at > 0 and self.ctx.source[at - 1] == '?' and (at == 1 or self.ctx.source[at - 2] != '?');
 }
@@ -2546,7 +2582,7 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         // loop walks (`rig.Parser.tableLoop`), and the `!` of the iterator a
         // loop holds, `(!h).next()`.
         .read => {
-            if (self.ctx.source[self.ctx.span(e).start] == '?') return;
+            if (self.ctx.source[self.ctx.span(e).start] == '?' or Projection.made(self, e)) return;
             return unmarkedIn(self, ir.Read.operand(e), of, inside, d, out);
         },
         .write => if (rig.isHiddenLeaf(ir.Write.operand(e))) return unmarkedIn(self, ir.Write.operand(e), of, inside, d, out),
@@ -2850,6 +2886,12 @@ fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept, names: *std.ArrayList(K
                 if (params) |p| if (!p.resultCarries(i)) continue;
                 const arg = if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a;
                 if (implicitArgument(self, arg)) return reportKept(self, e, arg, kept);
+                if (sema.projection) {
+                    var parts: std.ArrayList(Sexp) = .empty;
+                    defer parts.deinit(self.ctx.allocator);
+                    try Projection.bareParts(self, arg, &parts);
+                    if (parts.items.len > 0) return reportKeptParts(self, e, parts.items, kept);
+                }
                 try keptLeaf(self, arg, kept, names);
             }
         },
@@ -2893,18 +2935,30 @@ pub fn implicitSelfOf(self: *Checker, recv: Sexp, ty: TypeId) Error!bool {
 }
 
 pub fn reportKept(self: *Checker, call: Sexp, viewed: Sexp, kept: Checker.Kept) Error!void {
+    return reportKeptParts(self, call, &.{viewed}, kept);
+}
+
+/// `reportKept` of a call that keeps views of each of `parts`, read
+/// with no `?` written: the fix writes the `?` on each.
+pub fn reportKeptParts(self: *Checker, call: Sexp, parts: []const Sexp, kept: Checker.Kept) Error!void {
     const a = self.ctx.arena.allocator();
+    const viewed = parts[0];
     if (kept == .returned and try endsWithFunction(self, viewed)) return;
     const shown = try plainText(self, viewed);
-    const fixed = try spliced(self, call, &.{viewed}, &.{try a.print("?{s}", .{shown})});
+    const withs = try a.alloc([]const u8, parts.len);
+    const edits = try a.alloc(diag.Edit, parts.len);
+    for (parts, withs, edits) |p, *w, *ed| {
+        w.* = try a.print("?{s}", .{try plainText(self, p)});
+        const at = self.ctx.span(p).start;
+        ed.* = .{ .start = at, .end = at, .text = "?" };
+    }
+    const fixed = try spliced(self, call, parts, withs);
     const call_text = CallCheck.sourceText(self, call);
     const row = comptime fixits.byId("view.kept");
-    const at = self.ctx.span(viewed).start;
-    const edits = [_]diag.Edit{.{ .start = at, .end = at, .text = "?" }};
     switch (kept) {
-        .binding => |target| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
-        .returned => try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
-        .stored => |callee| try self.ctx.errAtEdits(viewed, row, &edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
+        .binding => |target| try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` while `{s}` lives; write `{s}`", .{ call_text, shown, CallCheck.sourceText(self, target), fixed }),
+        .returned => try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` in the value it returns; write `{s}`", .{ call_text, shown, fixed }),
+        .stored => |callee| try self.ctx.errAtEdits(viewed, row, edits, "`{s}` keeps a view of `{s}` in what `{s}` stores; write `{s}`", .{ call_text, shown, callee, fixed }),
     }
 }
 

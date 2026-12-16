@@ -140,10 +140,14 @@ declares = (line) -> /^(pub )?(open )?(inline )?(fun|sub|obj|enum|error|type|use
 # margin, whose items after the name are its expected result (a value, or
 # `'''` opening lines that a `'''` alone closes) and `key: value` options;
 # its body is the indented lines after it, two spaces out. Lines at the
-# left margin that are `use` declarations belong to every case.
+# left margin that are `use` declarations belong to every case. A line
+# `# env: NAME=VALUE ...` before the first case gives the environment
+# every case of the file is checked, built, and run in, such as the cases
+# of a rule with its compiler switch set (`RIG_PROJECTION=0`).
 cases = (file) ->
   lines = readFileSync(file, 'utf8').split('\n')
   shared = []
+  fileEnv = null
   out = []
   cur = null
   i = 0
@@ -186,6 +190,8 @@ cases = (file) ->
       shared.push(line)
     else if line.trim() isnt '' and not line.startsWith('#')
       throw Error.new("#{basename(file)}:#{i + 1}: expected a case, a `use`, or a comment")
+    else if not cur and out.length is 0 and /^# env: /.test(line)
+      fileEnv = Object.fromEntries(line.slice('# env: '.length).trim().split(/\s+/).map((kv) -> [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]))
     else if cur
       out.push(cur)
       cur = null
@@ -215,6 +221,7 @@ cases = (file) ->
           f.text = Buffer.from(digits, 'hex')
     c.body.pop() while c.body.length > 0 and c.body[c.body.length - 1].trim() is ''
     c.shared = shared
+    c.env = fileEnv if fileEnv?
     program(c)
   out
 
@@ -551,6 +558,9 @@ mirror = (parsed) ->
     rmSync(join(tree, t.dir ?? t.file), { recursive: true, force: true }) for t in (last?.list ?? [])
     list = []
     for c in parsed(file)
+      # A flagged file's cases mean what they do only in its environment,
+      # which the oracle and tools/equiv.py do not set.
+      continue if c.env?
       t = legacy(area, c)
       continue unless t?
       put(join(tree, t.file), c.source)
@@ -678,6 +688,8 @@ setup = ->
   preemptPacks = preemptHost and process.env.RIG_PACK_PREEMPT isnt '0'
   addPack = (family, mode, cases) ->
     return if cases.length is 0
+    # A flagged file's cases build in packs of their own, in its environment.
+    family += '+' + JSON.stringify(cases[0].env) if cases[0].env?
     if preemptPacks
       seeded = cases.filter((c) -> c.opts.seeds?)
       plain = cases.filter((c) -> not c.opts.seeds?)
@@ -690,9 +702,9 @@ setup = ->
     families = (filling["#{family}.#{mode}"] ?= [])
     into = families[families.length - 1]
     if not into? or into.cases.length + cases.length > packCases[mode]
-      packName = "#{family}-#{families.length + 1}"
+      packName = "#{family.replace(/\+\{[^}]*\}/, '.env')}-#{families.length + 1}"
       flags = (if mode is 'release' then ['--release'] else []).concat(if preempt then ['--preempt'] else [])
-      into = { name: packName, dir: join(work, 'packs', packName, mode), cases: [], flags, env: (if mode is 'release' then {} else { RIG_SANITIZE: '1' }) }
+      into = { name: packName, dir: join(work, 'packs', packName, mode), cases: [], flags, env: { ...(if mode is 'release' then {} else { RIG_SANITIZE: '1' }), ...(cases[0].env ?? {}) } }
       families.push(into)
       packs.push(into)
     into.cases.push(...cases)
@@ -734,7 +746,7 @@ setup = ->
       slots.get(c).push(p)
   for plan in plans
     for c, i in plan.all
-      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, ...ownOf(c), out: c.out, err: c.err, given: c.given }
+      job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, ...ownOf(c), out: c.out, err: c.err, given: c.given, env: c.env }
       id = "#{plan.area}.#{String(i).padStart(3, '0')}"
       unless c.verb in ['test', 'bomb']
         todo(id, JSON.stringify(job))
@@ -948,7 +960,7 @@ bodyAt = (c, file, line, col) ->
   "#{at}:#{col - shift}"
 
 checkFail = (c) ->
-  r = run([rig, 'check', c.path], {}, 120, root, true, launcher, { expect: 1 })
+  r = run([rig, 'check', c.path], { ...(c.env ?? {}) }, 120, root, true, launcher, { expect: 1 })
   all = r.scheduler + r.out + r.err
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
@@ -982,7 +994,7 @@ checkFail = (c) ->
 checkWarn = (c) ->
   none = c.opts.warnings? and Number(c.opts.warnings) is 0
   throw Error.new('a `warn` case gives the text of a warning, or says `warnings: 0`') if c.args.length is 0 and not none
-  r = run([rig, 'check', c.path], {}, 120)
+  r = run([rig, 'check', c.path], { ...(c.env ?? {}) }, 120)
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
   throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
@@ -1157,7 +1169,7 @@ checkFix = (c) ->
 
 checkCode = (c) ->
   throw Error.new('a `code` case gives the Zig it must emit') unless c.args.length > 0
-  r = run([rig, 'emit', c.path], { RIG_OUT_DIR: outDirOf(c, '.out') }, 120)
+  r = run([rig, 'emit', c.path], { RIG_OUT_DIR: outDirOf(c, '.out'), ...(c.env ?? {}) }, 120)
   throw Error.new("rejected: #{firstLine(r.err)}") unless r.code is 0
   norm = (l) -> l.replace(/\s+/g, ' ').trim()
   # The section a preempted program's functions are placed in depends on
@@ -1281,7 +1293,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # with RIG_NO_CRASH_REPORT=1.
   quiet = if c.verb is 'bomb' or c.opts.exit? then { RIG_NO_CRASH_REPORT: '1' } else {}
   expectExit = if c.verb is 'bomb' then Number(c.opts.exit ?? 134) else null
-  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv }, seconds, root, true, launcher, { expect: expectExit })
+  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv, ...(c.env ?? {}) }, seconds, root, true, launcher, { expect: expectExit })
   mode = (if c.release then ' (release)' else '') + seedNote
   throw Error.new("#{r.ended}#{mode}") unless r.code?
   throw Error.new("#{r.scheduler.trim()}#{mode}") if r.scheduler isnt ''

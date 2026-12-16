@@ -104,7 +104,7 @@ test "generic body discards plain results", "3 waited"
   g(1, 2)
   both(sq(2)&, sq(3)&)
 
-fail "generic body copies resource ownership", "`Wrap[*B]` cannot use `T = *B`: the generic body copies a `T`", "`Opt[*B]` cannot use `T = *B`: the generic body copies a `T`"
+fail "generic body copies resource ownership", "`Opt[*B]` cannot use `T = *B`: the generic body copies a `T`", errors: 2
   # A generic body is checked once, for any `T`. Where it copies a `T`,
   # every instantiation must use plain data for `T`, including
   # instantiations reached through another generic's body (`Opt[*B]`
@@ -112,12 +112,6 @@ fail "generic body copies resource ownership", "`Wrap[*B]` cannot use `T = *B`: 
 
   obj B
     n: Int
-
-  obj Wrap[T]
-    v: T
-
-    fun get(?@) -> T
-      @v
 
   enum Opt[T]
     some(v: T)
@@ -136,11 +130,23 @@ fail "generic body copies resource ownership", "`Wrap[*B]` cannot use `T = *B`: 
       c = o.copy_out(<d)
       1
 
-  a: Wrap[Int] = Wrap(v: 1)
-  print(a.get())
-  b: Wrap[*B] = Wrap(v: *B(n: 1))
   h: Holder[*B] = Holder(v: *B(n: 3))
   print(h.peek(*B(n: 4), *B(n: 5)))
+
+fail "a generic body that copies a `T` it reads through a read view needs a `T` that copies", "`Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied", errors: 2
+  # `@v` is reached through the read view `@`, so returning it as a `T`
+  # copies it: `Wrap` is told to write `[T: Copy]`, and `Wrap[*B]` is
+  # rejected, as a `*B` cannot be copied.
+  obj B
+    n: Int
+
+  obj Wrap[T]
+    v: T
+
+    fun get(?@) -> T
+      @v
+
+  b: Wrap[*B] = Wrap(v: *B(n: 1))
 
 fail "generic body method on param", "5:10: `obj Wrap[T]` calls `len` on a `T`, which a generic does through a bound: declare an API with `len`, and bound `T` by it"
   # A call on a `T` reaches a method an `obj` or an `enum` declares;
@@ -183,7 +189,7 @@ fail "generic catch all copy of cell holder", "19:5: a value of `C` holds a Cell
   w: *W[C] = *W(o: .nothing)
   print(hit(?w.o))
 
-fail "generic cell element per instance", "instantiates `Cell[fun(Int) -> Int]`: `Cell[T]` requires `T` to be a value that copies"
+fail "generic cell element per instance", "`Wrap[fun(Int) -> Int].peek` instantiates `Cell[?fun(Int) -> Int]`: `Cell[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`), plain data (an object, enum, optional, or array that owns nothing), a type that releases what it owns (`*T`, `~T`, `List[T]`, `*sub()`, a struct holding one of those or with a `drop` body), or a type declared `unique`; got `?fun(Int) -> Int`"
   # A built-in generic constructed in a generic body (`Cell(@v)` in
   # `Wrap[T]`) is checked for each instance: `Cell[fun(Int) -> Int]` holds
   # a function, which is neither plain data nor has drop glue.
@@ -3587,3 +3593,17 @@ test "generic view parameter takes a literal beside a String", '''
 
   print(keep(String("own"), "lit"))
   print(keep2("lit", String("own")))
+
+test "a view of an optional where a generic optional view goes infers its element", "2"
+  # `?o` of an `o: List[String]?` meets `(?List[T])?` as it meets a
+  # concrete `(?List[String])?`: `T` is `String`.
+  fun n[T](p: (?List[T])?) -> Int
+    if p as v
+      return v.len
+    0
+
+  xs = List[String]()
+  !xs.push(String("a"))
+  !xs.push(String("b"))
+  o: List[String]? = <xs
+  print(n(?o))

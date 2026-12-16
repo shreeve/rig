@@ -2,7 +2,8 @@
 
 > **Make ordinary code effortless and consequential decisions explicit.**
 >
-> Write `?` to keep a view. Leave it out to use one.
+> Use a value without a mark. Write `?` to keep a read view. Once
+> established, a read view flows naturally through subsequent reads.
 
 Every program that allocates must answer one question: when is
 memory given back? C leaves it to you, and a missed `free` leaks while
@@ -181,11 +182,31 @@ Porto and Gaia
 The signature is the whole contract. The result is a `?String`, and
 both arguments could hold one, so `r` is a view of `city` and of
 `town`, and both stay read-only until the last use of `r`. After the
-first `print`, `town` may change. Write `?` to keep a view. Leave it out
-to use one. The sigils are written where `r` keeps the result, and in the
-last line it is used at once, so they go unwritten. `longest` itself writes
-none: an existing read view can be forwarded without another `?`. On plain
-data, `?` creates a view instead of copying the value.
+first `print`, `town` may change. Use a value without a mark; write `?`
+to keep a read view. The sigils are written where `r` keeps the result, and
+in the last line it is used at once, so they go unwritten. `longest` itself
+writes none: once established, a read view flows naturally through
+subsequent reads. Its parameters are `?String`, so `a` and `b` are read
+views already, and what is read from them is one too, as `p.name` is of
+a `p: ?Person`. A kept read view has one `?` between it and its owner, here
+the one at the call. Plain data is copied; on plain data, `?` makes a view
+instead.
+
+A `?` over a branching value views each branch: `?(city if c else town)`
+is `?city if c else ?town`. It works over owners, as below, and over read
+views such as `a` and `b` in `longest`, where it changes nothing:
+
+```rig
+sub main()
+  city = String("Lisbon")
+  town = String("Porto")
+  r = ?(city if city.len > 5 else town)
+  print(r)
+```
+
+```output
+Lisbon
+```
 
 ## Keeping what a loop finds
 
@@ -232,9 +253,11 @@ sub main()
 ["Lisbon", "Porto"] ["Faro"]
 ```
 
-A header's `?` covers the views the header makes; a new view of an owned
-field takes its own. After `for p in ?people`, `p` is a view, kept bare, and
-its name is kept by `first = ?p.name`.
+After `for p in ?people`, `p` is a read view, and so is what is read
+from it: `first = p.name` keeps a view of `people` with no other `?`. Over
+an owner, `for p in people`, `p` is for use, and the `?` goes on the
+header or at the keep, `first = ?p.name`. A call given an owner takes the
+`?` where the owner is read: `k = first(?people).name`.
 
 ## What a view cannot outlive
 
@@ -758,8 +781,6 @@ checked against the value it came from.**
   rejected. A function called as a value, `f(?x, ?y)`, is known only
   by its type, which has no `from` or `keeps`: its result views every
   argument that could hold it.
-- `?(a if c else b)` is planned. Today, put a sigil on each branch:
-  `?a if c else ?b`.
 - A `for` over a `List` of owners that a call makes, `for x in
   names()`, is planned. Today, bind the list to a name first.
 - A cycle is reported at exit in a debug build, but not found or

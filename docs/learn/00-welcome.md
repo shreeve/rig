@@ -91,6 +91,13 @@ Four points are the ones that surprise readers from other languages:
   last use the place is read-only (unusable, for a write view of an
   ordinary value). Rust calls all of this a "borrow"; Rig gives each part
   its own word, named from the sigil's side ([CORE](../CORE.md)).
+- **Use a value without a mark. Write `?` to keep a read view. Once
+  established, a read view flows naturally through subsequent reads.**
+  `print(p.name)` only uses `p`; `k = ?p.name` keeps a view of an owner
+  `p`; and with `p: ?Person`, or after `for p in ?people`, `k = p.name`
+  keeps one with no other `?`. A kept read view has one `?` between it
+  and its owner. Plain data is copied, and no view outlives what it
+  views.
 
 A reader sees every move, clone, write, and failure path on the line
 where it happens; reading is unmarked, and, as in Rust, a value is

@@ -233,6 +233,15 @@ test/reject/probes/seam3-review1-e12_gen_vec_cell_string_base.rig keep prod-reje
 test/reject/probes/seam3-review1-j02_gen_cell_set_vec.rig stash prod-rejects prod-strict `sub stash[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
 test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.keep prod-rejects prod-strict `fun keep[K]` copies a `K`: write `[K: Copy]`
 test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
+test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects prod-strict `Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied (`Wrap.get` copies `@v`, a `T` reached through the read view `@`)
+
+# A generic body that returns a `match` binding read in place over a view
+# of a local (`lv = ?l; match lv.o`, a branch with `?l`, `getw(?l).o`)
+# returns a view of the local; the oracle's in-place header read carries
+# no loan on it into the `return` (final review M1; 0.7.5 item 7).
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_view_of_it.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_branch.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
+test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_call.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
 
 # The rest are rejections the compiler makes and the oracle does not. The
 # oracle checks the ownership core (Core §1 to §7) on lowered functions,
@@ -259,7 +268,6 @@ test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_o
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move `y`, an element of the List the loop walks
 test/reject/ownership/an_element_of_a_List_is_not_taken_out_of_it.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
-test/reject/ownership/generic_payload_view_moved.rig whole prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/generic_value_from.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/generic_value_from.rig get prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
@@ -298,7 +306,6 @@ test/reject/probes/review-syntax-b-2-c05_call_ret_write_ok.rig main prod-rejects
 test/reject/probes/review-syntax-b-2-v01_call_ret_write_written.rig main prod-rejects ref-gap a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs
 test/reject/probes/review-syntax-b-2-v07_method_ret_write_ok.rig main prod-rejects ref-gap a view reached through `(!h).get()` outlives its statement, which holds `(!h).get()`, itself a view, only while it runs
 test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
-test/reject/types/apis_pub_states_its_bounds_on_lines_of_their_own.rig pick prod-rejects ref-gap `pub fun pick[K, T]` copies a `T`: write `[T: Copy]`
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 static.discard.write_view run prod-rejects ref-gap bare use of write view `w` in binding would copy it, and a write view never copies

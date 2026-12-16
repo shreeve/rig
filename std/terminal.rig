@@ -1629,9 +1629,9 @@ pub obj Terminal
   # Row `i` of the history as `dump` shows its text, onto `out`.
   sub history_text(?@, out: !String, i: Int)
     if @alt
-      row_text(!out, ?@other_cells, ?@other_extras, @history_at(i), @cols)
+      row_text(!out, @other_cells, @other_extras, @history_at(i), @cols)
     else
-      row_text(!out, ?@cells, ?@extras, @history_at(i), @cols)
+      row_text(!out, @cells, @extras, @history_at(i), @cols)
 
   # The screen and cursor as text: the history, a line per row oldest
   # first, `^` and the row's text; a line per row of the screen, `|` and
@@ -1652,15 +1652,15 @@ pub obj Terminal
       !out.push("\n")
     for y in 0..@rows
       !out.push('|')
-      row_text(!out, ?@cells, ?@extras, @map[@rot + y] * @cols, @cols)
+      row_text(!out, @cells, @extras, @map[@rot + y] * @cols, @cols)
       !out.push("\n")
     for i in 0..n
       if @alt
-        row_styles(!out, ?@other_cells, ?@styles, @history_at(i), @cols, i - n)
+        row_styles(!out, @other_cells, @styles, @history_at(i), @cols, i - n)
       else
-        row_styles(!out, ?@cells, ?@styles, @history_at(i), @cols, i - n)
+        row_styles(!out, @cells, @styles, @history_at(i), @cols, i - n)
     for y in 0..@rows
-      row_styles(!out, ?@cells, ?@styles, @map[@rot + y] * @cols, @cols, y)
+      row_styles(!out, @cells, @styles, @map[@rot + y] * @cols, @cols, y)
     if @replies.len > 0
       !out.append("reply ")
       for b in @replies

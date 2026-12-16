@@ -69,6 +69,7 @@ const PatternCheck = @import("check/patterns.zig");
 const StdFormCheck = @import("check/stdforms.zig");
 const StmtCheck = @import("check/stmt.zig");
 const ViewCheck = @import("check/views.zig");
+const Projection = @import("check/projection.zig");
 const ApiCheck = @import("check/apis.zig");
 const CompatCheck = @import("check/compat.zig");
 const GenericCheck = @import("check/generics.zig");
@@ -470,6 +471,25 @@ pub const Checker = struct {
     spreads: std.ArrayList(rig.SpreadSite) = .empty,
     refused: std.AutoHashMapUnmanaged(u32, void) = .empty,
     rewrites_open: u32 = 0,
+    /// The projection (`check/projection.zig`): the statement being
+    /// checked, where a place stands is found; the nodes of each `?x` it
+    /// made, which count as written ones; the object of the place it made
+    /// `?x` of, with its type, taken once; a chain's source found to be a
+    /// read view; and, with `RIG_PROJECTION_VERIFY=1`, the places the
+    /// rule finds in the statement.
+    stmt_root: ?*Sexp = null,
+    projected: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// The `?x` a branch given bare where a read view goes was made of,
+    /// one per part (`Projection.distributeArgs`): viewed for the call,
+    /// with no `?` written, so a result kept that views one asks for it.
+    bare_parts: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// With the projection on, each header's subject (`Projection.madeBase`):
+    /// one reached through a view a made value holds is left as written.
+    header_subjects: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    pretyped: Sexp = .nil,
+    pretyped_ty: TypeId = sema.type_invalid,
+    chain_root: Sexp = .nil,
+    projections: std.ArrayList(Projection.Found) = .empty,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
     /// The index names `utf8.loop`'s exact fixes gave, each with its
@@ -717,6 +737,11 @@ pub const Checker = struct {
         /// branch there is read in place, by address, never copied
         /// (`cellMadeAway`).
         in_place: Sexp = .nil,
+        /// With the projection on, the object of the field or element
+        /// being checked, or the operand of the view being made: read as
+        /// its path's object or as written, never as `?x`
+        /// (`Projection.place` leaves it before finding its slot).
+        path_object: Sexp = .nil,
         /// How the element `index_use.at` is used (`indexUse`), so the error
         /// for a type with no index names the form that fits that use.
         index_use: IndexUse = .{},
@@ -898,6 +923,10 @@ pub const Checker = struct {
         self.prelude_calls.deinit(a);
         self.maker_calls.deinit(a);
         self.maker_nodes.deinit(a);
+        self.projections.deinit(a);
+        self.projected.deinit(a);
+        self.bare_parts.deinit(a);
+        self.header_subjects.deinit(a);
         self.group_uses.deinit(a);
         self.spreads.deinit(a);
         self.refused.deinit(a);
@@ -1616,10 +1645,62 @@ pub const Checker = struct {
         // `main` lowers to a fallible Zig `main`.
         const fallible = is_main or rig.subFails(node) or rig.returnType(node).isKind(.error_union);
         const never = self.ctx.declaredNever(name.src.pos);
+        const diag_start = self.ctx.diagnostics.items.len;
         if (node.isKind(.fun) and !is_main and !never) try self.checkFunReturns(node, ret);
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
         try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
+        if (sema.projection) try self.boundErrorAlone(diag_start);
+    }
+
+    /// With the projection on, a place of a `T` reached through a read
+    /// view is a view of it, so a body that copies a `T` its bounds do
+    /// not let copy meets that view where a `T` goes, and draws errors
+    /// whose fixes are wrong (`?x if c else ?best`, `expected ?T, got
+    /// T`). Once the function's stated error asks for `Copy`, the errors
+    /// its check drew from `start` on are that cascade: the bound error
+    /// is reported alone, and the check goes on as though `Copy` were
+    /// written (`sema.reportStatedBound`).
+    fn boundErrorAlone(self: *Checker, start: usize) Error!void {
+        const ctx = self.ctx;
+        if (ctx.trail.open > 0 or ctx.diagnostics.items.len <= start) return;
+        var stated: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        defer stated.deinit(ctx.allocator);
+        var copies = false;
+        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
+            var it = map.valueIterator();
+            while (it.next()) |e| if (e.index >= start) {
+                try stated.put(ctx.allocator, e.index, {});
+                for (e.does) |d| if (std.mem.startsWith(u8, d, "copies a `")) {
+                    copies = true;
+                };
+            };
+        }
+        if (!copies) return;
+        // Each error but a stated one goes, with the notes after it.
+        var moved: std.AutoHashMapUnmanaged(usize, usize) = .empty;
+        defer moved.deinit(ctx.allocator);
+        const items = ctx.diagnostics.items;
+        var w = start;
+        var dropping = false;
+        for (start..items.len) |i| {
+            switch (items[i].severity) {
+                .@"error" => dropping = !stated.contains(i),
+                .warning => dropping = false,
+                .note => {},
+            }
+            if (dropping) continue;
+            if (stated.contains(i)) try moved.put(ctx.allocator, i, w);
+            items[w] = items[i];
+            w += 1;
+        }
+        ctx.diagnostics.shrinkRetainingCapacity(w);
+        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
+            var it = map.valueIterator();
+            while (it.next()) |e| if (moved.get(e.index)) |to| {
+                e.index = to;
+            };
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -2513,8 +2594,23 @@ pub const Checker = struct {
     /// statement the parser found may hold one (`rig.Parser.Mark.rewrite`)
     /// is checked under a mark.
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
+        // The projection rewrites the tree through the parser: a check
+        // given none (a unit test's) checks the program as written.
+        if (sema.projection and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
         if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
+    }
+
+    /// `checkRewritten` with the projection on: the statement is the one
+    /// a place's slot is found in (`Projection.place`).
+    fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
+        const saved = self.stmt_root;
+        defer self.stmt_root = saved;
+        self.stmt_root = @constCast(slot);
+        const from = self.projections.items.len;
+        const result = if (!self.mayRewrite(slot.*)) try @call(.auto, check, .{ self, slot.* } ++ args) else try self.checkUnderMark(slot, check, args);
+        if (sema.projection_verify) try Projection.verify(self, slot, from);
+        return result;
     }
 
     /// `checkRewritten` of a statement that may be rewritten: under a

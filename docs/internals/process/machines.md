@@ -1,0 +1,116 @@
+# Machines and scheduling
+
+Three machines run Rig's work. Each has a scheduler that every
+CPU-heavy job goes through, so jobs from many sessions share the CPUs
+fairly and nothing runs unseen.
+
+| Machine | What it is | Scheduler | Use it for |
+|---|---|---|---|
+| **pop** (the Mac) | the owner's laptop, Apple M-series, arm64 | Ripsaw (`~/.local/bin/ripsaw`) | builds, suites at `-w 4` at most, arm64 timing, loco's gate |
+| **pup** | Linux, Intel Core Ultra 9 185H, x86-64 | mete | x86-64 timing on a P-core, Trig's light gate, Trig's release builds |
+| **burst** | GCP Spot VM, 96 CPUs, 192 GB, billed per minute | mete | correctness at scale: core and `all` suites, views-full, Trig's unit gate and release-check, the projection gates. Never timing |
+
+<!-- TODO(post-tag): pup and burst move from mete to Ripsaw after 0.7.4;
+update this table and the commands below when the move is confirmed. -->
+
+## pop: Ripsaw
+
+Since 2026-12-15 the Mac runs Ripsaw; mete is not on its `PATH`.
+
+```sh
+ripsaw run -l rig:build -t 30m -- zig build -j1
+RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
+```
+
+- `-l project:job` labels a job (`rig:JOB`); `-t` is always given;
+  `-n N` makes N tasks (each sees its index); `-solo` and `-max` are
+  rare.
+- **Without `RIG_UNIT_LAUNCHER`** test/rig.rip finds no mete and runs
+  its units outside the pool, unseen, with no warning.
+- Check `uptime` before a suite; wait while the load is over 12.
+
+## pup and burst: mete
+
+```sh
+ssh burst 'cd DIR && mete run -l rig:JOB -t LIMIT -- CMD'
+mete run -l rig:JOB -n 64 -t 60m -- python3 shard.py ...   # 64 tasks, METE_INDEX 1..64 of METE_COUNT
+```
+
+- One task is one CPU: `zig build -j1`, never `-j` on mete, no thread
+  fan-out inside a task. Give jobs as lists with `-n`, always with
+  `-t`. `--detach` or a background tool for long runs; killing `mete
+  run` cancels its tasks. `mete kill` only your own `rig:` labels.
+  Never edit `~/.mete/config`.
+- Never wrap `mete run` in `timeout`; give `-t` instead.
+- The guide is `~/Data/Code/mete/GUIDE.md`.
+
+## burst
+
+burst is stopped almost all the time and costs money while up.
+
+- **One starter.** Only one session (the Rig lead) starts and stops it,
+  with the runbook in `~/Data/Code/runbooks/host-gcp-burst/`:
+  `./start` (refreshes the `ssh burst` alias; a new IP every start),
+  `./stop` (refuses while jobs run), `./verify`. Others ask the starter
+  and say when their last job ends.
+- **Idle stop.** burst powers itself off after 10 minutes with no mete
+  job running or waiting and no interactive login; plain ssh does not
+  count. Wrap every batch in `mete run`, never hold it across waits.
+  `journalctl -t burst-idle-stop` says when and why it stopped.
+- **Correctness only.** Its numbers are never quiet; time on pup or
+  the Mac.
+- **ZFS mounts only** for work folders (`~/cpuq/worktrees/...`).
+  Release builds fill the build store: scripts call `store-trim`
+  (tools/store-trim) to keep it at 40 GB. A build that fails with no
+  error logged: check `zfs list burst` first.
+- **Its login shell is zsh.** Pipe scripts as `ssh burst bash -s ARGS
+  < script`. Give an ssh that runs a full suite a cap over an hour.
+- `tools/burst-core` clones Rig at a commit and Trig's main into a
+  folder of its own, runs the suite through mete, and deletes the
+  folder; a stopped run leaves it marked `.stopped`.
+- Copy files to burst with `COPYFILE_DISABLE=1` (macOS AppleDouble
+  files break tools there).
+
+## Timing on pup
+
+pup's CPUs: P-cores as hyperthread pairs (0,5) (1,2) (3,4) (6,7) (8,9)
+(10,11), up to 5.1 GHz; E-cores 12-19; low-power cores 20-21. Never
+compare times across core kinds.
+
+The method (owner, 2026-12-15) for any cost under a few percent:
+
+1. **Build every arm first,** on burst or pup's E-cores, then copy the
+   binaries to tmpfs (`/tmp`), so file-cache state does not move RSS.
+2. **Count on one P-core thread with its sibling idle,** perf started
+   by taskset so it counts the right core:
+   `taskset -c 6 perf stat --no-scale -x, -e cpu_core/instructions/u,task-clock BIN ...`.
+   Instructions are the measure; milliseconds only when pup is quiet.
+3. **Interleave:** every arm once per round, in a freshly shuffled
+   order, 15 rounds or more (60 for projects of about 25 ms).
+4. **An A/A arm:** the base twice per round. A difference inside the
+   A/A spread is not a difference.
+5. **Report the mean with a 95% confidence interval,** paired by round
+   against the base (t with n-1 degrees of freedom); fewest-of-N
+   should agree with the mean.
+
+The scripts that did this for 0.7.4 are kept:
+[records/2026-12/projection/cost/](../../history/records/2026-12/projection/README.md#cost)
+(`stat.sh N` runs the rounds, `an.py stat.out` prints the table). For
+Trig wall-clock work, Trig's shared harness
+`/zfs/trig-pup/trial/time-ab.sh` shuffles and warms up the same way.
+Timing on pup's quiet cores is booked per pup's own rules
+(`/zfs/trig-pup/PUP-RULES.md` and its slot log, Rig's slots 942-999).
+
+On the Mac, instruction counts from `/usr/bin/time -l` include kernel
+work that grows with load: take the fewest of several runs. Hot loops
+are timed on both machines (arm64 on the Mac, x86-64 on pup);
+[tests.md](../tests.md), "Timing", has the layout traps.
+
+## Process hygiene
+
+- Never `pkill`; kill only processes you started, by PID.
+- Wait on your own job (its PID, or a background notification), never
+  with `pgrep -f`, which matches other sessions' jobs and hangs; bound
+  every wait.
+- Builds and probes write to `RIG_OUT_DIR` in a scratch folder, so
+  parallel jobs do not share a cache.

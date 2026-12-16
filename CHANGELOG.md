@@ -16,6 +16,37 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.4)
+
+The [release notes](docs/releases/v0.7.4.md) summarize it.
+
+### Added
+
+- **A place reached through a read view is itself a read view** (CORE sentence 4): use a value without a mark, write `?` to keep a read view, and once established a read view flows naturally through subsequent reads. A read view is established where its `?` is written, in a type (a `?T` parameter, field, or element, a name declared `?T`, `@` of a `?@` method) or on a value (`?rr`, `for p in ?ps`, `first(?rs)`), and what is read from it is one too: a name bound to it; a field, element, or slice of it, through any handle or box on the way; a name a header binds from it; a call's view result when every input it may view is established; and an `if`, `match`, or `??` value whose every value is. So `k = p.name` and `return p.name` of a `p: ?P`, `k = @name` in a `?@` method, `for p in ?ps` with `k = p.name`, `for v in vs` of a `vs: List[?P]` with `k = v.name`, `k = first(rs).name` of an `rs: ?List[P]`, `k = r.h.name` through a field `h: *In`, and `k = (a if c else b).name` of read views each keep a view with no other `?`, where 0.7.3 asked for one. A kept read view has one `?` between it and its owner. Each such place means exactly its `?x`: the same checks, loans, and Zig. Plain data is still copied (`n = p.age`), and where an owner is expected the place is still a view: `s: String = p.name` is rejected, offering `+p.name`. Of the projection corpus's 100,247 programs, 14,837 that 0.7.3 rejects are accepted; in Trig's sources, 1,946 written `?` marks are now redundant and stay valid ([SPEC, Views](SPEC.md#views)).
+- **A call given an owner takes its `?` where the owner is read:** `k = first(?rs).name` is accepted, the canonical spelling. `?first(rs).name` is accepted too, the same view with the same Zig wherever what is kept is not plain data; with plain data they differ, `first(?rs).age` copying the `Int` and `?first(rs).age` keeping a `?Int`. Both compile with no warning.
+- **A `?` over a join is a `?` on each branch:** `k = ?(a if c else b).name` and `s = ?(a if c else b)` of owners, of read views, or of one of each, where 0.7.3 asked for `?(?a if c else ?b).name`. The view loans every branch's source; a branch made in the statement is a view of a temporary, "a view of the temporary `mk()` outlives its statement".
+- **A join of owners given bare where a read view goes is viewed branch by branch:** `ln(a if c else b)` is `ln(?a if c else ?b)`, as `ln(a)` is `ln(?a)`. A call that keeps a view of it asks for the `?`s: "`id(a if c else b)` keeps a view of `a` while `k` lives; write `id(?a if c else ?b)`", and so does a call that stores it, `!vs.push(?a if c else ?b)`.
+
+### Changed
+
+- **A cell reached through a read view is a read view of it:** `k = r.c` of an `r: ?R`, a `*Cell` field, `r.i.c` through a handle, an optional handle, and an element handle keep `?r.c`, where 0.7.3 said "write `?r.c`"; a change through another handle shows through the view, as with `?r.c`. Nothing reaches inside a cell in any spelling (`r.hc[0]` of a `hc: *Cell[List[String]]`, bare, `?`, `+`, through any handle, box, or view), and a cell field of an owner or a local handle still takes its `?`.
+
+### Fixed
+
+- **The length of a read view of a String place** (#1510): `?@value.is_empty()` with `value: String` emitted `rig.lenOf(self.value)`, which did not build; the length is the place's own.
+- **An optional of a read view of a type parameter** (#1511): `(?T)?` did not build at a one-word object; it is routed as `rig.Opt(rig.ReadView(T))`, a concrete `(?W?)?` is written the same way, and a Map's, a HashMap's, and a shared Map's `get` give `rig.Opt` of the value's view. A view of an optional where a generic optional view goes, `n(?o)` with `o: List[String]?`, infers its element.
+- **Ownership messages show a branch in parentheses:** `?(a if c else b).name`, where they wrote `?a if c else b.name`, which is other code.
+
+### Tools
+
+- **`tools/drop-redundant-views`** removes the `?` marks the rule makes redundant: a dry run by default, `--write` applies. It finds them with `RIG_PROJECTION_STATS=1`, removes them in a work copy, and emits every program that reads each tree, debug and release, before and after; a file whose removal changes any package file (beyond the debug site table's columns, moved exactly by the edit) or makes a program fail its check, with the rule on or with `RIG_PROJECTION=0`, is put back whole, named with why. It skips `test/`, `*_test.rig` files and `test` blocks, where both spellings are checked, and edits only the emitted ```` ```rig ```` blocks of Markdown files. On this tree it removed 36 of 83: std 14, bench 10, examples 8, docs 4; in Trig's sources, counted with the rule on alone, 1,918 of 1,946 (two files put back, where the bare form does not check); Trig keeps its marks for now.
+
+### Unchanged
+
+- Nothing 0.7.3 accepts is rejected, with the same output: the projection corpus, its traps, the core suite, the examples, the benchmarks, and Trig. On the final commit: the core suite on x86 (14,844 jobs) and arm64, the generated ownership tests (18,309 findings, 0 new, 0 gone), a 2,000-pair corpus sample (0 runs differ), and Trig's light gate and unit tests (150 jobs).
+- The runtime, and what programs do: a bare form and its `?` twin behave identically; their generated code is identical except where the twin holds a call's result in a temporary first (34,235 of 34,370 pairs identical, debug and release; the other 135 are twins like `?pass(r).name.trim()`; 62,210 runs, 0 differ). `rig check` costs 0.515 ± 0.005% more instructions on Trig's checker (1,881 ms of task-clock, within noise) and 0.128 ± 0.004% more on the workload; with `RIG_PROJECTION=0`, 0.044% and none (pup, 15 rounds, A/A arm, 95% CIs).
+- Still needing `?`: a new view of something you own or can write (`?p.name` of an owner, `?w.name` of a `w: !P`, `?s.name` of a handle, `for p in ?ps`, `first(?rs).name`); a bare join of an owner and a read view (a type error; `?(a if c else b).name` is accepted); a `?` over a `match` (no spelling yet); and `??`, `e?`, `e!`, `catch` over an owned optional or result. The last three are 0.7.5's.
+
 ## v0.7.3 (2026-12-15)
 
 The [release notes](docs/releases/v0.7.3.md) summarize it.

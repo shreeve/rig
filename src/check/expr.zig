@@ -36,6 +36,7 @@ const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// An optional field or element that moves, which a diagnostic may
 /// offer to take with `<e`: recorded when the take's own check
@@ -464,8 +465,16 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
     const head = e.kind().?;
     return switch (head) {
         .call => CallCheck.synthCall(self, e),
-        .member => ViewCheck.synthMember(self, e),
-        .index, .inst => CallCheck.synthIndex(self, e),
+        .member => blk: {
+            const ty = try ViewCheck.synthMember(self, e);
+            if (sema.projection_verify) try Projection.noteValue(self, e, ty);
+            break :blk ty;
+        },
+        .index, .inst => blk: {
+            const ty = try CallCheck.synthIndex(self, e);
+            if (sema.projection_verify) try Projection.noteValue(self, e, ty);
+            break :blk ty;
+        },
         .ct_call => CallCheck.synthCtCall(self, e),
         .propagate => synthPropagate(self, e),
         .propagate_none => synthPropagateNone(self, e),
@@ -477,7 +486,7 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
             defer self.raw_depth -= 1;
             break :blk PatternCheck.synthExpr(self, ir.RawBlock.body(e));
         },
-        .read => synthView(self, e, .read),
+        .read => Projection.noteWritten(self, e, try synthView(self, e, .read)),
         .write => synthView(self, e, .write),
         .move => ViewCheck.synthMove(self, e),
         .share => ViewCheck.synthShare(self, e),

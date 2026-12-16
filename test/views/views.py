@@ -57,6 +57,12 @@ is one function's rejection, matched by its rule and message too:
 `oracle ID FUNCTION RULE L:C MESSAGE`. `--update` rewrites the lines the
 last run's shards covered, so a fix that ends a finding removes its
 line, and a known.txt without that line is the fix's failing test.
+A line may end in `  # REASON`, one word saying why it is expected
+(`--apply FILE --reason REASON` tags the lines it adds); a line keeps its
+reason while it stays, so the lines of one cause stay countable apart:
+`projection` marks the class 2 rows the read-view projection accepts
+bare (a place reached through a read view is one), which the generator
+still wants marked; an untagged class 2 line is a missing mark.
 
 The sample (`--set sample`, the core's `views.N` jobs) is every trap,
 then the fewest families that show every feature of a family (header,
@@ -616,21 +622,25 @@ def judge_zig(rows, V, args, tmp, plain):
 # ---- Known findings ----------------------------------------------------------
 
 def read_known(path=KNOWN):
-    """known.txt's findings, and its comment lines (kept by --update)."""
-    head, found = [], set()
+    """known.txt's findings, its comment lines (kept by --update), and
+    each tagged finding's reason."""
+    head, found, why = [], set(), {}
     if os.path.exists(path):
         for line in open(path):
-            w = line.split(None, 1)
-            if not w or line.startswith("#"):
+            if not line.split() or line.startswith("#"):
                 if not found:
                     head.append(line.rstrip("\n"))
                 continue
+            line, _, reason = line.partition("  # ")
+            w = line.split(None, 1)
             if len(w) != 2 or w[0] not in STEP_OF or (w[0] == "oracle") != (" " in w[1].strip()):
                 raise SystemExit(f"test/views/known.txt: not `CLASS ID` (`oracle ID FUNCTION RULE L:C MESSAGE`): {line.strip()}")
             if w[0] in REFUSED:
                 raise SystemExit(f"test/views/known.txt lists a safety finding, which is fixed, never listed: {line.strip()}")
             found.add((w[0], w[1].strip()))
-    return head, found
+            if reason.strip():
+                why[w[0], w[1].strip()] = reason.strip()
+    return head, found, why
 
 
 def refuse(lines):
@@ -641,11 +651,11 @@ def refuse(lines):
     return bool(bad)
 
 
-def write_known(head, found):
+def write_known(head, found, why):
     with open(KNOWN + ".tmp", "w") as f:
         f.write("\n".join(head) + "\n" if head else "")
         for c, i in sorted(found):
-            f.write(f"{c} {i}\n")
+            f.write(f"{c} {i}  # {why[c, i]}\n" if (c, i) in why else f"{c} {i}\n")
     os.rename(KNOWN + ".tmp", KNOWN)
 
 
@@ -681,7 +691,7 @@ def merged(args):
 
 
 def report(args):
-    head, known = read_known()
+    head, known, _ = read_known()
     found, domain, details = merged(args)
     new = sorted(found - known)
     gone = sorted(l for l in known - found if in_domain(l, domain))
@@ -694,18 +704,18 @@ def report(args):
 
 
 def update(args):
-    head, known = read_known()
+    head, known, why = read_known()
     found, domain, _ = merged(args)
     keep = {l for l in known if not in_domain(l, domain)}
     if refuse(found):
         return 1
-    write_known(head, keep | found)
+    write_known(head, keep | found, why)
     print(f"views: known.txt: {len(keep | found)} findings ({len(found - known)} added, {len(known - found - keep)} removed)")
     return 0
 
 
 def apply(args):
-    head, known = read_known()
+    head, known, why = read_known()
     text = sys.stdin.read() if args.apply == "-" else open(args.apply).read()
     add, rm = set(), set()
     for m in re.finditer(r"^\s*([+-]) (\S+) (.+?)(?:  # .*)?$", text, re.M):
@@ -713,7 +723,16 @@ def apply(args):
             (add if m[1] == "+" else rm).add((m[2], m[3].strip()))
     if refuse(add):
         return 1
-    write_known(head, (known - rm) | add)
+    if args.reason:
+        # A reason says why a check finding is expected; an oracle, Zig,
+        # or run finding is never tagged as one.
+        odd = sorted(l for l in add - known if l[0] not in ("2", "4", "9"))
+        for c, i in odd:
+            print(f"views: refused: --reason tags classes 2, 4, and 9 only, not `{c} {i}`", file=sys.stderr)
+        if odd:
+            return 1
+        why.update({l: args.reason for l in add - known})
+    write_known(head, (known - rm) | add, why)
     print(f"views: known.txt: {len(add - known)} added, {len(known & rm)} removed")
     return 0
 
@@ -848,7 +867,7 @@ def shard(args):
             lap("run")
     finally:
         tmp.close()
-    head, known = read_known()
+    head, known, _ = read_known()
     mine = {l for l in known if in_domain(l, {s: set(v) for s, v in domain.items()})}
     new = sorted(set(F) - known)
     gone = sorted(mine - set(F))
@@ -889,6 +908,7 @@ def main():
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--update", action="store_true")
     ap.add_argument("--apply", metavar="FILE")
+    ap.add_argument("--reason", metavar="WORD", help="with --apply: the reason the lines it adds are expected, kept at each line's end")
     ap.add_argument("--compare", metavar="CORPUS")
     ap.add_argument("--show", metavar="ID", help="one program, its verdict, and what each step gives it")
     ap.add_argument("--only", metavar="PATTERN", help="only the programs whose id or family matches (fnmatch)")

@@ -39,6 +39,16 @@ Where the C, Rust, or Zig habit would change a program's meaning, such
 as `if !done`, it is a compile error that names `not`
 ([why](DESIGN.md#and-or-not), [operators](../SPEC.md#operators)).
 
+## When do I write `?`?
+
+Use a value without a mark. Write `?` to keep a read view. Once
+established, a read view flows naturally through subsequent reads. So
+`print(p.name)` writes none, `k = ?p.name` keeps a view of an owner `p`,
+and with `p: ?Person`, or after `for p in ?people`, `k = p.name` keeps one
+with no other `?`: a kept read view has one `?` between it and its owner.
+Plain data is copied, and no `?`, written or not, lets a view outlive what
+it views ([CORE](CORE.md) sentence 4).
+
 ## Why indentation?
 
 It is the lightest syntax for nested blocks

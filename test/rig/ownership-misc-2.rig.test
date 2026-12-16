@@ -2634,3 +2634,27 @@ fail "whole self method field arg", "28:6: cannot change `@` while a read view o
 
   p = Parser(scanner: Scanner(value: String("id")), ast: Arena(bytes: String()), count: 0)
   print((!p).identifier(), p.count)
+
+fail "a field of a branch kept with no mark is written back in parentheses, so its fixes read as one value", "`(a if c else b).name` owns a `String`, which can't be copied by `=`: write `+(a if c else b).name` to clone it or `?(a if c else b).name` to view it"
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 3
+    k = (a if c else b).name
+    print(k)
+
+test "a field of a branch of views kept with no mark is written back in parentheses", "b"
+  # A field reached through a branch of read views is a read view: `k`
+  # keeps it with no mark.
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 3
+    k = (?a if c else ?b).name
+    print(k)

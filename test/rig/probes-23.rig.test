@@ -168,7 +168,8 @@ test "review-view-base-3-k-k07", "1 10 1 1 1 2 2 2 0 0"
   ((!p if c else !q) if d else !q).x = 10
   print(p.x, q.x, p.arr[0], p.arr[1], p.arr[2], q.arr[0], q.arr[1], q.arr[2], p.items.len, q.items.len)
 
-fail "review-view-base-3-k-k09", "`?p if c else ?q.items` owns a `List[Int]`, which can't be copied by `=`: write `+?p if c else ?q.items` to clone it or `??p if c else ?q.items` to view it"
+test "review-view-base-3-k-k09", "0\n1 2 1 1 1 2 2 2 0 0"
+  # A field reached through a branch of read views is a read view.
   obj P
     x: Int
     arr: [3]Int

@@ -1,0 +1,832 @@
+#!/usr/bin/env python3
+"""tools/drop-redundant-views [--write] [options] PATH...: remove each
+written `?` that Rig 0.7.4's projection makes redundant (a place reached
+through a read view is itself a read view), and only where the Zig the
+program emits stays the same.
+
+A PATH is a directory (every `.rig` and `.md` file under it), a `.rig`
+file, or a Markdown file, whose ```rig blocks alone are read and edited.
+Anything under a folder named `test`, a `*_test.rig` file, and a
+`test` block are skipped: the suite keeps both spellings there as
+twins. Anything under docs/history or docs/releases is skipped too
+(superseded), however the PATH names it (`docs`, `.`, `docs/history`),
+as are hidden folders, `.zig-cache`, and `zig-out`.
+
+Which marks: the compiler says. With RIG_PROJECTION=1 and
+RIG_PROJECTION_STATS=1, checking a program prints each written `?` the
+rule makes redundant (src/check/projection.zig, `noteWritten`):
+
+    projection: redundant ? LEN:LINE:COL: TEXT
+
+LEN is the length of the file's source, LINE and COL (bytes, from 1)
+where its `?` is, TEXT the line. A line is matched to the one file of the
+run's trees with that length, that `?` there, and that line.
+
+How it checks (the guarantee): every tree is copied to a work folder and
+edited there. Each program that reads it (a root) is emitted, flag on,
+before and after: debug (`rig emit`, or `rig test` for a root with no
+`sub main`) and --release (`rig build --release`, or `rig test
+--release`, with ZIG set to a stand-in that fails, so Rig writes its
+package and nothing is compiled). That is the real release Zig: `rig
+emit --release` is a usage error, and the one emit input a release build
+changes is `places` (src/main.zig, emitPackage: no place marks, no site
+table; a release build is never split into units). Every file of every package must be
+byte-identical, with one exception that is checked exactly, not loosely:
+a debug package's site table, and any `FILE.rig:LINE:COL` text, name Rig
+columns, and a removed `?` moves the columns after it on its line one to
+the left. The old package is first rewritten by exactly that move; then
+the two must be equal byte for byte. While RIG_PROJECTION=0 is kept (to
+compare and to bisect), each root that checks with the rule off before
+any edit must still check so after it (`rig emit`, rule off). A file whose
+edit changes anything else, or makes a program fail either check, is put
+back whole (found by
+halving the set of edited files), and reported with why. Removing marks
+can make others redundant: rounds repeat until none is found (at most
+--rounds).
+
+Roots: `--root FILE` (a file in one of the trees), else each `.rig` file
+that declares `sub main(` or `fun main(`. A tree that is Rig's std (it holds
+prelude.rig) is read with RIG_STD set to its copy, each of its modules a
+root (`rig test std.NAME`). A file no root reads is listed as not
+reached. Each ```rig block of a Markdown file (with its `file=` modules
+before it) is a tree of its own; `reject`, `fragment`, `pending`, and
+`facts` blocks are only counted, never edited.
+
+Dry run by default: nothing outside the work folder changes. --write
+copies each accepted file back (or splices its block into its Markdown
+file). Run it through mete: `mete run -t 60m -- tools/drop-redundant-views
+-j 2 PATH...`.
+
+Prints, per directory, the marks found, removed, and reverted, then every
+reverted file and refused block with why. Exits 0, 1 when something was
+reverted or refused, 2 on a usage error.
+"""
+
+import argparse
+import concurrent.futures
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+
+STAT = re.compile(r"^projection: redundant \? (\d+):(\d+):(\d+): (.*)$")
+ERROR = re.compile(r"^(\S+?\.rig):(\d+):(\d+): error: (.*)$")
+MAIN = re.compile(r"^(?:sub|fun) main\(", re.M)
+FENCE = re.compile(r"^```rig([ \t].*)?$")
+PLACE = re.compile(rb"([A-Za-z0-9_./\\-]+\.rig):(\d+):(\d+)")
+LINES = re.compile(rb'\.lines = "((?:[^"\\]|\\.)*)"')
+SKIP_DIRS = {"test", ".zig-cache", "zig-out", ".git"}
+
+
+def rune_col(line, byte_col):
+    """The column of byte column `byte_col` of `line` (bytes), counted in
+    runes from 1, as Rig places count."""
+    return len(line[: byte_col - 1].decode("utf-8", "replace")) + 1
+
+
+class Tree:
+    """A set of files edited and checked together: a directory's copy, or
+    one ```rig block's program. `files` maps each copy's path to the
+    original's (for a block: (md, first body line)); `edit` lists those
+    that may be edited."""
+
+    def __init__(self, label, work, std=False):
+        self.label = label
+        self.work = work
+        self.std = std
+        self.files = {}  # work path -> origin
+        self.edit = set()
+        self.roots = []  # (how, path or name): how is build or test
+        self.refused = []  # (where, why)
+        self.text = {}  # work path -> current accepted bytes
+        self.base = {}  # root -> {mode: out dir}
+        self.top = None
+
+    def shown(self, text):
+        """`text` with the work copy's paths written as the original's."""
+        return text.replace(self.work + os.sep, "" if self.top is None else self.top.rstrip(os.sep) + os.sep)
+
+
+def superseded(path):
+    """Whether `path` is in docs/history or docs/releases, read from its
+    absolute path, so whatever PATH reached it."""
+    parts = os.path.abspath(path).split(os.sep)
+    return any(a == "docs" and b in ("history", "releases") for a, b in zip(parts, parts[1:]))
+
+
+def walk(path):
+    """The `.rig` and `.md` files under directory `path`, and those
+    skipped as tests."""
+    out, tests = [], []
+    for d, dirs, names in os.walk(path):
+        keep = []
+        for x in sorted(dirs):
+            if x.startswith(".") or x in SKIP_DIRS - {"test"}:
+                continue
+            if x == "test":
+                for d2, _, n2 in os.walk(os.path.join(d, x)):
+                    tests += [os.path.join(d2, n) for n in n2 if n.endswith(".rig") or n.endswith(".md")]
+                continue
+            if superseded(os.path.join(d, x)):
+                continue
+            keep.append(x)
+        dirs[:] = keep
+        for n in sorted(names):
+            if n.endswith("_test.rig"):
+                tests.append(os.path.join(d, n))
+            elif n.endswith(".rig") or n.endswith(".md"):
+                out.append(os.path.join(d, n))
+    return out, tests
+
+
+def under_test(path):
+    """Whether `path` is a test: under a folder named `test`, or a
+    `*_test.rig` file."""
+    return "test" in os.path.normpath(os.path.abspath(path)).split(os.sep) or path.endswith("_test.rig")
+
+
+TEST_BLOCK = re.compile(rb"^test\b")
+TEST_MARKS = [0]
+
+
+def test_lines(text):
+    """The lines (from 1) of `text` in a top-level `test` block: its
+    header and each line after it that is blank or indented."""
+    out, inside = set(), False
+    for n, line in enumerate(text.split(b"\n"), 1):
+        if TEST_BLOCK.match(line):
+            inside = True
+        elif line.strip() and not line[:1].isspace():
+            inside = False
+        if inside:
+            out.add(n)
+    return out
+
+
+def md_blocks(path):
+    """The Markdown file's lines and its ```rig blocks: (first body line,
+    end line, words, file name or None), lines from 0."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        m = FENCE.match(lines[i])
+        if not m:
+            i += 1
+            continue
+        words = (m.group(1) or "").split()
+        j = i + 1
+        while j < len(lines) and lines[j] != "```":
+            j += 1
+        fname = next((w[5:] for w in words if w.startswith("file=")), None)
+        out.append((i + 1, j, words, fname))
+        i = j + 1
+    return lines, out
+
+
+class Runner:
+    def __init__(self, a, work):
+        self.rig = os.path.abspath(a.rig)
+        self.work = work
+        self.jobs = a.jobs
+        self.fake = os.path.join(work, "fakezig")
+        with open(self.fake, "w") as f:
+            # Rig asks Zig some things before a build (`zig env`): those
+            # go to Zig; a build or run fails, after the package is written.
+            f.write("#!/bin/sh\ncase \"$1\" in\n  build-exe|build-obj|build-lib|run|test) exit 3 ;;\nesac\nexec %s \"$@\"\n" % (shutil.which("zig") or "zig"))
+        os.chmod(self.fake, 0o755)
+        self.n = 0
+
+    def env(self, tree, out, fake, off=False):
+        env = {k: v for k, v in os.environ.items() if k not in ("RIG_STD", "RIG_BUILD_STORE", "ZIG", "RIG_SEED")}
+        env.update(RIG_PROJECTION="1", RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
+        if off:
+            env.update(RIG_PROJECTION="0", RIG_PROJECTION_STATS="0")
+        if fake:
+            env["ZIG"] = self.fake
+        if tree.std:
+            env["RIG_STD"] = tree.work
+        return env
+
+    def one(self, tree, root, mode):
+        """Emit `root` of `tree` in `mode` (debug or release; off: debug
+        with the rule off, RIG_PROJECTION=0) into a new folder: (folder,
+        the package's root file was written, stderr)."""
+        how, target = root
+        self.n += 1
+        out = os.path.join(self.work, "out", "%d" % self.n)
+        os.makedirs(out)
+        if how == "build":
+            cmd = [self.rig, "emit", target] if mode != "release" else [self.rig, "build", "--release", "-o", os.path.join(out, "bin"), target]
+            main = "__rig_main.zig"
+        else:
+            cmd = [self.rig, "test"] + (["--release"] if mode == "release" else []) + [target]
+            main = "__rig_test.zig"
+        cwd = tree.work if how == "test" and tree.std else os.path.dirname(target)
+        p = subprocess.run(cmd, cwd=cwd, env=self.env(tree, out, how == "test" or mode == "release", mode == "off"),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        written = os.path.isfile(os.path.join(out, main))
+        return out, written, p.stderr
+
+    def check(self, tree, path):
+        """`rig check` of `path`, flag on: its stderr."""
+        self.n += 1
+        out = os.path.join(self.work, "out", "%d" % self.n)
+        os.makedirs(out)
+        p = subprocess.run([self.rig, "check", path], cwd=os.path.dirname(path), env=self.env(tree, out, False),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        shutil.rmtree(out, ignore_errors=True)
+        return p.stderr
+
+    def run(self, tree, modes):
+        """Every root of `tree` in each of `modes`: {root: {mode: (out,
+        written, stderr)}}."""
+        res = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=self.jobs) as pool:
+            futs = {(r, m): pool.submit(self.one, tree, r, m) for r in tree.roots for m in modes}
+            for (r, m), f in futs.items():
+                res.setdefault(r, {})[m] = f.result()
+        return res
+
+
+def files_of(top):
+    found = {}
+    for d, _, names in os.walk(top):
+        for n in names:
+            if n == "bin":
+                continue
+            p = os.path.join(d, n)
+            found[os.path.relpath(p, top)] = p
+    return found
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).digest()
+
+
+class Shift:
+    """The column moves of a set of edits: for each edited file (by its
+    real path), each line's removed `?` columns, in runes."""
+
+    def __init__(self, tree, edits):
+        self.tree = tree
+        self.cols = {}
+        for path, marks in edits.items():
+            lines = tree.text[path].split(b"\n")
+            per = {}
+            for line, col in marks:
+                per.setdefault(line, []).append(rune_col(lines[line - 1], col))
+            self.cols[os.path.realpath(path)] = per
+
+    def find(self, name, base):
+        """The edited file that place name `name` names, or None."""
+        name = name.decode("utf-8", "replace")
+        tries = [name] if os.path.isabs(name) else [os.path.join(b, name) for b in base]
+        for t in tries:
+            r = os.path.realpath(t)
+            if r in self.cols:
+                return self.cols[r]
+        return None
+
+    def col(self, per, line, col):
+        return col - sum(1 for c in per.get(line, ()) if c < col)
+
+    def apply(self, data, base):
+        """`data`, an old package file's bytes, with every Rig place in an
+        edited file moved as the edits move it."""
+        def place(m):
+            per = self.find(m.group(1), base)
+            if per is None:
+                return m.group(0)
+            line, col = int(m.group(2)), int(m.group(3))
+            return b"%s:%d:%d" % (m.group(1), line, self.col(per, line, col))
+        data = PLACE.sub(place, data)
+
+        def table(m):
+            body = m.group(1)
+            out, cur = [], None
+            for e in body.split(b"\\n"):
+                if e.startswith(b"="):
+                    name = e[1:].split(b"\\t", 1)[0]
+                    if name:
+                        cur = self.find(name, base)
+                    out.append(e)
+                    continue
+                parts = e.split(b" ")
+                if cur is not None and len(parts) == 2:
+                    l, c = parts[1].split(b":")
+                    parts[1] = b"%s:%d" % (l, self.col(cur, int(l), int(c)))
+                out.append(b" ".join(parts))
+            return b'.lines = "' + b"\\n".join(out) + b'"'
+        return LINES.sub(table, data)
+
+
+# How many package files compared equal only once their Rig columns moved.
+MOVED = [0]
+
+
+def compare(old, new, shift, base):
+    """Why package `new` is not package `old` with `shift` applied, or
+    None when they are equal."""
+    a, b = files_of(old), files_of(new)
+    if set(a) != set(b):
+        return "the package's files differ: %s" % ", ".join(sorted(set(a) ^ set(b))[:3])
+    for rel in sorted(a):
+        if digest(a[rel]) == digest(b[rel]):
+            continue
+        with open(a[rel], "rb") as f:
+            x = shift.apply(f.read(), base)
+        with open(b[rel], "rb") as f:
+            y = f.read()
+        if x == y:
+            MOVED[0] += 1
+            continue
+        xl, yl = x.split(b"\n"), y.split(b"\n")
+        for i, (p, q) in enumerate(zip(xl, yl)):
+            if p != q:
+                return "%s:%d: `%s` became `%s`" % (rel, i + 1, p.strip()[:120].decode("utf-8", "replace"), q.strip()[:120].decode("utf-8", "replace"))
+        return "%s: %d lines became %d" % (rel, len(xl), len(yl))
+    return None
+
+
+def sources(tree):
+    """Each source the checker may read from the tree, by its length: a
+    file, or a directory module's files joined in the byte order of their
+    names, each ending in a newline (src/modules.zig, `readDir`), with
+    and without its `_test.rig` files. Each is (its lines, [(first line,
+    file)])."""
+    if getattr(tree, "_sources", None) is not None:
+        return tree._sources
+    out = {}
+
+    def add(data, parts):
+        out.setdefault(len(data), []).append((data.split(b"\n"), parts))
+
+    by_dir = {}
+    for p, t in tree.text.items():
+        add(t, [(0, p)])
+        by_dir.setdefault(os.path.dirname(p), []).append(p)
+    for d, ps in by_dir.items():
+        names = sorted(ps, key=lambda p: os.path.basename(p).encode())
+        for tests in (False, True):
+            joined, parts, line = b"", [], 0
+            for p in names:
+                if p.endswith("_test.rig") and not tests:
+                    continue
+                body = tree.text[p]
+                if body.startswith(b"\xef\xbb\xbf"):
+                    body = body[3:]
+                if body and not body.endswith(b"\n"):
+                    body += b"\n"
+                parts.append((line, p))
+                joined += body
+                line += body.count(b"\n")
+            if parts and (len(parts) > 1 or joined != tree.text[parts[0][1]]):
+                add(joined, parts)
+    tree._sources = out
+    return out
+
+
+def stats_of(tree, stderr):
+    """The redundant marks the run's stderr names: {work path: {(line,
+    col)}}, and those that name no file of the tree."""
+    tree._sources = None
+    srcs = sources(tree)
+    found, outside = {}, set()
+    for l in stderr.split("\n"):
+        m = STAT.match(l)
+        if not m:
+            continue
+        n, line, col, text = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+        hit = set()
+        for lines, parts in srcs.get(n, ()):
+            if line > len(lines):
+                continue
+            s = lines[line - 1]
+            if s.strip(b" ").decode("utf-8", "replace") != text or s[col - 1:col] != b"?":
+                continue
+            first, p = max((x for x in parts if x[0] <= line - 1), key=lambda x: x[0])
+            hit.add((p, line - first, col))
+        if len(hit) == 1:
+            p, fl, c = hit.pop()
+            found.setdefault(p, set()).add((fl, c))
+        else:
+            outside.add((n, line, col))
+    return found, outside
+
+
+def errors_of(stderr):
+    return [l for l in stderr.split("\n") if ERROR.match(l) or l.startswith("error")]
+
+
+def bases(tree, root):
+    how, target = root
+    b = [os.path.dirname(target) if how == "build" or not tree.std else tree.work, tree.work]
+    if tree.std:
+        b += [os.path.dirname(tree.work)]
+    return b
+
+
+def render(text, marks):
+    lines = text.split(b"\n")
+    for line, col in sorted(marks, reverse=True):
+        s = lines[line - 1]
+        assert s[col - 1:col] == b"?"
+        lines[line - 1] = s[: col - 1] + s[col:]
+    return b"\n".join(lines)
+
+
+def drop(res, keep=()):
+    """Delete the packages of run `res`, but those in `keep`."""
+    for modes in res.values():
+        for out, _, _ in modes.values():
+            if out not in keep:
+                shutil.rmtree(out, ignore_errors=True)
+
+
+def reached_by(tree, base):
+    """The files of `tree` some root emits a function of: those the debug
+    packages' site tables name."""
+    seen = set()
+    for r, modes in base.items():
+        for f in files_of(modes["debug"][0]).values():
+            if not f.endswith(".zig"):
+                continue
+            with open(f, "rb") as fh:
+                data = fh.read()
+            for m in LINES.finditer(data):
+                for e in m.group(1).split(b"\\n"):
+                    if e.startswith(b"=") and e[1:].split(b"\\t", 1)[0]:
+                        name = e[1:].split(b"\\t", 1)[0].decode("utf-8", "replace")
+                        for b in bases(tree, r):
+                            seen.add(os.path.realpath(os.path.join(b, name)))
+    return {p for p in tree.files if os.path.realpath(p) in seen}
+
+
+def process(tree, runner, rounds, log):
+    """Find, remove, and check the marks of `tree`. Per file of it: the
+    marks found, removed, and reverted; why each file was reverted; the
+    files no root reaches; and the marks named in no file of it."""
+    for p in tree.files:
+        with open(p, "rb") as f:
+            tree.text[p] = f.read()
+    found = {p: 0 for p in tree.files}
+    removed = {p: 0 for p in tree.files}
+    reverted = {p: 0 for p in tree.files}
+    why = {}
+    outside = set()
+
+    base = runner.run(tree, ["debug", "off"])
+    for r in tree.roots:
+        out, written, err = base[r]["debug"]
+        if not written:
+            tree.refused.append((r, "does not check before any edit: %s" % "; ".join(errors_of(err)[:2])))
+    tree.roots = [r for r in tree.roots if base[r]["debug"][1]]
+    # The roots that check with the rule off before any edit, which every
+    # edit must leave so; one that already needs the rule is not held to it.
+    offs = {r for r in tree.roots if base[r]["off"][1]}
+    if not tree.roots:
+        return found, removed, reverted, why, set(tree.files), outside
+    reached = reached_by(tree, base)
+    marks = {}
+    for r in tree.roots:
+        f, o = stats_of(tree, base[r]["debug"][2])
+        outside |= o
+        for p, s in f.items():
+            marks.setdefault(p, set()).update(s)
+            reached.add(p)
+    unreached = set(tree.files) - reached
+    have_release = False
+    settled = set()
+    for rnd in range(rounds):
+        cand = {}
+        for p, s in marks.items():
+            if p not in tree.edit or p in settled or not s:
+                continue
+            # A `test` block is a test, as a file under test/ is: its
+            # marks stay.
+            t = test_lines(tree.text[p])
+            if rnd == 0:
+                TEST_MARKS[0] += sum(1 for line, _ in s if line in t)
+            s = {m for m in s if m[0] not in t}
+            if s:
+                cand[p] = s
+        if not cand:
+            break
+        for p, s in cand.items():
+            found[p] += len(s)
+        log("%s: round %d, %d marks in %d files" % (tree.label, rnd + 1, sum(len(s) for s in cand.values()), len(cand)))
+        if not have_release:
+            have_release = True
+            rel = runner.run(tree, ["release"])
+            for r in tree.roots:
+                base[r]["release"] = rel[r]["release"]
+            bad = [r for r in tree.roots if not rel[r]["release"][1]]
+            if bad:
+                for r in bad:
+                    tree.refused.append((r, "its --release package was not written: %s" % "; ".join(errors_of(rel[r]["release"][2])[:2])))
+                for p, s in cand.items():
+                    reverted[p] += len(s)
+                    why[p] = "a root's --release package could not be written"
+                return found, removed, reverted, why, unreached, outside
+        kept = {base[r][m][0] for r in tree.roots for m in ("debug", "release")}
+
+        def verify(files):
+            """Apply the edits of `files` on the accepted text: (None, the
+            run) when every package is the base's, moved; else (why, run)."""
+            for p in tree.files:
+                with open(p, "wb") as f:
+                    f.write(render(tree.text[p], cand[p]) if p in files else tree.text[p])
+            res = runner.run(tree, ["debug", "release", "off"])
+            shift = Shift(tree, {p: cand[p] for p in files})
+            reason = None
+            for r in tree.roots:
+                # While RIG_PROJECTION=0 is kept to compare and to
+                # bisect, an edit must leave the program checking with
+                # the rule off too.
+                if r in offs and not res[r]["off"][1]:
+                    reason = reason or "the program no longer checks with RIG_PROJECTION=0: %s" % "; ".join(errors_of(res[r]["off"][2])[:2])
+                for m in ("debug", "release"):
+                    out, written, err = res[r][m]
+                    if not written:
+                        reason = reason or "the program no longer checks: %s" % "; ".join(errors_of(err)[:2])
+                        continue
+                    if not reason:
+                        d = compare(base[r][m][0], out, shift, bases(tree, r))
+                        if d:
+                            reason = "%s Zig of %s: %s" % (m, os.path.basename(r[1]), d)
+            return reason, res
+
+        reason, res = verify(set(cand))
+        accepted = set(cand)
+        if reason:
+            log("%s: all at once: %s; halving" % (tree.label, reason))
+            drop(res, kept)
+            accepted = set()
+            stack = [sorted(cand)]
+            while stack:
+                g = stack.pop()
+                r2, res2 = verify(accepted | set(g))
+                drop(res2, kept)
+                if not r2:
+                    accepted |= set(g)
+                elif len(g) == 1:
+                    why[g[0]] = r2
+                    log("%s: reverted %s: %s" % (tree.label, g[0], r2))
+                else:
+                    h = len(g) // 2
+                    stack += [g[h:], g[:h]]
+            reason, res = verify(accepted)
+            if reason:
+                # Only when the same text does not emit the same Zig twice.
+                for p in accepted:
+                    why[p] = "its accepted set failed again (is emit deterministic?): %s" % reason
+                accepted = set()
+                drop(res, kept)
+                reason, res = verify(accepted)
+                assert not reason, reason
+        for p in cand:
+            if p in accepted:
+                removed[p] += len(cand[p])
+                tree.text[p] = render(tree.text[p], cand[p])
+            else:
+                reverted[p] += len(cand[p])
+                settled.add(p)
+        drop(base, ())
+        base = res
+        marks = {}
+        for r in tree.roots:
+            f, _ = stats_of(tree, res[r]["debug"][2])
+            for p, s in f.items():
+                marks.setdefault(p, set()).update(s)
+    for p in tree.files:
+        with open(p, "wb") as f:
+            f.write(tree.text[p])
+    drop(base, ())
+    return found, removed, reverted, why, unreached, outside
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="tools/drop-redundant-views", description=__doc__.split("\n\n")[0])
+    ap.add_argument("paths", nargs="+", metavar="PATH")
+    ap.add_argument("--write", action="store_true", help="apply the accepted removals (default: a dry run)")
+    ap.add_argument("--rig", default=os.path.join(ROOT, "bin", "rig"), help="the rig (default: this checkout's bin/rig)")
+    ap.add_argument("--root", action="append", default=[], help="a program that reads the files (default: each that declares `main`)")
+    ap.add_argument("--exclude", action="append", default=[], help="a file or folder never edited (its marks are not counted)")
+    ap.add_argument("-j", "--jobs", type=int, default=2, help="programs emitted at once (default 2)")
+    ap.add_argument("--rounds", type=int, default=3, help="rounds of finding and removing at most (default 3)")
+    ap.add_argument("--keep", action="store_true", help="keep the work folder")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args()
+    if not os.access(a.rig, os.X_OK):
+        print("drop-redundant-views: no rig at %s" % a.rig, file=sys.stderr)
+        sys.exit(2)
+    log = (lambda s: print(s, file=sys.stderr, flush=True)) if a.verbose else (lambda s: None)
+    work = tempfile.mkdtemp(prefix="drop-views.")
+    runner = Runner(a, work)
+    excluded = [os.path.realpath(x) for x in a.exclude]
+    roots = [os.path.realpath(x) for x in a.root]
+
+    def is_excluded(p):
+        r = os.path.realpath(p)
+        return any(r == x or r.startswith(x + os.sep) for x in excluded)
+
+    trees, skipped_tests, mds = [], [], []
+    k = 0
+    for path in a.paths:
+        if not os.path.exists(path):
+            print("drop-redundant-views: no %s" % path, file=sys.stderr)
+            sys.exit(2)
+        if under_test(path):
+            skipped_tests.append(path)
+            continue
+        if superseded(path):
+            continue
+        if os.path.isdir(path):
+            found, tests = walk(path)
+            skipped_tests += tests
+            top = path
+            rigs = [f for f in found if f.endswith(".rig")]
+            mds += [f for f in found if f.endswith(".md")]
+        elif path.endswith(".md"):
+            mds.append(path)
+            continue
+        elif path.endswith(".rig"):
+            top, rigs = os.path.dirname(path) or ".", [path]
+        else:
+            print("drop-redundant-views: %s is no .rig, .md, or directory" % path, file=sys.stderr)
+            sys.exit(2)
+        if not rigs:
+            continue
+        k += 1
+        copy = os.path.join(work, "trees", "%d" % k, os.path.basename(os.path.realpath(top)))
+        shutil.copytree(top, copy, symlinks=False, ignore=shutil.ignore_patterns(".zig-cache", "zig-out", ".git"))
+        std = os.path.isfile(os.path.join(top, "prelude.rig"))
+        t = Tree(path, copy, std)
+        t.top = top
+        for f in rigs:
+            w = os.path.join(copy, os.path.relpath(f, top))
+            t.files[w] = f
+            if not is_excluded(f):
+                t.edit.add(w)
+        if std:
+            # Every module: a file at the top, and every folder, at any depth.
+            names = {n[:-4] for n in os.listdir(copy) if n.endswith(".rig") and n != "prelude.rig" and not n.endswith("_test.rig")}
+            for d, _, _ in os.walk(copy):
+                if d != copy:
+                    names.add(os.path.relpath(d, copy).replace(os.sep, "."))
+            names = sorted(names)
+            t.roots = [("test", "std." + n) for n in names]
+        else:
+            for f in rigs:
+                w = os.path.join(copy, os.path.relpath(f, top))
+                mine = os.path.realpath(f) in roots
+                if mine or (not roots and MAIN.search(open(f, encoding="utf-8").read())):
+                    t.roots.append(("build" if MAIN.search(open(f, encoding="utf-8").read()) else "test", w))
+        trees.append(t)
+
+    # Each ```rig program of a Markdown file is a tree of its own.
+    blocks_of = {}  # md -> (lines, [(a, b, work path)])
+    md_refused = []
+    fragments = unchecked = 0
+    for md in mds:
+        if is_excluded(md):
+            continue
+        lines, blocks = md_blocks(md)
+        blocks_of[md] = (lines, [])
+        pending = []
+        for n, (s, e, words, fname) in enumerate(blocks):
+            body = "\n".join(lines[s:e]) + "\n"
+            kind = next((w for w in words if w in ("reject", "fragment", "pending", "facts")), None)
+            if fname:
+                pending.append((s, e, fname, body))
+                continue
+            k += 1
+            d = os.path.join(work, "trees", "%d" % k)
+            t = Tree("%s:%d" % (md, s), d)
+            for s2, e2, name, text in pending + [(s, e, "main.rig", body)]:
+                w = os.path.join(d, name)
+                os.makedirs(os.path.dirname(w), exist_ok=True)
+                with open(w, "w", encoding="utf-8") as f:
+                    f.write(text)
+                if name.endswith(".rig"):
+                    t.files[w] = (md, s2)
+                    if kind is None:
+                        t.edit.add(w)
+                        blocks_of[md][1].append((s2, e2, w))
+            pending = []
+            if kind == "fragment":
+                fragments += "?" in body
+                continue
+            if kind is not None:
+                # Never emitted, so never edited: its redundant marks are
+                # only counted, by a check.
+                t.text = {w: open(w, "rb").read() for w in t.files}
+                if any(b"?" in x for x in t.text.values()):
+                    found, _ = stats_of(t, runner.check(t, os.path.join(d, "main.rig")))
+                    n = sum(len(v) for v in found.values())
+                    if n:
+                        md_refused.append(("%s:%d" % (md, s), "%d redundant marks in a ```rig %s block, which is not emitted, so never edited" % (n, kind)))
+                        unchecked += n
+                continue
+            main_w = os.path.join(d, "main.rig")
+            t.roots = [("build" if MAIN.search(body) else "test", main_w)]
+            trees.append(t)
+
+    rows = {}  # directory -> [found, removed, reverted]
+    why_all, refused, unreached, outside_n = [], list(md_refused), [], 0
+    accepted_text = {}
+    for t in trees:
+        if not t.roots:
+            for w in t.edit:
+                unreached.append(t.files[w])
+            continue
+        log("%s: %d roots, %d files" % (t.label, len(t.roots), len(t.files)))
+        found, removed, reverted, why, unreach, outside = process(t, runner, a.rounds, log)
+        outside_n += len(outside)
+        for w, origin in t.files.items():
+            if w not in t.edit:
+                continue
+            where = origin if isinstance(origin, str) else "%s:%d" % (origin[0], origin[1] + 1)
+            key = origin[0] if isinstance(origin, tuple) else (os.path.dirname(origin) or ".")
+            r = rows.setdefault(key, [0, 0, 0])
+            r[0] += found[w]
+            r[1] += removed[w]
+            r[2] += reverted[w]
+            if removed[w]:
+                accepted_text[w] = t.text[w]
+            if w in why:
+                why_all.append((where, reverted[w], t.shown(why[w])))
+            if w in unreach:
+                unreached.append(where)
+        for (how, target), r in t.refused:
+            o = t.files.get(target)
+            where = target if o is None else (o if isinstance(o, str) else "%s:%d" % (o[0], o[1] + 1))
+            refused.append((where, t.shown(r)))
+        shutil.rmtree(os.path.join(work, "out"), ignore_errors=True)
+
+    if a.write:
+        for t in trees:
+            for w, origin in t.files.items():
+                if w in accepted_text and isinstance(origin, str):
+                    with open(origin, "wb") as f:
+                        f.write(accepted_text[w])
+        for md, (lines, blocks) in blocks_of.items():
+            new = list(lines)
+            for s, e, w in sorted(blocks, reverse=True):
+                if w in accepted_text:
+                    body = accepted_text[w].decode("utf-8")
+                    new[s:e] = (body[:-1] if body.endswith("\n") else body).split("\n")
+            if new != lines:
+                with open(md, "w", encoding="utf-8") as f:
+                    f.write("\n".join(new))
+
+    width = max([len(k) for k in rows] + [9])
+    print("%-*s %7s %7s %8s" % (width, "directory", "found", "removed", "reverted"))
+    tot = [0, 0, 0]
+    for key in sorted(rows):
+        r = rows[key]
+        if r == [0, 0, 0] and not a.verbose:
+            continue
+        print("%-*s %7d %7d %8d" % (width, key, *r))
+        tot = [x + y for x, y in zip(tot, r)]
+    print("%-*s %7d %7d %8d" % (width, "total", *tot))
+    if not a.write:
+        print("(dry run: nothing written; --write applies the %d removals)" % tot[1])
+    for where, n, w in sorted(why_all):
+        print("REVERTED %s (%d marks): %s" % (where, n, w))
+    for where, w in refused:
+        print("REFUSED %s: %s" % (where, w))
+    if unreached:
+        print("NOT REACHED: %d files no root emits a function of (their marks, if any, are not found)" % len(unreached))
+        if a.verbose:
+            for u in sorted(unreached):
+                print("  %s" % u)
+    if fragments:
+        print("FRAGMENTS: %d ```rig fragment blocks hold a `?`; they are only parsed, so never judged" % fragments)
+    if unchecked:
+        print("NOT EDITED: %d redundant marks in blocks that are not emitted (listed above)" % unchecked)
+    if skipped_tests:
+        print("SKIPPED: %d test files (under test/, or named *_test.rig)" % len(skipped_tests))
+    if TEST_MARKS[0]:
+        print("SKIPPED: %d redundant marks in `test` blocks" % TEST_MARKS[0])
+    if outside_n:
+        print("OUTSIDE: %d redundant marks in files not given, counted once per tree (std's, read by the programs)" % outside_n)
+    if a.verbose:
+        print("(%d package files were equal only with their Rig columns moved)" % MOVED[0])
+    if a.keep:
+        print("work folder: %s" % work)
+    else:
+        shutil.rmtree(work, ignore_errors=True)
+    sys.exit(1 if why_all or refused else 0)
+
+
+if __name__ == "__main__":
+    main()

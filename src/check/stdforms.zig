@@ -41,6 +41,7 @@ const FlowCheck = @import("flow.zig");
 const PatternCheck = @import("patterns.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// Whether `part`, of type `part_ty`, an argument of the task `call`
 /// or its method's self (taken as `as_self` says), may go to the task
@@ -3411,6 +3412,7 @@ pub fn bodyRef(self: *Checker) ?sema.FnRef {
 /// `returns`.
 pub fn noteMethod(self: *Checker, callee: Sexp, self_mode: sema.SelfMode, returns: TypeId) Error!TypeId {
     if (callee == .list) try self.methods.put(self.ctx.allocator, CompatCheck.nodeId(callee), .{ .self_mode = self_mode, .returns = returns });
+    if (sema.projection_verify) try Projection.verifyMethod(self, callee, self_mode);
     // A self the method views is viewed where it is: each element on
     // its path is reached in place, not copied (`sema.copiesElem`).
     if ((self_mode == .read or self_mode == .write) and callee.isKind(.member)) {
@@ -3957,6 +3959,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     };
     if (elem) |e| {
         if (stages == 0 and (std.mem.eql(u8, method, "sum") or std.mem.eql(u8, method, "reduce"))) return null;
+        if (sema.projection) try Projection.chainRoot(self, root);
         return .{ .kind = .elements, .copies = sema.copies(self.ctx, e) == .yes, .ty = ty };
     }
     switch (try sema.iterItem(self.ctx, peeled)) {
@@ -3964,6 +3967,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         else => return null,
     }
     if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
+    if (sema.projection) try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }
 

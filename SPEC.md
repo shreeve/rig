@@ -4336,8 +4336,8 @@ the bound written is `Num`, which a float provides, and else `Ord`. A
 method called on a `T` names an API, which the writer chooses
 (`bounds.method`, a suggestion). The check goes on as though the bounds
 were written, so a module that imports the generic is checked against
-them too; a copy of a `T` is the ownership check's, which runs after,
-so its bound comes in a second round. What no API names (a literal's
+them too. A copy of a `T` is named in the same error, so one run gives
+the whole bound. What no API names (a literal's
 fit, a table's default, freezing) is checked at each instance.
 
 ```rig
@@ -4381,7 +4381,7 @@ sub main()
 ```
 
 ```error
-`fun total[T]` adds `T`s: write `[T: Num]`
+`fun total[T]` copies a `T` and adds `T`s: write `[T: Copy + Num]`
 ```
 
 ```rig
@@ -4489,7 +4489,7 @@ obj Name: Eq + Hash + Print
 
   sub print(?@, out: !Printer)
     !out.text("Name ")
-    !out.value(?@text)
+    !out.value(@text)
 
 obj Version: Ord
   major: Int
@@ -8503,8 +8503,9 @@ sub main()
 
 Every owning value and handle has exactly one owner, which decides when
 it is released. The sigils mark ownership effects where they happen; a
-`?` is written to keep a view and left out to use one ([Views](#views)),
-and a value that is not moved is dropped where its scope ends, with no mark:
+value is used without a mark, a `?` is written to keep a read view, and
+once established a read view flows through the reads after it
+([Views](#views)), and a value that is not moved is dropped where its scope ends, with no mark:
 
 | Sigil | Name | Effect |
 |---|---|---|
@@ -8901,16 +8902,74 @@ and a method that changes a `Cell` takes `!@` ([Changes and shared
 storage](#changes-and-shared-storage), [§10](#cell)). A `!` is always
 written.
 
-**Write `?` to keep a view. Leave it out to use one.** A view kept in a
-binding or a field is written: `r = ?x`. So is one a `return` makes, on
-each branch of a returned `if` or `match`, and one a call, a closure, or a
-task holds on to; and so is one a call's result keeps, when that result is
-kept: `r = head(?v)`, `xs = ?b.all()`, `!xs.push(head(?v))`,
-`return head(?b.l)`. A place that holds a write view makes a new view too, so it is marked as
-an owner is: with `q: !List[Int]`, `r: ?List[Int] = ?q`, `H(v: ?q)`,
-`return ?q`, and `t = sum(?q)&`. An existing read view can be forwarded
-without another `?`: `return v` of a `v: ?T`. On plain data, `?` creates a
-view instead of copying the value.
+**Use a value without a mark. Write `?` to keep a read view. Once
+established, a read view flows naturally through subsequent reads.** A
+view kept in a binding or a field is written: `r = ?x`. So is one a
+`return` makes, on each branch of a returned `if` or `match`, and one a
+call, a closure, or a task holds on to; and so is one a call's result
+keeps, when that result is kept: `r = head(?v)`, `xs = ?b.all()`,
+`!xs.push(head(?v))`, `return head(?b.l)`. A place that
+holds a write view makes a new view too, so it is marked as an owner is:
+with `q: !List[Int]`, `r: ?List[Int] = ?q`, `H(v: ?q)`, `return ?q`, and
+`t = sum(?q)&`. Plain data is copied; on plain data, `?` makes a view
+instead. No view outlives what it views, whatever is written.
+
+A read view is *established* where its `?` is written: in a type (a `?T`
+parameter, field, or element, a name declared `?T`, `@` of a `?@` method)
+or on a value (`?rr`, `for p in ?ps`, `first(?rs)`). What is read from an
+established read view is one too, with no other `?`: a name bound to it; a
+field, element, or slice of it, through any handle or box on the way; a
+name a header binds from it ([Names a header binds](#names-a-header-binds));
+a call's read-view result when every input the result may view is
+established; and an `if`, `match`, or `??` value when each value that
+reaches it is. So a kept read view has one `?` between it and its owner,
+and a place `x` reached this way means exactly `?x`: the same checks, the
+same loans, the same code. With `p: ?P`, `k = p.name` keeps a view and
+`return p.name` returns one; with `rs: ?List[P]`, so does
+`k = first(rs).name`; and `return v` of a `v: ?T` forwards the view it
+holds. A value that copies is still copied (`n = p.age`), and where an
+owner is expected the place is still a view: `s: String = p.name` is
+rejected, offering `+p.name`. A `?` written on a read view already
+established is allowed and changes nothing.
+
+A new view of something you own or can write takes its one `?`, written
+where the owner is read. An owner, a handle, and a write view are not
+established read views; neither is a name a header binds from one with no
+`?`, nor a call's result given one bare. So `k = ?p.name` of an owner `p`,
+`k = ?w.name` of a `w: !P`, `k = ?s.name` of a handle `s`, `for p in ?ps`,
+and `k = first(?rs).name`. A `?` where the view is kept says the same and,
+for a value that is not plain data, makes the same code:
+`k = ?first(rs).name`. With plain data the two differ: `first(?rs).age`
+copies the `Int`, and `?first(rs).age` keeps a view of it. A whole owner
+kept takes a choice: `<rr` moves it, `+rr` clones it, `?rr` views it.
+
+```rig
+obj Person
+  name: String
+  age: Int
+
+fun first(rs: ?List[Person]) -> ?Person
+  rs[0]
+
+fun name_of(p: ?Person) -> ?String
+  k = p.name
+  k
+
+sub main()
+  ps = List[Person]()
+  !ps.push(Person(name: String("Ada"), age: 36))
+  a = first(?ps).name
+  b = ?first(ps).name
+  n = first(?ps).age
+  k: ?String = ""
+  for p in ?ps
+    k = p.name
+  print(a, b, n, k, name_of(?ps[0]))
+```
+
+```output
+Ada Ada 36 Ada Ada
+```
 
 Anywhere else the view is only used, and the `?` may be left out:
 
@@ -9214,9 +9273,10 @@ sub main()
 
 #### Names a header binds
 
-**When a header reads an owned value with no `?`, the names it binds are for
-use: to keep one, or a part of one, write the `?` there (`best = ?line`) or
-on the header (`for line in ?text.lines()`).** A header is a `for`
+**When a header reads something you own or can write with no `?`, the
+names it binds are for use: to keep one, or a part of one, write the `?` on
+the header (`for p in ?ps`, `for line in ?text.lines()`) or there
+(`k = ?p.name`, `best = ?line`).** A header is a `for`
 ([for](#for)), a `match` ([match](#match)), a `matches`, or an `if … as` or
 `while … as`. Such a name stands for a place in what the header reads, so it
 is held to the rule of any place. It is kept by what keeps a view: another
@@ -9228,15 +9288,19 @@ name, inside the block too, a field, a `return`, the value of the `match` or
 |---|---|---|
 | an owner: `for x in xs`, `match t`, `match t[1..]`, `if o as v`, `for line in t.lines()` | is for use | `?x` |
 | an owner by `?`: `for x in ?xs`, `match ?t`, `for line in ?t.lines()` | is a view | `x` |
-| a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items | is a view | `x` |
+| a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items, a part of a `p: ?P` | is a view | `x` |
 | a value it makes or takes: `match mk()`, `match mk().name`, `for x in <xs` | owns what it binds, or views a part of it until the header ends | `?x`, within the header |
 | plain data | is a copy | `x` |
 
 The first two make the same program, with the same checks. A part of a name
-is held to the rule as the name is: `?line[1..]`, `?e.value`. A header's `?`
-covers the views the header makes; a new view of an owned field takes its
-own, whichever way the header reads, as one of a field of any `p: ?P` does.
-A field that is a view is forwarded bare, and one of plain data copied:
+is held to the rule as the name is: `?line[1..]`, `?e.value` of a name for
+use, and `line[1..]`, `e.value` of a view. A name for use is the owner's
+place under another name, not an established read view, so nothing read
+from it is one; a name that is a view is established, so a part of it is a
+view kept bare. After `for p in ?pets`, `name = p.name` keeps a view of
+`pets`; the `?` written in `name = ?p.name` below is allowed and changes
+nothing. A field that is a view is forwarded bare, and one of plain data
+copied:
 
 ```rig
 obj Pet
@@ -9263,7 +9327,9 @@ Rex dog 3
 
 Where a header reads another header's name, the `?` belongs to the one that
 reads the owner: in `for p in pets`, `for w in p.name.words()`, `w` is kept
-by `?w`, or by `for w in ?p.name.words()`.
+by `?w`, or by `for w in ?p.name.words()`. Over a read view the same
+header binds views: with `t: ?Out`, `match t.item` with `.named(n) =>
+return n` needs no `?`, and over an owner it asks for one:
 
 ```rig reject
 enum Item
@@ -9273,17 +9339,17 @@ enum Item
 obj Out
   item: Item
 
-fun name(t: ?Out) -> ?String
-  match t.item
-    .named(n) => return n
-    .other => return ""
-
 sub main()
-  print(name(Out(item: .other)))
+  t = Out(item: .named(n: String("Ada")))
+  k: ?String = ""
+  match t.item
+    .named(n) => k = n
+    .other => k = ""
+  print(k)
 ```
 
 ```error
-`n` is for use: the `match` that binds it reads `t.item` with no `?`; to keep it in the value returned, write `?n`, or `match ?t.item`
+`n` is for use: the `match` that binds it reads `t.item` with no `?`; to keep it in `k`, write `?n`, or `match ?t.item`
 ```
 
 One of the two fits where the other cannot:
@@ -12393,9 +12459,9 @@ sub insert(slot: !^Node?, key: Int)
 
 sub walk(slot: ?^Node?)
   if slot as n
-    walk(?n.left)
+    walk(n.left)
     print(n.key)
-    walk(?n.right)
+    walk(n.right)
 
 sub main()
   root: ^Node? = none

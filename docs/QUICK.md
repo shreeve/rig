@@ -7,11 +7,14 @@ states the ownership model in full; [SYNTAX](SYNTAX.md) and
 **The forms first guesses miss most.** Writers new to Rig guess these
 wrong more than anything else:
 
-- Write `?` to keep a view. Leave it out to use one. `for line in
-  text.lines()` and `size(v)` use one, `r = ?v` and `r = head(?v)` keep
-  one. A name a header binds over an owner is for use too: keep it with
-  `best = ?line`, or by `for line in ?text.lines()`. `s[i]` is a byte of a
-  `String`, copied out.
+- Use a value without a mark. Write `?` to keep a read view. Once
+  established, a read view flows naturally through subsequent reads.
+  `for line in text.lines()` and `size(v)` use one, `r = ?v` and
+  `r = head(?v)` keep one, and with `p: ?Person`, `k = p.name` keeps one
+  with no other `?`. A name a header binds over an owner is for use: keep
+  it with `best = ?line`, or by `for line in ?text.lines()`; a call given
+  an owner is `first(?rs).name`. `s[i]` is a byte of a `String`, copied
+  out.
 - A bare owner becomes a read view where the parameter reads:
   `widest(report)`. Where the parameter owns, write `<x` to move or `+x`
   to clone.
