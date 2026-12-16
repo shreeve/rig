@@ -320,7 +320,7 @@ pub fn chainRoot(self: *Checker, root: Sexp) Error!void {
     if (found == .nil or !CompatCheck.sameNode(root, found)) return;
     const stmt = self.stmt_root orelse return;
     const a = locate(stmt, .nil, 0, .nil, 0, root.list.ptr, 0) orelse return;
-    const p = self.ctx.parser.?;
+    const p = self.ctx.parser orelse return;
     const items = @constCast(root.list.items());
     const inner = try p.base.newNode(root.kind().?, items[1..], p.span(root));
     items[0] = .{ .tag = .read };
@@ -905,7 +905,7 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
         .made, .keep => {},
     };
     if (!held) return;
-    const p = self.ctx.parser.?;
+    const p = self.ctx.parser orelse return;
     for (slots.items) |s| {
         if (partKind(self, s.*) == .keep) continue;
         const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
