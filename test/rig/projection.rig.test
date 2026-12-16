@@ -1071,6 +1071,296 @@ fail "a header over a call's view result of an owner read bare binds for use: it
       k = v.q.name
     print(k)
 
+fail "an element `get` gives from a Map owner read bare binds for use: its parts take a `?`", "22:9: a view of `v.name` is kept here, so it is written `?v.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    if s.get(1) as v
+      k = v.name
+    print(k)
+
+test "an element `get` gives from a Map owner read bare binds for use: its parts take a `?`, marked", "a"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    if s.get(1) as v
+      k = ?v.name
+    print(k)
+
+fail "a value a Map owner's `values()` gives, read bare, binds for use: its parts take a `?`", "22:9: a view of `v.q.name` is kept here, so it is written `?v.q.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    for v in s.values()
+      k = v.q.name
+    print(k)
+
+test "a value a Map owner's `values()` gives, read bare, binds for use: its parts take a `?`, marked", "a"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    for v in s.values()
+      k = ?v.q.name
+    print(k)
+
+fail "a match over a part of what `get` of a Map owner read bare gives binds for use: its parts take a `?`", "24:17: `nm` is for use: the `match` that binds it reads `v.name` with no `?`; to keep it in `k`, write `?nm`, or `match ?v.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    if s.get(1) as v
+      match v.name
+        "" => print("e")
+        nm => k = nm
+    print(k)
+
+test "a match over a part of what `get` of a Map owner read bare gives binds for use: its parts take a `?`, marked", "a"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    if s.get(1) as v
+      match ?v.name
+        "" => print("e")
+        nm => k = nm
+    print(k)
+
+fail "a `while ... as` over `get` of a Map owner read bare binds for use: its parts take a `?`", "22:9: a view of `v.name` is kept here, so it is written `?v.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    while s.get(1) as v
+      k = v.name
+      break
+    print(k)
+
+test "a `while ... as` over `get` of a Map owner read bare binds for use: its parts take a `?`, marked", "a"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    k: ?String = "none"
+    while s.get(1) as v
+      k = ?v.name
+      break
+    print(k)
+
+fail "`get` of a held write view of a Map binds for use: its parts take a `?`", "23:9: a view of `v.name` is kept here, so it is written `?v.name`"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    w = !s
+    k: ?String = "none"
+    if w.get(1) as v
+      k = v.name
+    print(k)
+
+test "`get` of a held write view of a Map binds for use: its parts take a `?`, marked", "a"
+  obj P
+    name: String
+    n: Int
+
+  obj R
+    name: String
+    q: P
+    n: Int
+
+  fun mkr(s: ?String, n: Int) -> R
+    R(name: String(s), q: P(name: String(s), n: n), n: n)
+
+  fun mkm() -> Map[Int, R]
+    m = Map[Int, R]()
+    !m.put(1, mkr("a", 5))
+    m
+
+  sub main()
+    s = mkm()
+    w = !s
+    k: ?String = "none"
+    if w.get(1) as v
+      k = ?v.name
+    print(k)
+
+fail "`find` over a field of an owner binds for use: a slice of its part takes a `?`", "13:9: a slice of a String views it; write `?v.name[1..]`"
+  obj P
+    name: String
+    n: Int
+
+  obj Box
+    ps: List[P]
+
+  sub main()
+    b = Box(ps: List[P]())
+    !b.ps.push(P(name: String("abc"), n: 3))
+    k: ?String = "none"
+    if b.ps.find(|q| q.n > 2) as v
+      k = v.name[1..]
+    print(k)
+
+test "`find` over a field of an owner binds for use: a slice of its part takes a `?`, marked", "bc"
+  obj P
+    name: String
+    n: Int
+
+  obj Box
+    ps: List[P]
+
+  sub main()
+    b = Box(ps: List[P]())
+    !b.ps.push(P(name: String("abc"), n: 3))
+    k: ?String = "none"
+    if b.ps.find(|q| q.n > 2) as v
+      k = ?v.name[1..]
+    print(k)
+
 test "a generic value whose parameters are all bounded `Copy` is plain data: reached through a read view, it copies", "3 2"
   # The packed fill copies an `Entry[K, V]`; with both plain, it copies.
   obj Entry[K, V]

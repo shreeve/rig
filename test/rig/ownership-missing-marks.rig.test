@@ -1,0 +1,735 @@
+# The missing marks (0.7.5): a header that reads an owner, a write view, or a
+# name that owns what its header took with no `?` binds names for use (CORE
+# §2), and these keeps of one were accepted with no `?`. Each `fail` case is
+# a shape test/views found accepted (its class 2); the `test` case after it
+# is the same program with the `?` the error offers, which emits the same Zig.
+# The causes: A, a text element of a chain's consumer (`xs.find(f)`,
+# `xs.max()`), which the loop the chain is rewritten into makes; B, a part of
+# a call's view of an owner (`pass_xs(xs)[0]`), kept in a name declared
+# before the header; C, a `!` header's name as a branch of a value that meets
+# as a read view; D, a header over a name that owns what its header took
+# (`if mko() as v0` / `match v0`). The last cases stay accepted with no
+# mark: a header over a read view binds read views (the projection).
+
+fail "a text element `find` over an owner, kept", "15:9: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.find(|q| q.len > 2) as v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    if xs.find(|q| q.len > 2) as v
+      k = v
+    print(k)
+
+test "a text element `find` over an owner, kept, marked", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    if xs.find(|q| q.len > 2) as v
+      k = ?v
+    print(k)
+
+fail "a text element `max` over an owner, kept", "15:9: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.max() as v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    if xs.max() as v
+      k = v
+    print(k)
+
+test "a text element `max` over an owner, kept, marked", "gamma"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    if ?xs.max() as v
+      k = v
+    print(k)
+
+fail "`find` over a field, a slice kept", "17:9: `v` is for use: the `as` that binds it reads `b.xs` with no `?`; to keep `v[1..]` in `k`, write `?v[1..]`, or `?b.xs.find(|q| q.len > 2) as v`"
+  obj Box
+    xs: List[String]
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    b = Box(xs: mkxs())
+    if b.xs.find(|q| q.len > 2) as v
+      k = v[1..]
+      print(k)
+
+test "`find` over a field, a slice kept, marked", "lpha"
+  obj Box
+    xs: List[String]
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    b = Box(xs: mkxs())
+    if b.xs.find(|q| q.len > 2) as v
+      k = ?v[1..]
+      print(k)
+
+fail "`find` over a slice of an owner, kept through a call", "21:23: `v` is for use: the `as` that binds it reads `xs[0..]` with no `?`; to keep it in `h`, write `?v`, or `?xs[0..].find(|q| q.len > 2) as v`"
+  obj Keep
+    hv: ?String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub main()
+    xs = mkxs()
+    h = Keep(hv: "none")
+    if xs[0..].find(|q| q.len > 2) as v
+      h = Keep(hv: tail(v))
+    print(h.hv)
+
+test "`find` over a slice of an owner, kept through a call, marked", "lpha"
+  obj Keep
+    hv: ?String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub main()
+    xs = mkxs()
+    h = Keep(hv: "none")
+    if xs[0..].find(|q| q.len > 2) as v
+      h = Keep(hv: tail(?v))
+    print(h.hv)
+
+fail "`find` over a held write view, kept by `trim`", "16:13: `v` is for use: the `as` that binds it reads `hw` with no `?`; to keep it in what `push` stores, write `?v`, or `?hw.find(|q| q.len > 2) as v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    hw = !xs
+    l = List[?String]()
+    if hw.find(|q| q.len > 2) as v
+      !l.push(v.trim())
+    for z in l
+      print(z)
+
+test "`find` over a held write view, kept by `trim`, marked", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    hw = !xs
+    l = List[?String]()
+    if hw.find(|q| q.len > 2) as v
+      !l.push(?v.trim())
+    for z in l
+      print(z)
+
+fail "`find` over an owner, kept in a task", "17:14: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `j`, write `?v`, or `?xs.find(|q| q.len > 2) as v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  sub main()
+    xs = mkxs()
+    if xs.find(|q| q.len > 2) as v
+      j = work(v)&
+      print(>j)
+
+test "`find` over an owner, kept in a task, marked", "5"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  sub main()
+    xs = mkxs()
+    if xs.find(|q| q.len > 2) as v
+      j = work(?v)&
+      print(>j)
+
+fail "nested: `find` over a loop's name", "20:11: `w` is for use: the `for` it comes from reads `xss` with no `?`; to keep `w[1..]` in `k`, write `?w[1..]`, or `for v in ?xss`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  sub main()
+    xss = mkxss()
+    for v in xss
+      if v.find(|q| q.len > 2) as w
+        k = w[1..]
+        print(k)
+
+test "nested: `find` over a loop's name, marked", "lpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  sub main()
+    xss = mkxss()
+    for v in xss
+      if v.find(|q| q.len > 2) as w
+        k = ?w[1..]
+        print(k)
+
+fail "nested: `find` over an element of a made value", "25:13: `w` is for use: the `match` it comes from reads `mkxsss()[0]` with no `?`; to keep `w[1..]` in `k`, write `?w[1..]`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mkxsss() -> List[List[List[String]]]
+    x = List[List[List[String]]]()
+    !x.push(mkxss())
+    x
+
+  sub main()
+    match mkxsss()[0]
+      [v, ..] =>
+        if v.find(|q| q.len > 2) as w
+          k = w[1..]
+          print(k)
+      _ => print("other")
+
+test "nested: `find` over an element of a made value, marked", "lpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    x
+
+  fun mkxsss() -> List[List[List[String]]]
+    x = List[List[List[String]]]()
+    !x.push(mkxss())
+    x
+
+  sub main()
+    match mkxsss()[0]
+      [v, ..] =>
+        if v.find(|q| q.len > 2) as w
+          k = ?w[1..]
+          print(k)
+      _ => print("other")
+
+fail "an element of a call's view of an owner, kept in a name declared before", "18:14: `v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_xs(xs)[0]`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    match pass_xs(xs)[0]
+      v => k = v
+    print(k)
+
+test "an element of a call's view of an owner, kept in a name declared before, marked", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    k: ?String = "none"
+    match pass_xs(xs)[0]
+      v => k = ?v
+    print(k)
+
+fail "a field of an element of a call's view of an owner, kept in a name declared before", "22:19: `v` is for use: the `match` that binds it reads `pass_ps(ps)[0].name` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_ps(ps)[0].name`"
+  obj P
+    name: String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(P(name: mk("alpha")))
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  sub main()
+    ps = mkps()
+    k: ?String = "none"
+    match pass_ps(ps)[0].name
+      v => k = tail(v)
+    print(k)
+
+test "a field of an element of a call's view of an owner, kept in a name declared before, marked", "lpha"
+  obj P
+    name: String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(P(name: mk("alpha")))
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  sub main()
+    ps = mkps()
+    k: ?String = "none"
+    match ?pass_ps(ps)[0].name
+      v => k = tail(v)
+    print(k)
+
+fail "an element of a call's view of an owner, the match's value kept", "18:10: `v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `keep`, write `?v`, or `match ?pass_xs(xs)[0]`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    keep = match pass_xs(xs)[0]
+      "" => "e"
+      v => v
+    print(keep)
+
+test "an element of a call's view of an owner, the match's value kept, marked", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    keep = match pass_xs(xs)[0]
+      "" => "e"
+      v => ?v
+    print(keep)
+
+fail "an element of a call's view of an owner, kept in an optional", "18:14: `v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_xs(xs)[0]`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    k: (?String)? = none
+    match pass_xs(xs)[0]
+      v => k = v
+    if k as z
+      print(z)
+
+test "an element of a call's view of an owner, kept in an optional, marked", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    k: (?String)? = none
+    match pass_xs(xs)[0]
+      v => k = ?v
+    if k as z
+      print(z)
+
+fail "a `!` header's name as a branch of a read view", "11:5: a view of `v` is kept here, so it is written `?v`"
+  obj P
+    name: String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  sub main()
+    op: P? = P(name: mk("alpha"))
+    dp = P(name: mk("dflt"))
+    keep = if !op as v
+      v
+    else
+      ?dp
+    print(keep.name)
+
+test "a `!` header's name as a branch of a read view, marked", "alpha"
+  obj P
+    name: String
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  sub main()
+    op: P? = P(name: mk("alpha"))
+    dp = P(name: mk("dflt"))
+    keep = if !op as v
+      ?v
+    else
+      ?dp
+    print(keep.name)
+
+fail "a `!` match's rest as a branch of a read view", "15:17: a view of `v` is kept here, so it is written `?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    dx = mkxs()
+    keep = match !xs
+      [_, ..v] => v
+      _ => ?dx[0..]
+    print(keep.len)
+
+test "a `!` match's rest as a branch of a read view, marked", "2"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    dx = mkxs()
+    keep = match !xs
+      [_, ..v] => ?v
+      _ => ?dx[0..]
+    print(keep.len)
+
+fail "a header over a name that owns what its header took, kept in a task", "18:23: `v1` is for use: the `match` that binds it reads `v0` with no `?`; to keep it in `j`, write `?v1`, or `match ?v0`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun mko() -> String?
+    mk("alpha")
+
+  sub main()
+    if mko() as v0
+      match v0
+        "" => print("e")
+        v1 =>
+          j = work(tail(v1))&
+          print(>j)
+
+test "a header over a name that owns what its header took, kept in a task, marked", "4"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun work(t: ?String) -> Int
+    t.len
+
+  fun mko() -> String?
+    mk("alpha")
+
+  sub main()
+    if mko() as v0
+      match v0
+        "" => print("e")
+        v1 =>
+          j = work(tail(?v1))&
+          print(>j)
+
+test "a text element `find` over a field of self in a `?@` method keeps a read view", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  obj Bx
+    xs: List[String]
+
+    fun first(?@) -> ?String
+      k: ?String = "none"
+      if @xs.find(|q| q.len > 2) as v
+        k = v
+      k
+
+  sub main()
+    b = Bx(xs: mkxs())
+    print(b.first())
+
+test "a text element `find` over a field of a read view parameter keeps a read view", "alpha"
+  obj Box
+    xs: List[String]
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun first(qb: ?Box) -> ?String
+    k: ?String = "none"
+    if qb.xs.find(|q| q.len > 2) as v
+      k = v
+    k
+
+  sub main()
+    b = Box(xs: mkxs())
+    print(first(?b))
+
+test "an element of a call's view of a read view keeps a read view", "alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  sub main()
+    xs = mkxs()
+    vw = ?xs
+    k: ?String = "none"
+    match pass_xs(vw)[0]
+      v => k = v
+    print(k)
+
+test "a text element `find` over an owner, only used", "alpha lpha lpha alpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("be"))
+    !x.push(mk("gamma"))
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub main()
+    xs = mkxs()
+    if xs.find(|q| q.len > 2) as v
+      print(v, tail(v), v[1..], v.trim())
