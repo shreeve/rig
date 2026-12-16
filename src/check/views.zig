@@ -2596,15 +2596,13 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
         const id = self.ctx.symbolOf(e) orelse return;
         if (self.hidden_values.get(id)) |held| return unmarkedIn(self, held, of, inside, d, out);
         if (self.header_names.get(id)) |h| {
+            // A header over a name another header bound reads it bare as
+            // it reads a local, whatever that header's own `?`, `!`, or `<`.
+            if (of != null and !inside and heldPlace(self, e, h)) return readBare(self, e, of.?, out);
             if (h.marked) return;
-            // A name that owns or copies what its header took (`if mko()
-            // as v0`) is an owner, which a header over it reads (`match v0`).
-            if (of != null and !inside and !h.made) if (self.ctx.typeOf(e)) |ty| if (!self.isPoison(ty) and !sema.isViewType(self.ctx, ty)) return readBare(self, e, of.?, out);
-            // A chain's result (`xs.find(f)`, rewritten into its loop; no
-            // header's subject is a `while` otherwise) is a view the loop
-            // makes of an item of what it walks: the name holds it as one
-            // its header made.
-            const made = h.made or h.subject.isKind(.@"while");
+            // A chain's result is a view the loop makes of an item of what
+            // it walks: the name holds it as one its header made.
+            const made = h.made or chainResult(h);
             if (made and !inside) try unmarkedIn(self, h.subject, h, false, d, out);
             return unmarkedIn(self, h.subject, h, inside or made or !h.whole, d, out);
         }
@@ -2674,6 +2672,24 @@ fn unmarkedIn(self: *Checker, e: Sexp, of: ?tc.HeaderName, inside: bool, depth: 
             for (leaves.items) |leaf| if (!CompatCheck.sameNode(leaf, e)) try unmarkedIn(self, leaf, of, inside, d, out);
         },
     }
+}
+
+/// Whether `e`, a name header `h` binds, is a place a header over it
+/// reads as it reads a local: an owner of what `h` took or copied (`if
+/// mko() as v0`, `for v in <xs`, `while !xs.pop() as v`), or a write view
+/// (`if !o as v`, `for v in !xs`).
+fn heldPlace(self: *Checker, e: Sexp, h: tc.HeaderName) bool {
+    const ty = self.ctx.typeOf(e) orelse return false;
+    if (self.isPoison(ty)) return false;
+    if (self.ctx.types.get(ty) == .write_view) return true;
+    return !h.made and !sema.isViewType(self.ctx, ty);
+}
+
+/// Whether header `h` binds a chain's result (`if xs.find(f) as v`):
+/// typecheck rewrites the chain into a `while` loop, which becomes the
+/// header's subject. No header written in source has a `while` subject.
+fn chainResult(h: tc.HeaderName) bool {
+    return h.subject.isKind(.@"while");
 }
 
 /// Adds to `out` the owner `at` header `h` reads, unless the source writes
@@ -2754,7 +2770,8 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     // is kept past it, the ownership checker says so. A part of a view a
     // call returns is a place of what that view views, which outlives
     // the header.
-    if (n.by.own and !callView(self, n.by.at) and (!n.marks or switch (kept) {
+    const call_view = callView(self, n.by.at);
+    if (n.by.own and !call_view and (!n.marks or switch (kept) {
         .returned => true,
         .binding => |target| declaredAt(self, target) < self.ctx.span(n.by.at).start,
         .stored => false,
@@ -2778,7 +2795,7 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const marked = try a.print("`?{s}`", .{shown});
     // A part of a view a call returns (`pass(xs)[0]`) is a place of what
     // the view views, which the header's `?` keeps as well.
-    const by_header = !n.by.own or callView(self, n.by.at);
+    const by_header = !n.by.own or call_view;
     const header = if (by_header) try a.print("`{s}`", .{try headerMarked(self, n.by)}) else "";
     const fix = if (!by_header) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
     try self.ctx.errAtEdits(n.leaf, row, &edits, "`{s}` is for use: {s}; to keep {s} {s}, write {s}", .{ name, reads, what, where, fix });
