@@ -1170,3 +1170,15 @@ test "a header subject reached through a view a made value holds is left as writ
     a = R(o: In(name: String("a")), tk: Tok.who(p: In(name: String("a"))))
     show(?a)
     showm(?a)
+
+test "a Cell's own call through a read view reads the Cell as written", "1"
+  obj C
+    log: Cell[List[Int]]
+
+  sub show(s: ?C)
+    print(s.log.get(0) ?? -1)
+
+  sub main()
+    h = *C(log: Cell(List[Int]()))
+    !h.log.push(1)
+    show(?h)

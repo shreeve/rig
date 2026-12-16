@@ -123,6 +123,9 @@ fn decide(self: *Checker, root: *Sexp, e: Sexp, obj_ty: TypeId, ty: TypeId) Erro
                 if (rig.isChainStage(method) or rig.isChainConsumer(method)) self.chain_root = e;
                 return null;
             }
+            // A Cell's own calls read it as written: it is reached only
+            // through them, never viewed.
+            if (isCellValue(self, ty)) return null;
             if ((try selfMode(self, ty, method)) != .read) return null;
             return try project(self, e, a, obj_ty, ty, true);
         },
