@@ -1,15 +1,16 @@
 # The missing marks (0.7.5): a header that reads an owner, a write view, or a
 # name that owns what its header took with no `?` binds names for use (CORE
 # §2), and these keeps of one were accepted with no `?`. Each `fail` case is
-# a shape test/views found accepted (its class 2); the `test` case after it
-# is the same program with the `?` the error offers, which emits the same Zig.
-# The causes: A, a text element of a chain's consumer (`xs.find(f)`,
-# `xs.max()`), which the loop the chain is rewritten into makes; B, a part of
-# a call's view of an owner (`pass_xs(xs)[0]`), kept in a name declared
-# before the header; C, a `!` header's name as a branch of a value that meets
-# as a read view; D, a header over a name that owns what its header took
-# (`if mko() as v0` / `match v0`). The last cases stay accepted with no
-# mark: a header over a read view binds read views (the projection).
+# a shape test/views found accepted (its class 2), or a sibling of one; the
+# `test` case after it is the same program with the `?` the error offers,
+# which emits the same Zig. The causes: A, a text element of a chain's
+# consumer (`xs.find(f)`, `xs.max()`), which the loop the chain is rewritten
+# into makes; B, a part of a call's view of an owner (`pass_xs(xs)[0]`),
+# kept in a name declared before the header; C, a `!` header's name as a
+# branch of a value that meets as a read view; D, a header over a name that
+# owns what its header took (`if mko() as v0` / `match v0`, `while
+# !xs.pop() as v` / `match v`). The last cases stay accepted with no mark: a
+# header over a read view binds read views (the projection).
 
 fail "a text element `find` over an owner, kept", "15:9: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.find(|q| q.len > 2) as v`"
   fun mk(s: ?String) -> String
@@ -644,6 +645,108 @@ test "a header over a name that owns what its header took, kept in a task, marke
         v1 =>
           j = work(tail(?v1))&
           print(>j)
+
+fail "a header over a name that owns what its header took, kept in a new name", "21:18: `v1` is for use: the `match` that binds it reads `v0` with no `?`; to keep it in `k`, write `?v1`, or `match ?v0`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    if mko() as v0
+      match v0
+        "" => print("e")
+        v1 =>
+          k = tail(v1)
+          print(k)
+
+test "a header over a name that owns what its header took, kept in a new name, marked", "lpha"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    if mko() as v0
+      match v0
+        "" => print("e")
+        v1 =>
+          k = tail(?v1)
+          print(k)
+
+fail "a header over a name a `while` header owns, kept", "23:13: `w` is for use: the `match` that binds it reads `v` with no `?`; to keep it in `k`, write `?w`, or `match ?v`"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    t = 0
+    while !xs.pop() as v
+      match v
+        "" => print("e")
+        w =>
+          k = w
+          t = t + k.len
+    print(t)
+
+test "a header over a name a `while` header owns, kept, marked", "10"
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  fun mko() -> String?
+    mk("alpha")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk("alpha"))
+    !x.push(mk("gamma"))
+    x
+
+  sub main()
+    xs = mkxs()
+    t = 0
+    while !xs.pop() as v
+      match v
+        "" => print("e")
+        w =>
+          k = ?w
+          t = t + k.len
+    print(t)
 
 test "a text element `find` over a field of self in a `?@` method keeps a read view", "alpha"
   fun mk(s: ?String) -> String
