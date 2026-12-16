@@ -1182,3 +1182,15 @@ test "a Cell's own call through a read view reads the Cell as written", "1"
     h = *C(log: Cell(List[Int]()))
     !h.log.push(1)
     show(?h)
+
+fail "a bare join of owners kept by a call asks for each `?`, as a bare owner does", "write `!vs.push(?a if c else ?b)`"
+  obj R
+    name: String
+
+  sub main()
+    a = R(name: String("a"))
+    b = R(name: String("b"))
+    c = a.name.len > 0
+    vs = List[?R]()
+    !vs.push(a if c else b)
+    print(vs.len)

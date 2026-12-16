@@ -2866,6 +2866,17 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
                 try ViewCheck.reportKept(self, call_node, value, .{ .stored = callee });
                 continue;
             }
+            // A bare join given where a kept view goes asks for each
+            // `?`, as a bare owner does (`Projection.distributeArgs`).
+            if (sema.projection and (recorded.keepsViewed(i) or viewed)) {
+                var joined: std.ArrayList(Sexp) = .empty;
+                defer joined.deinit(self.ctx.allocator);
+                try Projection.bareParts(self, value, &joined);
+                if (joined.items.len > 0) {
+                    try ViewCheck.reportKeptParts(self, call_node, joined.items, .{ .stored = callee });
+                    continue;
+                }
+            }
             try ViewCheck.keptViews(self, value, .{ .stored = callee });
         }
     }
