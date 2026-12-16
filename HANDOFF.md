@@ -20,8 +20,8 @@ the checker or the language. Every change updates this page.
    start and stop burst), what only the owner decides, the speed bars
    (0.15% in general), independent review of every change, no AI
    attribution in commits.
-4. Once #1520 (below) has landed, start on **item 10** of 0.7.5.
-   Nothing else of Rig's is in flight besides the open PRs listed.
+4. Start on **item 10** of 0.7.5. Nothing else of Rig's is in
+   flight; Trig's pin (below) is Trig's.
 
 ## State (2026-12-16)
 
@@ -38,24 +38,13 @@ the checker or the language. Every change updates this page.
   default; `RIG_PROJECTION=0` turns it off for this release only.
   `v0.7.3` is 7a571aa52.
 - **Since the tag** (on main, not in a release): #1516 (the test runner
-  uses Ripsaw only; mete's fallback is gone) and #1519 (release.md
-  checks the version before tagging).
-- **Open PRs:** #1520 (draft, branch `codex/ripsaw-baseline`, from
-  Ripsaw's author through the owner's account): bounds Linux baseline
-  builds (16 GiB, one at a time), rewords AGENTS.md's "submit
-  directly", makes AGENTS.md, tests.md and machines.md say
-  `swarm test/rig.rip -q -w 4` with `RIG_UNIT_LAUNCHER` unset, moves pup
-  timing in machines.md onto Ripsaw `--solo`, and documents a custom
-  launcher's `-j1`. It closes the low findings of #1516's review. Land
-  it before 0.7.5 work; it edits pages this handoff edits, so whichever
-  lands second merges main and keeps both. Until it lands, where
-  AGENTS.md (`-w 8`), tests.md or machines.md disagree with
-  [gates.md](docs/internals/process/gates.md) on running the suite or
-  timing on pup, gates.md and this page are right.
+  uses Ripsaw only; mete's fallback is gone), #1519 (release.md
+  checks the version before tagging), and #1520 (Linux baseline builds
+  bounded at 16 GiB, one at a time; the suite and pup-timing pages
+  agree; a custom launcher's `-j1` documented).
 - **The plan to 1.0:** 0.7.x the language, 0.8 the standard library,
   0.9 freeze and tooling, then 1.0. 0.7.5 is the last 0.7.x.
-- **Branches:** `main`, plus `codex/ripsaw-baseline` until #1520
-  lands. A change gets a short-lived branch and
+- **Branches:** `main` only. A change gets a short-lived branch and
   worktree (`wt new NAME origin/main`), deleted when it lands. Old work
   is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
@@ -74,7 +63,9 @@ the checker or the language. Every change updates this page.
 - **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
   checkout. **Machines:** the Mac (pop), pup and burst, all on Ripsaw
   since 2026-12-15; mete is retired
-  ([machines.md](docs/internals/process/machines.md)).
+  ([machines.md](docs/internals/process/machines.md)). On Linux,
+  standalone baseline builds share one `rig:baseline` slot, each with a
+  16 GiB limit. Leave `RIG_UNIT_LAUNCHER` unset.
 - **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
   run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 

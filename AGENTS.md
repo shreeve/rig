@@ -346,12 +346,12 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
 Machine-specific practice (the owner's machines):
 
 - **Running work.** Use `~/.local/bin/ripsaw` on the Mac, pup and burst.
-  On the Mac run `swarm test/rig.rip -w 8 -q` outside the pool.
+  On the Mac run `swarm test/rig.rip -w 4 -q` outside the pool.
   Leave `RIG_UNIT_LAUNCHER` unset so the driver submits each build and
   case to Ripsaw. On burst, `tools/burst-core` runs the release at a
   commit. An unavailable scheduler is an error. An explicitly empty
   `RIG_UNIT_LAUNCHER` opts out for local development. Pup has no Swarm
-  or Rip. Submit its supported builds and gates directly.
+  or Rip. Submit each supported build and gate through `ripsaw run` on pup.
   Every command test/rig.rip and tools/baseline start
   runs with none of git's variables that name a repository, so a script
   that makes a scratch repository never writes into Rig's. The suite's
@@ -369,7 +369,8 @@ Machine-specific practice (the owner's machines):
   using the tool's default parallelism. The unit tests build and run
   apart. Use `ripsaw run -l rig:unit-build -t 20m -- zig build test-bin -Doptimize=…`,
   then `ripsaw run -l rig:unit -t 30m -- tools/unit-run`. For a short
-  timing interval use prebuilt binaries and a specific CPU or mask, e.g.
+  timing interval follow [Timing on pup](docs/internals/process/machines.md#timing-on-pup).
+  Use prebuilt binaries on one P-core thread and check its sibling is idle.
   `ripsaw run -l rig:timing --on 6 --solo --why "scheduler timings" -t 15m -- KIT`.
   Solo drains this pool before starting the command. Check for other
   activity on the host before accepting a measurement. Keep the

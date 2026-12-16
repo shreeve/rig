@@ -17,16 +17,15 @@ All three moved from mete to Ripsaw on 2026-12-15; mete is retired.
 Since 2026-12-15 the Mac runs Ripsaw; mete is not on its `PATH`.
 
 ```sh
-ripsaw run -l rig:build -t 30m -- zig build -j1
-RIG_UNIT_LAUNCHER="ripsaw run -l rig:unit -t 5m --" swarm test/rig.rip -q -w 4
+ripsaw run -l rig:build -t 30m -- zig build
+swarm test/rig.rip -w 4 -q
 ```
 
-- `-l project:job` labels a job (`rig:JOB`); `-t` is always given;
-  `-n N` makes N tasks (each sees its index); `-solo` and `-max` are
-  rare.
-- test/rig.rip sends its units through Ripsaw and stops with an error
-  when no pool is running; `RIG_UNIT_LAUNCHER` names the launcher.
-  Never wrap a whole swarm run as one Ripsaw task.
+- Label each job `rig:JOB` and set its attempt timeout with `-t`.
+- Leave `RIG_UNIT_LAUNCHER` unset. The driver submits each build and
+  case separately. A cold pool starts on demand. A missing Ripsaw
+  executable stops the suite. Start Swarm outside the pool.
+
 - Check `uptime` before a suite; wait while the load is over 12.
 
 ## pup and burst: Ripsaw
@@ -38,8 +37,9 @@ ripsaw run -l rig:instructions --solo --why 'instruction count' --on 6 -t 30m --
 ```
 
 - Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs.
-- Timing on pup is `--solo` on a P-core (6; its SMT sibling 7 is kept
-  idle). Don't chain solo requests: other projects wait behind them.
+- For pup timing, use `--solo` with a prebuilt binary on P-core thread 6.
+  Verify its sibling 7 is idle. Work outside the pool can still interfere.
+  Keep each timing interval short so other projects can run.
 - burst is billed per minute: shut it down when idle (the idle guard
   does), and never time on it.
 
@@ -53,8 +53,9 @@ burst is stopped almost all the time and costs money while up.
   `./stop` (refuses while jobs run), `./verify`. Others ask the starter
   and say when their last job ends.
 - **Idle stop.** burst powers itself off after 10 minutes with no Ripsaw
-  job running or waiting and no interactive login; plain ssh does not
-  count. Wrap every batch in `ripsaw run`, never hold it across waits.
+  job running or waiting and no interactive login. Other activity may
+  keep it up. Use `ripsaw run` on each unit of work. Start a driver that
+  submits its own tasks outside the pool.
   `journalctl -t burst-idle-stop` says when and why it stopped.
 - **Correctness only.** Its numbers are never quiet; time on pup or
   the Mac.
@@ -86,9 +87,9 @@ The method (owner, 2026-12-15) for any cost under a few percent:
 
 1. **Build every arm first,** on burst or pup's E-cores, then copy the
    binaries to tmpfs (`/tmp`), so file-cache state does not move RSS.
-2. **Count on one P-core thread with its sibling idle,** perf started
-   by taskset so it counts the right core:
-   `taskset -c 6 perf stat --no-scale -x, -e cpu_core/instructions/u,task-clock BIN ...`.
+2. **Count on one P-core thread with its sibling idle.** Pin perf and
+   its children with the same request that holds the pool.
+   `ripsaw run -l rig:instructions --on 6 --solo --why 'instruction count' -t 30m -- perf stat --no-scale -x, -e cpu_core/instructions/u,task-clock BIN ...`.
    Instructions are the measure; milliseconds only when pup is quiet.
 3. **Interleave:** every arm once per round, in a freshly shuffled
    order, 15 rounds or more (60 for projects of about 25 ms).
@@ -111,8 +112,8 @@ The scripts that did this for 0.7.4 are kept:
 (`stat.sh N` runs the rounds, `an.py stat.out` prints the table). For
 Trig wall-clock work, Trig's shared harness
 `/zfs/trig-pup/trial/time-ab.sh` shuffles and warms up the same way.
-Timing on pup's quiet cores is booked per pup's own rules
-(`/zfs/trig-pup/PUP-RULES.md` and its slot log, Rig's slots 942-999).
+Use a single short Ripsaw solo request for the measurement interval.
+Record the CPU, sibling activity and any load outside the pool with the results.
 
 On the Mac, instruction counts from `/usr/bin/time -l` include kernel
 work that grows with load: take the fewest of several runs. Hot loops
