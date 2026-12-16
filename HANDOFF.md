@@ -20,8 +20,7 @@ the checker or the language. Every change updates this page.
    start and stop burst), what only the owner decides, the speed bars
    (0.15% in general), independent review of every change, no AI
    attribution in commits.
-4. Start on **item 10** of 0.7.5. Nothing else of Rig's is in
-   flight; Trig's pin (below) is Trig's.
+4. Start on **item 10** of 0.7.5. Nothing else is in flight.
 
 ## State (2026-12-16)
 
@@ -49,10 +48,12 @@ the checker or the language. Every change updates this page.
   is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
 - **Trig** (the TypeScript checker written in Rig, Rig's main workload)
-  is pinned to Rig main 236252c0a (trig#697). Its move to `v0.7.4` is
-  trig#701, in Trig's own session: #701 first named bba976654, the
-  first tag, and Trig moves the pin to 9624b1b38, the moved tag, as it
-  confirmed. Its timing goes to the owner before it merges. Trig beats
+  is pinned to the `v0.7.4` tag, 9624b1b38 (trig#701, merged
+  2026-12-16 on the owner's OK), with the 0.065% of slow-rows row 9b in
+  Trig's slow-cells ledger; at the 0.7.5 pin Trig's pr-measure checks it
+  is back to about 1.000. On pup, ZFS's cache (ARC) can hold the memory
+  Trig's release builds wait for, so pup unit runs may wait; that is
+  with Ripsaw's author. Trig beats
   tsrs in all 64 cells on pup and the Mac ([record](docs/history/records/2026-11/64-of-64/README.md);
   [trig-speed.md](docs/internals/trig-speed.md)).
 - **One slowdown accepted for 0.7.4:** Trig's `rig check` runs 0.515 ±
