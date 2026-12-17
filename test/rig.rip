@@ -1477,9 +1477,8 @@ checkMatrixRun = (c) ->
 # The shards run under their own label, at most RIG_VIEWS_MAX at a time
 # (default 32): a shard blocked on disk counts as no CPU, so with no cap the
 # pool keeps starting more (burst once reached load 520 with 190 shards
-# waiting on ZFS). With
-# RIG_VIEWS_DIR set (burst-core puts it on /tmp, a tmpfs), each shard's
-# scratch and build output go there too, under tmp/.
+# waiting on ZFS). With RIG_VIEWS_DIR set (burst-core puts it on /tmp, a
+# tmpfs), each shard's scratch and build output go there too, under tmp/.
 viewsShards = 2
 viewsFullShards = 256
 viewsMax = ->
