@@ -5075,6 +5075,50 @@ it, and some fifty more, is one value, `Checker.Expect`, held at
 `Checker.expect`. A construct sets what it means for the check below it
 and puts it back when that check returns, so a helper's context is
 read in one place rather than from fields scattered over the checker.
+A closure body starts from a clean one (`ClosureCheck.checkClosure`),
+keeping only that a size is not reported (`under_poison`) and that a
+trial take records nothing (`trial_take`): a body's check sees none of
+its caller's expression flags.
+
+### Closures checked quietly
+
+A closure is checked quietly to learn its type, then for real: as a
+generic call's argument (`viewedLambdaType`), inside a `??` or `catch`
+fallback whose type is learned first (`fallbackGives`), and as a std
+form's function tried as one that cannot fail and then as one that can
+(`closureType`, `lambdaErrorsQuietly`). Each check of a closure repeats
+this for every closure inside it, so a closure nested k deep would be
+checked 2^k to 6^k times. `Checker.ClosureMemo` keeps each quiet check
+of a closure body that reported nothing, and answers the next quiet
+check of the same body with the same inputs with its type and the
+`never_gives` it left; a check that is not quiet always runs, so every
+fact and diagnostic comes from a walk. Its key is everything the body's
+check reads from outside the body:
+
+- the closure's node, the function type it is checked against (or
+  none), whether its result can fail, and the types given to its
+  parameters;
+- each captured name's outer symbol and that symbol's type; a closure
+  that captures a field path, or more than eight names, is never kept;
+- of the context: `under_poison` and `trial_take`, the two fields of
+  `Expect` the body keeps; whether a quiet argument check is open
+  (`tentative`, read only as zero or not); whether a closure around it
+  has a parameter with no type yet (`untyped_params`, under which no
+  rewrite is made); and `never_gives` as the check finds it.
+
+The memo is used only while the module has no diagnostic: a quiet
+check's errors are counted against what was reported before it (the
+`*_reported` sets on the trail), which no key holds. It is emptied at
+the start and end of every body that is not a closure's (`checkBody`),
+since a generic body checked again binds its type parameters to other
+types, and at each rewrite (`checkUnderMark`), since the tree changes.
+`RIG_CLOSURE_MEMO_VERIFY=1` checks the body again at each hit and
+prints `same` or `MISMATCH` with both types. With the memo, each shape
+of nesting checks in time that grows with its depth
+(`test/rig/types-closure-depth.rig.test`). Programs that already have a
+diagnostic, closures that capture a field path, and a std form's closure
+that uses `!` (its plain trial reports an error, so it is never kept)
+still check in exponential time.
 
 ### Loops over an iterator
 

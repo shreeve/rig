@@ -24,6 +24,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- **Nested closures check in time that grows with their depth** (SCOUT row 29): a closure given to a generic call, in a `??` fallback, or to `reduce`, `par.map`, or `task.isolate` is checked quietly to learn its type and then for real, and each check did the same for every closure inside it, so 24 levels took minutes to years. A quiet check of a closure body that reported nothing is now kept and answers the next one with the same inputs, while the program has no error; 24 levels of each shape check in about 0.02 s. A program that already has an error, a closure that captures a field path, and a std form's closure that uses `!` still check in exponential time ([INTERNALS](docs/internals/INTERNALS.md#closures-checked-quietly)).
 - **A closure checked before its parameters have types:** a closure given to a generic call is checked to learn its type, sometimes before the call's other arguments bind its parameters, and then for real. What that first check found was kept: the types of its calls' arguments, and a chain it rewrote. So `ap3(|c| id(c.len + 1), |b| String("q"), n)` and `ap3(|c| [c].map(|x| x + 1).sum(), |b| 5, n)` passed `rig check` and failed to build with an internal error, and `ap3(|c| [c].map(|x| x.len).sum(), |b| String("q"), n)` was accepted though `[c]` copies an owner. Each check of a closure body now keeps what it finds to itself, and a rewrite is made only by a check that knows the parameters' types; the last program is rejected as `[c]` is anywhere.
 
 ### Tools
