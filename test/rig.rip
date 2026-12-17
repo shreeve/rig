@@ -1603,6 +1603,10 @@ leftBehind = ->
 # caps how many run. With another launcher, or none (`RIG_UNIT_LAUNCHER=`,
 # or inside a Ripsaw task), the workers are the cap: one per CPU, Swarm's
 # own default. `-w N` chooses another number either way.
+# views-full's 256 shards share this queue with the rest of `all`; with
+# at most 16 of them live (`rig:views`), at most 240 workers wait on
+# them, and the rest (144 on burst's 96 CPUs) still submit more than
+# Ripsaw runs, so no other case waits for a worker.
 workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
 await swarm { setup, perform, workers }
 verdict()
