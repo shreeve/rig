@@ -5092,12 +5092,13 @@ fn testHeap() Heap {
     return h;
 }
 
-/// Test only: a heap that leads (`leads`), its count `prefault_lead`
-/// times every other heap's and a busy heap's at least, so its first
-/// segment asks for huge pages whole as its later ones do.
+/// Test only: a heap that leads (`leads`) and is busy, so its first
+/// segment asks for huge pages whole as its later ones do. Its count is
+/// one no other heap's can come near (1 TiB), so it keeps leading
+/// whatever the test, or another heap, takes after it is made.
 fn leadingTestHeap() Heap {
     var h = testHeap();
-    h.taken = @max(prefault_big, taken_all.load(.monotonic) * prefault_lead);
+    h.taken = 1 << 40;
     return h;
 }
 
