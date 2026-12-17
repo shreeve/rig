@@ -141,9 +141,30 @@ main's diagnostic, once, at the same place (the three `fail` cases).
 
 | Check | Programs | Compared | Differences |
 |---|---|---|---|
-| fuzz.py's mixed nested shapes, depth 2–4, #1532 against this PR (`fuzz3.py`) | 800, 550 accepted by both | check; for accepted: `--facts`, `--facts=sema`, emit | 0; 3,755 memo hits in 472 programs, 0 verify mismatches |
-| verify mode over every program with a closure | see the gate results | check | |
-| `tools/equiv.py` in full, main against this PR | see the gate results | all sections | |
+| fuzz.py's mixed nested shapes, depth 2–4, #1532 against this PR (`fuzz3.py`) | 800, 550 accepted by both | check; for accepted: `--facts`, `--facts=sema`, emit | 0; 610 memo hits in 167 programs, 0 verify mismatches (before leaves were left out: 3,755 hits in 472, 0 mismatches) |
+| verify mode over every program with a closure (`equiv_closures.py`'s corpus) | 2,060 | check | 0 mismatches; no hits once leaves are left out, but the 8 depth-24 programs, which time out in verify mode since each hit walks again |
+| verify mode on the depth-8 programs | 11 | check | 0 mismatches in 234 to 223,927 hits each |
+| the review's probes (`task3/review-probes`, p1–p9) | 9 | check, `--facts`, `--facts=sema`, emit, verify | 0; p7 was the `dropTail` MISMATCH before the tree hash |
+| `tools/equiv.py` in full, main against this PR | see the PR | all sections | |
+
+**Check cost (pup, `instructions:u` of `rig check`, CPU 6, 15 shuffled
+rounds, an A/A arm, paired 95% CIs; not solo, as an emdb VM gate held
+the pool; main and this PR both built on burst for meteorlake):**
+
+| Build | Trig | bench/check workload |
+|---|---|---|
+| A/A (main against main) | -0.0015% [-0.0048, +0.0018] | -0.0003% [-0.0030, +0.0024] |
+| #1532 against main (both built on pup) | -0.0015% [-0.0045, +0.0014] | -0.0002% [-0.0025, +0.0022] |
+| this PR against main, first version (leaves kept, clears inline) | +0.0041% [+0.0002, +0.0080] (8 rounds) | +0.0077% [+0.0032, +0.0121] (8 rounds) |
+| this PR, leaves left out | +0.0032% [-0.0011, +0.0074] | +0.0055% [+0.0027, +0.0083] |
+| this PR, final (clearing out of line) | +0.0060% [-0.0001, +0.0121] | +0.0042% [+0.0016, +0.0068] |
+
+The workload has no closures (5 in the prelude), so its 0.004% (about
+60,000 instructions of 1.445 G) is not the memo's work; it is code
+shape in the hot checker paths, which a burst build of #1532 against
+the same main is to tell apart from #1532's own. The Trig CI includes
+zero; the workload's lies 0.002–0.007% above it, far inside the 0.15%
+outer limit, and is reported to the lead as such.
 
 ### What (a) does not fix
 
