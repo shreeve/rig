@@ -66,13 +66,23 @@ RIG
 
 # Projected places each shape reads in place, one function each: a String
 # slice compared, ordered, printed, hashed as a method's self; `order` with
-# the projected place on either side. emit-equal compares every owner's
+# the projected place on either side; an optional place given where a
+# generic optional view goes, which lowering holds by pointer. emit-equal compares every owner's
 # operations, bytes and reach exactly (`--facts=frames`), so a count one op
 # apart fails here though no function sits at the size limit.
 cat >places.rig <<'RIG'
 obj R
   name: String
   xs: List[String]
+  ps: List[String]?
+
+fun count[T](p: (?List[T])?) -> Int
+  if p as v
+    return v.len
+  0
+
+fun held(r: ?R) -> Int
+  count(r.ps)
 
 fun eq(r: ?R, who: ?String) -> Bool
   r.name[1..] == who
@@ -98,10 +108,12 @@ fun recv(r: ?R, who: ?String) -> Bool
 sub main()
   xs = List[String]()
   !xs.push(String("xm"))
-  r = R(name: String("ab"), xs: <xs)
+  ys = List[String]()
+  !ys.push(String("p"))
+  r = R(name: String("ab"), xs: <xs, ps: <ys)
   w = String("b")
   show(?r)
-  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w))
+  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w), held(?r))
 RIG
 
 roots=(shape.rig places.rig "$ROOT/bench/shared/shared.rig" "$ROOT"/examples/*.rig)
