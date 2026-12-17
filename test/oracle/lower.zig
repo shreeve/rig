@@ -1556,9 +1556,9 @@ const Lowerer = struct {
             const p = try self.place(value) orelse return abstain("an unusual match subject");
             break :blk try self.viewPlace(p, .read, value, ty);
         } else try self.subject(value, bare, "the `as` value");
-        // A read view of plain data that is no place's, written `?mk()`
-        // or a call's result, is read as its value in the header, which
-        // carries no loan (Core §4).
+        // A read view of plain data that is no place's, written `?mk()`,
+        // is read as its value in the header, which carries no loan
+        // (Core §4).
         const named = if (value.isKind(.read)) ir.Read.operand(value) else value;
         // A bare `match` subject, or a view of a view a call returns
         // (`viewsHeldView`), reads a `T` in that view where it is, as it
@@ -1566,7 +1566,11 @@ const Lowerer = struct {
         // payload through the view (Core s1), and a generic body's copy
         // of one is the instance's question where the binding is used.
         const in_place = how == .read and self.kinds.generic and (!value.isKind(.read) or self.viewsHeldView(value) or self.partOfHeldView(value));
-        if (!value.isKind(.write) and !self.isPlaceSyntax(named)) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
+        // A call's read-view result is a view of what the call was given
+        // (Core s7): a name the header binds from it is that view, which
+        // keeps its loans (s4, s6), not a copy of what it sees.
+        const call_view = value.isKind(.call) and !in_place;
+        if (!value.isKind(.write) and !self.isPlaceSyntax(named) and !call_view) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
         const h = try self.hold(v, "the `as` value", pos);
         try self.popRegion(pos);
         var carry_from: ?VarId = null;
