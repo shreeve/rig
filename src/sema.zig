@@ -6204,11 +6204,26 @@ pub const SemContext = struct {
     /// dropped. A symbol made since stays as it was made,
     /// with what was written to it since.
     pub fn rollback(self: *SemContext, m: Mark) std.mem.Allocator.Error!void {
+        return self.rollbackTo(m, m.symbols);
+    }
+
+    /// `rollback`, where a symbol made since goes back to what it was
+    /// made as, too: for a statement checked again whole once it is
+    /// rewritten (`Checker.checkUnderMark`). A tree a rewrite made inside
+    /// it keeps its symbols, whose types its first check found where a
+    /// name around it had none yet (`for y in xs.map(...)` around
+    /// `xs.map(|+y, c| c + y).sum()`, its `y` typed only once the outer
+    /// chain is rewritten): the check again must find them anew.
+    pub fn rollbackRewritten(self: *SemContext, m: Mark) std.mem.Allocator.Error!void {
+        return self.rollbackTo(m, std.math.maxInt(u32));
+    }
+
+    fn rollbackTo(self: *SemContext, m: Mark, symbols: u32) std.mem.Allocator.Error!void {
         const entries = self.trail.entries.items;
         var i = entries.len;
         while (i > m.entries) {
             i -= 1;
-            try self.undo(entries[i], m.symbols);
+            try self.undo(entries[i], symbols);
         }
         self.trail.entries.shrinkRetainingCapacity(m.entries);
         self.trail.olds.shrinkRetainingCapacity(m.olds);
