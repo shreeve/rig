@@ -347,7 +347,11 @@ const Walker = struct {
             .leaf => |l| if (copied and !w.declares(l)) try w.copy(l, slots),
             .hold => |h| {
                 w.ops += 1;
-                try w.expr(h.value, bound, copied, slots);
+                // A view held inside an optional (lowering's `.viewed`
+                // var) holds the place a projected `?` reads, by pointer,
+                // as the rule-off body holds it: no copy (`bare`).
+                const held = if (w.f.projected) w.bare(h.value) else h.value;
+                try w.expr(held, bound, copied and held == h.value, slots);
             },
             .coerce => |c| {
                 // The bare place a projected read stands for has no
@@ -416,10 +420,8 @@ const Walker = struct {
             return;
         };
         // A keyword argument counts as its value: its name emits nothing,
-        // so naming an option never changes a decision; nor does a
-        // projected read that is a method's self, as the bare self is
-        // not one (`bare`).
-        if (kind != .kwarg and !(w.f.projected and w.projectedSelf(o))) w.ops += 1;
+        // so naming an option never changes a decision.
+        if (kind != .kwarg) w.ops += 1;
         if (kind == .box) {
             // A fill built in the box's allocation is no temporary.
             const in_place = lowering.fillsInPlace(ctx, node);
@@ -437,41 +439,70 @@ const Walker = struct {
         }
         if (copied) try w.copy(node, slots);
         if (kind == .call) {
-            // A self a method takes by value is copied.
-            if (lowering.selfOf(ctx, node)) |recv| if (w.takesSelf(node)) try w.copy(recv, slots);
+            // A self a method takes by value is copied; a projected one is
+            // its bare place (`bare`).
+            if (lowering.selfOf(ctx, node)) |recv| if (w.takesSelf(node)) try w.copy(if (w.f.projected) w.bareSelf(recv) else recv, slots);
             try w.addInlined(node, slots);
         }
         const kids = rig.children(node);
         const by_child = o.args.len == kids.len;
         // An operation that reads its operands in place reads a projected
-        // one as its bare place (`bare`).
+        // one as its bare place, as a method reads its projected self
+        // (`bare`).
         const in_place = w.f.projected and takesInPlace(ctx, node, kind);
-        for (o.args, 0..) |a, i| try w.expr(if (in_place) w.bare(a) else a, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+        for (o.args, 0..) |a, i| {
+            const walked = if (in_place or (w.f.projected and w.projectedSelf(a))) w.bare(a) else a;
+            try w.expr(walked, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+        }
     }
 
-    /// The projection makes a place written bare through a read view the
-    /// `?` it means (`SemContext.isProjected`; lowering marks the bodies
-    /// that hold one, `lir.Func.projected`). Where its context reads it in
-    /// place (an argument of `takesInPlace`, a `match` subject), emit writes
-    /// the bare place, so the count walks the place, not the `?` and its
-    /// coercions; a coercion of a `?` read elsewhere, and a `?` that is a
-    /// method's self, are not counted either. So the rule changes no
-    /// body's count, and no `inline` decision (slow-rows row 9b). `id`'s
-    /// place when it is such a `?` or a coercion of one; else `id`.
+    /// The read-view projection writes the `?` a place written bare through
+    /// a read view means (`SemContext.isProjected`; lowering marks the
+    /// bodies that hold one, `lir.Func.projected`). Emit writes such a `?`
+    /// as the bare place where its context reads it in place (an argument
+    /// of `takesInPlace`, a `match` subject, a method's self), so the walk
+    /// does too, and counts what the rule-off body counts: its ops, its
+    /// copies, its reach. So the rule changes no body's account and no
+    /// `inline` decision (slow-rows row 9b).
+    ///
+    /// `bare(id)`: the place, when `id` is such a `?` or a coercion of one
+    /// (its coercion is not counted either: `expr`, `.coerce`); else `id`.
     fn bare(w: *const Walker, id: lir.ExprId) lir.ExprId {
         const exprs = w.f.exprs.items;
         var e = id;
         while (true) switch (exprs[e]) {
             .coerce => |c| e = c.value,
-            .op => |o| return if (o.kind == .view and o.args.len == 1 and o.node.isKind(.read) and w.ctx.isProjected(o.node)) o.args[0] else id,
+            .op => |o| return if (w.projectedRead(o)) o.args[0] else id,
             else => return id,
         };
     }
 
-    /// Whether `o` is a projected `?` written as a method's self
-    /// (`?x.m()`), which the bare self's body does not count (`bare`).
-    fn projectedSelf(w: *const Walker, o: lir.Expr.Op) bool {
-        return o.kind == .view and o.node.isKind(.read) and w.ctx.isProjected(o.node) and w.ctx.isSelfSigil(o.node);
+    /// Whether `o` is a projected `?` of a place (`bare`). Not one of a
+    /// range (`x[1..]`): the rule-off body already holds a view op there,
+    /// which the projected one takes the place of, one for one.
+    fn projectedRead(w: *const Walker, o: lir.Expr.Op) bool {
+        return o.kind == .view and o.args.len == 1 and o.node.isKind(.read) and w.ctx.isProjected(o.node) and
+            !rig.isRangeIndex(ir.Read.operand(o.node));
+    }
+
+    /// Whether `id` is a projected `?` that is a method's self (`?x.m()`,
+    /// `rig.Parser.Mark.self_sigil`), or a coercion of one, which is
+    /// walked as its bare self.
+    fn projectedSelf(w: *const Walker, id: lir.ExprId) bool {
+        var e = id;
+        while (true) switch (w.f.exprs.items[e]) {
+            .coerce => |c| e = c.value,
+            .op => |o| return w.projectedRead(o) and w.ctx.isSelfSigil(o.node),
+            else => return false,
+        };
+    }
+
+    /// A method's self node, `recv`, as the rule-off body has it: its bare
+    /// place when it is a projected `?` (`projectedRead`).
+    fn bareSelf(w: *const Walker, recv: Sexp) Sexp {
+        if (!recv.isKind(.read) or !w.ctx.isProjected(recv) or !w.ctx.isSelfSigil(recv)) return recv;
+        const place = ir.Read.operand(recv);
+        return if (rig.isRangeIndex(place)) recv else place;
     }
 
     /// A copy of the value of `node` in the frame's reach, unless it is
@@ -600,8 +631,11 @@ fn copiedIn(ctx: *SemContext, parent: Sexp, child: Sexp) bool {
 
 /// Whether `node`, of kind `kind`, reads its operands in place: a clone,
 /// a comparison, an `as`, a template, and the values `print` and String's
-/// calls write. Emit writes a projected `?` there as its bare place
-/// (`emit.zig`, `seeProjected`); the count follows (`Walker.bare`).
+/// calls write. Emit writes a projected `?` there as the code of its bare
+/// place: by `emit.zig`'s `seeProjected` (a clone, a comparison, the self
+/// of `order` and `hash`) or by the path it takes for the place's value
+/// (the rest). The count follows (`Walker.bare`); `tools/emit-equal`
+/// holds the two to the rule-off Zig and frame accounts.
 fn takesInPlace(ctx: *SemContext, node: Sexp, kind: Tag) bool {
     return switch (kind) {
         .clone, .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .as, .template => true,

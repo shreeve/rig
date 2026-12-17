@@ -10312,20 +10312,22 @@ pub const Emitter = struct {
                 return self.w.writeAll(")");
             },
             // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`). A
-            // projected read on either side is its place, as in a comparison.
+            // projected self is its place, as the bare self is; the
+            // argument is written as rule off writes it (a String's
+            // `.bytes()`), so the projection changes neither.
             .order => {
                 try self.w.writeAll(rt(.orderOf) ++ "(");
                 try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
                 try self.w.writeAll(", ");
-                try self.emitExpr(self.seeProjected(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
+                try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
                 return self.w.writeAll(")");
             },
             // `rig.totalOrder(a, b)`: an `Order` (`Checker.floatCall`).
             .total_order => {
                 try self.w.writeAll(rt(.totalOrder) ++ "(");
-                try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
+                try self.emitExpr(ir.Member.object(callee));
                 try self.w.writeAll(", ");
-                try self.emitExpr(self.seeProjected(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
+                try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
                 return self.w.writeAll(")");
             },
             // `rig.hash(x)`, of the value self reaches.
@@ -12938,7 +12940,12 @@ pub const Emitter = struct {
 
     /// `e`, or, where `e` is the projection's `?` of a place written
     /// bare (`SemContext.isProjected`), that place: read in place, by a clone,
-    /// a comparison, or a hash, it makes the code the place does.
+    /// a comparison, or as the self of `order` or `hash`, it makes the code
+    /// the place does. The inlining count walks the same contexts as the
+    /// place (`accounts.zig`: `takesInPlace`, a `match` subject, a method's
+    /// self), and those where emit makes the place's code by another path
+    /// (`as`, a template, print and String calls); `tools/emit-equal`
+    /// holds both to the rule-off Zig and frame accounts.
     fn seeProjected(self: *Emitter, e: Sexp) Sexp {
         return if (e.isKind(.read) and self.facts.node(.isProjected, e)) ir.Read.operand(e) else e;
     }
