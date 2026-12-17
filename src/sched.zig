@@ -11441,29 +11441,65 @@ test "a socket's event is seen within a few ms while worker 0 computes and every
 
 test "a batch the watcher reads from a short-fibered worker's poller is not kept from a worker going to sleep" {
     if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // No clock bounds what it checks: the watcher's look, and worker 0's
+    // thread, may each wait milliseconds for a CPU on a loaded machine.
+    // A batch kept on worker 1 shows as the other reader waiting for
+    // the first to end, or for worker 0 to sleep and be woken.
+    //
+    // So the test leans on no timed path taking the kept reader in worker
+    // 0's place while the first fiber computes, up to the 2 s limit, but
+    // one that sleeps worker 0 first: that is why `slept` is checked. A
+    // kept batch is run today only after worker 0 sleeps and something
+    // wakes it (the mutant that keeps every batch: 20 runs of 20, about
+    // 10 ms late, each failing on `slept`). The computing fiber makes no
+    // yield check, and a signal's stop (`rt.preempt`, off in this build)
+    // reaches only a program's own code (`inCode`). A change that lets a
+    // timed stop or wake reach worker 0 without a sleep must recheck this
+    // test.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
         /// Whether a round began with both readers waiting, worker 0
-        /// computing, and worker 1 asleep holding the watch.
+        /// computing, and worker 1 asleep holding the watch, and the
+        /// watcher read both bytes before either reader ran: not when
+        /// worker 0's thread stopped between its writes, and its own look
+        /// read the second.
         var set = std.atomic.Value(bool).init(false);
-        var wrote_at: i96 = 0;
-        /// How long after the bytes were written the reader that did not
-        /// compute ran.
-        var other_after = std.atomic.Value(i64).init(-1);
+        /// Whether the reader that did not compute ran while the other
+        /// still computed, on worker 0, which had not slept since it
+        /// stopped computing: it took the reader at its first look.
+        var other_taken = std.atomic.Value(bool).init(false);
+        /// Worker 0's sleeps as it stopped computing.
+        var slept_at_stop: u64 = 0;
         var turn = std.atomic.Value(u32).init(0);
         var go = std.atomic.Value(bool).init(false);
+        var halted = std.atomic.Value(bool).init(false);
         var ran = std.atomic.Value(u32).init(0);
+        var first_done = std.atomic.Value(bool).init(false);
+        /// Each reader's edges before the writes, and whether both had
+        /// come as the first reader ran.
+        var before: [2]u32 = .{ 0, 0 };
+        var both_read = std.atomic.Value(bool).init(false);
         const Unit = struct {};
-        /// The first reader to run computes 300 ms, making no check,
-        /// once it has told worker 0 to stop; the other notes when it ran.
+        /// The first reader to run tells worker 0 to stop, then computes,
+        /// making no check, until the other has run, or for 2 s: worker 1
+        /// runs nothing else meanwhile, so the other runs on worker 0 or
+        /// only after this one ends.
         fn reader(_: *Unit, r: *Registration) u8 {
             _ = waitReady(r, Registration.readable, edges(r, Registration.readable), null, false);
             if (turn.fetchAdd(1, .seq_cst) == 0) {
+                both_read.store(edges(regs[0], Registration.readable) != before[0] and edges(regs[1], Registration.readable) != before[1], .seq_cst);
                 go.store(true, .seq_cst);
-                const until = nowNs() + 300 * std.time.ns_per_ms;
-                while (nowNs() < until) std.atomic.spinLoopHint();
-            } else other_after.store(@intCast(nowNs() - wrote_at), .seq_cst);
+                const give_up = nowNs() + 2 * std.time.ns_per_s;
+                while (ran.load(.seq_cst) == 0 and nowNs() < give_up) std.atomic.spinLoopHint();
+                first_done.store(true, .seq_cst);
+            } else {
+                const ws = workersNow();
+                const first_computes = !first_done.load(.seq_cst);
+                const on_zero = me() == &ws[0];
+                const no_sleep = halted.load(.seq_cst) and ws[0].slept.load(.monotonic) == slept_at_stop;
+                other_taken.store(first_computes and on_zero and no_sleep, .seq_cst);
+            }
             _ = ran.fetchAdd(1, .seq_cst);
             return 0;
         }
@@ -11495,8 +11531,11 @@ test "a batch the watcher reads from a short-fibered worker's poller is not kept
             while (rounds < 10 and !set.load(.seq_cst)) : (rounds += 1) {
                 turn.store(0, .seq_cst);
                 go.store(false, .seq_cst);
+                halted.store(false, .seq_cst);
                 ran.store(0, .seq_cst);
-                other_after.store(-1, .seq_cst);
+                first_done.store(false, .seq_cst);
+                other_taken.store(false, .seq_cst);
+                both_read.store(false, .seq_cst);
                 for (0..2) |i| {
                     fds[i] = testPipe();
                     regs[i] = register(fds[i][0]).?;
@@ -11508,13 +11547,15 @@ test "a batch the watcher reads from a short-fibered worker's poller is not kept
                 // Computes, making no check, from here until a reader says
                 // to stop: worker 1, the watcher, reads the bytes.
                 const ok = waitingNow() == 2 and watchHeld(nowReal() + 500 * std.time.ns_per_ms);
-                wrote_at = nowNs();
+                for (0..2) |i| before[i] = edges(regs[i], Registration.readable);
                 for (fds) |p| _ = std.posix.system.write(p[1], "x", 1);
                 const give_up = nowNs() + 2 * std.time.ns_per_s;
                 while (!go.load(.seq_cst) and nowNs() < give_up) std.atomic.spinLoopHint();
-                if (ok and go.load(.seq_cst)) set.store(true, .seq_cst);
+                if (ok and go.load(.seq_cst) and both_read.load(.seq_cst)) set.store(true, .seq_cst);
                 // Stops computing: worker 0 now finds nothing of its own
                 // and goes to sleep while the first reader computes.
+                slept_at_stop = workersNow()[0].slept.load(.monotonic);
+                halted.store(true, .seq_cst);
                 for (jobs) |j| {
                     _ = j.join();
                     j.free();
@@ -11533,12 +11574,27 @@ test "a batch the watcher reads from a short-fibered worker's poller is not kept
     var dummy: u8 = 0;
     runMain(&dummy, Run.first0, s.top(), .{});
     try std.testing.expect(Run.set.load(.seq_cst));
-    try std.testing.expect(Run.other_after.load(.seq_cst) >= 0);
-    try std.testing.expect(Run.other_after.load(.seq_cst) < 5 * std.time.ns_per_ms);
+    try std.testing.expect(Run.other_taken.load(.seq_cst));
 }
 
 test "the rest of a batch a worker keeps while its first fiber computes is taken by the watcher" {
     if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // Timed by no clock: on a loaded machine the watcher's thread wakes
+    // when the kernel runs it, however late. What the watcher owes is to
+    // take the rest while the first fiber still computes; a batch left
+    // in its holder's ring waits for that fiber's end, which here comes
+    // only at the limit.
+    //
+    // So the test leans on no timed path taking a kept rest in the
+    // watcher's place while the first fiber computes, up to the 2 s
+    // limit. None does today: the fiber makes no yield check; a signal's
+    // stop (`rt.preempt`, off in this build) reaches only a program's own
+    // code (`inCode`), which this loop is not; and the monitor wakes a
+    // sleeper only for a worker blocked in a foreign call (`watchSlices`).
+    // A searching worker may take it, which is scheduling as owed, and
+    // `other_on_one` still asks for worker 1. A change that lets a timed
+    // stop or wake reach such a fiber must recheck this test: a forced
+    // stranding (the watcher never takes the rest) fails it 29 runs of 30.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
@@ -11547,21 +11603,27 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
         var set = std.atomic.Value(bool).init(false);
         var asleep = std.atomic.Value(bool).init(false);
         var on_zero = std.atomic.Value(bool).init(false);
-        var wrote_at: i96 = 0;
-        /// How long after the bytes were written the reader that did not
-        /// compute ran.
-        var other_after = std.atomic.Value(i64).init(-1);
+        /// Whether the reader that did not compute ran, and on worker 1.
+        var other_ran = std.atomic.Value(bool).init(false);
+        var other_on_one = std.atomic.Value(bool).init(false);
+        /// Whether it ran while the first still computed.
+        var taken = std.atomic.Value(bool).init(false);
         var turn = std.atomic.Value(u32).init(0);
         const Unit = struct {};
-        /// The first reader to run computes 300 ms, making no check; the
-        /// other notes when it ran.
+        /// The first reader to run computes, making no check, until the
+        /// other has run, or for 2 s at most: the limit only ends a run
+        /// whose rest is never taken. The other notes where it ran.
         fn reader(_: *Unit, r: *Registration) u8 {
             _ = waitReady(r, Registration.readable, edges(r, Registration.readable), null, false);
             if (turn.fetchAdd(1, .seq_cst) == 0) {
                 on_zero.store(me() == &workersNow()[0], .seq_cst);
-                const until = nowNs() + 300 * std.time.ns_per_ms;
-                while (nowNs() < until) std.atomic.spinLoopHint();
-            } else other_after.store(@intCast(nowNs() - wrote_at), .seq_cst);
+                const give_up = nowNs() + 2 * std.time.ns_per_s;
+                while (!other_ran.load(.seq_cst) and nowNs() < give_up) std.atomic.spinLoopHint();
+                taken.store(other_ran.load(.seq_cst), .seq_cst);
+            } else {
+                other_on_one.store(me() == &workersNow()[1], .seq_cst);
+                other_ran.store(true, .seq_cst);
+            }
             return 0;
         }
         fn waitingNow() u32 {
@@ -11588,7 +11650,6 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
                 std.atomic.spinLoopHint();
             }
             asleep.store(ws[0].idle.load(.seq_cst) != 0, .seq_cst);
-            wrote_at = nowNs();
             for (fds) |p| _ = std.posix.system.write(p[1], "x", 1);
             return 0;
         }
@@ -11600,7 +11661,9 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
                 turn.store(0, .seq_cst);
                 asleep.store(false, .seq_cst);
                 on_zero.store(false, .seq_cst);
-                other_after.store(-1, .seq_cst);
+                other_ran.store(false, .seq_cst);
+                other_on_one.store(false, .seq_cst);
+                taken.store(false, .seq_cst);
                 for (0..2) |i| {
                     fds[i] = testPipe();
                     regs[i] = register(fds[i][0]).?;
@@ -11633,8 +11696,8 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
     var dummy: u8 = 0;
     runMain(&dummy, Run.first0, s.top(), .{});
     try std.testing.expect(Run.set.load(.seq_cst));
-    try std.testing.expect(Run.other_after.load(.seq_cst) >= 0);
-    try std.testing.expect(Run.other_after.load(.seq_cst) < 5 * std.time.ns_per_ms);
+    try std.testing.expect(Run.taken.load(.seq_cst));
+    try std.testing.expect(Run.other_on_one.load(.seq_cst));
 }
 
 fn testSleepReal(ms: u64) u64 {
