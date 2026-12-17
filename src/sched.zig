@@ -11587,14 +11587,12 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
     //
     // So the test leans on no timed path taking a kept rest in the
     // watcher's place while the first fiber computes, up to the 2 s
-    // limit. None does today: the fiber makes no yield check; a signal's
-    // stop (`rt.preempt`, off in this build) reaches only a program's own
-    // code (`inCode`), which this loop is not; and the monitor wakes a
-    // sleeper only for a worker blocked in a foreign call (`watchSlices`).
-    // A searching worker may take it, which is scheduling as owed, and
-    // `other_on_one` still asks for worker 1. A change that lets a timed
-    // stop or wake reach such a fiber must recheck this test: a forced
-    // stranding (the watcher never takes the rest) fails it 29 runs of 30.
+    // limit. None does today: the fiber makes no yield check, and a
+    // signal's stop (`rt.preempt`, off in this build) reaches only a
+    // program's own code (`inCode`), which this loop is not; a forced
+    // stranding (the watcher never takes the rest) fails the test 29 runs
+    // of 30, the one pass a searching worker's take. A change that lets
+    // a timed stop or wake reach such a fiber must recheck this test.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
