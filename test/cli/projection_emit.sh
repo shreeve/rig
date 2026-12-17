@@ -6,8 +6,8 @@
 # place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
 # bench/shared, examples/, the cases of std's tests and of the projection
 # tests, a body shaped like the Trig functions whose `inline` status the
-# rule changed, and Trig's release program when a Trig checkout is
-# there (TRIG, default ~/Data/Code/trig). The differences it may show
+# rule changed, and Trig's release program (TRIG, default
+# ~/Data/Code/trig), which is required. The differences it may show
 # are listed, each with its reason, in test/cli/projection_emit.allow.
 # timeout: 900
 # memory: 8G
@@ -125,8 +125,10 @@ for area in std projection; do
 done
 (( ${#roots[@]} > 100 )) || fail "too few roots (${#roots[@]}): is RIG_TESTS ($RIG_TESTS) filled?"
 trig=${TRIG:-$HOME/Data/Code/trig}
-with_trig=()
-[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] && with_trig=(--trig "$trig")
+# Trig is a required root: a run with no Trig checkout fails, as any
+# comparison that does not run (burst's tools/burst-core clones one).
+[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] || fail "no Trig checkout at $trig (TRIG): Trig's packages and frames are not compared"
+with_trig=(--trig "$trig")
 
 # emit-equal's scratch (GBs for Trig) goes under this script's output
 # directory, so a run that is killed (a memory cap's SIGKILL leaves no trap
