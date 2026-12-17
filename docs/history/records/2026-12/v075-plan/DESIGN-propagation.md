@@ -411,7 +411,8 @@ owner-approved design. The cases pin these.
 2. **M1's owner wording (2.4)** (revised by the lead). The message never says "you". When a leaf is itself the
    owner it needs no clause: "may give `b`", "may give `dflt`", "may give `a` and `b`". When a leaf is a path, the
    clause names its owner: "may give `b.name`, which `b` owns"; with several, every owner, in source order ("which
-   `b` and `e` own"). The examples that say "which you own" are errata.
+   `b` and `e` own"). The examples that say "which you own" are errata. An unwrapped optional leaf is quoted as written:
+   "`(o ?? d)` may give `o` or `d`: write …" (both whole-leaf owners, so neither takes the clause).
 3. **M3 on a block form (2.2 q10, 2.4)** (revised by the lead). `+(J)` cannot apply to a block (`+match` does not parse and is not being
    added). For a made arm of a block form, M3 offers the per-leaf fix that keeps evaluation order: the made arm
    stays and `+` goes on every other leaf (`1 => mk()` / `_ => +a`), M1's block rule with decision 4. Binding the

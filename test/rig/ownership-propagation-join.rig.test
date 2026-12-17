@@ -769,7 +769,7 @@ fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"
 # M1, not the per-leaf errors whose `?o` fails (e5). Both owner leaves are
 # named, in source order (the lead's decision 3); how the unwrapped leaf
 # `o` is quoted is open, so only the owners and the fixes are pinned.
-fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give ", " and `d`: write", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
+fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give `o` or `d`: write", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
   obj R
     name: String
 
