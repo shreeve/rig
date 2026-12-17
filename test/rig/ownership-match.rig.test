@@ -3073,3 +3073,48 @@ fail "a name a match binds from a call's read-view result keeps the view", "19:3
     kept()
     cleared()
     flagged()
+
+test "an as header copies plain data out of a call's view of its temporary", "7 7 5740 64\n8 8 5740 64"
+  # oracle: main accept
+  # `pick(?mkh(k))` views an optional inside the header's own temporary;
+  # `as` binds plain data, a copy, so nothing outlives the header (CORE
+  # §1, §3), whatever runs between the header and the reads.
+  obj Q
+    xs: [4]Int
+
+  obj H
+    q: Q?
+    t: String
+
+  fun mkh(k: Int) -> H
+    H(q: Q(xs: [k, k, k, k]), t: String("a text long enough to live on the heap"))
+
+  fun pick(h: ?H) -> ?Q?
+    ?h.q
+
+  fun clobber(n: Int) -> Int
+    a = [32 of n]
+    a[3] = n * 7
+    if n > 0
+      return a[3] + clobber(n - 1)
+    a[0]
+
+  fun churn() -> List[String]
+    ss = List[String]()
+    for _ in 0..64
+      !ss.push(String("ZZZZZZZZZZZZZZZZZZZZ", "YYYYYYYYYYYYYYYYYYYYYYYYYYYY"))
+    ss
+
+  sub main()
+    if pick(?mkh(7)) as x
+      c = clobber(40)
+      ss = churn()
+      print(x.xs[0], x.xs[3], c, ss.len)
+    n = 0
+    while pick(?mkh(8)) as y
+      c = clobber(40)
+      ss = churn()
+      print(y.xs[0], y.xs[3], c, ss.len)
+      n += 1
+      if n > 0
+        break

@@ -1567,9 +1567,10 @@ const Lowerer = struct {
         // of one is the instance's question where the binding is used.
         const in_place = how == .read and self.kinds.generic and (!value.isKind(.read) or self.viewsHeldView(value) or self.partOfHeldView(value));
         // A call's read-view result is a view of what the call was given
-        // (Core s7): a name the header binds from it is that view, which
-        // keeps its loans (s4, s6), not a copy of what it sees.
-        const call_view = value.isKind(.call) and !in_place;
+        // (Core s7): a name a `match` binds from it is that view, which
+        // keeps its loans (s4, s6), not a copy of what it sees. An `as`
+        // binding of plain data is a copy (Core §1), read here.
+        const call_view = how == .read and value.isKind(.call) and !in_place;
         if (!value.isKind(.write) and !self.isPlaceSyntax(named) and !call_view) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
         const h = try self.hold(v, "the `as` value", pos);
         try self.popRegion(pos);

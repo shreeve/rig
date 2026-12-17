@@ -2776,6 +2776,7 @@ test/reject/probes/review-seam2-a10_catch_view.rig main
 test/reject/probes/review-seam2-a11_optional_view.rig main
 test/reject/probes/review-seam2-a12_optional_header.rig main
 test/reject/probes/review-seam2-a13_optional_prop.rig go
+test/reject/probes/review-seam2-a14_match_header.rig main
 test/reject/probes/review-seam2-b02_nested_escape.rig main
 test/reject/probes/review-seam2-c03_move_viewed.rig main
 test/reject/probes/review-seam2-c07_move_whole_while_viewed.rig main
@@ -2823,7 +2824,9 @@ test/reject/probes/review-step1-round2-q70_rng_slices.rig firsts
 test/reject/probes/review-step10-a03_as_header_copy_view_escape.rig main
 test/reject/probes/review-step10-a26_taken_array_of_places.rig main
 test/reject/probes/review-step10-a36b_v014_form.rig view
+test/reject/probes/review-step10-r2-c01_match_view_of_header_temp.rig main
 test/reject/probes/review-step10-r2-c02_match_view_of_header_temp_text.rig main
+test/reject/probes/review-step10-r2-c03_match_view_dispatch_dead.rig main
 test/reject/probes/review-step10-r2-c04b_v014_form.rig main
 test/reject/probes/review-step10-r2-c05_for_slice_into_header_temp.rig main
 test/reject/probes/review-step10-r2-c07_ifas_view_into_header_temp.rig main
