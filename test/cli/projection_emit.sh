@@ -10,6 +10,7 @@
 # there (TRIG, default ~/Data/Code/trig). The differences it may show
 # are listed, each with its reason, in test/cli/projection_emit.allow.
 # timeout: 600
+# memory: 8G
 # cpus: 4
 source "$ROOT/test/cli/_lib.sh"
 
