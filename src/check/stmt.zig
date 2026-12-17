@@ -421,10 +421,11 @@ pub fn checkDestructure(self: *Checker, node: Sexp) Error!void {
     defer self.expect.pending_names = saved_names;
     if (rig.shadows(ir.Destructure.op(node))) {
         var names: std.ArrayList(SymbolId) = .empty;
+        if (self.expect.pending != sema.symbol_invalid) try names.append(self.ctx.arena.allocator(), self.expect.pending);
         for (targets) |tg| if (tg.isKind(.set) and ir.Set.target(tg) == .src) if (self.ctx.symbolOf(ir.Set.target(tg))) |id| {
             try names.append(self.ctx.arena.allocator(), id);
         };
-        self.expect.pending_names = names.items;
+        self.expect.pending_names = try pendingWith(self, saved_names, names.items);
     }
     const ty = try PatternCheck.synthExpr(self, value);
     self.expect.pending_names = saved_names;
@@ -833,8 +834,18 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     if (!is_decl and kind == .default and type_node == .nil) try rewrapsOptional(self, name, declared, target, rhs);
 
     const saved_pending = self.expect.pending;
-    defer self.expect.pending = saved_pending;
-    if (rig.shadows(ir.Set.op(node))) self.expect.pending = sym_id;
+    const saved_pending_names = self.expect.pending_names;
+    defer {
+        self.expect.pending = saved_pending;
+        self.expect.pending_names = saved_pending_names;
+    }
+    if (rig.shadows(ir.Set.op(node))) {
+        // A `new` inside the value of another, as a chain's rewrite holds
+        // (`new k = xs.map(|+k, x| x + k).sum()`), keeps the outer names
+        // out of sight too: that value still reads the `k` before it.
+        if (saved_pending != sema.symbol_invalid) self.expect.pending_names = try pendingWith(self, saved_pending_names, &.{saved_pending});
+        self.expect.pending = sym_id;
+    }
     var rhs_ty: TypeId = undefined;
     if (!self.isPoison(declared) or type_node != .nil) {
         const saved_target = self.expect.static_target;
@@ -1564,4 +1575,14 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
         else => {},
     }
     return true;
+}
+
+/// The names a `new` being checked keeps out of sight (`pending_names`):
+/// `outer`'s, then `more`.
+fn pendingWith(self: *Checker, outer: []const SymbolId, more: []const SymbolId) Error![]const SymbolId {
+    if (outer.len == 0) return more;
+    const all = try self.ctx.arena.allocator().alloc(SymbolId, outer.len + more.len);
+    @memcpy(all[0..outer.len], outer);
+    @memcpy(all[outer.len..], more);
+    return all;
 }

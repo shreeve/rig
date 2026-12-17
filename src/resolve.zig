@@ -372,6 +372,13 @@ const SymbolResolver = struct {
     /// scope stands in the current one.
     fn adopt(self: *SymbolResolver, node: Sexp) Error!void {
         if (node != .list) return;
+        // A rewrite inside a node the chain held, as an inner chain in an
+        // argument of the call an outer chain walks (`two(xs.map(f).sum())
+        // .map(g).sum()`), is walked where it stands: its loop's scope,
+        // not the outer one, holds the closures of its stages.
+        if (node.list.id >= self.fresh) for (self.loops, 0..) |l, i| {
+            if (l.node == .list and l.node.list.id == node.list.id and !self.walked[i]) return self.walkLoop(i, self.scope);
+        };
         if (self.ctx.scopeOf(node)) |s| {
             if (self.ctx.scopes.items[s].parent == self.outer) self.ctx.scopes.items[s].parent = self.scope;
             // A closure padded to the values its stage passes
