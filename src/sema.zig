@@ -6047,6 +6047,13 @@ pub const SemContext = struct {
         return self.symbols.items[id].ty;
     }
 
+    /// Whether `node` is a `(read place)` the projection made of a place
+    /// written bare (`rig.Parser.Mark.projected`), not one the source writes.
+    pub fn isProjected(self: *const SemContext, node: Sexp) bool {
+        const p = self.parser orelse return false;
+        return p.marked(.projected, node);
+    }
+
     /// Whether `node` yields a view whose value its context reads
     /// (`Facts.reads`).
     pub fn readsThrough(self: *const SemContext, node: Sexp) bool {

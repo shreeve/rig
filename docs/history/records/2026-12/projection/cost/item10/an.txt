@@ -1,0 +1,14 @@
+== Trig: mainA median ins 15.6045G, task-clock 2217 ms, wall 2220 ms, RSS 418.9 MB, n=15
+  c74-off      n=15 tclk   2196ms  rss  418.9MB  ins +0.041±0.011%  tclk -0.440±8.035%  rss +0.001±0.001%  fewest +0.048%
+  c74-on       n=15 tclk   2293ms  rss  419.2MB  ins +0.514±0.007%  tclk +2.706±6.407%  rss +0.069±0.001%  fewest +0.525%
+  mainA        n=15 tclk   2217ms  rss  418.9MB  ins +0.000±0.000%  tclk +0.000±0.000%  rss +0.000±0.000%  fewest +0.000%
+  mainA2       n=15 tclk   2143ms  rss  418.9MB  ins -0.004±0.010%  tclk -4.027±5.884%  rss +0.000±0.000%  fewest +0.001%
+  pr-off       n=15 tclk   2226ms  rss  418.9MB  ins +0.041±0.011%  tclk +1.217±7.862%  rss +0.001±0.000%  fewest +0.049%
+  pr-on        n=15 tclk   2223ms  rss  419.4MB  ins +0.483±0.009%  tclk +2.447±8.505%  rss +0.113±0.000%  fewest +0.491%
+== workload: mainA median ins 1.4435G, task-clock 185 ms, wall 190 ms, RSS 69.6 MB, n=15
+  wl-c74-off   n=15 tclk    186ms  rss   69.6MB  ins +0.000±0.003%  tclk +1.651±4.892%  rss +0.007±0.002%  fewest -0.000%
+  wl-c74-on    n=15 tclk    177ms  rss   69.6MB  ins +0.129±0.003%  tclk -1.234±5.536%  rss +0.007±0.003%  fewest +0.128%
+  wl-mainA     n=15 tclk    185ms  rss   69.6MB  ins +0.000±0.000%  tclk +0.000±0.000%  rss +0.000±0.000%  fewest +0.000%
+  wl-mainA2    n=15 tclk    178ms  rss   69.6MB  ins +0.001±0.003%  tclk +1.222±5.422%  rss +0.001±0.003%  fewest +0.000%
+  wl-pr-off    n=15 tclk    191ms  rss   69.6MB  ins -0.000±0.002%  tclk +3.994±7.597%  rss +0.006±0.002%  fewest -0.000%
+  wl-pr-on     n=15 tclk    186ms  rss   69.6MB  ins +0.129±0.002%  tclk +0.809±5.461%  rss +0.006±0.003%  fewest +0.128%

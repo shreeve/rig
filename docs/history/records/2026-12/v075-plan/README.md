@@ -21,3 +21,4 @@ spec).
 | [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |
 | [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
 | [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |
+| [REDESIGN-projection-cost.md](REDESIGN-projection-cost.md) | Item 10: where the projection's check cost goes, by site, and the redesign left for later (estimate, floor, and whether it would simplify anything; it would not) |

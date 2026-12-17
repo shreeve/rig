@@ -3963,9 +3963,15 @@ pub const Parser = struct {
         /// A `table_loop` over a Map, whose two names are each entry's
         /// key and value (`Chain.entries`).
         entries_loop,
+        /// A `(read place)` the read-view projection made of a place
+        /// written bare (`check/projection.zig`, `project` and
+        /// `chainRoot`): where the
+        /// place is read in place (a clone, a comparison, a hash), emit
+        /// writes the bare place's code (`isProjected`).
+        projected,
     };
 
-    fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
+    pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
         const bits = self.marks.getPtr(m);
         const id = node.list.id;
         if (id >= bits.bit_length) try bits.resize(self.allocator(), @max(id + 1, 2 * bits.bit_length), false);
