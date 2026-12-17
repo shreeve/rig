@@ -1416,10 +1416,11 @@ const SymbolResolver = struct {
     }
 
     /// A bare pattern name that names a module constant is that constant
-    /// (`sema.patternConst`): it compares with its value and binds
-    /// nothing. Module constants are declared before any body is walked.
-    /// A local of the name (`new ESC = 5`) hides the constant, as it does
-    /// anywhere else: the name then binds, and shadows that local.
+    /// (`sema.patternConst`), alone or as a payload field's value
+    /// (`.circle(K)`, `rig.payloadLeaf`): it compares with its value and
+    /// binds nothing. Module constants are declared before any body is
+    /// walked. A local of the name (`new ESC = 5`) hides the constant, as
+    /// it does anywhere else: the name then binds, and shadows that local.
     fn constPattern(self: *SymbolResolver, pattern: Sexp) Error!bool {
         if (!leafBinds(self.ctx.source, pattern)) return false;
         const name = identAt(self.ctx.source, pattern).?;
@@ -1442,7 +1443,7 @@ const SymbolResolver = struct {
                 _ = try self.bindFresh(pattern, "pattern binding");
             },
             .list => if (pattern.isKind(.variant_pattern)) {
-                for (ir.VariantPattern.bindings(pattern)) |b| try self.bindField(b);
+                for (ir.VariantPattern.bindings(pattern)) |b| if (!try self.constPattern(rig.payloadLeaf(b))) try self.bindField(b);
             } else if (pattern.isKind(.slice_pattern)) {
                 // Each element a name binds, and the rest's name: always
                 // new names, never constants, `matches` or not.
@@ -1469,6 +1470,7 @@ const SymbolResolver = struct {
                     if (try self.constPattern(alt)) continue;
                     const binds: []const Sexp = if (alt.isKind(.variant_pattern)) ir.VariantPattern.bindings(alt) else if (alt.isKind(.slice_pattern)) ir.SlicePattern.elems(alt) else if (leafBinds(self.ctx.source, alt) and !in_test) (&alt)[0..1] else &.{};
                     for (binds) |bound| {
+                        if (alt.isKind(.variant_pattern) and try self.constPattern(rig.payloadLeaf(bound))) continue;
                         const b = if (alt.isKind(.slice_pattern)) rig.sliceBinding(bound) else sema.bindingName(bound);
                         const name = identAt(self.ctx.source, b) orelse continue;
                         if (std.mem.eql(u8, name, "_")) continue;

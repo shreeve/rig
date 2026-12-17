@@ -18852,6 +18852,22 @@ pub fn patternConst(ctx: *const SemContext, pattern: Sexp) ?PatternConst {
     }
 }
 
+/// Whether a pattern after `matches` binds a name (`rig.matchesBinds`):
+/// a payload leaf the resolver took for a module constant
+/// (`patternConst`) tests its field, and binds nothing.
+pub fn matchesBinds(ctx: *const SemContext, pattern: Sexp) bool {
+    const Count = struct {
+        ctx: *const SemContext,
+        n: usize = 0,
+        pub fn bind(self: *@This(), leaf: Sexp) void {
+            if (patternConst(self.ctx, leaf) == null) self.n += 1;
+        }
+    };
+    var count: Count = .{ .ctx = ctx };
+    rig.eachPatternBinding(ctx.source, pattern, &rig.no_consts, &count);
+    return count.n > 0;
+}
+
 /// Whether symbol `id` is a module-level binding, which is a constant.
 pub fn isModuleConst(ctx: *const SemContext, id: SymbolId) bool {
     const sym = ctx.symbols.items[id];

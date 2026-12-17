@@ -7957,9 +7957,10 @@ sub main()
 
 A field's value is tested where a name would bind it, by the pattern
 a `match` on the field would take: a literal, an enum value, a symbol,
-or a range (`.bad_char(at: 2)`, `.paint(color: .red)`, `.tag(kind:
-:red)`, `.run(pri: 0..3)`), by name or, in a variant of one field, by
-position (`.circle(0)`). A symbol follows the field's name, since `:w`
+a range, or a module constant's name (`.bad_char(at: 2)`,
+`.paint(color: .red)`, `.tag(kind: :red)`, `.run(pri: 0..3)`,
+`.circle(K)`), by name or, in a variant of one field, by position
+(`.circle(0)`). A symbol follows the field's name, since `:w`
 alone names a field. The field is of a type `match` takes, an integer,
 a `Bool`, a `Symbol`, text, or an enum, and not optional; any other is
 compared in a guard. The arm runs only when each field it tests holds
@@ -8210,6 +8211,9 @@ subject's, as a literal's would be. Any other constant (a float, a
 string, an array, an error, or a value the target sets) is compared in
 a guard instead: `x if x == LIMIT =>`. A local made with `new` hides
 the constant here as anywhere: the name binds, and shadows that local.
+The same holds for a field's value in a payload, by the constant's bare
+name: `.circle(K)` and `.circle(r: K)` test the field against `K`'s
+value, while `.circle(:K)` names the field `K`.
 
 ```rig
 enum Color
@@ -8236,6 +8240,27 @@ sub main()
 
 ```output
 escape printable warm
+```
+
+```rig
+enum Shape
+  circle(r: Int)
+  dot
+
+K = 2
+
+fun size(s: Shape) -> ?String
+  match s
+    .circle(K) => "k"
+    .circle(r: 0) => "zero"
+    _ => "other"
+
+sub main()
+  print(size(.circle(r: 2)), size(.circle(r: 3)), Shape.circle(r: 2) matches .circle(r: K))
+```
+
+```output
+k other true
 ```
 
 ```rig reject
