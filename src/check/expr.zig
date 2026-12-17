@@ -46,17 +46,23 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
     if (!e.isKind(.member) and !e.isKind(.index)) return;
     if (self.ctx.types.get(ty) != .optional or sema.moves(self.ctx, ty) != .yes) return;
     if (sema.moveSource(self.ctx, e) != .optional_part) return;
+    const mark = self.ctx.diagnostics.items.len;
     const place = StmtCheck.placeOf(self, e);
     // A trial: it records nothing a take would, such as a table's
-    // slot reached to write, and what it reports is taken back whole,
-    // with the reported-once sets the report fills, so a module with no
-    // diagnostic has nothing reported in them (`ClosureMemo`).
-    const mark = self.ctx.mark();
+    // slot reached to write.
     const saved = self.expect.trial_take;
     defer self.expect.trial_take = saved;
     self.expect.trial_take = true;
     const ok = place.cell_list_elem == null and try StmtCheck.requireAccess(self, place, .take, e);
-    try self.ctx.rollback(mark);
+    // Its diagnostics are dropped, but a report may have filled a
+    // reported-once set (`uncaptured_reported`, ...), which the drop
+    // does not take back: the module then has no diagnostic while a
+    // set holds an entry, and the closure memo, which reads "no
+    // diagnostic" as "nothing reported", is off from here on
+    // (`ClosureMemo`). Taking the whole trial back with a mark would
+    // also take back what the checks after it read.
+    if (self.ctx.diagnostics.items.len > mark) self.trial_reported = true;
+    self.ctx.diagnostics.shrinkRetainingCapacity(mark);
     if (!ok) try self.ctx.record(.untakeable, e, {});
 }
 
