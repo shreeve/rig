@@ -705,6 +705,12 @@ pub const Checker = struct {
 
         pub const Key = struct {
             node: parser.NodeId,
+            /// A hash of the closure's tree (`ClosureCheck.treeHash`): the
+            /// checker changes a tree where it learns its type (a closure's
+            /// last line made a drop, a parameter list padded, a loop or a
+            /// projection elaborated in place), and a node changed since is
+            /// another key.
+            tree: u64,
             /// The type the closure is checked against, or `type_invalid`.
             expected: TypeId,
             fails: bool,
@@ -727,6 +733,11 @@ pub const Checker = struct {
             /// name's outer symbol with its type (`ClosureCheck.captureKey`).
             given: []const TypeId,
             captures: []const u64,
+            /// What the check left on each capture's own symbol, in
+            /// capture order: a hit sets them again, since code after the
+            /// closure's check reads them (`StdFormCheck.parCapture`, ...).
+            capture_types: []const TypeId,
+            capture_origins: []const sema.SymbolId,
             ty: TypeId,
             never_after: bool,
         };

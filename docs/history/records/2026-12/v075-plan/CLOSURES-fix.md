@@ -66,3 +66,92 @@ check found were kept into the next, both keyed by node only:
 
 The cases are in `test/rig/types-closure.rig.test` ("closure argument
 types ..."); the probes in the builder's notes, `task3/sib/`.
+
+## Item 3: nested closures' check time, fix (a) (#1533)
+
+Fix (a) of [CLOSURES-root-cause.md](CLOSURES-root-cause.md), built from
+`closures/probe-memo.patch` with the choices below. A closure given to a
+generic call, in a `??` fallback, or to `reduce`, `par.map` or
+`task.isolate` is checked quietly to learn its type and then for real,
+at every check of the closure around it, so the innermost of k levels
+was checked 2^k to 6^k times.
+
+- **A clean context.** `ClosureCheck.checkClosure` starts each body from
+  a clean `Checker.expect`, so its check depends on its own inputs and
+  not on the expression flags of the call it sits in.
+- **The memo.** `Checker.ClosureMemo`, read and written by
+  `checkLambdaGiven`: a quiet check (`ctx.quiet > 0`) of a body that
+  reported nothing is kept, and the next quiet check with the same key
+  returns its type and the `never_gives` it left, without a walk. A
+  check that is not quiet always runs, so every fact and diagnostic comes
+  from a walk. Used only while the module has no diagnostic; emptied at
+  the start and end of every body that is not a closure's (`checkBody`)
+  and at each rewrite (`checkUnderMark`'s rollback).
+- **Verify mode.** `RIG_CLOSURE_MEMO_VERIFY=1` checks the body again at
+  each hit and prints `same` or `MISMATCH` with both types.
+
+### The key, and why each part
+
+The key is everything the body's check reads from outside the body, as
+far as reading `checkClosure` and what it calls showed. Where a field
+might matter and the reading could not rule it out, it is in the key:
+a needless field costs only a missed hit, a missing one a wrong type.
+
+| Part | Why |
+|---|---|
+| the closure's node | the body |
+| a hash of the closure's tree (`treeHash`: each list's items and where they are, each leaf) | the checker changes a closure's tree where it learns its type (`dropTail`, `padLambda`, a loop or a projection elaborated in place); a check that changed it is not kept. Added after the review: the node alone let a check kept before `dropTail` answer one after it (verify mode: `checks as sub(String), kept as fun(String) -> String`; no output differed) |
+| the expected function type, or none | binds parameters and the result |
+| `fails` | whether the result may be a failure changes `!` and `return`'s check |
+| the given parameter types | `viewedLambdaType` gives each its own, poison for unbound |
+| each captured name's outer symbol and that symbol's type | the body reads them; a symbol's type changes with narrowing |
+| `under_poison`, `trial_take` | the two `Expect` fields the clean context keeps: they are modes of the whole check (the probe patch reset `trial_take`; kept here, since a trial take records nothing and a body inside one must not either) |
+| `tentative != 0` | read only as zero or not, by the argument checks inside the body |
+| `untyped_params != 0` | item 2's rewrite hold: a body checked under it makes no rewrite |
+| `never_gives` before the check | the only reader (`taskSelect` after `armResult`) sees it after; its value after is stored and restored |
+
+A closure that captures a field path (`@.x`, `a.b`) or more than eight
+names is never kept: its captures' types are not one symbol each, and
+eight keeps the key on the stack. A hit also sets each capture's own
+symbol to the type and origin the kept check left on it, since code
+after the closure's check reads them (`parCapture`, `ownedClosure`, the
+capture loops of `task.isolate` and `Actor.supervised`); found in review,
+where a hit had left them as the last rollback did. Not in the key, because the memo is
+used only with no diagnostic: what was reported before (the trail's
+`*_reported` sets), which decides whether a quiet check's error counts.
+
+### Results
+
+Depth 24 on the Mac (`test/rig/types-closure-depth.rig.test`; the
+programs from `mkdepth.py` in the builder's notes):
+
+| Shape | main | fixed |
+|---|---|---|
+| argg, argg2, ownedg, reduce, fb, fbg, par.map, task.isolate | over 30 s each (killed) | 0.011–0.020 s (argg 0.30–0.60 s on a loaded Mac) |
+| controls: argp, iic, fbonly | 0.021–0.038 s | 0.010–0.020 s |
+
+An error in a nested closure (`argg`, `fbg`, `par.map` at depth 6) gives
+main's diagnostic, once, at the same place (the three `fail` cases).
+
+| Check | Programs | Compared | Differences |
+|---|---|---|---|
+| fuzz.py's mixed nested shapes, depth 2–4, #1532 against this PR (`fuzz3.py`) | 800, 550 accepted by both | check; for accepted: `--facts`, `--facts=sema`, emit | 0; 3,755 memo hits in 472 programs, 0 verify mismatches |
+| verify mode over every program with a closure | see the gate results | check | |
+| `tools/equiv.py` in full, main against this PR | see the gate results | all sections | |
+
+### What (a) does not fix
+
+Each still checks in exponential time; measured on the Mac with this PR:
+
+- **The error path.** A program that already has a diagnostic never uses
+  the memo: `par.map` with an error in the innermost closure took 11.4 s
+  at depth 10. (An `argg` chain with an error stops early: 0.03 s at 13.)
+- **Field-path captures.** Never kept (above).
+- **`reduce`, `par.map`, `task.isolate` bodies that use `!`.** The plain
+  trial reports an error, so it is never kept, and each level still costs
+  3 checks: `par.map` 6.3 s, `task.isolate` 2.7 s, `reduce` 4.0 s at
+  depth 13.
+- **The non-closure sites E4–E10.** Untouched; each could take a per-node
+  quiet-type cache like `argType`'s.
+- **Fix (b),** checking a closure body once with its parameters' types
+  learned first, is not built.

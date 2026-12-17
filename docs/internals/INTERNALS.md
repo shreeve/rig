@@ -5090,14 +5090,19 @@ form's function tried as one that cannot fail and then as one that can
 this for every closure inside it, so a closure nested k deep would be
 checked 2^k to 6^k times. `Checker.ClosureMemo` keeps each quiet check
 of a closure body that reported nothing, and answers the next quiet
-check of the same body with the same inputs with its type and the
-`never_gives` it left; a check that is not quiet always runs, so every
+check of the same body with the same inputs with its type, the
+`never_gives` it left, and the type and origin it gave each capture's
+own symbol, which code after the closure's check reads; a check that
+is not quiet always runs, so every
 fact and diagnostic comes from a walk. Its key is everything the body's
 check reads from outside the body:
 
-- the closure's node, the function type it is checked against (or
-  none), whether its result can fail, and the types given to its
-  parameters;
+- the closure's node and a hash of its tree (`ClosureCheck.treeHash`),
+  since the checker changes a closure's tree where it learns its type
+  (its last line made a drop, its parameters padded, a loop or a
+  projection elaborated in place), and a check that changed it is not
+  kept; the function type it is checked against (or none), whether its
+  result can fail, and the types given to its parameters;
 - each captured name's outer symbol and that symbol's type; a closure
   that captures a field path, or more than eight names, is never kept;
 - of the context: `under_poison` and `trial_take`, the two fields of

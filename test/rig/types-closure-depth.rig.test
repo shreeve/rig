@@ -60,13 +60,13 @@ test "closure depth 24: fbg", "1"
   n = t.len
   print(oi(n) ?? ap(|+n, a24| oi(a24) ?? (oi(n) ?? ap(|+n, a23| oi(a23) ?? (oi(n) ?? ap(|+n, a22| oi(a22) ?? (oi(n) ?? ap(|+n, a21| oi(a21) ?? (oi(n) ?? ap(|+n, a20| oi(a20) ?? (oi(n) ?? ap(|+n, a19| oi(a19) ?? (oi(n) ?? ap(|+n, a18| oi(a18) ?? (oi(n) ?? ap(|+n, a17| oi(a17) ?? (oi(n) ?? ap(|+n, a16| oi(a16) ?? (oi(n) ?? ap(|+n, a15| oi(a15) ?? (oi(n) ?? ap(|+n, a14| oi(a14) ?? (oi(n) ?? ap(|+n, a13| oi(a13) ?? (oi(n) ?? ap(|+n, a12| oi(a12) ?? (oi(n) ?? ap(|+n, a11| oi(a11) ?? (oi(n) ?? ap(|+n, a10| oi(a10) ?? (oi(n) ?? ap(|+n, a9| oi(a9) ?? (oi(n) ?? ap(|+n, a8| oi(a8) ?? (oi(n) ?? ap(|+n, a7| oi(a7) ?? (oi(n) ?? ap(|+n, a6| oi(a6) ?? (oi(n) ?? ap(|+n, a5| oi(a5) ?? (oi(n) ?? ap(|+n, a4| oi(a4) ?? (oi(n) ?? ap(|+n, a3| oi(a3) ?? (oi(n) ?? ap(|+n, a2| oi(a2) ?? (oi(n) ?? ap(|+n, a1| oi(a1) ?? (1), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n))
 
-test "closure depth 24: par.map", "3", seeds: 20
-  # A `par.map` closure, 24 deep.
+test "closure depth 24: par.map", "2", seeds: 20
+  # A `par.map` closure, 24 deep, over one element (two would make 2^24 tasks).
   use std.par
 
   t = String("a")
   n = t.len
-  print(n + par.map(?[1, 2], |x24| x24 + par.map(?[1, 2], |x23| x23 + par.map(?[1, 2], |x22| x22 + par.map(?[1, 2], |x21| x21 + par.map(?[1, 2], |x20| x20 + par.map(?[1, 2], |x19| x19 + par.map(?[1, 2], |x18| x18 + par.map(?[1, 2], |x17| x17 + par.map(?[1, 2], |x16| x16 + par.map(?[1, 2], |x15| x15 + par.map(?[1, 2], |x14| x14 + par.map(?[1, 2], |x13| x13 + par.map(?[1, 2], |x12| x12 + par.map(?[1, 2], |x11| x11 + par.map(?[1, 2], |x10| x10 + par.map(?[1, 2], |x9| x9 + par.map(?[1, 2], |x8| x8 + par.map(?[1, 2], |x7| x7 + par.map(?[1, 2], |x6| x6 + par.map(?[1, 2], |x5| x5 + par.map(?[1, 2], |x4| x4 + par.map(?[1, 2], |x3| x3 + par.map(?[1, 2], |x2| x2 + par.map(?[1, 2], |x1| x1 + 1).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len)
+  print(n + par.map(?[1], |x24| x24 + par.map(?[1], |x23| x23 + par.map(?[1], |x22| x22 + par.map(?[1], |x21| x21 + par.map(?[1], |x20| x20 + par.map(?[1], |x19| x19 + par.map(?[1], |x18| x18 + par.map(?[1], |x17| x17 + par.map(?[1], |x16| x16 + par.map(?[1], |x15| x15 + par.map(?[1], |x14| x14 + par.map(?[1], |x13| x13 + par.map(?[1], |x12| x12 + par.map(?[1], |x11| x11 + par.map(?[1], |x10| x10 + par.map(?[1], |x9| x9 + par.map(?[1], |x8| x8 + par.map(?[1], |x7| x7 + par.map(?[1], |x6| x6 + par.map(?[1], |x5| x5 + par.map(?[1], |x4| x4 + par.map(?[1], |x3| x3 + par.map(?[1], |x2| x2 + par.map(?[1], |x1| x1 + 1).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len)
 
 test "closure depth 24: task.isolate", "26", seeds: 20
   # A `task.isolate` closure, 24 deep.

@@ -86,6 +86,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     const captures = captureKey(self, node, &held) orelse return checkClosure(self, node, expected, given_params, fails);
     const key: Checker.ClosureMemo.Key = .{
         .node = node.list.id,
+        .tree = treeHash(node, 0),
         .expected = expected orelse sema.type_invalid,
         .fails = fails,
         .under_poison = self.expect.under_poison,
@@ -103,26 +104,72 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     if (memo.entries.get(hash)) |kept| if (std.meta.eql(kept.key, key) and std.mem.eql(TypeId, kept.given, given_params) and std.mem.eql(u64, kept.captures, captures)) {
         if (sema.closure_memo_verify) {
             const ty = try checkClosure(self, node, expected, given_params, fails);
-            const same = ty == kept.ty and self.ctx.diagnostics.items.len == 0 and self.never_gives == kept.never_after;
-            std.debug.print("RIG_CLOSURE_MEMO_VERIFY: {s} at byte {d}: checks as `{s}`, kept as `{s}`\n", .{ if (same) "same" else "MISMATCH", self.startOf(node), try self.tyName(ty), try self.tyName(kept.ty) });
+            var same = ty == kept.ty and self.ctx.diagnostics.items.len == 0 and self.never_gives == kept.never_after;
+            for (sema.captureList(ir.Lambda.captures(node)), kept.capture_types, kept.capture_origins) |cap, cty, origin| {
+                const sym = self.ctx.symbols.items[self.ctx.symbolOf(sema.captureNameNode(cap).?).?];
+                same = same and sym.ty == cty and sym.origin == origin;
+            }
+            const body = node.items()[ir.slot(.lambda, .body)];
+            std.debug.print("RIG_CLOSURE_MEMO_VERIFY: {s} at byte {d}: checks as `{s}`, kept as `{s}`\n", .{ if (same) "same" else "MISMATCH", self.startOf(body), try self.tyName(ty), try self.tyName(kept.ty) });
             return ty;
+        }
+        for (sema.captureList(ir.Lambda.captures(node)), kept.capture_types, kept.capture_origins) |cap, cty, origin| {
+            const name_node = sema.captureNameNode(cap).?;
+            const sym = try self.ctx.symbolMut(self.ctx.symbolOf(name_node).?);
+            sym.ty = cty;
+            sym.origin = origin;
+            try self.ctx.recordType(name_node, cty);
         }
         self.never_gives = kept.never_after;
         return kept.ty;
     };
     const ty = try checkClosure(self, node, expected, given_params, fails);
-    if (self.ctx.diagnostics.items.len == 0) {
+    // A check that changed the closure's tree is not kept: the next one
+    // finds another tree.
+    if (self.ctx.diagnostics.items.len == 0 and treeHash(node, 0) == key.tree) {
         const a = self.ctx.arena.allocator();
-        try memo.entries.put(self.ctx.allocator, hash, .{ .key = key, .given = try a.dupe(TypeId, given_params), .captures = try a.dupe(u64, captures), .ty = ty, .never_after = self.never_gives });
+        const caps = sema.captureList(ir.Lambda.captures(node));
+        const capture_types = try a.alloc(TypeId, caps.len);
+        const capture_origins = try a.alloc(sema.SymbolId, caps.len);
+        for (caps, capture_types, capture_origins) |cap, *cty, *origin| {
+            const sym = self.ctx.symbols.items[self.ctx.symbolOf(sema.captureNameNode(cap).?).?];
+            cty.* = sym.ty;
+            origin.* = sym.origin;
+        }
+        try memo.entries.put(self.ctx.allocator, hash, .{ .key = key, .given = try a.dupe(TypeId, given_params), .captures = try a.dupe(u64, captures), .capture_types = capture_types, .capture_origins = capture_origins, .ty = ty, .never_after = self.never_gives });
     }
     return ty;
+}
+
+/// A hash of the tree under `e`: each list's items and where they are,
+/// and each leaf. The checker changes a closure's tree in place or by
+/// a new list in a slot (`Parser.dropTail`, `padLambda`, a loop or a
+/// projection it elaborates), and either changes this hash.
+pub fn treeHash(e: Sexp, seed: u64) u64 {
+    const mix = struct {
+        fn f(h: u64, v: u64) u64 {
+            const x = (h ^ v) *% 0x9E3779B97F4A7C15;
+            return x ^ (x >> 29);
+        }
+    }.f;
+    return switch (e) {
+        .nil => mix(seed, 1),
+        .tag => |t| mix(seed, 2 | @as(u64, @intFromEnum(t)) << 8),
+        .src => |s| mix(mix(seed, 3 | @as(u64, s.pos) << 8), @as(u64, s.len) | @as(u64, s.id) << 16 | @as(u64, s.leaf) << 32),
+        .str => |s| mix(mix(seed, 4 | @as(u64, s.len) << 8), @intFromPtr(s.ptr)),
+        .list => |l| {
+            var h = mix(mix(mix(seed, 5 | @as(u64, l.len) << 8), l.id), @intFromPtr(l.ptr));
+            for (l.items()) |item| h = treeHash(item, h);
+            return h;
+        },
+    };
 }
 
 /// What a closure's check reads of the names it captures: each one's
 /// outer symbol and that symbol's type, as `checkCapture` finds them.
 /// Null for a closure that captures a field path, which is checked
-/// where the closure is made, or more names than `held` holds: such a
-/// check is never kept.
+/// where the closure is made, a name with no symbol of its own, or
+/// more names than `held` holds: such a check is never kept.
 fn captureKey(self: *Checker, node: Sexp, held: []u64) ?[]const u64 {
     const caps = sema.captureList(ir.Lambda.captures(node));
     if (caps.len > held.len) return null;
@@ -130,6 +177,7 @@ fn captureKey(self: *Checker, node: Sexp, held: []u64) ?[]const u64 {
     for (caps, out) |cap, *o| {
         if (sema.captureValue(cap) != .nil) return null;
         const name_node = sema.captureNameNode(cap) orelse return null;
+        if (self.ctx.symbolOf(name_node) == null) return null;
         const id = CallCheck.lookupAt(self, self.scope, self.text(name_node), srcPos(name_node, 0)) orelse return null;
         o.* = @as(u64, id) << 32 | self.ctx.symbols.items[id].ty;
     }
