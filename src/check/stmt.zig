@@ -421,7 +421,6 @@ pub fn checkDestructure(self: *Checker, node: Sexp) Error!void {
     defer self.expect.pending_names = saved_names;
     if (rig.shadows(ir.Destructure.op(node))) {
         var names: std.ArrayList(SymbolId) = .empty;
-        if (self.expect.pending != sema.symbol_invalid) try names.append(self.ctx.arena.allocator(), self.expect.pending);
         for (targets) |tg| if (tg.isKind(.set) and ir.Set.target(tg) == .src) if (self.ctx.symbolOf(ir.Set.target(tg))) |id| {
             try names.append(self.ctx.arena.allocator(), id);
         };
