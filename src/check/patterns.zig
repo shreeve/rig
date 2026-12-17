@@ -207,7 +207,7 @@ pub fn matchesErrors(self: *Checker, scrutinee: TypeId) bool {
 /// compiling is `true`, and a pattern that binds is a `match`'s.
 pub fn alwaysHolds(self: *Checker, pattern: Sexp, scrutinee: TypeId) Error!void {
     const reached = sema.unwrapViews(self.ctx, scrutinee);
-    const binds = if (rig.matchesBinds(self.ctx.source, pattern)) "; bind its fields with `match`" else "";
+    const binds = if (sema.matchesBinds(self.ctx, pattern)) "; bind its fields with `match`" else "";
     if (pattern.isKind(.variant_pattern) or pattern.isKind(.enum_lit)) if (sema.enumVariantCount(self.ctx, reached) == 1) {
         const name = self.text(ir.get(pattern, .name));
         return self.errAt(pattern, "`.{s}` is the only variant of `{s}`, so this test always holds{s}", .{ name, try self.tyName(reached), binds });
@@ -241,7 +241,7 @@ pub fn matchesRejects(self: *Checker, subject: Sexp, pattern: Sexp, scrutinee: T
         try self.errAt(subject, "`{s}` is a `{s}`: take the value out first (`if {s} as {s} and {s} matches {s}`)", .{ shown, try self.tyName(reached), shown, v, v, pat });
         return true;
     }
-    if (rig.matchesBinds(self.ctx.source, pattern) and !isSliceTest(pattern) and sema.enumVariantCount(self.ctx, reached) == null) {
+    if (sema.matchesBinds(self.ctx, pattern) and !isSliceTest(pattern) and sema.enumVariantCount(self.ctx, reached) == null) {
         const ty = try self.tyName(reached);
         try self.errAt(subject, "`matches` with a variant pattern tests which variant an enum value is, and `{s}` is {s} `{s}`", .{ shown, CompatCheck.article(ty), ty });
         return true;
@@ -582,7 +582,7 @@ pub fn checkAlternatives(self: *Checker, alts: []const Sexp, in_test: bool) Erro
 pub fn plainAlternatives(self: *Checker, alts: []const Sexp) Error!void {
     for (alts) |alt| for (altNames(alt)) |bound| {
         const b = sema.bindingName(bound);
-        if (b != .src or std.mem.eql(u8, self.text(b), "_")) continue;
+        if (b != .src or std.mem.eql(u8, self.text(b), "_") or sema.patternConst(self.ctx, b) != null) continue;
         try self.errAt(b, "alternatives of an error bind no names: write `_`, or give each alternative an arm of its own", .{});
         try poisonBinding(self, b);
         return;
@@ -593,7 +593,7 @@ pub fn plainAlternatives(self: *Checker, alts: []const Sexp) Error!void {
 pub fn nameMissing(self: *Checker, has: Sexp, lacks: Sexp) Error!?Sexp {
     for (altNames(has)) |bound| {
         const b = sema.bindingName(bound);
-        if (b != .src or std.mem.eql(u8, self.text(b), "_")) continue;
+        if (b != .src or std.mem.eql(u8, self.text(b), "_") or sema.patternConst(self.ctx, b) != null) continue;
         const name = self.text(b);
         const found = for (altNames(lacks)) |o| {
             const n = sema.bindingName(o);
@@ -1195,18 +1195,30 @@ fn valuesMeet(self: *Checker, a: []const Sexp, b: []const Sexp) bool {
 
 /// Whether field values `x` and `y` of payload patterns may be equal:
 /// integers and ranges by the values they hold, anything else by what
-/// it is written as (a string by its bytes).
+/// it is written as (a string by its bytes, a constant as its value).
 fn valueMeets(self: *Checker, x: Sexp, y: Sexp) bool {
     if (valueSpan(self, x)) |sx| if (valueSpan(self, y)) |sy| return sx[0] <= sy[1] and sy[0] <= sx[1];
     const a = self.ctx.arena.allocator();
-    const tx = ViewCheck.plainText(self, x) catch return true;
-    const ty = ViewCheck.plainText(self, y) catch return true;
+    const tx = valueText(self, x) catch return true;
+    const ty = valueText(self, y) catch return true;
     if (sema.isStringLiteralText(tx) and sema.isStringLiteralText(ty)) {
         const bx = CompatCheck.textLiteralBytes(a, tx) orelse return true;
         const by = CompatCheck.textLiteralBytes(a, ty) orelse return true;
         return std.mem.eql(u8, bx, by);
     }
     return std.mem.eql(u8, tx, ty);
+}
+
+/// Payload value `v` as `valueMeets` compares it: a constant's name
+/// (`sema.patternConst`) as the literal of its value, `true` or `.red`,
+/// anything else as written.
+fn valueText(self: *Checker, v: Sexp) Error![]const u8 {
+    if (sema.patternConst(self.ctx, v)) |c| if (sema.constScalar(c)) |value| switch (value) {
+        .boolean => |b| return if (b) "true" else "false",
+        .variant => |name| return std.fmt.allocPrint(self.ctx.arena.allocator(), ".{s}", .{name}),
+        .int => {},
+    };
+    return ViewCheck.plainText(self, v);
 }
 
 /// Whether every value tested alternative `inner` matches, `outer`, of
@@ -1424,15 +1436,15 @@ pub fn payloadTestsOf(self: *Checker, pattern: Sexp, written: []const Sexp, fiel
 /// when one is rejected.
 fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: []const Field, ok: *bool) Error![]const Sexp {
     for (binds) |b| {
-        if (b.isKind(.value_pattern)) break;
+        if (payloadValue(self, b) != .nil) break;
     } else return binds;
     const a = self.ctx.arena.allocator();
     const out = try a.dupe(Sexp, binds);
     const values = try a.alloc(Sexp, binds.len);
     @memset(values, .nil);
     for (out, values, fields) |*b, *v, f| {
-        if (!b.isKind(.value_pattern)) continue;
-        v.* = ir.ValuePattern.value(b.*);
+        v.* = payloadValue(self, b.*);
+        if (v.* == .nil) continue;
         b.* = .nil;
         if (!try checkFieldValue(self, v.*, f)) ok.* = false;
     }
@@ -1446,9 +1458,18 @@ fn payloadValuesOf(self: *Checker, pattern: Sexp, binds: []const Sexp, fields: [
     return out;
 }
 
+/// The value payload binding `b` tests its field against: a literal, an
+/// enum value, a symbol, or a range (`.bad(at: 2)`), or a module
+/// constant's name (`.bad(at: K)`, `sema.patternConst`), which the
+/// resolver bound to the constant; `.nil` for a binding.
+fn payloadValue(self: *Checker, b: Sexp) Sexp {
+    if (b.isKind(.value_pattern)) return ir.ValuePattern.value(b);
+    return if (b == .src and sema.patternConst(self.ctx, b) != null) b else .nil;
+}
+
 /// Whether payload value `value` tests field `f` as a pattern may: a
-/// literal, an enum value, a symbol, or a range of the field's type,
-/// which is one a `match` takes; else reported.
+/// literal, an enum value, a symbol, a range, or a constant of the
+/// field's type, which is one a `match` takes; else reported.
 fn checkFieldValue(self: *Checker, value: Sexp, f: Field) Error!bool {
     const shown = try ViewCheck.plainText(self, value);
     if (value.isKind(.variant_pattern)) {
