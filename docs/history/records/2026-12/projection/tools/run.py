@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """run.py CORPUS.jsonl IDS OUT BIN: builds the rows IDS names (one id a line) in packs of PACK (30) with `rig batch build`, debug with
 RIG_SANITIZE=1 and --release, and runs each -> OUT.KKK, a JSON line each: [id, {mode: [exit code, stdout, stderr]}].
-Shards by METE_INDEX of METE_COUNT (names kept from mete):
-ripsaw run -l rig:proj -n N -t 60m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 run.py ...'
+Shards by RIPSAW_INDEX of RIPSAW_COUNT, which Ripsaw sets:
+ripsaw run -l rig:proj -n N -t 60m -- python3 run.py ...
 The builder's check (spec item 6): every program the rule accepts runs clean in both modes, and prints what its `?` twin prints."""
 import sys, os, json, subprocess, re, shutil, tempfile
-corpus, ids, out, b = sys.argv[1:5]; k = int(os.environ.get('METE_INDEX', 1)) - 1; n = int(os.environ.get('METE_COUNT', 1)); N = int(os.environ.get('PACK', 30))
+corpus, ids, out, b = sys.argv[1:5]; k = int(os.environ.get('RIPSAW_INDEX', 1)) - 1; n = int(os.environ.get('RIPSAW_COUNT', 1)); N = int(os.environ.get('PACK', 30))
 want = [l.strip() for l in open(ids) if l.strip()][k::n]; w = set(want); src = {}
 for l in open(corpus):
     r = json.loads(l)
