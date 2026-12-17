@@ -489,3 +489,380 @@ fail "payload value nested variant", "12:9: `.circle(r: 1)` matches the field `s
     .a(s: .circle(r: 1)) => pass
     .a(s: .dot) => pass
     _ => pass
+
+test "payload value constants", '''
+  k
+  k
+  other 5
+  k by name
+  true false
+  true false
+  big k
+  small
+  three
+  other
+  a
+  green
+  dot
+  sq
+  on
+  at k
+'''
+  # A module constant's name in a payload compares the field with its
+  # value, as it does a `match`'s subject: by position or by name, in a
+  # `match`, a `Bool` `matches`, and an `if`'s `matches ... and`. It
+  # binds nothing.
+
+  enum Color
+    red
+    green
+
+  enum Shape
+    circle(r: Int)
+    sq
+    dot
+
+  enum E
+    num(n: Int, b: U8)
+    named(c: Color)
+    wrap(s: Shape)
+    flag(on: Bool)
+    other
+
+  K = 2
+  THREE = K + 1
+  A: U8 = 97
+  GREEN = Color.green
+  DOT = Shape.dot
+  ON = true
+
+  fun circle(s: Shape) -> ?String
+    match s
+      .circle(K) => "k"
+      .circle => "other"
+      _ => "none"
+
+  fun by_name(s: Shape) -> ?String
+    match s
+      .circle(r: K) => "k by name"
+      _ => "none"
+
+  fun alts(s: Shape) -> ?String
+    match s
+      .circle(K), .circle(10) => "small"
+      .circle(THREE) => "three"
+      _ => "other"
+
+  fun kind(e: E) -> ?String
+    match e
+      .num(b: A) => "a"
+      .named(c: GREEN) => "green"
+      .wrap(s: DOT) => "dot"
+      .wrap(s: .sq) => "sq"
+      .flag(on: ON) => "on"
+      _ => "other"
+
+  sub main()
+    two = Shape.circle(r: 2)
+    five = Shape.circle(r: 5)
+    print(circle(two))
+    match two
+      .circle(r: K) => print("k")
+      _ => print("other")
+    match five
+      .circle(K) => print("k", 5)
+      .circle(r) => print("other", r)
+      _ => print("none")
+    print(by_name(two))
+    b = two matches .circle(K)
+    print(b, five matches .circle(r: K))
+    print(two matches (.circle(K), .circle(3)), five matches (.circle(K), .circle(3)))
+    big = 10
+    if two matches .circle(K) and big > 5
+      print("big", circle(two))
+    print(alts(.circle(r: 10)))
+    print(alts(.circle(r: 3)))
+    print(alts(five))
+    print(kind(.num(n: 0, b: 97)))
+    print(kind(.named(c: .green)))
+    print(kind(.wrap(s: .dot)))
+    print(kind(.wrap(s: .sq)))
+    print(kind(.flag(on: true)))
+    _ = kind(.named(c: .red))
+    e = E.num(n: 1, b: 1)
+    if e matches .num(b: A)
+      print("wrong")
+    print("at k")
+
+test "payload value constant not every value", '''
+  other
+  other 7
+  9
+'''
+  # A constant arm tests the field: it does not match every value of
+  # its variant, in a `match` that has no other test.
+
+  enum Shape
+    circle(r: Int)
+    dot
+
+  K = 2
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(K) => 0
+      .circle(r) => r
+      .dot => -1
+
+  sub main()
+    s = Shape.circle(r: 7)
+    match s
+      .circle(K) => print("k")
+      _ => print("other")
+    t = Shape.circle(r: 9)
+    match t
+      .circle(r: K) => print("k")
+      .circle => print("other", f(s))
+      .dot => print("dot")
+    print(f(t))
+
+test "payload value constant under write and take", '''
+  one 1
+  kept 1
+  drop 1
+  end
+'''
+  # `match !s` and `match <s` test the field against the constant
+  # before the arm runs.
+
+  obj B
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  enum Slot
+    full(b: *B, uses: Int)
+    empty
+
+  ONE = 1
+  NONE = 0
+
+  sub keep(b: *B)
+    print("kept", b.n)
+
+  sub main()
+    s: Slot = .full(b: *B(n: 1), uses: 0)
+    match !s
+      .full(uses: ONE) => print("one")
+      .full(:uses) => uses += 1
+      .empty => print("empty")
+    match s
+      .full(:b, uses: ONE) => print("one", b.n)
+      .full(uses: NONE) => print("none")
+      .full => print("other")
+      .empty => print("empty")
+    match <s
+      .full(:b, uses: ONE) => keep(<b)
+      .full => print("other")
+      .empty => print("empty")
+    print("end")
+
+test "payload value constant behind a view", '''
+  dot
+  other
+  red
+  true false
+'''
+  # A field that holds a view tests the value it reaches against the
+  # constant, as it does a literal.
+
+  enum Shape
+    dot
+    sq
+    circle(r: Int)
+
+  enum Color
+    red
+    green
+
+  enum Mark
+    at(s: ?Shape)
+    off
+
+  enum Tint
+    of(c: ?Color)
+    off
+
+  DOT = Shape.dot
+  RED = Color.red
+
+  fun at(l: ?List[Shape], i: Int) -> Mark
+    Mark.at(s: ?l[i])
+
+  sub main()
+    ks = List([Shape.dot, Shape.circle(r: 2)])
+    for i in 0..2
+      match at(?ks, i)
+        .at(DOT) => print("dot")
+        _ => print("other")
+    r = Color.red
+    t = Tint.of(c: ?r)
+    match t
+      .of(c: RED) => print("red")
+      _ => print("other")
+    g = Color.green
+    print(t matches .of(RED), Tint.of(c: ?g) matches .of(RED))
+
+test "payload value constant of an error", "true false 20 30"
+  # An error member's field is tested against a constant as an enum's
+  # is.
+
+  error CalcError
+    bad_char(at: Int)
+    empty
+
+  AT = 2
+
+  fun eval(s: ?String) -> Int!
+    return CalcError.empty if s.len == 0
+    for i in 0..s.len
+      c = s[i]
+      return CalcError.bad_char(at: i) if c == '$'
+    s.len
+
+  fun code(s: ?String) -> Int
+    n = eval(s) catch |e|
+      return match e
+        .bad_char(at: AT) => 20
+        .bad_char => 30
+        .empty => 40
+        _ => 50
+    n
+
+  sub main()
+    _ = eval("7 $ 2") catch |e| print(e matches .bad_char(at: AT), e matches .bad_char(at: 3), code("ab$"), code("a$"))
+
+fail "payload value constant rejected", "16:11: `NAME` is a constant of type `Static`; a pattern may name a constant that is an integer, a `Bool`, or an enum value", "17:11: a constant a pattern names must be known when Rig checks the program; the value of `TIER` is chosen for each target", "18:11: type mismatch: expected `U8`, got `Int`", errors: 3
+  # A constant in a payload is held to a constant pattern's rules: an
+  # integer, a `Bool`, or an enum value, known when Rig checks the
+  # program, of the field's type.
+  use std.target
+
+  enum E
+    a(n: Int, s: String, u: U8)
+    b
+
+  NAME = "x"
+  TIER = 0 if target.arch == .x86_64 else 16
+  K = 2
+
+  fun f(e: E) -> Int
+    match e
+      .a(s: NAME) => 1
+      .a(n: TIER) => 2
+      .a(u: K) => 3
+      _ => 0
+
+  sub main()
+    print(f(.b))
+
+fail "payload value constant hidden by a local", "12:13: pattern binding `K` shadows the local `K`; use a different name"
+  # A local made with `new` hides the constant: the name binds, and
+  # shadows that local.
+  enum Shape
+    circle(r: Int)
+    dot
+
+  K = 2
+
+  fun f(s: Shape) -> Int
+    new K = 5
+    match s
+      .circle(K) => 1
+      _ => 0
+
+  sub main()
+    print(f(.dot))
+
+fail "payload value constant never runs", "17:6: this arm never runs: `.circle(2)` before it matches every value of `.circle(K)`", "18:6: this arm never runs: `.named(c: .green)` before it matches every value of `.named(c: GREEN)`", errors: 2
+  # A constant covers its value as the literal would.
+  enum Color
+    red
+    green
+
+  enum Shape
+    circle(r: Int)
+    named(c: Color)
+
+  K = 2
+  GREEN = Color.green
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(2) => 1
+      .named(c: .green) => 2
+      .circle(K) => 3
+      .named(c: GREEN) => 4
+      _ => 0
+
+  sub main()
+    print(f(.circle(r: 1)))
+
+fail "payload value constant alternatives overlap", "16:18: this alternative matches values an earlier one does: `.circle(K)` and `.circle(2)` match some of the same values; alternatives match different values", "17:24: this alternative matches values an earlier one does: `.named(c: GREEN)` and `.named(c: .green)` match some of the same values; alternatives match different values", "18:21: this alternative matches values an earlier one does: `.flag(on: ON)` and `.flag(on: true)` match some of the same values; alternatives match different values", errors: 3
+  enum Color
+    red
+    green
+
+  enum Shape
+    circle(r: Int)
+    named(c: Color)
+    flag(on: Bool)
+
+  K = 2
+  GREEN = Color.green
+  ON = true
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(K), .circle(2) => 1
+      .named(c: GREEN), .named(c: .green) => 2
+      .flag(on: ON), .flag(on: true) => 3
+      _ => 0
+
+  sub main()
+    print(f(.circle(r: 1)))
+
+fail "payload value constant shorthand binds", "10:14: pattern binding `r` has the same name as the module-level declaration `r`; use a different name", errors: 1
+  # `:r` binds the field `r`: a field's name, never a constant.
+  enum Shape
+    circle(r: Int)
+    dot
+
+  r = 2
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(:r) => r
+      _ => 0
+
+  sub main()
+    print(f(.dot))
+
+fail "payload value function name", "12:13: pattern binding `g` has the same name as the module-level declaration `g`; use a different name", errors: 1
+  # Only a constant's name tests a field: a function's still binds, and
+  # shadows the function.
+  enum Shape
+    circle(r: Int)
+    dot
+
+  fun g() -> Int
+    2
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(g) => g + 1
+      _ => 0
+
+  sub main()
+    print(f(.dot), g())
