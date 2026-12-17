@@ -2010,3 +2010,53 @@ test "a module-qualified member test with the variant on either side", "true tru
   sub main()
     a = R(v6: net.Ip.v4(bits: 1), k: 1)
     print(m1(?a), m2(?a), m3(?a), m4(?a), net.Ip.v4 == a.v6, a.v6 == net.Ip.v4, net.Ip.v6 != a.v6)
+
+test "an element of a call's slice view, read through the projection, in a comparison, a method's self and a clone", "0 classic"
+  # A call's result that is a view of a place passed in (`[]Pragma from @`)
+  # has nothing to keep alive or drop: the projected read of its element
+  # holds no temporary, as rule off holds none (slow-rows row 9b; Trig's
+  # `get_pragma_from_source_file` and `get_pragma_argument`).
+  obj Arg
+    name: String
+    value: String
+
+  obj Pragma
+    name: String
+    args: List[Arg]
+
+    fun arg(?@, name: ?String) -> Int
+      i = @args.len - 1
+      while i >= 0
+        return i if @args[i].name == name
+        i -= 1
+      -1
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+    fun find(?@, name: ?String) -> Int?
+      result: Int? = none
+      for i in 0..@pragmas().len
+        if @pragmas()[i].name == name
+          result = i
+      result
+
+    fun argument(?@, pragma: Int?, name: ?String) -> String
+      if pragma as i
+        a = @pragmas()[i].arg(name)
+        if a >= 0
+          return +@pragmas()[i].args[a].value
+      String()
+
+  sub main()
+    args = List[Arg]()
+    !args.push(Arg(name: String("factory"), value: String("classic")))
+    ps = List[Pragma]()
+    !ps.push(Pragma(name: String("jsx"), args: <args))
+    f = File(ps: <ps)
+    n = String("jsx")
+    w = String("factory")
+    print(f.find(?n) ?? -1, f.argument(f.find(?n), ?w))
