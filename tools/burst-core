@@ -25,14 +25,16 @@
 # it, and deleting it under them makes them fail on missing build files.
 # Each run first deletes the folders of runs stopped over an hour ago.
 #
-# RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
-# slows the run, as Ripsaw shares the CPUs across projects.
+# RIG_SUITE_W sets the workers (default 4 per CPU, as in test/rig.rip); Ripsaw's
+# live limit caps how many cases run, sharing the CPUs across projects.
 #
 # The generated ownership tests (views, views-full) keep their scratch on
 # /tmp, burst's tmpfs, not on ZFS: RIG_VIEWS_DIR is /tmp/rig-views-SHA10-PID,
 # and each shard's TMPDIR (its programs and builds) is under it. test/rig.rip
-# runs the shards under the label rig:views, at most 16 at a time (a shard
-# blocked on disk counts as no CPU, so the pool would start more). The
+# runs the shards under the label rig:views, at most RIG_VIEWS_MAX at a time
+# (default 32; about 0.3 GB of tmpfs per live shard; RIG_VIEWS_MAX=16 drops
+# it back if disk IO pressure or RAM climbs; a shard blocked on disk counts
+# as no CPU, so the pool would start more). The
 # views-full report reads the tmpfs folder. A finished run deletes it on
 # exit. A stopped run copies the findings so far (out/ and passed/) into
 # the clone it keeps (.zig-cache/rig-tests/views) and leaves the folder,
@@ -85,6 +87,8 @@ for v in /tmp/rig-views-*; do
   rm -rf -- "${v:?}"
 done
 export RIG_VIEWS_DIR=/tmp/rig-views-$S10-$$
+export RIG_VIEWS_MAX=${RIG_VIEWS_MAX:-32}
+[[ $RIG_VIEWS_MAX =~ ^[1-9][0-9]*$ ]] || { echo "burst-core: RIG_VIEWS_MAX must be a positive integer" >&2; return 2; }
 mkdir -m 700 "$RIG_VIEWS_DIR" || return 1
 # The EXIT trap retains a directory while a submission is in flight or
 # the driver cannot confirm completion. A returned setup call or a
@@ -171,7 +175,7 @@ run_suite() {
   fi
   return 0
 }
-run_suite suite "${RIG_SUITE_W:-64}" "$@" || return 1
+run_suite suite "${RIG_SUITE_W:-$((4 * $(nproc)))}" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
 if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240

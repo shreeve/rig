@@ -1847,10 +1847,13 @@ the `?String`, and emit writes each as the String's `.bytes()`:
   the body: the loop walks the elements by address and binds each one's
   bytes (`lower.bindsStringBytes`, the loop's `element` storage);
 - `for x in xs` whose body writes `?x` or a view of a part of `x`, with `x`
-  of a type that only may copy (a `T`), walks the elements by address
+  of a type that only may copy (a `T`), or of plain data over a read view
+  (a source typed as a view, `?[3]Int`, `[]Int`, `?List[Int]`, or written
+  `?xs`), walks the elements by address
   (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
   gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
-  may outlive the pass;
+  may outlive the pass; a slice of such an element is stored in the
+  source, so it takes no frame loan on `x` (`transfer.inVarStorage`);
 - a payload binding of a String field, `.full(t)`, is `t = ?payload.t[..]`,
   bound by address (`viewsStringBytes`, `lower.payloadByAddress`), and
   the ownership checker gives it the `read` ref a view of a field has,
@@ -7672,7 +7675,14 @@ the loans of the views its value holds, and none on what it was read
 through. Header subjects follow the table in
 "Header subjects": a held part is a read view of the held value, and a
 read match's binding that is no plain data holds a loan on a hidden var
-of its arm, which ends with the arm.
+of its arm, which ends with the arm. A slice of a `?String` a call
+returns (`match ?pass1(?t)[1..]`) is a part of what that view sees, as a
+part of a read view a call returns is, so a name it binds carries the
+call's loans, never one on the header's temporary. In a generic body, a
+binding that sees a payload where it stands (`match lv.o` / `.some(v)
+=> return v`, `v` a `T`) leaves by a `return` as the declared view
+(`?T`) does, so it carries the view's loans past the scopes the return
+leaves, as `k = v` then `return k` does.
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose

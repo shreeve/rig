@@ -516,6 +516,11 @@ const Lowerer = struct {
     /// The elements a bare `for` binds over an owned place, which are for
     /// use: keeping one is a copy, not a view forwarded (Core s4).
     for_use: std.AutoHashMapUnmanaged(VarId, void) = .empty,
+    /// The elements of plain data a read loop binds over a read view (a
+    /// source typed as one, or written `?xs`) of an array, a slice, or a
+    /// List the loop did not make: `?x` views the slot, as `?xs[i]` does
+    /// (SPEC "Names a header binds").
+    slot_elems: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The locals a stack closure literal is bound to.
     closure_bindings: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// In a generic body: it copies a value whose type holds a type
@@ -632,6 +637,24 @@ const Lowerer = struct {
     /// result, is copied out (Core §4), as a typed binding copies it.
     fn resultType(self: *Lowerer, ty: TypeId) Error!TypeId {
         return self.resultTypeAs(ty, self.ret_ty);
+    }
+
+    /// The type of the var a `return e` leaves by. A binding that sees a
+    /// payload where it stands (`match lv.o` / `.some(v) => return v` in
+    /// a generic body: an alias of a `T`, typed `T`) is a view of what
+    /// the subject views, so it leaves as the declared `?T` does, which
+    /// carries its loans past the regions the return leaves (Core s3,
+    /// s7), as `k = v` then `return k` does. A `T` var would carry none.
+    fn viewedResultType(self: *Lowerer, e: Sexp) Error!TypeId {
+        const ty = try self.resultType(try self.typeOf(e));
+        const rt = self.ret_ty orelse return ty;
+        if (!self.isPlaceSyntax(e)) return ty;
+        const x = self.rootVar(e) orelse return ty;
+        const xv = self.f.vars.items[x];
+        if (!xv.alias or !xv.holds_views) return ty;
+        if ((try self.kinds.of(ty)).holds_views) return ty;
+        if (!(try self.kinds.of(rt)).holds_views) return ty;
+        return rt;
     }
 
     /// `resultType` for a result declared `declared`: one of several.
@@ -1245,6 +1268,27 @@ const Lowerer = struct {
         return self.isWriteRef(try self.typeOf(rhs)) and !self.isPlaceSyntax(rhs);
     }
 
+    /// Whether `e`'s type is a view: a `?T`, a `!T`, a slice, or a `?String`.
+    fn isViewTyped(self: *Lowerer, e: Sexp) bool {
+        const ty = self.ctx.typeOf(e) orelse return false;
+        return switch (self.ctx.types.get(ty)) {
+            .read_view, .write_view, .slice, .string_view => true,
+            else => false,
+        };
+    }
+
+    /// Whether a loop element of type `et`, bound as `xv`, is a copy of
+    /// plain data in a slot: no view itself, and a value that copies, so
+    /// `?x` views the slot (SPEC "Names a header binds", "plain data").
+    fn slotElem(self: *Lowerer, et: TypeId, xv: core.Var) Error!bool {
+        if (xv.alias or xv.ty != et) return false;
+        switch (self.ctx.types.get(et)) {
+            .read_view, .write_view, .string_view, .slice => return false,
+            else => {},
+        }
+        return (try self.kinds.of(et)).kind.copies();
+    }
+
     /// Whether a loop element is a generic body's copy of a `T` element
     /// it only reads (SPEC "Generic bodies").
     fn genericLoopCopy(self: *Lowerer, v: VarId) bool {
@@ -1666,9 +1710,13 @@ const Lowerer = struct {
         if (root.isKind(.@"if")) return self.branchOfReadViews(root);
         if (!root.isKind(.call)) return false;
         const ty = self.ctx.typeOf(root) orelse return false;
-        // Only a read view (Core §3's `?pass(xs)[0]`): a part of a slice
-        // or a `?String` a call returns is a copy the header holds, as
-        // the compiler has it.
+        // A slice of a `?String` a call returns (`?pass1(?t)[1..]`) is a
+        // `?String` of the bytes that view sees, which the call's
+        // arguments viewed, as a part of a read view is (Core §3).
+        if (self.ctx.types.get(ty) == .string_view and isSlice(operand) and ir.get(operand, .object).isKind(.call)) return true;
+        // Otherwise only a read view (Core §3's `?pass(xs)[0]`): a part
+        // of a slice or a `?String` a call returns is a copy the header
+        // holds, as the compiler has it.
         return self.ctx.types.get(ty) == .read_view;
     }
 
@@ -2220,7 +2268,13 @@ const Lowerer = struct {
             try self.bindHeld(var_leaf, .{ .v = src_var, .pos = pos, .ty = src_ty }, self.elementOf(src_ty));
             // An element of a source the loop moves is its own.
             const walks = self.f.vars.items[src_var].kind;
-            if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), if (walks == .read_view or walks == .write_view) src_var else null);
+            const elem: VarId = @intCast(self.f.vars.items.len - 1);
+            if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
+            // A copy of plain data read over what a read view walks: `?x`
+            // views the slot where the loop reads it (`slotElem`).
+            if (mode != .move and mode != .write and walks == .read_view and !for_use and (mode == .read or self.isViewTyped(source))) if (self.elementOf(src_ty)) |et| {
+                if (try self.slotElem(et, self.f.vars.items[elem])) try self.slot_elems.put(self.a, elem, {});
+            };
             if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
         }
         const idx_leaf = ir.For.index(s);
@@ -2294,7 +2348,7 @@ const Lowerer = struct {
     /// `return e` or a `fun`'s last value: the value, then every region
     /// left, then the return (Core s3, s7).
     fn retValue(self: *Lowerer, e: Sexp) Error!void {
-        const r = try self.newVar("the result", try self.resultType(try self.typeOf(e)), true, self.posOf(e));
+        const r = try self.newVar("the result", try self.viewedResultType(e), true, self.posOf(e));
         try self.pushRegion();
         try self.valueInto(e, .ret, r);
         try self.popRegion(self.posOf(e));
@@ -3143,9 +3197,21 @@ const Lowerer = struct {
                 // `for x in ?xs`), forwards that view bare (Core §2,
                 // sentence 4): no copy is made. One a bare `for` binds over
                 // an owned value is for use, and keeping it is a copy.
-                if (how == .take and p.via == .read and !self.for_use.contains(p.root)) if (want) |w| switch (self.ctx.types.get(w)) {
-                    .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
-                    else => {},
+                // So does one a `return` leaves by where a `?T` goes
+                // (`viewedResultType`).
+                // The view may be inside an optional or a fallible result,
+                // `(?T)?` or `(?T)!`, as `resultTypeAs` reads it.
+                if ((how == .take or how == .ret) and p.via == .read and !self.for_use.contains(p.root)) if (want) |w0| {
+                    var w = w0;
+                    while (true) switch (self.ctx.types.get(w)) {
+                        .optional => |i| w = i,
+                        .fallible => |i| w = i.ok,
+                        else => break,
+                    };
+                    switch (self.ctx.types.get(w)) {
+                        .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
+                        else => {},
+                    }
                 };
                 if (info.generic_copy and !payload) {
                     self.copies_t = true;
@@ -3520,7 +3586,10 @@ const Lowerer = struct {
         // carries what the loop's view of the List does, with what a `T`
         // that is a view carries. One of a value the loop holds is viewed
         // in `x`, whose loan ends with the iteration.
-        const loop_copy = p.path.len == 0 and mode == .read and self.loop_elems.contains(p.root) and self.genericLoopCopy(p.root);
+        // So is a copy of plain data a read loop binds over what a view
+        // walks (`slot_elems`), at any type, and a part of one (`?x.v`, `?x[1..]`).
+        const loop_copy = mode == .read and self.loop_elems.contains(p.root) and
+            ((p.path.len == 0 and self.genericLoopCopy(p.root)) or self.slot_elems.contains(p.root));
         if (loop_copy) {
             if (self.loop_elems.get(p.root).?) |walked| {
                 const t = try self.viewTemp(ty, kind, pos);
