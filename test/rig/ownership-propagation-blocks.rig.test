@@ -538,11 +538,11 @@ fail "`?if` with no `else`", "`if` used as a value requires an `else` branch", k
       a
     print(k)
 
-# PR C. Design 2.2 (q10), M3: a made arm of a kept `?match`. Only the
-# stable part is pinned: the design gives M3's fix as `+(J)`, which a
-# block form cannot take (`+match` does not parse), and does not say what
-# M3 offers for a block.
-fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", known: "unexpected keyword"
+# PR C. Design 2.2 (q10), M3: a made arm of a kept `?match`. A block form
+# cannot take `+(J)` (`+match` does not parse and is not being added), so
+# M3 offers binding the temporary to a local first, `t = mk()`, then using
+# `t` (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", "`t = mk()`", known: "unexpected keyword"
   fun mk() -> String
     String("made")
 
@@ -568,9 +568,9 @@ fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b
     s = String("ess")
     pick(1, ?s)
 
-# PR C. Design 2.4 (t06), M1's block form, exact text from the design: the
-# clone goes on every leaf that is not made.
-fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`, which you own: write `?match r` to view it, or `+p` and `+dflt` to clone it", known: "incompatible types `?String` and `String`"
+# PR C. Design 2.4 (t06), M1's block form: the clone goes on every leaf
+# that is not made; the owner leaf is named, never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`, which `dflt` owns: write `?match r` to view it, or `+p` and `+dflt` to clone it", known: "incompatible types `?String` and `String`"
   enum Lookup
     found(p: String)
     missing
@@ -583,8 +583,8 @@ fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may g
       .missing => dflt
     print(who)
 
-# PR C. Design 2.4, M1's block form with two owner leaves, exact text.
-fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` and `b`, which you own: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
+# PR C. Design 2.4, M1's block form with two owner leaves, each named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` and `b`, which `a` and `b` own: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
   obj P
     name: String
     score: Int

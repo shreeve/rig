@@ -497,10 +497,9 @@ fail "M1: a kept field of a bare join of a read view and an owner", "`(a if c el
     x = P(name: String("ay"))
     show(?x, true)
 
-# PR B. M1: the join itself kept. Only the fixes are pinned (the design
-# gives no example of the leading quote for a bare ternary: section 2.4
-# says J is parenthesized when it is a ternary).
-fail "M1: a kept bare join of a read view and an owner", "may give `b`", "`?(a if c else b)`", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
+# PR B. M1: the join itself kept. The quote parenthesizes a ternary join
+# and names its owner leaf: "which `b` owns", never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may give `b`, which `b` owns", "`?(a if c else b)`", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
   obj P
     name: String
 
@@ -523,7 +522,7 @@ fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"
 
 # PR B. Design 2.3 and soundness review Medium 4: a kept `??` goes through
 # M1, not the per-leaf errors whose `?o` fails (e5).
-fail "M1: a kept bare `??` of an owned optional and an owner", "may give `d`", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
+fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give `d`, which `d` owns", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
   obj R
     name: String
 
@@ -534,7 +533,7 @@ fail "M1: a kept bare `??` of an owned optional and an owner", "may give `d`", "
     print(x.name)
 
 # PR B. Design 2.3, M1: a kept field of a bare `??`.
-fail "M1: a kept field of a bare `??` of an owned optional and an owner", "may give `d.name`", "`?(o ?? d).name`", "`+(o ?? d).name`", known: "`(o ?? d).name` owns a `String`"
+fail "M1: a kept field of a bare `??` of an owned optional and an owner", "`(o ?? d).name` may give `d.name`, which `d` owns", "`?(o ?? d).name`", "`+(o ?? d).name`", known: "`(o ?? d).name` owns a `String`"
   obj R
     name: String
 
@@ -553,9 +552,9 @@ fail "M1: a kept `??` of a local optional String and a literal", "`?(nick ?? \"a
     print(label)
 
 # PR B. Design 2.4, M1 with a made leaf beside the owner leaf: no `?` is
-# offered; the owner leaf takes today's per-leaf fixes. Exact text from
-# the design.
-fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`load(p) catch dflt` may give `dflt`, which you own: write `catch <dflt` to move it or `catch +dflt` to clone it", known: "`dflt` owns a `C`"
+# offered; the owner leaf takes today's per-leaf fixes. The design's text,
+# with the `catch` join parenthesized and its owner named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) catch dflt)` may give `dflt`, which `dflt` owns: write `catch <dflt` to move it or `catch +dflt` to clone it", known: "`dflt` owns a `C`"
   obj C
     port: Int
     host: String
@@ -619,10 +618,9 @@ fail "M1 for a type with no clone: a kept join of two owners", "`?(a if a.n > 1 
     w = a if a.n > 1 else b
     print(w.n)
 
-# PR B. Trap (nested joins), M1: a kept nested bare join; only the view fix
-# is pinned (the design gives no example with two owner leaves in a line
-# join).
-fail "M1: a kept field of a nested bare join with two owner leaves", "`?((a if c1 else b) if c2 else e).name`", known: "incompatible types `?P` and `P`"
+# PR B. Trap (nested joins), M1: a kept nested bare join. Every owner leaf
+# is named, in source order (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
+fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1 else b) if c2 else e).name` may give `b.name` and `e.name`, which `b` and `e` own", "`?((a if c1 else b) if c2 else e).name`", known: "incompatible types `?P` and `P`"
   obj P
     name: String
 
