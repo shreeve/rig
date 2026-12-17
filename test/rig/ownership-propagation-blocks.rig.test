@@ -678,7 +678,7 @@ fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may g
     print(who)
 
 # PR C. Design 2.4, M1's block form with two owner leaves, each named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` and `b`: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
+fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` or `b`: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
   obj P
     name: String
     score: Int

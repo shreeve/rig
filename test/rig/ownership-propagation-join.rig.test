@@ -868,7 +868,7 @@ fail "M1 for a type with no clone: a kept join of two owners", "`?(a if a.n > 1 
 
 # PR B. Trap (nested joins), M1: a kept nested bare join. Every owner leaf
 # is named, in source order (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1 else b) if c2 else e).name` may give `b.name` and `e.name`, which `b` and `e` own", "`?((a if c1 else b) if c2 else e).name`", known: "incompatible types `?P` and `P`"
+fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1 else b) if c2 else e).name` may give `b.name` or `e.name`, which `b` and `e` own", "`?((a if c1 else b) if c2 else e).name`", known: "incompatible types `?P` and `P`"
   obj P
     name: String
 
