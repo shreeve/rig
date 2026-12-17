@@ -1,0 +1,1328 @@
+# ownership: tests whose names start `loop view`: a `for` over a read view
+# binds a concrete element that copies (plain data) where it stands, so
+# `?x` views the slot as `?xs[i]` does and may be kept or returned while
+# the source lives, as at a type parameter (0.7.5 item 6, owner-approved
+# 2026-12-15; SWEEP-loop-views.md). Each accepted function is `called`,
+# recurses before its loop, and its result is read after a clobbering
+# call; each runs in debug under the sanitizer and with `--release`.
+test "loop view of an Int returned over each read view source", "Int 1760\n11\n11\n11\n11\n11\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Int, d: Int) -> ?Int
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Int], d: Int) -> ?Int
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Int, d: Int) -> ?Int
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Int, d: Int) -> ?Int
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Int) -> ?Int
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Int = [10, 11, 12]
+    l = List[Int]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("Int", k)
+    print(va)
+    print(vl)
+    print(vs)
+    print(vp)
+    print(vi)
+    print(t0, t1, t2)
+
+test "loop view of a small object returned over each read view source", "Small 1760\n11\n11\n11\n11\n11\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Small, d: Int) -> ?Small
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Small], d: Int) -> ?Small
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Small, d: Int) -> ?Small
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Small, d: Int) -> ?Small
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Small) -> ?Small
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Small = [Small(a: 10), Small(a: 11), Small(a: 12)]
+    l = List[Small]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("Small", k)
+    print(va.a)
+    print(vl.a)
+    print(vs.a)
+    print(vp.a)
+    print(vi.a)
+    print(t0, t1, t2)
+
+test "loop view of a large object returned over each read view source", "Large 1760\n11 111\n11 111\n11 111\n11 111\n11 111\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Large, d: Int) -> ?Large
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Large], d: Int) -> ?Large
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Large, d: Int) -> ?Large
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Large, d: Int) -> ?Large
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Large) -> ?Large
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Large = [mkL(10), mkL(11), mkL(12)]
+    l = List[Large]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("Large", k)
+    print(va.a, va.h)
+    print(vl.a, vl.h)
+    print(vs.a, vs.h)
+    print(vp.a, vp.h)
+    print(vi.a, vi.h)
+    print(t0, t1, t2)
+
+test "loop view of a `[4]Int` returned over each read view source", "Arr4 1760\n11 4\n11 4\n11 4\n11 4\n11 4\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]A4, d: Int) -> ?A4
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[A4], d: Int) -> ?A4
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]A4, d: Int) -> ?A4
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []A4, d: Int) -> ?A4
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]A4) -> ?A4
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]A4 = [[10, 1, 2, 3], [11, 1, 2, 4], [12, 1, 2, 5]]
+    l = List[A4]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("Arr4", k)
+    print(va[0], va[3])
+    print(vl[0], vl[3])
+    print(vs[0], vs[3])
+    print(vp[0], vp[3])
+    print(vi[0], vi[3])
+    print(t0, t1, t2)
+
+test "loop view of an object holding a `?String` returned over each read view source", "ViewObj 1760\ns11 11\ns11 11\ns11 11\ns11 11\ns11 11\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]VO, d: Int) -> ?VO
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[VO], d: Int) -> ?VO
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]VO, d: Int) -> ?VO
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []VO, d: Int) -> ?VO
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]VO) -> ?VO
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]VO = [VO(s: ?t0, n: 10), VO(s: ?t1, n: 11), VO(s: ?t2, n: 12)]
+    l = List[VO]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("ViewObj", k)
+    print(va.s, va.n)
+    print(vl.s, vl.n)
+    print(vs.s, vs.n)
+    print(vp.s, vp.n)
+    print(vi.s, vi.n)
+    print(t0, t1, t2)
+
+test "loop view of an `Int?` returned over each read view source", "OptInt 1760\n11\n11\n11\n11\n11\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Int?, d: Int) -> ?Int?
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Int?], d: Int) -> ?Int?
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Int?, d: Int) -> ?Int?
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Int?, d: Int) -> ?Int?
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Int?) -> ?Int?
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Int? = [ox(10), ox(11), ox(12)]
+    l = List[Int?]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("OptInt", k)
+    print(va ?? -1)
+    print(vl ?? -1)
+    print(vs ?? -1)
+    print(vp ?? -1)
+    print(vi ?? -1)
+    print(t0, t1, t2)
+
+test "loop view of a `Large?` returned over each read view source", "OptLarge 1760\n111\n111\n111\n111\n111\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Large?, d: Int) -> ?Large?
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Large?], d: Int) -> ?Large?
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Large?, d: Int) -> ?Large?
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Large?, d: Int) -> ?Large?
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Large?) -> ?Large?
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Large? = [ol(10), ol(11), ol(12)]
+    l = List[Large?]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("OptLarge", k)
+    print((va ?? mkL(-1)).h)
+    print((vl ?? mkL(-1)).h)
+    print((vs ?? mkL(-1)).h)
+    print((vp ?? mkL(-1)).h)
+    print((vi ?? mkL(-1)).h)
+    print(t0, t1, t2)
+
+test "loop view of a `Simd[Bool, 32]` returned over each read view source", "Mask 1760\n4294967295\n4294967295\n4294967295\n4294967295\n4294967295\ns10 s11 s12", release: true, whole: true
+  # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
+  # `ix` is `?xs[1]`, the same view written by index.
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  # oracle: ix accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun la(xs: ?[3]Simd[Bool, 32], d: Int) -> ?Simd[Bool, 32]
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll(xs: ?List[Simd[Bool, 32]], d: Int) -> ?Simd[Bool, 32]
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls(xs: ?[3]Simd[Bool, 32], d: Int) -> ?Simd[Bool, 32]
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp(xs: []Simd[Bool, 32], d: Int) -> ?Simd[Bool, 32]
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix(xs: ?[3]Simd[Bool, 32]) -> ?Simd[Bool, 32]
+    ?xs[1]
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    a: [3]Simd[Bool, 32] = [mk(10), mk(11), mk(12)]
+    l = List[Simd[Bool, 32]]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(10)
+    print("Mask", k)
+    print(va.bits())
+    print(vl.bits())
+    print(vs.bits())
+    print(vp.bits())
+    print(vi.bits())
+    print(t0, t1, t2)
+
+test "loop view kept, read bare beside it, and passed on", "1 1 true 2\n2 2 true 3\n3 3 true 4\n18\n20 1 -1 1\n30 2 -2 0\n3\n11\n5\n0 1 1\n1 2 2\n2 3 3\n2 3\n3 4\n4 5\n54\n1 1\nnone -1\n3 3\nn 1 1\nn 2 2\nn 3 3\n1\n1 3 3\n2\n4\n6\n5\n7 8\n8 9\n8\n2\n14", release: true, whole: true
+  # Bare uses of `x` beside `?x` read the slot's value; a view kept past
+  # the loop views the source, which outlives it.
+  # oracle: t_a_mixed accept
+  # oracle: t_b_index accept
+  # oracle: t_c_obj accept
+  # oracle: t_d_indexed accept
+  # oracle: t_e_closure accept
+  # oracle: t_f_nested accept
+  # oracle: t_g_opt accept
+  # oracle: t_h_match accept
+  # oracle: t_i_while_keep accept
+  # oracle: t_j_list_keep accept
+  # oracle: t_k_by_value_param accept
+  # oracle: t_l_local_array accept
+  # oracle: t_m_owned_list accept
+  # oracle: t_n_write_loop accept
+  # oracle: t_o_compound accept
+  obj P
+    a: Int
+    b: Int
+
+  fun idv(v: ?Int) -> ?Int from v
+    v
+
+  fun idp(v: ?P) -> ?P from v
+    v
+
+  fun add(a: Int, b: Int) -> Int
+    a + b
+
+  sub t_a_mixed(xs: ?[3]Int)
+    s = 0
+    for x in xs
+      r = idv(?x)
+      s += x * 2 + r
+      print(x, r, x == r, add(x, 1))
+    print(s)
+
+  sub t_b_index(xs: ?List[Int], ys: ?[4]Int)
+    for x in xs
+      k = ?x
+      print(ys[x], k, -x, x % 2)
+
+  sub t_c_obj(ps: ?List[P])
+    best = ?ps[0]
+    for p in ps
+      q = ?p
+      if p.a > best.a
+        best = ?p
+      print(q.a + p.b)
+    print(best.a)
+
+  sub t_d_indexed(xs: ?[3]Int)
+    for i, x in xs
+      v = ?x
+      print(i, v, x)
+
+  sub t_e_closure(xs: ?[3]Int)
+    for x in xs
+      v = ?x
+      f = |?v| v + 1
+      g = |+x| x + 2
+      print(f(), g())
+
+  sub t_f_nested(xs: ?[3]Int, ys: ?[3]Int)
+    n = 0
+    for x in xs
+      for y in ys
+        a = ?x
+        b = ?y
+        n += a * b + x
+    print(n)
+
+  sub t_g_opt(os: ?[3]Int?)
+    for o in os
+      k = ?o
+      if o as v
+        print(v, k ?? -1)
+      else
+        print("none", k ?? -1)
+
+  sub t_h_match(xs: ?[3]Int)
+    for x in xs
+      k = ?x
+      match x
+        0 => print("zero", k)
+        n => print("n", n, k)
+
+  sub t_i_while_keep(xs: ?[3]Int) 
+    last: ?Int = ?xs[0]
+    for x in xs
+      if x > 10
+        last = ?x
+    print(last)
+
+  sub t_j_list_keep(xs: ?[3]Int)
+    out = List[?Int]()
+    for x in xs
+      !out.push(?x)
+    print(out[0], out[2], out.len)
+
+  sub t_k_by_value_param(xs: [3]Int)
+    for x in xs
+      v = ?x
+      print(v + x)
+
+  sub t_l_local_array()
+    a: [3]Int = [4, 5, 6]
+    k = ?a[0]
+    for x in ?a
+      if x == 5
+        k = ?x
+    print(k)
+
+  sub t_m_owned_list()
+    l = List[Int]()
+    !l.push(7)
+    !l.push(8)
+    k = ?l[0]
+    for x in ?l
+      v = ?x
+      k = ?x
+      print(v, x + 1)
+    print(k)
+
+  sub t_n_write_loop(xs: !List[Int])
+    for x in !xs
+      v = ?x
+      x += v
+    print(xs[0])
+
+  sub t_o_compound(xs: ?[3]Int)
+    t = 0
+    for x in xs
+      k = ?x
+      t += k
+      t -= x
+      t += k * x
+    print(t)
+
+  sub main()
+    a: [3]Int = [1, 2, 3]
+    l = List[Int]()
+    !l.push(1)
+    !l.push(2)
+    ps = List[P]()
+    !ps.push(P(a: 1, b: 2))
+    !ps.push(P(a: 5, b: 6))
+    y4: [4]Int = [10, 20, 30, 40]
+    os: [3]Int? = [1, none, 3]
+    t_a_mixed(?a)
+    t_b_index(?l, ?y4)
+    t_c_obj(?ps)
+    t_d_indexed(?a)
+    t_e_closure(?a)
+    t_f_nested(?a, ?a)
+    t_g_opt(?os)
+    t_h_match(?a)
+    t_i_while_keep(?a)
+    t_j_list_keep(?a)
+    t_k_by_value_param(a)
+    t_l_local_array()
+    t_m_owned_list()
+    t_n_write_loop(!l)
+    t_o_compound(?a)
+
+test "loop view at a type parameter returned over each read view source", "Int 13440\n11\n11\n11\n11\n11\n33.0 s10 s11 s12", release: true, whole: true
+  # The generic body the concrete ones now match (SWEEP-loop-views.md).
+  # oracle: la accept
+  # oracle: ll accept
+  # oracle: ls accept
+  # oracle: lsp accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+  type SV = ?{Shape}
+
+  obj VO
+    s: ?String
+    n: Int
+
+  api Shape
+    fun area(?@) -> Float
+
+  obj Sq: Shape
+    side: Float
+
+    fun area(?@) -> Float
+      @side * @side
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  # Loops over a view of an array; returns slot 1, recursing d times first.
+  called fun la[T: Copy](xs: ?[3]T, d: Int) -> ?T
+    if d > 0
+      return la(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ll[T: Copy](xs: ?List[T], d: Int) -> ?T
+    if d > 0
+      return ll(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ls[T: Copy](xs: ?[3]T, d: Int) -> ?T
+    if d > 0
+      return ls(xs, d - 1)
+    n = 0
+    for x in ?xs[..]
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun lsp[T: Copy](xs: []T, d: Int) -> ?T
+    if d > 0
+      return lsp(xs, d - 1)
+    n = 0
+    for x in xs
+      if n == 1
+        return ?x
+      n += 1
+    ?xs[0]
+
+  called fun ix[T: Copy](xs: ?[3]T) -> ?T
+    ?xs[1]
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  sub main()
+    t0 = String("s10")
+    t1 = String("s11")
+    t2 = String("s12")
+    q0 = Sq(side: 10.0)
+    q1 = Sq(side: 11.0)
+    q2 = Sq(side: 12.0)
+    a: [3]Int = [10, 11, 12]
+    l = List[Int]()
+    !l.push(a[0])
+    !l.push(a[1])
+    !l.push(a[2])
+    va = la(?a, 3)
+    vl = ll(?l, 3)
+    vs = ls(?a, 3)
+    vp = lsp(?a[..], 3)
+    vi = ix(?a)
+    k = clobber(20)
+    print("Int", k)
+    print(va)
+    print(vl)
+    print(vs)
+    print(vp)
+    print(vi)
+    print(q0.side + q1.side + q2.side, t0, t1, t2)
+
+fail "loop view rejected where the element is no slot of a read view it outlives", "28:11: cannot return a view of `x`, which belongs to this function", "32:13: cannot return a view of `x`, which belongs to this function", "37:13: cannot return a view of `x`, which belongs to this function", "38:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "43:13: cannot return a view of `x`, which belongs to this function", "44:4: cannot return a view of `a`, which belongs to this function", "50:13: cannot return a view of `x`, which belongs to this function", "51:4: cannot return a view of `l`, which belongs to this function", "55:13: cannot return a view of `x`, which belongs to this function", "56:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "60:13: cannot return a view of `x`, which belongs to this function", "70:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "79:5: cannot change `l` while a read view of it is still in use", "89:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 14, whole: true
+  # What stays rejected: a copy made in the body, a source the header
+  # makes, a by-value array, a local array or List, a shared List, an
+  # iterator, and a write to the source while a kept `?x` lives. Each
+  # names the place it views.
+  # oracle: t_a_copy_elem reject C5
+  # oracle: t_b_made reject C5
+  # oracle: t_c_byvalue reject C5
+  # oracle: t_d_local_array reject C5
+  # oracle: t_e_local_list reject C5
+  # oracle: t_f_shared_list reject C5
+  # oracle: t_g_iter reject C5
+  # oracle: t_h_write_source_kept reject C5
+  # oracle: t_i_write_in_body reject C4
+  # oracle: t_n_local_list_kept reject C5
+  fun mk3(v: Int) -> [3]Int
+    [v, v, v]
+
+  obj It
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n >= 3
+      @n += 1
+      @n
+
+  fun t_a_copy_elem(xs: ?[3]Int) -> ?Int
+    x = xs[0]
+    return ?x
+
+  fun t_b_made(v: Int, d: ?Int) -> ?Int from d
+    for x in ?mk3(v)
+      return ?x
+    d
+
+  fun t_c_byvalue(xs: [3]Int) -> ?Int
+    for x in xs
+      return ?x
+    ?xs[0]
+
+  fun t_d_local_array(v: Int) -> ?Int
+    a: [3]Int = [v, v, v]
+    for x in a
+      return ?x
+    ?a[0]
+
+  fun t_e_local_list(v: Int) -> ?Int
+    l = List[Int]()
+    !l.push(v)
+    for x in l
+      return ?x
+    ?l[0]
+
+  fun t_f_shared_list(xs: *List[Int]) -> ?Int
+    for x in xs
+      return ?x
+    ?xs[0]
+
+  fun t_g_iter(it: !It) -> ?Int
+    for x in !it
+      return ?x
+    ?it.n
+
+  sub t_h_write_source_kept()
+    l = List[Int]()
+    !l.push(1)
+    !l.push(2)
+    z = 0
+    k: ?Int = ?z
+    for x in l
+      k = ?x
+    !l.push(3)
+    print(k)
+
+  sub t_i_write_in_body()
+    l = List[Int]()
+    !l.push(1)
+    for x in l
+      k = ?x
+      !l.push(3)
+      print(k)
+
+  sub t_n_local_list_kept()
+    z = 0
+    k: ?Int = ?z
+    if true
+      l = List[Int]()
+      !l.push(1)
+      for x in l
+        k = ?x
+    print(k)
+
+  sub main()
+    print(1)
+
+fail "loop view rejected where the element is reassigned or kept bare", "9:5: cannot assign to `x`: it is a copy of an element of `xs`; to change the elements in place, loop with `for x in !xs`", "15:12: cannot return a view of `x`, which belongs to this function", "21:9: a view of `x` is kept here, so it is written `?x`", "26:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", errors: 4, whole: true
+  # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
+  # keeps no view of plain data: each asks for `?x` or `!xs`.
+  # oracle: t_j_reassign accept
+  # oracle: t_k_bare_return accept
+  # oracle: t_l_bare_keep accept
+  # oracle: t_m_bare_push reject C6
+  fun t_j_reassign(xs: ?[3]Int, y: Int) -> ?Int
+    for x in xs
+      x = y
+      return ?x
+    ?xs[0]
+
+  fun t_k_bare_return(xs: ?[3]Int) -> ?Int
+    for x in xs
+      return x
+    ?xs[0]
+
+  fun t_l_bare_keep(xs: ?[3]Int) -> ?Int
+    k: ?Int = ?xs[0]
+    for x in xs
+      k = x
+    k
+
+  sub t_m_bare_push(xs: ?[3]Int, out: !List[?Int])
+    for x in xs
+      !out.push(x)
+
+  sub main()
+    print(1)
