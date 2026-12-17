@@ -147,9 +147,8 @@ that capture a field path, `par.map`/`task.isolate`/`reduce` bodies that
 use `!` (still 3x), the non-closure sites E4-E10, and fix (b).
 
 **Owner:** "Prioritize eliminating exponential checking behavior in
-nested closures" (PLAN, 2026-12-16). Whether fix (a) goes into 0.7.5 is
-not recorded as decided: PLAN's status line says "the owner has not yet
-chosen". Ask him with the measurement below.
+nested closures" (PLAN, 2026-12-16). Fix (a) goes into 0.7.5, if
+Trig's `rig check` is no slower (owner approved, 2026-12-16).
 
 **Done means:**
 
@@ -198,7 +197,8 @@ variant patterns with fields (0.8; their "come later" error stays).
 
 **Owner:** "Include nested variant patterns in 0.7.5 if straightforward
 and low-risk" (PLAN, 2026-12-16). The record found constants in payloads
-straightforward and nested patterns with fields not.
+straightforward and nested patterns with fields not. Constants go into
+0.7.5; nested patterns wait for 0.8 (owner approved, 2026-12-16).
 
 **Done means:**
 
@@ -339,9 +339,9 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
 - [ ] Item 1's cause C, narrow residue (`keep = if c` / `w` / `else ?dp`
       with a local `w = !dp`, accepted today; item1/REPORT.md, "Not
       done"). Rejecting it is a new error on code that builds today and
-      is not among the 256 the owner approved: ask him, with counts
-      (std, docs, examples, bench, Trig, loco, test/views), before it
-      lands, and add a MIGRATING line if he approves.
+      is not among the 256; the owner approved rejecting it, with the
+      `?` fix-it, on 2026-12-16. Report its counts (std, docs, examples,
+      bench, Trig, loco, test/views) in the PR, and add a MIGRATING line.
 - [ ] Docs: SPEC (the meet of `T`, `?T`, `!T`, `Static`); CORE's rule
       text (design, "The rule (CORE text)"): a CORE change; CHANGELOG.
 
@@ -659,7 +659,7 @@ release and Trig's pin.
       gate, release-check and full gate with its sign-off, loco's light
       gate, the bench guards, the projection gates.
 - [ ] The release notes list every form 0.7.4 accepted that 0.7.5
-      rejects (item 1's 256 shapes, and cause C if approved), with
+      rejects (item 1's 256 shapes, and cause C), with
       `tools/migrate-marks.sh`; Trig warned first (rules.md).
 - [ ] The owner approves the release and the tag.
 - [ ] Trig's pin PR, with pr-measure showing row 9b's 0.065% gone.

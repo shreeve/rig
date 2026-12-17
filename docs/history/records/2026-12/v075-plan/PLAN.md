@@ -175,3 +175,10 @@ holding a projected read) as a follow-up.
   [NESTED-VARIANTS.md](NESTED-VARIANTS.md) (constants: yes, 3-5 h; nested patterns with fields: 0.8).
 - fix5 vs fix4 (slow row 3): not measured on matched hardware (pup's huge pages fragmented):
   [FIX5-report.md](FIX5-report.md), patches in fix5/.
+
+## OWNER APPROVED 2026-12-16 (typed in the Rig session: "Approve the defaults")
+1. Nested closures: fix (a) goes into 0.7.5, if Trig's `rig check` is no slower.
+2. Constants in variant payloads (`.circle(K)`) go into 0.7.5; nested variant patterns with fields wait for 0.8.
+3. Item 1's cause C (`w = !dp` used as a branch) is rejected in the join PR, with the `?` fix-it.
+4-6. #1527: its rules.md changes (the "Owner's principles" section) approved; its two principles stay in rules.md,
+     not CORE.md; the panic-drops decision stays in the backlog until it is built.
