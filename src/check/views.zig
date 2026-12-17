@@ -1292,8 +1292,10 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
 /// (`make().pragmas()[i]`, `first(mklist())`). A view with no `from` may
 /// view any argument, and every temporary argument keeps its slot, so the
 /// view lives no longer than any of them. A call through a function value
-/// (no parameters to read) and `[]T!E` keep their no-op slot. With the
-/// rule on or off alike.
+/// is typed by its type's parameters as a named callee's is, and is taken
+/// alike (`c(mklist()).inn.get()`, `c: ?fun(?List[R]) -> ?R`). Only
+/// `[]T!E`, which is not a view, keeps its no-op slot. With the rule on or
+/// off alike.
 fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
     if (!base.isKind(.call)) return false;
     const view = switch (self.ctx.types.get(ty)) {
