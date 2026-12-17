@@ -51,9 +51,10 @@ trap cleanup EXIT
 pool=(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE)
 if [[ ${RIPSAW_ACTIVE:-} != 1 ]]; then
     command -v ripsaw >/dev/null || { echo "tools/baseline: ripsaw is required to build a baseline" >&2; exit 2; }
-    pool+=(ripsaw run -l rig:baseline -t 30m)
+    # The label and cap every compiler build shares (at most 2 at once on a host).
+    pool+=(ripsaw run -l rig:build --max-label 2 -t 30m)
     if [[ $OSTYPE == linux* ]]; then
-        pool+=(--memory-max 16G --max-label 1)
+        pool+=(--memory-max 16G)
     fi
     pool+=(--)
 fi

@@ -59,6 +59,16 @@ tar -x -C F/rig`, and the same for Trig into `F/trig`, with `F` a scratch
 folder. `LIGHT_TREES` then names them in place of the live checkouts.
 Each arm compared reads the same export.
 
+On burst, `tools/burst-core` keeps the generated ownership tests'
+scratch off ZFS: `RIG_VIEWS_DIR` is `/tmp/rig-views-SHA10-PID` on the
+tmpfs, and each shard's `TMPDIR` is under it. `test/rig.rip` runs the
+views shards under the label `rig:views`, at most 16 at a time, since a
+shard blocked on disk counts as no CPU and the pool would keep starting
+more (burst once reached load 520 that way). A finished run deletes
+the folder; a stopped one copies the findings into the clone it keeps
+and leaves the folder, marked `.stopped`, to its running shards, which
+a later run deletes an hour after.
+
 Before starting work, before each gate run, and before merging,
 `tools/basecheck BASE` (BASE the main commit the branch was cut from)
 lists main's commits since BASE that touch the branch's files and exits
@@ -82,9 +92,23 @@ For a change to the view checker or the read-view projection, the
 0.7.4 gates run again. Their tools are kept with the record,
 [records/2026-12/projection/tools/](../../history/records/2026-12/projection/README.md);
 each script's first lines say its arguments. They shard by
-`METE_INDEX` of `METE_COUNT` (names kept from mete); on burst, run
-`ripsaw run -l rig:proj -n N -t LIMIT -- sh -c 'METE_INDEX=$RIPSAW_INDEX
-METE_COUNT=$RIPSAW_COUNT python3 SCRIPT ...'`.
+`RIPSAW_INDEX` of `RIPSAW_COUNT`, which Ripsaw sets:
+`ripsaw run -l rig:proj -n N -t LIMIT -- python3 SCRIPT ...`.
+
+The Corpus gate has a driver, `tools/proj-corpus`. Run it from a Rig
+checkout on burst (or pup, when burst is busy), with the base's and the
+head's `bin/rig`:
+
+```sh
+tools/proj-corpus OUT BASE/bin/rig HEAD/bin/rig       # -n 1000 -t 10m by default
+tools/proj-corpus -k 3 OUT BASE/bin/rig HEAD/bin/rig  # a dry run: slices 1-3 of 1000
+```
+
+It fetches the corpus from the v0.7.4 release and checks its SHA-256,
+runs `chk.py` with both binaries as one Ripsaw job of short tasks
+(no `--on`, no `--solo`), joins the slices, and prints the counts,
+every changed verdict, and `judge.py --proj --corrections` for both
+sides. Running it again redoes only the slices that are missing.
 
 | Gate | What runs | Pass bar (as at 0.7.4's 70b3ff74a) |
 |---|---|---|
