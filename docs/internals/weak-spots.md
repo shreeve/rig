@@ -86,10 +86,16 @@ and run the suite after.
     those out there would change the type of accepted programs
     (`x = r` with `r: ?Point` binds a `?Point`). Where a type is
     expected, every value that copies is copied out (`sema.copies`).
-  - The oracle accepts two shapes the Core rejects (the compiler
-    rejects both): a `?@` result reaching an owned field beside a
-    held view, and re-pointing a write view a closure has captured. Add
-    them as `# oracle:` tests when the oracle learns them.
+  - A write view re-pointed while a closure holds what it saw
+    (`f = |!w| w += 10`, then `w = !n`): the compiler rejects it, and
+    the oracle accepts it, as the `known:` case `last use of a write
+    view re-pointed while a closure holds what it saw` of
+    test/rig/ownership-last-use.rig.test says Rig should (the closure's
+    capture views `m`, what `w` saw); `test/oracle/differences` lists it
+    `prod-strict`. (A `?@` result reaching an owned field beside a held
+    view, once listed here with it, the oracle rejects: the case `self
+    view result reaching an owned field beside a held view` of
+    test/rig/ownership-self.rig.test.)
   - `bin/rig-oracle` in a worktree goes stale; `test/rig.rip` rebuilds it,
     so rebuild before using it by hand.
 
