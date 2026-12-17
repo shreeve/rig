@@ -348,7 +348,10 @@ test "a view of an optional field through a shared handle", ''', release: true, 
 
 # PR A. ACCEPTANCE PR A: `load` runs only on a miss in
 # `+(cache.get(k) ?? load(k))`: a cached record is cloned, a fresh one is
-# taken as made (decision 4), and each drops once.
+# taken as made (decision 4). `R` has no `drop` body (a type with one has
+# no clone), so that each record drops once is checked by the sanitizer
+# alone. The "taken as made" half is PR B's decision 4 and cannot be
+# observed here.
 test "M3's fix: `+` over `??` clones a cached record and takes a loaded one", ''', release: true, known: "would copy out the `R` that `cache.get(1)` views"
   cached
   load
@@ -382,6 +385,88 @@ test "a written `?` over a made String fallback, used in its statement", ''', re
     sn: String? = none
     print(?(so ?? String("none")))
     print(?(sn ?? String("none")))
+
+# PR A. Usability task 4: a cached record or a loaded one, used in its
+# statement; `load` runs only on a miss.
+test "a `??` of a cached record or a loaded one, used", ''', release: true, known: "would copy out the `R` that `cache.get(1)` views"
+  cached
+  load
+  fresh
+'''
+  obj R
+    name: String
+
+  fun load(k: Int) -> R
+    print("load")
+    R(name: String("fresh"))
+
+  sub main()
+    cache = Map[Int, R]()
+    !cache.put(1, R(name: String("cached")))
+    print((cache.get(1) ?? load(1)).name)
+    print((cache.get(2) ?? load(2)).name)
+
+# PR A. Usability task 2, M1's view fix (the M1 case is in the join file):
+# a view from a Map, or an owner fallback, kept with the `?` written.
+test "M1's fix: a written `?` over `??` of a Map's value view and an owner", ''', release: true, known: "would copy out the `P` that `people.get(1)` views"
+  ada
+  guest
+'''
+  obj P
+    name: String
+
+  sub main()
+    people = Map[Int, P]()
+    !people.put(1, P(name: String("ada")))
+    guest = P(name: String("guest"))
+    p = ?(people.get(1) ?? guest)
+    print(p.name)
+    q = ?(people.get(2) ?? guest)
+    print(q.name)
+
+# PR A. Decision 3: every literal is static data, `true` too.
+test "a view of an owned optional Bool, or of the literal `true`", "true false", release: true, known: "cannot make a view of `ob ?? true`"
+  sub main()
+    ob: Bool? = none
+    oc: Bool? = false
+    k = ?(ob ?? true)
+    j = ?(oc ?? true)
+    print(k, j)
+
+# PR A. Decision 3: an enum literal is static data.
+test "a view of an owned optional enum, or of an enum literal", "green red", release: true, known: "cannot make a view of `oe ?? Color.red`"
+  enum Color
+    red
+    green
+
+  sub main()
+    oe: Color? = Color.green
+    on: Color? = none
+    k = ?(oe ?? Color.red)
+    j = ?(on ?? Color.red)
+    print(k, j)
+
+# PR A. M3's fix for the kept g8 compiles: `+` over the join clones the
+# view leaf and takes the made one.
+test "M3's fix: `+` over a made optional left of `??` with a view fallback", ''', release: true, known: "expected `R`, got `?R`"
+  made
+  dee
+'''
+  obj R
+    name: String
+
+  fun mk(some: Bool) -> R?
+    return none if not some
+    R(name: String("made"))
+
+  sub show(r: ?R, some: Bool)
+    k = +(mk(some) ?? r).name
+    print(k)
+
+  sub main()
+    d = R(name: String("dee"))
+    show(?d, true)
+    show(?d, false)
 
 # ---- unchanged: these pass on main today and must keep passing
 
@@ -490,6 +575,14 @@ fail "twin c4: a write view's optional field viewed, then the write view used", 
   sub main()
     h = H(o: R(name: String("oh")))
     f(!h)
+
+# PR A, unchanged: M3's fix for a kept view of a made String fallback
+# compiles today (w3).
+test "M3's fix: `+` over `??` of an owned optional String and a made one", "none"
+  sub main()
+    so: String? = none
+    k = +(so ?? String("none"))
+    print(k)
 
 # ---- rejected: what the view loans, and made leaves kept
 
@@ -643,7 +736,7 @@ fail "M3: a kept view of a made String fallback", "write `+(so ?? String(\"none\
 
 # PR A. Owner page and design 2.3, M3: `rec = cache.get(k) ?? load(k)`,
 # kept, offers the `+` over the whole join.
-fail "M3: a kept `??` of a cached record or a loaded one", "may give the new value `load(1)`", "write `+(cache.get(1) ?? load(1))` for a value of its own", known: "would copy out the `R` that `cache.get(1)` views"
+fail "M3: a kept `??` of a cached record or a loaded one", "`(cache.get(1) ?? load(1))` may give the new value `load(1)`", "write `+(cache.get(1) ?? load(1))` for a value of its own", known: "would copy out the `R` that `cache.get(1)` views"
   obj R
     name: String
 
@@ -675,9 +768,9 @@ fail "M3: a kept `??` of a cached or loaded record that has no clone", "has no c
     rec = cache.get(1) ?? load(1)
     print(rec.name)
 
-# PR A. Trap: a made optional left kept bare through a view fallback (g8,
-# kept): M3 (a view of a value made here).
-fail "M3: a made optional left of `??` with a view fallback, kept", "may give the new value `mk(some)`", known: "expected `R`, got `?R`"
+# PR A. Trap: a made optional left kept through a view fallback (g8,
+# kept), with the `?` written: M3's with-`?` text, as its siblings pin.
+fail "M3: a made optional left of `??` with a view fallback, kept", "a view of the temporary `mk(some)` outlives its statement", "write `+(mk(some) ?? r).name` for a value of its own", known: "expected `R`, got `?R`"
   obj R
     name: String
 

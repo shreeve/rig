@@ -405,15 +405,16 @@ partial tasks (3 and 11), so after one message the design should reach 12/12; to
 Found while the cases were written from this design before the code (PR #1530); decided by the lead within the
 owner-approved design. The cases pin these.
 
-1. **M1's quote (2.4).** J is always parenthesized when it is a `??`, `catch` or ternary join, as 2.4's rule says:
-   `(load(p) catch dflt) may give ...`, `(cache.get(k) ?? load(k)) may give ...`. The bare quotes in 2.4's
-   examples are errata.
+1. **M1's and M3's quote (2.4).** J is always parenthesized when it is a `??`, `catch` or ternary join, as 2.4's
+   rule says: M1's `(load(p) catch dflt) may give ...`, M3's `(cache.get(k) ?? load(k)) may give the new value
+   ...`. The bare quotes in 2.4's examples are errata.
 2. **M1's owner wording (2.4).** The message names the owner leaves, never "you": "which `b` owns", "which `a` and
    `b` own". The block and `catch` examples that say "which you own" are errata. With several owner leaves, every
    leaf is named, in source order.
 3. **M3 on a block form (2.2 q10, 2.4).** `+(J)` cannot apply to a block (`+match` does not parse and is not being
-   added). For a made arm of a block form, M3 offers binding the temporary to a local first (`t = mk()`, then use
-   `t`).
+   added). For a made arm of a block form, M3 offers the per-leaf fix that keeps evaluation order: the made arm
+   stays and `+` goes on every other leaf (`1 => mk()` / `_ => +a`), M1's block rule with decision 4. Binding the
+   temporary first (`t = mk()`) is not offered: it would run `mk()` on every path (2.4).
 4. **`?` before a block `catch |e|` (3, "Not added").** It parses as `(?e) catch`, since a prefix `?` binds to its
    operand, and main's check error for it is right: there is no parse-error case.
 5. **"Compiles today" claims (2.1, 7), against main c1a374d70.** `+(a if c else b).name` (c2) does not compile on

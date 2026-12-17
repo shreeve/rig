@@ -251,8 +251,8 @@ code "`?if` emits the per-branch spelling's Zig", "const k: []const u8 = if (n =
       b
     print(k)
 
-# PR C. The same for `?loop`.
-code "`?loop` emits the per-`break` spelling's Zig", "break :__rig_loop_1 @as([]const u8, a.bytes());", known: "unexpected keyword"
+# PR C. The same for `?loop`: the whole binding, so no slot can wrap it.
+code "`?loop` emits the per-`break` spelling's Zig", "var k: []const u8 = @as([]const u8, __rig_loop_1: { while (true) { { i += 1; if (i > 2) { break :__rig_loop_1 @as([]const u8, a.bytes()); } } } }); _ = &k;", known: "unexpected keyword"
   sub main()
     a = String("ay")
     i = 0
@@ -342,7 +342,7 @@ test "M1's clone fix for a block: `+` on every leaf", "ada"
     print(who)
 
 # PR C, twin of b1 (required): a branch-local leaf kept.
-fail "twin b1: an arm-local owner viewed and kept", "`t`"
+fail "twin b1: an arm-local owner viewed and kept", "`t` does not live long enough"
   sub main()
     a = String("ay")
     n = 1
@@ -355,7 +355,7 @@ fail "twin b1: an arm-local owner viewed and kept", "`t`"
 
 # PR C, twin of h1 (required): a local view of a branch local, so every
 # leaf is established; the lifetime check protects it.
-fail "twin h1: a local view of a branch-local owner as a branch's value", "`t`"
+fail "twin h1: a local view of a branch-local owner as a branch's value", "`t` does not live long enough"
   sub show(r: ?String, c: Bool)
     k = if c
       t = String("tee")
@@ -414,12 +414,73 @@ fail "twin q9: a payload of an owned subject viewed per arm, then the subject re
     e = E.w
     print(k)
 
+# PR C, unchanged: M3's fix for a made arm (the lead's revised decision 4)
+# compiles today and keeps evaluation order: the made arm stays where it
+# is, the other leaf is cloned, and `mk` does not run on the other path.
+test "M3's fix for a block: the made arm taken, `+` on the other leaf", "ay"
+  fun mk() -> String
+    print("mk")
+    String("made")
+
+  sub main()
+    a = String("ay")
+    n = 2
+    k = match n
+      1 => mk()
+      _ => +a
+    print(k)
+
+# PR C, unchanged: M1's clone fix for a block `if` of two owners compiles
+# (`+` on every leaf that is not made).
+test "M1's clone fix for a block `if`: `+a` and `+b`", "b"
+  obj P
+    name: String
+    score: Int
+
+  sub main()
+    a = P(name: String("a"), score: 3)
+    b = P(name: String("b"), score: 5)
+    w = if a.score >= b.score
+      +a
+    else
+      +b
+    print(w.name)
+
+# PR C, twin of the `?if` tail trap: a per-branch `?` on a local, returned.
+fail "twin: a block `if` returning a view of a local", "cannot return a view of `a`, which belongs to this function"
+  fun f(c: Bool) -> ?String
+    a = String("ay")
+    if c
+      ?a
+    else
+      "lit"
+
+  sub main()
+    print(f(true))
+
+# PR C, twin of the `?match mk()` trap (b6): a per-arm `?` on a payload of
+# a made subject, kept.
+fail "twin b6: a payload of a made subject viewed per arm and kept", "`s` does not live long enough"
+  enum E
+    v(s: String)
+    w
+
+  fun mk() -> E
+    E.v(s: String("vee"))
+
+  sub main()
+    a = String("ay")
+    k = match mk()
+      .v(s) => ?s
+      _ => ?a
+    print(k)
+
 # ---- rejected
 
 # PR C. Soundness review, required case b1, new spelling: an arm-local
-# owner as a `?match` leaf does not outlive its arm. Only the name is
-# pinned: the twin's text is the lifetime check's.
-fail "b1: an arm-local owner as a leaf of a kept `?match`", "`t`", known: "unexpected keyword"
+# owner as a `?match` leaf does not outlive its arm (the lifetime check's
+# text, as the twin's; the lead's decision 10).
+fail "b1: an arm-local owner as a leaf of a kept `?match`", "`t` does not live long enough", known: "unexpected keyword"
   sub main()
     a = String("ay")
     n = 1
@@ -432,7 +493,7 @@ fail "b1: an arm-local owner as a leaf of a kept `?match`", "`t`", known: "unexp
 
 # PR C. Soundness review, required case h1, new spelling: a local view of a
 # branch-local owner as a `?if` leaf.
-fail "h1: a local view of a branch-local owner as a leaf of a kept `?if`", "`t`", known: "unexpected keyword"
+fail "h1: a local view of a branch-local owner as a leaf of a kept `?if`", "`t` does not live long enough", known: "unexpected keyword"
   sub show(r: ?String, c: Bool)
     k = ?if c
       t = String("tee")
@@ -447,7 +508,7 @@ fail "h1: a local view of a branch-local owner as a leaf of a kept `?if`", "`t`"
     show(?s, true)
 
 # PR C. A loop-local owner as a `?loop` leaf (b3, q4).
-fail "a loop-local owner as the `break` value of a kept `?loop`", "`t`", known: "unexpected keyword"
+fail "a loop-local owner as the `break` value of a kept `?loop`", "`t` does not live long enough", known: "unexpected keyword"
   sub main()
     i = 0
     k = ?loop
@@ -529,6 +590,36 @@ fail "a `?match` leaf dropped at its scope's end while the kept view is used", "
         _ => b
     print(k)
 
+# PR C. Trap on the new spelling (soundness review g1): `?if` as a
+# function's tail value with a local leaf.
+fail "`?if` as a function's tail value with a local leaf", "cannot return a view of `a`, which belongs to this function", known: "unexpected keyword"
+  fun f(c: Bool) -> ?String
+    a = String("ay")
+    ?if c
+      a
+    else
+      "lit"
+
+  sub main()
+    print(f(true))
+
+# PR C. Trap on the new spelling (soundness review b6): `?match` over a
+# made subject, keeping a view of its payload.
+fail "`?match` over a made subject, keeping a payload view", "`s` does not live long enough", known: "unexpected keyword"
+  enum E
+    v(s: String)
+    w
+
+  fun mk() -> E
+    E.v(s: String("vee"))
+
+  sub main()
+    a = String("ay")
+    k = ?match mk()
+      .v(s) => s
+      _ => a
+    print(k)
+
 # PR C. Design 2.2 (q7): `?if` with no `else` keeps today's text.
 fail "`?if` with no `else`", "`if` used as a value requires an `else` branch", known: "unexpected keyword"
   sub main()
@@ -539,10 +630,13 @@ fail "`?if` with no `else`", "`if` used as a value requires an `else` branch", k
     print(k)
 
 # PR C. Design 2.2 (q10), M3: a made arm of a kept `?match`. A block form
-# cannot take `+(J)` (`+match` does not parse and is not being added), so
-# M3 offers binding the temporary to a local first, `t = mk()`, then using
-# `t` (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", "`t = mk()`", known: "unexpected keyword"
+# cannot take `+(J)` (`+match` does not parse and is not being added), and
+# binding the temporary first would make `mk()` run on every path (2.4
+# rules it out). M3 offers the per-leaf fix that keeps evaluation order:
+# the made arm stays, `+` goes on every other leaf, `1 => mk()` /
+# `_ => +a` (the lead's decision 4, revised 2026-12-16; DESIGN-propagation.md,
+# "Errata").
+fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", "`+a`", known: "unexpected keyword"
   fun mk() -> String
     String("made")
 
