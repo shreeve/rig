@@ -136,7 +136,9 @@ def fold_slice_temps(text):
         text = text[:a.start()] + text[a.end():]
         text = text.replace("if (%s_live) { %s_live = false; rig.drop(&%s); }" % (t, t, t), "")
         text = re.sub(re.escape(t) + r"\b(?!_)", lambda _: value, text)
-        text = HEADER.sub(lambda h: h.group(2), text)
+        # Only a header wrapper around the value just written back folds:
+        # every other one in the file is compared as it is.
+        text = HEADER.sub(lambda h: h.group(2) if value in h.group(2) else h.group(0), text)
         n += 1
 
 def compare(on_dir, off_dir, folds, debug):

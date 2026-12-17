@@ -603,7 +603,8 @@ pub const Func = struct {
     body: RegionId = 0,
     /// The body holds a `?` the read-view projection made of a place
     /// written bare (`SemContext.isProjected`), which its count walks as
-    /// the place (`accounts.zig`, `Bare`).
+    /// the place where emit writes the place (`accounts.zig`,
+    /// `Walker.bare`). A body without one pays nothing for the rule.
     projected: bool = false,
 
     pub fn addVar(f: *Func, a: std.mem.Allocator, v: Var) !VarId {

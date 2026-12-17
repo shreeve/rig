@@ -24,11 +24,11 @@ the `rig` to check with).
 
 ### Fixed
 
-- **The read-view projection no longer changes which functions are inlined** (slow-rows row 9b): the inlining size rule counted each `?` the projection makes as an operation, so 11 of Trig's functions changed `inline` status with the rule on. It now counts the place, as the rule-off build does; only the inlining count changes, never an ownership verdict. Trig's rule-on Zig equals its `RIG_PROJECTION=0` Zig but for 4 temporaries whose drop does nothing.
+- **The read-view projection no longer changes which functions are inlined** (slow-rows row 9b): the inlining size rule counted each `?` the projection makes as an operation, so 11 of Trig's functions changed `inline` status with the rule on. It now counts the place, as the rule-off build does, and a projected body's frame account (its operations, bytes and reach) is the rule-off one; no ownership verdict changes. Trig's rule-on Zig equals its `RIG_PROJECTION=0` Zig but for 4 temporaries whose drop does nothing.
 
 ### Tools
 
-- `tools/emit-equal` builds programs with the projection on and off, debug and `--release`, and compares their Zig and each function's `inline` status; `test/cli/projection_emit.sh` runs it over bench/shared, examples/, std's and the projection tests, and Trig.
+- `tools/emit-equal` builds programs with the projection on and off, debug and `--release`, and compares their Zig, each function's `inline` status, and every frame owner's account (`rig check --facts=frames`, which now prints each owner's operations); `test/cli/projection_emit.sh` runs it over bench/shared, examples/, std's and the projection tests, and Trig.
 - `tools/migrate-0.7.py --only=RULES` makes only the fixes of those rules; `tools/migrate-marks.sh` runs it with `--once-steps=off --only=view.kept,view.returned`.
 - test/views takes the projection's wants: a place reached through a read view (`@xs` in a `?@` method, `qb.xs`, `match vw[0]`, an owned part of a name a header binds over a read view) wants no mark, and a `part.*` row's `ret` over its `?` parameter wants OK, or OWN where the owner changes after; the traps the projection changes are relabelled so (the 0.7.4 review's corrections, classes A and B).
 
