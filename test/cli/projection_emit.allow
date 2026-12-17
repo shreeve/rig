@@ -6,3 +6,13 @@
 # fourth kind; slow-rows 9b). Same run time: Zig drops nothing for a slice.
 trig	ast.zig	slice-temps	3	`self.pragmas()` held before `[i].name`, `[i].arg(name)` and `[i].args`: a no-op drop
 trig	compiler.zig	slice-temps	1	`f.type_reference_directives()` held before `[ref.index].file_name`: a no-op drop
+# The same programs' frame accounts (`rig check --facts=frames-all`), one
+# module a line: ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>OWNERS<TAB>REASON. A
+# projected read of a call's result held in a slot counts the hold (one op
+# each); rule off reads the call in place (probe: misc builder p1538c/
+# prag.rig). The inline status of every owner is the same on and off.
+# Slow-rows 9b stays open until the follow-up (no viewTemp for a projected
+# read an in-place operation reads) removes these lines.
+trig	ast	frames	2	`get_pragma_from_source_file` 14 vs 13 ops, `get_pragma_argument` 21 vs 20: `self.pragmas()` held
+trig	compiler	frames	1	`to_diagnostic` 125 vs 124 ops: `f.type_reference_directives()` held
+trig	module	frames	1	`try_load_input_file_for_path` 148 vs 146 ops: the same Zig both ways; a hold of LIR only, which the follow-up finds

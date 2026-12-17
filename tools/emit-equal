@@ -219,9 +219,9 @@ def load_allow(path):
         if not l.strip() or l.startswith("#"):
             continue
         parts = l.split("\t")
-        if len(parts) != 5 or parts[2] != "slice-temps" or not parts[3].isdigit() or not parts[4].strip():
-            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON" % (path, i))
-        allow.append({"root": parts[0], "file": parts[1], "count": int(parts[3]), "where": "%s:%d" % (path, i)})
+        if len(parts) != 5 or parts[2] not in ("slice-temps", "frames") or not parts[3].isdigit() or not parts[4].strip():
+            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON, or ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>COUNT<TAB>REASON" % (path, i))
+        allow.append({"root": parts[0], "file": parts[1], "kind": parts[2], "count": int(parts[3]), "where": "%s:%d" % (path, i)})
     return allow
 
 def trig_root(trig, work, rig):
@@ -310,13 +310,26 @@ def main():
             # Every frame owner's operations, bytes and reach, exactly: a
             # count one op apart flips `inline` only at the size limit,
             # which the Zig shows only when some function sits there.
+            # A `frames` allow line names a module and how many of its
+            # owners may differ, exactly, as a `slice-temps` one counts.
             fa, fb = res.get((True, "facts")), res.get((False, "facts"))
-            if fa is not None and fb is not None and fa != fb:
-                bad += 1
-                print("%s: frame accounts differ, rule on vs off (`rig check --facts=frames-all`: module L:C owner ops bytes reach marked auto):" % shown)
-                for l in difflib.unified_diff(fa.splitlines(), fb.splitlines(), lineterm="", n=0):
-                    if not l.startswith(("---", "+++", "@@")):
+            frames_ok = {x["file"]: x for x in allow if x["kind"] == "frames" and shown.endswith(x["root"])}
+            if fa is not None and fb is not None:
+                lines = [l for l in difflib.unified_diff(fa.splitlines(), fb.splitlines(), lineterm="", n=0) if not l.startswith(("---", "+++", "@@"))]
+                owners = {}
+                for l in lines:
+                    module, at, label = l[1:].split(" ", 3)[:3]
+                    owners.setdefault(module, set()).add((at, label))
+                shown_lines = [l for l in lines if l[1:].split(" ", 1)[0] not in frames_ok or len(owners[l[1:].split(" ", 1)[0]]) != frames_ok[l[1:].split(" ", 1)[0]]["count"]]
+                stale = [x for m, x in frames_ok.items() if len(owners.get(m, ())) != x["count"]]
+                if shown_lines:
+                    bad += 1
+                    print("%s: frame accounts differ, rule on vs off (`rig check --facts=frames-all`: module L:C owner ops bytes reach marked auto):" % shown)
+                    for l in shown_lines:
                         print("  %s %s" % ("on " if l[0] == "-" else "off", l[1:]))
+                for x in stale:
+                    bad += 1
+                    print("%s: %s allows %d owners of `%s` to differ in frame accounts; %d do" % (shown, x["where"], x["count"], x["file"], len(owners.get(x["file"], ()))))
             for rel in (False, True):
                 mode = "release" if rel else "debug"
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
@@ -330,7 +343,7 @@ def main():
                     print("%s (%s): only rule %s writes a package:\n%s" % (shown, mode, "on" if on_ok else "off", (off_err if on_ok else on_err)[-1500:]))
                     continue
                 written += 1
-                mine = {x["file"]: x for x in allow if shown.endswith(x["root"])}
+                mine = {x["file"]: x for x in allow if x["kind"] == "slice-temps" and shown.endswith(x["root"])}
                 diffs, folded, changed = compare(on_dir, off_dir, mine, not rel)
                 only = None if a.inline_dump else set(changed)  # same bytes, same status
                 ins_on, ins_off = inline_status(on_dir, only), inline_status(off_dir, only)

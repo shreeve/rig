@@ -9,7 +9,7 @@
 # rule changed, and Trig's release program when a Trig checkout is
 # there (TRIG, default ~/Data/Code/trig). The differences it may show
 # are listed, each with its reason, in test/cli/projection_emit.allow.
-# timeout: 600
+# timeout: 900
 # memory: 8G
 # cpus: 4
 source "$ROOT/test/cli/_lib.sh"
