@@ -6658,6 +6658,8 @@ ok p1:tfld:trim:new:none -?
 ok p1:tfld:trim:tsk:none -?
 ok p1_hs:own:hv:new:chgh -- -? ?- ??
 ok p1_hs:own:hv:tsk:chgh -- -? ?- ??
+ok p1_ms:own:hv:new:chgh -- -? ?- ??
+ok p1_ms:own:hv:tsk:chgh -- -? ?- ??
 ok p1_vs:own:self:clo:chgh -? ??
 ok p1_vs:own:self:new:chgh -- -? ?- ??
 ok p1_vs:own:self:tsk:chgh -- -? ?- ??
@@ -9073,11 +9075,9 @@ bv p1_ms:own:hsl:val:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:asg:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:ctr:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:fld:chgh --=OWN -?=OWN ?-=OWN ??=OWN
-bv p1_ms:own:hv:new:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:opt:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:psh:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:stf:chgh --=OWN -?=OWN ?-=OWN ??=OWN
-bv p1_ms:own:hv:tsk:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_ms:own:hv:val:chgh --=OWN -?=OWN ?-=OWN ??=OWN
 bv p1_vs:own:self:fld:chgh -?=OWN ??=OWN
 bv p1_vs:own:self:fld:none -?=OWN ??=OWN

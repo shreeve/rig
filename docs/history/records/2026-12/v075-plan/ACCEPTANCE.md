@@ -488,6 +488,20 @@ within 2% of `guard.txt` *(default; the owner may change)*.
   looser of the two here; item 7 owns it, and a suite case that reaches
   it is classed `ref-gap` (probes in the lead's
   `v1/r075/reviews/1537-probes/`).
+- *Oracle gap, the other way (oracle-field-view):* the reference
+  checker ties a view read through a view field to the field's holder,
+  not to what the field views. In `p1_ms:own:hsl:{asg,fld,val}:chgh`
+  (12 placements), `keep = v0.hv[1..]` with `v0` an element of `ms` and
+  `hv: ?String` a view of `t` is reported as "cannot move `ms` while a
+  read loan of it is live", but CORE §5 says "A view reached through a
+  read view that a value holds counts as that view, not as a view of
+  the holder". #1537 accepts them, and all 12 run clean under
+  `RIG_SANITIZE=1` and `--release` with 64 Strings allocated over the
+  freed `ms` before the view is read. They are in `known.txt` as oracle
+  lines (`--reason` tags check classes only); item 7 owns the oracle's
+  fix. The 8 `p1_ms:own:hv:{new,tsk}:chgh` placements that want REF
+  were the base's false rejections (filter.txt's `bv … OWN`); they
+  are `ok` lines now (views.py's `changed`).
 
 **Sources:** [SWEEP-loop-views.md](SWEEP-loop-views.md),
 [PLAN.md](PLAN.md) (item 6, its adds), [SCOUT.md](SCOUT.md),
