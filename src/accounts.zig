@@ -457,9 +457,16 @@ const Walker = struct {
     /// body's operands with the loop it had before the projection: a check
     /// pays for the projection only in the bodies that hold one.
     noinline fn projectedArgs(w: *Walker, args: []const lir.ExprId, node: Sexp, kind: Tag, kids: []const Sexp, by_child: bool, slots: *Slots) Error!void {
-        const in_place = takesInPlace(w.ctx, node, kind);
+        // Whether `node` reads its operands in place is asked only once an
+        // operand is a projected `?` (`bare`); an operand that is none is
+        // walked as itself either way.
+        var in_place: ?bool = null;
         for (args, 0..) |a, i| {
-            const walked = if (in_place or w.projectedSelf(a)) w.bare(a) else a;
+            const place = w.bare(a);
+            const walked = if (place == a) a else walk: {
+                if (in_place == null) in_place = takesInPlace(w.ctx, node, kind);
+                break :walk if (in_place.? or w.projectedSelf(a)) place else a;
+            };
             try w.expr(walked, false, if (by_child) copiedIn(w.ctx, node, kind, kids[i]) else true, slots);
         }
     }
