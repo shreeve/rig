@@ -516,6 +516,11 @@ const Lowerer = struct {
     /// The elements a bare `for` binds over an owned place, which are for
     /// use: keeping one is a copy, not a view forwarded (Core s4).
     for_use: std.AutoHashMapUnmanaged(VarId, void) = .empty,
+    /// The elements of plain data a read loop binds over a read view (a
+    /// source typed as one, or written `?xs`) of an array, a slice, or a
+    /// List the loop did not make: `?x` views the slot, as `?xs[i]` does
+    /// (SPEC "Names a header binds").
+    slot_elems: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The locals a stack closure literal is bound to.
     closure_bindings: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// In a generic body: it copies a value whose type holds a type
@@ -1243,6 +1248,27 @@ const Lowerer = struct {
     /// place, whose bare name is read as the value it sees (SPEC §7).
     fn pointsAnew(self: *Lowerer, rhs: Sexp) Error!bool {
         return self.isWriteRef(try self.typeOf(rhs)) and !self.isPlaceSyntax(rhs);
+    }
+
+    /// Whether `e`'s type is a view: a `?T`, a `!T`, a slice, or a `?String`.
+    fn isViewTyped(self: *Lowerer, e: Sexp) bool {
+        const ty = self.ctx.typeOf(e) orelse return false;
+        return switch (self.ctx.types.get(ty)) {
+            .read_view, .write_view, .slice, .string_view => true,
+            else => false,
+        };
+    }
+
+    /// Whether a loop element of type `et`, bound as `xv`, is a copy of
+    /// plain data in a slot: no view itself, and a value that copies, so
+    /// `?x` views the slot (SPEC "Names a header binds", "plain data").
+    fn slotElem(self: *Lowerer, et: TypeId, xv: core.Var) Error!bool {
+        if (xv.alias or xv.ty != et) return false;
+        switch (self.ctx.types.get(et)) {
+            .read_view, .write_view, .string_view, .slice => return false,
+            else => {},
+        }
+        return (try self.kinds.of(et)).kind.copies();
     }
 
     /// Whether a loop element is a generic body's copy of a `T` element
@@ -2220,7 +2246,13 @@ const Lowerer = struct {
             try self.bindHeld(var_leaf, .{ .v = src_var, .pos = pos, .ty = src_ty }, self.elementOf(src_ty));
             // An element of a source the loop moves is its own.
             const walks = self.f.vars.items[src_var].kind;
-            if (mode != .move) try self.loop_elems.put(self.a, @intCast(self.f.vars.items.len - 1), if (walks == .read_view or walks == .write_view) src_var else null);
+            const elem: VarId = @intCast(self.f.vars.items.len - 1);
+            if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
+            // A copy of plain data read over what a read view walks: `?x`
+            // views the slot where the loop reads it (`slotElem`).
+            if (mode != .move and mode != .write and walks == .read_view and !for_use and (mode == .read or self.isViewTyped(source))) if (self.elementOf(src_ty)) |et| {
+                if (try self.slotElem(et, self.f.vars.items[elem])) try self.slot_elems.put(self.a, elem, {});
+            };
             if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
         }
         const idx_leaf = ir.For.index(s);
@@ -3520,7 +3552,9 @@ const Lowerer = struct {
         // carries what the loop's view of the List does, with what a `T`
         // that is a view carries. One of a value the loop holds is viewed
         // in `x`, whose loan ends with the iteration.
-        const loop_copy = p.path.len == 0 and mode == .read and self.loop_elems.contains(p.root) and self.genericLoopCopy(p.root);
+        // So is a copy of plain data a read loop binds over what a view
+        // walks (`slot_elems`), at any type.
+        const loop_copy = p.path.len == 0 and mode == .read and self.loop_elems.contains(p.root) and (self.genericLoopCopy(p.root) or self.slot_elems.contains(p.root));
         if (loop_copy) {
             if (self.loop_elems.get(p.root).?) |walked| {
                 const t = try self.viewTemp(ty, kind, pos);

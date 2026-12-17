@@ -3911,10 +3911,18 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
     if (mode == .write or mode == .move or source.isKind(.@"..") or forConsumes(ctx, loop)) return false;
     const sym = ctx.symbolOf(ir.For.@"var"(loop)) orelse return false;
     const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
-    if (sema.isViewType(ctx, bound) or sema.moves(ctx, bound) != .depends) return false;
+    if (sema.isViewType(ctx, bound)) return false;
+    // A type parameter's element, whose copy depends on the instance; or
+    // plain data over a read view (`for x in xs` of a `?[3]Int`, `[]Int`,
+    // `?List[Int]`, or `?a`): `?x` views the slot, as `?xs[i]` does (SPEC
+    // "Names a header binds"), so a body that writes `?x` reads the
+    // element where it is.
+    const moves = sema.moves(ctx, bound);
+    const over_view = moves == .no and (mode == .read or sema.isViewType(ctx, typeOf(ctx, source) orelse return false));
+    if (moves != .depends and !over_view) return false;
     // An array the header makes is the loop's own.
     const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
-    return !made and (ctx.symbols.items[sym].flags.kept_bare or writesViewOf(ctx, ir.For.body(loop), sym));
+    return !made and ((moves == .depends and ctx.symbols.items[sym].flags.kept_bare) or writesViewOf(ctx, ir.For.body(loop), sym));
 }
 
 /// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
