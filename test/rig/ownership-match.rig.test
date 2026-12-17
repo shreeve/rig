@@ -3028,3 +3028,48 @@ fail "a `?String` a match arm binds carries its loans when matched again", "43:1
     split()
     nested()
     rematched()
+
+fail "a name a match binds from a call's read-view result keeps the view", "19:3: cannot change `xs` while a read view of it is still in use", "26:7: cannot change `xs` while a read view of it is still in use", "28:9: cannot change `xs` while a read view of it is still in use", "37:3: cannot change `bs` while a read view of it is still in use", errors: 4
+  # oracle: kept reject C4
+  # oracle: cleared reject C4
+  # oracle: flagged reject C4
+  # A call's read-view result is a view of what the call was given
+  # (CORE s7): a name a `match` binds from it is that view (s4, s6), so
+  # the List stays read-only until the name's, or its keeper's, last use.
+  fun at(xs: ?List[Int]) -> ?Int
+    ?xs[0]
+
+  fun flag(bs: ?List[Bool]) -> ?Bool
+    ?bs[0]
+
+  sub kept()
+    z = 0
+    xs = List([11, 22])
+    keep: ?Int = ?z
+    match at(?xs)
+      n => keep = n
+    !xs.clear()
+    print(keep)
+
+  sub cleared()
+    xs = List([11, 22])
+    match at(?xs)
+      n =>
+        !xs.clear()
+        for _ in 0..100
+          !xs.push(7)
+        print(n)
+
+  sub flagged()
+    f = false
+    keep: ?Bool = ?f
+    bs = List([true, false])
+    match flag(?bs)
+      b => keep = b
+    !bs.clear()
+    print(keep)
+
+  sub main()
+    kept()
+    cleared()
+    flagged()
