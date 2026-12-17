@@ -2010,3 +2010,31 @@ test "a module-qualified member test with the variant on either side", "true tru
   sub main()
     a = R(v6: net.Ip.v4(bits: 1), k: 1)
     print(m1(?a), m2(?a), m3(?a), m4(?a), net.Ip.v4 == a.v6, a.v6 == net.Ip.v4, net.Ip.v6 != a.v6)
+
+code "a written `+(?place)` of a String clones the place, as the projection's bare `+place` does", "var b: rig.String = r.name.clone();"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    a: String = +r.name
+    b: String = +(?r.name)
+    a.len + b.len
+
+  sub main()
+    r = R(name: String("ab"))
+    print(f(?r))
+
+code "a written `+(?place)` through a call's view clones the place", "var b: rig.String = (rig.rt(pass(r))).name.clone();"
+  obj R
+    name: String
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  fun f(r: ?R) -> Int
+    b: String = +(?pass(r).name)
+    b.len
+
+  sub main()
+    r = R(name: String("ab"))
+    print(f(?r))
