@@ -1,0 +1,152 @@
+#!/bin/bash
+# tools/proj-corpus: the projection corpus gate (gates.md, "The projection
+# gates"). `rig check` of every corpus row with two binaries, base and
+# head, through Ripsaw on the host it runs on (burst or pup), then the
+# comparison: counts, every changed verdict, and judge.py for each side.
+#
+#   tools/proj-corpus [-n N] [-t LIMIT] [-k K] [-l LABEL] [--corpus FILE.gz] OUT BASE_RIG HEAD_RIG
+#
+#   -n N         slices (default 1000: about 100 rows, a minute or two a task)
+#   -t LIMIT     Ripsaw's limit per task (default 10m)
+#   -k K         run only slices 1..K of N: a dry run (default all N)
+#   -l LABEL     Ripsaw label (default rig:proj)
+#   --corpus F   the corpus .jsonl.gz to use; it is checked against the same
+#                SHA-256. Without it the file is fetched from the v0.7.4
+#                release into OUT/corpus/ (once).
+#
+# Run it from a Rig checkout on the host: it uses chk.py, judge.py and
+# corrections.json from docs/history/records/2026-12/projection/tools/ of
+# the checkout it lives in. BASE_RIG is the last release's bin/rig, HEAD_RIG
+# the branch's. One Ripsaw job of N tasks; task I checks slice I of N with
+# base, then with head, writing OUT/base/r.III and OUT/head/r.III. A slice
+# already written is skipped, so running the same command again redoes only
+# the slices a dead or timed-out task left out. Ripsaw shares the CPUs with
+# the other jobs on the host: no --on, no --solo.
+#
+# It prints the rows checked, accepted and rejected by each side, the
+# changes by class (base verdict -> head verdict), and every changed
+# verdict with the head's first error; OUT/changes.jsonl has them all, with
+# both sides' errors, and OUT/messages.jsonl the rows rejected by both with
+# other errors. Then judge.py --proj --corrections for each side
+# (OUT/judge-base.txt, OUT/judge-head.txt) and the lines that differ.
+# Verdicts: OK (accepted), OWN (only the loan check's errors), MARK (any
+# other error), CRASH (a signal, a panic, a timeout, an exit other than 0
+# or 1), as judge.py classes them. It exits 0 when every slice of the run
+# was written for both sides, 1 when some are missing; reading the changes
+# against the gate's bar is the reader's.
+set -u
+CORPUS_SHA=c03dd70fffaf3327accde8dc1d58a47c141a86e8aee04eb78cebe23c8f09b883
+CORPUS_URL=https://github.com/shreeve/rig/releases/download/v0.7.4/projection-corpus-v0.7.4.jsonl.gz
+N=1000 T=10m K= L=rig:proj GZ=
+while (($#)); do
+  case $1 in
+    -n) N=$2; shift 2 ;;
+    -t) T=$2; shift 2 ;;
+    -k) K=$2; shift 2 ;;
+    -l) L=$2; shift 2 ;;
+    --corpus) GZ=$2; shift 2 ;;
+    -*) echo "proj-corpus: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+(($# == 3)) || { sed -n '7,7p' "$0" | sed 's/^#   /usage: /' >&2; exit 2; }
+K=${K:-$N}
+[[ $N =~ ^[1-9][0-9]*$ && $K =~ ^[1-9][0-9]*$ ]] && ((K <= N)) || { echo "proj-corpus: -n and -k must be counts, K <= N" >&2; exit 2; }
+abs() { (cd "$(dirname "$1")" && echo "$PWD/$(basename "$1")"); }
+OUT=$1 BASE=$(abs "$2") HEAD=$(abs "$3")
+TOOLS=$(cd "$(dirname "$0")/../docs/history/records/2026-12/projection/tools" && pwd) || exit 2
+for b in "$BASE" "$HEAD"; do [[ -x $b ]] || { echo "proj-corpus: $b is not an executable" >&2; exit 2; }; done
+command -v ripsaw >/dev/null || { echo "proj-corpus: ripsaw is not on PATH" >&2; exit 2; }
+mkdir -p "$OUT/corpus" "$OUT/base" "$OUT/head" && OUT=$(cd "$OUT" && pwd) || exit 2
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+# The corpus: fetched once, checked every run.
+C=$OUT/corpus/all.jsonl
+if [[ ! -s $C ]]; then
+  if [[ -z $GZ ]]; then
+    GZ=$OUT/corpus/projection-corpus-v0.7.4.jsonl.gz
+    if [[ ! -s $GZ ]]; then
+      curl -fsSL -o "$GZ.part" "$CORPUS_URL" && mv "$GZ.part" "$GZ" || { echo "proj-corpus: cannot fetch $CORPUS_URL" >&2; exit 1; }
+    fi
+  fi
+  [[ -s $GZ ]] || { echo "proj-corpus: no corpus at $GZ" >&2; exit 1; }
+  got=$(sha "$GZ")
+  [[ $got == "$CORPUS_SHA" ]] || { echo "proj-corpus: $GZ has SHA-256 $got, not $CORPUS_SHA" >&2; exit 1; }
+  gzip -dc "$GZ" > "$C.part" && mv "$C.part" "$C" || exit 1
+fi
+echo "corpus: $(wc -l < "$C" | tr -d ' ') rows, SHA-256 $CORPUS_SHA"
+echo "base: $BASE ($("$BASE" --version 2>&1 | head -1))"
+echo "head: $HEAD ($("$HEAD" --version 2>&1 | head -1))"
+
+# One task a slice; each side's slice is skipped when already written.
+echo "ripsaw: -l $L -n $K -t $T, slices 1..$K of $N"
+ripsaw run -l "$L" -n "$K" -t "$T" -- sh -c '
+  i=$(printf %03d "$RIPSAW_INDEX")
+  for arm in base head; do
+    [ -e "$2/$arm/r.$i" ] && continue
+    if [ $arm = base ]; then b=$4; else b=$5; fi
+    RIPSAW_COUNT=$1 python3 "$3/chk.py" "$2/corpus/all.jsonl" "$2/$arm/r" "$b" || exit 1
+  done' proj-corpus "$N" "$OUT" "$TOOLS" "$BASE" "$HEAD" </dev/null
+echo "ripsaw: exit $?"
+
+# Join and compare.
+python3 - "$OUT" "$TOOLS" "$K" <<'EOF'
+import sys, os, re, json, glob, collections, subprocess
+out, tools, K = sys.argv[1], sys.argv[2], int(sys.argv[3])
+C = f'{out}/corpus/all.jsonl'
+def join(arm):
+    V, have = {}, set()
+    for f in glob.glob(f'{out}/{arm}/r.*'):
+        m = re.fullmatch(r'r\.(\d+)', os.path.basename(f))
+        if not m: continue
+        have.add(int(m[1]))
+        for l in open(f):
+            i, e = json.loads(l); V[i] = e
+    with open(f'{out}/{arm}.res', 'w') as fo:
+        for i, e in V.items(): fo.write(json.dumps([i, e]) + '\n')
+    return V, have
+OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|while a (read|write) view')
+def kind(e):  # judge.py's
+    if e is None: return 'GONE'
+    if not e: return 'OK'
+    if e[0][0] == 'CRASH': return 'CRASH'
+    return 'OWN' if all(OWN.search(x[1]) for x in e) else 'MARK'
+B, hb = join('base'); H, hh = join('head')
+miss = {a: sorted(set(range(1, K + 1)) - h) for a, h in (('base', hb), ('head', hh))}
+for a, m in miss.items():
+    if m: print(f'{a}: {len(m)} of {K} slices missing: {m[:20]}{" ..." if len(m) > 20 else ""}')
+R = {}; order = []
+for l in open(C):
+    r = json.loads(l); R[r['id']] = r; order.append(r['id'])
+corr = {x['id']: x['corrected'] for x in json.load(open(f'{tools}/corrections.json'))['rows']}
+ids = [i for i in order if i in B and i in H]
+print(f'rows checked by both: {len(ids)}' + (f' (base only {len(set(B) - set(H))}, head only {len(set(H) - set(B))})' if set(B) != set(H) else ''))
+for a, V in (('base', B), ('head', H)):
+    c = collections.Counter(kind(V[i]) for i in ids)
+    print(f'{a}: accepted {c["OK"]}, rejected {len(ids) - c["OK"]} (OWN {c["OWN"]}, MARK {c["MARK"]}, CRASH {c["CRASH"]})')
+tr = collections.Counter(); ch = []; msg = []
+for i in ids:
+    kb, kh = kind(B[i]), kind(H[i])
+    if kb != kh:
+        tr[kb, kh] += 1; r = R[i]
+        ch.append({'id': i, 'base': kb, 'head': kh, 'want_proj': corr.get(i, r['want_proj']), 'fix': r.get('fix'), 'base_errs': B[i], 'head_errs': H[i]})
+    elif B[i] != H[i]:
+        msg.append({'id': i, 'verdict': kb, 'base_errs': B[i], 'head_errs': H[i]})
+with open(f'{out}/changes.jsonl', 'w') as fo:
+    for x in ch: fo.write(json.dumps(x) + '\n')
+with open(f'{out}/messages.jsonl', 'w') as fo:
+    for x in msg: fo.write(json.dumps(x) + '\n')
+print(f'changed verdicts: {len(ch)}; same verdict, other errors: {len(msg)}')
+for (a, b), n in sorted(tr.items()): print(f'  {a} -> {b}: {n}')
+for x in ch:
+    e = x['head_errs'] or x['base_errs']
+    print(f"  {x['id']}  {x['base']} -> {x['head']}  want {x['want_proj']}  {e[0][0] if e else ''}: {e[0][1][:160] if e else ''}")
+J = {}
+for a in ('base', 'head'):
+    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json'], capture_output=True, text=True)
+    open(f'{out}/judge-{a}.txt', 'w').write(p.stdout + p.stderr); J[a] = p.stdout.splitlines()
+d = [f'  - {l}' for l in J['base'] if l not in J['head']] + [f'  + {l}' for l in J['head'] if l not in J['base']]
+print(f'judge.py --proj --corrections: {"the same" if not d else f"{len(d)} lines differ (- base, + head)"}')
+print('\n'.join(d))
+sys.exit(1 if any(miss.values()) else 0)
+EOF
