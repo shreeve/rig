@@ -113,7 +113,12 @@ burst is stopped almost all the time and costs money while up.
 - **Correctness only.** Its numbers are never quiet; time on pup or
   the Mac.
 - **ZFS mounts only** for work folders (`~/cpuq/worktrees/...`; the
-  folders keep the name of cpuq, the scheduler before mete).
+  folders keep the name of cpuq, the scheduler before mete). The one
+  exception is scratch that many tasks write at once: burst-core puts
+  the generated ownership tests' (`RIG_VIEWS_DIR`, each shard's
+  `TMPDIR`) on the tmpfs `/tmp` (95 GB, lost on poweroff), and their
+  shards run under `rig:views`, at most 16 at a time: 190 shards on ZFS
+  once blocked on I/O at load 520, which Ripsaw counts as no CPU.
   Release builds fill the build store: scripts call `store-trim`
   (tools/store-trim) to keep it at 40 GB. A build that fails with no
   error logged: check `zfs list burst` first.
