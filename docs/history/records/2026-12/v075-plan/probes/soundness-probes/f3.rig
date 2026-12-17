@@ -1,0 +1,9 @@
+sub main()
+  a = String("ay")
+  xs = List[Int]()
+  !xs.push(1)
+  !xs.push(2)
+  k = for x in xs
+    t = String("tee")
+    break ?t if x > 1
+  print(k ?? "none")

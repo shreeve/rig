@@ -1,0 +1,9 @@
+obj P
+  name: String
+
+sub g(s: ?String, p: P)
+  print(s, p.name)
+
+sub main()
+  b = P(name: String("bee"))
+  g(b.name, <b)

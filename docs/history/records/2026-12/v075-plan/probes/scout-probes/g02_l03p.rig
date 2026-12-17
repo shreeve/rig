@@ -1,0 +1,20 @@
+# want 3: one arm never, the other returns by `return` and ends in never
+use std.task
+error Bad
+  no
+fun mk(n: Int?) -> Int!Bad
+  return Bad.no if n == 8
+  n ?? 0
+
+sub main()!
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !b.send(7)!
+  x = task.select(
+    (!a).on_recv(|v| panic("a")),
+    (!b).on_recv(|v|
+      return 3 if v == 7
+      panic("x")
+    ),
+  )!
+  print(x)

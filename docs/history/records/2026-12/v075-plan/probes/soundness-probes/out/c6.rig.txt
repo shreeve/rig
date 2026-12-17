@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c6.rig
+oh
+oh
+end
+drop dee
+drop oh
+[exit 0]
+### main 236252c0a RIG_SANITIZE=1
+=== c6.rig
+oh
+oh
+end
+drop dee
+drop oh
+[exit 0]
+### projection --release
+=== c6.rig
+oh
+oh
+end
+drop dee
+drop oh
+[exit 0]

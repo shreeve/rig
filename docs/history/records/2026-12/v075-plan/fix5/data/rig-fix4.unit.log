@@ -1,0 +1,16 @@
+test
++- run test 530 pass, 10 skip, 7 fail (547 total)
+error: 'alloc.test.on Linux a segment that asks for huge pages is never faulted in ahead, and one of small pages is, a page at a time' failed:
+       expected true, found false
+error: 'alloc.test.on Linux a new segment is aligned for huge pages and asks for them while 2 MiB blocks are free, of a heap that faults in ahead or not' failed without output
+error: 'alloc.test.on Linux the first segment of a worker's heap started small keeps small pages for its first 2 MiB, and its next asks for huge pages whole' failed without output
+error: 'alloc.test.on Linux a new segment or large block asks for huge pages while free 2 MiB blocks number its own and 8 more, where a Table asks for none' failed without output
+error: 'alloc.test.on Linux under `madvise` with `defrag` `defer`, where no fault compacts, segments, span segments, large blocks, and Tables ask for huge pages with memory fragmented and no reading' failed without output
+error: 'alloc.test.on Linux under `always` nothing asks for huge pages, what should keep small pages asks for them, and a Table given back asks for nothing again' failed without output
+error: 'alloc.test.on Linux a reading of 8 free 2 MiB blocks or fewer withdraws the advice of every segment, span segment, and Table that asked for huge pages, once, and keeps what they hold' failed without output
+failed command: ./.zig-cache/o/83103b3e736abe3339a3ee3ccce4f9d3/test --cache-dir=./.zig-cache --seed=0x336edb5d --listen=-
+
+Build Summary: 6/8 steps succeeded (1 failed); 530/547 tests passed (10 skipped, 7 failed)
+test transitive failure
++- run test 530 pass, 10 skip, 7 fail (547 total)
+

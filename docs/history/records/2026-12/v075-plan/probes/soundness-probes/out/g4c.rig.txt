@@ -1,0 +1,24 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g4c.rig
+g4c.rig:10:3: error: cannot reassign `b` while a read view of it is still in use
+  b = P(name: String("new"))
+  ^
+g4c.rig:9:26:   note: a read view of `b` is made here
+  !xs.push(?a if c else ?b)
+                         ^
+g4c.rig:11:9:   note: still used here
+  print(xs[0].name)
+        ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== g4c.rig
+g4c.rig:10:3: error: cannot reassign `b` while a read view of it is still in use
+  b = P(name: String("new"))
+  ^
+g4c.rig:9:26:   note: a read view of `b` is made here
+  !xs.push(?a if c else ?b)
+                         ^
+g4c.rig:11:9:   note: still used here
+  print(xs[0].name)
+        ^
+[exit 1]

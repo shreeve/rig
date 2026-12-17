@@ -1,0 +1,236 @@
+diff --git i/src/check/calls.zig w/src/check/calls.zig
+index 898544eac..60cc7eb1b 100644
+--- i/src/check/calls.zig
++++ w/src/check/calls.zig
+@@ -3964,6 +3964,7 @@ pub fn viewedLambdaType(self: *Checker, inf: *Checker.Inference, pattern: TypeId
+     const fails = self.ctx.types.get(f.returns) == .fallible;
+     const m = FlowCheck.beginQuiet(self);
+     self.tentative += 1;
++    ClosureCheck.probe_site = "infer-quiet";
+     const ty = try ClosureCheck.checkLambdaGiven(self, lambda, null, given, fails);
+     self.tentative -= 1;
+     const errors = try FlowCheck.endQuiet(self, m);
+@@ -3995,6 +3996,7 @@ pub fn lambdaLeftUnbound(self: *Checker, inf: *const Checker.Inference, param: S
+         const bit = @as(u64, 1) << @intCast(@min(i, 63));
+         if (reported.* & bit != 0) continue;
+         reported.* |= bit;
++        ClosureCheck.probe_site = "unbound-aloud";
+         _ = try ClosureCheck.checkLambdaGiven(self, l.lambda, null, l.given, l.fails);
+         try self.ctx.putIn(.check, .closures_reported, CompatCheck.nodeId(l.lambda), {});
+     }
+diff --git i/src/check/closures.zig w/src/check/closures.zig
+index e1787987d..2b1731edd 100644
+--- i/src/check/closures.zig
++++ w/src/check/closures.zig
+@@ -77,7 +77,115 @@ pub fn checkLambda(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
+ /// `checkLambda`, where without an `expected` type the parameters
+ /// may take types from `given` (`type_invalid` for none), and the
+ /// result can fail when `fails`.
++pub var probe_site: []const u8 = "?";
++pub var probe: ?bool = null;
++pub fn probeOn() bool {
++    if (probe == null) probe = std.c.getenv("RIG_LAMBDA_PROBE") != null;
++    return probe.?;
++}
++// ---- PROBE: memo of quiet closure checks (scratch, not for landing) ----
++const MemoKey = struct { node: u64, expected: TypeId, fails: bool, under_poison: bool, h: u64 };
++const MemoVal = struct { key: MemoKey, expect: Checker.Expect, given: []const TypeId, caps: []const TypeId, ty: TypeId, never: ?bool };
++pub var memo: std.AutoHashMapUnmanaged(u64, MemoVal) = .empty;
++pub var memo_mode: ?u8 = null; // 0 off, 1 on, 2 verify
++pub var memo_hits: usize = 0;
++pub var memo_misses: usize = 0;
++pub var memo_bad: usize = 0;
++pub fn memoMode() u8 {
++    if (memo_mode == null) {
++        const v = std.c.getenv("RIG_LAMBDA_MEMO");
++        memo_mode = if (v == null or v.?[0] == '0') 0 else if (v.?[0] == '2') 2 else 1;
++    }
++    return memo_mode.?;
++}
++pub fn memoClear() void {
++    memo.clearRetainingCapacity();
++}
++fn capTypes(self: *Checker, node: Sexp) Error!?[]const TypeId {
++    // The types of the outer names the closure captures, looked up as
++    // checkCapture looks them up (from the scope around the closure);
++    // null (no memo) for a capture of a field path.
++    var out: std.ArrayList(TypeId) = .empty;
++    for (sema.captureList(ir.Lambda.captures(node))) |cap| {
++        if (sema.captureValue(cap) != .nil) return null;
++        const nn = sema.captureNameNode(cap) orelse return null;
++        const id = CallCheck.lookupAt(self, self.scope, self.text(nn), srcPos(nn, 0)) orelse return null;
++        try out.append(self.ctx.arena.allocator(), self.ctx.symbols.items[id].ty);
++    }
++    return out.items;
++}
++fn memoHash(k: MemoKey, given: []const TypeId, caps: []const TypeId) u64 {
++    var h = std.hash.Wyhash.init(0);
++    h.update(std.mem.asBytes(&k.node));
++    h.update(std.mem.asBytes(&k.expected));
++    h.update(&.{ @intFromBool(k.fails), @intFromBool(k.under_poison) });
++    h.update(std.mem.sliceAsBytes(given));
++    h.update(std.mem.sliceAsBytes(caps));
++    return h.final();
++}
++
+ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []const TypeId, fails: bool) Error!TypeId {
++    if (probeOn()) std.debug.print("LAMBDA node={d} site={s} quiet={d} expected={} given={d}\n", .{ CompatCheck.nodeId(node), probe_site, self.ctx.quiet, expected != null, given_params.len });
++    probe_site = "?";
++    const mode = memoMode();
++    // Only while the program has no diagnostic at all: a quiet check's
++    // error count reads sets of errors already reported
++    // (`uncaptured_reported`, ...), which the key cannot hold.
++    if (mode == 0 or self.ctx.quiet == 0 or self.ctx.diagnostics.items.len != 0) return checkLambdaGiven0(self, node, expected, given_params, fails);
++    // Captures are checked inside; their types read here are the outer
++    // symbols' (captureNameNode names the outer var for a bare capture).
++    const caps = (try capTypes(self, node)) orelse return checkLambdaGiven0(self, node, expected, given_params, fails);
++    var key: MemoKey = .{ .node = CompatCheck.nodeId(node), .expected = expected orelse sema.type_invalid, .fails = fails, .under_poison = self.expect.under_poison, .h = 0 };
++    key.h = memoHash(key, given_params, caps);
++    if (memo.get(key.h)) |v| if (std.meta.eql(v.key, key) and std.mem.eql(TypeId, v.given, given_params) and std.mem.eql(TypeId, v.caps, caps)) {
++        memo_hits += 1;
++        if (probeOn()) std.debug.print("MEMO-HIT node={d}\n", .{key.node});
++        if (mode == 2) {
++            const d0 = self.ctx.diagnostics.items.len;
++            const ty = try checkLambdaGiven0(self, node, expected, given_params, fails);
++            if (ty != v.ty or self.ctx.diagnostics.items.len != d0 or (v.never != null and v.never.? != self.never_gives)) {
++                memo_bad += 1;
++                std.debug.print("MEMO MISMATCH node={d} ty {d} vs {d} diags {d}\n", .{ key.node, ty, v.ty, self.ctx.diagnostics.items.len - d0 });
++            }
++            return ty;
++        }
++        if (v.never) |n| self.never_gives = n;
++        return v.ty;
++    };
++    memo_misses += 1;
++    if (probeOn()) {
++        if (memo.get(key.h)) |v| {
++            inline for (@typeInfo(Checker.Expect).@"struct".field_names) |fname| {
++                if (!std.meta.eql(@field(v.expect, fname), @field(self.expect, fname))) std.debug.print("MEMO-MISS node={d} expect.{s}\n", .{ key.node, fname });
++            }
++        } else std.debug.print("MEMO-MISS node={d} nokey quiet={d}\n", .{ key.node, self.ctx.quiet });
++    }
++    const d0 = self.ctx.diagnostics.items.len;
++    const ng0 = self.never_gives;
++    self.never_gives = !ng0; // sentinel to see whether the check sets it
++    const ty = try checkLambdaGiven0(self, node, expected, given_params, fails);
++    const set_never: ?bool = if (expected == null) self.never_gives else null;
++    if (expected != null) self.never_gives = ng0;
++    if (self.ctx.diagnostics.items.len == d0) {
++        try memo.put(self.ctx.allocator, key.h, .{ .key = key, .expect = self.expect, .given = try self.ctx.arena.allocator().dupe(TypeId, given_params), .caps = caps, .ty = ty, .never = set_never });
++    }
++    return ty;
++}
++
++fn checkLambdaGiven0(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []const TypeId, fails: bool) Error!TypeId {
++    // PROBE: with the memo on, a closure body starts from a clean
++    // expression context, so its check depends on its own inputs only.
++    const saved_expect = self.expect;
++    defer self.expect = saved_expect;
++    if (memoMode() != 0) self.expect = .{ .under_poison = saved_expect.under_poison };
++    // PROBE: RIG_ARGTYPES_SCOPED gives a closure body its own argType cache.
++    const scoped = std.c.getenv("RIG_ARGTYPES_SCOPED") != null;
++    const saved_args = self.arg_types;
++    if (scoped) self.arg_types = .empty;
++    defer if (scoped) {
++        self.arg_types.deinit(self.ctx.allocator);
++        self.arg_types = saved_args;
++    };
+     const captures = sema.captureList(ir.Lambda.captures(node));
+     const outer = self.scope;
+     const prev = self.enter(node);
+diff --git i/src/check/expr.zig w/src/check/expr.zig
+index 328b9c305..77529a2a9 100644
+--- i/src/check/expr.zig
++++ w/src/check/expr.zig
+@@ -530,7 +530,10 @@ pub fn synthList(self: *Checker, e: Sexp) Error!TypeId {
+             break :blk self.t().invalid_id;
+         },
+         .symbol => self.t().symbol_id,
+-        .lambda => ClosureCheck.checkLambda(self, e, null),
++        .lambda => blk: {
++            ClosureCheck.probe_site = "synth";
++            break :blk ClosureCheck.checkLambda(self, e, null);
++        },
+         .builtin => BuiltinCheck.synthBuiltin(self, e, null),
+         .@"..",
+         => blk: {
+diff --git i/src/check/flow.zig w/src/check/flow.zig
+index e831fecee..33bdc95ae 100644
+--- i/src/check/flow.zig
++++ w/src/check/flow.zig
+@@ -29,6 +29,7 @@ const Projection = @import("projection.zig");
+ 
+ /// `e`'s type, checked only to learn it (`beginQuiet`).
+ pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
++    if (@import("closures.zig").probeOn()) std.debug.print("SYNTHQUIET node={d}\n", .{@import("compat.zig").nodeId(e)});
+     const m = beginQuiet(self);
+     const ty = try PatternCheck.synthExpr(self, e);
+     _ = try endQuiet(self, m);
+diff --git i/src/check/stdforms.zig w/src/check/stdforms.zig
+index 89f6fef37..39c98bb06 100644
+--- i/src/check/stdforms.zig
++++ w/src/check/stdforms.zig
+@@ -4190,6 +4190,7 @@ pub fn chainFnResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?Typ
+     if (f.isKind(.lambda)) {
+         const m = FlowCheck.beginQuiet(self);
+         self.tentative += 1;
++        ClosureCheck.probe_site = "chain-quiet";
+         const fn_ty = try ClosureCheck.checkLambdaGiven(self, f, null, params, false);
+         self.tentative -= 1;
+         if (try FlowCheck.endQuiet(self, m) != 0 or self.isPoison(fn_ty) or self.ctx.types.get(fn_ty) != .function) return null;
+@@ -4233,6 +4234,7 @@ pub fn noOrder(self: *Checker, ty: TypeId) Error!?sema.Lack {
+ pub fn lambdaErrorsQuietly(self: *Checker, f: Sexp, want: TypeId) Error!usize {
+     const m = FlowCheck.beginQuiet(self);
+     self.tentative += 1;
++    ClosureCheck.probe_site = "errors-quiet";
+     _ = try ClosureCheck.checkLambda(self, f, want);
+     self.tentative -= 1;
+     return FlowCheck.endQuiet(self, m);
+@@ -5549,6 +5551,7 @@ pub fn closureQuietly(self: *Checker, f: Sexp, params: []const TypeId, sub: bool
+ /// Closure literal `f` checked as `closureType` checks it, as one that
+ /// can fail when `fails`.
+ pub fn closureAs(self: *Checker, f: Sexp, params: []const TypeId, sub: bool, fails: bool) Error!TypeId {
++    ClosureCheck.probe_site = if (self.ctx.quiet > 0) "closureAs-quiet" else "closureAs";
+     if (!sub) return try ClosureCheck.checkLambdaGiven(self, f, null, params, fails);
+     const returns = if (fails) try self.ctx.intern(.{ .fallible = .{ .ok = self.t().void_id } }) else self.t().void_id;
+     return try ClosureCheck.checkLambda(self, f, try self.ctx.intern(.{ .function = .{ .params = try self.ctx.dupeIds(params), .returns = returns, .is_sub = true } }));
+diff --git i/src/check/views.zig w/src/check/views.zig
+index 9af0e4f0c..da66ef23d 100644
+--- i/src/check/views.zig
++++ w/src/check/views.zig
+@@ -3714,6 +3714,7 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId
+             return if (ty == self.t().int_literal_id) target else ty;
+         },
+         .lambda => {
++            ClosureCheck.probe_site = "contextual";
+             if (self.ctx.types.get(target) == .function) {
+                 const ty = try ClosureCheck.checkLambda(self, e, target);
+                 if (!CompatCheck.sameNode(e, self.expect.viewed_callable) and !CompatCheck.sameNode(e, self.expect.callable_kept)) return ty;
+@@ -3736,6 +3737,7 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId
+                 return target;
+             }
+             if (operand.isKind(.lambda)) {
++                ClosureCheck.probe_site = "contextual-owned";
+                 const ty = try ClosureCheck.ownedClosure(self, operand, ClosureCheck.ownedClosureType(self, target));
+                 if (!CompatCheck.compatible(self.ctx, ty, expected)) try mismatch(self, e, expected, ty);
+                 return ty;
+diff --git i/src/typecheck.zig w/src/typecheck.zig
+index 47a3d6edf..0149edb7d 100644
+--- i/src/typecheck.zig
++++ w/src/typecheck.zig
+@@ -2462,6 +2462,7 @@ pub const Checker = struct {
+     /// A body's statements, checked as `context`; in a `fun`, the last one
+     /// is its value.
+     pub fn checkBody(self: *Checker, body: Sexp, context: Body) Error!void {
++        if (!context.in_closure) @import("check/closures.zig").memoClear();
+         const diag_start = self.ctx.diagnostics.items.len;
+         const rewrap_start = self.rewraps.items.len;
+         try self.checkBodyStmts(body, context);
+@@ -2653,6 +2654,7 @@ pub const Checker = struct {
+             for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
+             self.arg_typed.shrinkRetainingCapacity(typed);
+             self.fallbacks.types.clearRetainingCapacity();
++            @import("check/closures.zig").memoClear();
+             const p = self.ctx.parser.?;
+             try p.byteLiterals(slot, self.bytes.items[bytes..]);
+             self.bytes.shrinkRetainingCapacity(bytes);

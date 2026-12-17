@@ -1,0 +1,13 @@
+obj V
+  s: ?String
+  n: Int
+
+obj W
+  p: ?[4]Int
+
+sub main()
+  t = String("hello")
+  v = V(s: ?t, n: 3)
+  arr = [1, 2, 3, 4]
+  w = W(p: ?arr)
+  print(v.s, v.n, w.p[2])

@@ -1,0 +1,11 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a22_match_opt.rig:9:5: error: `none` is the absent optional and cannot be used as a name
+    none => print("none")
+    ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a22_match_opt.rig:7:9: error: cannot `match` on a value of type `(?Int)?`, which may be `none`: take the value out first, `if find(?xs) as v`, and match `v`
+  match find(?xs)
+        ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a22_match_opt.rig:9:5: error: this arm never runs: the arms before it cover every value
+    none => print("none")
+    ^~~~
+exit=1

@@ -1,0 +1,8 @@
+obj U
+  name: String
+  nick: String?
+
+sub main()
+  u = U(name: String("Ada Lovelace"), nick: String("ada"))
+  shown = u.nick ?? u.name
+  print(shown)

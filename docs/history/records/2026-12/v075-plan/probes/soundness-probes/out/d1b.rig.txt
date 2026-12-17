@@ -1,0 +1,15 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d1b.rig
+d1b.rig:9:21: error: a view of the temporary `<b` outlives its statement, which drops it; bind the value to a name first
+  k = ?(a if c else <b).name
+                    ^
+d1b.rig:9:3:   note: `k` still holds it after the statement
+  k = ?(a if c else <b).name
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d1b.rig
+d1b.rig:9:21: error: incompatible types `?P` and `P`
+  k = ?(a if c else <b).name
+                    ^
+[exit 1]

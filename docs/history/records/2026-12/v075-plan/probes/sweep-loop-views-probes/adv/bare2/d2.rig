@@ -1,0 +1,13 @@
+obj L
+  a: Int
+  h: Int
+
+fun f[T: Copy](xs: ?[3]T) -> ?T
+  k: ?T = ?xs[0]
+  for x in xs
+    k = x
+  k
+
+sub main()
+  p = [L(a: 1, h: 2), L(a: 3, h: 4), L(a: 5, h: 6)]
+  print(f(?p).h)

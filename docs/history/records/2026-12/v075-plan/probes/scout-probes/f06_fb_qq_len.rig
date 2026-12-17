@@ -1,0 +1,8 @@
+fun fb(v: ?List[Int], k: Bool) -> (?List[Int])?
+  v if k else none
+
+sub main()
+  q = List([1, 2, 3])
+  r = List([4])
+  z = ?r
+  print((fb(?q, true) ?? z).len, (fb(?q, false) ?? z).len)

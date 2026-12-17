@@ -1,0 +1,17 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+fun grow(xs: !List[Int]) -> Int
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  xs.len
+
+obj H
+  a: Int
+  b: Int
+
+sub main()
+  xs = List([11, 22])
+  h = H(a: at(?xs), b: grow(!xs))
+  print(h.a, h.b)

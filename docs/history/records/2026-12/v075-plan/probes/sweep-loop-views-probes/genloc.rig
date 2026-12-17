@@ -1,0 +1,7 @@
+fun first[T: Copy](xs: ?[3]T) -> ?T
+  x = xs[0]
+  return ?x
+
+sub main()
+  a = [1, 2, 3]
+  print(first(?a))

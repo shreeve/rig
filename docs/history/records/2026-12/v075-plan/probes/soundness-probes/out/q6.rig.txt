@@ -1,0 +1,12 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q6.rig
+q6.rig:8:3: error: cannot reassign `a` while a read view of it is still in use
+  a = String("zz")
+  ^
+q6.rig:6:10:   note: a read view of `a` is made here
+    1 => a
+         ^
+q6.rig:9:9:   note: still used here
+  print(k)
+        ^
+[exit 1]

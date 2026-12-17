@@ -1,0 +1,14 @@
+obj R
+  name: String
+
+fun nm(o: ?(R?)) -> (?String)? from o
+  if o as x
+    x.name
+  else
+    none
+
+sub main()
+  o: R? = R(name: String("oh"))
+  k = nm(?o)
+  o = none
+  print(k ?? "none")

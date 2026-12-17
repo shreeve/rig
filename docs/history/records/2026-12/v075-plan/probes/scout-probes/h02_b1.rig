@@ -1,0 +1,7 @@
+fun get(k: Int) -> Int?
+  k if k > 0 else none
+
+sub main()
+  x = get(3)
+  x = x ?? return
+  print(x + 1)

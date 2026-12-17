@@ -1,0 +1,15 @@
+obj R
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+fun g() -> Int?
+  o: R? = R(name: String("oh"))
+  k = ?o?
+  print(k.name)
+  print("after")
+  1
+
+sub main()
+  print(g() ?? 0)

@@ -1,0 +1,18 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g3.rig
+g3.rig:6:3: error: cannot assign to `w.name` while a read view of `w` is still in use
+  w.name = String("zz")
+  ^
+g3.rig:5:9:   note: a read view of `w` is made here
+  k = ?(w if c else b).name
+        ^
+g3.rig:7:9:   note: still used here
+  print(k)
+        ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== g3.rig
+g3.rig:5:21: error: incompatible types `!P` and `P`
+  k = ?(w if c else b).name
+                    ^
+[exit 1]

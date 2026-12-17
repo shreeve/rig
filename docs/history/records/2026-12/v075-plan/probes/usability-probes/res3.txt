@@ -1,0 +1,70 @@
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u02fix.rig
+guest
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u03clone.rig
+u03clone.rig:8:3: error: cannot change `cache` while a read view of it is still in use
+  !cache.put(1, R(name: String("new")))
+  ^
+u03clone.rig:7:8:   note: a read view of `cache` is made here
+  x = +cache.get(1)
+       ^
+u03clone.rig:9:6:   note: still used here
+  if x as y
+     ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u03fix.rig
+cached
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u04.rig
+local
+local
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u06.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u06b.rig
+u06b.rig:9:18: error: `p` is for use: the `match` that binds it reads `r` with no `?`; to keep it in `who`, write `?p`, or `match ?r`
+    .found(p) => p
+                 ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u07.rig
+u07.rig:7:13: error: cannot make a view of `u.nick ?? u.name`: it may be `u.nick`, a value a name holds, which a view of the branching value would copy; view each branch: `?u.name`, and what it unwraps in a header, `if ?u.nick as x`
+  shown = ?(u.nick ?? u.name)
+            ^~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u10q.rig
+u10q.rig:14:24: error: type mismatch: expected `C`, got `?C`; only a value that copies is copied out of a view, and `C` owns a resource: pass it on as a view where it goes (`?C` or `!C`)
+  cfg = load("") catch ?dflt
+                       ^~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u10v.rig
+localhost
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u12.rig
+u12.rig:9:12: error: cannot make a view of `u.addr ?? home`: it may be `u.addr`, a value a name holds, which a view of the branching value would copy; view each branch: `?home`, and what it unwraps in a header, `if ?u.addr as x`
+  city = ?(u.addr ?? home).city
+           ^~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u13.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u15.rig
+3
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u16.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u17.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u_lit.rig
+lit
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u_lit2.rig
+lit
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r2/u_lit3.rig
+u_lit3.rig:4:19: error: incompatible types `String` and `Static`; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`
+  k = t if c else "lit"
+                  ^
+[exit 0]

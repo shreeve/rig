@@ -1,0 +1,10 @@
+obj P
+  name: String
+
+sub main()
+  a = P(name: String("ay"))
+  b = P(name: String("bee"))
+  c = a.name.len > 5
+  xs = List()
+  !xs.push(?a if c else ?b)
+  print(xs[0].name)

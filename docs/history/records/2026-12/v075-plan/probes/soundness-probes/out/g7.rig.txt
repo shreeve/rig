@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g7.rig
+g7.rig:15:23: error: type mismatch: expected `R`, got `?R`; only a value that copies is copied out of a view, and `R` owns a resource: pass it on as a view where it goes (`?R` or `!R`)
+  print((mk(ok) catch ?r).name)
+                      ^~
+[exit 1]
+### main RIG_SANITIZE=1
+=== g7.rig
+g7.rig:15:23: error: type mismatch: expected `R`, got `?R`; only a value that copies is copied out of a view, and `R` owns a resource: pass it on as a view where it goes (`?R` or `!R`)
+  print((mk(ok) catch ?r).name)
+                      ^~
+[exit 1]

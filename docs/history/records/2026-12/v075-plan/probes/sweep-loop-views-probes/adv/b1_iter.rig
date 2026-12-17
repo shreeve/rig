@@ -1,0 +1,32 @@
+obj L
+  a: Int
+  h: Int
+
+obj Gen[T: Copy]
+  v: T
+  n: Int
+
+  fun next(!@) -> T?
+    return none if @n >= 3
+    @n += 1
+    @v
+
+called fun f[T: Copy](it: !Gen[T], d: Int) -> ?T
+  if d > 0
+    return f(!it, d - 1)
+  for x in !it
+    return ?x
+  ?it.v
+
+called fun clobber(n: Int) -> Int
+  buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+  s = 0
+  for v in buf
+    s += v
+  s + (clobber(n - 1) if n > 0 else 0)
+
+sub main()
+  g = Gen(v: L(a: 7, h: 8), n: 0)
+  r = f(!g, 2)
+  k = clobber(10)
+  print(r.a, r.h, k)

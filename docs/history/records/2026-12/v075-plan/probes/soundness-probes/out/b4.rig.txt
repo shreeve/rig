@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b4.rig
+b4.rig:9:3: error: cannot reassign `a` while a read view of it is still in use
+  a = String("new")
+  ^
+b4.rig:7:11:   note: a read view of `a` is made here
+    break ?a if i > 2
+          ^
+b4.rig:10:9:   note: still used here
+  print(k)
+        ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b4.rig
+b4.rig:9:3: error: cannot reassign `a` while a read view of it is still in use
+  a = String("new")
+  ^
+b4.rig:7:11:   note: a read view of `a` is made here
+    break ?a if i > 2
+          ^
+b4.rig:10:9:   note: still used here
+  print(k)
+        ^
+[exit 1]

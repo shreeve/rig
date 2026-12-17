@@ -1,0 +1,5 @@
+sub main()
+  t = String("tee")
+  c = t.len > 5
+  k: String = t if c else "lit"
+  print(k)

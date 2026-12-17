@@ -1,0 +1,15 @@
+obj P
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+sub main()
+  a = P(name: String("ay"))
+  b = P(name: String("bee"))
+  n = 2
+  k = ?match n
+    1 => a
+    _ => b
+  print(k.name)
+  print("end")

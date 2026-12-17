@@ -1,0 +1,10 @@
+sub main()
+  a = String("ay")
+  b = String("bee")
+  i = 0
+  k = loop
+    i += 1
+    break ?a if i > 2
+    break ?b if i > 5
+  a = String("new")
+  print(k)

@@ -1,0 +1,8 @@
+fun f[T: Copy](v: ?Simd[T, 4]) -> ?T
+  for x in v
+    return ?x
+  ?v[0]
+
+sub main()
+  s = Simd[Int, 4]([1, 2, 3, 4])
+  print(f(?s))

@@ -1,0 +1,12 @@
+c_VO/c_VO.rig:17:13: error: cannot return a view of `x`, which belongs to this function
+    return ?x
+            ^
+c_VO/c_VO.rig:16:7:   note: `x` is local to this function
+  for x in xs
+      ^
+c_VO/c_VO.rig:22:13: error: cannot return a view of `x`, which belongs to this function
+    return ?x
+            ^
+c_VO/c_VO.rig:21:7:   note: `x` is local to this function
+  for x in xs
+      ^

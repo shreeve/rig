@@ -1,0 +1,16 @@
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w7.rig
+w7.rig:13:8: error: `+x` cannot clone a `W`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it
+  v = +w
+       ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w8.rig
+w8.rig:10:7: error: `a` owns an `R`, which can't be copied by `=`: write `<a` to move it or `?a` to view it
+  w = a if a.n > 1 else b
+      ^
+w8.rig:10:25: error: `b` owns an `R`, which can't be copied by `=`: write `<b` to move it or `?b` to view it
+  w = a if a.n > 1 else b
+                        ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w9.rig
+anon
+[exit 0]

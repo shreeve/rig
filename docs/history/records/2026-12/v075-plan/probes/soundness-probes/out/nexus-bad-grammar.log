@@ -1,0 +1,13 @@
+Reading grammar from bad.grammar
+   Lexer: 142 tokens, 110 rules, 214 DFA states
+   Parser: 135 rules, 1 start symbols
+bad.grammar:1416:12: error: undeclared conflict: reduce unary → "?" unary over infix("*" "/" "%" "*%") → unary  (49)
+    state 214, on $end
+      unary → "?" unary •   (reduce)
+      infix("*" "/" "%" "*%") → unary •   (reduce)
+      example: "?" unary • $end
+the grammar's conflicts are now:
+
+@conflicts
+    reduce unary → "?" unary over infix("*" "/" "%" "*%") → unary  49  # <reason>
+exit 1

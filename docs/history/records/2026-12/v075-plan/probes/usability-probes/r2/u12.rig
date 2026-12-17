@@ -1,0 +1,14 @@
+obj A
+  city: String
+
+obj U
+  addr: A?
+
+sub show(u: ?U)
+  home = A(city: String("Paris"))
+  city = ?(u.addr ?? home).city
+  print(city)
+
+sub main()
+  u = U(addr: none)
+  show(?u)

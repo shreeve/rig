@@ -50,7 +50,7 @@ which is the owner-approved breaking change with counts; check cost bar 0.15% me
   - optional: the ~450-line emit.zig cleanup.
   - generator fix: test/views part.while writes `break` after `return` (unreachable code); 24 rows known as
     `gen-break-after-return` (12 class 4, 12 class 9) until fixed.
-  - stays 0.8 (owner's earlier calls, to confirm in the final audit): nested closures' exponential check time;
+  - stays 0.8 [superseded 2026-12-16: closures fix (a) and payload constants go into 0.7.5; see the end] (owner's earlier calls, to confirm in the final audit): nested closures' exponential check time;
     nested variant patterns ("come later" error).
 
 ## Added 2026-12-15 (owner: "Ship 0.7.4 with it, fix in 0.7.5")
@@ -116,3 +116,69 @@ the same Zig as the per-branch spelling; independent review per PR.
   OWNER APPROVED (2026-12-15 22:49, typed in the lead session: "approve the default"): in 0.7.5 (item 6), bind concrete Copy
   loop elements over a read view in place too, so `for x in xs: return ?x` is accepted at Int as it is generically;
   bare use still copies plain data; update the SPEC table row and the oracle to match. Non-breaking.
+
+## Owner 2026-12-16 (relayed review, owner asked to follow it)
+- Item 1 target: with the rule on, reject the 256; keep the 132 (89 + 43 cview) accepted, with regression tests.
+- Every newly required `?` must be explainable from the three teaching sentences (kept exactly).
+- Report the marks item 1 adds in std, docs, bench, Trig, loco; items 2-4 report the marks `?if`/`?match`/`?loop` remove.
+- Objective: the smallest number of explicit marks that makes consequential ownership decisions visible and predictable.
+- Do not reopen the fundamental design.
+
+## OWNER APPROVED 2026-12-16 (pasted in the lead session): item 1's two defaults
+1. The three hand tests (ownership-names h98e s1_find / s2_call / s2_fld) become `fail` cases.
+2. Siblings of D stay rejected, tested, with a MIGRATING line.
+Plus: positive and negative regression tests for both cases, including both legitimate placements of `?` (`?v` at the keep
+and `?` on the header/subject); confirm neither placement lets a kept view outlive its owner.
+Principle (owner, for all of 0.7.5 and after): "The complexity of an expression should never change the ownership rules
+governing it." Nesting, intermediate calls, pattern matching and control flow all obey the same underlying principles.
+
+## OWNER DECIDED 2026-12-16 (pasted in the lead session): item 10 = option 2
+Land the checker cuts and the row 9b runtime fix; accept the remaining ~0.47% check-instruction cost in the slow-rows
+ledger, subject to the final 15-round measurement with CIs, no meaningful wall-clock regression, no generated-code
+penalty. Before closing the redesign question: say whether it would materially simplify the architecture, improve
+correctness, reduce maintenance, or make items 2-4 substantially easier; if so, present that case separately; otherwise
+document the opportunity and proceed. 0.15% stays an aspiration. Verify items 1 and 10 together (both edit views.zig);
+reconcile the loco failure (pre-existing walk.rig:435 on main) with the clean count.
+Principle: "relentless about performance without becoming prisoners of arbitrary performance thresholds. Prioritize
+correctness, simplicity, predictable ownership semantics and the performance of the programs our users actually run."
+
+## OWNER 2026-12-16 (pasted in the Rig coordinator's session, relayed verbatim; release upload awaits his direct OK here)
+"Approve all three defaults, with these clarifications.
+1. Estimate both independently. Prioritize eliminating exponential checking behavior in nested closures. I'd like to
+understand its root cause and the architectural implications, even if the complete fix is deferred. Include nested
+variant patterns in 0.7.5 if straightforward and low-risk.
+2. Measure fix5 against both the current baseline and fix4 using matched hardware and workloads. Evaluate memory
+savings, execution time and confidence intervals together.
+3. Attach the projection corpus to the v0.7.4 GitHub release. Include a SHA-256 checksum and document how to
+regenerate, retrieve and verify it. Retain the generator and essential regression cases in the repository.
+Continue with items 1 and 10 as planned.
+Our goal is to finish 0.7.x with a clean, coherent and thoroughly verified foundation. Avoid expanding the scope
+unnecessarily, but take genuine architectural weaknesses seriously."
+Also: a write-up of the nested-closure root cause and the architectural lesson, for a future compiler design.
+
+## OWNER 2026-12-16 (typed in the Rig coordinator's session, relayed): #1526 "Merge, then fix"
+Merge #1526 (item 10 cuts + clone/compare/hash emit) on the usual bar; it makes checking faster and does not add to the
+generated-code cost main already has. Then the no-cost inlining-count fix (one walker, a rewritten LIR copy for bodies
+holding a projected read) as a follow-up.
+### RELEASE BLOCKERS for 0.7.5 (the release may not ship until each is done)
+- [ ] Inlining-count fix: Trig's rule-on release Zig equals rule-off (but the 4 no-op drops); Compiler release-check
+      instructions rule on vs off within noise (slow-rows 9b closed).
+
+## Status at the hand-over (2026-12-16, the owner moved the project to another machine and AI)
+- Item 1 (missing marks): landed, #1524.
+- Item 10 (cost): #1526 (cuts, emit of projected clones/compares/hash, the `Tok.eof == r.name` fix). The owner accepted
+  the remaining ~0.48% check cost (option 2), 0.15% kept as an aspiration.
+- RELEASE BLOCKER, open: the inlining count ([INLINE-COUNT-status.md](INLINE-COUNT-status.md), patch in item10/).
+- Closures (row 29): [CLOSURES-root-cause.md](CLOSURES-root-cause.md), [CLOSURES-sites.md](CLOSURES-sites.md);
+  includes a found bug (a per-node argument-type cache not cleared inside a closure: `rig check` passes, the build
+  fails internally). Fix (a) is 4-6 h; the owner approved it on 2026-12-16 (below). Nested variants and payload constants (row 30):
+  [NESTED-VARIANTS.md](NESTED-VARIANTS.md) (constants: yes, 3-5 h; nested patterns with fields: 0.8).
+- fix5 vs fix4 (slow row 3): not measured on matched hardware (pup's huge pages fragmented):
+  [FIX5-report.md](FIX5-report.md), patches in fix5/.
+
+## OWNER APPROVED 2026-12-16 (typed in the Rig session: "Approve the defaults")
+1. Nested closures: fix (a) goes into 0.7.5, if Trig's `rig check` is no slower.
+2. Constants in variant payloads (`.circle(K)`) go into 0.7.5; nested variant patterns with fields wait for 0.8.
+3. Item 1's cause C (`w = !dp` used as a branch) is rejected in the join PR, with the `?` fix-it.
+4-6. #1527: its rules.md changes (the "Owner's principles" section) approved; its two principles stay in rules.md,
+     not CORE.md; the panic-drops decision stays in the backlog until it is built.

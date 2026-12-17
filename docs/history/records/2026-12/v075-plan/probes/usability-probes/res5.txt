@@ -1,0 +1,60 @@
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w1.rig
+w1.rig:4:15: error: `t` owns a `String`, which can't be copied by `=`: write `<t` to move it, `+t` to clone it, or `?t` to view it
+  k: String = t if c else "lit"
+              ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w1b.rig
+lit
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w1c.rig
+lit
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w1d.rig
+w1d.rig:3:19: error: `nick` owns a `String?`, which can't be copied by `=`: write `<nick` to move it, `+nick` to clone it, or `?nick` to view it
+  label: String = nick ?? "anon"
+                  ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w1e.rig
+lit
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w2.rig
+w2.rig:11:8: error: `+x` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it
+  x = +mk(1)
+       ^~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w2b.rig
+w2b.rig:13:9: error: `+x` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it
+  x = +(?a if c else ?mk(2))
+        ^~~~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w2c.rig
+w2c.rig:13:9: error: `+x` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it
+  x = +(a if c else mk(2))
+        ^~~~~~~~~~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w2d.rig
+w2d.rig:13:8: error: `+x` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it
+  x = +a if c else mk(2)
+       ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w3.rig
+none
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w4.rig
+w4.rig:10:17: error: incompatible types `?String` and `String`
+    .missing => +dflt
+                ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w4b.rig
+ada
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w5.rig
+w5.rig:9:5: error: `a` owns a `P`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it
+    a
+    ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r4/w6.rig
+w6.rig:4:9: error: cannot make a view of `oi ?? x`: it may be `oi`, a value a name holds, which a view of the branching value would copy; view each branch: `?x`, and what it unwraps in a header, `if ?oi as x`
+  k = ?(oi ?? x)
+        ^~~~~~~
+[exit 0]

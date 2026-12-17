@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c4.rig
+c4.rig:12:12: error: cannot change `w` while a read view of `w.o` is still in use
+    reset(!w)
+           ^
+c4.rig:11:7:   note: a read view of `w.o` is made here
+  if ?w.o as x
+      ^
+c4.rig:13:11:   note: still used here
+    print(x.name)
+          ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c4.rig
+c4.rig:12:12: error: cannot change `w` while a read view of `w.o` is still in use
+    reset(!w)
+           ^
+c4.rig:11:7:   note: a read view of `w.o` is made here
+  if ?w.o as x
+      ^
+c4.rig:13:11:   note: still used here
+    print(x.name)
+          ^
+[exit 1]

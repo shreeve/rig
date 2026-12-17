@@ -1,0 +1,15 @@
+obj C
+  port: Int
+  host: String
+
+error E
+  missing
+
+fun load(path: ?String) -> C!
+  return E.missing if path.len == 0
+  C(port: 80, host: String("h"))
+
+sub main()
+  dflt = C(port: 8080, host: String("localhost"))
+  cfg = +(load("") catch dflt)
+  print(cfg.port, cfg.host)

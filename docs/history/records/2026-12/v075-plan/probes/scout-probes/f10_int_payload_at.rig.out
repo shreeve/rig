@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/f10_int_payload_at.rig:11:9: error: type mismatch: expected `?Int`, got `Int`
+    .at(3) => print("three")
+        ^
+exit=1

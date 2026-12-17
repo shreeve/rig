@@ -1,0 +1,14 @@
+obj L
+  a: Int
+  h: Int
+
+fun f[T: Copy](m: ?Map[Int, T]) -> (?T)? from m
+  for v in m.values()
+    return ?v
+  none
+
+sub main()
+  m = Map[Int, L]()
+  !m.put(1, L(a: 1, h: 2))
+  if f(?m) as p
+    print(p.h)

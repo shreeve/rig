@@ -1,0 +1,9 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q8.rig
+q8.rig:7:13: error: cannot reassign `a` while a read view of it is still in use
+      defer a = String("zz")
+            ^
+q8.rig:8:7:   note: a read view of `a` is made here
+      a
+      ^
+[exit 1]

@@ -1,0 +1,10 @@
+obj R
+  name: String
+
+sub main()
+  xs = List[R?]()
+  !xs.push(R(name: String("oh")))
+  d = R(name: String("dee"))
+  print((xs[0] ?? d).name)
+  k = (?xs[0] ?? ?d).name
+  print(k)

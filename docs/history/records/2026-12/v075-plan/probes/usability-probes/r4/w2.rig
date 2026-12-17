@@ -1,0 +1,12 @@
+obj R
+  n: Int
+
+  drop(!@)
+    print("drop", @n)
+
+fun mk(n: Int) -> R
+  R(n: n)
+
+sub main()
+  x = +mk(1)
+  print("x", x.n)

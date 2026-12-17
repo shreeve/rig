@@ -1,0 +1,10 @@
+fun at[T](xs: ?List[T]) -> ?T
+  ?xs[0]
+
+sub main()
+  xs = List([11, 22])
+  x = at(?xs)
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  print(x)

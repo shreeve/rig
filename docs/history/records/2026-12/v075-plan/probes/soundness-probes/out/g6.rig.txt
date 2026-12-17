@@ -1,0 +1,10 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g6.rig
+lit
+[exit 0]
+### main RIG_SANITIZE=1
+=== g6.rig
+g6.rig:4:21: error: incompatible types `String` and `Static`; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`
+  k = ?(s if c else "lit")
+                    ^
+[exit 1]

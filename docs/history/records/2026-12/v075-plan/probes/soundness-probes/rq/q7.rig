@@ -1,0 +1,6 @@
+sub main()
+  a = String("ay")
+  c = a.len > 0
+  k = ?if c
+    a
+  print(k)

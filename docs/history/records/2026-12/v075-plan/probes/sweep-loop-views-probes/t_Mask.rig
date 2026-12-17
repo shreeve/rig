@@ -1,0 +1,118 @@
+obj Small
+  a: Int
+
+obj Large
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+  e: Int
+  f: Int
+  g: Int
+  h: Int
+
+type A4 = [4]Int
+type SV = ?{Shape}
+
+obj VO
+  s: ?String
+  n: Int
+
+api Shape
+  fun area(?@) -> Float
+
+obj Sq: Shape
+  side: Float
+
+  fun area(?@) -> Float
+    @side * @side
+
+fun mkL(n: Int) -> Large
+  Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+fun ox(n: Int) -> Int?
+  n
+
+fun ol(n: Int) -> Large?
+  mkL(n)
+
+fun mk(n: Int) -> Simd[Bool, 32]
+  w = Simd[Int, 32].splat(n)
+  w == 11
+
+# Loops over a view of an array; returns slot 1, recursing d times first.
+called fun la[T: Copy](xs: ?[3]T, d: Int) -> ?T
+  if d > 0
+    return la(xs, d - 1)
+  n = 0
+  for x in xs
+    if n == 1
+      return ?x
+    n += 1
+  ?xs[0]
+
+called fun ll[T: Copy](xs: ?List[T], d: Int) -> ?T
+  if d > 0
+    return ll(xs, d - 1)
+  n = 0
+  for x in xs
+    if n == 1
+      return ?x
+    n += 1
+  ?xs[0]
+
+called fun ls[T: Copy](xs: ?[3]T, d: Int) -> ?T
+  if d > 0
+    return ls(xs, d - 1)
+  n = 0
+  for x in ?xs[..]
+    if n == 1
+      return ?x
+    n += 1
+  ?xs[0]
+
+called fun lsp[T: Copy](xs: []T, d: Int) -> ?T
+  if d > 0
+    return lsp(xs, d - 1)
+  n = 0
+  for x in xs
+    if n == 1
+      return ?x
+    n += 1
+  ?xs[0]
+
+called fun ix[T: Copy](xs: ?[3]T) -> ?T
+  ?xs[1]
+
+called fun clobber(n: Int) -> Int
+  buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+  s = 0
+  for v in buf
+    s += v
+  s + (clobber(n - 1) if n > 0 else 0)
+
+sub main()
+  t0 = String("s10")
+  t1 = String("s11")
+  t2 = String("s12")
+  q0 = Sq(side: 10.0)
+  q1 = Sq(side: 11.0)
+  q2 = Sq(side: 12.0)
+  a: [3]Simd[Bool, 32] = [mk(10), mk(11), mk(12)]
+  l = List[Simd[Bool, 32]]()
+  !l.push(a[0])
+  !l.push(a[1])
+  !l.push(a[2])
+  va = la(?a, 3)
+  vl = ll(?l, 3)
+  vs = ls(?a, 3)
+  vp = lsp(?a[..], 3)
+  vi = ix(?a)
+  k = clobber(20)
+  print("Mask", k)
+  print(va.bits())
+  print(vl.bits())
+  print(vs.bits())
+  print(vp.bits())
+  print(vi.bits())
+  print(q0.side + q1.side + q2.side, t0, t1, t2)

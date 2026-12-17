@@ -1,0 +1,10 @@
+obj P
+  name: String
+
+fun f(a: ?P, z: ?P, c: Bool) -> ?String from z
+  (a if c else z).name
+
+sub main()
+  x = P(name: String("ay"))
+  k = f(?x, ?x, true)
+  print(k)

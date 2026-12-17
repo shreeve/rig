@@ -1,0 +1,8 @@
+fun g[T](a: ?T, b: T, c: Bool) -> Int
+  x = ?(a if c else b)
+  0
+
+sub main()
+  s = String("s")
+  print(g(?s, String("t"), true))
+  print(g(3, 4, true))

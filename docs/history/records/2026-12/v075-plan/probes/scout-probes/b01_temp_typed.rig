@@ -1,0 +1,10 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+fun mk() -> List[Int]
+  List([11, 22])
+
+sub main()
+  x: ?Int = at(?mk())
+  junk = List([1, 2, 3, 4, 5, 6, 7, 8])
+  print(x, junk.len)

@@ -1,0 +1,4 @@
+sub main()
+  age: Int? = none
+  a = age ?? 0
+  print(a)

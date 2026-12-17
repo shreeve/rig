@@ -1,0 +1,160 @@
+== t_ApiView.rig 
+ApiView 13440
+121.0
+121.0
+121.0
+121.0
+121.0
+33.0 s10 s11 s12
+== t_ApiView.rig --release
+ApiView 13440
+121.0
+121.0
+121.0
+121.0
+121.0
+33.0 s10 s11 s12
+== t_Arr4.rig 
+Arr4 13440
+11 4
+11 4
+11 4
+11 4
+11 4
+33.0 s10 s11 s12
+== t_Arr4.rig --release
+Arr4 13440
+11 4
+11 4
+11 4
+11 4
+11 4
+33.0 s10 s11 s12
+== t_Int.rig 
+Int 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_Int.rig --release
+Int 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_Large.rig 
+Large 13440
+11 111
+11 111
+11 111
+11 111
+11 111
+33.0 s10 s11 s12
+== t_Large.rig --release
+Large 13440
+11 111
+11 111
+11 111
+11 111
+11 111
+33.0 s10 s11 s12
+== t_Mask.rig 
+Mask 13440
+4294967295
+4294967295
+4294967295
+4294967295
+4294967295
+33.0 s10 s11 s12
+== t_Mask.rig --release
+Mask 13440
+4294967295
+4294967295
+4294967295
+4294967295
+4294967295
+33.0 s10 s11 s12
+== t_OptInt.rig 
+OptInt 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_OptInt.rig --release
+OptInt 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_OptLarge.rig 
+OptLarge 13440
+111
+111
+111
+111
+111
+33.0 s10 s11 s12
+== t_OptLarge.rig --release
+OptLarge 13440
+111
+111
+111
+111
+111
+33.0 s10 s11 s12
+== t_Small.rig 
+Small 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_Small.rig --release
+Small 13440
+11
+11
+11
+11
+11
+33.0 s10 s11 s12
+== t_StrView.rig 
+StrView 13440
+s11
+s11
+s11
+s11
+s11
+33.0 s10 s11 s12
+== t_StrView.rig --release
+StrView 13440
+s11
+s11
+s11
+s11
+s11
+33.0 s10 s11 s12
+== t_ViewObj.rig 
+ViewObj 13440
+s11 11
+s11 11
+s11 11
+s11 11
+s11 11
+33.0 s10 s11 s12
+== t_ViewObj.rig --release
+ViewObj 13440
+s11 11
+s11 11
+s11 11
+s11 11
+s11 11
+33.0 s10 s11 s12

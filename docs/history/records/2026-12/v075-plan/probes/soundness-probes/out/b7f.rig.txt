@@ -1,0 +1,34 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b7f.rig
+b7f.rig:12:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.push(none)
+  ^
+b7f.rig:8:10:   note: a read view of `xs` is made here
+  k = if xs[0] as x
+         ^
+b7f.rig:16:9:   note: still used here
+  print(k.name)
+        ^
+b7f.rig:13:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.push(none)
+  ^
+b7f.rig:8:10:   note: a read view of `xs` is made here
+  k = if xs[0] as x
+[exit 1]
+### main RIG_SANITIZE=1
+=== b7f.rig
+b7f.rig:12:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.push(none)
+  ^
+b7f.rig:8:10:   note: a read view of `xs` is made here
+  k = if xs[0] as x
+         ^
+b7f.rig:16:9:   note: still used here
+  print(k.name)
+        ^
+b7f.rig:13:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.push(none)
+  ^
+b7f.rig:8:10:   note: a read view of `xs` is made here
+  k = if xs[0] as x
+[exit 1]

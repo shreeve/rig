@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c14.rig
+c14.rig:11:7: error: cannot return a view of `o`, which belongs to this function
+  if ?o as x
+      ^
+c14.rig:10:3:   note: `o` is local to this function
+  o: R? = R(name: String("oh"))
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c14.rig
+c14.rig:6:12: error: returning a view of `x.name` keeps it, so it is written `?x.name`
+    return x.name
+           ^~~~~~
+c14.rig:12:12: error: returning a view of `x.name` keeps it, so it is written `?x.name`
+    return x.name
+           ^~~~~~
+[exit 1]

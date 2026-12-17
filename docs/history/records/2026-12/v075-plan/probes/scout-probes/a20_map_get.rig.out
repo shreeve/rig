@@ -1,0 +1,11 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a20_map_get.rig:6:7: error: cannot change `m` while a read view of it is still in use
+      !m.put(i, i)
+      ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a20_map_get.rig:4:6:   note: a read view of `m` is made here
+  if m.get(1) as v
+     ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a20_map_get.rig:7:11:   note: still used here
+    print(v)
+          ^
+exit=1

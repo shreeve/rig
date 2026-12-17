@@ -1,0 +1,10 @@
+fun f[T: Copy](xs: ?[3]T, ys: ?[3]T) -> ?T
+  for x in xs
+    for y in ys
+      return ?y
+  ?xs[0]
+
+sub main()
+  a = [1, 2, 3]
+  b = [4, 5, 6]
+  print(f(?a, ?b))

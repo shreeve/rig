@@ -1,0 +1,11 @@
+obj Box[T]
+  value: T
+
+fun get[T](b: ?Box[T]) -> ?T
+  ?b.value
+
+sub main()
+  b = Box(value: 7)
+  x: ?Int = get(?b)
+  b.value = 5
+  print(x)

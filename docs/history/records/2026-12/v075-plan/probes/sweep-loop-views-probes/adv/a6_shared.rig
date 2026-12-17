@@ -1,0 +1,14 @@
+obj L
+  a: Int
+  h: Int
+
+fun f[T: Copy](h: *List[T]) -> ?T
+  for x in ?h
+    return ?x
+  ?h[0]
+
+sub main()
+  l = List[L]()
+  !l.push(L(a: 1, h: 2))
+  s = *l
+  print(f(+s).h)

@@ -1,0 +1,16 @@
+obj R
+  name: String
+
+fun first(o: ?(R?)) -> ?String from o
+  if o as x
+    return x.name
+  return "none"
+
+fun g() -> (?String)?
+  o: R? = R(name: String("oh"))
+  if ?o as x
+    return x.name
+  none
+
+sub main()
+  print(g() ?? "n")

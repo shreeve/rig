@@ -1,0 +1,14 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a24_tuple.rig:5:7: error: `two` gives a write view and another result, `?Int`, that could both view `@`: while the write view lives, nothing else may view what it writes
+  fun two(!@) -> (!Int, ?Int)
+      ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a24_tuple.rig:6:5: error: Rig has no tuple values: give several results with `return !@a, ?@b`
+    (!@a, ?@b)
+    ^~~~~~~~~~
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a24_tuple.rig:10:3: error: write `w, r = c.two()`; parentheses aren't needed on the left
+  (w, r) = c.two()
+  ^~~~~~
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a24_tuple.rig:12:9: error: use of unbound name `r`
+  print(r)
+        ^
+exit=1

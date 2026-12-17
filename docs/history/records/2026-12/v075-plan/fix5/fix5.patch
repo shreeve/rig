@@ -1,0 +1,50 @@
+diff --git a/src/alloc.zig b/src/alloc.zig
+index dfc97d480..ab4dedeb8 100644
+--- a/src/alloc.zig
++++ b/src/alloc.zig
+@@ -573,8 +573,10 @@ pub const Heap = struct {
+         // segment, as a server's worker's, up to 2 MiB it has not
+         // written. A worker started ahead of the work keeps small pages
+         // for its first segment's first 2 MiB (`startSmall`).
+-        const first_small = h.start_small and h.segment == null;
+-        const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
++        // fix4 (slow row 3): a heap that does not lead takes its first
++        // segment whole in small pages.
++        const first_small = h.segment == null and (h.start_small or !leads(h));
++        const huge = builtin.os.tag == .linux and if (first_small) allSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
+         // The header's page, of a segment of small pages: with the
+         // segment's first window, or alone, each page then faulting in
+         // as its class takes it (`faultFresh`).
+@@ -595,6 +597,13 @@ pub const Heap = struct {
+         return false;
+     }
+ 
++    /// The first segment, at `s`, of a heap that does not lead (fix4):
++    /// all of it keeps small pages.
++    fn allSmall(s: usize) bool {
++        _ = ask(s, segment_size, .small);
++        return false;
++    }
++
+     /// Fault in ahead `page` of `s`, never handed out before, whose
+     /// class is about to write its first `fill` bytes (`prefault`), on
+     /// Linux. A segment of huge pages needs none: its first write to
+@@ -2024,11 +2033,17 @@ fn carveSpan(h: *Heap, n: usize) ?usize {
+         _ = span_spare.fetchSub(n * span_unit, .monotonic);
+         return spanAt(seg, s);
+     };
++    const first = sp.segment == null;
+     sp.lock.unlock();
+     const seg = mapSpanSegment() orelse return null;
+     // Huge pages, for all of it, as a segment of small blocks asks: a
+     // span's room it has not filled commits up to 2 MiB with them.
+-    _ = ask(@intFromPtr(seg), span_segment_size, .huge);
++    // fix5 (slow row 3): a heap that does not lead keeps its first span
++    // segment's first 2 MiB in small pages.
++    if (first and !leads(h)) {
++        _ = ask(@intFromPtr(seg), huge_page, .small);
++        _ = ask(@intFromPtr(seg) + huge_page, span_segment_size - huge_page, .huge);
++    } else _ = ask(@intFromPtr(seg), span_segment_size, .huge);
+     seg.heap = h;
+     seg.used = span_first + n;
+     handOutSpan(seg, span_first, n);

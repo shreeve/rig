@@ -1,0 +1,11 @@
+enum Lookup
+  found(p: String)
+  missing
+
+sub main()
+  dflt = String("nobody")
+  r = Lookup.found(p: String("ada"))
+  who = match ?r
+    .found(p) => p
+    .missing => dflt
+  print(who)

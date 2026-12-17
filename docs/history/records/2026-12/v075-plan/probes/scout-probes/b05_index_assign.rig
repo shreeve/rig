@@ -1,0 +1,7 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+sub main()
+  xs = List([11, 22])
+  xs[1] = at(?xs)
+  print(xs[1])

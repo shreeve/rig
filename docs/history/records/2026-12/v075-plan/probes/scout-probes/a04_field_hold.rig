@@ -1,0 +1,13 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+obj H
+  v: ?Int
+
+sub main()
+  xs = List([11, 22, 33])
+  h = H(v: at(?xs))
+  !xs.clear()
+  for i in 0..200
+    !xs.push(900 + i)
+  print(h.v)

@@ -1,0 +1,10 @@
+fun mk() -> String
+  String("made")
+
+sub main()
+  a = String("ay")
+  n = 1
+  k = ?match n
+    1 => mk()
+    _ => a
+  print(k)

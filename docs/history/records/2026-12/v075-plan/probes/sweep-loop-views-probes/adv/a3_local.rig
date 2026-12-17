@@ -1,0 +1,11 @@
+fun f[T: Copy](y: T, z: T) -> T
+  arr = [y, y, y]
+  out = y
+  for x in arr
+    arr[0] = z
+    k = ?x
+    out = k
+  out
+
+sub main()
+  print(f(1, 2))

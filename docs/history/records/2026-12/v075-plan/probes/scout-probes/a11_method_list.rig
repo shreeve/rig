@@ -1,0 +1,13 @@
+obj B
+  xs: List[Int]
+
+  fun first(?@) -> ?Int
+    ?@xs[0]
+
+sub main()
+  b = B(xs: List([11, 22]))
+  x: ?Int = b.first()
+  !b.xs.clear()
+  for i in 0..200
+    !b.xs.push(900 + i)
+  print(x)

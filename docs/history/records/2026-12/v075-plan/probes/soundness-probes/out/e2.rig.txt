@@ -1,0 +1,30 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== e2.rig
+mk
+made
+drop made
+mk
+dee
+end
+drop dee
+[exit 0]
+### main 236252c0a RIG_SANITIZE=1
+=== e2.rig
+mk
+made
+drop made
+mk
+dee
+end
+drop dee
+[exit 0]
+### projection --release
+=== e2.rig
+mk
+made
+drop made
+mk
+dee
+end
+drop dee
+[exit 0]

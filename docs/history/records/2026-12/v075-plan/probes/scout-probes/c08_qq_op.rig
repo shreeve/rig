@@ -1,0 +1,15 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+fun grow(xs: !List[Int]) -> Int
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  xs.len
+
+fun find(xs: ?List[Int]) -> (?Int)?
+  ?xs[0] if xs.len > 0 else none
+
+sub main()
+  xs = List([11, 22])
+  print((find(?xs) ?? 0) + grow(!xs))

@@ -1,0 +1,12 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g5.rig
+g5.rig:8:8: error: `List()` needs its element type: name it (`List[T]()`), give it where the value goes (`v: List[T] = List()`), or make the List from an array, `List([1, 2, 3])`
+  xs = List()
+       ^~~~
+[exit 1]
+### main RIG_SANITIZE=1
+=== g5.rig
+g5.rig:8:8: error: `List()` needs its element type: name it (`List[T]()`), give it where the value goes (`v: List[T] = List()`), or make the List from an array, `List([1, 2, 3])`
+  xs = List()
+       ^~~~
+[exit 1]

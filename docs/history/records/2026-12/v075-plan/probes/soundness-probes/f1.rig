@@ -1,0 +1,12 @@
+obj R
+  name: String
+
+obj H
+  o: R?
+
+sub main()
+  h = *H(o: R(name: String("oh")))
+  d = R(name: String("dee"))
+  if ?h.o as x
+    print(x.name)
+  print((h.o ?? d).name)

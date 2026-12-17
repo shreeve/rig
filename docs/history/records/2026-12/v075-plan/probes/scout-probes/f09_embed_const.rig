@@ -1,0 +1,4 @@
+G = $embed("data.txt")
+
+sub main()
+  print(G)

@@ -1,0 +1,15 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== e4.rig
+e4.rig:4:9: error: a view of the temporary `x if c else 0` outlives its statement, which drops it; bind the value to a name first
+  k = ?(x if c else 0)
+        ^
+e4.rig:4:3:   note: `k` still holds it after the statement
+  k = ?(x if c else 0)
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== e4.rig
+e4.rig:4:9: error: cannot make a view of `x if c else 0`: it may be `x`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?x if c else 0`
+  k = ?(x if c else 0)
+        ^~~~~~~~~~~~~
+[exit 1]

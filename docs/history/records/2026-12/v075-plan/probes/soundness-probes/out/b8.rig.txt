@@ -1,0 +1,24 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== b8.rig
+b8.rig:11:3: error: cannot reassign `o` while a read view of it is still in use
+  o = none
+  ^
+b8.rig:7:11:   note: a read view of `o` is made here
+  k = if ?o as x
+          ^
+b8.rig:12:9:   note: still used here
+  print(k.name)
+        ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== b8.rig
+b8.rig:11:3: error: cannot reassign `o` while a read view of it is still in use
+  o = none
+  ^
+b8.rig:7:11:   note: a read view of `o` is made here
+  k = if ?o as x
+          ^
+b8.rig:12:9:   note: still used here
+  print(k.name)
+        ^
+[exit 1]

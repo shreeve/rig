@@ -1,0 +1,11 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a12_generic_typed.rig:10:3: error: cannot assign to `b.value` while a read view of `b` is still in use
+  b.value = 5
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a12_generic_typed.rig:9:18:   note: a read view of `b` is made here
+  x: ?Int = get(?b)
+                 ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/a12_generic_typed.rig:11:9:   note: still used here
+  print(x)
+        ^
+exit=1

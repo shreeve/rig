@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== f2.rig
+f2.rig:5:7: error: a `for` or `while` loop gives no value; use `loop` with `break v`, a chain such as `xs.find(f) ?? d`, or `return` from a function
+  k = for x in ?xs
+      ^~~~~~~~~~~~
+f2.rig:6:11: error: `break` in a `for` or `while` loop carries no value; give the value with `loop` and `break v`, or assign it to a name declared before the loop and `break`
+    break x if x.len > 1
+          ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== f2.rig
+f2.rig:5:7: error: a `for` or `while` loop gives no value; use `loop` with `break v`, a chain such as `xs.find(f) ?? d`, or `return` from a function
+  k = for x in ?xs
+      ^~~~~~~~~~~~
+f2.rig:6:11: error: `break` in a `for` or `while` loop carries no value; give the value with `loop` and `break v`, or assign it to a name declared before the loop and `break`
+    break x if x.len > 1
+          ^
+[exit 1]

@@ -1,0 +1,14 @@
+obj P
+  name: String
+
+fun mk() -> P
+  print("mk")
+  P(name: String("made"))
+
+sub show(a: ?P, c: Bool)
+  print(?(a if c else mk()).name)
+
+sub main()
+  x = P(name: String("ay"))
+  show(?x, true)
+  show(?x, false)

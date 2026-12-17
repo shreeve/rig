@@ -1,0 +1,11 @@
+obj P
+  name: String
+  score: Int
+
+fun best(a: ?P, b: ?P) -> ?P from a, b
+  a if a.score >= b.score else b
+
+sub main()
+  x = P(name: String("x"), score: 3)
+  y = P(name: String("y"), score: 5)
+  print(best(?x, ?y).name)

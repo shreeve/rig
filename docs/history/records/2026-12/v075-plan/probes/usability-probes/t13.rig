@@ -1,0 +1,11 @@
+obj P
+  name: String
+  age: Int
+
+sub main()
+  ps = List[P]()
+  !ps.push(P(name: String("ada"), age: 36))
+  !ps.push(P(name: String("bob"), age: 12))
+  oldest = loop
+    break ps[0]
+  print(oldest.name)

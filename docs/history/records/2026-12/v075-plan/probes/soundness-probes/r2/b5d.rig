@@ -1,0 +1,12 @@
+enum E
+  v(s: String)
+  w
+
+sub main()
+  a = String("ay")
+  e = E.v(s: String("vee"))
+  k = match e
+    .v(s) => ?s
+    _ => ?a
+  !a.push("x")
+  print(k)

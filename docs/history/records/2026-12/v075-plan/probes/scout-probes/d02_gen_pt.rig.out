@@ -1,0 +1,20 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:12:3: error: cannot change `ps` while a read view of it is still in use
+  !ps.clear()
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:11:11:   note: a read view of `ps` is made here
+  p = at(?ps)
+          ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:15:9:   note: still used here
+  print(p.x)
+        ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:14:5: error: cannot change `ps` while a read view of it is still in use
+    !ps.push(Pt(x: 900 + i, y: i))
+    ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:11:11:   note: a read view of `ps` is made here
+  p = at(?ps)
+          ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d02_gen_pt.rig:15:9:   note: still used here
+  print(p.x)
+        ^
+exit=1

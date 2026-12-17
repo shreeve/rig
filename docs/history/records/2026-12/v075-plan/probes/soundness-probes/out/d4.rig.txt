@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d4.rig
+d4.rig:2:3: error: `x` is assigned but never read; use it, or discard the value with `_ = ...`
+  x = ?(a if c else b)
+  ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d4.rig
+d4.rig:2:21: error: incompatible types `?T` and `T`
+  x = ?(a if c else b)
+                    ^
+[exit 1]

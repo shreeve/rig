@@ -1,0 +1,7 @@
+Reading grammar from new.grammar
+   Lexer: 142 tokens, 110 rules, 214 DFA states
+   Parser: 135 rules, 1 start symbols
+   Generated: 279 symbols, 1114 rules, 2187 states
+   Expanded: rule 'method' (line 797): one alternative makes 128 rules, one per combination of its [...] groups and choices
+Generated: new.parser.zig
+exit 0

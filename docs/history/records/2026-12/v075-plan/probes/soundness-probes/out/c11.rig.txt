@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c11.rig
+c11.rig:13:3: error: cannot reassign `o` while a read view of it is still in use
+  o = none
+  ^
+c11.rig:12:11:   note: a read view of `o` is made here
+  k = nm(?o)
+          ^
+c11.rig:14:9:   note: still used here
+  print(k ?? "none")
+        ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c11.rig
+c11.rig:6:5: error: returning a view of `x.name` keeps it, so it is written `?x.name`
+    x.name
+    ^~~~~~
+[exit 1]

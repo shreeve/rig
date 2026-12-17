@@ -1,0 +1,4 @@
+B = $embed("big.txt")
+
+sub main()
+  print(B.len)

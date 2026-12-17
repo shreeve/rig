@@ -1,0 +1,18 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c2t.rig
+c2t.rig:8:14: error: type mismatch: expected `Int`, got `?R?`
+    n: Int = x
+             ^
+c2t.rig:8:5: error: `n` is assigned but never read; use it, or discard the value with `_ = ...`
+    n: Int = x
+    ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c2t.rig
+c2t.rig:8:14: error: type mismatch: expected `Int`, got `?R?`
+    n: Int = x
+             ^
+c2t.rig:8:5: error: `n` is assigned but never read; use it, or discard the value with `_ = ...`
+    n: Int = x
+    ^
+[exit 1]

@@ -1,0 +1,18 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+fun grow(xs: !List[Int]) -> Int
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  xs.len
+
+obj C
+  xs: List[Int]
+
+  fun f(?@) -> ?Int
+    ?@xs[0]
+
+sub main()
+  c = C(xs: List([11, 22]))
+  print(c.f() + grow(!c.xs))

@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== e3.rig
+e3.rig:3:9: error: cannot make a view of `oi ?? 0`: it may be `oi`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?oi as x`
+  k = ?(oi ?? 0)
+        ^~~~~~~
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== e3.rig
+e3.rig:3:9: error: cannot make a view of `oi ?? 0`: it may be `oi`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?oi as x`
+  k = ?(oi ?? 0)
+        ^~~~~~~
+[exit 1]

@@ -1,0 +1,4 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q1.rig
+bee
+[exit 0]

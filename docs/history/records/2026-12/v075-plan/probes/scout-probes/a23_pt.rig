@@ -1,0 +1,15 @@
+obj Pt
+  x: Int
+  y: Int
+
+fun at(ps: ?List[Pt]) -> ?Pt
+  ?ps[0]
+
+sub main()
+  ps = List[Pt]()
+  !ps.push(Pt(x: 1, y: 2))
+  p = at(?ps)
+  !ps.clear()
+  for i in 0..200
+    !ps.push(Pt(x: i, y: i))
+  print(p.x)

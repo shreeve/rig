@@ -1,0 +1,11 @@
+obj H[T: Copy]
+  arr: [3]T
+
+fun f[T: Copy](h: ?H[T]) -> ?T
+  for x in ?h.arr
+    return ?x
+  ?h.arr[0]
+
+sub main()
+  h = H(arr: [1, 2, 3])
+  print(f(?h))

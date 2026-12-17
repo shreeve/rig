@@ -1,0 +1,14 @@
+fun pick(xs: ?List[Int], z: ?Int) -> ?Int
+  keep = z
+  for x in xs
+    keep = x
+  keep
+
+sub main()
+  z = 0
+  xs = List([11, 22])
+  k = pick(?xs, ?z)
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  print(k)

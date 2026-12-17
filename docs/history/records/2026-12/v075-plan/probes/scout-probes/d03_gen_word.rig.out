@@ -1,0 +1,20 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:11:3: error: cannot change `ws` while a read view of it is still in use
+  !ws.clear()
+  ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:10:11:   note: a read view of `ws` is made here
+  w = at(?ws)
+          ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:14:9:   note: still used here
+  print(w.n)
+        ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:13:5: error: cannot change `ws` while a read view of it is still in use
+    !ws.push(W(n: 900 + i))
+    ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:10:11:   note: a read view of `ws` is made here
+  w = at(?ws)
+          ^
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/d03_gen_word.rig:14:9:   note: still used here
+  print(w.n)
+        ^
+exit=1

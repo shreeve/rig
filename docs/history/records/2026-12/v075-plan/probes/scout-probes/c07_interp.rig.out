@@ -1,0 +1,8 @@
+== CHECK
+exit=0
+== DEBUG+SAN
+{at(?xs)} {grow(!xs)}
+exit=0
+== RELEASE
+{at(?xs)} {grow(!xs)}
+exit=0

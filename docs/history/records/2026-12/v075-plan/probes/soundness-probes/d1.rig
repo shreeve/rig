@@ -1,0 +1,16 @@
+obj P
+  name: String
+
+  drop(!@)
+    print("drop", @name)
+
+sub show(a: ?P, c: Bool)
+  b = P(name: String("bee"))
+  print(?(a if c else <b).name)
+  print("mid")
+
+sub main()
+  x = P(name: String("ay"))
+  show(?x, true)
+  show(?x, false)
+  print("end")

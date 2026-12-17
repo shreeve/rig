@@ -1,0 +1,13 @@
+fun find(xs: ?List[Int]) -> (?Int)?
+  ?xs[0] if xs.len > 0 else none
+
+sub main()
+  z = 0
+  xs = List([11, 22])
+  keep: ?Int = ?z
+  if find(?xs) as v
+    keep = v
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(900)
+  print(keep)

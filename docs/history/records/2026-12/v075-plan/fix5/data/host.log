@@ -1,0 +1,30 @@
+## before frag mc 09:13:49  09:13:49 up 23 days,  6:20,  4 users,  load average: 2.12, 2.20, 2.36
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+2136919 shreeve   20   0 3275660   1.6g  40648 S 100.0   5.3  24:54.39 zig
+2136941 shreeve   20   0 3257528   1.5g  40648 S 100.0   5.0  24:54.22 zig
+      1 root      20   0   27168  10556   6228 S   0.0   0.0   2:33.23 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:28.25 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_workqueue_release
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-rcu_gp
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-sync_wq
+CPU balance 20 of 22   •   2/110 tasks live   •   100 ms sample
+Pool PID 454   •   automatic live limit   •   idle exit never
+ID    JOB         WAITING   LIVE   DONE   FAILED   HELD BY
+511   rig:build   0         1      0      0        
+512   rig:build   0         1      0      0        
+JOB   TASK   TRY   PID       AGE        LATEST CPU
+511   1      1     2136783   1497.81s   1   •   ~1 runnable, ~0 waiting for CPU (31750 ms)
+512   1      1     2136784   1497.81s   0.99   •   ~1 runnable, ~0 waiting for CPU (31750 ms)
+o9 Normal 1
+## after frag mc rc=0 09:27:53  09:27:53 up 23 days,  6:34,  4 users,  load average: 2.87, 2.32, 2.28
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+2176492 shreeve   25   5   13820   5748   3644 R   9.1   0.0   0:00.01 top
+      1 root      20   0   27168  10556   6228 S   0.0   0.0   2:33.78 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:28.25 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_workqueue_release
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-rcu_gp
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-sync_wq
+      6 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-kvfree_rcu_reclaim
+CPU balance 22 of 22   •   0/110 tasks live   •   100 ms sample
+Pool PID 454   •   automatic live limit   •   idle exit never
+o9 Normal 0

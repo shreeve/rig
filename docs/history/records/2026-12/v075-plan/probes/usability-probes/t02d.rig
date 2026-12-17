@@ -1,0 +1,9 @@
+obj P
+  name: String
+
+sub main()
+  people = Map[Int, P]()
+  !people.put(1, P(name: String("ada")))
+  if people.get(1) as q
+    k = q.name
+    print(k)

@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== c5.rig
+c5.rig:9:8: error: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`
+  k = ?o?
+       ^~
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== c5.rig
+c5.rig:9:8: error: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of what it unwraps, and unwrap it in a header: `if ?o as x`
+  k = ?o?
+       ^~
+[exit 1]

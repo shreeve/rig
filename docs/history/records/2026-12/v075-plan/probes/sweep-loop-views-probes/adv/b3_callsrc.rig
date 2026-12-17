@@ -1,0 +1,16 @@
+obj L
+  a: Int
+  h: Int
+
+fun pick[T: Copy](a: ?[3]T, b: ?[3]T, c: Bool) -> ?[3]T from a, b
+  ?a if c else ?b
+
+fun f[T: Copy](a: ?[3]T, b: ?[3]T) -> ?T
+  for x in pick(a, b, false)
+    return ?x
+  ?a[0]
+
+sub main()
+  p = [L(a: 1, h: 2), L(a: 1, h: 2), L(a: 1, h: 2)]
+  q = [L(a: 5, h: 6), L(a: 5, h: 6), L(a: 5, h: 6)]
+  print(f(?p, ?q).h)

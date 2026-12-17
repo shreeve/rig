@@ -1,0 +1,9 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q11.rig
+q11.rig:6:11: error: a view of the temporary `match n + 1
+      2 => a
+      _ => b
+    ` outlives its statement, which drops it; bind the value to a name first
+    1 => ?match n + 1
+          ^
+[exit 1]

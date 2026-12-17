@@ -1,0 +1,15 @@
+obj R
+  name: String
+
+sub show(r: ?R, n: Int)
+  k = match n
+    1 =>
+      o: R? = R(name: String("oh"))
+      v = ?o
+      v ?? r
+    _ => r
+  print(k.name)
+
+sub main()
+  d = R(name: String("dee"))
+  show(?d, 1)

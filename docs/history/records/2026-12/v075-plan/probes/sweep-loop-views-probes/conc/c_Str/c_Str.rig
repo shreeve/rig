@@ -1,0 +1,29 @@
+obj Large
+  a: Int
+  h: Int
+
+obj VO
+  s: ?String
+  n: Int
+
+api Shape
+  fun area(?@) -> Float
+
+type A4 = [4]Int
+type SV = ?{Shape}
+type SS = ?String
+
+fun f(xs: ?[3]SS) -> ?SS
+  for x in xs
+    return ?x
+  ?xs[0]
+
+fun g(xs: ?List[SS]) -> ?SS
+  for x in xs
+    return ?x
+  ?xs[0]
+
+sub main()
+  t = String("q")
+  a: [3]SS = [?t, ?t, ?t]
+  print(f(?a))

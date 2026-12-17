@@ -7,140 +7,194 @@ compiler), then [how work is done](docs/internals/process/README.md)
 is the ownership model every rule derives from; read it before touching
 the checker or the language. Every change updates this page.
 
+On 2026-12-16 the owner moved the project to another machine and
+another AI model, in the middle of 0.7.5. Nothing depends on the
+previous agents' private notes: what was decided is in this repository.
+
 ## Taking over: the first hour
 
 1. Set up the machine with [setup.md](docs/internals/process/setup.md),
    down to a green core suite. Its section 6 lists what lives outside
-   the repository and has to be carried over by hand.
+   the repository and has to be carried over by hand (ssh keys for
+   GitHub, pup and burst; gcloud for burst; `gh`; the `wt` helper).
 2. Run [How to verify the state](#how-to-verify-the-state) below. Every
    line should hold.
 3. Read the [rules](docs/internals/process/rules.md): the
    [roles](docs/internals/process/rules.md#roles) (taking over, you are
-   the lead: you merge on green gates and a clean review, and you
-   start and stop burst), what only the owner decides, the speed bars
-   (0.15% in general), independent review of every change, no AI
-   attribution in commits.
-4. Start on **item 10** of 0.7.5. Nothing else is in flight.
+   the lead: the owner directs you directly; you merge on green gates
+   and a clean independent review, and you start and stop burst), what
+   only the owner decides, the speed bars, independent review of every
+   change, and no AI attribution in commits.
+4. Start on the **release blocker** (the inlining count). No PRs are
+   open ([PRs at the hand-over](#prs-at-the-hand-over)).
 
 ## State (2026-12-16)
 
-- **Release:** `v0.7.4` = main 9624b1b38, the merge of #1518. The
-  release PR, #1515, merged as bba976654 on 2026-12-15 and was tagged
-  there, but its `build.zig` still said 0.7.3; #1517 (these process
-  docs) merged on top, then #1518 set the version to 0.7.4 and the tag
-  moved to it (2026-12-16 00:11, owner-approved). So the tag holds
-  #1515, #1517 and #1518. A clone fetched before the move keeps the
-  old tag until `git fetch --tags --force`. The read-view
-  projection: a place reached through an established read view is
-  itself a read view ([notes](docs/releases/v0.7.4.md),
-  [record](docs/history/records/2026-12/projection/README.md)). On by
-  default; `RIG_PROJECTION=0` turns it off for this release only.
+- **Release:** `v0.7.4` = 9624b1b38 ([notes](docs/releases/v0.7.4.md)).
+  The tag was moved once, to add the version bump (#1518); a clone
+  fetched before 2026-12-16 00:11 needs `git fetch --tags --force`.
+  The release also carries the projection corpus and its SHA-256
+  ([record](docs/history/records/2026-12/projection/README.md#the-corpus)).
   `v0.7.3` is 7a571aa52.
-- **Since the tag** (on main, not in a release): #1516 (the test runner
-  uses Ripsaw only; mete's fallback is gone), #1519 (release.md
-  checks the version before tagging), and #1520 (Linux baseline builds
-  bounded at 16 GiB, one at a time; the suite and pup-timing pages
-  agree; a custom launcher's `-j1` documented).
+- **0.7.5 so far, on main** (not yet released; `build.zig` still says
+  0.7.4 until the release commit):
+  - **Item 1, missing marks (#1524, breaking, owner-approved):** 256
+    programs that kept a view without its `?` are now rejected, each
+    with the exact fix; the 132 that are legitimately views stay
+    accepted. `tools/migrate-marks.sh` applies the fixes. Std, the
+    examples, the bench, Trig and loco needed no change
+    ([MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
+  - **Item 10, the projection's cost (#1526, merged as dd3f6d32a):**
+    Trig's `rig check`
+    from 0.514% to 0.483% more instructions than main 42dce1f74, with
+    no wall-time change. The owner accepted the rest on 2026-12-16
+    (0.15% stays the aspiration; why a redesign isn't worth it now:
+    [REDESIGN-projection-cost.md](docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md)).
+    A projected String's clone, comparison and hash emit as 0.7.3 did,
+    and `Tok.eof == r.name` now gives the right answer (it was wrong on
+    0.7.4 too, for any place).
+  - Also since the tag: the test runner uses Ripsaw only (#1516), the
+    release check of `build.zig`'s version (#1519), bounded Linux
+    baseline builds (#1520, #1523), the corpus docs (#1525).
 - **The plan to 1.0:** 0.7.x the language, 0.8 the standard library,
-  0.9 freeze and tooling, then 1.0. 0.7.5 is the last 0.7.x.
+  0.9 freeze and tooling, then 1.0. 0.7.5 is the last 0.7.x
+  ([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md): every
+  item, and every owner decision, dated and verbatim).
 - **Branches:** `main` only. A change gets a short-lived branch and
   worktree (`wt new NAME origin/main`), deleted when it lands. Old work
   is kept as `archive/*` tags
   ([archive-tags.md](docs/history/records/archive-tags.md)).
-- **Trig** (the TypeScript checker written in Rig, Rig's main workload)
-  is pinned to the `v0.7.4` tag, 9624b1b38 (trig#701, merged
-  2026-12-16 on the owner's OK), with the 0.065% of slow-rows row 9b in
-  Trig's slow-cells ledger; at the 0.7.5 pin Trig's pr-measure checks it
-  is back to about 1.000. On pup, ZFS's cache (ARC) can hold the memory
-  Trig's release builds wait for, so pup unit runs may wait; that is
-  with Ripsaw's author. Trig beats
-  tsrs in all 64 cells on pup and the Mac ([record](docs/history/records/2026-11/64-of-64/README.md);
-  [trig-speed.md](docs/internals/trig-speed.md)).
-- **One slowdown accepted for 0.7.4:** Trig's `rig check` runs 0.515 ±
-  0.005% more instructions with the rule on (no change in wall time;
-  v0.7.4's compiler, 3ef47bb5a, against main 42dce1f74), against a
-  0.15% bar; the owner said "Ship 0.7.4 with it, fix in
-  0.7.5" ([slow-rows row 9](docs/internals/slow-rows.md)).
+- **Trig** (the TypeScript checker written in Rig, Rig's main workload,
+  its own repository) is pinned to `v0.7.4` (trig#701). Trig's gate
+  (`tools/gate-rig --unit SHA BRANCH`, from Trig's checkout) passed on
+  #1524 and #1526. At the 0.7.5 pin, Trig's pr-measure checks that its
+  binary's 0.065% (slow-rows row 9b) is gone, which needs the release
+  blocker. Trig beats tsrs in all 64 cells on pup and the Mac
+  ([trig-speed.md](docs/internals/trig-speed.md)).
+- **loco** (`shreeve/loc`, a Rust program ported to Rig, compared byte
+  for byte with the Rust original) is green with main
+  ([shreeve/loc#18](https://github.com/shreeve/loc/pull/18) migrated
+  it; it had not built since Rig #1495). Its gate is in
+  [gates.md](docs/internals/process/gates.md).
 - **Toolchain:** Zig 0.17.0 (`mise.toml`) and Nexus 2.4 beside the
   checkout. **Machines:** the Mac (pop), pup and burst, all on Ripsaw
-  since 2026-12-15; mete is retired
-  ([machines.md](docs/internals/process/machines.md)). On Linux,
-  standalone baseline builds share one `rig:baseline` slot, each with a
-  16 GiB limit. Leave `RIG_UNIT_LAUNCHER` unset.
+  v0.2.0 ([machines.md](docs/internals/process/machines.md)). burst
+  powers itself off after 10 idle minutes; the lead starts it
+  (setup.md section 5). Leave `RIG_UNIT_LAUNCHER` unset.
 - **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
   run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 
-## Next, in order: 0.7.5, the language cleanup
+## PRs at the hand-over
 
-The owner approved the plan on 2026-12-15
-([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md); its items
-carry the details and the dated additions). The goal: enter 0.8 with
-the language, ownership model, grammar, and diagnostics in excellent
-condition. Any soundness issue found on the way comes first. Cost is
-measured with the noise method (CIs, absolute times, an A/A arm), and
-the bar is never relaxed without the owner.
+None are open. The three the previous lead left open have landed, and
+their branches and worktrees are gone:
 
-1. **Item 10, the projection's cost, first:** Trig's `rig check` from
-   0.515% to at most 0.15% over main 42dce1f74, the base the rule
-   merged onto, by a per-type "may hold a view" answer keyed by the
-   full specialized type (its permission decided after the lookup) and
-   a cheaper `project`. Before items 2-4 build on
-   the rule. With it, the emitted-code side (slow-rows row 9b): a
-   String clone of a projected place emits `place.clone()` again, and
-   projected reads leave the inlining count (Trig's binary 0.065%).
-   When `RIG_PROJECTION=0` goes, rerun
-   `tools/drop-redundant-views`: the 47 marks 0.7.4 kept are there only
-   so the rule-off build still checks.
-2. **Item 1, missing marks** (breaking, approved): 388 programs main
-   accepts without the `?` they need; 256 still need the fix under 0.7.4.
-   Migration takes the `?` each error offers
-   ([MISSING-MARKS.md](docs/history/records/2026-12/v075-plan/MISSING-MARKS.md)).
-3. **Items 2-4, read-view propagation** through `if`, `match`, `loop`,
+- **#1526, item 10** (branch `proj-cost`), merged as dd3f6d32a. Two
+  rounds of independent review: round 1's two Highs and round 2's one
+  Medium (a module-qualified variant test, `lib.Tok.eof == r.name`) are
+  fixed, each with a failing test first. On its head 77f6be941, burst
+  all was GREEN (15,144 jobs, views-full 18,309 findings, 0 new, 0 gone)
+  and Trig's `gate-rig --unit` GREEN (light 129 of 129, unit, none died).
+  The reviews: [item10/REVIEW-1526.md](docs/history/records/2026-12/v075-plan/item10/REVIEW-1526.md).
+- **#1527** (the agents' private notes moved into the docs) merged on
+  2026-12-16 with the owner's OK on its three defaults.
+- **#1528,** this hand-over, merged after #1526 (it links #1526's
+  records).
+
+## Next, in order: the rest of 0.7.5
+
+The goal: enter 0.8 with the language, ownership model, grammar and
+diagnostics in excellent condition. Any soundness or correctness issue
+found on the way comes first. Cost is measured with the noise method
+(CIs, absolute times, an A/A arm). The owner's principles for this
+work are in [rules.md](docs/internals/process/rules.md); two from
+2026-12-16 matter most here: "the complexity of an expression should
+never change the ownership rules governing it", and "be relentless
+about performance without becoming prisoners of arbitrary
+performance thresholds" (correctness, simplicity, predictable
+ownership, and the speed of the programs users run come first).
+Each item's scope, done list and bars are in
+[ACCEPTANCE.md](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md),
+one section per item below.
+
+1. **Release blocker: the inlining count (slow-rows row 9b).** A
+   projected read still counts as an operation in `accounts.zig`, so 11
+   of Trig's functions change `inline` status with the rule on, and
+   Trig's own release run costs 0.12% more instructions. The owner
+   accepted the check cost only with no generated-code penalty, so 0.7.5
+   does not ship until this is fixed. Design, work in progress (a
+   patch), what's left, and the done criteria:
+   [INLINE-COUNT-status.md](docs/history/records/2026-12/v075-plan/INLINE-COUNT-status.md).
+2. **A correctness bug found on 2026-12-16:** the per-node
+   argument-type cache is not cleared inside a closure, so a program
+   such as `ap3(|c| id(c.len + 1), |b| String("q"), n)` passes
+   `rig check` and then fails to build with an internal error. Giving
+   each closure body its own cache fixed every variant tried. Failing
+   case first.
+3. **Nested closures' exponential check time** (SCOUT row 29). Root
+   cause: the checker checks a closure quietly to learn its type, rolls
+   back, then checks it for real, so the level-k closure is checked 2^k
+   times (3^k in a `??` fallback). The owner asked for the estimate and
+   the write-up, then approved fix (a) for 0.7.5 on 2026-12-16, if
+   Trig's `rig check` is no slower.
+   Fix (a), a memo of quiet closure checks plus a clean context at each
+   closure body, is about 85 lines and 4-6 hours. Fix (b)
+   (pure typing keyed by node and context) is 0.8 or later. The write-up
+   and its architectural lesson:
+   [CLOSURES-root-cause.md](docs/history/records/2026-12/v075-plan/CLOSURES-root-cause.md),
+   [CLOSURES-sites.md](docs/history/records/2026-12/v075-plan/CLOSURES-sites.md).
+4. **Constants in payloads** (`.circle(K)`; SCOUT row 30): the owner
+   said nested variant patterns go into 0.7.5 if straightforward and
+   low-risk. The estimate split the row: nested patterns with fields are
+   not (2-4 days; 0.8); constants in payloads are (3-5 hours, 6 sites
+   together). The owner approved constants for 0.7.5 on 2026-12-16. [NESTED-VARIANTS.md](docs/history/records/2026-12/v075-plan/NESTED-VARIANTS.md).
+5. **Items 2-4, read-view propagation** through `if`, `match`, `loop`,
    `??`, `e?`, and `catch`, as one design. The owner approved its six
-   decisions at their defaults on 2026-12-15: adopt the rule; add
-   `?if`, `?match`, `?loop`; every literal is static data; `+` of a made
-   value takes it; a generic `T` without `Copy` joins as `?T`; build as
-   three PRs (unwrapping, joins, grammar) after item 10
+   decisions on 2026-12-15: adopt the rule; add `?if`, `?match`,
+   `?loop`; every literal is static data; `+` of a made value takes it;
+   a generic `T` without `Copy` joins as `?T`; build as three PRs
+   (unwrapping, joins, grammar)
    ([DESIGN-propagation.md](docs/history/records/2026-12/v075-plan/DESIGN-propagation.md)).
-4. **Item 6, false rejections,** including one the owner approved on
-   2026-12-15: `for x in xs` over a read view binds a concrete copied
-   element in place too, so `return ?x` works at `Int` as it already
-   does generically (sound for every `T`:
-   [SWEEP-loop-views.md](docs/history/records/2026-12/v075-plan/SWEEP-loop-views.md));
+   Report the marks they remove next to the marks item 1 added (zero in
+   real code). Cause C of item 1 (`w = !dp` used as a branch, still
+   accepted) would be rejected by the join PR: a new error beyond item 1's
+   256; the owner approved rejecting it, with the `?` fix-it, in the
+   join PR (2026-12-16). Their cost bar is read against
+   main as it is when each PR is made.
+6. **Item 6, false rejections,** including the owner-approved one:
+   `for x in xs` over a read view binds a concrete copied element in
+   place too, so `return ?x` works at `Int` as it already does
+   generically ([SWEEP-loop-views.md](docs/history/records/2026-12/v075-plan/SWEEP-loop-views.md));
    SPEC's table row and the reference checker change with it.
-5. **Item 7, the reference checker's corrections,** first the final
+7. **Item 7, the reference checker's corrections,** first the final
    review's
-   [M1](docs/history/records/2026-12/projection/reviews/REVIEW-final.md#m1-the-oracle-accepts-a-generic-body-that-returns-a-match-binding-viewing-a-local-this-predates-1f0fe9331)
-   (REVIEW-final.md, not the earlier reviews' M1s): a generic body
-   returning a `match` binding read in place over a view of a local is
-   accepted by test/oracle; carry the view's loans into the `return`.
-6. **Item 5,** every outstanding diagnostic; **item 8** is closed (a
-   call's `?Int` is a copy by design, sound); **item 9,** the earlier
-   handoffs' 7 open rows
+   [M1](docs/history/records/2026-12/projection/reviews/REVIEW-final.md#m1-the-oracle-accepts-a-generic-body-that-returns-a-match-binding-viewing-a-local-this-predates-1f0fe9331).
+8. **Item 5,** every outstanding diagnostic (plus #1524's L1: a header
+   fix over a Map chain quotes the file from line 1, as on 0.7.4): the
+   list, with reproductions and what can wait, is
+   [DIAGNOSTICS.md](docs/history/records/2026-12/v075-plan/DIAGNOSTICS.md);
+   **item 9,** the earlier handoffs' open rows
    ([SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md)).
-7. **Closing 0.7.x:** an independent audit of the whole series, the
-   first-try usability exercise again, and every release gate on the
-   final source, with an account of anything left and why. Then 0.8.
+9. **Remove `RIG_PROJECTION=0`,** then rerun
+   `tools/drop-redundant-views`: the 47 marks 0.7.4 kept exist only so
+   the rule-off build still checks.
+10. **Slow row 3, the small-pages memory trade:** measure fix4, fix5
+    and a 2 MiB-half variant against main on matched hardware, memory
+    and time with CIs together (owner, 2026-12-16). It was not measured:
+    pup's 2 MiB pages were fragmented. The rerun plan and the patches:
+    [FIX5-report.md](docs/history/records/2026-12/v075-plan/FIX5-report.md).
+    The owner decides with the numbers.
+11. **Closing 0.7.x:** an independent audit of the whole series, the
+    first-try usability exercise again, and every release gate on the
+    final source ([release.md](docs/internals/process/release.md)), with
+    an account of anything left and why; then the release, and Trig's
+    pin. Then 0.8.
 
 After 0.7.x: bounds-check proofs through handles, the slow rows, the
 HashMap layout for text keys, the std pass against the best in each
 language, `rig lsp` on Nexus's server, and the LLVM backend
 ([ROADMAP.md](docs/ROADMAP.md), [backlog.md](docs/internals/backlog.md),
 [weak-spots.md](docs/internals/weak-spots.md)).
-
-## Decided by the owner on 2026-12-16 (the former open decisions)
-
-1. Nested closures' exponential check time and nested variant patterns
-   (SCOUT rows 29 and 30): estimate both; the closures' root cause and
-   its architectural lesson are written up even if the full fix waits;
-   nested variant patterns go into 0.7.5 if straightforward and
-   low-risk.
-2. Slow row 3, the small-pages memory trade (fix4): fix5 is measured
-   against the current base and fix4 on matched hardware and
-   workloads, memory and time with their confidence intervals together.
-3. The projection corpus: attached to the v0.7.4 release with its
-   SHA-256; retrieval, checking, and regeneration are in the
-   [record](docs/history/records/2026-12/projection/README.md#the-corpus).
 
 ## How to verify the state
 
@@ -149,10 +203,10 @@ origin/main`, then `cd` into it), never the main checkout:
 
 ```sh
 git fetch --tags --force origin        # takes the moved v0.7.4 tag
-git ls-remote --heads origin           # main, plus the branches of the open PRs above
+git ls-remote --heads origin           # main only
 git worktree list                      # the main checkout, plus this one
-gh pr list                             # the open PRs above
-git describe --tags origin/main        # v0.7.4, or past it
+gh pr list                             # none
+git describe --tags origin/main        # v0.7.4-N-g...
 git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...
 ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.4" until 0.7.5's release commit
 swarm test/rig.rip -q -w 4             # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
@@ -173,6 +227,7 @@ In Trig's checkout, `tools/rig-pin` names the Rig commit Trig uses.
 | The compiler | [INTERNALS.md](docs/internals/INTERNALS.md), [architecture.md](docs/internals/architecture.md), [tests.md](docs/internals/tests.md) |
 | Setting up a new machine | [setup.md](docs/internals/process/setup.md) |
 | Gates, machines, releases, rules | [docs/internals/process/](docs/internals/process/README.md) |
+| 0.7.5's plan, decisions, and investigations | [v075-plan/](docs/history/records/2026-12/v075-plan/) ([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md) first) |
 | Slowdowns to fix | [slow-rows.md](docs/internals/slow-rows.md) |
 | Every speed and memory tweak | [tweaks.md](docs/internals/tweaks.md) |
 | Why things are as they are | [records INDEX](docs/history/records/INDEX.md) |

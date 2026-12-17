@@ -1,0 +1,13 @@
+fun at[T](xs: ?List[T]) -> ?T
+  ?xs[0]
+
+fun keep[T: Copy](xs: !List[T], w: T) -> T
+  v = at(?xs)
+  !xs.clear()
+  for _ in 0..200
+    !xs.push(w)
+  v
+
+sub main()
+  xs = List([11, 22, 33])
+  print(keep(!xs, 9))

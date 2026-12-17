@@ -1,0 +1,9 @@
+obj P
+  name: String
+
+sub main()
+  a = P(name: String("ay"))
+  h = *P(name: String("aitch"))
+  c = a.name.len > 5
+  k = ?(a if c else h).name
+  print(k)

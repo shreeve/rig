@@ -1,0 +1,11 @@
+obj R
+  name: String
+
+sub main()
+  xs = List[R?]()
+  !xs.push(R(name: String("oh")))
+  if ?xs[0] as x
+    !xs.push(none)
+    !xs.push(none)
+    !xs.push(none)
+    print(x.name)

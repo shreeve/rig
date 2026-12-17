@@ -1,0 +1,5 @@
+== CHECK
+/private/tmp/claude-501/s/323570147689/scratchpad/s075/p/b16_return_keep.rig:5:3: error: cannot return a view of `keep`, which belongs to this function
+  keep
+  ^~~~
+exit=1

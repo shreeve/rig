@@ -1,0 +1,15 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q3.rig
+q3.rig:6:11: error: `a` owns a `String`, which can't be copied out by `break`: write `<a` to move it or `+a` to clone it
+    break a if i > 2
+          ^
+q3.rig:4:8: error: a view of the temporary `loop
+    i += 1
+    break a if i > 2
+  ` outlives its statement, which drops it; bind the value to a name first
+  k = ?loop
+       ^
+q3.rig:4:3:   note: `k` still holds it after the statement
+  k = ?loop
+  ^
+[exit 1]

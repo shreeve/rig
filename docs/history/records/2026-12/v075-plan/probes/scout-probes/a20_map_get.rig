@@ -1,0 +1,7 @@
+sub main()
+  m = Map[Int, Int]()
+  !m.put(1, 11)
+  if m.get(1) as v
+    for i in 2..300
+      !m.put(i, i)
+    print(v)

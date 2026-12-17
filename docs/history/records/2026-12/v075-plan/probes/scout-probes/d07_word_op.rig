@@ -1,0 +1,16 @@
+obj W
+  n: Int
+
+fun at(ws: ?List[W]) -> ?W
+  ?ws[0]
+
+fun grow(ws: !List[W]) -> Int
+  !ws.clear()
+  for i in 0..200
+    !ws.push(W(n: 900 + i))
+  ws.len
+
+sub main()
+  ws = List[W]()
+  !ws.push(W(n: 11))
+  print(at(?ws).n + grow(!ws))

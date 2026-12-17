@@ -1,0 +1,12 @@
+### projection 70b3ff74a RIG_PROJECTION=1 RIG_SANITIZE=1
+=== d3.rig
+d3.rig:8:21: error: incompatible types `?P` and `?*P`
+  k = ?(a if c else h).name
+                    ^
+[exit 1]
+### main 236252c0a RIG_SANITIZE=1
+=== d3.rig
+d3.rig:8:21: error: incompatible types `P` and `*P`
+  k = ?(a if c else h).name
+                    ^
+[exit 1]

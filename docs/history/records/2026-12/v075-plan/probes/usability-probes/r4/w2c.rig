@@ -1,0 +1,14 @@
+obj R
+  n: Int
+
+  drop(!@)
+    print("drop", @n)
+
+fun mk(n: Int) -> R
+  R(n: n)
+
+sub main()
+  a = R(n: 7)
+  c = a.n > 100
+  x = +(a if c else mk(2))
+  print("x", x.n)

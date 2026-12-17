@@ -1,0 +1,11 @@
+obj C
+  n: Int
+
+  fun get(?@) -> ?Int
+    ?@n
+
+sub main()
+  c = C(n: 1)
+  x: ?Int = c.get()
+  c.n = 5
+  print(x)

@@ -1,0 +1,24 @@
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r3/v1.rig
+v1.rig:13:7: error: fallible call to `mk` must be wrapped with `!` (propagate) or `catch` (handle)
+  m = mk(true)
+      ^~
+v1.rig:7:5:   note: `mk` declared as fallible here
+fun mk(ok: Bool) -> R!
+    ^
+v1.rig:14:9: error: cannot make a view of `m catch d`: it may be `m`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?(?m catch ?d).name`
+  k = ?(m catch d).name
+        ^~~~~~~~~
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r3/v2.rig
+v2.rig:14:7: error: `m.name` owns a `String`, which can't be copied by `=`: write `+m.name` to clone it or `?m.name` to view it
+  k = m.name
+      ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r3/v3.rig
+v3.rig:3:11: error: `nick` owns a `String?`, which can't be copied by `=`: write `<nick` to move it, `+nick` to clone it, or `?nick` to view it
+  label = nick ?? String("anon")
+          ^
+[exit 0]
+=== /private/tmp/claude-501/s/323570147689/scratchpad/ux/r3/v4.rig
+36
+[exit 0]

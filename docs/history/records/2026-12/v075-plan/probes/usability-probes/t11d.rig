@@ -1,0 +1,3 @@
+sub main()
+  nick: String? = String("ada")
+  print(nick ?? "anon")

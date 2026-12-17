@@ -1,0 +1,11 @@
+fun pick[T](xs: ?List[T]) -> ?T
+  for x in xs
+    return x
+  panic("empty")
+
+sub main()
+  xs = List[String]()
+  !xs.push(String("a"))
+  print(pick(?xs))
+  ns = List([4, 5])
+  print(pick(?ns))

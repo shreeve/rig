@@ -1,0 +1,15 @@
+### projection RIG_PROJECTION=1 RIG_SANITIZE=1
+=== g1.rig
+g1.rig:6:17: error: cannot return a view of `b`, which belongs to this function
+  ?(a if c else b).name
+                ^
+g1.rig:5:3:   note: `b` is local to this function
+  b = P(name: String("bee"))
+  ^
+[exit 1]
+### main RIG_SANITIZE=1
+=== g1.rig
+g1.rig:6:17: error: incompatible types `?P` and `P`
+  ?(a if c else b).name
+                ^
+[exit 1]

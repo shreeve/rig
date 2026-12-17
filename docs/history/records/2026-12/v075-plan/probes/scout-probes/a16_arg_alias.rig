@@ -1,0 +1,12 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+sub f(a: ?Int, xs: !List[Int])
+  !xs.clear()
+  for i in 0..200
+    !xs.push(900 + i)
+  print(a)
+
+sub main()
+  xs = List([11, 22, 33])
+  f(at(?xs), !xs)

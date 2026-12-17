@@ -1,0 +1,389 @@
+# id	in_345	cause	kind	want_0.7.4	fix (the keep's ?)
+fd/ic/mc:held:self:ctr:none:----	yes	A text-find	write view	MARK	?v2
+fd/ic:fld:call:ctr:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/ic:fld:call:ctr:sib:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/ic:held:self:val:none:---	yes	A text-find	write view	MARK	?v1
+fd/ic:held:sl:stf:none:---	yes	A text-find	write view	MARK	?v1[1..]
+fd/ic:qpar:self:fld:none:---	yes	A text-find	read view (?Box param)	OK	?v1
+fd/ic:self:self:asg:none:---	yes	A text-find	read view (?@)	OK	?v1
+fd/ic:self:sl:ret:none:---	yes	A text-find	read view (?@)	OK	?v1[1..]
+fd/mc/mw.sl:held:trim:tsk:late:----	yes	A text-find	write view	MARK	?v2.trim()
+fd/mc/mw.sl:held:trim:tsk:none:----	yes	A text-find	write view	MARK	?v2.trim()
+fd/mc/mw.sl:self:self:opt:none:----	yes	A text-find	read view (?@)	OK	?v2
+fd/mc/mw:slc:sl:psh:none:----	yes	A text-find	owner	MARK	?v2[1..]
+fd/mc:held:sl:new:none:---	yes	A text-find	write view	MARK	?v1[1..]
+fd/mc:held:trim:psh:none:---	yes	A text-find	write view	MARK	?v1.trim()
+fd/mc:held:trim:stf:none:---	yes	A text-find	write view	MARK	?v1.trim()
+fd/mc:own:call:new:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/mc:own:sl:stf:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/mc:self:trim:new:none:---	yes	A text-find	read view (?@)	OK	?v1.trim()
+fd/mc:slc:trim:stf:none:---	yes	A text-find	owner	MARK	?v1.trim()
+fd/mw.sl/mw:own:sl:ctr:none:----	yes	A text-find	owner	MARK	?v2[1..]
+fd/mw.sl/mw:own:trim:tsk:none:----	yes	A text-find	owner	MARK	?v2.trim()
+fd/mw.sl/so:own:trim:ctr:none:----	yes	A text-find	owner	MARK	?v2.trim()
+fd/mw.sl/so:self:sl:asg:none:----	yes	A text-find	read view (?@)	OK	?v2[1..]
+fd/mw.sl/sp:held:call:ctr:none:----	yes	A text-find	write view	MARK	tail(?v2)
+fd/mw.sl/sp:self:trim:fld:none:----	yes	A text-find	read view (?@)	OK	?v2.trim()
+fd/mw.sl:own:self:val:none:---	yes	A text-find	owner	MARK	?v1
+fd/mw.sl:own:trim:tsk:none:---	yes	A text-find	owner	MARK	?v1.trim()
+fd/mw.sl:qpar:call:ctr:none:---	yes	A text-find	read view (?Box param)	OK	tail(?v1)
+fd/mw.sl:qpar:self:val:none:---	yes	A text-find	read view (?Box param)	OK	?v1
+fd/mw.sl:slc:call:ctr:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/mw.sl:slc:trim:stf:late:---	yes	A text-find	owner	MARK	?v1.trim()
+fd/mw.sl:slc:trim:stf:none:---	yes	A text-find	owner	MARK	?v1.trim()
+fd/mw.sl:slc:trim:tsk:none:---	yes	A text-find	owner	MARK	?v1.trim()
+fd/mw:fld:self:val:none:---	yes	A text-find	owner	MARK	?v1
+fd/mw:held:trim:new:none:---	yes	A text-find	write view	MARK	?v1.trim()
+fd/mw:qpar:self:new:none:---	yes	A text-find	read view (?Box param)	OK	?v1
+fd/mw:qpar:sl:stf:none:---	yes	A text-find	read view (?Box param)	OK	?v1[1..]
+fd/mw:qpar:trim:new:none:---	yes	A text-find	read view (?Box param)	OK	?v1.trim()
+fd/mw:self:sl:fld:none:---	yes	A text-find	read view (?@)	OK	?v1[1..]
+fd/mw:slc:self:opt:none:---	yes	A text-find	owner	MARK	?v1
+fd/mw:slc:sl:val:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/so/mc:own:trim:psh:late:----	yes	A text-find	owner	MARK	?v2.trim()
+fd/so/mc:own:trim:psh:none:----	yes	A text-find	owner	MARK	?v2.trim()
+fd/so/mw.sl:fld:call:psh:none:----	yes	A text-find	owner	MARK	tail(?v2)
+fd/so:fld:call:stf:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/so:fld:self:asg:none:---	yes	A text-find	owner	MARK	?v1
+fd/so:fld:self:fld:none:---	yes	A text-find	owner	MARK	?v1
+fd/so:fld:sl:psh:late:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/so:fld:sl:psh:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/so:own:sl:new:late:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/so:own:sl:new:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/so:qpar:self:asg:none:---	yes	A text-find	read view (?Box param)	OK	?v1
+fd/so:self:call:val:none:---	yes	A text-find	read view (?@)	OK	tail(?v1)
+fd/so:self:sl:new:none:---	yes	A text-find	read view (?@)	OK	?v1[1..]
+fd/so:self:sl:opt:none:---	yes	A text-find	read view (?@)	OK	?v1[1..]
+fd/so:self:trim:ret:none:---	yes	A text-find	read view (?@)	OK	?v1.trim()
+fd/so:slc:call:asg:late:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/so:slc:call:asg:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/so:slc:sl:new:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd/sp/ic:slc:trim:asg:none:----	yes	A text-find	owner	MARK	?v2.trim()
+fd/sp/mc:self:call:opt:none:----	yes	A text-find	read view (?@)	OK	tail(?v2)
+fd/sp/mw:qpar:sl:psh:none:----	yes	A text-find	read view (?Box param)	OK	?v2[1..]
+fd/sp/sp:slc:call:opt:none:----	yes	A text-find	owner	MARK	tail(?v2)
+fd/sp:held:self:psh:none:---	yes	A text-find	write view	MARK	?v1
+fd/sp:own:call:asg:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/sp:own:self:new:none:---	yes	A text-find	owner	MARK	?v1
+fd/sp:self:self:ret:none:---	yes	A text-find	read view (?@)	OK	?v1
+fd/sp:self:sl:ctr:none:---	yes	A text-find	read view (?@)	OK	?v1[1..]
+fd/sp:self:trim:psh:none:---	yes	A text-find	read view (?@)	OK	?v1.trim()
+fd/sp:slc:call:ctr:none:---	yes	A text-find	owner	MARK	tail(?v1)
+fd/sp:slc:sl:opt:none:---	yes	A text-find	owner	MARK	?v1[1..]
+fd:fld:call:asg:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:call:fld:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:call:psh:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:call:stf:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:call:stf:sib:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:call:val:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:fld:self:asg:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:ctr:late:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:ctr:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:fld:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:fld:sib:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:new:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:opt:late:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:opt:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:psh:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:psh:sib:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:stf:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:stf:sib:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:tsk:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:self:val:none:--	yes	A text-find	owner	MARK	?v0
+fd:fld:sl:asg:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:fld:sl:ctr:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:fld:sl:opt:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:fld:sl:stf:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:fld:sl:val:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:fld:trim:fld:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:opt:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:psh:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:stf:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:tsk:late:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:tsk:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:val:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:fld:trim:val:sib:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:held:call:asg:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:ctr:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:new:late:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:new:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:psh:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:stf:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:tsk:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:call:val:none:--	yes	A text-find	write view	MARK	tail(?v0)
+fd:held:self:asg:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:ctr:late:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:ctr:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:fld:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:new:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:opt:late:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:opt:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:psh:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:stf:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:tsk:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:self:val:none:--	yes	A text-find	write view	MARK	?v0
+fd:held:sl:asg:none:--	yes	A text-find	write view	MARK	?v0[1..]
+fd:held:sl:ctr:none:--	yes	A text-find	write view	MARK	?v0[1..]
+fd:held:sl:opt:none:--	yes	A text-find	write view	MARK	?v0[1..]
+fd:held:sl:psh:none:--	yes	A text-find	write view	MARK	?v0[1..]
+fd:held:sl:tsk:none:--	yes	A text-find	write view	MARK	?v0[1..]
+fd:held:trim:asg:late:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:asg:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:ctr:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:fld:late:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:fld:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:opt:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:stf:late:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:stf:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:tsk:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:held:trim:val:none:--	yes	A text-find	write view	MARK	?v0.trim()
+fd:own:call:asg:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:ctr:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:new:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:opt:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:stf:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:tsk:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:call:val:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:own:self:asg:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:ctr:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:fld:late:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:fld:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:new:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:opt:late:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:opt:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:psh:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:stf:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:tsk:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:self:val:none:--	yes	A text-find	owner	MARK	?v0
+fd:own:sl:asg:late:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:asg:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:ctr:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:fld:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:new:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:opt:late:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:opt:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:psh:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:stf:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:val:late:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:sl:val:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:own:trim:ctr:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:fld:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:new:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:opt:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:stf:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:tsk:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:own:trim:val:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:qpar:call:asg:none:--	yes	A text-find	read view (?Box param)	OK	tail(?v0)
+fd:qpar:call:ctr:none:--	yes	A text-find	read view (?Box param)	OK	tail(?v0)
+fd:qpar:call:fld:none:--	yes	A text-find	read view (?Box param)	OK	tail(?v0)
+fd:qpar:call:psh:none:--	yes	A text-find	read view (?Box param)	OK	tail(?v0)
+fd:qpar:call:stf:none:--	yes	A text-find	read view (?Box param)	OK	tail(?v0)
+fd:qpar:self:asg:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:ctr:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:fld:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:new:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:opt:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:psh:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:ret:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:stf:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:tsk:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:self:val:none:--	yes	A text-find	read view (?Box param)	OK	?v0
+fd:qpar:sl:asg:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:ctr:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:fld:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:new:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:opt:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:psh:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:ret:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:tsk:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:sl:val:none:--	yes	A text-find	read view (?Box param)	OK	?v0[1..]
+fd:qpar:trim:asg:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:ctr:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:new:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:opt:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:ret:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:stf:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:qpar:trim:tsk:none:--	yes	A text-find	read view (?Box param)	OK	?v0.trim()
+fd:self:call:fld:none:--	yes	A text-find	read view (?@)	OK	tail(?v0)
+fd:self:call:new:none:--	yes	A text-find	read view (?@)	OK	tail(?v0)
+fd:self:call:psh:none:--	yes	A text-find	read view (?@)	OK	tail(?v0)
+fd:self:call:ret:none:--	yes	A text-find	read view (?@)	OK	tail(?v0)
+fd:self:call:stf:none:--	yes	A text-find	read view (?@)	OK	tail(?v0)
+fd:self:self:asg:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:ctr:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:fld:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:new:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:opt:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:psh:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:ret:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:stf:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:tsk:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:self:val:none:--	yes	A text-find	read view (?@)	OK	?v0
+fd:self:sl:opt:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:sl:psh:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:sl:ret:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:sl:stf:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:sl:tsk:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:sl:val:none:--	yes	A text-find	read view (?@)	OK	?v0[1..]
+fd:self:trim:ctr:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:self:trim:new:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:self:trim:opt:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:self:trim:psh:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:self:trim:ret:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:self:trim:tsk:none:--	yes	A text-find	read view (?@)	OK	?v0.trim()
+fd:slc:call:ctr:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:fld:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:new:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:opt:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:psh:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:tsk:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:val:late:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:call:val:none:--	yes	A text-find	owner	MARK	tail(?v0)
+fd:slc:self:asg:late:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:asg:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:ctr:late:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:ctr:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:fld:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:new:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:opt:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:psh:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:stf:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:tsk:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:self:val:none:--	yes	A text-find	owner	MARK	?v0
+fd:slc:sl:asg:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:ctr:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:fld:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:new:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:opt:late:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:opt:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:stf:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:sl:val:none:--	yes	A text-find	owner	MARK	?v0[1..]
+fd:slc:trim:asg:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:ctr:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:fld:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:new:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:psh:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:tsk:none:--	yes	A text-find	owner	MARK	?v0.trim()
+fd:slc:trim:val:none:--	yes	A text-find	owner	MARK	?v0.trim()
+io/mw:temp:call:tsk:none:---	yes	D made-value-task	made value	MARK	tail(?v1)
+io/mw:temp:trim:tsk:none:---	yes	D made-value-task	made value	MARK	?v1.trim()
+ip:bang:self:val:none:--	yes	C bang-join	write view	MARK	?v0
+lf/fd/mw:held:trim:new:none:----	yes	A text-find	write view	MARK	?v2.trim()
+lf/fd/so:self:sl:ret:late:----	yes	A text-find	read view (?@)	OK	?v2[1..]
+lf/fd/so:self:sl:ret:none:----	yes	A text-find	read view (?@)	OK	?v2[1..]
+lf/fd:fld:call:psh:none:---	yes	A text-find	owner	MARK	tail(?v1)
+lf/fd:held:self:opt:late:---	yes	A text-find	write view	MARK	?v1
+lf/fd:held:self:opt:none:---	yes	A text-find	write view	MARK	?v1
+lf/fd:own:sl:new:none:---	yes	A text-find	owner	MARK	?v1[1..]
+lf/fd:qpar:sl:new:none:---	yes	A text-find	read view (?Box param)	OK	?v1[1..]
+lf/fd:self:call:ret:none:---	yes	A text-find	read view (?@)	OK	tail(?v1)
+lf/fd:slc:call:psh:none:---	yes	A text-find	owner	MARK	tail(?v1)
+lp/fd/mc:tel:call:new:none:----	yes	A text-find	made value	MARK	tail(?v2)
+lp/fd/mw.sl:qpar:call:asg:none:----	yes	A text-find	read view (?Box param)	OK	tail(?v2)
+lp/fd/so:qpar:sl:stf:none:----	yes	A text-find	read view (?Box param)	OK	?v2[1..]
+lp/fd/so:tch:call:new:none:----	yes	A text-find	made value	MARK	tail(?v2)
+lp/fd:fld:sl:asg:none:---	yes	A text-find	owner	MARK	?v1[1..]
+lp/fd:fld:sl:fld:none:---	yes	A text-find	owner	MARK	?v1[1..]
+lp/fd:held:self:stf:none:---	yes	A text-find	write view	MARK	?v1
+lp/fd:own:sl:opt:none:---	yes	A text-find	owner	MARK	?v1[1..]
+lp/fd:qpar:self:asg:none:---	yes	A text-find	read view (?Box param)	OK	?v1
+lp/fd:qpar:sl:ret:none:---	yes	A text-find	read view (?Box param)	OK	?v1[1..]
+lp/fd:tel:sl:new:none:---	yes	A text-find	made value	MARK	?v1[1..]
+lp:bang:self:val:none:--	yes	C bang-join	write view	MARK	?v0
+mx/ic/so:cview:call:ctr:none:----	no	B call-part-declared-before	call given a read view	OK	tail(?v2)
+mx/mc/ic:call:call:val:none:----	yes	B call-part-declared-before	call given an owner	MARK	tail(?v2)
+mx/mw.sl/mc:cview:sl:asg:none:----	no	B call-part-declared-before	call given a read view	OK	?v2[1..]
+mx/mw.sl:cview:sl:asg:none:---	no	B call-part-declared-before	call given a read view	OK	?v1[1..]
+mx/so/mw.sl:cview:trim:asg:none:----	no	B call-part-declared-before	call given a read view	OK	?v2.trim()
+mx/sp:cview:self:opt:none:---	no	B call-part-declared-before	call given a read view	OK	?v1
+mx:call:call:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+mx:call:call:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+mx:call:call:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+mx:call:call:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+mx:call:call:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+mx:call:self:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+mx:call:self:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+mx:call:self:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+mx:call:self:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+mx:call:self:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+mx:call:sl:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:ctr:late:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:val:late:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:sl:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+mx:call:trim:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0.trim()
+mx:call:trim:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0.trim()
+mx:call:trim:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0.trim()
+mx:call:trim:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0.trim()
+mx:cview:call:ctr:late:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+mx:cview:call:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+mx:cview:call:opt:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+mx:cview:call:val:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+mx:cview:self:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:self:ctr:late:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:self:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:self:fld:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:self:opt:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:self:val:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+mx:cview:sl:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+mx:cview:sl:ctr:late:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+mx:cview:sl:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+mx:cview:sl:fld:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+mx:cview:sl:val:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+mx:cview:trim:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+mx:cview:trim:opt:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+pn/ic:call:self:val:late:---	yes	B call-part-declared-before	call given an owner	MARK	?v1
+pn/ic:call:self:val:none:---	yes	B call-part-declared-before	call given an owner	MARK	?v1
+pn/ic:call:trim:asg:none:---	yes	B call-part-declared-before	call given an owner	MARK	?v1.trim()
+pn/ic:cview:call:fld:none:---	no	B call-part-declared-before	call given a read view	OK	tail(?v1)
+pn/mc/sp:call:trim:fld:none:----	yes	B call-part-declared-before	call given an owner	MARK	?v2.trim()
+pn/mc:call:trim:asg:none:---	yes	B call-part-declared-before	call given an owner	MARK	?v1.trim()
+pn/mc:cview:call:fld:none:---	no	B call-part-declared-before	call given a read view	OK	tail(?v1)
+pn/mw.sl:call:sl:ctr:none:---	yes	B call-part-declared-before	call given an owner	MARK	?v1[1..]
+pn/mw/ic:call:sl:fld:none:----	yes	B call-part-declared-before	call given an owner	MARK	?v2[1..]
+pn/mw:call:call:opt:none:---	yes	B call-part-declared-before	call given an owner	MARK	tail(?v1)
+pn/mw:call:self:val:none:---	yes	B call-part-declared-before	call given an owner	MARK	?v1
+pn/sp:cview:call:asg:none:---	no	B call-part-declared-before	call given a read view	OK	tail(?v1)
+pn:call:call:asg:late:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:val:late:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:call:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	tail(?v0)
+pn:call:self:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+pn:call:self:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+pn:call:self:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+pn:call:self:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+pn:call:self:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0
+pn:call:sl:asg:late:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:asg:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:ctr:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:fld:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:opt:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:val:late:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:sl:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0[1..]
+pn:call:trim:val:none:--	yes	B call-part-declared-before	call given an owner	MARK	?v0.trim()
+pn:cview:call:asg:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+pn:cview:call:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+pn:cview:call:fld:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+pn:cview:call:opt:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+pn:cview:call:val:none:--	no	B call-part-declared-before	call given a read view	OK	tail(?v0)
+pn:cview:self:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+pn:cview:self:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+pn:cview:self:fld:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+pn:cview:self:opt:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+pn:cview:self:val:none:--	no	B call-part-declared-before	call given a read view	OK	?v0
+pn:cview:sl:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+pn:cview:sl:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+pn:cview:sl:fld:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+pn:cview:sl:val:none:--	no	B call-part-declared-before	call given a read view	OK	?v0[1..]
+pn:cview:trim:asg:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+pn:cview:trim:ctr:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+pn:cview:trim:fld:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+pn:cview:trim:val:none:--	no	B call-part-declared-before	call given a read view	OK	?v0.trim()
+pp:bang:self:val:none:--	yes	C bang-join	write view	MARK	?v0
+rs:bang:self:val:none:--	yes	C bang-join	write view	MARK	?v0
+tp:bang:self:val:none:--	yes	C bang-join	write view	MARK	?v0

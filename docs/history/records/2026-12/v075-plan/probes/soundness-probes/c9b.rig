@@ -1,0 +1,12 @@
+fun g[T](o: ?(T?), d: ?T) -> ?T from o, d
+  if o as x
+    x
+  else
+    d
+
+sub main()
+  oi: Int? = 3
+  print(g(?oi, 4))
+  os: String? = String("s")
+  d = String("dee")
+  print(g(?os, ?d))

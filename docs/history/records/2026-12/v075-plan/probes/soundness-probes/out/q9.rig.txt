@@ -1,0 +1,12 @@
+### projection + the 3 grammar lines, RIG_PROJECTION=1 RIG_SANITIZE=1
+=== q9.rig
+q9.rig:11:3: error: cannot reassign `e` while a read view of it is still in use
+  e = E.w
+  ^
+q9.rig:9:8:   note: a read view of `e` is made here
+    .v(s) => s
+       ^
+q9.rig:12:9:   note: still used here
+  print(k)
+        ^
+[exit 1]
