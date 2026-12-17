@@ -1,0 +1,115 @@
+# types: tests whose names start `view value`: a read view of a value that
+# copies (`?Int`, `?Bool`) is matched, and given where one goes, as the
+# value it views (SPEC "Views": an operator reads a view of a number as
+# the value): literal, range, and payload patterns on it (SCOUT row 11),
+# and a constant of literals passed where a `?Int` goes (0.7.5 item 6,
+# part 2). The last case keeps what must stay rejected.
+test "view value matched by literal, range, and payload patterns", "eleven\n0\nlimit\nyes\nneg\nno\nlow\nyes\nmid\nno\n12\nyes\nthree\nother", release: true, whole: true
+  # `match at(?xs)` with literal arms, a `?Int` and a `?Bool` parameter
+  # with a constant, literal, negative, range, and `..=` arm, and `.at(3)`
+  # on a `?Int` payload: each arm compares the value the view reads; no
+  # arm keeps a view, so `xs` may be cleared after the match.
+  # oracle: show accept
+  # oracle: main accept
+  enum Tok
+    at(s: ?Int)
+    off
+
+  LIMIT = 3
+
+  fun at(xs: ?List[Int]) -> ?Int
+    ?xs[0]
+
+  fun mk(n: ?Int) -> Tok
+    Tok.at(s: n)
+
+  sub show(x: ?Int, b: ?Bool)
+    match x
+      LIMIT => print("limit")
+      -1 => print("neg")
+      0..2 => print("low")
+      5..=9 => print("mid")
+      n => print(n)
+    match b
+      true => print("yes")
+      false => print("no")
+
+  sub main()
+    xs = List([11, 22])
+    match at(?xs)
+      0 => print("zero")
+      11 => print("eleven")
+      n => print(n)
+    !xs.clear()
+    print(xs.len)
+    a = 3
+    b = -1
+    c = 1
+    d = 7
+    e = 12
+    t = true
+    u = false
+    show(?a, ?t)
+    show(?b, ?u)
+    show(?c, ?t)
+    show(?d, ?u)
+    show(?e, ?t)
+    match mk(?a)
+      .at(3) => print("three")
+      _ => print("other")
+    match mk(?e)
+      .at(3) => print("three")
+      _ => print("other")
+
+test "view value of a constant of literals given where a ?Int goes", "5\n-1\n-8\n8\n3\n3.5\n6\n5 9", release: true, whole: true
+  # `f(4 + 1)`, `f(-1)`: a number made in the statement, which the call
+  # views as a temporary, as it views `f(y + 1)` and `f(4)`.
+  # oracle: id accept
+  # oracle: main accept
+  sub f(x: ?Int)
+    print(x)
+
+  sub g(x: ?Float)
+    print(x)
+
+  fun id(x: ?Int) -> ?Int
+    x
+
+  sub main()
+    y = 2
+    f(4 + 1)
+    f(-1)
+    f(-(4 * 2))
+    f(1 << 3)
+    f(y + 1)
+    g(1.5 + 2.0)
+    print(id(4 + 1) + 1)
+    k = id(4 + 1)
+    y = 9
+    print(k, y)
+
+fail "view value patterns and constants of another type", "8:5: type mismatch: expected `Bool`, got `Int`", "13:5: type mismatch: expected `Int`, got `Bool`", "14:5: `\"a\"` is a string, which matches text: a `String`, a `?String`, or a `Static`; the subject is `?Int`", "15:8: the end of range `0..300000000000000000000` does not fit `?Int`; it may be at most 9223372036854775808, one past the largest value", "19:5: type mismatch: expected `Int`, got `Float`", "20:10: shift amount `70` is out of range for `Int` (0..63)", errors: 6, whole: true
+  # A pattern or a constant of another type is still a mismatch, now
+  # against the value the view reads.
+  sub f(x: ?Int)
+    print(x)
+
+  sub g(x: ?Bool)
+    match x
+      1 => print("one")
+      _ => print("other")
+
+  sub h(x: ?Int)
+    match x
+      true => print("t")
+      "a" => print("a")
+      0..300000000000000000000 => print("r")
+      _ => print("other")
+
+  sub main()
+    f(4 + 1.5)
+    f(1 << 70)
+    b = true
+    g(?b)
+    z = 1
+    h(?z)
