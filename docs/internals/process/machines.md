@@ -6,7 +6,7 @@ fairly and nothing runs unseen.
 
 | Machine | What it is | Scheduler | Use it for |
 |---|---|---|---|
-| **pop** (the Mac) | the owner's laptop, Apple M-series, arm64 | Ripsaw (`~/.local/bin/ripsaw`) | builds, suites at `-w 4` at most, arm64 timing, loco's gate |
+| **pop** (the Mac) | the owner's laptop, Apple M-series, arm64 | Ripsaw (`~/.local/bin/ripsaw`) | builds, suites (Ripsaw's live limit protects the Mac; don't override it), arm64 timing, loco's gate |
 | **pup** | Linux, Intel Core Ultra 9 185H, x86-64 | Ripsaw | x86-64 timing on a P-core, Trig's light gate, Trig's release builds |
 | **burst** | GCP Spot VM, 96 CPUs, 192 GB, billed per minute | Ripsaw | correctness at scale: core and `all` suites, views-full, Trig's unit gate and release-check, the projection gates. Never timing |
 
@@ -53,9 +53,12 @@ script against this list.
 Since 2026-12-15 the Mac runs Ripsaw; mete is not on its `PATH`.
 
 ```sh
-ripsaw run -l rig:build -t 30m -- zig build
-swarm test/rig.rip -w 4 -q
+ripsaw run -l rig:build --max-label 2 -t 30m -- zig build
+swarm test/rig.rip -q
 ```
+
+Under Ripsaw, omit `-w`: Swarm submits 4 cases per CPU and Ripsaw caps the live tasks.
+Pass `-w` only with another launcher.
 
 - Label each job `rig:JOB` and set its attempt timeout with `-t`.
 - Leave `RIG_UNIT_LAUNCHER` unset. The driver submits each build and
@@ -117,7 +120,9 @@ burst is stopped almost all the time and costs money while up.
   exception is scratch that many tasks write at once: burst-core puts
   the generated ownership tests' (`RIG_VIEWS_DIR`, each shard's
   `TMPDIR`) on the tmpfs `/tmp` (95 GB, lost on poweroff), and their
-  shards run under `rig:views`, at most 16 at a time: 190 shards on ZFS
+  shards run under `rig:views`, at most `RIG_VIEWS_MAX` at a time (default 32, about 0.3 GB of tmpfs per
+  live shard; `RIG_VIEWS_MAX=16` drops it back if burst's disk IO pressure or
+  RAM climbs): 190 shards on ZFS
   once blocked on I/O at load 520, which Ripsaw counts as no CPU.
   Release builds fill the build store: scripts call `store-trim`
   (tools/store-trim) to keep it at 40 GB. A build that fails with no

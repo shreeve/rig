@@ -305,6 +305,12 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
 - [ ] Every literal is static data; a viewed literal is a constant in
       read-only data (decision 3). Where an owned `String` is expected
       a literal is still a `String`.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Docs: SPEC's views section (unwrapping through a read view is a
       read; literals); the `?oi ?? 0` (copy) vs `?(oi ?? 0)` (view) row
       in the QINT examples (design §9, round 2, item 4), which PLAN
@@ -342,6 +348,12 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
       is not among the 256; the owner approved rejecting it, with the
       `?` fix-it, on 2026-12-16. Report its counts (std, docs, examples,
       bench, Trig, loco, test/views) in the PR, and add a MIGRATING line.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Docs: SPEC (the meet of `T`, `?T`, `!T`, `Static`); CORE's rule
       text (design, "The rule (CORE text)"): a CORE change; CHANGELOG.
 
@@ -359,12 +371,20 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
     `?match n` with a made arm (M3); `k = match n` / `1 => s` /
     `_ => b` (M1 offering `?match n`); `k = match ?r` with an owner leaf
     (M1 on the leaf, `.missing => ?dflt`, never `?match ?r`); `?` before
-    a labeled loop and before a block `catch |e|` (parse errors).
+    a labeled loop (a parse error). Not `?` before a block `catch |e|`:
+    it parses as `(?e) catch`, and main's check error is right (the
+    lead's decision, 2026-12-16).
 - [ ] Byte-identical emit, debug and `--release`, of every
       `?match`/`?if`/`?loop` case against its per-leaf twin (new
       `test/cli/view_blocks_emit.sh`): no `__rig_tmp` slot, live flag
       or `rig.drop` (soundness review Medium 6).
 - [ ] M1's block forms; the soundness review's Medium 8 notes in SPEC.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Editors: TextMate, hljs and Vim regenerated from Nexus
       `--describe`.
 - [ ] Docs: SPEC and [SYNTAX.md](../../../../SYNTAX.md) (`?if`,

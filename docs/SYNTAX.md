@@ -2103,7 +2103,7 @@ expression, or a `return` value. A `raw` block may yield a value too.
 | `p, q` | any of the alternatives, which bind the same names, each of one type, or none |
 | `.name(r?)`, `.name(:f?)`, `.name(f: r?)` | a payload variant whose optional field holds a value, bound to `r` or `f` (`_?` binds none) |
 | `.name(none)`, `.name(f: none)` | a payload variant whose optional field holds none |
-| `.name(f: 2)`, `.name(f: .red)`, `.name(f: :red)`, `.name(f: 0..3)`, `.name(2)` | a payload variant whose field holds that value, or one in the range: a literal, an enum value, or a symbol (after the field's name) the field's type takes |
+| `.name(f: 2)`, `.name(f: .red)`, `.name(f: :red)`, `.name(f: 0..3)`, `.name(f: K)`, `.name(2)` | a payload variant whose field holds that value, or one in the range: a literal, an enum value, a symbol (after the field's name), or a module constant's name (`.circle(K)`) the field's type takes |
 | `p if cond` | what `p` matches, when the guard `cond` holds |
 
 A pattern is one of these, never a float or a byte string. A constant of
@@ -2113,8 +2113,8 @@ any of them, `.rect(:w, h: tall)`, and only a variant with one field by
 position, `.circle(r)`; inside its parentheses `:w` names a field, never
 a symbol. A pattern that binds and tests nothing is the bare variant:
 `.rect`, never `.rect(_, _)`. A field's value is tested in place of
-its name, `.bad_char(at: 2)`; such an arm, like a guarded one, covers
-none of its variant. A slice pattern's elements are names or
+its name, `.bad_char(at: 2)`, `.bad_char(at: K)`; such an arm, like a
+guarded one, covers none of its variant. A slice pattern's elements are names or
 `_`, tested in a guard (`[x, ..rest] if x > 0 =>`); `[..]` is `_`,
 `[..rest]` is `rest`, and `.._` is `..` ([SPEC, Slice
 patterns](../SPEC.md#slice-patterns)).

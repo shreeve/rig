@@ -6304,8 +6304,8 @@ pub const Emitter = struct {
 
     /// A Zig condition that holds when the field read as `field`, through
     /// any view it holds, holds payload value `v` (`Facts.payloadValues`):
-    /// equals its literal, enum value, or symbol, its text, or is in its
-    /// range.
+    /// equals its literal, enum value, symbol, or constant's value, its
+    /// text, or is in its range.
     fn writeValueTest(self: *Emitter, v: Sexp, field: []const u8) Error!void {
         if (v.isKind(.range_pattern)) {
             const b = try self.rangeBounds(v);
@@ -6318,6 +6318,13 @@ pub const Emitter = struct {
         }
         try self.w.print("{s} == ", .{field});
         if (v.isKind(.enum_lit)) return self.w.print(".{f}", .{ident(self.srcText(ir.EnumLit.name(v)))});
+        // A constant's name compares with its value, as it does in the
+        // head (`writePatternHead`): an enum of payloads compares by tag.
+        if (self.facts.patternConst(v)) |value| return switch (value) {
+            .int => |n| self.w.print("{d}", .{n}),
+            .boolean => |b| self.w.writeAll(if (b) "true" else "false"),
+            .variant => |name| self.w.print(".{f}", .{ident(name)}),
+        };
         try self.emitExpr(v);
     }
 

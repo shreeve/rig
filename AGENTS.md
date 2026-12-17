@@ -234,7 +234,8 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
    from a loc checkout (`~/Data/Code/loc`, pulled), `rig/tools/light
    RIG=/path/to/bin/rig` builds loco with that Rig, runs its tests, and
    compares its output with the Rust loc's on 122 runs over several
-   trees, ending GREEN or RED (about two minutes). A change to tools, tests, or
+   trees, Rig's and Trig's as frozen exports (`LIGHT_TREES`, gates.md),
+   ending GREEN or RED (about two minutes). A change to tools, tests, or
    docs alone needs neither light gate, and its PR says so. A change to the
    runtime or scheduler is also checked on pup (below). A change to the
    compiler, emit, the runtime, or std also shows std.json's numbers in
@@ -346,7 +347,8 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
 Machine-specific practice (the owner's machines):
 
 - **Running work.** Use `~/.local/bin/ripsaw` on the Mac, pup and burst.
-  On the Mac run `swarm test/rig.rip -w 4 -q` outside the pool.
+  On the Mac run `swarm test/rig.rip -q` outside the pool, with no `-w`:
+  Ripsaw caps the live tasks (`-w` only with another launcher).
   Leave `RIG_UNIT_LAUNCHER` unset so the driver submits each build and
   case to Ripsaw. On burst, `tools/burst-core` runs the release at a
   commit. An unavailable scheduler is an error. An explicitly empty

@@ -3622,9 +3622,20 @@ pub fn catchesAll(ctx: *const SemContext, arm: Sexp) bool {
     return isCatchAll(ctx, ir.Arm.pattern(arm));
 }
 
-/// Whether some arm of `match` has a guard.
-fn matchGuarded(match: Sexp) bool {
-    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil or rig.patternTests(ir.Arm.pattern(arm))) return true;
+/// Whether some arm of `match` has a guard, or tests a payload field
+/// (`patternTests`), which a guard does as well.
+fn matchGuarded(ctx: *const SemContext, match: Sexp) bool {
+    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil or patternTests(ctx, ir.Arm.pattern(arm))) return true;
+    return false;
+}
+
+/// Whether `pattern` tests a payload field in any alternative: as
+/// written (`rig.patternTests`), or by a constant's name, which only the
+/// resolver tells from a binding (`.circle(K)`, `SemContext.payloadValues`).
+fn patternTests(ctx: *const SemContext, pattern: Sexp) bool {
+    if (rig.patternTests(pattern)) return true;
+    const alts: []const Sexp = if (pattern.isKind(.alt_pattern)) ir.AltPattern.alts(pattern) else (&pattern)[0..1];
+    for (alts) |alt| if (alt.isKind(.variant_pattern) and ctx.payloadValues(alt) != null) return true;
     return false;
 }
 
@@ -3632,7 +3643,7 @@ fn matchGuarded(match: Sexp) bool {
 /// or the match is on text or on a slice's length (`sema.matchesSlices`),
 /// which a Zig `switch` cannot test. Decided once.
 pub fn matchSelects(ctx: *const SemContext, match: Sexp) bool {
-    if (matchGuarded(match) or sema.matchesSlices(match)) return true;
+    if (matchGuarded(ctx, match) or sema.matchesSlices(match)) return true;
     const ty = matchedType(ctx, match) orelse return false;
     return sema.isText(ctx, sema.unwrapViews(ctx, ty));
 }
