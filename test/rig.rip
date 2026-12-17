@@ -491,12 +491,13 @@ if isRipsaw(launcher) and process.env.RIPSAW_ACTIVE is '1'
   process.stderr.write('rig.rip: inside a Ripsaw task. The suite shares one attempt. Start Swarm outside Ripsaw for per-case scheduling.\n')
   launcher = []
 zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
-# Serialize builds sharing the label. A Linux attempt includes all descendants.
+# Every compiler build shares the label rig:build, at most 2 at a time on a
+# host (tools/baseline's too). A Linux attempt includes all descendants.
 # The two main compiles plus a third can exceed 8 GiB.
 memoryArgs = (limit) -> if process.platform is 'linux' then ['--memory-max', limit] else []
 buildLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '1', '-t', '30m', '--']
+  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '2', '-t', '30m', '--']
 buildJobs = -> zigJobs()
 
 # This runner's hash: what it writes changes with it.

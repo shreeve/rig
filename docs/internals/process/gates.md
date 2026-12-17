@@ -56,9 +56,10 @@ scratch off ZFS: `RIG_VIEWS_DIR` is `/tmp/rig-views-SHA10-PID` on the
 tmpfs, and each shard's `TMPDIR` is under it. `test/rig.rip` runs the
 views shards under the label `rig:views`, at most 16 at a time, since a
 shard blocked on disk counts as no CPU and the pool would keep starting
-more (burst once reached load 520 that way). The driver deletes the
-folder when it exits, after copying the findings into the clone it
-keeps for a stopped run.
+more (burst once reached load 520 that way). A finished run deletes
+the folder; a stopped one copies the findings into the clone it keeps
+and leaves the folder, marked `.stopped`, to its running shards, which
+a later run deletes an hour after.
 
 Before starting work, before each gate run, and before merging,
 `tools/basecheck BASE` (BASE the main commit the branch was cut from)

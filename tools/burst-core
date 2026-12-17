@@ -33,10 +33,11 @@
 # and each shard's TMPDIR (its programs and builds) is under it. test/rig.rip
 # runs the shards under the label rig:views, at most 16 at a time (a shard
 # blocked on disk counts as no CPU, so the pool would start more). The
-# views-full report reads the tmpfs folder. On exit the driver deletes it;
-# when it keeps the clone (a stopped run), it first copies the findings
-# (out/ and passed/) into the clone's .zig-cache/rig-tests/views. tmpfs is
-# lost on poweroff. Each run also deletes the folders of runs no longer alive.
+# views-full report reads the tmpfs folder. A finished run deletes it on
+# exit. A stopped run copies the findings so far (out/ and passed/) into
+# the clone it keeps (.zig-cache/rig-tests/views) and leaves the folder,
+# marked `.stopped`, to its running shards; a later run deletes it an hour
+# after. tmpfs is lost on poweroff.
 #
 # The whole script is one function, read before it runs: bash reads a
 # piped script as it goes, and a command that read stdin would eat the
@@ -73,9 +74,15 @@ setup() { ripsaw run -l rig:setup -t 20m -- "$@"; }
 mkdir -p "$TMPDIR" || return 1
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
 mkdir -m 700 "$D" || return 1
+# A run's views folder goes when its driver is gone (kill -0 fails with
+# EPERM for another user's PID, so /proc decides), and, if it stopped,
+# an hour after it stopped, as its clone does.
 for v in /tmp/rig-views-*; do
   [[ -d $v && ${v##*/} =~ ^rig-views-[[:xdigit:]]{10}-([0-9]+)$ ]] || continue
-  kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || rm -rf -- "${v:?}"
+  p=${BASH_REMATCH[1]}
+  { kill -0 "$p" 2>/dev/null || [ -d "/proc/$p" ]; } && continue
+  [ -e "$v/.stopped" ] && [ -z "$(find "$v/.stopped" -mmin +60 2>/dev/null)" ] && continue
+  rm -rf -- "${v:?}"
 done
 export RIG_VIEWS_DIR=/tmp/rig-views-$S10-$$
 mkdir -m 700 "$RIG_VIEWS_DIR" || return 1
@@ -84,12 +91,16 @@ mkdir -m 700 "$RIG_VIEWS_DIR" || return 1
 # complete Swarm report allows cleanup even when the verdict is red.
 finished=0
 trap 'exit 130' INT TERM HUP PIPE
+# A finished run deletes its views folder. A stopped one copies the
+# findings so far into the clone it keeps and leaves the folder, marked
+# `.stopped`, to the shards still running in it.
 keep_views() {
   local to=$D/rig/.zig-cache/rig-tests/views
-  if [ $finished != 1 ] && [ -d "$D/rig" ]; then
+  if [ $finished = 1 ]; then rm -rf -- "${RIG_VIEWS_DIR:?}"; return; fi
+  if [ -d "$D/rig" ]; then
     mkdir -p "$to" && for p in out passed; do [ -d "$RIG_VIEWS_DIR/$p" ] && cp -a "$RIG_VIEWS_DIR/$p" "$to/"; done
   fi
-  rm -rf -- "${RIG_VIEWS_DIR:?}"
+  touch "${RIG_VIEWS_DIR:?}/.stopped" 2>/dev/null
 }
 trap 'cd ~; keep_views; if [ $finished = 1 ]; then rm -rf -- "${D:?}"; else touch "${D:?}/.stopped" 2>/dev/null; fi' EXIT
 setup bash -c '
