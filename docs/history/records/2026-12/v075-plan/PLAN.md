@@ -50,7 +50,7 @@ which is the owner-approved breaking change with counts; check cost bar 0.15% me
   - optional: the ~450-line emit.zig cleanup.
   - generator fix: test/views part.while writes `break` after `return` (unreachable code); 24 rows known as
     `gen-break-after-return` (12 class 4, 12 class 9) until fixed.
-  - stays 0.8 (owner's earlier calls, to confirm in the final audit): nested closures' exponential check time;
+  - stays 0.8 [superseded 2026-12-16: closures fix (a) and payload constants go into 0.7.5; see the end] (owner's earlier calls, to confirm in the final audit): nested closures' exponential check time;
     nested variant patterns ("come later" error).
 
 ## Added 2026-12-15 (owner: "Ship 0.7.4 with it, fix in 0.7.5")
@@ -171,7 +171,7 @@ holding a projected read) as a follow-up.
 - RELEASE BLOCKER, open: the inlining count ([INLINE-COUNT-status.md](INLINE-COUNT-status.md), patch in item10/).
 - Closures (row 29): [CLOSURES-root-cause.md](CLOSURES-root-cause.md), [CLOSURES-sites.md](CLOSURES-sites.md);
   includes a found bug (a per-node argument-type cache not cleared inside a closure: `rig check` passes, the build
-  fails internally). Fix (a) is 4-6 h; the owner has not yet chosen. Nested variants and payload constants (row 30):
+  fails internally). Fix (a) is 4-6 h; the owner approved it on 2026-12-16 (below). Nested variants and payload constants (row 30):
   [NESTED-VARIANTS.md](NESTED-VARIANTS.md) (constants: yes, 3-5 h; nested patterns with fields: 0.8).
 - fix5 vs fix4 (slow row 3): not measured on matched hardware (pup's huge pages fragmented):
   [FIX5-report.md](FIX5-report.md), patches in fix5/.
