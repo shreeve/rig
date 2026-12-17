@@ -1558,6 +1558,7 @@ const Lowerer = struct {
             if (written == .list and c == .list and c.list.ptr == written.list.ptr) try l.selfTemps(e);
         }
         var o: lir.Expr.Op = .{ .node = e, .args = args, .kind = opKind(e) };
+        if (o.kind == .view and l.ctx.isProjected(e)) l.f.projected = true;
         if (o.kind == .call) {
             o.aux = @intCast(l.f.calls.items.len);
             try l.f.calls.append(l.a, l.callRecord(e));

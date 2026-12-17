@@ -93,11 +93,16 @@ const usage =
     \\                         yet lowered (check)
     \\  --facts=frames         Print each frame owner of the root module
     \\                         (a function, closure, test, or drop body)
-    \\                         with its account: the bytes of values it
-    \\                         keeps on its stack, as the frame check counts
-    \\                         them, its reach, what the calls of functions
-    \\                         marked `inline` land in it, and what the
-    \\                         functions the compiler inlines add (check)
+    \\                         with its account: the operations its code
+    \\                         runs (the size inlining reads), the bytes of
+    \\                         values it keeps on its stack, as the frame
+    \\                         check counts them, its reach, what the calls
+    \\                         of functions marked `inline` land in it, and
+    \\                         what the functions the compiler inlines add
+    \\                         (check)
+    \\  --facts=frames-all     The same for every module, the standard
+    \\                         library's too, each after a `== NAME` line
+    \\                         (check)
     \\  --tasks                List each local task (check): a task given a
     \\                         value, or a view of one, that stays on one
     \\                         thread, such as a `*T` handle, runs on the
@@ -290,7 +295,7 @@ const Mode = enum {
 /// What `check --facts` prints: the IR's syntax facts, sema's, the
 /// hidden storage emit makes, the tests known to pass, or each frame's
 /// counted bytes.
-const Facts = enum { none, syntax, sema, storage, proofs, frames, lir };
+const Facts = enum { none, syntax, sema, storage, proofs, frames, frames_all, lir };
 
 /// What `check --fixes` prints: every error as JSON, each fix-it with
 /// its edits (`json`), or the fix-it table's rules, with no program
@@ -525,20 +530,14 @@ pub fn main(init: std.process.Init) !void {
             switch (opts.facts) {
                 .none => {},
                 .syntax => try printFacts(io, graph.root()),
-                .frames => {
-                    const m = graph.root();
+                .frames, .frames_all => {
                     var buffer: [4096]u8 = undefined;
                     var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
-                    // Each frame owner's account: its own bytes and reach
-                    // (`?` where no count knows them), the reach of what
-                    // the calls of marked `inline` functions land in it,
-                    // and what the functions the rule inlines into it add.
-                    for (m.sema.frame_owners.items, 0..) |o, i| {
-                        const at = diag.lineCol(m.source, o.pos);
-                        const acc = m.sema.account(@intCast(i));
-                        if (acc.own) |own| {
-                            try writer.interface.print("{d}:{d} {s} {d} {d} {d} {d}\n", .{ at.line, at.col, o.label, own.bytes, own.reach, acc.marked.reach, acc.auto });
-                        } else try writer.interface.print("{d}:{d} {s} ? ? {d} {d}\n", .{ at.line, at.col, o.label, acc.marked.reach, acc.auto });
+                    if (opts.facts == .frames) {
+                        try printFrames(&writer.interface, graph.root());
+                    } else for (graph.modules.items) |*m| {
+                        try writer.interface.print("== {s}\n", .{m.name});
+                        try printFrames(&writer.interface, m);
                     }
                     try writer.interface.flush();
                 },
@@ -634,6 +633,8 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
             facts = .proofs;
         } else if (eql(arg, "--facts=frames")) {
             facts = .frames;
+        } else if (eql(arg, "--facts=frames-all")) {
+            facts = .frames_all;
         } else if (eql(arg, "--facts=lir")) {
             facts = .lir;
         } else if (eql(arg, "--fixes=json")) {
@@ -736,6 +737,21 @@ fn parseArgs(io: std.Io, args: []const []const u8) Options {
     // one, even where file names ignore case.
     if (out_path) |o| if (std.ascii.endsWithIgnoreCase(o, ".rig")) usageError("`-o {s}` would write the executable over a .rig file", .{o});
     return .{ .command = cmd, .path = file, .mode = mode, .out_path = out_path, .facts = facts, .fixes = fixes, .time = time, .tasks = tasks, .bolt = lay_out, .bolt_profile = bolt_profile, .pgo = profiled, .pgo_profile = pgo_profile, .tests = tests, .program_args = program_args, .seed = seed, .seeds = seeds, .std_module = std_module, .units = split_units, .strip = strip };
+}
+
+/// `rig check --facts=frames`: each frame owner of `m` with its account:
+/// the operations its LIR runs (the size `inlining.decide` reads), its own
+/// bytes and reach (`?` where no count knows them), the reach of what the
+/// calls of marked `inline` functions land in it, and what the functions
+/// the rule inlines into it add.
+fn printFrames(w: *std.Io.Writer, m: *const modules.Module) !void {
+    for (m.sema.frame_owners.items, 0..) |o, i| {
+        const at = diag.lineCol(m.source, o.pos);
+        const acc = m.sema.account(@intCast(i));
+        if (acc.own) |own| {
+            try w.print("{d}:{d} {s} {d} {d} {d} {d} {d}\n", .{ at.line, at.col, o.label, o.ops, own.bytes, own.reach, acc.marked.reach, acc.auto });
+        } else try w.print("{d}:{d} {s} {d} ? ? {d} {d}\n", .{ at.line, at.col, o.label, o.ops, acc.marked.reach, acc.auto });
+    }
 }
 
 /// `rig check --tasks`: each local task of the program's own modules,

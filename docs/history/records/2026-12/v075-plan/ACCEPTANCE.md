@@ -609,6 +609,13 @@ learn/08-apis 4; bench shared/par-push 4). Out of scope: marks in
 - [ ] Docs: CHANGELOG (the switch is gone); the release notes say so.
 - [ ] Independent review.
 
+**Note (item 1):** since #1524, Trig itself needs one `?` to check
+with `RIG_PROJECTION=0` (`return ?c` at src/module/resolver.rig:950;
+0.7.4 accepted it bare). Item 1's comparisons (`tools/emit-equal
+--trig`) add it, with `tools/migrate-0.7.py` run rule off, only in
+their scratch copy; Trig is not changed. Removing the switch ends the
+need.
+
 **Bars:** check cost 0.15% (recorded, PLAN "Process"); the change
 removes work, so expect fewer. Run time: Zig identical for every edited
 file, so none applies.
@@ -681,6 +688,19 @@ release and Trig's pin.
 - [ ] The release notes list every form 0.7.4 accepted that 0.7.5
       rejects (item 1's 256 shapes, and cause C), with
       `tools/migrate-marks.sh`; Trig warned first (rules.md).
+- [ ] **Open release check: wall-time solos on pup.** Each timing below ran
+      first as non-solo `--on 6` parts judging user-mode instructions only
+      (as C123 and C127, while pup was held quiet for emdb's landing
+      gates); its PR could merge on that and its gates. Each still owes
+      its solo parts (`ripsaw run -l rig:timing --on 6 --solo`, the noise
+      method, an A/A arm) before the 0.7.5 tag:
+      - [ ] item 1 (#1538): check cost, base 42dce1f74 / main ac11f205c /
+            head a4d8099e7, rule on and off, Trig and bench/check's
+            workload (`misc/agents/builder/task2/drive6.sh` queues it);
+      - [ ] items 2 and 3 (#1532, #1533): the closures pair in one solo,
+            three shuffled arms (main / #1532 / #1533);
+      - [ ] item 10 (§10, slow row 3): after the one `compact_memory` the
+            owner approved.
 - [ ] The owner approves the release and the tag.
 - [ ] Trig's pin PR, with pr-measure showing row 9b's 0.065% gone.
 
