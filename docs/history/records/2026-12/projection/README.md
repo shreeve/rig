@@ -121,6 +121,8 @@ more, the workload 0.128 ± 0.004% more**; task-clock 1,888 ms against
 ledger and HANDOFF give ([cost/final/](cost/final/an.txt): runs and
 analysis).
 
+**0.7.5 item 10** cut it, and fixed the emitted code (slow-rows row 9b), in one PR. The owner accepted the rest on 2026-12-16. The figures are in [slow-rows rows 9 and 9b](../../../../internals/slow-rows.md); the runs are in [cost/item10/](cost/item10/README.md); and the breakdown and redesign are in [REDESIGN-projection-cost.md](../v075-plan/REDESIGN-projection-cost.md).
+
 `cost/stat.sh N` ran the rounds (`cost/stat-runs.txt`: label, binary,
 rule on or off, input); `python3 cost/an.py cost/stat.out` prints the
 table from the kept samples.

@@ -94,6 +94,17 @@ Each binary takes `FILE N`, like the Rig programs.
   `jsontext.Decoder` and builds no tree, and `v1` is `encoding/json`.
   The timers name them `go-v2`, `go-v2-tokens` and `go-v1`.
 
+The bar: std.json's goal is to match or beat the fastest parser in any
+language, and it never gets slower. On the Mac (2026-10-14, one core,
+fastest of 15 interleaved, safe mode) yyjson led by 11% by geomean
+(std.json 3,808 MB/s, yyjson 4,280, simdjson DOM 3,492); on pup
+(2026-10-15, P-core 2) simdjson DOM led by 25% (std.json 2,754, simdjson
+3,649, zimdjson 3,296, yyjson 2,925, Zig's std.json 535); std.json led
+only gsoc-2018 on both. Closing x86's gap needs a SIMD structural index
+(carry-less multiply). Day-to-day runs drift up to 10%, so re-time the
+competitors in the same window as std.json. The later standing is in
+[records/2026-11/json/](../../docs/history/records/2026-11/json/standing-2026-11-05.md).
+
 ## Timers
 
 These time `bench-json --out` builds and the competitors together:

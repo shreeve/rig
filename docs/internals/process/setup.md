@@ -100,7 +100,9 @@ These live in no repository and are the owner's to move:
 - **ssh keys** for GitHub, pup, and burst, and the `~/.ssh/config`
   entries for pup; **gcloud credentials** for burst; **gh**'s login.
 - **`~/bin/wt`** and **`send-imessage`** (texts to the owner; macOS
-  Messages only).
+  Messages only). The owner wants one short text on each status change
+  ([rules.md](rules.md), "Asking him"); on a machine without the tool,
+  ask him which channel to use.
 - **The projection corpus** (3.2 MB), which the projection gates read
   ([gates.md](gates.md)): download it from the v0.7.4 release and check
   its SHA-256, as the
@@ -110,7 +112,10 @@ These live in no repository and are the owner's to move:
   probes, raw gate output. What was decided from it is in this
   repository; it is history.
 - **Claude's memory** for this project
-  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`). It is
-  history: some of its rules are stale (mete, `--auto` merges), and
-  where it differs from this repository's docs, the docs win. The
-  rules that govern the work are in [rules.md](rules.md).
+  (`~/.claude/projects/-Users-shreeve-Data-Code-rig/memory/`). Its
+  lasting rules, principles, and machine practice were moved into
+  [rules.md](rules.md), [machines.md](machines.md), the
+  [ROADMAP](../../ROADMAP.md), [IDEAS](../../IDEAS.md), and the
+  [backlog](../backlog.md) on 2026-12-16; it need not travel. What is
+  left is history, some of it stale (mete, cpuq, `--auto` merges,
+  retired sessions), and where it differs from these docs, the docs win.

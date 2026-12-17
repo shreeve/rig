@@ -74,6 +74,21 @@ The concurrency plan the owner approved from that review is on the ROADMAP, unde
   - Form: no new syntax; a SPEC rule, and a test that returns a large array through several calls and checks that no copy is made.
   - Source: the Goose review (construction in place), weighed 2026-11-21; that record lists it among Goose's features but not among what Rig can take or set aside.
   - Needs: a measure of whether Rig's emitted Zig copies a large result today; if it never does, only the SPEC rule and the test.
+- **Format specs inside a template's slot:** width, alignment, and precision, as `{price:>8.2f}`.
+  - The owner has prior art in another of his codebases; ask him for it.
+  - Source: the owner, 2026-11-18 ("We aren't ready to do it yet, but make a note to remind us").
+  - Needs: raise it when text building or std's formatting next comes up, compared with Rig's backtick templates; a design round.
+- **Pattern (range) types,** as Rust's `type Errno = u32 is 0..4096`. An index typed `0..n` would let `src/proofs.zig` drop more bounds checks (Trig's node reads), give `?T` a niche, and check an invariant once at a boundary. The hard part is arithmetic on such types. Close to the "store" pattern of Tables that share one `Slot` type.
+  - Source: the owner, 2026-11-09, "just for future reference".
+  - Needs: a design round after 1.0.
+- **Which fields a method touches, in its signature.** A body already tracks views per field (`!p.count` leaves `p.value` free), but a method's `!@` views all of self; today the error says "make write views of the fields it writes", a function over the fields (SPEC, beside that error). A form could reuse the sigils: `sub bump(!@count, t: ?String)`.
+  - Source: the owner, 2026-11-09, "just for future reference".
+  - Needs: a CORE paragraph through the CORE process, since it changes an ownership rule.
+- **A bare fallback that narrows:** `x ?? return 1` as a statement, after which `x` is the plain value (flow typing). The form is an error today, which points at `new x = x ?? return 1`, so adding it breaks nothing.
+  - Source: the owner, 2026-12-13.
+  - Needs: a design round after 1.0.
+- **A tagged decimal literal,** `D"17.2792982872872872982"`, perhaps through tagged templates, for `std.decimal` (ROADMAP, "Libraries"). The owner thought it may be premature: "perhaps we just remember it."
+  - Needs: the decimal design round.
 
 ## Libraries
 
@@ -126,7 +141,14 @@ The concurrency plan the owner approved from that review is on the ROADMAP, unde
   - Source: the concurrency review (Swift).
   - Needs: a name from the owner; "isolate" is taken by `task.isolate`.
 
+- **A phase-aware worker count:** every hardware thread for a program's loading, one per physical core for its checking. Parked (2026-11-23): its measured ceiling was under the 1.5% bar, and the wide-then-narrowed version lost. If it is ever built, its name is `task.widen()`.
+  - Needs: a design discussion and the owner's approval to build.
+
 ## Compiler, runtime, and tooling
+
+- **One harness for three implementations of loc:** the Rust `loc`, Rig's `loco` (in the loc repository), and a port in the owner's Neo, run on identical inputs with identical output (as loco's light gate compares 122 runs), then compared on time, memory, allocations, binary size, compile time, and how the source reads.
+  - Source: the owner, 2026-12-16 ("no additional scope now").
+  - Needs: the Neo port; meanwhile loco's gate stays green on every Rig change and loco migrates with each release's script, as Trig does.
 
 - **One copy of the datetime makers' check.** The constant-argument rule's check of `Date.new`, `Time.new`, and `DateTime.new` lives twice, in std and in `sema.makerFault`. Once compile-time evaluation can run a std maker that returns an object or fails, the compiler's copy can go.
   - Until then the two copies are held equal by `test/cli/maker_agree.sh` (`cli.maker_agree`), which judges each maker's values at and past every edge as a constant call and as std's run-time call and fails on any difference; the compiler's copy also writes the part-by-part messages that std's single `datetime.Error.range` cannot.

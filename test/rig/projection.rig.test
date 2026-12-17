@@ -1874,3 +1874,134 @@ fail "a generic body returns no `match` binding that views a local through a cal
     y: W[String] = W(o: .some(v: String("b")))
     z = String("z")
     print(pick(?x, ?z, <y))
+
+# A projected place read in place (clone, comparison, hash) makes the
+# code the bare place does; ordering it against a text view or a literal
+# orders the bytes (review of #1526, H1, probes q_e13-q_e19 and p4).
+test "a projected String clone, comparison, and hash", "b! true false true true"
+  obj R
+    name: String
+
+    fun twin(?@) -> String
+      +@name
+
+  fun same(a: ?R, b: ?R) -> Bool
+    a.name == b.name
+
+  fun before(a: ?R, b: ?R) -> Bool
+    a.name < b.name
+
+  fun h(a: ?R, b: ?R) -> Bool
+    a.name.hash() == b.name.hash()
+
+  sub main()
+    a = R(name: String("b!"))
+    b = R(name: String("b!"))
+    c = R(name: String("a!"))
+    t = a.twin()
+    print(t, same(?a, ?b), before(?a, ?c), before(?c, ?a), h(?a, ?b))
+
+test "a projected String ordered against a text view or a literal", "false true false false true true false true false"
+  obj R
+    name: String
+    xs: List[String]
+
+    fun early(?@) -> Bool
+      @name < "m"
+
+  fun e13(a: ?R, s: ?String) -> Bool
+    s <= a.name
+
+  fun e14(a: ?R, s: ?String) -> Bool
+    a.name < s
+
+  fun e15(a: ?R, s: ?String) -> Bool
+    a.xs[0] > s
+
+  fun e16(a: ?R, s: ?String) -> Bool
+    a.name == s
+
+  fun e17(a: ?R, s: ?String) -> Bool
+    s != a.xs[1]
+
+  fun e18(a: ?R) -> Bool
+    a.name < "m"
+
+  fun e19(a: ?R, s: ?String) -> Bool
+    s[1..] < a.name
+
+  fun pick(r: ?R, s: ?R, c: Bool) -> Bool
+    (r.name if c else s.name) < "m"
+
+  sub main()
+    xs = List[String]()
+    !xs.push(String("x0"))
+    !xs.push(String("x1"))
+    a = R(name: String("gamma"), xs: <xs)
+    b = R(name: String("zeta"), xs: List[String]())
+    print(e13(?a, "zzz"), e14(?a, "zzz"), e15(?a, "zzz"), e16(?a, "zzz"), e17(?a, "zzz"), e18(?a), e19(?a, "zzz"), a.early(), pick(?a, ?b, false))
+
+# `x == K.name` tests the variant `x` holds, with the variant written on
+# either side, through a read view or of a plain local (review of #1526,
+# H2, probes p5-p7).
+test "a member test with the variant on either side", "true true false true true true false false true true"
+  enum Tok
+    name(s: String)
+    eof
+
+  enum K
+    a
+    b
+
+  obj R
+    tk: Tok
+    k: K
+    name: Tok
+
+  fun m1(r: ?R) -> Bool
+    Tok.eof == r.tk
+
+  fun m2(r: ?R) -> Bool
+    r.tk == Tok.eof
+
+  fun m3(r: ?R) -> Bool
+    K.b == r.k
+
+  fun m4(r: ?R) -> Bool
+    Tok.name != r.tk
+
+  fun m5(r: ?R) -> Bool
+    Tok.eof == r.name
+
+  fun m6(r: ?R) -> Bool
+    r.name == Tok.eof
+
+  sub main()
+    a = R(tk: Tok.eof, k: K.a, name: Tok.eof)
+    print(m1(?a), m2(?a), m3(?a), m4(?a), m5(?a), m6(?a), Tok.eof != a.name, a.name != Tok.eof, Tok.eof == a.name, a.name == Tok.eof)
+
+# The same with the variant qualified by a module, `net.Ip.v4`: its
+# object, a module's type, has no value's type either (review of #1526,
+# round 2, probes mod/).
+test "a module-qualified member test with the variant on either side", "true true true true true true true"
+  use std.net
+
+  obj R
+    v6: net.Ip
+    k: Int
+
+  fun m1(r: ?R) -> Bool
+    net.Ip.v4 == r.v6
+
+  fun m2(r: ?R) -> Bool
+    r.v6 == net.Ip.v4
+
+  fun m3(r: ?R) -> Bool
+    net.Ip.v6 != r.v6
+
+  fun m4(r: ?R) -> Bool
+    r.v6 != net.Ip.v6
+
+  sub main()
+    a = R(v6: net.Ip.v4(bits: 1), k: 1)
+    print(m1(?a), m2(?a), m3(?a), m4(?a), net.Ip.v4 == a.v6, a.v6 == net.Ip.v4, net.Ip.v6 != a.v6)

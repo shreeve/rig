@@ -67,7 +67,7 @@ beyond what #1526 measured.
 
 **Done means:**
 
-- [ ] #1526 merged first (the patch is taken against its 1bcc147ab).
+- [x] #1526 merged first (dd3f6d32a; the patch is taken against its 1bcc147ab).
 - [ ] Failing case first: a `test/cli` check (new,
       `test/cli/projection_emit.sh`, or added to `test/cli/inline.sh`)
       that rule-on `rig emit` equals rule-off on `bench/shared` and the

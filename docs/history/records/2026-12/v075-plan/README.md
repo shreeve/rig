@@ -28,6 +28,7 @@ spec).
 | [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |
 | [CLOSURES-root-cause.md](CLOSURES-root-cause.md), [CLOSURES-sites.md](CLOSURES-sites.md), `closures/` | SCOUT row 29: why nested closures check in exponential time, its architectural lesson, every site that re-checks a subtree, the fix options; and a found bug (a closure's argument-type cache) |
 | [NESTED-VARIANTS.md](NESTED-VARIANTS.md) | SCOUT row 30: constants in payloads (straightforward, 3-5 h) and nested variant patterns with fields (not low-risk; 0.8) |
+| [REDESIGN-projection-cost.md](REDESIGN-projection-cost.md) | Item 10: where the projection's check cost goes, by site, and the redesign left for later (estimate, floor, and whether it would simplify anything; it would not) |
 | [INLINE-COUNT-status.md](INLINE-COUNT-status.md), `item10/` | 0.7.5's release blocker: the inlining count's fix, its design, its unfinished patch, and #1526's review |
 | [FIX5-report.md](FIX5-report.md), `fix5/` | Slow row 3: fix4, fix5 and the 2 MiB-half variant, their patches, and the plan to measure them on matched hardware |
 | `item1/` | Item 1 (#1524): the builder's report, the owner's checkpoint, and the two review rounds |

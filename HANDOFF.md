@@ -25,8 +25,8 @@ previous agents' private notes: what was decided is in this repository.
    and a clean independent review, and you start and stop burst), what
    only the owner decides, the speed bars, independent review of every
    change, and no AI attribution in commits.
-4. Finish the [open PRs](#open-prs-at-the-hand-over) below, then start
-   on the **release blocker** (the inlining count).
+4. Start on the **release blocker** (the inlining count). No PRs are
+   open ([PRs at the hand-over](#prs-at-the-hand-over)).
 
 ## State (2026-12-16)
 
@@ -44,8 +44,8 @@ previous agents' private notes: what was decided is in this repository.
     accepted. `tools/migrate-marks.sh` applies the fixes. Std, the
     examples, the bench, Trig and loco needed no change
     ([MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
-  - **Item 10, the projection's cost (#1526, open at the hand-over:
-    see below):** Trig's `rig check`
+  - **Item 10, the projection's cost (#1526, merged as dd3f6d32a):**
+    Trig's `rig check`
     from 0.514% to 0.483% more instructions than main 42dce1f74, with
     no wall-time change. The owner accepted the rest on 2026-12-16
     (0.15% stays the aspiration; why a redesign isn't worth it now:
@@ -84,25 +84,22 @@ previous agents' private notes: what was decided is in this repository.
 - **Nothing runs on a schedule:** no CI, no crons, no nightlies. Gates
   run when a change asks for them ([gates.md](docs/internals/process/gates.md)).
 
-## Open PRs at the hand-over
+## PRs at the hand-over
 
-The owner asked the previous lead to wind down on 2026-12-16 with these
-still open. Their branches and worktrees go once they land.
+None are open. The three the previous lead left open have landed, and
+their branches and worktrees are gone:
 
-- **#1526, item 10** (branch `proj-cost`, head 77f6be941). Two rounds
-  of independent review: round 1's two Highs and round 2's one Medium
-  (a module-qualified variant test, `lib.Tok.eof == r.name`) are fixed,
-  each with a failing test first. Burst all was GREEN (15,143 jobs,
-  views 18,309, 0 new, 0 gone) and Trig's `gate-rig --unit` GREEN on
-  9766d6369, one commit back; the final commit only adds that fix and
-  its test. Rerun burst all on 77f6be941 and, from Trig main, Trig's
-  gate (`tools/gate-rig --unit 77f6be941c6831af9837f3aa387bd4f7178d4219
-  proj-cost`; Trig stopped its run partway at the wind-down, with no
-  verdict), then merge.
+- **#1526, item 10** (branch `proj-cost`), merged as dd3f6d32a. Two
+  rounds of independent review: round 1's two Highs and round 2's one
+  Medium (a module-qualified variant test, `lib.Tok.eof == r.name`) are
+  fixed, each with a failing test first. On its head 77f6be941, burst
+  all was GREEN (15,144 jobs, views-full 18,309 findings, 0 new, 0 gone)
+  and Trig's `gate-rig --unit` GREEN (light 129 of 129, unit, none died).
   The reviews: [item10/REVIEW-1526.md](docs/history/records/2026-12/v075-plan/item10/REVIEW-1526.md).
 - **#1527** (the agents' private notes moved into the docs) merged on
   2026-12-16 with the owner's OK on its three defaults.
-- **This hand-over** merges after #1526 (it links #1526's records).
+- **#1528,** this hand-over, merged after #1526 (it links #1526's
+  records).
 
 ## Next, in order: the rest of 0.7.5
 
@@ -206,9 +203,9 @@ origin/main`, then `cd` into it), never the main checkout:
 
 ```sh
 git fetch --tags --force origin        # takes the moved v0.7.4 tag
-git ls-remote --heads origin           # main, plus the open PRs' branches
+git ls-remote --heads origin           # main only
 git worktree list                      # the main checkout, plus this one
-gh pr list                             # the open PRs above
+gh pr list                             # none
 git describe --tags origin/main        # v0.7.4-N-g...
 git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...
 ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.4" until 0.7.5's release commit

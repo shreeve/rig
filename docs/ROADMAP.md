@@ -22,9 +22,33 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
   Syntax changes still planned, such as options by name, are under
   "Language" below.
-- **0.8, std.** std's remaining names and shapes.
-- **0.9, freeze.** No change to the language or std but fixes.
-- **1.0.** The freeze, tagged. Only additions and speed after it.
+- **0.8, std.** std's remaining names and shapes, driven by programs
+  that AI models and the ports write; Unicode 18, and zero-width
+  characters escaped when text is printed nested.
+- **0.9, freeze.** No change to the language or std but fixes. Before
+  it: the final review of code, algorithms, and docs; the docs as one
+  book; a formatter; `--json` errors and the language server's basics;
+  building with only Zig, `rig test` without Swarm, and a contributor's
+  guide; a design round on how far views reach; and the Lean model
+  extended to headers, temporaries, and slices.
+- **1.0.** The freeze, tagged: code that compiles on 1.0 compiles on
+  every 1.x. Only additions and speed after it.
+
+Each release's decisions pass a board of three experts of different
+backgrounds before the owner decides: each reviews alone, then answers
+the other two, and the lead brings him one numbered list with defaults,
+agreement, and dissent; the board advises and he decides. Each release
+also reruns the set of small programs AI models wrote (`v1/brief-programs.md`
+in the session notes, [setup.md](internals/process/setup.md) section 6), measuring how
+many build and run on the first try (16 of 30 at 0.5.1; the target is
+about 90%), with programs that stress ownership added from 0.7.
+
+Additive and speed work waits for 1.0 unless the plan pulls it in
+([HANDOFF](../HANDOFF.md), "Next", has the current order): the slow
+rows ([slow-rows](internals/slow-rows.md)), the HashMap layout, an LLVM
+backend, arenas, small stacks, packages, allocators, and kernels. After
+that, the owner's em and emdb are ported to Rig. Work on Rip waits until Rig and
+Trig are done (owner, 2026-11-07).
 
 ## Language
 
@@ -55,6 +79,14 @@ change, so that a program migrates once for each:
 
 ## Speed
 
+- **The built-in tables, the fastest anywhere** (the owner, 2026-10-17
+  and 10-27): `Map`, `Set`, `HashMap`, and `HashSet` within 5% of the
+  fastest table in any language on every operation, on the Mac and pup
+  (he hopes for 5-10% faster), and within 3% of their Zig prototypes in
+  `bench/hash`; one insertion-ordered `Map` as the default, no other
+  unordered type unless a measurement needs one. The layout with fewer
+  integer operations on the hit path
+  ([slow-rows](internals/slow-rows.md), row 1) starts as a Zig ceiling.
 - **One task read per drop** (the owner, 2026-11-21; [records/2026-11/binarytrees-200](history/records/2026-11/binarytrees-200/SYNTHESIS.md)). **Never build it until it has been discussed in full with the owner and he has approved building it.** Every box's release reads `task()` for the drop-depth guard (runtime.zig `releaseNested`), a call never inlined under preemption; a drop reads it once at its root and passes it down, keeping the guard. Freeing is 52% of the plain binarytrees port's CPU; expected 150-250 ms off its 877.
 - **A cheaper thread-local read on macOS** (the owner, 2026-11-21; same record). **Never build it until it has been discussed in full with the owner and he has approved building it.** Each read is a call to `_tlv_get_addr`, 22.5% of the plain binarytrees port's CPU, for every program that allocates or drops.
 - **A check-speed round** once the language's features settle, after the compiler revamp's phase 2: `rig check` does about 12% more work on bench/check's workload than on 10-13, about 1% for each feature and no single regression (records/2026-11/revamp-compiler/ledger.md). Measured on Trig's real check (about 2 s) as well as the workload, with a budget for each pass.
@@ -113,7 +145,7 @@ A kernel is the stress test for Rig's ownership model, reached in steps:
 - **Dates, times and zones** ([design/datetime.md](design/datetime.md), the owner's, 2026-11-17, amended 2026-11-20 and 2026-11-22), in phases: `std.time`'s `Duration` and `Stopwatch` (phase 1, built); several unit keywords in one call, `add(hours: 1, minutes: 30)` (1b, built); then `std.datetime`'s `Date`, `Time`, `DateTime` and `Weekday` (2, built), `Timestamp` and `Timestamp.now()`, which replaces `time.unix_ns()` (3, built); then "total or visible", no call that panics, with a 16-byte `Duration`, applied to phases 1 to 3 (after error traces and constant arguments, under Language); then `TimeZone` and the embedded zone data (4, built), `ZonedDateTime` (5, built), and `format` and `try_format`, with the journey on dates and times (6, built). `Duration` has no operators.
 - **String building** *(built)*: `parts.join(sep)`, `s.replace(old, new)` and `s.replace_first(old, new)`, and `s.ascii_upper()` and `s.ascii_lower()`, each returning a new `String` ([List](STD.md#list), [String](STD.md#methods-of-text)). Case is ASCII's until Rig has Unicode case tables.
 - **A String API** for part-word appends and windowed writes.
-- **Exact decimals** (`std.decimal`): a number as a big integer times a power of ten, on `std.bigint`, with rounding modes, a precision for division, and exact parsing and printing; probably a fixed 128-bit form first (about 28 digits, no allocation), as money code wants. It needs a short design round first.
+- **Exact decimals** (`std.decimal`): a number as a big integer times a power of ten, on `std.bigint`, with rounding modes, a precision for division, and exact parsing and printing; probably a fixed 128-bit form first (about 28 digits, no allocation), as money code wants. It needs a short design round first, after `std.bigint` and the template work. Prior art the owner points to: Rip's decimal package (`packages/decimal` in the Rip repository) and em's decimal floating point (an `i64` mantissa under 10^18 times a power of ten, every result rounded once, half away from zero). Binary `Int` and `Float` stay the defaults; half-even rounding as an option; an underflow to 0 should be visible.
 - **A reactive library** in userland, grown from `examples/memo_canary.rig`.
 
 ## Tooling
