@@ -3320,6 +3320,13 @@ test/reject/ownership/drop_body_reads_younger_view.rig early
 test/reject/ownership/drop_body_reads_younger_view.rig main
 test/reject/ownership/drop_captured_resource.rig main
 test/reject/ownership/drop_glue_struct_alias.rig main
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig nested
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig res_int
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig res_obj
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig res_slice
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig res_text
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig used_later
+test/reject/ownership/drop_of_a_hash_table_of_views_reads_through_body.rig vals
 test/reject/ownership/drop_of_views_reads_through_body.rig counted
 test/reject/ownership/drop_of_views_reads_through_body.rig closure_env
 test/reject/ownership/drop_of_views_reads_through_body.rig deferred
