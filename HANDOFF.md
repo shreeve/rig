@@ -139,18 +139,21 @@ one section per item below.
 3. **Nested closures' exponential check time** (SCOUT row 29). Root
    cause: the checker checks a closure quietly to learn its type, rolls
    back, then checks it for real, so the level-k closure is checked 2^k
-   times (3^k in a `??` fallback). The owner asked to prioritize
-   removing it. Fix (a), a memo of quiet closure checks plus a clean
-   context at each closure body, is about 85 lines and 4-6 hours; take
-   it for 0.7.5 if pup's instruction counts stay within the bar. Fix (b)
+   times (3^k in a `??` fallback). The owner asked for the estimate and
+   the write-up; whether fix (a) goes into 0.7.5 is his to decide
+   (asked 2026-12-16; default: yes, if Trig's `rig check` is no slower).
+   Fix (a), a memo of quiet closure checks plus a clean context at each
+   closure body, is about 85 lines and 4-6 hours. Fix (b)
    (pure typing keyed by node and context) is 0.8 or later. The write-up
    and its architectural lesson:
    [CLOSURES-root-cause.md](docs/history/records/2026-12/v075-plan/CLOSURES-root-cause.md),
    [CLOSURES-sites.md](docs/history/records/2026-12/v075-plan/CLOSURES-sites.md).
 4. **Constants in payloads** (`.circle(K)`; SCOUT row 30): the owner
-   said to include it if straightforward and low-risk; it is (3-5
-   hours, 6 sites together). Nested variant patterns with fields are
-   not (0.8). [NESTED-VARIANTS.md](docs/history/records/2026-12/v075-plan/NESTED-VARIANTS.md).
+   said nested variant patterns go into 0.7.5 if straightforward and
+   low-risk. The estimate split the row: nested patterns with fields are
+   not (2-4 days; 0.8); constants in payloads are (3-5 hours, 6 sites
+   together). Including constants is his to decide (asked 2026-12-16;
+   default: yes). [NESTED-VARIANTS.md](docs/history/records/2026-12/v075-plan/NESTED-VARIANTS.md).
 5. **Items 2-4, read-view propagation** through `if`, `match`, `loop`,
    `??`, `e?`, and `catch`, as one design. The owner approved its six
    decisions on 2026-12-15: adopt the rule; add `?if`, `?match`,
@@ -160,7 +163,10 @@ one section per item below.
    ([DESIGN-propagation.md](docs/history/records/2026-12/v075-plan/DESIGN-propagation.md)).
    Report the marks they remove next to the marks item 1 added (zero in
    real code). Cause C of item 1 (`w = !dp` used as a branch, still
-   accepted) belongs to the join PR. Their cost bar is read against
+   accepted) would be rejected by the join PR: a new error the owner's
+   approval of item 1's 256 does not cover, so it needs his OK (asked
+   2026-12-16; default: reject it, with the `?` fix-it, in the join
+   PR). Their cost bar is read against
    main as it is when each PR is made.
 6. **Item 6, false rejections,** including the owner-approved one:
    `for x in xs` over a read view binds a concrete copied element in

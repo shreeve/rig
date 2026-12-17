@@ -2,8 +2,8 @@
 
 SCOUT row 29. Investigated on origin/main c74b92752, Mac, ReleaseSafe build (the
 default `zig build`). Nothing was committed. The scratch patch used as proof is
-`probe-memo.patch` in this folder. The other-sites survey is `SITES.md`, and
-item 2 is in `ITEM2-nested-variants.md`.
+`probe-memo.patch` in this folder. The other-sites survey is `CLOSURES-sites.md`, and
+item 2 is in `NESTED-VARIANTS.md`.
 
 ## The architectural lesson (stands on its own)
 
@@ -83,7 +83,7 @@ under different contexts, and speculation does exactly that.
   times per context. Keep depth-24 performance tests for each construct (generic
   argument, fallback, std forms, chains, `defer`). The same pattern also shows up
   in ownership: a `defer` body is walked where it is written and again at every
-  exit, so nested `defer`s cost 2^d (SITES.md E10).
+  exit, so nested `defer`s cost 2^d (CLOSURES-sites.md E10).
 
 ## 1. Reproduction and growth (Mac, plain main)
 
@@ -102,7 +102,7 @@ times are `rig check` wall seconds; the load average was 5–10, so read them as
 | `fbg`: a closure in `??`, passed to a generic call | **6×** | d6 0.10, d7 0.55, d8 3.22 | 2·6^(k−1) |
 | Controls: closure argument to a non-generic function, immediately called closures, nested `??` without closures, nested generic calls without closures, `[1,2].map(\|x\| …).sum()` | linear | about 0.012 s at d30 | — |
 
-The std-form shapes from SITES.md are also exponential: `par.map`, `task.isolate`
+The std-form shapes from CLOSURES-sites.md are also exponential: `par.map`, `task.isolate`
 and `task.select` arms at 2× (3× when the body uses `!`), and 5× on the error
 path.
 
@@ -145,7 +145,7 @@ before. The memo alone, without the `expect` reset, missed every hit because
 of the 7 differing fields, and argg stayed 2×. That isolates ambient context as
 the blocker.
 
-## 3. Other sites with the same pattern (from SITES.md)
+## 3. Other sites with the same pattern (from CLOSURES-sites.md)
 
 **Exponential:**
 
@@ -269,7 +269,7 @@ days. It would bound E1–E9 and the closure sites together.
 
 ## 5. Item 2 (nested variant patterns, constants in payloads)
 
-See `ITEM2-nested-variants.md`.
+See `NESTED-VARIANTS.md`.
 
 - **Constants in payloads (`.circle(K)`): yes for 0.7.5, low risk.** About
   60–90 lines in 6 files, 3–5 h. Every such program is rejected today, so no
@@ -283,7 +283,7 @@ See `ITEM2-nested-variants.md`.
 
 All in `probes/`:
 - `gen.py` and `run.sh`: the shapes in section 1.
-- `gen2.py` and `run2.sh`: the 35 shapes of SITES.md.
+- `gen2.py` and `run2.sh`: the 35 shapes of CLOSURES-sites.md.
 - `fuzz.py`: mixed nesting; compares main against the memo build, on and in
   verify mode.
 - `emitcmp.py`: facts and emit of accepted programs.
