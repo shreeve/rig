@@ -3926,10 +3926,22 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
 }
 
 /// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
+/// A view the element already holds, `?x.hv` of a field `hv: ?String`, is
+/// that view forwarded, not one of the slot, as bare `x.hv` is, so the two
+/// emit the same Zig.
 fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
     if (node != .list) return false;
-    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym) return true;
+    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym and !forwardsHeldView(ctx, ir.Read.operand(node))) return true;
     for (node.items()) |c| if (writesViewOf(ctx, c, sym)) return true;
+    return false;
+}
+
+/// Whether a field on `path` holds a view: `x.hv`, `x.hv[1..]`. Only a
+/// field counts: `x.arr[1..]` makes a view of the slot's own array.
+fn forwardsHeldView(ctx: *const SemContext, path: Sexp) bool {
+    var p = path;
+    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object))
+        if (p.isKind(.member)) if (typeOf(ctx, p)) |t| if (sema.isViewType(ctx, t)) return true;
     return false;
 }
 
