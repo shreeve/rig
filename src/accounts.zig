@@ -446,13 +446,21 @@ const Walker = struct {
         }
         const kids = rig.children(node);
         const by_child = o.args.len == kids.len;
-        // An operation that reads its operands in place reads a projected
-        // one as its bare place, as a method reads its projected self
-        // (`bare`).
-        const in_place = w.f.projected and takesInPlace(ctx, node, kind);
-        for (o.args, 0..) |a, i| {
-            const walked = if (in_place or (w.f.projected and w.projectedSelf(a))) w.bare(a) else a;
-            try w.expr(walked, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+        if (w.f.projected) return w.projectedArgs(o.args, node, kind, kids, by_child, slots);
+        for (o.args, 0..) |a, i| try w.expr(a, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+    }
+
+    /// `expr`'s walk of the operands `args` of `node` in a projected body
+    /// (`lir.Func.projected`): an operation that reads its operands in
+    /// place reads a projected one as its bare place, as a method reads its
+    /// projected self (`bare`). Out of line, so `expr` walks every other
+    /// body's operands with the loop it had before the projection: a check
+    /// pays for the projection only in the bodies that hold one.
+    noinline fn projectedArgs(w: *Walker, args: []const lir.ExprId, node: Sexp, kind: Tag, kids: []const Sexp, by_child: bool, slots: *Slots) Error!void {
+        const in_place = takesInPlace(w.ctx, node, kind);
+        for (args, 0..) |a, i| {
+            const walked = if (in_place or w.projectedSelf(a)) w.bare(a) else a;
+            try w.expr(walked, false, if (by_child) copiedIn(w.ctx, node, kids[i]) else true, slots);
         }
     }
 
