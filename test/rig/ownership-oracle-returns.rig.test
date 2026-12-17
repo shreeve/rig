@@ -75,6 +75,29 @@ fail "oracle return of a match binding through a branch of views", "cannot retur
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
+fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`", errors: 2
+  # The result is `(?T)?`: the view inside the optional is still of `l`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], mk: W[T]) -> (?T)? from a
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return none
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    print(pick(?x, <y) ?? "none")
+
 fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
   # Both leaves are `?l`.
   #
