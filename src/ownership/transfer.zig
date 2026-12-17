@@ -1038,7 +1038,7 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         generic.taintGeneric(self, types.exprType(self, e), obj);
         return .{};
     }
-    return origins.carry(self, types.exprType(self, e), obj);
+    return origins.carry(self, types.exprType(self, e), try origins.storedThroughView(self, e, obj));
 }
 
 /// The arguments of `print`, `panic`, `String(...)`, and `!t.append(...)`,
@@ -1595,6 +1595,9 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     defer self.viewing = saved;
     self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
+    // A field declared as a read view, reached through one, is copied:
+    // `?r.hv` is `r.hv` (Core sentence 4).
+    if (kind == .read and origins.viewFieldOfView(self, inner)) return walkE(self, ie);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
     // A field or an element that holds a read view is copied, as it is
     // bare: the copy views what it views, never the place.
@@ -2198,7 +2201,13 @@ pub fn storeThroughLocal(self: *Checker, id: VarId, pos: u32, value: Value, dept
 /// The store of `value` into `target`, once its steps have run
 /// (`walkSet`); `base` is what a base that is no place, `base_node`,
 /// gave.
-pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, value: Value, base: ?Value, base_node: Sexp) Error!void {
+pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, walked: Value, base: ?Value, base_node: Sexp) Error!void {
+    // The field keeps what a value of its type carries, as a binding of
+    // that type does (`bindNew`, Core sentence 7): a view reached
+    // through a temporary view (`?pass(r).name[1..]`) keeps what that
+    // view views, not the statement's temporary.
+    const field_ty = types.exprType(self, target);
+    const value = if (types.mayCarryLoan(self, field_ty) and !generic.holdsGeneric(self, field_ty)) try origins.carry(self, field_ty, walked) else walked;
     const place = resolvePlace(self, target) orelse {
         // A target whose path starts from a value no var holds is
         // reached through that value's write loans: what is stored
@@ -4331,8 +4340,15 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
             // where that view points, so the loop holds what it views.
             // A source the header copies (plain data, a read view; not
             // bound in place) keeps only what the copy holds (Core §1).
-            if (!each.in_place and types.copies(self, types.exprType(self, source))) break :value try walkE(self, source_e);
-            break :value try walkThroughViews(self, source_e, source);
+            const copied = !each.in_place and types.copies(self, types.exprType(self, source));
+            const walked = if (copied) try walkE(self, source_e) else try walkThroughViews(self, source_e, source);
+            // A read view the header makes keeps what a binding of its
+            // type keeps (`bindNew`, Core sentence 7): `for v in
+            // ?first(rs).xs[0..]` walks what `s = ?first(rs).xs[0..]`
+            // would view, not the temporary view `first(rs)`.
+            const source_ty = types.exprType(self, source);
+            if (mode != .write and resolvePlace(self, source) == null and types.isView(self, source_ty) and !generic.holdsGeneric(self, source_ty)) break :value try origins.carry(self, source_ty, walked);
+            break :value walked;
         };
         // The type checker let the loop read a source a call gives in
         // place where the recorded fact says its loans name only places
@@ -4530,7 +4546,11 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
         // The source stays viewed for the whole loop; a write view a
         // binding holds passes on what it views (`throughBinding`).
         const on: Loan = .{ .root = root, .path = spec.source_path, .kind = spec.source_loan, .pos = spec.source_pos };
-        elem_loans = if (throughBinding(self, root, on).deref) (try viewOn(self, root, on)).loans else try self.oneLoan(on);
+        // A source reached through a name that is a read view (`for v in
+        // ?r.ins` inside `for r in rs` of an `rs: ?List[R]`) is viewed as
+        // that view views it, as `?r.ins[0]` is (`viewOn`, Core sentence 4).
+        const through_read = spec.source_loan == .read and viewTarget(self, self.vars.items[root]) == .read_view;
+        elem_loans = if (through_read or throughBinding(self, root, on).deref) (try viewOn(self, root, on)).loans else try self.oneLoan(on);
         _ = try self.addVar(.{ .name = "", .decl = spec.source_pos, .kind = .hidden }, .{ .loans = elem_loans });
     };
     if (spec.held.len > 0) _ = try self.addVar(.{ .name = "", .decl = spec.source_pos, .kind = .hidden }, .{ .loans = spec.held });

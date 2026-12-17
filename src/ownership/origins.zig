@@ -158,6 +158,44 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
     return false;
 }
 
+/// What field `e`, reached through a read view (`r.hv` of an `r: ?R`),
+/// carries of `obj`, the value of that view: a field declared as a read
+/// view (`?T`, `[]T`, `?String`, or an optional of one, `viewFieldOfView`)
+/// is a copy of the view it holds, which counts as that view, not as a
+/// view of its holder (Core sentence 7). A read view's loans are on what may hold the value
+/// it views (`carry`); each read loan on a place stands for the loans
+/// that place's var holds, where any view stored in it is recorded, as
+/// a field read from the owner itself gives (`k = rr.hv`). `carry` then
+/// judges each as it judges any. A loan the field is not read through
+/// (on the caller's value, a write view, a binding, or a frame) stays.
+pub fn storedThroughView(self: *Checker, e: Sexp, obj: Value) Error!Value {
+    if (obj.loans.len == 0 or !viewFieldOfView(self, e)) return obj;
+    var out: std.ArrayList(Loan) = .empty;
+    for (obj.loans) |l| {
+        if (l.ext or l.frame or l.deref or l.kind != .read or l.root >= self.vars.items.len) {
+            if (!containsLoan(out.items, l)) try out.append(self.arena(), l);
+            continue;
+        }
+        for (self.flows.items[l.root].loans) |h| if (!containsLoan(out.items, h)) try out.append(self.arena(), h);
+    }
+    return .{ .loans = out.items };
+}
+
+/// Whether member `e` is a field declared as a read view (`?T`, `[]T`,
+/// `?String`, or an optional of one), reached through a read view
+/// (`storedThroughView`): `?r.hv` is the copy `r.hv` is.
+pub fn viewFieldOfView(self: *const Checker, e: Sexp) bool {
+    if (!e.isKind(.member) or !onReadView(self, e)) return false;
+    const object_ty = types.exprType(self, ir.get(e, .object)) orelse return false;
+    return sema.fieldDeclaresReadView(self.sema, object_ty, types.text(self, ir.Member.name(e)));
+}
+
+/// Whether the object of member `e` is a read view (`?T`).
+fn onReadView(self: *const Checker, e: Sexp) bool {
+    const object_ty = types.exprType(self, ir.get(e, .object)) orelse return false;
+    return types.typeData(self, object_ty) == .read_view;
+}
+
 /// Whether place `e` reaches its value through a view the type checker
 /// made of a bare value on its path (`bs[..]` in `?bs[..].len`): that
 /// view is walked as one (`transfer.walkViewedPath`), not passed over as
