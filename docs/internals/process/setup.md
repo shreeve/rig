@@ -72,7 +72,7 @@ mise install                                             # Zig 0.17.0
 ripsaw run -l rig:build -t 30m -- zig build -j1          # bin/rig
 bin/rig --version                                        # rig 0.7.x
 RIG_OUT_DIR=$(mktemp -d) bin/rig run examples/hello.rig  # hello, rig
-swarm test/rig.rip -q -w 4                               # RIG_UNIT_LAUNCHER unset
+swarm test/rig.rip -q                                    # RIG_UNIT_LAUNCHER unset; no -w under Ripsaw
 ```
 
 The last line is the core suite; it is green when it ends with no job
