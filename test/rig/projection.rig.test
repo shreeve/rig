@@ -2060,3 +2060,70 @@ test "an element of a call's slice view, read through the projection, in a compa
     n = String("jsx")
     w = String("factory")
     print(f.find(?n) ?? -1, f.argument(f.find(?n), ?w))
+
+test "a call's from-view keeps no slot of its own, but what it views lives to the statement's end; a write view and an owned result are unchanged", "true p2 p0 tag 7 true"
+  # A clobber runs between taking each view and reading it (slow-rows 9b):
+  # a temporary self, a temporary argument, a `?T` and a `?String`
+  # from-result each stay held; a `!T` from-result and a part of an owned
+  # result keep what they had.
+  obj Pragma
+    name: String
+    n: Int
+
+  obj File
+    ps: List[Pragma]
+    tag: String
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+    fun first(?@) -> ?Pragma from @
+      ?@ps[0]
+
+    fun label(?@) -> ?String from @
+      ?@tag
+
+    fun at(!@, i: Int) -> !Pragma from @
+      !@ps[i]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append(("0" if i == 0 else "1") if i < 2 else "2")
+      !ps.push(Pragma(name: <name, n: i))
+    File(ps: <ps, tag: String("tagged"))
+
+  fun all(xs: ?List[Pragma]) -> []Pragma from xs
+    ?xs[..]
+
+  fun build(k: Int) -> List[Pragma]
+    f = make(k)
+    <f.ps
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun after(s: ?String, k: Int) -> String
+    +s if k > 0 else String()
+
+  called fun same(s: ?String, t: ?String, k: Int) -> Bool
+    s == t and k > 0
+
+  sub main()
+    n = String("p1")
+    f = make(3)
+    # The view's own temporaries: a temporary self, a temporary argument,
+    # a `?T` and a `?String` from-result.
+    a = same(make(3).pragmas()[1].name, ?n, clobber(3))
+    b = after(all(build(3))[2].name, clobber(3))
+    c = after(make(2).first().name, clobber(3))
+    d = after(make(2).label()[0..3], clobber(3))
+    # Unchanged: a write view's result, and an owned result's part.
+    !f.at(2).n = 7
+    e = same(make(3).ps[1].name, ?n, clobber(3))
+    print(a, b, c, d, f.ps[2].n, e)

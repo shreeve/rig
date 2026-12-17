@@ -1,18 +1,11 @@
 # test/cli/projection_emit.sh: what rule-on and rule-off Zig may differ in,
 # one file a line (tools/emit-equal): ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON.
-# Trig's release program (its root is reported as `trig`): a call's slice result
-# that a projected read then indexes is held in a temporary whose drop does
-# nothing, where rule off indexes the call in place (TRIG-EMIT-DIFF.md, the
-# fourth kind; slow-rows 9b). Same run time: Zig drops nothing for a slice.
-trig	ast.zig	slice-temps	3	`self.pragmas()` held before `[i].name`, `[i].arg(name)` and `[i].args`: a no-op drop
-trig	compiler.zig	slice-temps	1	`f.type_reference_directives()` held before `[ref.index].file_name`: a no-op drop
 # The same programs' frame accounts (`rig check --facts=frames-all`), one
-# module a line: ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>OWNERS<TAB>REASON. A
-# projected read of a call's result held in a slot counts the hold (one op
-# each); rule off reads the call in place (probe: misc builder p1538c/
-# prag.rig). The inline status of every owner is the same on and off.
-# Slow-rows 9b stays open until the follow-up (no viewTemp for a projected
-# read an in-place operation reads) removes these lines.
-trig	ast	frames	2	`get_pragma_from_source_file` 14 vs 13 ops, `get_pragma_argument` 21 vs 20: `self.pragmas()` held
-trig	compiler	frames	1	`to_diagnostic` 125 vs 124 ops: `f.type_reference_directives()` held
-trig	module	frames	1	`try_load_input_file_for_path` 148 vs 146 ops: the same Zig both ways; a hold of LIR only, which the follow-up finds
+# module a line: ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>OWNERS<TAB>REASON.
+# A projected read of each leaf of a branching value passed to a view
+# parameter (`a2("." if entry == "" else entry, ...)`, `entry: ?String`) is
+# lowered as `read(".")` and `read(entry)`, one op each; rule off leaves the
+# leaves bare. The same Zig both ways, and no `inline` status changes (146 ops
+# is far from the size limit). Not slow-rows 9b's call slot: the walker's
+# count of a read inside a branch, kept for 0.8 with the written-`?` count.
+trig	module	frames	1	`try_load_input_file_for_path` 148 vs 146 ops: `"." if entry == "" else entry` read leaf by leaf; the same Zig both ways

@@ -1276,7 +1276,26 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
         else => {},
     };
     if (sema.moves(self.ctx, ty) == .yes or self.ctx.types.get(ty) == .write_view) if (!try viewsBranch(self, operand, whole, .read)) return;
+    if (viewsArgsOf(self, base, ty)) return;
     try self.ctx.record(.temp_drops, base, {});
+}
+
+/// Whether `base` is a call whose result is a read view (`[]T`, `?T`,
+/// `?String`) that its callee's `from` ties to arguments it is passed:
+/// the view holds nothing of its own to drop, so no slot holds it
+/// (slow-rows row 9b: `@pragmas()[i].name` with `pragmas(?@) -> []Pragma
+/// from @`). What it views lives to the statement's end already: a
+/// place, or a temporary argument, which its statement drops at its end
+/// (`readLeaf`), as it holds a temporary self of a `?@` method whose
+/// result may keep a view of it (`make().pragmas()[i]`, `f(g())[i]`).
+fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
+    if (!base.isKind(.call)) return false;
+    switch (self.ctx.types.get(ty)) {
+        .slice, .read_view, .string_view => {},
+        else => return false,
+    }
+    const params = self.ctx.callParamsOf(base) orelse return false;
+    return params.origins.declared;
 }
 
 /// A leaf of `e` that is a value a name holds, where `e` hands over
