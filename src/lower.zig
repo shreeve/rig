@@ -3936,12 +3936,17 @@ fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
     return false;
 }
 
-/// Whether a field on `path` holds a view: `x.hv`, `x.hv[1..]`. Only a
-/// field counts: `x.arr[1..]` makes a view of the slot's own array.
+/// Whether a field on `path` holds a view, or an optional one: `x.hv`,
+/// `x.hv[1..]` of `hv: ?String` or `hv: (?String)?`. Only a field counts:
+/// `x.arr[1..]` makes a view of the slot's own array.
 fn forwardsHeldView(ctx: *const SemContext, path: Sexp) bool {
     var p = path;
-    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object))
-        if (p.isKind(.member)) if (typeOf(ctx, p)) |t| if (sema.isViewType(ctx, t)) return true;
+    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
+        if (!p.isKind(.member)) continue;
+        var t = typeOf(ctx, p) orelse continue;
+        while (ctx.types.get(t) == .optional) t = ctx.types.get(t).optional;
+        if (sema.isViewType(ctx, t)) return true;
+    }
     return false;
 }
 
