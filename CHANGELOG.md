@@ -36,6 +36,10 @@ the `rig` to check with).
 
 - **The read-view projection no longer changes which functions are inlined** (slow-rows row 9b): the inlining size rule counted each `?` the projection makes as an operation, so 11 of Trig's functions changed `inline` status with the rule on. It now counts the place, as the rule-off build does, and a projected body's frame account (its operations, bytes and reach) is the rule-off one; no ownership verdict changes. Trig's rule-on Zig equals its `RIG_PROJECTION=0` Zig but for 4 temporaries whose drop does nothing.
 
+### Changed
+
+- **Less peak memory for parallel work on Linux** (slow-rows row 3): the first segment of a heap that does not lead (a parallel checker's, a server worker's) keeps small pages for its first 2 MiB, as a worker started ahead of the work already did, so a heap that writes little of it no longer faults in 2 MiB at once. Trig's peak RSS is 1.8% lower on Compiler at 4 checkers and 1.2% at 8, with no slower cell (pup, 40 rounds).
+
 ### Tools
 
 - `tools/emit-equal` builds programs with the projection on and off, debug and `--release`, and compares their Zig, each function's `inline` status, and every frame owner's account in every module (`rig check --facts=frames`, which now prints each owner's operations, and `--facts=frames-all`, every module's); `test/cli/projection_emit.sh` runs it over bench/shared, examples/, std's and the projection tests, and Trig.
