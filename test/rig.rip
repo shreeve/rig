@@ -38,7 +38,8 @@
 import { swarm, init, todo, args } from 'rip/swarm'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
-import { constants as osConstants, tmpdir } from 'os'
+import { constants as osConstants, tmpdir, cpus as hostCpus } from 'os'
+import { isMainThread } from 'worker_threads'
 
 root = resolve(import.meta.dir, '..')
 rig  = join(root, 'bin', 'rig')
@@ -1584,8 +1585,9 @@ loose = ->
 
 # A run writes only into .swarm, .zig-cache, and its out dirs: a file it
 # leaves in the checkout fails it, as a died job does, so nothing a run
-# makes can be committed by `git add` after it.
-leftBefore = loose()
+# makes can be committed by `git add` after it. Only the main thread
+# looks: each Swarm worker runs this file too, but stays inside swarm.
+leftBefore = if isMainThread then loose() else null
 leftBehind = ->
   return unless leftBefore?
   now = loose() or []
@@ -1595,7 +1597,13 @@ leftBehind = ->
   process.stdout.write("\x1b[31mthe run left #{extra.length} file(s) in the checkout:\x1b[0m\n" + extra.slice(0, 20).map((l) -> "  #{l}\n").join(''))
   process.exit(1)
 
-# Swarm's own default workers, one per CPU (`-w N` chooses another number).
-await swarm { setup, perform }
+# Swarm's workers: with Ripsaw as the launcher, 4 per CPU by default. A
+# worker then mostly waits on its `ripsaw run` client, so the workers
+# bound only how many cases are submitted at once; Ripsaw's live limit
+# caps how many run. With another launcher, or none (`RIG_UNIT_LAUNCHER=`,
+# or inside a Ripsaw task), the workers are the cap: one per CPU, Swarm's
+# own default. `-w N` chooses another number either way.
+workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
+await swarm { setup, perform, workers }
 verdict()
 leftBehind()

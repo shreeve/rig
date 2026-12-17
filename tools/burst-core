@@ -25,8 +25,8 @@
 # it, and deleting it under them makes them fail on missing build files.
 # Each run first deletes the folders of runs stopped over an hour ago.
 #
-# RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
-# slows the run, as Ripsaw shares the CPUs across projects.
+# RIG_SUITE_W sets the workers (default 4 per CPU, as in test/rig.rip); Ripsaw's
+# live limit caps how many cases run, sharing the CPUs across projects.
 #
 # The whole script is one function, read before it runs: bash reads a
 # piped script as it goes, and a command that read stdin would eat the
@@ -137,7 +137,7 @@ run_suite() {
   fi
   return 0
 }
-run_suite suite "${RIG_SUITE_W:-64}" "$@" || return 1
+run_suite suite "${RIG_SUITE_W:-$((4 * $(nproc)))}" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
 if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
