@@ -130,3 +130,50 @@ fail "closure depth 6, an error: par.map", "operator `+` requires numeric operan
   t = String("a")
   n = t.len
   print(n + par.map(?[1, 2], |x6| x6 + par.map(?[1, 2], |x5| x5 + par.map(?[1, 2], |x4| x4 + par.map(?[1, 2], |x3| x3 + par.map(?[1, 2], |x2| x2 + par.map(?[1, 2], |x1| x1 + true).len).len).len).len).len).len)
+
+test "closure context: a capture in `new x = ...` reads the earlier `x`", "10\n11"
+  # A closure body starts from a clean context, but which names are
+  # still being declared is not context: `|+x|` in the value of
+  # `new x = ...` captures the `x` before it.
+  fun ap[T](x: Int, f: ?fun(Int) -> T) -> T
+    f(x)
+
+  x = 10
+  print(x)
+  new x = ap(1, |+x, b| x + b)
+  print(x)
+
+test "closure context: the same at a plain call", "10\n11"
+  fun ap(f: ?fun(Int) -> Int) -> Int
+    f(1)
+
+  x = 10
+  print(x)
+  new x = ap(|+x, b| x + b)
+  print(x)
+
+test "closure context: a capture in `new q, r = ...`", "100\n101\n102"
+  fun two(f: ?fun(Int) -> Int) -> (Int, Int)
+    return f(1), f(2)
+
+  q = 100
+  print(q)
+  new q, r = two(|+q, b| q + b)
+  print(q)
+  print(r)
+
+test "closure context: a copy and a view captured in `new`", "3\n6\nab\n2"
+  fun run(f: ?fun() -> Int) -> Int
+    f()
+
+  fun name(f: ?fun() -> Int) -> Int
+    f()
+
+  x = 3
+  print(x)
+  new x = run(|+x| x * 2)
+  print(x)
+  y = "ab"
+  print(y)
+  new y = name(|?y| y.len)
+  print(y)
