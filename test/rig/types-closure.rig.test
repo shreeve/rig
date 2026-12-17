@@ -402,9 +402,10 @@ test "closure argument types for each check, nested", "2 2 3 2 3"
   r5 = ap3(|c| id(c.len + 1), |b| String("qq"), r4)
   print(r1, r2, f(n), r3, r5)
 
-test "closure argument types for each check, fallback and chain", "2 3 2 6 6"
+test "closure argument types for each check, fallback and chain", "2 3 2 6 6 6"
   # The same for a closure in a `??` fallback, and in a chain's closure,
-  # or holding a chain.
+  # or holding a chain: the chain is rewritten as the check that knows
+  # the closure's parameters finds it, not before.
   fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
     g(f(x))
 
@@ -422,7 +423,16 @@ test "closure argument types for each check, fallback and chain", "2 3 2 6 6"
   r4 = [1, 2].map(|x| ap3(|c| id(c.len + 1), |b| String("q"), x)).sum() + n
   xs = [String("a"), String("bb")]
   r5 = xs.map(|c| ap3(|e| id(e.len + 1), |b| String("q"), c.len)).sum() + n
-  print(r1, r2, r3, r4, r5)
+  r6 = ap3(|c| [c].map(|x| x + 1).sum(), |b| 5, n)
+  print(r1, r2, r3, r4, r5, r6)
+
+fail "closure argument types, a chain checked with them", "`c` owns a `String`, which can't be copied into an array: write `<c` to move it or `+c` to clone it", errors: 1
+  # A chain in a closure is checked at the types its parameters take.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  n = "ab".len
+  print(ap3(|c| [c].map(|x| x.len).sum(), |b| String("q"), n))
 
 fail "closure argument types, an error in the body", "operator `+` requires numeric operands; got `Bool`", errors: 1
   # An error in a closure body checked more than once is reported once.
