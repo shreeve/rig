@@ -529,8 +529,15 @@ pub fn tempBase(self: *Checker, e: Sexp) ?Sexp {
     if (!ViewCheck.hands(self, e).hasStorage()) return null;
     const base = StmtCheck.placeOf(self, e).base;
     if (base != .list or !self.ctx.dropsTemp(base)) return null;
-    if (!CompatCheck.sameNode(base, e)) if (self.ctx.typeOf(base)) |ty| if (sema.viewHeldAsPointer(self.ctx, ty) and self.ctx.types.get(ty) == .read_view) return null;
+    if (!CompatCheck.sameNode(base, e) and readViewByAddress(self, base)) return null;
     return base;
+}
+
+/// Whether `base` is a read view (`?T`) held as the address of what it
+/// views (`sema.viewHeldAsPointer`), not as a copy of it.
+fn readViewByAddress(self: *Checker, base: Sexp) bool {
+    const ty = self.ctx.typeOf(base) orelse return false;
+    return self.ctx.types.get(ty) == .read_view and sema.viewHeldAsPointer(self.ctx, ty);
 }
 
 /// Whether an arm of `match` binds a name that views the matched
