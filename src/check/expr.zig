@@ -60,9 +60,8 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
     // does not take back: the module then has no diagnostic while a
     // set holds an entry, and the closure memo, which reads "no
     // diagnostic" as "nothing reported", is off from here on
-    // (`ClosureMemo`). Taking the whole trial back with a mark would
-    // also take back what the checks after it read. A trial that
-    // reported and filled none, the usual one, leaves the memo on.
+    // (`ClosureMemo`). A trial that reported and filled none, the
+    // usual one, leaves the memo on.
     if (self.ctx.diagnostics.items.len > mark and reportedOnce(self.ctx) > sets) self.trial_reported = true;
     self.ctx.diagnostics.shrinkRetainingCapacity(mark);
     if (!ok) try self.ctx.record(.untakeable, e, {});

@@ -180,9 +180,11 @@ Each still checks in exponential time; measured on the Mac with this PR:
   not the reported-once sets the report may have filled; the memo, which
   reads "no diagnostic" as "nothing reported", is off for the rest of
   such a module (`Checker.trial_reported`; the second review's L4).
-  Taking the whole trial back with a mark instead took back facts later
-  checks read: 25 of the 800 fuzz programs were rejected with an
-  internal error. The flag is set only when one of the sets grew during
+  (Taking the whole trial back with a mark, tried first, was dropped
+  when 25 of the 800 fuzz programs failed with "internal error: `` is
+  typed `invalid`"; that was the compiler's self-check (`zig build
+  -Dself-check=true`, the suite's build), which fails the same 25 on
+  main and on #1532: a bug of main's, not of the mark.) The flag is set only when one of the sets grew during
   the trial: set whenever the trial reported anything, it tripped in 76
   of the 12,507 test cases (examples/tree.rig's `find(@root, key)`, an
   optional owned field passed as an argument), none of whose trials grew
