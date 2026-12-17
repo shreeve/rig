@@ -2511,6 +2511,69 @@ fail "a header's subject that is a part of a slice a call returns is a copy the 
   sub main()
     pass
 
+test "a name a header binds over a slice of a `?String` a call returns views what that view sees", "lpha beta gamma delta epsilon\nlpha", whole: true
+  # A slice of a `?String` a call returns is a `?String` of the bytes the
+  # call's argument viewed, not of a temporary the header made, so `k = v`
+  # keeps a view of `t` (Core §3). The 0.7.3 review of #1508 found the
+  # reference checker rejecting `marked` (0.7.5 item 7).
+  # oracle: marked accept
+  # oracle: bare accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun pass1(t: ?String) -> ?String
+    t
+
+  sub marked()
+    t = mk()
+    k: ?String = "q"
+    match ?pass1(?t)[1..]
+      "" => print("e")
+      v => k = v
+    print(k)
+
+  sub bare()
+    t = mk()
+    k: ?String = "q"
+    match pass1(?t)[1..5]
+      "" => print("e")
+      v => k = v
+    print(k)
+
+  sub main()
+    marked()
+    bare()
+
+fail "a name a header binds over a slice of a `?String` a call returns keeps what that view sees", "15:3: cannot reassign `t` while a read view of it is still in use", "24:17: `t` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 2, whole: true
+  # oracle: changed reject C4
+  # oracle: dropped reject C5
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun pass1(t: ?String) -> ?String
+    t
+
+  sub changed()
+    t = mk()
+    k: ?String = "q"
+    match ?pass1(?t)[1..]
+      "" => print("e")
+      v => k = v
+    t = mk()
+    print(k)
+
+  sub dropped()
+    k: ?String = "q"
+    if k.len > 0
+      t = mk()
+      match ?pass1(?t)[1..]
+        "" => print("e")
+        v => k = v
+    print(k)
+
+  sub main()
+    pass
+
 fail "an element or a rest of a List a made value holds, marked on the header", "19:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "22:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "25:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "28:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "31:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "33:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", "36:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mkp()` to a name first", errors: 7
   # A `?` or a `!` on the header keeps no value it makes.
   obj P
