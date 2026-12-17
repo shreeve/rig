@@ -742,8 +742,8 @@ pub const Checker = struct {
             never_after: bool,
         };
 
-        pub fn clear(self: *ClosureMemo) void {
-            self.entries.clearRetainingCapacity();
+        pub inline fn clear(self: *ClosureMemo) void {
+            if (self.entries.size != 0) self.entries.clearRetainingCapacity();
         }
     };
 
@@ -2529,11 +2529,10 @@ pub const Checker = struct {
     /// A body's statements, checked as `context`; in a `fun`, the last one
     /// is its value.
     pub fn checkBody(self: *Checker, body: Sexp, context: Body) Error!void {
-        // A body other than a closure's starts and ends with no closure
-        // check kept: a generic body checked again binds its parameters
-        // to other types.
+        // A body other than a closure's starts with no closure check
+        // kept: a generic body checked again binds its parameters to
+        // other types.
         if (!context.in_closure) self.closure_memo.clear();
-        defer if (!context.in_closure) self.closure_memo.clear();
         const diag_start = self.ctx.diagnostics.items.len;
         const rewrap_start = self.rewraps.items.len;
         try self.checkBodyStmts(body, context);

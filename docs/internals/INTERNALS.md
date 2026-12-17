@@ -5113,8 +5113,11 @@ check reads from outside the body:
 
 The memo is used only while the module has no diagnostic: a quiet
 check's errors are counted against what was reported before it (the
-`*_reported` sets on the trail), which no key holds. It is emptied at
-the start and end of every body that is not a closure's (`checkBody`),
+`*_reported` sets on the trail), which no key holds. A closure that
+holds no closure is never kept: it is checked again only as often as
+the closure around it, whose check is kept, and keeping it would cost
+more than its walk. The memo is emptied at the start of every body that
+is not a closure's (`checkBody`),
 since a generic body checked again binds its type parameters to other
 types, and at each rewrite (`checkUnderMark`), since the tree changes.
 `RIG_CLOSURE_MEMO_VERIFY=1` checks the body again at each hit and

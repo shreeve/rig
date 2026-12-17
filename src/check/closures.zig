@@ -82,6 +82,10 @@ pub fn checkLambda(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 /// made before it (`uncaptured_reported`, ...), which no key holds.
 pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []const TypeId, fails: bool) Error!TypeId {
     if (self.ctx.quiet == 0 or self.ctx.diagnostics.items.len != 0 or node != .list or node.list.id == 0) return checkClosure(self, node, expected, given_params, fails);
+    // A closure that holds none is checked again only as often as the
+    // closure around it, whose check is kept: keeping its own would cost
+    // more than its walk.
+    if (!holdsClosure(node.items()[ir.slot(.lambda, .body)])) return checkClosure(self, node, expected, given_params, fails);
     var held: [8]u64 = undefined;
     const captures = captureKey(self, node, &held) orelse return checkClosure(self, node, expected, given_params, fails);
     const key: Checker.ClosureMemo.Key = .{
@@ -139,6 +143,14 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
         try memo.entries.put(self.ctx.allocator, hash, .{ .key = key, .given = try a.dupe(TypeId, given_params), .captures = try a.dupe(u64, captures), .capture_types = capture_types, .capture_origins = capture_origins, .ty = ty, .never_after = self.never_gives });
     }
     return ty;
+}
+
+/// Whether the tree under `e` holds a closure literal.
+fn holdsClosure(e: Sexp) bool {
+    if (e != .list) return false;
+    if (e.isKind(.lambda)) return true;
+    for (e.items()) |item| if (holdsClosure(item)) return true;
+    return false;
 }
 
 /// A hash of the tree under `e`: each list's items and where they are,

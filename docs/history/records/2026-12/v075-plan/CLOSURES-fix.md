@@ -85,8 +85,14 @@ was checked 2^k to 6^k times.
   returns its type and the `never_gives` it left, without a walk. A
   check that is not quiet always runs, so every fact and diagnostic comes
   from a walk. Used only while the module has no diagnostic; emptied at
-  the start and end of every body that is not a closure's (`checkBody`)
-  and at each rewrite (`checkUnderMark`'s rollback).
+  the start of every body that is not a closure's (`checkBody`) and at
+  each rewrite (`checkUnderMark`'s rollback). A closure that holds no
+  closure is never kept: it is checked again only as often as the
+  closure around it, whose check is kept, so keeping it saves no walk
+  that matters and costs a key and a hash on every quiet check (the
+  first pup measurement, with leaves kept and a clear at each body's
+  end too, was +0.004% on Trig and +0.008% on the workload, both CIs
+  just above zero).
 - **Verify mode.** `RIG_CLOSURE_MEMO_VERIFY=1` checks the body again at
   each hit and prints `same` or `MISMATCH` with both types.
 
