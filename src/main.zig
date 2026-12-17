@@ -93,11 +93,13 @@ const usage =
     \\                         yet lowered (check)
     \\  --facts=frames         Print each frame owner of the root module
     \\                         (a function, closure, test, or drop body)
-    \\                         with its account: the bytes of values it
-    \\                         keeps on its stack, as the frame check counts
-    \\                         them, its reach, what the calls of functions
-    \\                         marked `inline` land in it, and what the
-    \\                         functions the compiler inlines add (check)
+    \\                         with its account: the operations its code
+    \\                         runs (the size inlining reads), the bytes of
+    \\                         values it keeps on its stack, as the frame
+    \\                         check counts them, its reach, what the calls
+    \\                         of functions marked `inline` land in it, and
+    \\                         what the functions the compiler inlines add
+    \\                         (check)
     \\  --tasks                List each local task (check): a task given a
     \\                         value, or a view of one, that stays on one
     \\                         thread, such as a `*T` handle, runs on the
@@ -529,16 +531,18 @@ pub fn main(init: std.process.Init) !void {
                     const m = graph.root();
                     var buffer: [4096]u8 = undefined;
                     var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
-                    // Each frame owner's account: its own bytes and reach
-                    // (`?` where no count knows them), the reach of what
-                    // the calls of marked `inline` functions land in it,
-                    // and what the functions the rule inlines into it add.
+                    // Each frame owner's account: the operations its LIR
+                    // runs (the size `inlining.decide` reads), its own
+                    // bytes and reach (`?` where no count knows them), the
+                    // reach of what the calls of marked `inline` functions
+                    // land in it, and what the functions the rule inlines
+                    // into it add.
                     for (m.sema.frame_owners.items, 0..) |o, i| {
                         const at = diag.lineCol(m.source, o.pos);
                         const acc = m.sema.account(@intCast(i));
                         if (acc.own) |own| {
-                            try writer.interface.print("{d}:{d} {s} {d} {d} {d} {d}\n", .{ at.line, at.col, o.label, own.bytes, own.reach, acc.marked.reach, acc.auto });
-                        } else try writer.interface.print("{d}:{d} {s} ? ? {d} {d}\n", .{ at.line, at.col, o.label, acc.marked.reach, acc.auto });
+                            try writer.interface.print("{d}:{d} {s} {d} {d} {d} {d} {d}\n", .{ at.line, at.col, o.label, o.ops, own.bytes, own.reach, acc.marked.reach, acc.auto });
+                        } else try writer.interface.print("{d}:{d} {s} {d} ? ? {d} {d}\n", .{ at.line, at.col, o.label, o.ops, acc.marked.reach, acc.auto });
                     }
                     try writer.interface.flush();
                 },

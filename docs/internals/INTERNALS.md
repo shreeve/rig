@@ -2848,7 +2848,8 @@ the frames that use its own parameters, a type instance its methods'.
 An instance made in another module that finds a frame large records it
 in `large_foreign_frames`, which `inlining.decide` copies into the
 declaring module's `large_frames` before emit. `rig check
---facts=frames` prints each owner's account: its count, its reach, the
+--facts=frames` prints each owner's operations (`FrameOwner.ops`, the
+size `inlining.decide` reads) and account: its count, its reach, the
 reach the marked `inline` calls land in it, and what the rule inlines
 into it.
 

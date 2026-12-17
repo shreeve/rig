@@ -79,6 +79,20 @@ class Runner:
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         return out, os.path.isfile(os.path.join(out, main)), p.stderr
 
+    def facts(self, root, on, extra_env=None):
+        """`rig check --facts=frames` of `root`, rule `on` or off: each frame
+        owner of its root module with its operations, bytes and reach
+        (stdout, or None when it does not check)."""
+        env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
+        env.update(RIG_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
+        if extra_env:
+            env.update(extra_env)
+        target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
+        tests = [] if is_program(root) else ["--tests"]
+        p = subprocess.run([self.rig, "check", "--facts=frames"] + tests + [target], cwd=os.path.dirname(os.path.abspath(target)),
+                           env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+        return p.stdout if p.returncode == 0 else None
+
 def files_of(top):
     found = {}
     for d, dirs, names in os.walk(top):
@@ -275,12 +289,24 @@ def main():
                 for on in (True, False):
                     for rel in (False, True):
                         jobs[(root, on, rel)] = pool.submit(r.emit, root, on, rel, str(i), envs.get(root))
+                    if root not in envs:
+                        jobs[(root, on, "facts")] = pool.submit(r.facts, root, on)
         bad = 0
         written = 0
         needs = 0
         for i, root in enumerate(roots):
             res = {k[1:]: f.result() for k, f in jobs.items() if k[0] == root}
             shown = "trig" if root in envs else root
+            # Every frame owner's operations, bytes and reach, exactly: a
+            # count one op apart flips `inline` only at the size limit,
+            # which the Zig shows only when some function sits there.
+            fa, fb = res.get((True, "facts")), res.get((False, "facts"))
+            if fa is not None and fb is not None and fa != fb:
+                bad += 1
+                print("%s: frame accounts differ, rule on vs off (`rig check --facts=frames`: L:C owner ops bytes reach marked auto):" % shown)
+                for l in difflib.unified_diff(fa.splitlines(), fb.splitlines(), lineterm="", n=0):
+                    if not l.startswith(("---", "+++", "@@")):
+                        print("  %s %s" % ("on " if l[0] == "-" else "off", l[1:]))
             for rel in (False, True):
                 mode = "release" if rel else "debug"
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]

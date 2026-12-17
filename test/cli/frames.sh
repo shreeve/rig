@@ -71,9 +71,9 @@ for path in asms:
     real.update(frames(path))
 accounts = {}
 for line in open(accounts_path):
-    # "L:C label bytes reach marked auto"; a label has spaces. What the
+    # "L:C label ops bytes reach marked auto"; a label has spaces. What the
     # marked calls and the rule inline into a frame land in it.
-    head, _, reach, marked, auto = line.rsplit(None, 4)
+    head, _, _, reach, marked, auto = line.rsplit(None, 5)
     accounts[head.split(None, 1)[1]] = int(reach) + int(marked) + int(auto)
 bad = []
 for label, pattern in owners.items():

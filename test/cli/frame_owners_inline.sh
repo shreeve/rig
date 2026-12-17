@@ -54,10 +54,10 @@ accounts() {
 
 # marked <facts> <label> <least> <what>: the account of an owner named
 # `label`, the largest of them, has at least `least` in its marked part
-# ("L:C label bytes reach marked auto"; a label has spaces).
+# ("L:C label ops bytes reach marked auto"; a label has spaces).
 marked() {
     local got
-    got=$(awk -v want="$2" '{ l = $2; for (i = 3; i <= NF - 4; i++) l = l " " $i; if (l == want) print $(NF - 1) }' <<<"$1" | sort -n | tail -1)
+    got=$(awk -v want="$2" '{ l = $2; for (i = 3; i <= NF - 5; i++) l = l " " $i; if (l == want) print $(NF - 1) }' <<<"$1" | sort -n | tail -1)
     [[ -n $got ]] || fail "$4: no account of $2 in: $1"
     ((got >= $3)) || fail "$4: $2's marked part is $got, less than $3"
 }

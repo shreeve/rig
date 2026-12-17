@@ -64,7 +64,47 @@ sub main()
   print(c.find(9, ?w))
 RIG
 
-roots=(shape.rig "$ROOT/bench/shared/shared.rig" "$ROOT"/examples/*.rig)
+# Projected places each shape reads in place, one function each: a String
+# slice compared, ordered, printed, hashed as a method's self; `order` with
+# the projected place on either side. emit-equal compares every owner's
+# operations, bytes and reach exactly (`--facts=frames`), so a count one op
+# apart fails here though no function sits at the size limit.
+cat >places.rig <<'RIG'
+obj R
+  name: String
+  xs: List[String]
+
+fun eq(r: ?R, who: ?String) -> Bool
+  r.name[1..] == who
+
+fun lt(r: ?R, who: ?String) -> Bool
+  r.name[1..] < who
+
+fun idx(r: ?R, who: ?String) -> Bool
+  r.xs[0][1..] == who
+
+sub show(r: ?R)
+  print(r.name[1..])
+
+fun hashed(r: ?R, who: ?String) -> Bool
+  r.name[1..].hash() == who.hash()
+
+fun arg(r: ?R, who: ?String) -> Bool
+  who.order(r.name) == .less and who.order(r.xs[0]) == .greater
+
+fun recv(r: ?R, who: ?String) -> Bool
+  r.name.order(who) == .greater
+
+sub main()
+  xs = List[String]()
+  !xs.push(String("xm"))
+  r = R(name: String("ab"), xs: <xs)
+  w = String("b")
+  show(?r)
+  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w))
+RIG
+
+roots=(shape.rig places.rig "$ROOT/bench/shared/shared.rig" "$ROOT"/examples/*.rig)
 for area in std projection; do
     for c in "$RIG_TESTS/behavior/$area"/*; do
         [[ -d $c || $c == *.rig ]] && roots+=("$c")
