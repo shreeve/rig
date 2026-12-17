@@ -360,3 +360,87 @@ fail "closure where a generic non-function goes", "cannot infer `T` for `app`", 
 
   app(|x| x)
   two(1, |x| x)
+
+test "closure argument types for each check", "2 2 6"
+  # A closure body is checked to learn its type and then for real, its
+  # parameters taking other types each time (here `c` has none, then
+  # `String`): the types its calls' arguments take are found again at
+  # each check, not kept from the first.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun ap2[T, U](f: ?fun(Int) -> T, g: ?fun(T) -> U, x: Int) -> U
+    g(f(x))
+
+  fun id[V](v: V) -> V
+    v
+
+  n = "ab".len
+  r = ap3(|c| id(c.len + 1), |b| String("q"), n)
+  s = ap2(|b| String("q"), |c| id(c.len + 1), n)
+  t = ap3(|c| id(c * 2), |b| b + 1, n)
+  print(r, s, t)
+
+test "closure argument types for each check, nested", "2 2 3 2 3"
+  # The same where the closure is inside another closure, or the call
+  # holds one argument's call inside another's.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  fun id[V](v: V) -> V
+    v
+
+  n = "ab".len
+  r1 = ap(|a| ap3(|c| id(c.len + 1), |b| String("q"), a), n)
+  r2 = ap3(|c| ap(|+c, d| id(d + c.len), 1), |b| String("q"), n)
+  f = |k: Int| ap3(|+k, c| id(c.len + k), |b| String("q"), k)
+  r3 = ap3(|c| id(id(c.len) + 1), |b| String("q"), n)
+  r4 = ap3(|c| id(c.len + 1), |b| String("q"), n)
+  r5 = ap3(|c| id(c.len + 1), |b| String("qq"), r4)
+  print(r1, r2, f(n), r3, r5)
+
+test "closure argument types for each check, fallback and chain", "2 3 2 6 6 6"
+  # The same for a closure in a `??` fallback, and in a chain's closure,
+  # or holding a chain: the chain is rewritten as the check that knows
+  # the closure's parameters finds it, not before.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun id[V](v: V) -> V
+    v
+
+  fun may(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  n = "ab".len
+  r1 = may(n) ?? ap3(|c| id(c.len + 1), |b| String("q"), n)
+  r2 = may(n) ?? (|m: Int| ap3(|+m, c| id(c.len + m), |b| String("q"), m))(n)
+  r3 = ap3(|c| [c.len].map(|x| id(x + 1)).sum(), |b| String("q"), n)
+  r4 = [1, 2].map(|x| ap3(|c| id(c.len + 1), |b| String("q"), x)).sum() + n
+  xs = [String("a"), String("bb")]
+  r5 = xs.map(|c| ap3(|e| id(e.len + 1), |b| String("q"), c.len)).sum() + n
+  r6 = ap3(|c| [c].map(|x| x + 1).sum(), |b| 5, n)
+  print(r1, r2, r3, r4, r5, r6)
+
+fail "closure argument types, a chain checked with them", "`c` owns a `String`, which can't be copied into an array: write `<c` to move it or `+c` to clone it", errors: 1
+  # A chain in a closure is checked at the types its parameters take.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  n = "ab".len
+  print(ap3(|c| [c].map(|x| x.len).sum(), |b| String("q"), n))
+
+fail "closure argument types, an error in the body", "operator `+` requires numeric operands; got `Bool`", errors: 1
+  # An error in a closure body checked more than once is reported once.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun id[V](v: V) -> V
+    v
+
+  n = "ab".len
+  print(ap3(|c| id(c.len + true), |b| String("q"), n))
