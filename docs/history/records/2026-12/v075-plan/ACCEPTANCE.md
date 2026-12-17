@@ -589,6 +589,13 @@ learn/08-apis 4; bench shared/par-push 4). Out of scope: marks in
 - [ ] Docs: CHANGELOG (the switch is gone); the release notes say so.
 - [ ] Independent review.
 
+**Note (item 1):** since #1524, Trig itself needs one `?` to check
+with `RIG_PROJECTION=0` (`return ?c` at src/module/resolver.rig:950;
+0.7.4 accepted it bare). Item 1's comparisons (`tools/emit-equal
+--trig`) add it, with `tools/migrate-0.7.py` run rule off, only in
+their scratch copy; Trig is not changed. Removing the switch ends the
+need.
+
 **Bars:** check cost 0.15% (recorded, PLAN "Process"); the change
 removes work, so expect fewer. Run time: Zig identical for every edited
 file, so none applies.

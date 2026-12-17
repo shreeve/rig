@@ -116,12 +116,11 @@ The final measurement is in [slow-rows rows 9 and 9b](../../../../internals/slow
 - A new parser mark, `projected`, is set on each `(read place)` the projection makes. Emit reads it through `SemContext.isProjected`.
 - Emit writes the bare place where it is read in place: a clone (`x.clone()`, the 133 String sites), a comparison, and `hash`.
 
-**Not landed: the inlining count.** A projected read still counts as one operation, so 11 of Trig's functions still change `inline` status, rule on vs off.
-- An exact fix walked each body that holds a projected read with a second instance of the accounts walker. That instance counts the read as the place.
-- It made Trig's Zig equal to rule-off output, except 4 temporaries whose drop does nothing.
-- But it cost about 0.13% more check instructions with the rule on, and 0.04% with it off. In rule-off mode the cost is codegen alone: with the second instance compiled out, rule-off cost returned to main's.
-- The way to land it at no cost is to keep one walker and give it a rewritten copy of the LIR, only for bodies that hold a projected read:
-  - an in-place argument becomes the place;
-  - a coercion of a projected read becomes the read;
-  - a choice subject becomes the place;
-  - a projected self of a method is not counted, as the bare self is not.
+**The inlining count (0.7.5 item 1, landed later).** A projected read had still counted as one operation, so 11 of Trig's functions changed `inline` status, rule on vs off.
+- A first exact fix walked each body that holds a projected read with a second instance of the accounts walker, which counts the read as the place. Its Zig was rule-off's, but it cost about 0.13% more check instructions with the rule on, and 0.04% off: codegen alone, as with the instance compiled out the rule-off cost was main's. A rewritten copy of each such body's LIR (the item 10 patch) cost 0.107% more again: the copy, its bitset, and a second scan.
+- What landed copies nothing. Lowering marks each body that holds a projected read (`lir.Func.projected`). Only in those does the one walker read through it, as it goes:
+  - an argument of an operation that reads in place (`takesInPlace`: a clone, a comparison, `as`, a template, print and String calls) is walked as its place;
+  - a coercion of a projected read is not counted;
+  - a `match` subject is walked as its place;
+  - a projected method self is not counted, as the bare self is not.
+- Every other body pays one flag test; with the rule off the flag is never set. Trig's rule-on Zig is now rule-off's, every function with the same `inline` status, but for the 4 temporaries whose drop does nothing (`test/cli/projection_emit.sh` holds it there).
