@@ -53,6 +53,13 @@ previous agents' private notes: what was decided is in this repository.
     A projected String's clone, comparison and hash emit as 0.7.3 did,
     and `Tok.eof == r.name` now gives the right answer (it was wrong on
     0.7.4 too, for any place).
+  - **Item 4, constants in payloads (#1531):** `.circle(K)` and
+    `.circle(r: K)` test the field against a bare module constant's
+    value, at all six sites of
+    [NESTED-VARIANTS](docs/history/records/2026-12/v075-plan/NESTED-VARIANTS.md)
+    §1; every such program was rejected before, and `tools/emit-diff`
+    is identical. `m.K` in a payload and nested variant patterns with
+    fields stay out (0.8).
   - Also since the tag: the test runner uses Ripsaw only (#1516), the
     release check of `build.zig`'s version (#1519), bounded Linux
     baseline builds (#1520, #1523), the corpus docs (#1525).
@@ -143,7 +150,8 @@ one section per item below.
    and its architectural lesson:
    [CLOSURES-root-cause.md](docs/history/records/2026-12/v075-plan/CLOSURES-root-cause.md),
    [CLOSURES-sites.md](docs/history/records/2026-12/v075-plan/CLOSURES-sites.md).
-4. **Constants in payloads** (`.circle(K)`; SCOUT row 30): the owner
+4. **Constants in payloads** (`.circle(K)`; SCOUT row 30; done in
+   #1531): the owner
    said nested variant patterns go into 0.7.5 if straightforward and
    low-risk. The estimate split the row: nested patterns with fields are
    not (2-4 days; 0.8); constants in payloads are (3-5 hours, 6 sites

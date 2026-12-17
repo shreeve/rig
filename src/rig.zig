@@ -3326,12 +3326,19 @@ pub fn sliceRest(pattern: Sexp) ?usize {
 }
 
 /// Whether a pattern after `matches` binds a name: a payload field it
-/// names (`.ready(r)`, `.ready(r?)`), in any alternative.
-pub fn matchesBinds(source: []const u8, pattern: Sexp) bool {
+/// names (`.ready(r)`, `.ready(r?)`), in any alternative, but a payload
+/// leaf that names one of `consts`, the module's constants as the
+/// wrapper knows them (`eachPatternBinding`). The checkers ask
+/// `sema.matchesBinds`, which knows every constant.
+pub fn matchesBinds(source: []const u8, pattern: Sexp, consts: *const std.StringHashMapUnmanaged(void)) bool {
     var count: CountBinds = .{};
-    eachPatternBinding(source, pattern, &count);
+    eachPatternBinding(source, pattern, consts, &count);
     return count.n > 0;
 }
+
+/// No names: `consts` for a walk that takes every payload leaf for a
+/// binding.
+pub const no_consts: std.StringHashMapUnmanaged(void) = .empty;
 
 const CountBinds = struct {
     n: usize = 0,
@@ -3341,10 +3348,11 @@ const CountBinds = struct {
 };
 
 /// Call `v.bind(leaf)` for each name leaf a pattern binds, `_` aside:
-/// its payload fields', in every alternative.
-pub fn eachPatternBinding(source: []const u8, pattern: Sexp, v: anytype) void {
+/// its payload fields', in every alternative. A payload leaf that names
+/// one of `consts` (`payloadLeaf`) tests its field, and binds nothing.
+pub fn eachPatternBinding(source: []const u8, pattern: Sexp, consts: *const std.StringHashMapUnmanaged(void), v: anytype) void {
     if (pattern.isKind(.alt_pattern)) {
-        for (ir.AltPattern.alts(pattern)) |alt| eachPatternBinding(source, alt, v);
+        for (ir.AltPattern.alts(pattern)) |alt| eachPatternBinding(source, alt, consts, v);
         return;
     }
     if (pattern.isKind(.slice_pattern)) {
@@ -3356,6 +3364,7 @@ pub fn eachPatternBinding(source: []const u8, pattern: Sexp, v: anytype) void {
     }
     if (!pattern.isKind(.variant_pattern)) return;
     for (ir.VariantPattern.bindings(pattern)) |b| {
+        if (namesConst(source, b, consts)) continue;
         var leaf = if (b.isKind(.kwarg)) ir.Kwarg.value(b) else b;
         if (leaf.isKind(.some_pattern)) leaf = ir.SomePattern.name(leaf);
         if (leaf != .src) continue;
@@ -3364,7 +3373,26 @@ pub fn eachPatternBinding(source: []const u8, pattern: Sexp, v: anytype) void {
     }
 }
 
-fn bindingLeaves(source: []const u8, pattern: Sexp, out: *std.ArrayList(Sexp), a: std.mem.Allocator) !void {
+/// Whether payload binding `b` names one of `consts`: its leaf
+/// (`payloadLeaf`) is a constant's name.
+fn namesConst(source: []const u8, b: Sexp, consts: *const std.StringHashMapUnmanaged(void)) bool {
+    const leaf = payloadLeaf(b);
+    return leaf == .src and consts.contains(leafText(source, leaf.src));
+}
+
+/// The leaf of a variant pattern's binding `b` that may name a module
+/// constant, which then tests the field (`.circle(K)`, `.circle(r: K)`):
+/// the binding itself, or a named field's value. `.nil` for the `:r`
+/// shorthand, one leaf in both slots, which always names a field and
+/// binds it.
+pub fn payloadLeaf(b: Sexp) Sexp {
+    if (!b.isKind(.kwarg)) return b;
+    const key = ir.Kwarg.name(b);
+    const value = ir.Kwarg.value(b);
+    return if (value == .src and key == .src and value.src.pos != key.src.pos) value else .nil;
+}
+
+fn bindingLeaves(source: []const u8, pattern: Sexp, consts: *const std.StringHashMapUnmanaged(void), out: *std.ArrayList(Sexp), a: std.mem.Allocator) !void {
     const Collect = struct {
         out: *std.ArrayList(Sexp),
         a: std.mem.Allocator,
@@ -3376,7 +3404,7 @@ fn bindingLeaves(source: []const u8, pattern: Sexp, out: *std.ArrayList(Sexp), a
         }
     };
     var c: Collect = .{ .out = out, .a = a };
-    eachPatternBinding(source, pattern, &c);
+    eachPatternBinding(source, pattern, consts, &c);
     if (c.failed) return error.OutOfMemory;
 }
 
@@ -3904,6 +3932,11 @@ pub const Parser = struct {
     /// named with a capital, an alias or another module's, may be one
     /// std writes through a function of the type.
     local_types: std.StringHashMapUnmanaged(void) = .empty,
+    /// The names of the module's constants (`isModuleConst`): one that a
+    /// payload pattern names tests the field, and binds nothing
+    /// (`payloadLeaf`), unless a local hides it, which the resolver
+    /// decides; the wrapper's `matches` rules read these.
+    module_consts: std.StringHashMapUnmanaged(void) = .empty,
     /// How many string literals and calls that may be chains the walk has
     /// met (`rewrite`).
     rewritable: u32 = 0,
@@ -5233,7 +5266,10 @@ pub const Parser = struct {
         const holds_stmts = sexp.kind() == .block or sexp.kind() == .module;
         const rewritable = self.rewritable;
         const is_module = sexp.kind() == .module;
-        if (is_module) try self.noteLocalTypes(items);
+        if (is_module) {
+            try self.noteLocalTypes(items);
+            try self.noteModuleConsts(items);
+        }
         for (items, 0..) |child, i| {
             const before = self.rewritable;
             const options = self.options;
@@ -5535,6 +5571,16 @@ pub const Parser = struct {
             }
             const n = ir.get(t, .name);
             if (n == .src and !isHiddenLeaf(n)) try self.local_types.put(self.allocator(), leafText(self.base.source, n.src), {});
+        }
+    }
+
+    /// The module's constants (`module_consts`), from its declarations
+    /// `decls`.
+    fn noteModuleConsts(self: *Parser, decls: []const Sexp) std.mem.Allocator.Error!void {
+        for (decls) |d| {
+            if (!isModuleConst(d)) continue;
+            const n = ir.Set.target(unpub(d));
+            if (n == .src and !isHiddenLeaf(n)) try self.module_consts.put(self.allocator(), leafText(self.base.source, n.src), {});
         }
     }
 
@@ -5868,7 +5914,7 @@ pub const Parser = struct {
         }
         // So is one that takes its subject, whose fields the pattern
         // leaves out drop at the end of the block.
-        if (e.isKind(.matches) and (matchesBinds(self.base.source, ir.get(e, .pattern)) or ir.get(e, .value).isKind(.move))) return self.asMatch(e);
+        if (e.isKind(.matches) and (self.bindsNames(ir.get(e, .pattern)) or ir.get(e, .value).isKind(.move))) return self.asMatch(e);
         return self.lowerValue(e);
     }
 
@@ -5884,7 +5930,7 @@ pub const Parser = struct {
         }
         if (!e.isKind(.@"and")) {
             if (!e.isKind(.matches)) return e;
-            if (matchesBinds(self.base.source, ir.get(e, .pattern))) self.unreadBinding(e);
+            if (self.bindsNames(ir.get(e, .pattern))) self.unreadBinding(e);
             return self.boolMatch(e, null);
         }
         var parts: std.ArrayList(Sexp) = .empty;
@@ -5907,7 +5953,7 @@ pub const Parser = struct {
         var left: Sexp = .nil;
         while (i < parts.len) : (i += 1) {
             const p = parts[i];
-            const part = if (p.isKind(.matches) and matchesBinds(self.base.source, ir.get(p, .pattern))) blk: {
+            const part = if (p.isKind(.matches) and self.bindsNames(ir.get(p, .pattern))) blk: {
                 if (i + 1 == parts.len) self.unreadBinding(p);
                 const rest = if (i + 1 == parts.len) null else try self.lowerChain(parts[i + 1 ..]);
                 i = parts.len;
@@ -5939,6 +5985,13 @@ pub const Parser = struct {
         return @intCast(std.mem.indexOfPos(u8, src, from, "matches") orelse from);
     }
 
+    /// Whether the pattern of a `matches` binds a name: a payload leaf
+    /// that names one of the module's constants tests its field
+    /// (`rig.matchesBinds`).
+    fn bindsNames(self: *const Parser, pattern: Sexp) bool {
+        return matchesBinds(self.base.source, pattern, &self.module_consts);
+    }
+
     /// A `matches` whose names nothing can read: one in a `Bool` position
     /// that no `and` follows. Its pattern without the names is the test
     /// it means: a field bound by a name is left out, `r?` is `_?`, and
@@ -5947,7 +6000,7 @@ pub const Parser = struct {
         const src = self.base.source;
         const pattern = ir.get(node, .pattern);
         var names: std.ArrayList(Sexp) = .empty;
-        bindingLeaves(src, pattern, &names, self.allocator()) catch return;
+        bindingLeaves(src, pattern, &self.module_consts, &names, self.allocator()) catch return;
         if (names.items.len == 0) return;
         const first = self.span(names.items[0]);
         const alts: []const Sexp = if (pattern.isKind(.alt_pattern)) ir.AltPattern.alts(pattern) else (&pattern)[0..1];
@@ -5973,11 +6026,12 @@ pub const Parser = struct {
         for (ir.VariantPattern.bindings(alt)) |b| {
             const keyed = b.isKind(.kwarg);
             const v = if (keyed) ir.Kwarg.value(b) else b;
-            if (!v.isKind(.some_pattern) and !v.isKind(.none_pattern) and !v.isKind(.value_pattern)) continue;
+            const value = v.isKind(.value_pattern) or namesConst(src, b, &self.module_consts);
+            if (!value and !v.isKind(.some_pattern) and !v.isKind(.none_pattern)) continue;
             try out.appendSlice(a, if (n == 0) "(" else ", ");
             n += 1;
             if (keyed) try out.print(a, "{s}: ", .{leafText(src, ir.Kwarg.name(b).src)});
-            if (v.isKind(.value_pattern)) {
+            if (value) {
                 const at_v = self.span(v);
                 try out.appendSlice(a, src[at_v.start..at_v.end]);
             } else try out.appendSlice(a, if (v.isKind(.some_pattern)) "_?" else "none");
