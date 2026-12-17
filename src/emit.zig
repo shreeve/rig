@@ -8069,8 +8069,9 @@ pub const Emitter = struct {
             .clone => {
                 // `+b` of a viewed handle clones the handle it views. The
                 // projection's `?` of a place written bare clones the
-                // place, as written.
-                const operand = self.seeProjected(ir.Clone.operand(sexp));
+                // place, as written, and so does a written `?` of a String
+                // place: `+(?r.name)` is `+r.name`.
+                const operand = self.clonedPlace(self.seeProjected(ir.Clone.operand(sexp)));
                 const ty = self.typeOf(operand).?;
                 switch (self.facts.layout(.cloneable, ty)) {
                     .bump => switch (self.facts.types.get(self.peelViews(ty))) {
@@ -12955,6 +12956,19 @@ pub const Emitter = struct {
     /// holds both to the rule-off Zig and frame accounts.
     fn seeProjected(self: *Emitter, e: Sexp) Sexp {
         return if (e.isKind(.read) and self.facts.node(.isProjected, e)) ir.Read.operand(e) else e;
+    }
+
+    /// The String place a written `?` reads (`?r.name`, `?f(r).name`,
+    /// `?xs[0]`), which a clone copies as the place itself, as it does the
+    /// projection's `?` (`seeProjected`), so written and implied `?` make one
+    /// code; any other operand as it is. Not a call's result, which its
+    /// statement holds in a slot of its own (`?mk()`).
+    fn clonedPlace(self: *Emitter, e: Sexp) Sexp {
+        if (!e.isKind(.read)) return e;
+        const place = ir.Read.operand(e);
+        if (!(place.isKind(.member) or place.isKind(.index) or place == .src)) return e;
+        const ty = self.typeOf(place) orelse return e;
+        return if (ty == self.facts.types.string_id) place else e;
     }
 
     /// The type sema recorded for an expression. Poison types count as

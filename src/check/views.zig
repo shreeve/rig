@@ -1276,7 +1276,29 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
         else => {},
     };
     if (sema.moves(self.ctx, ty) == .yes or self.ctx.types.get(ty) == .write_view) if (!try viewsBranch(self, operand, whole, .read)) return;
+    if (viewsArgsOf(self, base, ty)) return;
     try self.ctx.record(.temp_drops, base, {});
+}
+
+/// Whether `base` is a call whose result is a read view (`[]T`, `?T`,
+/// `?String`) that its callee's `from` ties to arguments it is passed
+/// (slow-rows row 9b: `@pragmas()[i].name` with `pragmas(?@) -> []Pragma
+/// from @`). Such a view holds nothing of its own to drop, so no slot
+/// holds it. What keeps the viewed memory alive is not `from` but each
+/// temporary's own slot: a temporary argument's (`readLeaf`) and a
+/// temporary self's of a `?@` method (calls.zig), which its statement
+/// drops at its end (`make().pragmas()[i]`, `f(g())[i]`). `from` only
+/// narrows the cases taken; a view with none, a call through a function
+/// value, and `(?T)?` or `[]T!E` keep their no-op slot (row 9b, for 0.8).
+/// With the rule on or off alike.
+fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
+    if (!base.isKind(.call)) return false;
+    switch (self.ctx.types.get(ty)) {
+        .slice, .read_view, .string_view => {},
+        else => return false,
+    }
+    const params = self.ctx.callParamsOf(base) orelse return false;
+    return params.origins.declared;
 }
 
 /// A leaf of `e` that is a value a name holds, where `e` hands over

@@ -2010,3 +2010,406 @@ test "a module-qualified member test with the variant on either side", "true tru
   sub main()
     a = R(v6: net.Ip.v4(bits: 1), k: 1)
     print(m1(?a), m2(?a), m3(?a), m4(?a), net.Ip.v4 == a.v6, a.v6 == net.Ip.v4, net.Ip.v6 != a.v6)
+
+code "a written `+(?place)` of a String clones the place, as the projection's bare `+place` does", "var b: rig.String = r.name.clone();"
+  obj R
+    name: String
+
+  fun f(r: ?R) -> Int
+    a: String = +r.name
+    b: String = +(?r.name)
+    a.len + b.len
+
+  sub main()
+    r = R(name: String("ab"))
+    print(f(?r))
+
+code "a written `+(?place)` through a call's view clones the place", "var b: rig.String = (rig.rt(pass(r))).name.clone();"
+  obj R
+    name: String
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  fun f(r: ?R) -> Int
+    b: String = +(?pass(r).name)
+    b.len
+
+  sub main()
+    r = R(name: String("ab"))
+    print(f(?r))
+
+test "an element of a call's slice view, read through the projection, in a comparison, a method's self and a clone", "0 classic"
+  # A call's result that is a view of a place passed in (`[]Pragma from @`)
+  # has nothing to keep alive or drop: the projected read of its element
+  # holds no temporary, as rule off holds none (slow-rows row 9b; Trig's
+  # `get_pragma_from_source_file` and `get_pragma_argument`).
+  obj Arg
+    name: String
+    value: String
+
+  obj Pragma
+    name: String
+    args: List[Arg]
+
+    fun arg(?@, name: ?String) -> Int
+      i = @args.len - 1
+      while i >= 0
+        return i if @args[i].name == name
+        i -= 1
+      -1
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+    fun find(?@, name: ?String) -> Int?
+      result: Int? = none
+      for i in 0..@pragmas().len
+        if @pragmas()[i].name == name
+          result = i
+      result
+
+    fun argument(?@, pragma: Int?, name: ?String) -> String
+      if pragma as i
+        a = @pragmas()[i].arg(name)
+        if a >= 0
+          return +@pragmas()[i].args[a].value
+      String()
+
+  sub main()
+    args = List[Arg]()
+    !args.push(Arg(name: String("factory"), value: String("classic")))
+    ps = List[Pragma]()
+    !ps.push(Pragma(name: String("jsx"), args: <args))
+    f = File(ps: <ps)
+    n = String("jsx")
+    w = String("factory")
+    print(f.find(?n) ?? -1, f.argument(f.find(?n), ?w))
+
+test "a call's from-view keeps no slot of its own, but what it views lives to the statement's end; a write view and an owned result are unchanged", "true p2 p0 tag 7 true"
+  # A clobber runs between taking each view and reading it (slow-rows 9b):
+  # a temporary self, a temporary argument, a `?T` and a `?String`
+  # from-result each stay held; a `!T` from-result and a part of an owned
+  # result keep what they had.
+  obj Pragma
+    name: String
+    n: Int
+
+  obj File
+    ps: List[Pragma]
+    tag: String
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+    fun first(?@) -> ?Pragma from @
+      ?@ps[0]
+
+    fun label(?@) -> ?String from @
+      ?@tag
+
+    fun at(!@, i: Int) -> !Pragma from @
+      !@ps[i]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append(("0" if i == 0 else "1") if i < 2 else "2")
+      !ps.push(Pragma(name: <name, n: i))
+    File(ps: <ps, tag: String("tagged"))
+
+  fun all(xs: ?List[Pragma]) -> []Pragma from xs
+    ?xs[..]
+
+  fun build(k: Int) -> List[Pragma]
+    f = make(k)
+    <f.ps
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun after(s: ?String, k: Int) -> String
+    +s if k > 0 else String()
+
+  called fun same(s: ?String, t: ?String, k: Int) -> Bool
+    s == t and k > 0
+
+  sub main()
+    n = String("p1")
+    f = make(3)
+    # The view's own temporaries: a temporary self, a temporary argument,
+    # a `?T` and a `?String` from-result.
+    a = same(make(3).pragmas()[1].name, ?n, clobber(3))
+    b = after(all(build(3))[2].name, clobber(3))
+    c = after(make(2).first().name, clobber(3))
+    d = after(make(2).label()[0..3], clobber(3))
+    # Unchanged: a write view's result, and an owned result's part.
+    !f.at(2).n = 7
+    e = same(make(3).ps[1].name, ?n, clobber(3))
+    print(a, b, c, d, f.ps[2].n, e)
+
+test "a call's from-view over a parameter, projected and returned from a function `from` it", "p1"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  fun r(x: ?File) -> ?String from x
+    ?x.pragmas()[1].name
+
+  sub main()
+    f = make(3)
+    print(r(?f))
+
+fail "a call's from-view over a local, projected and returned, is still rejected", "cannot return a view of `l`"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  fun r(x: ?File) -> ?String from x
+    l = make(3)
+    ?l.pragmas()[1].name
+
+  sub main()
+    f = make(3)
+    print(r(?f))
+
+test "a call's from-view over self's field, projected and returned from a method `from @`", "p1"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  obj W
+    f: File
+
+    fun nm(?@) -> ?String from @
+      ?@f.pragmas()[1].name
+
+  sub main()
+    w = W(f: make(3))
+    print(w.nm())
+
+fail "a call's from-view over a parameter its method's `from` does not name, returned, is still rejected", "returns a view of `o`, but its signature says it views only `@`"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  obj W
+    f: File
+
+    fun nm(?@, o: ?File) -> ?String from @
+      ?o.pragmas()[1].name
+
+  sub main()
+    w = W(f: make(3))
+    g = make(2)
+    print(w.nm(?g))
+
+test "a match arm's value holds a projected part of a call's from-view over a named place", "p1"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  sub main()
+    f = make(3)
+    g = make(2)
+    k = f.ps.len - 3
+    v = match k
+      0 => ?f.pragmas()[1].name
+      _ => ?g.pragmas()[0].name
+    print(v)
+
+fail "a match arm's value holding a projected part of a call's from-view over a temporary is still rejected", "a view of the temporary `make(3)` outlives its statement"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  sub main()
+    f = make(3)
+    g = make(2)
+    k = f.ps.len - 3
+    v = match k
+      0 => ?make(3).pragmas()[1].name
+      _ => ?g.pragmas()[0].name
+    print(v)
+
+test "a closure returns a projected part of a call's from-view over a place it views", "p1"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  sub main()
+    f = make(3)
+    c = |?f| ?f.pragmas()[1].name
+    print(c())
+
+fail "a closure returning a projected part of a call's from-view over a temporary is still rejected", "cannot return a view of `make(3)`"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  sub main()
+    c = || ?make(3).pragmas()[1].name
+    print(c())
+
+test "a task's argument is a projected part of a call's from-view over a named place", "2"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  fun count(s: ?String) -> Int
+    s.len
+
+  sub main()
+    f = make(3)
+    t = count(f.pragmas()[1].name)&
+    print(>t)
+
+fail "a task's argument viewing a projected part of a call's from-view over a temporary is still rejected", "a view of the temporary `make(3)` outlives its statement"
+  obj Pragma
+    name: String
+
+  obj File
+    ps: List[Pragma]
+
+    fun pragmas(?@) -> []Pragma from @
+      ?@ps[..]
+
+  fun make(k: Int) -> File
+    ps = List[Pragma]()
+    for i in 0..k
+      name = String("p")
+      !name.append("0" if i == 0 else "1")
+      !ps.push(Pragma(name: <name))
+    File(ps: <ps)
+
+  fun count(s: ?String) -> Int
+    s.len
+
+  sub main()
+    t = count(make(3).pragmas()[1].name)&
+    print(>t)

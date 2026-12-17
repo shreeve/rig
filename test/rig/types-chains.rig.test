@@ -467,3 +467,90 @@ fail "a for over a chain binds its items immutably", "11:3: cannot assign to `x`
     y = 0
     print(y)
   print(b.xs)
+
+test "a chain whose receiver holds another chain's value is typed", "4"
+  # f0708 (the #1533 fuzz): the inner chain's `sum` is an argument of the
+  # call the outer chain runs over.
+  fun two(x: Int) -> [2]Int
+    [x, x]
+
+  print(two((0..2).map(|x1| x1).sum()).map(|x2| x2 + 1).sum())
+
+test "a chain whose closure captures the name a `new` declares", '''
+  2
+  12
+  3 12
+'''
+  # The closure's `+k` and `xs` read the earlier binding; the `new` binding
+  # starts after the statement (REVIEW-1532-1533, n07 and n03).
+  k = 2
+  xs = [1, 2, 3]
+  print(k)
+  new k = xs.map(|+k, x| x + k).sum()
+  print(k)
+  new xs = xs.map(|+k, x| x * k).collect()
+  print(xs.len, xs[0])
+
+test "a `for` over a chain whose source holds a chain with a closure, and a chain in a `new` that destructures", '''
+  6
+  5 2
+  10
+'''
+  fun two(x: Int) -> [2]Int
+    [x, x]
+
+  fun pair(a: Int, b: Int) -> (Int, Int)
+    return a, b
+
+  xs = [1, 2]
+  total = 0
+  for y in two(xs.map(|x| x * 1).sum()).map(|v| v)
+    total += y
+  print(total)
+  k = 2
+  new k, m = pair(xs.map(|+k, x| x + k).sum() - 2, k)
+  print(k, m)
+  new xs = [xs.map(|+k, x| x * k).sum(), 0]
+  print(xs[0] - xs[1] - 5)
+
+test "a `new` inside a block-valued `new` of the same name reads the earlier binding", "7"
+  sub main()
+    j = 1
+    c = true
+    new j = if c
+      new j = j + 5
+      j + 1
+    else
+      0
+    print(j)
+
+test "a stage's argument in a `new` reads the name's earlier binding", '''
+  2
+  3
+'''
+  sub main()
+    k = 2
+    print(k)
+    xs = [1, 2, 3]
+    new k = xs.take(k).sum()
+    print(k)
+
+test "a `collect` in a `new` of the name it reads, and one nested in another chain's source, know their element type", '''
+  3 2 6
+  2 [4, 4]
+'''
+  fun two(x: Int) -> [2]Int
+    [x, x]
+
+  sub main()
+    xs = [1, 2, 3]
+    new xs = xs.map(|?xs, x| x * 2 + xs.len - 3).collect()
+    print(xs.len, xs[0], xs[2])
+    ys = two(xs.take(2).map(|x| x).collect().len).map(|y| y + 2).collect()
+    print(ys.len, ys)
+
+fail "a chain in a `new` with no earlier binding of its name does not see the name", "use of unbound name `s`"
+  sub main()
+    xs = [1, 2, 3]
+    new s = xs.map(|x| x + s).sum()
+    print(s)
