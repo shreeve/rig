@@ -22,6 +22,13 @@ the `rig` to check with).
 
 - **The keeps the header-names rule missed take their `?`** (CORE §2, "When a header reads something you own or can write with no `?`"): a text element a chain's `find`, `min`, `max`, `min_by`, or `max_by` gives over an owner, a field, a slice, or a held write view (`if xs.find(f) as v` / `k = v` of an `xs: List[String]`); a part of a call's view of an owner kept in a name declared before the header (`match pass_xs(xs)[0]` / `v => k = v`); a `!` header's name as a branch of a value that meets as a read view (`keep = if !op as v` / `v` / `else ?dp`); and a header over a name another header bound that owns what it took (`if mko() as v0`, `while !xs.pop() as v0`, `for v0 in <xs`) or is a write view (`if !o as v0`, `for v0 in !xs`), read bare as a local is (`match v0` / `v1 => k = tail(v1)`, `v0.find(f) as w`). 0.7.4 accepted each with no mark; each is now an error with an exact fix, and the marked program emits the same Zig. Of test/views's programs, 256 are newly rejected. Over a read view the names are read views and stay accepted: `@xs.find(f)` in a `?@` method, `qb.xs.find(f)` of a `qb: ?Box`, `match pass_xs(vw)[0]` of a `vw = ?xs`. std, the docs' examples, examples/, bench/, Trig, and loco need no change. `tools/migrate-marks.sh --apply PATH` writes the `?`s ([MIGRATING-0.7](docs/MIGRATING-0.7.md#the-keeps-074-let-stand-bare-075)).
 
+### Added
+
+- **Fewer false rejections of views** (0.7.5 item 6, part 2; each accepted program has a test that runs it under the sanitizer and with `--release`):
+  - a literal, range, or `.at(3)` payload pattern matches a `?Int` or `?Bool` as the value it views (`match at(?xs)` / `0 => ...`), and a constant of literals goes where a `?Int` goes (`f(4 + 1)`, `f(-1)`), as `f(4)` and `f(y + 1)` do;
+  - a field declared as a read view, read through a read view (`k = r.hv` or `?r.hv` of an `r: ?R`), counts as the view it holds, not as a view of `rr` (CORE sentence 7), as `k = rr.hv` already did; so does one of a call's read view walked by a loop (`for x in firstv(?vs).l` with `!vs.clear()` in the body);
+  - a slice of a call's read view walked by a loop (`for v in ?first(rs).xs[0..]`), a `?` on a call's read view in an `as` header (`if ?first(rs).xs.find(f) as v`), a view through a call's read view stored in a field (`hh.hv = ?pass(r).name[1..]`), and a loop over a part of a name another loop binds over a read view (`for r in rs` / `for v in ?r.ins` / `!l.push(v)`) are accepted as their bound forms are.
+
 ### Tools
 
 - `tools/migrate-0.7.py --only=RULES` makes only the fixes of those rules; `tools/migrate-marks.sh` runs it with `--once-steps=off --only=view.kept,view.returned`.
