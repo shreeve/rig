@@ -67,9 +67,10 @@ RIG
 # Projected places each shape reads in place, one function each: a String
 # slice compared, ordered, printed, hashed as a method's self; `order` with
 # the projected place on either side; an optional place given where a
-# generic optional view goes, which lowering holds by pointer. emit-equal compares every owner's
-# operations, bytes and reach exactly (`--facts=frames`), so a count one op
-# apart fails here though no function sits at the size limit.
+# generic optional view goes, which lowering holds by pointer. emit-equal
+# compares every owner's operations, bytes and reach exactly, in every
+# module, Trig's too (`--facts=frames-all`), so a count one op apart fails
+# here though no function sits at the size limit.
 cat >places.rig <<'RIG'
 obj R
   name: String

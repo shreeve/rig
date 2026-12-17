@@ -80,18 +80,27 @@ class Runner:
         return out, os.path.isfile(os.path.join(out, main)), p.stderr
 
     def facts(self, root, on, extra_env=None):
-        """`rig check --facts=frames` of `root`, rule `on` or off: each frame
-        owner of its root module with its operations, bytes and reach
-        (stdout, or None when it does not check)."""
+        """`rig check --facts=frames-all` of `root`, rule `on` or off: each
+        frame owner of every module, the standard library's too, with its
+        operations, bytes and reach, a line `MODULE L:C owner ...` each (or
+        None when it does not check)."""
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
         env.update(RIG_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
         tests = [] if is_program(root) else ["--tests"]
-        p = subprocess.run([self.rig, "check", "--facts=frames"] + tests + [target], cwd=os.path.dirname(os.path.abspath(target)),
+        p = subprocess.run([self.rig, "check", "--facts=frames-all"] + tests + [target], cwd=os.path.dirname(os.path.abspath(target)),
                            env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
-        return p.stdout if p.returncode == 0 else None
+        if p.returncode != 0:
+            return None
+        lines, module = [], "?"
+        for l in p.stdout.splitlines():
+            if l.startswith("== "):
+                module = l[3:]
+            else:
+                lines.append("%s %s" % (module, l))
+        return "\n".join(lines)
 
 def files_of(top):
     found = {}
@@ -291,8 +300,7 @@ def main():
                 for on in (True, False):
                     for rel in (False, True):
                         jobs[(root, on, rel)] = pool.submit(r.emit, root, on, rel, str(i), envs.get(root))
-                    if root not in envs:
-                        jobs[(root, on, "facts")] = pool.submit(r.facts, root, on)
+                    jobs[(root, on, "facts")] = pool.submit(r.facts, root, on, envs.get(root))
         bad = 0
         written = 0
         needs = 0
@@ -305,7 +313,7 @@ def main():
             fa, fb = res.get((True, "facts")), res.get((False, "facts"))
             if fa is not None and fb is not None and fa != fb:
                 bad += 1
-                print("%s: frame accounts differ, rule on vs off (`rig check --facts=frames`: L:C owner ops bytes reach marked auto):" % shown)
+                print("%s: frame accounts differ, rule on vs off (`rig check --facts=frames-all`: module L:C owner ops bytes reach marked auto):" % shown)
                 for l in difflib.unified_diff(fa.splitlines(), fb.splitlines(), lineterm="", n=0):
                     if not l.startswith(("---", "+++", "@@")):
                         print("  %s %s" % ("on " if l[0] == "-" else "off", l[1:]))

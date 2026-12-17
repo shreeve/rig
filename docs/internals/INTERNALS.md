@@ -2851,7 +2851,8 @@ declaring module's `large_frames` before emit. `rig check
 --facts=frames` prints each owner's operations (`FrameOwner.ops`, the
 size `inlining.decide` reads) and account: its count, its reach, the
 reach the marked `inline` calls land in it, and what the rule inlines
-into it.
+into it; `--facts=frames-all` prints every module's, each after a
+`== NAME` line.
 
 Instances come from the program: `instantiation_sites` holds each
 generic type instance and where it is first spelled or inferred, and
