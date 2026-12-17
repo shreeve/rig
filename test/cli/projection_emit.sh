@@ -9,7 +9,7 @@
 # rule changed, and Trig's release program when a Trig checkout is
 # there (TRIG, default ~/Data/Code/trig). The differences it may show
 # are listed, each with its reason, in test/cli/projection_emit.allow.
-# timeout: 900
+# timeout: 600
 # cpus: 4
 source "$ROOT/test/cli/_lib.sh"
 
@@ -75,7 +75,7 @@ with_trig=()
 [[ -d $trig/src && -f $trig/tools/trig/main.rig ]] && with_trig=(--trig "$trig")
 
 out=$(python3 "$ROOT/tools/emit-equal" -j 4 --rig "$RIG" --allow "$ROOT/test/cli/projection_emit.allow" \
-    --inline-dump inline "${with_trig[@]}" "${roots[@]}" 2>&1)
+    "${with_trig[@]}" "${roots[@]}" 2>&1)
 rc=$?
 echo "$out" | tail -40
 [[ $rc -eq 0 ]] || fail "rule on and off emit differently (above)"

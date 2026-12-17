@@ -11,7 +11,9 @@ its package and nothing is compiled. With --trig DIR (a Trig checkout), Trig's
 release program is one more root, laid out as Trig's tools/bench/burst-build
 lays it out, with its libtrees made once by the projection-on Rig.
 
-Every file of the two packages must be byte-identical, after the numbers of
+A program that checks only with the rule on (the projection accepts it, as
+it is meant to) is counted and skipped; one that checks only with the rule
+off fails. Every file of the two packages must be byte-identical, after the numbers of
 the names emit makes up (`__rig_tmp_12`) are dropped, but for what an --allow
 file lists, one file a line:
 
@@ -126,10 +128,15 @@ def fold_slice_temps(text):
 def compare(on_dir, off_dir, folds, debug):
     """The changed lines of every file: {file: [line, ...]}, each line `-X`
     (only rule on) or `+X` (only rule off), X stripped of its indent; and,
-    for each file `folds` names, the slice temporaries folded in it."""
+    for each file `folds` names, the slice temporaries folded in it; and the
+    files whose bytes differ. Most files (std's, the runtime's) are the same
+    bytes: only the others are read as text."""
     on, off = files_of(on_dir), files_of(off_dir)
-    diffs, folded = {}, {}
+    diffs, folded, changed = {}, {}, []
     for name in sorted(set(on) | set(off)):
+        if name in on and name in off and same_bytes(on[name], off[name]):
+            continue
+        changed.append(name)
         a = read(on[name]) if name in on else None
         b = read(off[name]) if name in off else None
         if a is not None and b is not None and name in folds:
@@ -154,16 +161,24 @@ def compare(on_dir, off_dir, folds, debug):
             lines.append(l[0] + l[1:].strip())
         if lines:
             diffs[name] = lines
-    return diffs, folded
+    return diffs, folded, changed
+
+def same_bytes(p, q):
+    if os.path.getsize(p) != os.path.getsize(q):
+        return False
+    with open(p, "rb") as f, open(q, "rb") as g:
+        return f.read() == g.read()
 
 FN = re.compile(r"^\s*(?:pub\s+)?(?:export\s+)?(inline\s+)?fn\s+(\w+)\(", re.M)
 
-def inline_status(top):
-    """Each function of the package and whether emit writes it `inline`:
-    `FILE<TAB>NAME[#K]<TAB>inline|call`, the K-th function of that name
-    in the file after the first."""
+def inline_status(top, only=None):
+    """Each function of the package (of its files `only` names, if given)
+    and whether emit writes it `inline`: `FILE<TAB>NAME[#K]<TAB>inline|call`,
+    the K-th function of that name in the file after the first."""
     rows = []
     for name, path in sorted(files_of(top).items()):
+        if only is not None and name not in only:
+            continue
         seen = {}
         for m in FN.finditer(read(path)):
             k = seen.get(m.group(2), 0)
@@ -262,6 +277,7 @@ def main():
                         jobs[(root, on, rel)] = pool.submit(r.emit, root, on, rel, str(i), envs.get(root))
         bad = 0
         written = 0
+        needs = 0
         for i, root in enumerate(roots):
             res = {k[1:]: f.result() for k, f in jobs.items() if k[0] == root}
             shown = "trig" if root in envs else root
@@ -270,12 +286,18 @@ def main():
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
                 if not on_ok and not off_ok:
                     continue  # rejected either way: nothing to compare
+                if on_ok and not off_ok:
+                    needs += 1  # checks only with the projection: what the rule is for
+                    continue
                 if on_ok != off_ok:
                     bad += 1
                     print("%s (%s): only rule %s writes a package:\n%s" % (shown, mode, "on" if on_ok else "off", (off_err if on_ok else on_err)[-1500:]))
                     continue
                 written += 1
-                ins_on, ins_off = inline_status(on_dir), inline_status(off_dir)
+                mine = {x["file"]: x for x in allow if shown.endswith(x["root"])}
+                diffs, folded, changed = compare(on_dir, off_dir, mine, not rel)
+                only = None if a.inline_dump else set(changed)  # same bytes, same status
+                ins_on, ins_off = inline_status(on_dir, only), inline_status(off_dir, only)
                 if a.inline_dump:
                     os.makedirs(a.inline_dump, exist_ok=True)
                     stem = "trig" if root in envs else re.sub(r"[^\w.-]", "_", os.path.relpath(root))
@@ -288,8 +310,6 @@ def main():
                     print("%s (%s): inline status differs, rule on vs off (%d functions):" % (shown, mode, len(flips) // 2))
                     for l in flips:
                         print("  %s %s" % ("on " if l in ins_on else "off", l))
-                mine = {x["file"]: x for x in allow if shown.endswith(x["root"])}
-                diffs, folded = compare(on_dir, off_dir, mine, not rel)
                 for name, x in mine.items():
                     if folded.get(name, 0) != x["count"]:
                         bad += 1
@@ -300,7 +320,8 @@ def main():
                     print("%s (%s) %s:" % (shown, mode, name))
                     for l in lines:
                         print("  " + l)
-        print("emit-equal: %d roots, %d packages compared, %s" % (len(roots), written, "EQUAL" if not bad else "%d differences" % bad))
+        print("emit-equal: %d roots, %d packages compared (%d check only with the rule on), %s"
+              % (len(roots), written, needs, "EQUAL" if not bad else "%d differences" % bad))
         return 1 if bad else 0
     finally:
         if a.keep:
