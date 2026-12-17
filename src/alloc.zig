@@ -567,13 +567,16 @@ pub const Heap = struct {
         };
         const s = mapSegment() orelse return null;
         h.took(segment_size);
-        // Every segment asks for huge pages, a heap's first as its
-        // later ones: a TLB entry then covers 2 MiB of its blocks, and a
-        // fault fills 2 MiB, which costs a heap that keeps to one
-        // segment, as a server's worker's, up to 2 MiB it has not
-        // written. A worker started ahead of the work keeps small pages
-        // for its first segment's first 2 MiB (`startSmall`).
-        const first_small = h.start_small and h.segment == null;
+        // A segment asks for huge pages: a TLB entry then covers 2 MiB of
+        // its blocks, and a fault fills 2 MiB, which costs a heap that
+        // keeps to one segment up to 2 MiB it has not written. So a heap's
+        // first segment keeps small pages for its first 2 MiB when the heap
+        // does not lead (a parallel checker's, a server's worker's) or was
+        // started ahead of the work (`startSmall`); the heap that leads,
+        // and every later segment, asks whole. Slow row 3 measured this
+        // ("half") against keeping all 4 MiB small (fix4, fix5): as fast as
+        // main, and 1.2-1.8% less peak memory on Trig at 4 and 8 checkers.
+        const first_small = h.segment == null and (h.start_small or !leads(h));
         const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
         // The header's page, of a segment of small pages: with the
         // segment's first window, or alone, each page then faulting in
