@@ -1581,11 +1581,25 @@ const Lowerer = struct {
             // stored `?String`: a name that binds the whole subject views
             // the String, and carries the loan on it.
             const own_bytes = (try self.typeOf(lp)) == self.ctx.types.string_id;
-            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes) carry_from = r;
+            // A name that holds a `?String` (or an optional one) is no
+            // holder of it: what it holds are the `?String`'s loans, each
+            // one a binding of it carries, a loan on what a view it was
+            // read through pointed at among them (Core s7).
+            const is_text_view = lp == .src and self.holdsTextView(try self.typeOf(lp));
+            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes and !is_text_view) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
         return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
+    }
+
+    /// Whether a value of `ty` is a `?String`, or an optional of one.
+    fn holdsTextView(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .string_view => true,
+            .optional => |inner| self.ctx.types.get(inner) == .string_view,
+            else => false,
+        };
     }
 
     /// The subject of a `match` with a guard, when it is a place of plain
