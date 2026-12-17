@@ -457,9 +457,17 @@ within 2% of `guard.txt` *(default; the owner may change)*.
 - *False rejection:* `k: H = r.h`, a typed copy of an object that holds
   a view, is rejected where the untyped `k = r.hv` is accepted. Taking
   it needs a path-level copy rule, not #1537's change.
-- *Oracle gap:* the reference checker accepts probe `b08` (a kept view,
-  then `!xs.clear()`), which the compiler rejects. The oracle is the
-  looser of the two here; item 7 owns it.
+- *Oracle gap:* wider than probe `b08`, and older than #1537. With a
+  `?Int` or `?Bool` call result as a `match` subject (`match at(?xs)`),
+  the reference checker gives a binding arm no loan of the subject, so
+  it accepts the name kept (`b08`, `e05`, `d03`) or used (`d02b`) after
+  the viewed List changes (`!xs.clear()`); main's oracle accepts `e05`
+  too. The compiler rejects each (CORE sentences 5 and 6). A `?String`
+  subject, a named subject, and a payload are rejected by both. No
+  run-time hazard: these views are held by value. The oracle is the
+  looser of the two here; item 7 owns it, and a suite case that reaches
+  it is classed `ref-gap` (probes in the lead's
+  `v1/r075/reviews/1537-probes/`).
 
 **Sources:** [SWEEP-loop-views.md](SWEEP-loop-views.md),
 [PLAN.md](PLAN.md) (item 6, its adds), [SCOUT.md](SCOUT.md),

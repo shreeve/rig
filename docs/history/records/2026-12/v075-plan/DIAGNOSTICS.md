@@ -43,6 +43,7 @@ The last column is **a recommendation, not a decision**: "0.7.5" (item
 | D18 | Two diagnostics for one mistake. Not verified on main. | `Ring[4, Int]` gets one per slot; `make(Vec[Int]())` over `[x; 3]` gets both "keeps in an array" and "copies a `T`" | [revamp/audit-ctsizes-frontend.md](../../revamp/audit-ctsizes-frontend.md) (F17) | can wait (verify) |
 | D19 | Error-path check time: a program that already has a diagnostic keeps exponential nested-closure checking after fix (a) (`closureErrors` 5x per level, `lambdaLeftUnbound` 2x). | `probes/gen2.py` shape `parmaperr`; `arggerr` | [CLOSURES-root-cause.md](CLOSURES-root-cause.md) §4 (a), [CLOSURES-sites.md](CLOSURES-sites.md) (E2) | can wait (fix (b), 0.8 or later) |
 | D20 | Enum-constant spelling: `Color.red` in a payload is a parse error, "unexpected `.`"; at top level it is "names a variant without its enum". | probes c5 and c6 | [NESTED-VARIANTS.md](NESTED-VARIANTS.md) §1 | can wait (or with item 4 if cheap) |
+| D33 | A written `?` on literal arithmetic is refused with a mismatch that names the same type twice. `f(4 + 1)` is accepted since #1537, so the bare form is the fix to offer. The same on main. | `fun id(x: ?Int) -> ?Int` / `!l.push(id(?(4 + 1)))`: "type mismatch: expected `?Int`, got `?Int`" (probe a18 of #1537's review, `v1/r075/reviews/1537-probes/`) | #1537 review (L6) | 0.7.5 (the message) |
 
 ## Added by items 2-4 and item 4 (each lands with its PR)
 
@@ -77,7 +78,7 @@ The design's messages, exact text in [DESIGN-propagation.md](DESIGN-propagation.
 
 ## Count
 
-32 rows: 20 outstanding (D1-D20), 12 that items 2-4 and item 4 add or
-fix (D21-D32). Of the 20, the recommendation puts 11 in 0.7.5 (D1-D9,
-D12 and D14, the last two for the message only), 2 with item 6 (D11,
-D13), and 7 can wait (D10, D15-D20).
+33 rows: 21 outstanding (D1-D20, D33), 12 that items 2-4 and item 4
+add or fix (D21-D32). Of the 21, the recommendation puts 12 in 0.7.5
+(D1-D9, D12, D14 and D33, the last three for the message only), 2 with
+item 6 (D11, D13), and 7 can wait (D10, D15-D20).
