@@ -159,15 +159,19 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 }
 
 /// What field `e`, reached through a read view (`r.hv` of an `r: ?R`),
-/// carries of `obj`, the value of that view: a field declared as a read
+/// carries of `obj`, the value of that view. A field declared as a read
 /// view (`?T`, `[]T`, `?String`, or an optional of one, `viewFieldOfView`)
-/// is a copy of the view it holds, which counts as that view, not as a
-/// view of its holder (Core sentence 7). A read view's loans are on what may hold the value
-/// it views (`carry`); each read loan on a place stands for the loans
-/// that place's var holds, where any view stored in it is recorded, as
-/// a field read from the owner itself gives (`k = rr.hv`). `carry` then
-/// judges each as it judges any. A loan the field is not read through
-/// (on the caller's value, a write view, a binding, or a frame) stays.
+/// holds a copy of a view, which counts as that view, not as a view of
+/// its holder (Core sentence 7).
+///
+/// Each read loan of `obj` on a var of this function is on a value that
+/// may hold what the view views (`carry`). Any view stored in that value's
+/// fields is recorded in the var's own loans, so the field gives those, as
+/// reading it from the owner does (`k = rr.hv`); `carry` then judges each
+/// as it judges any. The loan's path is not followed: every view the var
+/// holds is taken, which may keep more than the field holds, never less.
+/// A loan the field is not read through (on the caller's value, a write
+/// view, a binding, or a frame) stays as it is.
 pub fn storedThroughView(self: *Checker, e: Sexp, obj: Value) Error!Value {
     if (obj.loans.len == 0 or !viewFieldOfView(self, e)) return obj;
     var out: std.ArrayList(Loan) = .empty;

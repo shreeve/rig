@@ -1596,7 +1596,8 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     self.viewing = sema.decisionKeyOf(inner);
     if (rig.isRangeIndex(inner)) return walkElems(self, ie, lowered.operand(self, ie, 0), kind);
     // A field declared as a read view, reached through one, is copied:
-    // `?r.hv` is `r.hv` (Core sentence 4).
+    // `?r.hv` is `r.hv` (Core sentence 4). This comes before
+    // `throughReadView`, which would make it a view of `r`'s value.
     if (kind == .read and origins.viewFieldOfView(self, inner)) return walkE(self, ie);
     if (kind == .read and origins.throughReadView(self, inner)) return origins.walkThroughView(self, ie);
     // A field or an element that holds a read view is copied, as it is

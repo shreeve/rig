@@ -3735,14 +3735,16 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
             try BuiltinCheck.checkLiteralFits(self, e, target);
             return target;
         },
-        // So is a constant of literals there (`f(4 + 1)`, `f(-1)`): a
-        // number made in the statement, which the call views as a
-        // temporary, as it views `f(y + 1)`.
+        // A constant of literals there (`f(4 + 1)`, `f(-1)`) is a number
+        // made in the statement: it takes the viewed type, and the call
+        // views it as the temporary it is, as it views `f(y + 1)` (Core
+        // §3), so no view of it outlives the statement.
         .list => if (CompatCheck.sameExpr(e, self.expect.view_arg) and CompatCheck.isArithmetic(e)) switch (self.ctx.types.get(expected)) {
             .read_view => |inner| if (sema.isNumeric(self.ctx, inner)) {
                 const ty = try FlowCheck.synthQuiet(self, e);
                 if (ty == self.t().int_literal_id or ty == self.t().float_literal_id) {
                     try checkExpr(self, e, inner);
+                    try checkActual(self, e, inner, expected);
                     return inner;
                 }
             },
