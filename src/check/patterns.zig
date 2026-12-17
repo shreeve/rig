@@ -659,9 +659,11 @@ pub fn checkAlternativeTypes(self: *Checker, alts: []const Sexp) Error!void {
 }
 
 /// Give a rejected pattern binding no type, so its uses report
-/// nothing more.
+/// nothing more. A module constant a pattern names (`.circle(K)`) binds
+/// nothing, and keeps its type.
 pub fn poisonBinding(self: *Checker, b: Sexp) Error!void {
     const sym = self.ctx.symbolOf(b) orelse return;
+    if (sema.isModuleConst(self.ctx, sym)) return;
     (try self.ctx.symbolMut(sym)).ty = self.t().invalid_id;
 }
 
