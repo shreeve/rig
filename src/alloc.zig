@@ -5645,6 +5645,51 @@ test "on Linux the first segment of a worker's heap started small keeps small pa
     try std.testing.expect(try advisedHugeForTest(q));
 }
 
+test "on Linux the first segment of a heap that does not lead keeps small pages for its first 2 MiB, and its next segment and its span segment ask for huge pages whole" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    // The thread's heap takes two segments' worth, so a new heap of one
+    // segment beside it does not lead.
+    const mine = try allocator.alloc(u8, prefault_big);
+    defer allocator.free(mine);
+    var h = testHeap();
+    const p = h.newPage(0).?;
+    try std.testing.expect(!leads(&h));
+    const s = p & ~(segment_size - 1);
+    try std.testing.expect(!segmentOf(@ptrFromInt(p)).huge);
+    try std.testing.expect(!try advisedHugeForTest(s));
+    try std.testing.expect(!try advisedHugeForTest(s + huge_page - 1));
+    try std.testing.expect(try advisedHugeForTest(s + huge_page));
+    try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+    segmentOf(@ptrFromInt(p)).used = pages_per_segment;
+    const q = h.newPage(0).?;
+    try std.testing.expect(segmentOf(@ptrFromInt(q)).huge);
+    try std.testing.expect(try advisedHugeForTest(q & ~(segment_size - 1)));
+    const b = allocLarge(&h, 64 << 10).?;
+    const seg = @intFromPtr(spanSegmentOf(@intFromPtr(b)));
+    try std.testing.expect(try advisedHugeForTest(seg));
+    try std.testing.expect(try advisedHugeForTest(seg + span_segment_size - 1));
+    freeLarge(&h, b, 64 << 10);
+    trimAllForTest(&h);
+}
+
+test "on Linux the first segment of a heap that leads asks for huge pages whole" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    var h = testHeap();
+    // Its count alone, above every other heap's: it leads.
+    h.taken = 1 << 40;
+    try std.testing.expect(leads(&h));
+    const p = h.newPage(0).?;
+    const s = p & ~(segment_size - 1);
+    try std.testing.expect(segmentOf(@ptrFromInt(p)).huge);
+    try std.testing.expect(try advisedHugeForTest(s));
+    try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+    trimAllForTest(&h);
+}
+
 test "on macOS a block that grows past 16 MiB moves its pages rather than copying them, from a span that starts on a page or from a mapping, and keeps its bytes" {
     if (builtin.os.tag != .macos) return error.SkipZigTest;
     const a = allocator;
