@@ -499,9 +499,14 @@ within 2% of `guard.txt` *(default; the owner may change)*.
   `RIG_SANITIZE=1` and `--release` with 64 Strings allocated over the
   freed `ms` before the view is read. They are in `known.txt` as oracle
   lines (`--reason` tags check classes only); item 7 owns the oracle's
-  fix. The 8 `p1_ms:own:hv:{new,tsk}:chgh` placements that want REF
-  were the base's false rejections (filter.txt's `bv … OWN`); they
-  are `ok` lines now (views.py's `changed`).
+  fix. gen.py now wants OK, by the same rule, for a keep inside a
+  `match` arm read through a view field when the holder changes
+  (`p1_{ms,hs}:own:hv:{new,tsk}:chgh`, 16 placements), as it already
+  did for the keeps outside the arm; it had deferred them to the
+  base (REF), which wrongly rejected p1_ms's (its `bv … OWN` lines
+  stay as the record; views.py's `changed`). Inside a `for` header
+  (`fr_*`) they stay REF: reassigning what the loop walks is rejected
+  for the loop's own view, which the base's OWN settles.
 
 **Sources:** [SWEEP-loop-views.md](SWEEP-loop-views.md),
 [PLAN.md](PLAN.md) (item 6, its adds), [SCOUT.md](SCOUT.md),
