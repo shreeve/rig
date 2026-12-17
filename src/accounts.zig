@@ -482,7 +482,9 @@ const Walker = struct {
     ///
     /// `bare(id)`: the place, when `id` is such a `?` or a coercion of one
     /// (its coercion is not counted either: `expr`, `.coerce`); else `id`.
-    fn bare(w: *const Walker, id: lir.ExprId) lir.ExprId {
+    /// Inline: asked for every operand of a projected body, nearly all of
+    /// them no view.
+    inline fn bare(w: *const Walker, id: lir.ExprId) lir.ExprId {
         const exprs = w.f.exprs.items;
         var e = id;
         while (true) switch (exprs[e]) {
@@ -495,7 +497,7 @@ const Walker = struct {
     /// Whether `o` is a projected `?` of a place (`bare`). Not one of a
     /// range (`x[1..]`): the rule-off body already holds a view op there,
     /// which the projected one takes the place of, one for one.
-    fn projectedRead(w: *const Walker, o: lir.Expr.Op) bool {
+    inline fn projectedRead(w: *const Walker, o: lir.Expr.Op) bool {
         return o.kind == .view and o.args.len == 1 and o.node.isKind(.read) and w.ctx.isProjected(o.node) and
             !rig.isRangeIndex(ir.Read.operand(o.node));
     }
