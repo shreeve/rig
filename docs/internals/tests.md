@@ -213,9 +213,9 @@ of `rig` uses the `rig:build` label with one active build at a time and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
 measures the whole process family, including CPU-wide CLI tests.
 The driver needs the Ripsaw executable on PATH. It can start a cold
-pool. On Linux, `tools/baseline` limits each `rig:baseline` build to
-16 GiB and runs one such build at a time. On macOS, standalone baseline
-builds use the pool's normal limits and can overlap. Each uses a private
+pool. `tools/baseline` builds under the same `rig:build` label, with
+`--max-label 2`, so a baseline build shares the cap on compiler builds
+instead of adding to it; on Linux each is limited to 16 GiB. Each uses a private
 build directory and publishes its executable by atomic rename. The
 one-at-a-time `rig:build` limit applies on both platforms. Builds already
 inside a Ripsaw attempt share the outer job's limits.
