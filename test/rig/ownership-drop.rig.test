@@ -426,6 +426,239 @@ fail "drop of views reads through body", "28:3: cannot assign to `x.n` while a r
 
   own_body()
 
+test "drop of a hash table of views is no use", release: true, '''
+  5 1383 64
+  34 1383 64
+  5 1383 64
+  1 1383 64
+  1 1383 64
+  1 1383 64
+  1 1383 64
+'''
+  # A Map, Set, HashMap or HashSet drops each entry's value and key and
+  # frees its memory, as a List drops its elements: it runs a `drop` body
+  # only where a key or value does, so the views it holds end at its last
+  # use, not where it is dropped (Core sentence 6). A call's `Int` result
+  # counts as no view (sentence 7), so after `r = f(?s)` only `r` lives.
+  # oracle: map_int accept
+  # oracle: map_bound accept
+  # oracle: sets accept
+  # oracle: hashes accept
+  # oracle: hsets accept
+  # oracle: keys accept
+
+  obj R
+    hv: ?String
+    n: Int
+
+  fun deep(n: Int) -> Int
+    a = [32 of 0]
+    for i in 0..32
+      a[i] = n + i
+    return a[31] if n == 0
+    deep(n - 1) + a[n % 32]
+
+  fun churn() -> Int
+    l: List[String] = List()
+    for i in 0..64
+      !l.push(String("a heap string, number ", i, ", long enough to allocate"))
+    l.len
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  fun mkm(t: ?String) -> Map[Int, R]
+    x = Map[Int, R]()
+    !x.put(1, R(hv: t, n: 5))
+    <x
+
+  fun f(s: ?Map[Int, R]) -> Int
+    if s.get(1) as v
+      return v.n
+    0
+
+  fun g(s: ?Map[Int, R]) -> Int
+    if ?s.get(1) as v
+      return v.n
+    0
+
+  sub map_int()
+    t = String("alpha beta gamma delta epsilon")
+    s = mkm(?t)
+    r = f(?s)
+    print(r, deep(40), churn())
+    clr(!t)
+    print(t.len, deep(40), churn())
+
+  sub map_bound()
+    t = String("alpha beta gamma delta epsilon")
+    s = mkm(?t)
+    r = g(?s)
+    k = deep(40)
+    c = churn()
+    clr(!t)
+    print(r, k, c)
+
+  sub sets()
+    t = String("alpha beta gamma delta epsilon")
+    s = Set[?String]()
+    !s.add(?t)
+    n = s.len
+    k = deep(40)
+    c = churn()
+    t = String("other")
+    print(n, k, c)
+
+  sub hashes()
+    t = String("alpha beta gamma delta epsilon")
+    m = HashMap[Int, ?String]()
+    !m.put(1, ?t)
+    n = m.len
+    k = deep(40)
+    c = churn()
+    clr(!t)
+    print(n, k, c)
+
+  sub hsets()
+    t = String("alpha beta gamma delta epsilon")
+    s = HashSet[?String]()
+    !s.add(?t)
+    n = s.len
+    k = deep(40)
+    c = churn()
+    t = String("other")
+    print(n, k, c)
+
+  sub keys()
+    t = String("alpha beta gamma delta epsilon")
+    m = Map[?String, R]()
+    !m.put(?t, R(hv: "x", n: 1))
+    n = m.len
+    k = deep(40)
+    c = churn()
+    clr(!t)
+    print(n, k, c)
+
+  map_int()
+  map_bound()
+  sets()
+  hashes()
+  hsets()
+  keys()
+
+fail "drop of a hash table of views reads through body", "63:3: cannot assign to `x.n` while a read view of `x` is still in use", "72:3: cannot assign to `x.n` while a read view of `x` is still in use", "78:8: cannot change `t` while a read view of it is still in use", "85:8: cannot change `t` while a read view of it is still in use", "92:8: cannot change `t` while a read view of it is still in use", "99:3: cannot change `s` while a read view of it is still in use", "108:3: cannot change `xs` while a read view of it is still in use", errors: 7
+  # A hash table keeps the views it holds in use until it is dropped
+  # where a key or value runs a `drop` body; a table used later keeps
+  # them too; and a call's result that could hold a view (`?String`, an
+  # object with a view field, `(?Int)?`, `([]Int)?`) counts as a view of
+  # the table, and through it of what the table views, while it lives.
+  # oracle: vals reject C4
+  # oracle: nested reject C4
+  # oracle: used_later reject C4
+  # oracle: res_text reject C4
+  # oracle: res_obj reject C4
+  # oracle: res_int reject C4
+  # oracle: res_slice reject C4
+
+  obj Item
+    n: Int
+
+  obj Guard
+    item: ?Item
+
+    drop(!@)
+      print("guard", @item.n)
+
+  obj R
+    hv: ?String
+    n: Int
+
+  obj Box
+    v: ?String
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  fun mkm(t: ?String) -> Map[Int, R]
+    x = Map[Int, R]()
+    !x.put(1, R(hv: t, n: 5))
+    <x
+
+  fun text(s: ?Map[Int, R]) -> ?String
+    if s.get(1) as v
+      return v.hv
+    "none"
+
+  fun boxed(s: ?Map[Int, R]) -> Box
+    if s.get(1) as v
+      return Box(v: v.hv)
+    Box(v: "none")
+
+  fun num(s: ?Map[Int, R]) -> (?Int)?
+    if s.get(1) as v
+      return ?v.n
+    none
+
+  fun part(s: ?Map[Int, List[Int]]) -> ([]Int)?
+    if s.get(1) as v
+      return ?v[..]
+    none
+
+  sub vals()
+    x = Item(n: 1)
+    m = Map[Int, Guard]()
+    !m.put(1, Guard(item: ?x))
+    print(m.len)
+    x.n = 2
+
+  sub nested()
+    x = Item(n: 1)
+    m = HashMap[Int, List[Guard]]()
+    l: List[Guard] = List()
+    !l.push(Guard(item: ?x))
+    !m.put(1, <l)
+    print(m.len)
+    x.n = 2
+
+  sub used_later()
+    t = String("alpha")
+    m = Set[?String]()
+    !m.add(?t)
+    clr(!t)
+    print(m.len)
+
+  sub res_text()
+    t = String("alpha")
+    s = mkm(?t)
+    r = text(?s)
+    clr(!t)
+    print(r)
+
+  sub res_obj()
+    t = String("alpha")
+    s = mkm(?t)
+    r = boxed(?s)
+    clr(!t)
+    print(r.v)
+
+  sub res_int()
+    t = String("alpha")
+    s = mkm(?t)
+    r = num(?s)
+    !s.put(2, R(hv: "x", n: 1))
+    print(r)
+
+  sub res_slice()
+    xs = Map[Int, List[Int]]()
+    l: List[Int] = List()
+    !l.push(1)
+    !xs.put(1, <l)
+    r = part(?xs)
+    !xs.put(2, List())
+    print(r)
+
+  vals()
+
 fail "drop self in drop body", "cannot drop `@` inside its own drop body"
   # A drop body cannot drop `@`.
 
