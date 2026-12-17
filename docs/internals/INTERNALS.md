@@ -7741,7 +7741,14 @@ the loans of the views its value holds, and none on what it was read
 through. Header subjects follow the table in
 "Header subjects": a held part is a read view of the held value, and a
 read match's binding that is no plain data holds a loan on a hidden var
-of its arm, which ends with the arm.
+of its arm, which ends with the arm. A slice of a `?String` a call
+returns (`match ?pass1(?t)[1..]`) is a part of what that view sees, as a
+part of a read view a call returns is, so a name it binds carries the
+call's loans, never one on the header's temporary. In a generic body, a
+binding that sees a payload where it stands (`match lv.o` / `.some(v)
+=> return v`, `v` a `T`) leaves by a `return` as the declared view
+(`?T`) does, so it carries the view's loans past the scopes the return
+leaves, as `k = v` then `return k` does.
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose

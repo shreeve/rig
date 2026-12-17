@@ -349,6 +349,10 @@ test "last use of a view held across passes of a match on a branch", ''', known:
       .b => pass
 
 test "last use of a write view re-pointed while a closure holds what it saw", "11 2", known: "cannot reassign `w` while a write view of it is still in use"
+  # `|!w|` captures a write view of what `w` sees, `m` (Core §7, s7), so
+  # re-pointing `w` leaves the closure's view on `m`. The reference
+  # checker accepts it; the compiler is stricter (test/oracle/differences).
+  # oracle: main accept
   m = 1
   n = 2
   w = !m
