@@ -2880,3 +2880,76 @@ fail "a name for a String a match reads by `?` holds its owner", "10:7: cannot r
 
   sub main()
     pass
+
+fail "a rest of a match subject carries the loan of what the header reads", "37:9: a view of the temporary `mkq()` outlives its statement, which drops it; bind the value to a name first", "44:9: a view of the temporary `mkLxs()` outlives its statement, which drops it; bind the value to a name first", "51:9: a view of the temporary `mkLxs()` outlives its statement, which drops it; bind the value to a name first", "64:3: cannot reassign `xs` while a read view of it is still in use", errors: 4
+  # oracle: made reject C5
+  # oracle: made_index reject C5
+  # oracle: stashed reject C5
+  # oracle: named reject C4
+  # A rest `..r` is a slice of the subject: a view through it views what
+  # the header made, which ends with the statement (CORE s3), or the
+  # named List, which stays read-only while the view lives (CORE s5).
+  obj Q
+    xs: List[String]
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkq() -> Q
+    Q(xs: mkxs())
+
+  fun mkLxs() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    !x.push(mkxs())
+    <x
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub stash_text(l: !List[?String], v: ?String) keeps v
+    !l.push(v)
+
+  sub made()
+    k: ?String = "q"
+    match mkq().xs
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    print(k)
+
+  sub made_index()
+    k: ?String = "q"
+    match mkLxs()[0]
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    print(k)
+
+  sub stashed()
+    l = List[?String]()
+    match mkLxs()[0]
+      [_, ..r] =>
+        stash_text(!l, ?r[0])
+      _ => print("other")
+    for q in l
+      use_text(q)
+
+  sub named()
+    xs = mkxs()
+    k: ?String = "q"
+    match xs
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    xs = mkxs()
+    print(k)
+
+  sub main()
+    made()
+    made_index()
+    stashed()
+    named()
