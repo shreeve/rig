@@ -434,22 +434,65 @@ test "drop of a hash table of views is no use", release: true, '''
   1 1383 64
   1 1383 64
   1 1383 64
+  1 1383 64
+  1 1383 64
+  1 1383 64
+  1 1383 64
+  1 1383 64
+  0 1 1383 64
+  1 1 1383 64
+  2 1 1383 64
+  1 1383 64
+  1 1383 64
+  962 1383 64
+  1 0 1383 64
+  1 1383 64
+  1 1383 64
+  guard 23
+  1 1383 64
+  guard 23
+  1448
 '''
   # A Map, Set, HashMap or HashSet drops each entry's value and key and
   # frees its memory, as a List drops its elements: it runs a `drop` body
   # only where a key or value does, so the views it holds end at its last
   # use, not where it is dropped (Core sentence 6). A call's `Int` result
   # counts as no view (sentence 7), so after `r = f(?s)` only `r` lives.
+  # Each changes the viewed place while the table still stands, then
+  # clobbers the stack and the heap before the table is dropped.
   # oracle: map_int accept
   # oracle: map_bound accept
   # oracle: sets accept
   # oracle: hashes accept
   # oracle: hsets accept
   # oracle: keys accept
+  # oracle: nested accept
+  # oracle: list_of_sets accept
+  # oracle: cells accept
+  # oracle: held accept
+  # oracle: returned accept
+  # oracle: per_pass accept
+  # oracle: order_set accept
+  # oracle: order_hmap accept
+  # oracle: after_wait accept
+  # oracle: replaced accept
+  # oracle: nested_lists accept
+  # oracle: moved_order accept
+  # oracle: keep accept
+  # oracle: useit accept
 
   obj R
     hv: ?String
     n: Int
+
+  obj Guard
+    s: ?String
+
+    drop(!@)
+      print("guard", @s.len)
+
+  obj Hold
+    m: Map[?String, Int]
 
   fun deep(n: Int) -> Int
     a = [32 of 0]
@@ -472,6 +515,11 @@ test "drop of a hash table of views is no use", release: true, '''
     !x.put(1, R(hv: t, n: 5))
     <x
 
+  fun mks(t: ?String) -> Set[?String]
+    s = Set[?String]()
+    !s.add(t)
+    <s
+
   fun f(s: ?Map[Int, R]) -> Int
     if s.get(1) as v
       return v.n
@@ -481,6 +529,22 @@ test "drop of a hash table of views is no use", release: true, '''
     if ?s.get(1) as v
       return v.n
     0
+
+  fun count(m: ?Set[?String]) -> Int
+    deep(30) + m.len
+
+  fun keep[G](gd: G) -> Int
+    m = Map[?String, G]()
+    s = String("alpha beta gamma delta epsilon")
+    !m.put(?s, <gd)
+    m.len
+
+  fun useit[G](gd: G, u: !String) -> Int
+    m = Map[?String, G]()
+    !m.put(?u, <gd)
+    n = m.len
+    clr(!u)
+    n + deep(40) + churn()
 
   sub map_int()
     t = String("alpha beta gamma delta epsilon")
@@ -494,50 +558,149 @@ test "drop of a hash table of views is no use", release: true, '''
     t = String("alpha beta gamma delta epsilon")
     s = mkm(?t)
     r = g(?s)
-    k = deep(40)
-    c = churn()
     clr(!t)
-    print(r, k, c)
+    print(r, deep(40), churn())
 
   sub sets()
     t = String("alpha beta gamma delta epsilon")
     s = Set[?String]()
     !s.add(?t)
     n = s.len
-    k = deep(40)
-    c = churn()
     t = String("other")
-    print(n, k, c)
+    print(n, deep(40), churn())
 
   sub hashes()
     t = String("alpha beta gamma delta epsilon")
     m = HashMap[Int, ?String]()
     !m.put(1, ?t)
     n = m.len
-    k = deep(40)
-    c = churn()
     clr(!t)
-    print(n, k, c)
+    print(n, deep(40), churn())
 
   sub hsets()
     t = String("alpha beta gamma delta epsilon")
     s = HashSet[?String]()
     !s.add(?t)
     n = s.len
-    k = deep(40)
-    c = churn()
     t = String("other")
-    print(n, k, c)
+    print(n, deep(40), churn())
 
   sub keys()
     t = String("alpha beta gamma delta epsilon")
     m = Map[?String, R]()
     !m.put(?t, R(hv: "x", n: 1))
     n = m.len
-    k = deep(40)
-    c = churn()
     clr(!t)
-    print(n, k, c)
+    print(n, deep(40), churn())
+
+  sub nested()
+    t = String("alpha beta gamma delta epsilon")
+    inner = Map[?String, Int]()
+    !inner.put(?t, 1)
+    m = Map[Int, Map[?String, Int]]()
+    !m.put(1, <inner)
+    n = m.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub list_of_sets()
+    t = String("alpha beta gamma delta epsilon")
+    s = Set[?String]()
+    !s.add(?t)
+    l: List[Set[?String]] = List()
+    !l.push(<s)
+    n = l.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub cells()
+    t = String("alpha beta gamma delta epsilon")
+    m = Map[?String, *Cell[Int]]()
+    !m.put(?t, *Cell(1))
+    n = m.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub held()
+    t = String("alpha beta gamma delta epsilon")
+    h = Hold(m: Map[?String, Int]())
+    !h.m.put(?t, 1)
+    n = h.m.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub returned()
+    t = String("alpha beta gamma delta epsilon")
+    s = mks(?t)
+    n = s.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub per_pass()
+    t = String("alpha beta gamma delta epsilon")
+    for i in 0..3
+      s = Set[?String]()
+      !s.add(?t)
+      n = s.len
+      clr(!t)
+      print(i, n, deep(40), churn())
+
+  sub order_set()
+    m = Set[?String]()
+    t = String("alpha beta gamma delta epsilon")
+    !m.add(?t)
+    print(m.len, deep(40), churn())
+
+  sub order_hmap()
+    m = HashMap[?String, Int]()
+    t = String("alpha beta gamma delta epsilon")
+    !m.put(?t, 3)
+    print(m.len, deep(40), churn())
+
+  sub after_wait()
+    t = String("alpha beta gamma delta epsilon")
+    m = Set[?String]()
+    !m.add(?t)
+    k = count(?m)&
+    r = >k
+    clr(!t)
+    print(r, deep(40), churn())
+
+  sub replaced()
+    t = String("alpha beta gamma delta epsilon")
+    m = Map[?String, Int]()
+    !m.put(?t, 1)
+    n = m.len
+    clr(!t)
+    m = Map[?String, Int]()
+    print(n, m.len, deep(40), churn())
+
+  sub nested_lists()
+    t = String("alpha beta gamma delta epsilon")
+    inner = HashMap[?String, List[Int]]()
+    !inner.put(?t, List([1, 2]))
+    m = Map[Int, HashMap[?String, List[Int]]]()
+    !m.put(1, <inner)
+    n = m.len
+    clr(!t)
+    print(n, deep(40), churn())
+
+  sub moved_order()
+    outer = List[Set[?String]]()
+    t = String("alpha beta gamma delta epsilon")
+    s = Set[?String]()
+    !s.add(?t)
+    !outer.push(<s)
+    print(outer.len, deep(40), churn())
+
+  sub generic_order()
+    v = String("mu nu xi omicron pi rho")
+    print(keep(Guard(s: ?v)), deep(40), churn())
+
+  sub generic_key()
+    u = String("zeta eta theta iota kappa lambda")
+    v = String("mu nu xi omicron pi rho")
+    print(useit(Guard(s: ?v), !u))
 
   map_int()
   map_bound()
@@ -545,13 +708,30 @@ test "drop of a hash table of views is no use", release: true, '''
   hashes()
   hsets()
   keys()
+  nested()
+  list_of_sets()
+  cells()
+  held()
+  returned()
+  per_pass()
+  order_set()
+  order_hmap()
+  after_wait()
+  replaced()
+  nested_lists()
+  moved_order()
+  generic_order()
+  generic_key()
 
-fail "drop of a hash table of views reads through body", "63:3: cannot assign to `x.n` while a read view of `x` is still in use", "72:3: cannot assign to `x.n` while a read view of `x` is still in use", "78:8: cannot change `t` while a read view of it is still in use", "85:8: cannot change `t` while a read view of it is still in use", "92:8: cannot change `t` while a read view of it is still in use", "99:3: cannot change `s` while a read view of it is still in use", "108:3: cannot change `xs` while a read view of it is still in use", errors: 7
+fail "drop of a hash table of views reads through body", "68:3: cannot assign to `x.n` while a read view of `x` is still in use", "77:3: cannot assign to `x.n` while a read view of `x` is still in use", "83:8: cannot change `t` while a read view of it is still in use", "90:8: cannot change `t` while a read view of it is still in use", "97:8: cannot change `t` while a read view of it is still in use", "104:3: cannot change `s` while a read view of it is still in use", "113:3: cannot change `xs` while a read view of it is still in use", "133:3: cannot assign to `x.n` while a read view of `x` is still in use", "141:3: cannot assign to `x.n` while a read view of `x` is still in use", "149:3: cannot assign to `x.n` while a read view of `x` is still in use", "156:3: cannot assign to `x.n` while a read view of `x` is still in use", errors: 11
   # A hash table keeps the views it holds in use until it is dropped
   # where a key or value runs a `drop` body; a table used later keeps
   # them too; and a call's result that could hold a view (`?String`, an
   # object with a view field, `(?Int)?`, `([]Int)?`) counts as a view of
   # the table, and through it of what the table views, while it lives.
+  # A value with a `drop` body keeps what it views in use until the table
+  # or List holding it is dropped, also where a generic function made the
+  # table (`guard_value`, `guard_list`, `made_map`, `made_list`).
   # oracle: vals reject C4
   # oracle: nested reject C4
   # oracle: used_later reject C4
@@ -559,6 +739,8 @@ fail "drop of a hash table of views reads through body", "63:3: cannot assign to
   # oracle: res_obj reject C4
   # oracle: res_int reject C4
   # oracle: res_slice reject C4
+  # oracle: guard_value reject C4
+  # oracle: guard_list reject C4
 
   obj Item
     n: Int
@@ -657,7 +839,81 @@ fail "drop of a hash table of views reads through body", "63:3: cannot assign to
     !xs.put(2, List())
     print(r)
 
+
+  fun mkmap[G](k: ?String, g: G) -> Map[?String, G]
+    m = Map[?String, G]()
+    !m.put(k, <g)
+    <m
+
+  fun mklist[G](g: G) -> List[G]
+    m: List[G] = List()
+    !m.push(<g)
+    <m
+
+  sub guard_value()
+    t = String("alpha")
+    x = Item(n: 1)
+    m = Map[?String, Guard]()
+    !m.put(?t, Guard(item: ?x))
+    n = m.len
+    x.n = 2
+    print(n)
+
+  sub guard_list()
+    x = Item(n: 1)
+    m: List[Guard] = List()
+    !m.push(Guard(item: ?x))
+    n = m.len
+    x.n = 2
+    print(n)
+
+  sub made_map()
+    t = String("alpha")
+    x = Item(n: 1)
+    m = mkmap(?t, Guard(item: ?x))
+    n = m.len
+    x.n = 2
+    print(n)
+
+  sub made_list()
+    x = Item(n: 1)
+    m = mklist(Guard(item: ?x))
+    n = m.len
+    x.n = 2
+    print(n)
+
   vals()
+
+fail "drop of a table a generic body fills with views of its own local", "29:7: `gmap[Guard]` cannot use `T = Guard`: the generic body holds as a `T` what a `fun(?String) -> Guard` gives when passed a view", "29:18: `glist[Guard]` cannot use `T = Guard`", errors: 2
+  # A generic body may not hold as a `T` a value made from a view of its
+  # own local: the instance at a `T` that can hold a view is rejected, for
+  # a Map and a List alike, so a table's drop never runs a `drop` body
+  # that reads a local already gone. The oracle decides the bodies only.
+  # oracle: gmap accept
+  # oracle: glist accept
+
+  obj Guard
+    s: ?String
+
+    drop(!@)
+      print("guard", @s.len)
+
+  fun mkg(s: ?String) -> Guard
+    Guard(s: s)
+
+  fun gmap[T](make: fun(?String) -> T) -> Int
+    m: Map[Int, T] = Map()
+    s = String("alpha beta gamma delta epsilon")
+    !m.put(1, make(?s))
+    m.len
+
+  fun glist[T](make: fun(?String) -> T) -> Int
+    m: List[T] = List()
+    s = String("alpha beta gamma delta epsilon")
+    !m.push(make(?s))
+    m.len
+
+  print(gmap(mkg), glist(mkg))
 
 fail "drop self in drop body", "cannot drop `@` inside its own drop body"
   # A drop body cannot drop `@`.
