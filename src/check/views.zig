@@ -1281,24 +1281,32 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
 }
 
 /// Whether `base` is a call whose result is a read view (`[]T`, `?T`,
-/// `?String`) that its callee's `from` ties to arguments it is passed
-/// (slow-rows row 9b: `@pragmas()[i].name` with `pragmas(?@) -> []Pragma
-/// from @`). Such a view holds nothing of its own to drop, so no slot
-/// holds it. What keeps the viewed memory alive is not `from` but each
+/// `?String`, or an optional of one, `(?T)?`) of what it is passed: its
+/// callee's `from`, or with none every argument whose type could hold it
+/// (CORE §5), or self of a `?@` method (`@pragmas()[i].name` with
+/// `pragmas(?@) -> []Pragma from @`; `first(rs).inn.get()`; `m.get(k)`).
+/// Such a view holds nothing of its own to drop, so no slot holds it
+/// (slow-rows row 9b). What keeps the viewed memory alive is each
 /// temporary's own slot: a temporary argument's (`readLeaf`) and a
-/// temporary self's of a `?@` method (calls.zig), which its statement
-/// drops at its end (`make().pragmas()[i]`, `f(g())[i]`). `from` only
-/// narrows the cases taken; a view with none, a call through a function
-/// value, and `(?T)?` or `[]T!E` keep their no-op slot (row 9b, for 0.8).
-/// With the rule on or off alike.
+/// temporary self's (calls.zig), which its statement drops at its end
+/// (`make().pragmas()[i]`, `first(mklist())`). A view with no `from` may
+/// view any argument, and every temporary argument keeps its slot, so the
+/// view lives no longer than any of them. A call through a function value
+/// is typed by its type's parameters as a named callee's is, and is taken
+/// alike (`c(mklist()).inn.get()`, `c: ?fun(?List[R]) -> ?R`). Only
+/// `[]T!E`, which is not a view, keeps its no-op slot. With the rule on or
+/// off alike.
 fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
     if (!base.isKind(.call)) return false;
-    switch (self.ctx.types.get(ty)) {
+    const view = switch (self.ctx.types.get(ty)) {
+        .optional => |inner| inner,
+        else => ty,
+    };
+    switch (self.ctx.types.get(view)) {
         .slice, .read_view, .string_view => {},
         else => return false,
     }
-    const params = self.ctx.callParamsOf(base) orelse return false;
-    return params.origins.declared;
+    return self.ctx.callParamsOf(base) != null;
 }
 
 /// A leaf of `e` that is a value a name holds, where `e` hands over
