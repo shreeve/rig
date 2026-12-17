@@ -1281,13 +1281,16 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
 }
 
 /// Whether `base` is a call whose result is a read view (`[]T`, `?T`,
-/// `?String`) that its callee's `from` ties to arguments it is passed:
-/// the view holds nothing of its own to drop, so no slot holds it
+/// `?String`) that its callee's `from` ties to arguments it is passed
 /// (slow-rows row 9b: `@pragmas()[i].name` with `pragmas(?@) -> []Pragma
-/// from @`). What it views lives to the statement's end already: a
-/// place, or a temporary argument, which its statement drops at its end
-/// (`readLeaf`), as it holds a temporary self of a `?@` method whose
-/// result may keep a view of it (`make().pragmas()[i]`, `f(g())[i]`).
+/// from @`). Such a view holds nothing of its own to drop, so no slot
+/// holds it. What keeps the viewed memory alive is not `from` but each
+/// temporary's own slot: a temporary argument's (`readLeaf`) and a
+/// temporary self's of a `?@` method (calls.zig), which its statement
+/// drops at its end (`make().pragmas()[i]`, `f(g())[i]`). `from` only
+/// narrows the cases taken; a view with none, a call through a function
+/// value, and `(?T)?` or `[]T!E` keep their no-op slot (row 9b, for 0.8).
+/// With the rule on or off alike.
 fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
     if (!base.isKind(.call)) return false;
     switch (self.ctx.types.get(ty)) {
