@@ -554,3 +554,26 @@ fail "a chain in a `new` with no earlier binding of its name does not see the na
     xs = [1, 2, 3]
     new s = xs.map(|x| x + s).sum()
     print(s)
+
+test "a chain in the body of a `for` over a chain captures the loop's name, which the outer chain types", "54 32 [3, 4, 5] 60 15"
+  # The inner chain is rewritten while the outer `for` is checked the
+  # first time, when `y` has no type yet; the check after the outer
+  # rewrite types the inner chain's stages again with `y` an Int.
+  sub main()
+    xs = [1, 2, 3]
+    t = 0
+    for y in xs.map(|b| b * 2)
+      t += xs.map(|+y, c| c + y).sum()
+    u = 0
+    for y in xs.filter(|b| b > 1)
+      u += y + xs.map(|+y, c| c + y).sum()
+    last = List[Int]()
+    for y in xs.map(|b| b + 1)
+      last = xs.map(|+y, c| c + y - 1).collect()
+    m = 0
+    for y in xs.map(|b| b * 2)
+      m += xs.map(|+y, c| c * y).sum()
+    n = 0
+    for y in xs.take(2).map(|b| b + 1)
+      n += xs.map(|+y, c| c + y).max() ?? 0
+    print(t, u, last, m, n)
