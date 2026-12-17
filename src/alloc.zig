@@ -567,13 +567,16 @@ pub const Heap = struct {
         };
         const s = mapSegment() orelse return null;
         h.took(segment_size);
-        // Every segment asks for huge pages, a heap's first as its
-        // later ones: a TLB entry then covers 2 MiB of its blocks, and a
-        // fault fills 2 MiB, which costs a heap that keeps to one
-        // segment, as a server's worker's, up to 2 MiB it has not
-        // written. A worker started ahead of the work keeps small pages
-        // for its first segment's first 2 MiB (`startSmall`).
-        const first_small = h.start_small and h.segment == null;
+        // A segment asks for huge pages: a TLB entry then covers 2 MiB of
+        // its blocks, and a fault fills 2 MiB, which costs a heap that
+        // keeps to one segment up to 2 MiB it has not written. So a heap's
+        // first segment keeps small pages for its first 2 MiB when the heap
+        // does not lead (a parallel checker's, a server's worker's) or was
+        // started ahead of the work (`startSmall`); the heap that leads,
+        // and every later segment, asks whole. Slow row 3 measured this
+        // ("half") against keeping all 4 MiB small (fix4, fix5): as fast as
+        // main, and 1.2-1.8% less peak memory on Trig at 4 and 8 checkers.
+        const first_small = h.segment == null and (h.start_small or !leads(h));
         const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
         // The header's page, of a segment of small pages: with the
         // segment's first window, or alone, each page then faulting in
@@ -5008,8 +5011,9 @@ test "on Linux a segment that asks for huge pages is never faulted in ahead, and
     const blocks = 40 * (page_size / classSize(c));
     for ([_]bool{ true, false }) |plenty| {
         useBuddyinfoForTest(if (plenty) buddyinfo_plenty else buddyinfo_fragmented);
-        var h = testHeap();
-        h.taken = prefault_big;
+        // A heap that leads, so its first segment asks whole.
+        var h = if (plenty) leadingTestHeap() else testHeap();
+        if (!plenty) h.taken = prefault_big;
         const before = prefaults_for_test;
         var first: usize = 0;
         for (0..blocks) |i| {
@@ -5085,6 +5089,16 @@ test "heaps that have each taken more than a segment fault in ahead, though neit
 fn testHeap() Heap {
     var h: Heap = .{};
     if (check_owner) h.owner = threadToken();
+    return h;
+}
+
+/// Test only: a heap that leads (`leads`) and is busy, so its first
+/// segment asks for huge pages whole as its later ones do. Its count is
+/// one no other heap's can come near (1 TiB), so it keeps leading
+/// whatever the test, or another heap, takes after it is made.
+fn leadingTestHeap() Heap {
+    var h = testHeap();
+    h.taken = 1 << 40;
     return h;
 }
 
@@ -5600,7 +5614,7 @@ test "on Linux a free span whose pages went back to the system holds one page, a
     trimAllForTest(&h);
 }
 
-test "on Linux a new segment is aligned for huge pages and asks for them while 2 MiB blocks are free, of a heap that faults in ahead or not" {
+test "on Linux a new segment is aligned for huge pages and asks for them while 2 MiB blocks are free, of a heap that faults in ahead or not, past the first 2 MiB of the first segment of a heap that does not lead" {
     if (builtin.os.tag != .linux) return error.SkipZigTest;
     useBuddyinfoForTest(buddyinfo_plenty);
     defer useBuddyinfoForTest(null);
@@ -5608,17 +5622,21 @@ test "on Linux a new segment is aligned for huge pages and asks for them while 2
     // segment beside it does not lead.
     const mine = try allocator.alloc(u8, prefault_big);
     defer allocator.free(mine);
-    var busy = testHeap();
-    busy.taken = prefault_big;
+    var busy = leadingTestHeap();
     const p = busy.newPage(0).?;
     const s = p & ~(segment_size - 1);
     try std.testing.expectEqual(@as(usize, 0), s % huge_page);
     try std.testing.expect(try advisedHugeForTest(s));
     try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+    // A heap that does not lead keeps its first segment's first 2 MiB
+    // in small pages, and asks for the rest.
     var small = testHeap();
     const q = small.newPage(0).?;
     try std.testing.expect(!faultsAhead(&small));
-    try std.testing.expect(try advisedHugeForTest(q));
+    try std.testing.expect(!leads(&small));
+    try std.testing.expectEqual(@as(usize, 0), (q & ~(segment_size - 1)) % huge_page);
+    try std.testing.expect(!try advisedHugeForTest(q));
+    try std.testing.expect(try advisedHugeForTest((q & ~(segment_size - 1)) + huge_page));
 }
 
 test "on Linux the first segment of a worker's heap started small keeps small pages for its first 2 MiB, and its next asks for huge pages whole" {
@@ -5643,6 +5661,51 @@ test "on Linux the first segment of a worker's heap started small keeps small pa
     try std.testing.expect(q & ~(segment_size - 1) != s);
     try std.testing.expect(segmentOf(@ptrFromInt(q)).huge);
     try std.testing.expect(try advisedHugeForTest(q));
+}
+
+test "on Linux the first segment of a heap that does not lead keeps small pages for its first 2 MiB, and its next segment and its span segment ask for huge pages whole" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    // The thread's heap takes two segments' worth, so a new heap of one
+    // segment beside it does not lead.
+    const mine = try allocator.alloc(u8, prefault_big);
+    defer allocator.free(mine);
+    var h = testHeap();
+    const p = h.newPage(0).?;
+    try std.testing.expect(!leads(&h));
+    const s = p & ~(segment_size - 1);
+    try std.testing.expect(!segmentOf(@ptrFromInt(p)).huge);
+    try std.testing.expect(!try advisedHugeForTest(s));
+    try std.testing.expect(!try advisedHugeForTest(s + huge_page - 1));
+    try std.testing.expect(try advisedHugeForTest(s + huge_page));
+    try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+    segmentOf(@ptrFromInt(p)).used = pages_per_segment;
+    const q = h.newPage(0).?;
+    try std.testing.expect(segmentOf(@ptrFromInt(q)).huge);
+    try std.testing.expect(try advisedHugeForTest(q & ~(segment_size - 1)));
+    const b = allocLarge(&h, 64 << 10).?;
+    const seg = @intFromPtr(spanSegmentOf(@intFromPtr(b)));
+    try std.testing.expect(try advisedHugeForTest(seg));
+    try std.testing.expect(try advisedHugeForTest(seg + span_segment_size - 1));
+    freeLarge(&h, b, 64 << 10);
+    trimAllForTest(&h);
+}
+
+test "on Linux the first segment of a heap that leads asks for huge pages whole" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    var h = testHeap();
+    // Its count alone, above every other heap's: it leads.
+    h.taken = 1 << 40;
+    try std.testing.expect(leads(&h));
+    const p = h.newPage(0).?;
+    const s = p & ~(segment_size - 1);
+    try std.testing.expect(segmentOf(@ptrFromInt(p)).huge);
+    try std.testing.expect(try advisedHugeForTest(s));
+    try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+    trimAllForTest(&h);
 }
 
 test "on macOS a block that grows past 16 MiB moves its pages rather than copying them, from a span that starts on a page or from a mapping, and keeps its bytes" {
@@ -5787,8 +5850,7 @@ test "on Linux a new segment or large block asks for huge pages while free 2 MiB
     useBuddyinfoForTest(buddyinfo_low);
     const mine = try allocator.alloc(u8, prefault_big);
     defer allocator.free(mine);
-    var busy = testHeap();
-    busy.taken = prefault_big;
+    var busy = leadingTestHeap();
     const p = busy.newPage(0).?;
     try std.testing.expect(try advisedHugeForTest(p & ~(segment_size - 1)));
     useBuddyinfoForTest(buddyinfo_low);
@@ -6217,8 +6279,7 @@ test "on Linux under `madvise` with `defrag` `defer`, where no fault compacts, s
     try std.testing.expect(hugeFree());
     const mine = try allocator.alloc(u8, prefault_big);
     defer allocator.free(mine);
-    var busy = testHeap();
-    busy.taken = prefault_big;
+    var busy = leadingTestHeap();
     const p = busy.newPage(0).?;
     try std.testing.expect(try advisedHugeForTest(p));
     var h = testHeap();
@@ -6246,19 +6307,23 @@ test "on Linux under `always` nothing asks for huge pages, what should keep smal
     useThpForTest(thp_enabled_always, thpDefragForTest("madvise"));
     const before = buddyinfo_reads;
     try std.testing.expect(!hugeFree());
-    // A segment asks for nothing, of a heap that faults in ahead or not.
+    // A segment of a heap that leads asks for nothing.
     const mine = try allocator.alloc(u8, prefault_big);
     defer allocator.free(mine);
-    var busy = testHeap();
-    busy.taken = prefault_big;
+    var busy = leadingTestHeap();
     const p = busy.newPage(0).?;
     try std.testing.expect(!try advisedHugeForTest(p));
     try std.testing.expect(!try advisedSmallForTest(p));
+    // A heap that does not lead keeps small pages for its first
+    // segment's first 2 MiB, and asks for them; the rest asks for nothing.
     var lone = testHeap();
     const q = lone.newPage(0).?;
     try std.testing.expect(!faultsAhead(&lone));
+    try std.testing.expect(!leads(&lone));
     try std.testing.expect(!try advisedHugeForTest(q));
-    try std.testing.expect(!try advisedSmallForTest(q));
+    try std.testing.expect(try advisedSmallForTest(q));
+    try std.testing.expect(!try advisedHugeForTest((q & ~(segment_size - 1)) + huge_page));
+    try std.testing.expect(!try advisedSmallForTest((q & ~(segment_size - 1)) + huge_page));
     // A block of 16 MiB asks for nothing, and so does the span segment
     // of one of 8 MiB.
     var h = testHeap();
@@ -6697,8 +6762,7 @@ test "on Linux a reading of 8 free 2 MiB blocks or fewer withdraws the advice of
     // A segment, a span segment, and a Table ask, with blocks to spare.
     const mine = try allocator.alloc(u8, prefault_big);
     defer allocator.free(mine);
-    var busy = testHeap();
-    busy.taken = prefault_big;
+    var busy = leadingTestHeap();
     const seg = busy.newPage(0).? & ~(segment_size - 1);
     var h = testHeap();
     const span = allocLarge(&h, 8 * mib).?;

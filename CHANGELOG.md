@@ -41,6 +41,10 @@ the `rig` to check with).
 - **A call's view of its own arguments takes no statement slot** (slow-rows row 9b closed): an element read from a call whose result is a `[]T`, `?T`, or `?String` its `from` ties to its arguments (`@pragmas()[i].name == name`, with `pragmas(?@) -> []Pragma from @`) is read in place, not held in a slot whose drop does nothing (rule on and off). What the view points into still lives to the statement's end. Trig's rule-on Zig now equals rule-off's.
 - **A call's view with no `from`, an optional view, or a view returned through a function value takes no statement slot** either: `?first(rs).inn.get()` (with `first(rs: ?List[R]) -> ?R` and `get(?@) -> ?String`, no `from`) is a view of `rs` and may be returned, and `m.get(k)` (`(?String)?`) holds nothing of its own. Each temporary argument and self still lives to its statement's end. A written `?call().f` now emits the same Zig as the bare form: zig.py's 108 `tmp` and 2 `blk` differing twin pairs on main become identical.
 
+### Changed
+
+- **Less peak memory for parallel work on Linux** (slow-rows row 3): the first segment of a heap that does not lead (a parallel checker's, a server worker's) keeps small pages for its first 2 MiB, as a worker started ahead of the work already did, so a heap that writes little of it no longer faults in 2 MiB at once. Trig's peak RSS is 1.8% lower on Compiler at 4 checkers and 1.2% at 8, with no slower cell (pup, 40 rounds).
+
 ### Tools
 
 - `tools/emit-equal` builds programs with the projection on and off, debug and `--release`, and compares their Zig, each function's `inline` status, and every frame owner's account in every module (`rig check --facts=frames`, which now prints each owner's operations, and `--facts=frames-all`, every module's); `test/cli/projection_emit.sh` runs it over bench/shared, examples/, std's and the projection tests, and Trig.
