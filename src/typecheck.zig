@@ -742,8 +742,16 @@ pub const Checker = struct {
             never_after: bool,
         };
 
+        /// Called at every body and rewrite, where the memo is most often
+        /// empty: the test is inline, the clearing out of line, so the
+        /// hot paths that call it stay as they were.
         pub inline fn clear(self: *ClosureMemo) void {
-            if (self.entries.size != 0) self.entries.clearRetainingCapacity();
+            if (self.entries.size != 0) self.empty();
+        }
+
+        noinline fn empty(self: *ClosureMemo) void {
+            @branchHint(.cold);
+            self.entries.clearRetainingCapacity();
         }
     };
 
