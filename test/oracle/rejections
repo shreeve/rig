@@ -5774,6 +5774,7 @@ test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_h
 test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_header,_returned_past_the_owner.rig pick
 test/reject/ownership/a_name_a_header_binds_over_a_slice_of_a_`?String`_a_call_returns_keeps_what_that_view_sees.rig changed
 test/reject/ownership/a_name_a_header_binds_over_a_slice_of_a_`?String`_a_call_returns_keeps_what_that_view_sees.rig dropped
+test/reject/ownership/oracle_return_of_a_match_binding_as_an_optional_view.rig pick
 test/reject/ownership/oracle_return_of_a_match_binding_as_the_last_value.rig pick
 test/reject/ownership/oracle_return_of_a_match_binding_in_a_nested_branch.rig pick
 test/reject/ownership/oracle_return_of_a_match_binding_kept_in_a_local.rig pick

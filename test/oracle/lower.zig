@@ -3167,9 +3167,19 @@ const Lowerer = struct {
                 // an owned value is for use, and keeping it is a copy.
                 // So does one a `return` leaves by where a `?T` goes
                 // (`viewedResultType`).
-                if ((how == .take or how == .ret) and p.via == .read and !self.for_use.contains(p.root)) if (want) |w| switch (self.ctx.types.get(w)) {
-                    .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
-                    else => {},
+                // The view may be inside an optional or a fallible result,
+                // `(?T)?` or `(?T)!`, as `resultTypeAs` reads it.
+                if ((how == .take or how == .ret) and p.via == .read and !self.for_use.contains(p.root)) if (want) |w0| {
+                    var w = w0;
+                    while (true) switch (self.ctx.types.get(w)) {
+                        .optional => |i| w = i,
+                        .fallible => |i| w = i.ok,
+                        else => break,
+                    };
+                    switch (self.ctx.types.get(w)) {
+                        .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
+                        else => {},
+                    }
                 };
                 if (info.generic_copy and !payload) {
                     self.copies_t = true;
