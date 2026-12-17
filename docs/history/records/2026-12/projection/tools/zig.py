@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """zig.py CORPUS.jsonl RESULTS OUT BIN: spec item 4. For each equiv pair (a bare row and its `?` twin) that BIN accepts both of,
 compare their Zig -> OUT.KKK, a JSON line each: [id, twin, {"debug": same?, "rel": same?, "rel_emit": same?}, {arm: first
-differing lines}]. Shards by METE_INDEX of METE_COUNT (names kept from mete); run it through Ripsaw:
-ripsaw run -l rig:proj -n N -t 60m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 zig.py ...'.
+differing lines}]. Shards by RIPSAW_INDEX of RIPSAW_COUNT, which Ripsaw sets; run it through Ripsaw:
+ripsaw run -l rig:proj -n N -t 60m -- python3 zig.py ....
 RESULTS: chk.py's output for BIN (a build with
 the rule on).
 
@@ -17,7 +17,7 @@ the rule on).
   place marks that placeSites takes out and the site table writePackage appends; release builds are never split.
 """
 import sys, os, json, subprocess, re, tempfile, shutil
-corpus, res, out, b = sys.argv[1:5]; k = int(os.environ.get('METE_INDEX', 1)) - 1; n = int(os.environ.get('METE_COUNT', 1))
+corpus, res, out, b = sys.argv[1:5]; k = int(os.environ.get('RIPSAW_INDEX', 1)) - 1; n = int(os.environ.get('RIPSAW_COUNT', 1))
 V = {}
 for l in open(res):
     i, e = json.loads(l); V[i] = e

@@ -56,8 +56,7 @@ outside it, and each is described where it is used:
 - **pop, pup, burst:** the Mac, the x86-64 timing machine, and the
   96-CPU correctness VM ([machines.md](machines.md)).
 - **mete, cpuq:** the schedulers before Ripsaw, both retired. mete ran
-  until 2026-12-15 (old scripts still read `METE_INDEX` and
-  `METE_COUNT`); cpuq came before it (burst's `~/cpuq/` folders and
+  until 2026-12-15; cpuq came before it (burst's `~/cpuq/` folders and
   `RIG_NO_CPUQ` keep its name).
 - **slot:** a block of pup time booked under the retired pup-slot. pup
   is now shared through Ripsaw, timing by `--solo` requests.
