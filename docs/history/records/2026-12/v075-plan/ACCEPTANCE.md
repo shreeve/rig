@@ -694,9 +694,15 @@ release and Trig's pin.
       gates); its PR could merge on that and its gates. Each still owes
       its solo parts (`ripsaw run -l rig:timing --on 6 --solo`, the noise
       method, an A/A arm) before the 0.7.5 tag:
-      - [ ] item 1 (#1538): check cost, base 42dce1f74 / main ac11f205c /
-            head a4d8099e7, rule on and off, Trig and bench/check's
-            workload (`misc/agents/builder/task2/drive6.sh` queues it);
+      - [x] item 1 (#1538): check cost, base 42dce1f74 / main 5ca54586e /
+            head 0d495fe11 (the merged head), rule on and off, Trig and
+            bench/check's workload. Met 2026-12-17: a host-wide solo just
+            after pup's reboot, 15 shuffled rounds on P-core 6, A/A arm.
+            Trig, head vs main: wall 0.51% faster ± 0.48 with the rule on
+            (instructions +0.007 ± 0.007%), 0.06% faster ± 0.36 off; A/A wall
+            ± 0.45%. The workload: level within its ± 3% A/A. No wall loss.
+            Results: pup `/zfs/trig-pup/rig-stage/results-1217-0926/`
+            (`an-1538-wall.txt`, `stat-1538-wall.out`);
       - [ ] items 2 and 3 (#1532, #1533): the closures pair in one solo,
             three shuffled arms (main / #1532 / #1533);
       - [ ] item 10 (§10, slow row 3): after the one `compact_memory` the
