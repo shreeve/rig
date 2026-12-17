@@ -444,3 +444,42 @@ fail "closure argument types, an error in the body", "operator `+` requires nume
 
   n = "ab".len
   print(ap3(|c| id(c.len + true), |b| String("q"), n))
+
+test "closure argument types for each check, a block body", "6 9"
+  # A closure with a block body inside one whose parameter has no type
+  # yet: its statements are checked with no rewrite (a chain, a string
+  # literal, an owned string, a prelude call), and the check that knows
+  # the types makes them.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun ap1[U](x: Int, g: ?fun(Int) -> U) -> U
+    g(x)
+
+  n = "ab".len
+  r1 = ap3(|c| ap1(1, |+c, d|
+    k = [c].map(|+d, x| x + d).sum()
+    k
+  ), |b| 5, n)
+  r2 = ap3(|c| ap1(1, |+c, d|
+    s = "lit"
+    t = String("own")
+    k = [c.len].map(|+d, x| x + d).sum()
+    k + s.len + t.len + max(d, 0)
+  ), |b| String("q"), n)
+  print(r1, r2)
+
+fail "closure argument types, a block body checked with them", "`c` is captured by the closure, which keeps it for every call, so a array element can't take it; write `+c` for a clone", errors: 1
+  # The same, where the chain is wrong for the type `c` takes.
+  fun ap3[T, U](g: ?fun(T) -> U, f: ?fun(Int) -> T, x: Int) -> U
+    g(f(x))
+
+  fun ap1[U](x: Int, g: ?fun(Int) -> U) -> U
+    g(x)
+
+  n = "ab".len
+  r = ap3(|c| ap1(1, |+c, d|
+    k = [c].map(|+d, x| x.len + d).sum()
+    k
+  ), |b| String("q"), n)
+  print(r)
