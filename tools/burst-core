@@ -28,6 +28,16 @@
 # RIG_SUITE_W sets the workers (default 64); a heavy load on burst only
 # slows the run, as Ripsaw shares the CPUs across projects.
 #
+# The generated ownership tests (views, views-full) keep their scratch on
+# /tmp, burst's tmpfs, not on ZFS: RIG_VIEWS_DIR is /tmp/rig-views-SHA10-PID,
+# and each shard's TMPDIR (its programs and builds) is under it. test/rig.rip
+# runs the shards under the label rig:views, at most 16 at a time (a shard
+# blocked on disk counts as no CPU, so the pool would start more). The
+# views-full report reads the tmpfs folder. On exit the driver deletes it;
+# when it keeps the clone (a stopped run), it first copies the findings
+# (out/ and passed/) into the clone's .zig-cache/rig-tests/views. tmpfs is
+# lost on poweroff. Each run also deletes the folders of runs no longer alive.
+#
 # The whole script is one function, read before it runs: bash reads a
 # piped script as it goes, and a command that read stdin would eat the
 # rest of it, so every command runs with stdin from /dev/null.
@@ -63,12 +73,25 @@ setup() { ripsaw run -l rig:setup -t 20m -- "$@"; }
 mkdir -p "$TMPDIR" || return 1
 S10=${SHA:0:10}; D=$HOME/cpuq/worktrees/rig-core-$S10-$$
 mkdir -m 700 "$D" || return 1
+for v in /tmp/rig-views-*; do
+  [[ -d $v && ${v##*/} =~ ^rig-views-[[:xdigit:]]{10}-([0-9]+)$ ]] || continue
+  kill -0 "${BASH_REMATCH[1]}" 2>/dev/null || rm -rf -- "${v:?}"
+done
+export RIG_VIEWS_DIR=/tmp/rig-views-$S10-$$
+mkdir -m 700 "$RIG_VIEWS_DIR" || return 1
 # The EXIT trap retains a directory while a submission is in flight or
 # the driver cannot confirm completion. A returned setup call or a
 # complete Swarm report allows cleanup even when the verdict is red.
 finished=0
 trap 'exit 130' INT TERM HUP PIPE
-trap 'cd ~; if [ $finished = 1 ]; then rm -rf -- "${D:?}"; else touch "${D:?}/.stopped" 2>/dev/null; fi' EXIT
+keep_views() {
+  local to=$D/rig/.zig-cache/rig-tests/views
+  if [ $finished != 1 ] && [ -d "$D/rig" ]; then
+    mkdir -p "$to" && for p in out passed; do [ -d "$RIG_VIEWS_DIR/$p" ] && cp -a "$RIG_VIEWS_DIR/$p" "$to/"; done
+  fi
+  rm -rf -- "${RIG_VIEWS_DIR:?}"
+}
+trap 'cd ~; keep_views; if [ $finished = 1 ]; then rm -rf -- "${D:?}"; else touch "${D:?}/.stopped" 2>/dev/null; fi' EXIT
 setup bash -c '
   set -u
   D=$1 SHA=$2
@@ -166,7 +189,7 @@ echo "burst-core: $(( $(date +%s) - start )) s in all"
 # Every generated ownership test against test/views/known.txt: `+ CLASS ID`
 # a finding it does not list, `- CLASS ID` one it lists that is gone;
 # `test/views/views.py --apply FILE` applies the lines to known.txt.
-if [ -d .zig-cache/rig-tests/views/out/full ]; then
+if [ -d "$RIG_VIEWS_DIR/out/full" ]; then
   echo "burst-core: views-full against test/views/known.txt:"
   python3 test/views/views.py --set full --report 2>&1 | head -400 | sed 's/^/  /'
 fi

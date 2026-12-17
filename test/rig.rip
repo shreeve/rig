@@ -1472,10 +1472,24 @@ checkMatrixRun = (c) ->
 # a finding test/views/known.txt does not list fails it. The sample's
 # packs build in the build store; the full set's outside it, as the
 # matrix's do, since few of its builds are ever made again.
+# The shards run under their own label, at most 16 at a time: a shard
+# blocked on disk counts as no CPU, so with no cap the pool keeps starting
+# more (burst once reached load 520 with 190 shards waiting on ZFS). With
+# RIG_VIEWS_DIR set (burst-core puts it on /tmp, a tmpfs), each shard's
+# scratch and build output go there too, under tmp/.
 viewsShards = 2
 viewsFullShards = 256
+viewsLauncher = ->
+  return launcher unless isRipsaw(launcher)
+  [launcher[0], 'run', '-l', 'rig:views', '--max-label', '16', '--']
+viewsEnv = (set) ->
+  env = { RIG_BUILD_STORE: (if set is 'full' then '' else store) }
+  if process.env.RIG_VIEWS_DIR
+    env.TMPDIR = join(process.env.RIG_VIEWS_DIR, 'tmp')
+    mkdirSync(env.TMPDIR, { recursive: true })
+  env
 checkViews = (c) ->
-  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], { RIG_BUILD_STORE: (if c.set is 'full' then '' else store) }, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
+  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], viewsEnv(c.set), Number(c.opts.timeout), root, true, viewsLauncher(), { memory: '8G' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0

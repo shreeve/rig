@@ -51,6 +51,15 @@ in `.swarm/times`.
 | **loco light gate** | from `~/Data/Code/loc`, pulled: `rig/tools/light RIG=/path/to/bin/rig` | Mac, about 2 min | `GREEN`: 122 runs equal to the Rust loc's |
 | **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | Mac or pup, minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline |
 
+On burst, `tools/burst-core` keeps the generated ownership tests'
+scratch off ZFS: `RIG_VIEWS_DIR` is `/tmp/rig-views-SHA10-PID` on the
+tmpfs, and each shard's `TMPDIR` is under it. `test/rig.rip` runs the
+views shards under the label `rig:views`, at most 16 at a time, since a
+shard blocked on disk counts as no CPU and the pool would keep starting
+more (burst once reached load 520 that way). The driver deletes the
+folder when it exits, after copying the findings into the clone it
+keeps for a stopped run.
+
 Before starting work, before each gate run, and before merging,
 `tools/basecheck BASE` (BASE the main commit the branch was cut from)
 lists main's commits since BASE that touch the branch's files and exits
