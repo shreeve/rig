@@ -467,3 +467,26 @@ fail "a for over a chain binds its items immutably", "11:3: cannot assign to `x`
     y = 0
     print(y)
   print(b.xs)
+
+test "a chain whose receiver holds another chain's value is typed", "6"
+  # f0708 (the #1533 fuzz): the inner chain's `sum` is an argument of the
+  # call the outer chain runs over.
+  fun two(x: Int) -> [2]Int
+    [x, x]
+
+  print(two((0..2).map(|x1| x1).sum()).map(|x2| x2 + 1).sum())
+
+test "a chain whose closure captures the name a `new` declares", '''
+  2
+  12
+  3 12
+'''
+  # The closure's `+k` and `xs` read the earlier binding; the `new` binding
+  # starts after the statement (REVIEW-1532-1533, n07 and n03).
+  k = 2
+  xs = [1, 2, 3]
+  print(k)
+  new k = xs.map(|+k, x| x + k).sum()
+  print(k)
+  new xs = xs.map(|+k, x| x * k).collect()
+  print(xs.len, xs[0])
