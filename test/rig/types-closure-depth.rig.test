@@ -1,0 +1,179 @@
+# types: closures nested 24 deep. A closure is checked quietly to learn
+# its type and then for real, so without a memo of the quiet checks
+# (docs/internals/INTERNALS.md, "Closures checked quietly") the innermost
+# would be checked 2^24 to 6^24 times; each case checks in time that grows
+# with the depth. The controls never checked a closure twice.
+
+test "closure depth 24: argg", "2"
+  # A closure argument to a generic call, in another's body, 24 deep.
+  fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(ap(|b24| ap(|b23| ap(|b22| ap(|b21| ap(|b20| ap(|b19| ap(|b18| ap(|b17| ap(|b16| ap(|b15| ap(|b14| ap(|b13| ap(|b12| ap(|b11| ap(|b10| ap(|b9| ap(|b8| ap(|b7| ap(|b6| ap(|b5| ap(|b4| ap(|b3| ap(|b2| ap(|b1| b1 + 1, b2), b3), b4), b5), b6), b7), b8), b9), b10), b11), b12), b13), b14), b15), b16), b17), b18), b19), b20), b21), b22), b23), b24), n))
+
+test "closure depth 24: argg2", "2"
+  # Two closure arguments to a generic call, 24 deep.
+  fun ap2[T, U](f: ?fun(Int) -> T, g: ?fun(T) -> U, x: Int) -> U
+    g(f(x))
+
+  t = String("a")
+  n = t.len
+  print(ap2(|b24| ap2(|b23| ap2(|b22| ap2(|b21| ap2(|b20| ap2(|b19| ap2(|b18| ap2(|b17| ap2(|b16| ap2(|b15| ap2(|b14| ap2(|b13| ap2(|b12| ap2(|b11| ap2(|b10| ap2(|b9| ap2(|b8| ap2(|b7| ap2(|b6| ap2(|b5| ap2(|b4| ap2(|b3| ap2(|b2| ap2(|b1| b1 + 1, |c1| c1, b2), |c2| c2, b3), |c3| c3, b4), |c4| c4, b5), |c5| c5, b6), |c6| c6, b7), |c7| c7, b8), |c8| c8, b9), |c9| c9, b10), |c10| c10, b11), |c11| c11, b12), |c12| c12, b13), |c13| c13, b14), |c14| c14, b15), |c15| c15, b16), |c16| c16, b17), |c17| c17, b18), |c18| c18, b19), |c19| c19, b20), |c20| c20, b21), |c21| c21, b22), |c22| c22, b23), |c23| c23, b24), |c24| c24, n))
+
+test "closure depth 24: ownedg", "2"
+  # An owned closure argument to a generic call, 24 deep.
+  fun apo[T](f: *fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(apo(*|b24| apo(*|b23| apo(*|b22| apo(*|b21| apo(*|b20| apo(*|b19| apo(*|b18| apo(*|b17| apo(*|b16| apo(*|b15| apo(*|b14| apo(*|b13| apo(*|b12| apo(*|b11| apo(*|b10| apo(*|b9| apo(*|b8| apo(*|b7| apo(*|b6| apo(*|b5| apo(*|b4| apo(*|b3| apo(*|b2| apo(*|b1| b1 + 1, b2), b3), b4), b5), b6), b7), b8), b9), b10), b11), b12), b13), b14), b15), b16), b17), b18), b19), b20), b21), b22), b23), b24), n))
+
+test "closure depth 24: reduce", "67108862"
+  # A `reduce` closure, 24 deep.
+  t = String("a")
+  n = t.len
+  print(n + [1, 2].reduce(0, |a24, x24| a24 + x24 + [1, 2].reduce(0, |a23, x23| a23 + x23 + [1, 2].reduce(0, |a22, x22| a22 + x22 + [1, 2].reduce(0, |a21, x21| a21 + x21 + [1, 2].reduce(0, |a20, x20| a20 + x20 + [1, 2].reduce(0, |a19, x19| a19 + x19 + [1, 2].reduce(0, |a18, x18| a18 + x18 + [1, 2].reduce(0, |a17, x17| a17 + x17 + [1, 2].reduce(0, |a16, x16| a16 + x16 + [1, 2].reduce(0, |a15, x15| a15 + x15 + [1, 2].reduce(0, |a14, x14| a14 + x14 + [1, 2].reduce(0, |a13, x13| a13 + x13 + [1, 2].reduce(0, |a12, x12| a12 + x12 + [1, 2].reduce(0, |a11, x11| a11 + x11 + [1, 2].reduce(0, |a10, x10| a10 + x10 + [1, 2].reduce(0, |a9, x9| a9 + x9 + [1, 2].reduce(0, |a8, x8| a8 + x8 + [1, 2].reduce(0, |a7, x7| a7 + x7 + [1, 2].reduce(0, |a6, x6| a6 + x6 + [1, 2].reduce(0, |a5, x5| a5 + x5 + [1, 2].reduce(0, |a4, x4| a4 + x4 + [1, 2].reduce(0, |a3, x3| a3 + x3 + [1, 2].reduce(0, |a2, x2| a2 + x2 + [1, 2].reduce(0, |a1, x1| a1 + x1 + 1)))))))))))))))))))))))))
+
+test "closure depth 24: fb", "1"
+  # A closure called in a `??` fallback, 24 deep.
+  fun oi(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  t = String("a")
+  n = t.len
+  print(oi(n) ?? (|+n, a24: Int| oi(a24) ?? (oi(n) ?? (|+n, a23: Int| oi(a23) ?? (oi(n) ?? (|+n, a22: Int| oi(a22) ?? (oi(n) ?? (|+n, a21: Int| oi(a21) ?? (oi(n) ?? (|+n, a20: Int| oi(a20) ?? (oi(n) ?? (|+n, a19: Int| oi(a19) ?? (oi(n) ?? (|+n, a18: Int| oi(a18) ?? (oi(n) ?? (|+n, a17: Int| oi(a17) ?? (oi(n) ?? (|+n, a16: Int| oi(a16) ?? (oi(n) ?? (|+n, a15: Int| oi(a15) ?? (oi(n) ?? (|+n, a14: Int| oi(a14) ?? (oi(n) ?? (|+n, a13: Int| oi(a13) ?? (oi(n) ?? (|+n, a12: Int| oi(a12) ?? (oi(n) ?? (|+n, a11: Int| oi(a11) ?? (oi(n) ?? (|+n, a10: Int| oi(a10) ?? (oi(n) ?? (|+n, a9: Int| oi(a9) ?? (oi(n) ?? (|+n, a8: Int| oi(a8) ?? (oi(n) ?? (|+n, a7: Int| oi(a7) ?? (oi(n) ?? (|+n, a6: Int| oi(a6) ?? (oi(n) ?? (|+n, a5: Int| oi(a5) ?? (oi(n) ?? (|+n, a4: Int| oi(a4) ?? (oi(n) ?? (|+n, a3: Int| oi(a3) ?? (oi(n) ?? (|+n, a2: Int| oi(a2) ?? (oi(n) ?? (|+n, a1: Int| oi(a1) ?? (1))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n)))(n))
+
+test "closure depth 24: fbg", "1"
+  # A closure in a `??` fallback, given to a generic call, 24 deep.
+  fun oi(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(oi(n) ?? ap(|+n, a24| oi(a24) ?? (oi(n) ?? ap(|+n, a23| oi(a23) ?? (oi(n) ?? ap(|+n, a22| oi(a22) ?? (oi(n) ?? ap(|+n, a21| oi(a21) ?? (oi(n) ?? ap(|+n, a20| oi(a20) ?? (oi(n) ?? ap(|+n, a19| oi(a19) ?? (oi(n) ?? ap(|+n, a18| oi(a18) ?? (oi(n) ?? ap(|+n, a17| oi(a17) ?? (oi(n) ?? ap(|+n, a16| oi(a16) ?? (oi(n) ?? ap(|+n, a15| oi(a15) ?? (oi(n) ?? ap(|+n, a14| oi(a14) ?? (oi(n) ?? ap(|+n, a13| oi(a13) ?? (oi(n) ?? ap(|+n, a12| oi(a12) ?? (oi(n) ?? ap(|+n, a11| oi(a11) ?? (oi(n) ?? ap(|+n, a10| oi(a10) ?? (oi(n) ?? ap(|+n, a9| oi(a9) ?? (oi(n) ?? ap(|+n, a8| oi(a8) ?? (oi(n) ?? ap(|+n, a7| oi(a7) ?? (oi(n) ?? ap(|+n, a6| oi(a6) ?? (oi(n) ?? ap(|+n, a5| oi(a5) ?? (oi(n) ?? ap(|+n, a4| oi(a4) ?? (oi(n) ?? ap(|+n, a3| oi(a3) ?? (oi(n) ?? ap(|+n, a2| oi(a2) ?? (oi(n) ?? ap(|+n, a1| oi(a1) ?? (1), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n)), n))
+
+test "closure depth 24: par.map", "2", seeds: 20
+  # A `par.map` closure, 24 deep, over one element (two would make 2^24 tasks).
+  use std.par
+
+  t = String("a")
+  n = t.len
+  print(n + par.map(?[1], |x24| x24 + par.map(?[1], |x23| x23 + par.map(?[1], |x22| x22 + par.map(?[1], |x21| x21 + par.map(?[1], |x20| x20 + par.map(?[1], |x19| x19 + par.map(?[1], |x18| x18 + par.map(?[1], |x17| x17 + par.map(?[1], |x16| x16 + par.map(?[1], |x15| x15 + par.map(?[1], |x14| x14 + par.map(?[1], |x13| x13 + par.map(?[1], |x12| x12 + par.map(?[1], |x11| x11 + par.map(?[1], |x10| x10 + par.map(?[1], |x9| x9 + par.map(?[1], |x8| x8 + par.map(?[1], |x7| x7 + par.map(?[1], |x6| x6 + par.map(?[1], |x5| x5 + par.map(?[1], |x4| x4 + par.map(?[1], |x3| x3 + par.map(?[1], |x2| x2 + par.map(?[1], |x1| x1 + 1).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len).len)
+
+test "closure depth 24: task.isolate", "26", seeds: 20
+  # A `task.isolate` closure, 24 deep.
+  use std.task
+
+  t = String("a")
+  n = t.len
+  print(n + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + (task.isolate(|| 1 + 1) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0)) catch 0))
+
+test "closure depth 24: control argp", "2"
+  # A closure argument to a function that is not generic, 24 deep.
+  fun apply(f: ?fun(Int) -> Int, x: Int) -> Int
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(apply(|b24| apply(|b23| apply(|b22| apply(|b21| apply(|b20| apply(|b19| apply(|b18| apply(|b17| apply(|b16| apply(|b15| apply(|b14| apply(|b13| apply(|b12| apply(|b11| apply(|b10| apply(|b9| apply(|b8| apply(|b7| apply(|b6| apply(|b5| apply(|b4| apply(|b3| apply(|b2| apply(|b1| b1 + 1, b2), b3), b4), b5), b6), b7), b8), b9), b10), b11), b12), b13), b14), b15), b16), b17), b18), b19), b20), b21), b22), b23), b24), n))
+
+test "closure depth 24: control iic", "25"
+  # A closure called where it is written, 24 deep.
+  t = String("a")
+  n = t.len
+  print((|+n, a24: Int| a24 + (|+n, a23: Int| a23 + (|+n, a22: Int| a22 + (|+n, a21: Int| a21 + (|+n, a20: Int| a20 + (|+n, a19: Int| a19 + (|+n, a18: Int| a18 + (|+n, a17: Int| a17 + (|+n, a16: Int| a16 + (|+n, a15: Int| a15 + (|+n, a14: Int| a14 + (|+n, a13: Int| a13 + (|+n, a12: Int| a12 + (|+n, a11: Int| a11 + (|+n, a10: Int| a10 + (|+n, a9: Int| a9 + (|+n, a8: Int| a8 + (|+n, a7: Int| a7 + (|+n, a6: Int| a6 + (|+n, a5: Int| a5 + (|+n, a4: Int| a4 + (|+n, a3: Int| a3 + (|+n, a2: Int| a2 + (|+n, a1: Int| a1 + 1)(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))(n))
+
+test "closure depth 24: control fbonly", "1"
+  # `??` without closures, 24 deep.
+  fun oi(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  t = String("a")
+  n = t.len
+  print(oi(n) ?? (oi(24) ?? (oi(n) ?? (oi(23) ?? (oi(n) ?? (oi(22) ?? (oi(n) ?? (oi(21) ?? (oi(n) ?? (oi(20) ?? (oi(n) ?? (oi(19) ?? (oi(n) ?? (oi(18) ?? (oi(n) ?? (oi(17) ?? (oi(n) ?? (oi(16) ?? (oi(n) ?? (oi(15) ?? (oi(n) ?? (oi(14) ?? (oi(n) ?? (oi(13) ?? (oi(n) ?? (oi(12) ?? (oi(n) ?? (oi(11) ?? (oi(n) ?? (oi(10) ?? (oi(n) ?? (oi(9) ?? (oi(n) ?? (oi(8) ?? (oi(n) ?? (oi(7) ?? (oi(n) ?? (oi(6) ?? (oi(n) ?? (oi(5) ?? (oi(n) ?? (oi(4) ?? (oi(n) ?? (oi(3) ?? (oi(n) ?? (oi(2) ?? (oi(n) ?? (oi(1) ?? (1)))))))))))))))))))))))))))))))))))))))))))))))))
+
+fail "closure depth 6, an error: argg", "operator `+` requires numeric operands; got `Bool`", errors: 1
+  # An error in the innermost closure is reported once, as by a check that keeps nothing.
+  fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(ap(|b6| ap(|b5| ap(|b4| ap(|b3| ap(|b2| ap(|b1| b1 + true, b2), b3), b4), b5), b6), n))
+
+fail "closure depth 6, an error: fbg", "type mismatch: expected `Int`, got `Bool`", errors: 1
+  # The same in a `??` fallback given to a generic call.
+  fun oi(n: Int) -> Int?
+    return none if n > 0
+    n
+
+  fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+    f(x)
+
+  t = String("a")
+  n = t.len
+  print(oi(n) ?? ap(|+n, a6| oi(a6) ?? (oi(n) ?? ap(|+n, a5| oi(a5) ?? (oi(n) ?? ap(|+n, a4| oi(a4) ?? (oi(n) ?? ap(|+n, a3| oi(a3) ?? (oi(n) ?? ap(|+n, a2| oi(a2) ?? (oi(n) ?? ap(|+n, a1| oi(a1) ?? (true), n)), n)), n)), n)), n)), n))
+
+fail "closure depth 6, an error: par.map", "operator `+` requires numeric operands; got `Bool`", errors: 1
+  # The same in a `par.map` closure.
+  use std.par
+
+  t = String("a")
+  n = t.len
+  print(n + par.map(?[1, 2], |x6| x6 + par.map(?[1, 2], |x5| x5 + par.map(?[1, 2], |x4| x4 + par.map(?[1, 2], |x3| x3 + par.map(?[1, 2], |x2| x2 + par.map(?[1, 2], |x1| x1 + true).len).len).len).len).len).len)
+
+test "closure context: a capture in `new x = ...` reads the earlier `x`", "10\n11"
+  # A closure body starts from a clean context, but which names are
+  # still being declared is not context: `|+x|` in the value of
+  # `new x = ...` captures the `x` before it.
+  fun ap[T](x: Int, f: ?fun(Int) -> T) -> T
+    f(x)
+
+  x = 10
+  print(x)
+  new x = ap(1, |+x, b| x + b)
+  print(x)
+
+test "closure context: the same at a plain call", "10\n11"
+  fun ap(f: ?fun(Int) -> Int) -> Int
+    f(1)
+
+  x = 10
+  print(x)
+  new x = ap(|+x, b| x + b)
+  print(x)
+
+test "closure context: a capture in `new q, r = ...`", "100\n101\n102"
+  fun two(f: ?fun(Int) -> Int) -> (Int, Int)
+    return f(1), f(2)
+
+  q = 100
+  print(q)
+  new q, r = two(|+q, b| q + b)
+  print(q)
+  print(r)
+
+test "closure context: a copy and a view captured in `new`", "3\n6\nab\n2"
+  fun run(f: ?fun() -> Int) -> Int
+    f()
+
+  fun name(f: ?fun() -> Int) -> Int
+    f()
+
+  x = 3
+  print(x)
+  new x = run(|+x| x * 2)
+  print(x)
+  y = "ab"
+  print(y)
+  new y = name(|?y| y.len)
+  print(y)
