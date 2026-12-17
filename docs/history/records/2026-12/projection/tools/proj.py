@@ -21,10 +21,10 @@ Families:
   bp.*     the B+ corpus (bplus/gen.py, patched by bplus/patch.py), the rows the rule changes and a sample of the rest
   bptrap.* the B+ traps (bplus/traps.py), relabelled
 
-Running it (every shard through Ripsaw; METE_INDEX and METE_COUNT are the names kept from mete):
+Running it (every shard through Ripsaw, which sets RIPSAW_INDEX and RIPSAW_COUNT):
   python3 proj.py corpus.jsonl && python3 traps.py traps.jsonl && cat corpus.jsonl traps.jsonl > all.jsonl
-  ripsaw run -l rig:proj -n 8 -t 40m -- sh -c 'METE_INDEX=$RIPSAW_INDEX METE_COUNT=$RIPSAW_COUNT python3 chk.py all.jsonl out/now BIN'
-  cat out/now.0* > out/now.res
+  ripsaw run -l rig:proj -n 8 -t 40m -- python3 chk.py all.jsonl out/now BIN
+  cat out/now.[0-9]* > out/now.res
   python3 sanity.py all.jsonl out/now.res final.jsonl       # v0.7.2: want_now, and each pair's `?` twin; marks `drop`
   The builder: the same chk.py run with a rule-on BIN, then judge.py final.jsonl RES --proj (skip rows with `drop`),
   run.py (sanitizer + --release; accepted rows must print what their twin printed), zig.py (same Zig for each pair).
