@@ -1734,6 +1734,9 @@ pub fn inVarStorage(self: *const Checker, e: Sexp) bool {
         else => if (types.holdsElems(self, ty)) return false,
     };
     if (e.isKind(.member) or e.isKind(.index)) return inVarStorage(self, ir.get(e, .object));
+    // A loop's element bound where the source holds it (`in_slot`) is
+    // stored in the source, whose loans cover it.
+    if (resolvePlace(self, e)) |p| if (self.vars.items[p.root].in_slot != null) return false;
     return true;
 }
 

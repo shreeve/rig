@@ -18,13 +18,14 @@ the `rig` to check with).
 
 ## Unreleased
 
+### Added
+
+- **A loop over a read view keeps a view of a plain-data element** (SPEC "Names a header binds", owner-approved for 0.7.5): `for x in xs` over a `?[3]Int`, a `[]Int`, a `?List[Int]`, or `?xs` binds a concrete element that copies (a number, a plain object, an array, an optional of one, a mask) where it stands when the body writes `?x` or a view of a part of it, so `return ?x`, `return ?x.v`, `k = ?row[1..]` past the loop, and `!out.push(?x)` are accepted at `Int` as they already were at a generic `T: Copy`. Bare uses still read the value; a source the header makes, a by-value or local array, an iterator, and a bare keep stay rejected. Non-breaking.
+- **A module constant's name in a payload tests the field:** `.circle(K)` and `.circle(r: K)` match a circle whose `r` holds `K`'s value, in `match`, in `matches`, and under `match !s` and `match <s`, as `.circle(2)` does; the constant is held to a constant pattern's rules (an integer, a `Bool`, or an enum value Rig knows when it checks the program, of the field's type) and binds nothing. `.circle(:K)` still names the field. 0.7.4 rejected every such program, so none that built changes meaning.
+
 ### Breaking
 
 - **The keeps the header-names rule missed take their `?`** (CORE §2, "When a header reads something you own or can write with no `?`"): a text element a chain's `find`, `min`, `max`, `min_by`, or `max_by` gives over an owner, a field, a slice, or a held write view (`if xs.find(f) as v` / `k = v` of an `xs: List[String]`); a part of a call's view of an owner kept in a name declared before the header (`match pass_xs(xs)[0]` / `v => k = v`); a `!` header's name as a branch of a value that meets as a read view (`keep = if !op as v` / `v` / `else ?dp`); and a header over a name another header bound that owns what it took (`if mko() as v0`, `while !xs.pop() as v0`, `for v0 in <xs`) or is a write view (`if !o as v0`, `for v0 in !xs`), read bare as a local is (`match v0` / `v1 => k = tail(v1)`, `v0.find(f) as w`). 0.7.4 accepted each with no mark; each is now an error with an exact fix, and the marked program emits the same Zig. Of test/views's programs, 256 are newly rejected. Over a read view the names are read views and stay accepted: `@xs.find(f)` in a `?@` method, `qb.xs.find(f)` of a `qb: ?Box`, `match pass_xs(vw)[0]` of a `vw = ?xs`. std, the docs' examples, examples/, bench/, Trig, and loco need no change. `tools/migrate-marks.sh --apply PATH` writes the `?`s ([MIGRATING-0.7](docs/MIGRATING-0.7.md#the-keeps-074-let-stand-bare-075)).
-
-### Added
-
-- **A module constant's name in a payload tests the field:** `.circle(K)` and `.circle(r: K)` match a circle whose `r` holds `K`'s value, in `match`, in `matches`, and under `match !s` and `match <s`, as `.circle(2)` does; the constant is held to a constant pattern's rules (an integer, a `Bool`, or an enum value Rig knows when it checks the program, of the field's type) and binds nothing. `.circle(:K)` still names the field. 0.7.4 rejected every such program, so none that built changes meaning.
 
 ### Fixed
 

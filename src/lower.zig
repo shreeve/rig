@@ -3922,17 +3922,42 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
     if (mode == .write or mode == .move or source.isKind(.@"..") or forConsumes(ctx, loop)) return false;
     const sym = ctx.symbolOf(ir.For.@"var"(loop)) orelse return false;
     const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
-    if (sema.isViewType(ctx, bound) or sema.moves(ctx, bound) != .depends) return false;
+    if (sema.isViewType(ctx, bound)) return false;
+    // A type parameter's element, whose copy depends on the instance; or
+    // plain data over a read view (`for x in xs` of a `?[3]Int`, `[]Int`,
+    // `?List[Int]`, or `?a`): `?x` views the slot, as `?xs[i]` does (SPEC
+    // "Names a header binds"), so a body that writes `?x` reads the
+    // element where it is.
+    const moves = sema.moves(ctx, bound);
+    const over_view = moves == .no and (mode == .read or sema.isViewType(ctx, typeOf(ctx, source) orelse return false));
+    if (moves != .depends and !over_view) return false;
     // An array the header makes is the loop's own.
     const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
-    return !made and (ctx.symbols.items[sym].flags.kept_bare or writesViewOf(ctx, ir.For.body(loop), sym));
+    return !made and ((moves == .depends and ctx.symbols.items[sym].flags.kept_bare) or writesViewOf(ctx, ir.For.body(loop), sym));
 }
 
 /// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
+/// A view the element already holds, `?x.hv` of a field `hv: ?String`, is
+/// that view forwarded, not one of the slot, as bare `x.hv` is, so the two
+/// emit the same Zig.
 fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
     if (node != .list) return false;
-    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym) return true;
+    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym and !forwardsHeldView(ctx, ir.Read.operand(node))) return true;
     for (node.items()) |c| if (writesViewOf(ctx, c, sym)) return true;
+    return false;
+}
+
+/// Whether a field on `path` holds a view, or an optional one: `x.hv`,
+/// `x.hv[1..]` of `hv: ?String` or `hv: (?String)?`. Only a field counts:
+/// `x.arr[1..]` makes a view of the slot's own array.
+fn forwardsHeldView(ctx: *const SemContext, path: Sexp) bool {
+    var p = path;
+    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
+        if (!p.isKind(.member)) continue;
+        var t = typeOf(ctx, p) orelse continue;
+        while (ctx.types.get(t) == .optional) t = ctx.types.get(t).optional;
+        if (sema.isViewType(ctx, t)) return true;
+    }
     return false;
 }
 
