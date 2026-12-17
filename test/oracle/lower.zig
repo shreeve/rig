@@ -1810,6 +1810,12 @@ const Lowerer = struct {
             .read_view, .write_view, .string_view, .slice => if (views_string or (self.ctx.types.get(xv.ty) != .string_view and (stored == null or stored.? != xv.ty))) {
                 const mode: core.Mode = if (self.ctx.types.get(xv.ty) == .write_view) .write else .read;
                 const loan = try self.newLoan(self.rootPlace(h.v), mode, false, h.pos);
+                // A slice (a rest) or a `?String` views the held value's
+                // elements or bytes, as `viewPlace` makes it.
+                self.f.loans.items[loan].pointer = switch (self.ctx.types.get(xv.ty)) {
+                    .slice, .string_view => false,
+                    else => true,
+                };
                 try self.emit(.{ .pos = h.pos, .what = .view, .reads = try self.one(h.v), .def = x, .loan = loan, .access = .{ .root = h.v, .kind = if (mode == .read) .read else .write } });
                 return;
             },
@@ -1993,6 +1999,12 @@ const Lowerer = struct {
                 .slice_pattern => for (ir.SlicePattern.elems(pattern)) |el| {
                     const rest = el.isKind(.rest_pattern);
                     try self.bindHeld(rig.sliceBinding(el), h, if (rest) null else self.elementOf(sema.unwrapViews(self.ctx, h.ty)));
+                    // The rest slices the subject's elements: the loans of
+                    // the views the header reads it through are on what
+                    // the slice views, and an element reached through it
+                    // carries them (Core s3, s5), as a slice a call
+                    // returned does (`unpointViews`).
+                    if (rest) self.unpointViews(h.v, 8);
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
