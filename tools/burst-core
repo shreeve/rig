@@ -31,8 +31,10 @@
 # The generated ownership tests (views, views-full) keep their scratch on
 # /tmp, burst's tmpfs, not on ZFS: RIG_VIEWS_DIR is /tmp/rig-views-SHA10-PID,
 # and each shard's TMPDIR (its programs and builds) is under it. test/rig.rip
-# runs the shards under the label rig:views, at most 16 at a time (a shard
-# blocked on disk counts as no CPU, so the pool would start more). The
+# runs the shards under the label rig:views, at most RIG_VIEWS_MAX at a time
+# (default 32; about 0.3 GB of tmpfs per live shard; RIG_VIEWS_MAX=16 drops
+# it back if disk IO pressure or RAM climbs; a shard blocked on disk counts
+# as no CPU, so the pool would start more). The
 # views-full report reads the tmpfs folder. A finished run deletes it on
 # exit. A stopped run copies the findings so far (out/ and passed/) into
 # the clone it keeps (.zig-cache/rig-tests/views) and leaves the folder,
@@ -85,6 +87,8 @@ for v in /tmp/rig-views-*; do
   rm -rf -- "${v:?}"
 done
 export RIG_VIEWS_DIR=/tmp/rig-views-$S10-$$
+export RIG_VIEWS_MAX=${RIG_VIEWS_MAX:-32}
+[[ $RIG_VIEWS_MAX =~ ^[1-9][0-9]*$ ]] || { echo "burst-core: RIG_VIEWS_MAX must be a positive integer" >&2; return 2; }
 mkdir -m 700 "$RIG_VIEWS_DIR" || return 1
 # The EXIT trap retains a directory while a submission is in flight or
 # the driver cannot confirm completion. A returned setup call or a

@@ -63,7 +63,8 @@ Each arm compared reads the same export.
 On burst, `tools/burst-core` keeps the generated ownership tests'
 scratch off ZFS: `RIG_VIEWS_DIR` is `/tmp/rig-views-SHA10-PID` on the
 tmpfs, and each shard's `TMPDIR` is under it. `test/rig.rip` runs the
-views shards under the label `rig:views`, at most 16 at a time, since a
+views shards under the label `rig:views`, at most `RIG_VIEWS_MAX` at a time (default 32; `RIG_VIEWS_MAX=16` drops it
+back if burst's disk IO pressure or RAM climbs), since a
 shard blocked on disk counts as no CPU and the pool would keep starting
 more (burst once reached load 520 that way). A finished run deletes
 the folder; a stopped one copies the findings into the clone it keeps

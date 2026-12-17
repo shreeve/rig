@@ -120,7 +120,9 @@ burst is stopped almost all the time and costs money while up.
   exception is scratch that many tasks write at once: burst-core puts
   the generated ownership tests' (`RIG_VIEWS_DIR`, each shard's
   `TMPDIR`) on the tmpfs `/tmp` (95 GB, lost on poweroff), and their
-  shards run under `rig:views`, at most 16 at a time: 190 shards on ZFS
+  shards run under `rig:views`, at most `RIG_VIEWS_MAX` at a time (default 32, about 0.3 GB of tmpfs per
+  live shard; `RIG_VIEWS_MAX=16` drops it back if burst's disk IO pressure or
+  RAM climbs): 190 shards on ZFS
   once blocked on I/O at load 520, which Ripsaw counts as no CPU.
   Release builds fill the build store: scripts call `store-trim`
   (tools/store-trim) to keep it at 40 GB. A build that fails with no
