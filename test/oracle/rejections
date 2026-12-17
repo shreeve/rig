@@ -4530,7 +4530,6 @@ list.write_held.clone run
 list.write_held.ctor run
 list.write_held.move run
 test/reject/probes/review-cell-mark-1-p23_wv_holder_take.rig f
-test/reject/probes/review-cell-mark-1-p23_wv_holder_take.rig f
 test/reject/probes/review-std-b8.rig main
 test/reject/probes/review-stdjson-dangle_drop.rig main
 test/reject/probes/review-stdjson-dangle_loop.rig main
