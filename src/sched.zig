@@ -11539,6 +11539,11 @@ test "a batch the watcher reads from a short-fibered worker's poller is not kept
 
 test "the rest of a batch a worker keeps while its first fiber computes is taken by the watcher" {
     if (builtin.target.os.tag != .macos and builtin.target.os.tag != .linux) return error.SkipZigTest;
+    // Timed by no clock: on a loaded machine the watcher's thread wakes
+    // when the kernel runs it, however late. What the watcher owes is to
+    // take the rest while the first fiber still computes; a batch left
+    // in its holder's ring waits for that fiber's end, which here comes
+    // only at the limit.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
@@ -11547,21 +11552,27 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
         var set = std.atomic.Value(bool).init(false);
         var asleep = std.atomic.Value(bool).init(false);
         var on_zero = std.atomic.Value(bool).init(false);
-        var wrote_at: i96 = 0;
-        /// How long after the bytes were written the reader that did not
-        /// compute ran.
-        var other_after = std.atomic.Value(i64).init(-1);
+        /// Whether the reader that did not compute ran, and on worker 1.
+        var other_ran = std.atomic.Value(bool).init(false);
+        var other_on_one = std.atomic.Value(bool).init(false);
+        /// Whether it ran while the first still computed.
+        var taken = std.atomic.Value(bool).init(false);
         var turn = std.atomic.Value(u32).init(0);
         const Unit = struct {};
-        /// The first reader to run computes 300 ms, making no check; the
-        /// other notes when it ran.
+        /// The first reader to run computes, making no check, until the
+        /// other has run, or for 2 s at most: the limit only ends a run
+        /// whose rest is never taken. The other notes where it ran.
         fn reader(_: *Unit, r: *Registration) u8 {
             _ = waitReady(r, Registration.readable, edges(r, Registration.readable), null, false);
             if (turn.fetchAdd(1, .seq_cst) == 0) {
                 on_zero.store(me() == &workersNow()[0], .seq_cst);
-                const until = nowNs() + 300 * std.time.ns_per_ms;
-                while (nowNs() < until) std.atomic.spinLoopHint();
-            } else other_after.store(@intCast(nowNs() - wrote_at), .seq_cst);
+                const give_up = nowNs() + 2 * std.time.ns_per_s;
+                while (!other_ran.load(.seq_cst) and nowNs() < give_up) std.atomic.spinLoopHint();
+                taken.store(other_ran.load(.seq_cst), .seq_cst);
+            } else {
+                other_on_one.store(me() == &workersNow()[1], .seq_cst);
+                other_ran.store(true, .seq_cst);
+            }
             return 0;
         }
         fn waitingNow() u32 {
@@ -11588,7 +11599,6 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
                 std.atomic.spinLoopHint();
             }
             asleep.store(ws[0].idle.load(.seq_cst) != 0, .seq_cst);
-            wrote_at = nowNs();
             for (fds) |p| _ = std.posix.system.write(p[1], "x", 1);
             return 0;
         }
@@ -11600,7 +11610,9 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
                 turn.store(0, .seq_cst);
                 asleep.store(false, .seq_cst);
                 on_zero.store(false, .seq_cst);
-                other_after.store(-1, .seq_cst);
+                other_ran.store(false, .seq_cst);
+                other_on_one.store(false, .seq_cst);
+                taken.store(false, .seq_cst);
                 for (0..2) |i| {
                     fds[i] = testPipe();
                     regs[i] = register(fds[i][0]).?;
@@ -11633,8 +11645,8 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
     var dummy: u8 = 0;
     runMain(&dummy, Run.first0, s.top(), .{});
     try std.testing.expect(Run.set.load(.seq_cst));
-    try std.testing.expect(Run.other_after.load(.seq_cst) >= 0);
-    try std.testing.expect(Run.other_after.load(.seq_cst) < 5 * std.time.ns_per_ms);
+    try std.testing.expect(Run.taken.load(.seq_cst));
+    try std.testing.expect(Run.other_on_one.load(.seq_cst));
 }
 
 fn testSleepReal(ms: u64) u64 {
