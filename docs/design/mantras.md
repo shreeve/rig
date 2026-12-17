@@ -70,6 +70,11 @@ mutation shows at the place it happens, as a sigil or a call.
 **No hidden cost.** No garbage collector, no hidden allocation, no hidden
 reference counting, no silent control flow.
 
+**The complexity of an expression never changes its ownership rules.**
+Nesting, an intermediate call, a `match`, and control flow obey the same
+rules as the plain case; a program accepted or rejected only because of
+its depth is a bug.
+
 **A marker asks for speed, never for meaning.** `inline fun`,
 `called fun`, and a block's first line `rarely` change where the code
 lands, not what it does; a program means the same with every marker
