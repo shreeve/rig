@@ -20,7 +20,7 @@ the `rig` to check with).
 
 ### Added
 
-- **A loop over a read view keeps a view of a plain-data element** (SPEC "Names a header binds", owner-approved for 0.7.5): `for x in xs` over a `?[3]Int`, a `[]Int`, a `?List[Int]`, or `?xs` binds a concrete element that copies (a number, a plain object, an array, an optional of one, a mask) where it stands when the body writes `?x`, so `return ?x`, `k = ?x` past the loop, and `!out.push(?x)` are accepted at `Int` as they already were at a generic `T: Copy`. Bare uses still read the value; a source the header makes, a by-value or local array, an iterator, and a bare keep stay rejected. Non-breaking.
+- **A loop over a read view keeps a view of a plain-data element** (SPEC "Names a header binds", owner-approved for 0.7.5): `for x in xs` over a `?[3]Int`, a `[]Int`, a `?List[Int]`, or `?xs` binds a concrete element that copies (a number, a plain object, an array, an optional of one, a mask) where it stands when the body writes `?x` or a view of a part of it, so `return ?x`, `return ?x.v`, `k = ?row[1..]` past the loop, and `!out.push(?x)` are accepted at `Int` as they already were at a generic `T: Copy`. Bare uses still read the value; a source the header makes, a by-value or local array, an iterator, and a bare keep stay rejected. Non-breaking.
 
 ### Breaking
 

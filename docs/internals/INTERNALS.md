@@ -1852,7 +1852,8 @@ the `?String`, and emit writes each as the String's `.bytes()`:
   `?xs`), walks the elements by address
   (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
   gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
-  may outlive the pass;
+  may outlive the pass; a slice of such an element is stored in the
+  source, so it takes no frame loan on `x` (`transfer.inVarStorage`);
 - a payload binding of a String field, `.full(t)`, is `t = ?payload.t[..]`,
   bound by address (`viewsStringBytes`, `lower.payloadByAddress`), and
   the ownership checker gives it the `read` ref a view of a field has,

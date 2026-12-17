@@ -3553,8 +3553,9 @@ const Lowerer = struct {
         // that is a view carries. One of a value the loop holds is viewed
         // in `x`, whose loan ends with the iteration.
         // So is a copy of plain data a read loop binds over what a view
-        // walks (`slot_elems`), at any type.
-        const loop_copy = p.path.len == 0 and mode == .read and self.loop_elems.contains(p.root) and (self.genericLoopCopy(p.root) or self.slot_elems.contains(p.root));
+        // walks (`slot_elems`), at any type, and a part of one (`?x.v`, `?x[1..]`).
+        const loop_copy = mode == .read and self.loop_elems.contains(p.root) and
+            ((p.path.len == 0 and self.genericLoopCopy(p.root)) or self.slot_elems.contains(p.root));
         if (loop_copy) {
             if (self.loop_elems.get(p.root).?) |walked| {
                 const t = try self.viewTemp(ty, kind, pos);

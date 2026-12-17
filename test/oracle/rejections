@@ -2730,9 +2730,7 @@ test/reject/probes/review-place-b1-p014_global_whole.rig main
 test/reject/probes/review-place-b14-n003_readptr_from_wb.rig main
 test/reject/probes/review-place-b2-q019_range_of_temp.rig main
 test/reject/probes/review-printlow-add-alias-box.rig main
-test/reject/probes/review-revamp-checkers-p-a1.rig main
 test/reject/probes/review-revamp-checkers-p-a4.rig first
-test/reject/probes/review-revamp-checkers-p-a5.rig rows
 test/reject/probes/review-revamp-checkers-p-b1.rig main
 test/reject/probes/review-revamp-checkers-p-b2.rig f
 test/reject/probes/review-revamp-checkers-p-b3.rig f
@@ -2859,7 +2857,6 @@ test/reject/probes/review-step3-m10_held_base_views.rig main
 test/reject/probes/review-step3-m11_held_base_views2.rig main
 test/reject/probes/review-step3-m12_held_base_views_ifas.rig main
 test/reject/probes/review-step3-o05_plain_payload_escape.rig inner
-test/reject/probes/review-step3-o06_loop_elem_escape.rig first
 test/reject/probes/review-step3-o07_ifas_plain_escape.rig get
 test/reject/probes/review-step3-r2-gen03_payload_box.rig main
 test/reject/probes/review-step3-r2-n12_view_escape_then_mutate.rig main
@@ -2947,7 +2944,6 @@ test/reject/probes/review-step45-r2-d12_repoint_after_push_through.rig main
 test/reject/probes/review-step45-r2-d14_repoint_view_copy_read.rig main
 test/reject/probes/review-step45-r2-d15_repoint_closure_moved_w.rig main
 test/reject/probes/review-step45-r2-e10_swap_in_loop.rig sw
-test/reject/probes/review-step45-r2-e16b_view_of_loop_copy_escape_int.rig lastint
 test/reject/probes/review-step45-s03_repoint_slice_then_old_push_live.rig main
 test/reject/probes/review-step45-t02_remove_string_view.rig main
 test/reject/probes/review-step45-t03_vec_views_moved_in_struct_returned.rig main
@@ -3140,8 +3136,6 @@ test/reject/probes/sb-r_same4.rig main
 test/reject/probes/seams-mprobes-m12.rig main
 test/reject/probes/static-owned_closure_string_param.rig later
 test/reject/probes/stdlib-rig-g2_vec_owning_index.rig main
-test/reject/probes/syntax-review-complete-g1.rig Map.get
-test/reject/probes/syntax-review-complete-g8.rig first
 test/reject/probes/syntax-review-designer-p17_split.rig main
 test/reject/probes/syntax-review-designer-p32_getmut_two.rig main
 test/reject/probes/syntax-review-symmetry-p_swap_elems.rig main
@@ -3741,7 +3735,6 @@ test/reject/ownership/slice_push_while_live.rig main
 test/reject/ownership/slice_return_array_copy.rig f
 test/reject/ownership/slice_return_array_copy.rig g
 test/reject/ownership/slice_return_array_copy.rig main
-test/reject/ownership/slice_return_array_copy.rig rows
 test/reject/ownership/slice_return_local.rig f
 test/reject/ownership/slice_temporary_kept.rig main
 test/reject/ownership/slice_write_while_live.rig main
@@ -5481,7 +5474,6 @@ test/reject/ownership/names_h98_d_choice.rig main
 test/reject/ownership/names_h98_d_fld.rig main
 test/reject/ownership/names_h98_d_fld2.rig main
 test/reject/ownership/names_h98_d_grid.rig main
-test/reject/ownership/names_h98_d_grid2.rig main
 test/reject/ownership/names_h98_d_grid3.rig main
 test/reject/ownership/names_h98_d_guard.rig main
 test/reject/ownership/names_h98_d_list_arr.rig main
@@ -5772,3 +5764,13 @@ test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_h
 test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_header,_the_owner_dropped_while_it_is_kept.rig main
 test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_header,_stored_past_the_owner.rig main
 test/reject/ownership/`find`_over_a_name_a_`for_..._in_!xss`_binds,_`?`_on_the_header,_returned_past_the_owner.rig pick
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_b_made
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_c_byvalue
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_d_local_array
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_e_local_list
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_f_shared_list
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_g_iter
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_h_write_source_kept
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_i_write_in_body
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_n_local_list_kept
+test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_a_copy_elem
