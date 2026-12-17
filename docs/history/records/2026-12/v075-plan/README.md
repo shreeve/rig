@@ -18,6 +18,8 @@ spec).
 | File | What |
 |---|---|
 | [PLAN.md](PLAN.md) | The owner-approved plan: items 1-10, closing 0.7.x, process, the scout's results, item 1's findings, the design's approval |
+| [ACCEPTANCE.md](ACCEPTANCE.md) | What "done" means for each remaining item, in HANDOFF's order: scope, the failing cases and gates, the docs to change, the bars and how they are measured |
+| [DIAGNOSTICS.md](DIAGNOSTICS.md) | Item 5: every outstanding error-message problem, with its reproduction and source, and whether it belongs in 0.7.5 |
 | [DESIGN-propagation.md](DESIGN-propagation.md) | Items 2-4 as one design, read-view propagation across value-producing expressions; its first page is the owner's, with six decisions, approved at their defaults on 2026-12-15 |
 | [REVIEW-design-soundness.md](REVIEW-design-soundness.md), [REVIEW-design-usability.md](REVIEW-design-usability.md) | The two independent reviews of that design; the design's section 8 answers them |
 | [MISSING-MARKS.md](MISSING-MARKS.md) | Item 1: the 388 programs main accepts without the `?` they need, by cause, and their migration |

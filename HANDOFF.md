@@ -118,6 +118,9 @@ never change the ownership rules governing it", and "be relentless
 about performance without becoming prisoners of arbitrary
 performance thresholds" (correctness, simplicity, predictable
 ownership, and the speed of the programs users run come first).
+Each item's scope, done list and bars are in
+[ACCEPTANCE.md](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md),
+one section per item below.
 
 1. **Release blocker: the inlining count (slow-rows row 9b).** A
    projected read still counts as an operation in `accounts.zig`, so 11
@@ -168,7 +171,9 @@ ownership, and the speed of the programs users run come first).
    review's
    [M1](docs/history/records/2026-12/projection/reviews/REVIEW-final.md#m1-the-oracle-accepts-a-generic-body-that-returns-a-match-binding-viewing-a-local-this-predates-1f0fe9331).
 8. **Item 5,** every outstanding diagnostic (plus #1524's L1: a header
-   fix over a Map chain quotes the file from line 1, as on 0.7.4);
+   fix over a Map chain quotes the file from line 1, as on 0.7.4): the
+   list, with reproductions and what can wait, is
+   [DIAGNOSTICS.md](docs/history/records/2026-12/v075-plan/DIAGNOSTICS.md);
    **item 9,** the earlier handoffs' open rows
    ([SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md)).
 9. **Remove `RIG_PROJECTION=0`,** then rerun
