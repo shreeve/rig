@@ -145,7 +145,7 @@ main's diagnostic, once, at the same place (the three `fail` cases).
 | verify mode over every program with a closure (`equiv_closures.py`'s corpus) | 2,060 | check | 0 mismatches; no hits once leaves are left out, but the 8 depth-24 programs, which time out in verify mode since each hit walks again |
 | verify mode on the depth-8 programs | 11 | check | 0 mismatches in 234 to 223,927 hits each |
 | the review's probes (`task3/review-probes`, p1–p9) | 9 | check, `--facts`, `--facts=sema`, emit, verify | 0; p7 was the `dropTail` MISMATCH before the tree hash |
-| `tools/equiv.py` in full, main against this PR | see the PR | all sections | |
+| `tools/equiv.py` in full, main against this PR (`--no-cache`) | 15,100 | every section | 36, none from the memo: 27 `pkg` only, an embedded file's temporary path (each compiler's run has its own temp dir); #1532's 6 cases and probe (main fails to emit, or accepted them); depth-24 `fb` and `fbg` (main does not finish) |
 
 **Check cost (pup, `instructions:u` of `rig check`, CPU 6, 15 shuffled
 rounds, an A/A arm, paired 95% CIs; not solo, as an emdb VM gate held
