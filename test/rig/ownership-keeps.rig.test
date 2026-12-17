@@ -1289,7 +1289,7 @@ test "keeps a Map's and a Set's views by their signatures", '''
   set_views()
   edit_then_put()
 
-fail "keeps a Map's and a Set's views past their keys", "cannot drop `s` while a read view of it is still in use", "cannot drop `s` while a read view of it is still in use", "cannot change `m` while a read view of it is still in use", "cannot drop `m` while a read view of it is still in use", errors: 6
+fail "keeps a Map's and a Set's views past their keys", "cannot drop `s` while a read view of it is still in use", "cannot drop `s` while a read view of it is still in use", "cannot change `m` while a read view of it is still in use", "cannot drop `m` while a read view of it is still in use", errors: 4
   # The sibling shapes: a key kept as a view outlives what it views, and
   # a value `get` views outlives a write or the drop of its Map.
   # oracle: key_dropped reject C4
