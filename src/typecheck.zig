@@ -471,6 +471,12 @@ pub const Checker = struct {
     spreads: std.ArrayList(rig.SpreadSite) = .empty,
     refused: std.AutoHashMapUnmanaged(u32, void) = .empty,
     rewrites_open: u32 = 0,
+    /// Closure bodies being checked with a parameter that has no type
+    /// yet, as inference tries a closure before the call's other
+    /// arguments bind its parameters: a rewrite found there is found from
+    /// types the body lacks, so it is not made, and what the check found
+    /// is dropped (`ClosureCheck.checkLambdaGiven`, `checkUnderMark`).
+    untyped_params: u32 = 0,
     /// The projection (`check/projection.zig`): the statement being
     /// checked, where a place stands is found; the nodes of each `?x` it
     /// made, which count as written ones; the object of the place it made
@@ -528,7 +534,8 @@ pub const Checker = struct {
     /// `NeverCheck.placeOf` has walked; one absent stands where a value is
     /// needed.
     places: std.AutoHashMapUnmanaged(parser.NodeId, NeverCheck.Place) = .empty,
-    /// The types inference found for arguments (`argType`).
+    /// The types inference found for arguments (`argType`); a closure
+    /// body's check has its own (`ClosureCheck.checkLambdaGiven`).
     arg_types: std.AutoHashMapUnmanaged(parser.NodeId, ArgFound) = .empty,
     /// The arguments `arg_types` holds, in the order it took them while a
     /// statement may be rewritten: those a check that found a rewrite
@@ -2613,6 +2620,23 @@ pub const Checker = struct {
         return result;
     }
 
+    /// How many rewrites of each kind the statements being checked have
+    /// found (`checkUnderMark`).
+    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize };
+
+    pub fn rewritesFound(self: *const Checker) Rewrites {
+        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len };
+    }
+
+    /// Forget the rewrites found since `found`, unmade.
+    pub fn dropRewrites(self: *Checker, found: Rewrites) void {
+        self.bytes.shrinkRetainingCapacity(found.bytes);
+        self.owned_strings.shrinkRetainingCapacity(found.owned);
+        self.chains.shrinkRetainingCapacity(found.chains);
+        self.prelude_calls.shrinkRetainingCapacity(found.prelude_calls);
+        self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
+    }
+
     /// `checkRewritten` of a statement that may be rewritten: under a
     /// mark, checked again as long as the check finds a rewrite.
     pub fn checkUnderMark(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
@@ -2644,6 +2668,11 @@ pub const Checker = struct {
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
             if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and !options) {
+                self.ctx.commit(m);
+                return result;
+            }
+            if (self.untyped_params > 0 and !options) {
+                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls });
                 self.ctx.commit(m);
                 return result;
             }

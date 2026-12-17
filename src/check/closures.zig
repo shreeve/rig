@@ -82,13 +82,21 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     const outer = self.scope;
     const prev = self.enter(node);
     const saved = self.body;
+    // A body is checked more than once (quietly, to learn its type, and
+    // then for real), and its parameters may take other types each time:
+    // the types found inside it, of its fallbacks and of its calls'
+    // arguments, are kept only while this check runs.
     const fallbacks = self.fallbacks;
     self.fallbacks = .{};
+    const arg_types = self.arg_types;
+    self.arg_types = .empty;
     defer {
         self.scope = prev;
         self.body = saved;
         self.fallbacks.types.deinit(self.ctx.allocator);
         self.fallbacks = fallbacks;
+        self.arg_types.deinit(self.ctx.allocator);
+        self.arg_types = arg_types;
     }
 
     for (captures) |cap| try checkCapture(self, cap, outer);
@@ -159,6 +167,20 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
         if (self.ctx.symbolOf(pn)) |pid| (try self.ctx.symbolMut(pid)).ty = pty;
         try self.ctx.recordType(pn, pty);
     }
+
+    // A parameter with no type yet (inference tries the closure before
+    // the call's other arguments bind it) leaves what is found from it
+    // unknown: the rewrites the body finds are dropped, and the check that
+    // knows the type finds them again (`Checker.untyped_params`).
+    const untyped = for (params.items) |pty| {
+        if (self.isPoison(pty)) break true;
+    } else false;
+    const found = self.rewritesFound();
+    if (untyped) self.untyped_params += 1;
+    defer if (untyped) {
+        self.untyped_params -= 1;
+        self.dropRewrites(found);
+    };
 
     if (want) |w| if (sema.returnsNothing(self.ctx, w.returns)) {
         // A closure that returns nothing has no value: its last line
