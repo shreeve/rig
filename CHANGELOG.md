@@ -36,6 +36,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- **A written `+(?place)` of a String clones the place, as `+place` does** (zig.py's twins): `+(?r.name)` made `rig.String.of(.{ r.name.bytes() })` where the projected `+r.name` makes `r.name.clone()`; a written `?` of a String member, element, or name now emits the same, so a written and an implied `?` make one code.
 - **The read-view projection no longer changes which functions are inlined** (slow-rows row 9b): the inlining size rule counted each `?` the projection makes as an operation, so 11 of Trig's functions changed `inline` status with the rule on. It now counts the place, as the rule-off build does, and a projected body's frame account (its operations, bytes and reach) is the rule-off one; no ownership verdict changes. Trig's rule-on Zig equals its `RIG_PROJECTION=0` Zig but for 4 temporaries whose drop does nothing.
 - **A call's view of its own arguments takes no statement slot** (slow-rows row 9b closed): an element read from a call whose result is a `[]T`, `?T`, or `?String` its `from` ties to its arguments (`@pragmas()[i].name == name`, with `pragmas(?@) -> []Pragma from @`) is read in place, not held in a slot whose drop does nothing (rule on and off). What the view points into still lives to the statement's end. Trig's rule-on Zig now equals rule-off's.
 
