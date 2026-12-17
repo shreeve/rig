@@ -452,6 +452,15 @@ and the oracle to match. Non-breaking."
 general bar, nothing slower by more than 0.15%, and the bench guards
 within 2% of `guard.txt` *(default; the owner may change)*.
 
+**Left after #1537** (the lead, 2026-12-17; neither is an escape):
+
+- *False rejection:* `k: H = r.h`, a typed copy of an object that holds
+  a view, is rejected where the untyped `k = r.hv` is accepted. Taking
+  it needs a path-level copy rule, not #1537's change.
+- *Oracle gap:* the reference checker accepts probe `b08` (a kept view,
+  then `!xs.clear()`), which the compiler rejects. The oracle is the
+  looser of the two here; item 7 owns it.
+
 **Sources:** [SWEEP-loop-views.md](SWEEP-loop-views.md),
 [PLAN.md](PLAN.md) (item 6, its adds), [SCOUT.md](SCOUT.md),
 [QINT-EXAMPLES.md](QINT-EXAMPLES.md),
