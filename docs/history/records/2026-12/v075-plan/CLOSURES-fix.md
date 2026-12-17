@@ -175,6 +175,13 @@ Each still checks in exponential time; measured on the Mac with this PR:
   the memo: `par.map` with an error in the innermost closure took 11.4 s
   at depth 10. (An `argg` chain with an error stops early: 0.03 s at 13.)
 - **Field-path captures.** Never kept (above).
+- **A module where a trial take dropped a report.** `noteTakeable`
+  drops its trial's diagnostics but not the reported-once sets the
+  report may have filled; the memo, which reads "no diagnostic" as
+  "nothing reported", is off for the rest of such a module
+  (`Checker.trial_reported`; the second review's L4). Taking the whole
+  trial back with a mark instead took back facts later checks read: 25
+  of the 800 fuzz programs were rejected with an internal error.
 - **`reduce`, `par.map`, `task.isolate` bodies that use `!`.** The plain
   trial reports an error, so it is never kept, and each level still costs
   3 checks: `par.map` 6.3 s, `task.isolate` 2.7 s, `reduce` 4.0 s at
