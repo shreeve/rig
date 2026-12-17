@@ -10311,20 +10311,21 @@ pub const Emitter = struct {
                 try self.emitBare(args[0]);
                 return self.w.writeAll(")");
             },
-            // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`).
+            // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`). A
+            // projected read on either side is its place, as in a comparison.
             .order => {
                 try self.w.writeAll(rt(.orderOf) ++ "(");
-                try self.emitExpr(ir.Member.object(callee));
+                try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
                 try self.w.writeAll(", ");
-                try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
+                try self.emitExpr(self.seeProjected(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
                 return self.w.writeAll(")");
             },
             // `rig.totalOrder(a, b)`: an `Order` (`Checker.floatCall`).
             .total_order => {
                 try self.w.writeAll(rt(.totalOrder) ++ "(");
-                try self.emitExpr(ir.Member.object(callee));
+                try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
                 try self.w.writeAll(", ");
-                try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
+                try self.emitExpr(self.seeProjected(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]));
                 return self.w.writeAll(")");
             },
             // `rig.hash(x)`, of the value self reaches.
