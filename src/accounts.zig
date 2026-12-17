@@ -447,7 +447,7 @@ const Walker = struct {
         const kids = rig.children(node);
         const by_child = o.args.len == kids.len;
         if (w.f.projected) return w.projectedArgs(o.args, node, kind, kids, by_child, slots);
-        for (o.args, 0..) |a, i| try w.expr(a, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+        for (o.args, 0..) |a, i| try w.expr(a, false, if (by_child) copiedIn(ctx, node, kind, kids[i]) else true, slots);
     }
 
     /// `expr`'s walk of the operands `args` of `node` in a projected body
@@ -460,7 +460,7 @@ const Walker = struct {
         const in_place = takesInPlace(w.ctx, node, kind);
         for (args, 0..) |a, i| {
             const walked = if (in_place or w.projectedSelf(a)) w.bare(a) else a;
-            try w.expr(walked, false, if (by_child) copiedIn(w.ctx, node, kids[i]) else true, slots);
+            try w.expr(walked, false, if (by_child) copiedIn(w.ctx, node, kind, kids[i]) else true, slots);
         }
     }
 
@@ -628,8 +628,10 @@ fn isDefer(node: Sexp) bool {
 /// that is storage (`lower.hasStorage`) or reached where its leaf is
 /// (`lower.reachesLeaf`); any other base or operand is made into a
 /// temporary first.
-fn copiedIn(ctx: *SemContext, parent: Sexp, child: Sexp) bool {
-    return switch (parent.kind().?) {
+/// `kind` is `parent`'s kind, which the caller has; inline, as it is
+/// asked once for every operand `expr` walks.
+inline fn copiedIn(ctx: *SemContext, parent: Sexp, kind: Tag, child: Sexp) bool {
+    return switch (kind) {
         .member, .index => !compat.sameSite(child, ir.get(parent, .object)) or !readsInPlace(ctx, child),
         .read, .write => !readsInPlace(ctx, child),
         .call => !compat.sameSite(child, ctx.calleeOf(parent)),
