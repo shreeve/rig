@@ -1519,11 +1519,21 @@ checkGenerated = (c) ->
   throw Error.new(r.ended) unless r.code?
   throw Error.new(firstLine(r.out + r.err).split(root + '/tools/../').join('').split(root + '/').join('')) unless r.code is 0
 
-# The compiler's own Zig tests.
+# The compiler's own Zig tests. The whole output is kept in
+# .zig-cache/rig-tests/unit/zig-build-test.log, and a failure names the
+# tests that failed (Zig's `NAME...FAIL` and `error: 'NAME' failed`
+# lines), so a gate that loses its terminal still says which test it was.
 checkUnit = (c) ->
   r = run(['zig', 'build', 'test', '-Dself-check=true', ...buildJobs()], {}, Number(c.opts.timeout), root, true, buildLauncher())
-  throw Error.new(r.ended) unless r.code?
-  throw Error.new("zig build test failed: #{(r.err + r.out).trim().split('\n').slice(-3).join(' / ')}") unless r.code is 0
+  mkdirSync(join(work, 'unit'), { recursive: true })
+  log = join(work, 'unit', 'zig-build-test.log')
+  writeFileSync(log, (r.out ?? '') + (r.err ?? ''))
+  throw Error.new("#{r.ended} (output: #{log})") unless r.code?
+  return if r.code is 0
+  text = (r.err + r.out).trim()
+  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
+  shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
+  throw Error.new("zig build test failed: #{shown} (output: #{log})")
 
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
