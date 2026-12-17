@@ -175,13 +175,19 @@ Each still checks in exponential time; measured on the Mac with this PR:
   the memo: `par.map` with an error in the innermost closure took 11.4 s
   at depth 10. (An `argg` chain with an error stops early: 0.03 s at 13.)
 - **Field-path captures.** Never kept (above).
-- **A module where a trial take dropped a report.** `noteTakeable`
-  drops its trial's diagnostics but not the reported-once sets the
-  report may have filled; the memo, which reads "no diagnostic" as
-  "nothing reported", is off for the rest of such a module
-  (`Checker.trial_reported`; the second review's L4). Taking the whole
-  trial back with a mark instead took back facts later checks read: 25
-  of the 800 fuzz programs were rejected with an internal error.
+- **A module where a trial take dropped a report that filled a
+  reported-once set.** `noteTakeable` drops its trial's diagnostics but
+  not the reported-once sets the report may have filled; the memo, which
+  reads "no diagnostic" as "nothing reported", is off for the rest of
+  such a module (`Checker.trial_reported`; the second review's L4).
+  Taking the whole trial back with a mark instead took back facts later
+  checks read: 25 of the 800 fuzz programs were rejected with an
+  internal error. The flag is set only when one of the sets grew during
+  the trial: set whenever the trial reported anything, it tripped in 76
+  of the 12,507 test cases (examples/tree.rig's `find(@root, key)`, an
+  optional owned field passed as an argument), none of whose trials grew
+  a set, and that shape followed by 24 nested closures took 48 s instead
+  of 0.04 s (the recheck's Medium; test/cli/closure_memo_trial.sh).
 - **`reduce`, `par.map`, `task.isolate` bodies that use `!`.** The plain
   trial reports an error, so it is never kept, and each level still costs
   3 checks: `par.map` 6.3 s, `task.isolate` 2.7 s, `reduce` 4.0 s at

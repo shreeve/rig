@@ -47,6 +47,7 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
     if (self.ctx.types.get(ty) != .optional or sema.moves(self.ctx, ty) != .yes) return;
     if (sema.moveSource(self.ctx, e) != .optional_part) return;
     const mark = self.ctx.diagnostics.items.len;
+    const sets = reportedOnce(self.ctx);
     const place = StmtCheck.placeOf(self, e);
     // A trial: it records nothing a take would, such as a table's
     // slot reached to write.
@@ -60,10 +61,21 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
     // set holds an entry, and the closure memo, which reads "no
     // diagnostic" as "nothing reported", is off from here on
     // (`ClosureMemo`). Taking the whole trial back with a mark would
-    // also take back what the checks after it read.
-    if (self.ctx.diagnostics.items.len > mark) self.trial_reported = true;
+    // also take back what the checks after it read. A trial that
+    // reported and filled none, the usual one, leaves the memo on.
+    if (self.ctx.diagnostics.items.len > mark and reportedOnce(self.ctx) > sets) self.trial_reported = true;
     self.ctx.diagnostics.shrinkRetainingCapacity(mark);
     if (!ok) try self.ctx.record(.untakeable, e, {});
+}
+
+/// The entries of the sets of what the type checker reported once
+/// (`SemContext.branch_views` to `uncaptured_reported`, `stated_errors`,
+/// `owner_stated_errors`, `oversized`), which only grow but where a
+/// check is taken back.
+fn reportedOnce(ctx: *const SemContext) usize {
+    var n: usize = 0;
+    inline for (.{ &ctx.branch_views, &ctx.kept_reported, &ctx.closures_reported, &ctx.closures_in_error, &ctx.uncaptured_reported, &ctx.stated_errors, &ctx.owner_stated_errors, &ctx.oversized }) |set| n += set.count();
+    return n;
 }
 
 /// Literal pseudo-types as the concrete type they default to.

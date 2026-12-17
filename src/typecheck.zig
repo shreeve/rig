@@ -546,9 +546,10 @@ pub const Checker = struct {
     fallbacks: Fallbacks = .{},
     /// The quiet checks of closure bodies kept (`ClosureMemo`).
     closure_memo: ClosureMemo = .{},
-    /// A trial (`ExprCheck.noteTakeable`) reported something and dropped
-    /// it: a reported-once set may hold an entry no diagnostic shows, so
-    /// the closure memo is off for the rest of the module.
+    /// A trial (`ExprCheck.noteTakeable`) reported something, filled a
+    /// reported-once set, and dropped the report: the set holds an entry
+    /// no diagnostic shows, so the closure memo is off for the rest of
+    /// the module.
     trial_reported: bool = false,
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
