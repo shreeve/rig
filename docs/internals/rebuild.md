@@ -218,7 +218,7 @@ gate.
 6. **Prove it:**
    - `tools/emit-diff BASE`: `identical` for an identity step, every
      hunk classified for a behaviour step;
-   - the core suite, `swarm test/rig.rip -q -w 4` on the Mac,
+   - the core suite, `swarm test/rig.rip -q` on the Mac (no `-w` under Ripsaw),
      green, with the oracle silent and never weakened;
    - `bench/check/guard.py` within 2% of its baseline in instructions;
    - for a compiler, runtime, or std change: Trig's and loco's light

@@ -209,7 +209,7 @@ gh pr list                             # none
 git describe --tags origin/main        # v0.7.4-N-g...
 git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...
 ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.4" until 0.7.5's release commit
-swarm test/rig.rip -q -w 4             # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
+swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN
 ```
