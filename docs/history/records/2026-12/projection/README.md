@@ -130,8 +130,9 @@ table from the kept samples.
 ## Tools kept here
 
 Each script's first lines give its arguments; they shard by
-`METE_INDEX` of `METE_COUNT` ([gates.md](../../../../internals/process/gates.md),
-"The projection gates").
+`RIPSAW_INDEX` of `RIPSAW_COUNT` ([gates.md](../../../../internals/process/gates.md),
+"The projection gates", which also names `tools/proj-corpus`, the
+Corpus gate's driver).
 
 | File | What |
 |---|---|
