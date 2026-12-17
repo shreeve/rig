@@ -213,15 +213,21 @@ pool so the runner can submit individual cases.
 
 Leave `RIG_UNIT_LAUNCHER` unset to use Ripsaw. Each case keeps its own
 timeout. Queue time does not count against its attempt limit. A build
-of `rig` uses the `rig:build` label with one active build at a time and a
+of `rig` uses the `rig:build` label, at most two active builds at a time
+(`--max-label 2`, the cap every compiler build on a host shares), and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
 measures the whole process family, including CPU-wide CLI tests.
 The driver needs the Ripsaw executable on PATH. It can start a cold
-pool. On Linux, `tools/baseline` limits each `rig:baseline` build to
-16 GiB and runs one such build at a time. On macOS, standalone baseline
-builds use the pool's normal limits and can overlap. Each uses a private
+pool. `tools/baseline` builds under the same `rig:build` label, with
+`--max-label 2`, so a baseline build shares the cap on compiler builds
+instead of adding to it; on Linux each is limited to 16 GiB. Each uses a private
 build directory and publishes its executable by atomic rename. The
-one-at-a-time `rig:build` limit applies on both platforms. Builds already
+`rig:build` cap applies on both platforms. The generated ownership tests'
+shards (`views`, `views-full`) run under `rig:views`, at most 16 at a
+time, since a shard blocked on disk counts as no CPU. With
+`RIG_VIEWS_DIR` set, `test/views/views.py` keeps its work there instead
+of `.zig-cache/rig-tests/views`, and each shard's `TMPDIR` is under it;
+`tools/burst-core` sets it to a folder on burst's tmpfs `/tmp`. Builds already
 inside a Ripsaw attempt share the outer job's limits.
 
 Setting `RIG_UNIT_LAUNCHER` to a non-Ripsaw command changes two things.
