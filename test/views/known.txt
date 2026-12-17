@@ -1102,12 +1102,8 @@
 3 part.fori:own:int:new:none:??
 3 part.get:own:dint:new:none:-?
 3 part.get:own:dint:new:none:??
-3 part.get:own:dint:ret:chgt:--
-3 part.get:own:dint:ret:chgt:?-
 3 part.get:own:int:new:none:-?
 3 part.get:own:int:new:none:??
-3 part.get:own:int:ret:chgt:--
-3 part.get:own:int:ret:chgt:?-
 3 part.get:own:vcl:asg:none:--
 3 part.get:own:vcl:ctr:none:--
 3 part.get:own:vcl:fld:none:--
@@ -1166,12 +1162,8 @@
 3 part.sli:own:int:new:none:??
 3 part.vals:own:dint:new:none:-?
 3 part.vals:own:dint:new:none:??
-3 part.vals:own:dint:ret:chgt:--
-3 part.vals:own:dint:ret:chgt:?-
 3 part.vals:own:int:new:none:-?
 3 part.vals:own:int:new:none:??
-3 part.vals:own:int:ret:chgt:--
-3 part.vals:own:int:ret:chgt:?-
 3 part.vals:own:vcl:asg:none:--
 3 part.vals:own:vcl:ctr:none:--
 3 part.vals:own:vcl:fld:none:--
@@ -8080,10 +8072,6 @@
 9 part.get:own:deep:psh:none:--  # projection-twin
 9 part.get:own:deep:stf:none:--  # projection-twin
 9 part.get:own:deep:tsk:none:--  # projection-twin
-9 part.get:own:dint:ret:chgt:--
-9 part.get:own:dint:ret:chgt:?-
-9 part.get:own:int:ret:chgt:--
-9 part.get:own:int:ret:chgt:?-
 9 part.get:own:item:asg:none:--  # projection-twin
 9 part.get:own:item:ctr:none:--  # projection-twin
 9 part.get:own:item:fld:none:--  # projection-twin
@@ -8452,10 +8440,6 @@
 9 part.vals:own:deep:psh:none:--  # projection-twin
 9 part.vals:own:deep:stf:none:--  # projection-twin
 9 part.vals:own:deep:tsk:none:--  # projection-twin
-9 part.vals:own:dint:ret:chgt:--
-9 part.vals:own:dint:ret:chgt:?-
-9 part.vals:own:int:ret:chgt:--
-9 part.vals:own:int:ret:chgt:?-
 9 part.vals:own:item:asg:none:--  # projection-twin
 9 part.vals:own:item:ctr:none:--  # projection-twin
 9 part.vals:own:item:fld:none:--  # projection-twin

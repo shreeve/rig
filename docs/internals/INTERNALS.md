@@ -6909,9 +6909,11 @@ across modules, and only std.prelude's scope names them.
 - **Facts.** The tables are heap built-ins (`sema.isHashTable`, in
   `isHeapBuiltin`): glue and not plain, their entries behind them, a
   deep clone where every parameter clones, and 56 bytes; a `Map` is
-  64, a line. A table counts as running a drop body (`runsDropBody`), as a
-  type with glue declared in another module does, so a view a Map
-  holds of a value dropped before it is rejected.
+  64, a line. A table's drop (`__rig_drop`) drops each entry's value
+  and key and frees its memory, as a List's does, and hashes and
+  compares nothing, so it runs a drop body (`runsDropBody`) only where
+  a key or value does: the views a table holds end at its last use
+  (CORE sentence 6).
 - **Hash and `==`.** The table hashes with `rig.hash` and compares with
   `rig.eql` (an integer, `Bool`, or plain enum with Zig's `==`), what
   `.hash()` and `==` emit, so a key hashes and compares as a program's
