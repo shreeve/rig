@@ -4,7 +4,7 @@
 # (Core sentence 4), however the expression that reaches it is written
 # (0.7.5 item 6, part 2: the projection spec's Q6 and Q13, the 0.7.3
 # review's "safe loop g01"). Each runs under the sanitizer and with
-# `--release`; the last two cases keep what must stay rejected.
+# `--release`; the `fail` cases keep what must stay rejected.
 test "reached view field copied through a read view", "tt! tt! b!", release: true, whole: true
   # `r = ?rr`, then `k = r.hv` and `?r.hv` of a field declared `?String`:
   # each is a copy of the view the field holds, which counts as that view,
@@ -391,3 +391,91 @@ fail "reached view rejected where a loop walks a slice of a made value", "13:13:
 
   sub main()
     print(t_e_made_source())
+
+fail "reached view rejected where a chain's made value is kept past the chain", "13:7: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `if ?t.find(|s| s.len > 1) as v`", "17:6: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `if t.find(|s| s.len > 1) as v`", "21:7: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `k = t.find(|s| s.len > 1)`", errors: 3, whole: true
+  # A chain holds the value it walks (`mkl()`) only while it runs: a view
+  # an `as` header or a binding keeps of what it finds outlives it. The
+  # error names the value the program wrote, with the fix.
+  # oracle: t_ifas_q reject C5
+  # oracle: t_ifas_bare reject C5
+  # oracle: t_bind reject C5
+  fun mkl() -> List[String]
+    l = List[String]()
+    !l.push(String("abc"))
+    <l
+
+  sub t_ifas_q()
+    if ?mkl().find(|s| s.len > 1) as v
+      print(v)
+
+  sub t_ifas_bare()
+    if mkl().find(|s| s.len > 1) as v
+      print(v)
+
+  sub t_bind()
+    k = mkl().find(|s| s.len > 1)
+    print(k)
+
+  sub main()
+    t_ifas_q()
+
+fail "reached view rejected where a loop walks a slice through a call's view of a made value", "22:17: a view of the temporary `mkr(\"a\")` outlives its statement, which drops it; bind the value to a name first", "28:16: a view of the temporary `mkr(\"a\")` outlives its statement, which drops it; bind the value to a name first", errors: 2, whole: true
+  # `id(?mkr("a"))` views a value the header makes: the slice the loop
+  # walks views that temporary, which its statement drops.
+  # oracle: t_loop_q reject C5
+  # oracle: t_loop_bare reject C5
+  obj R
+    name: String
+    xs: List[String]
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    R(name: mk(s), xs: <xs)
+
+  fun id(r: ?R) -> ?R
+    r
+
+  fun t_loop_q() -> Int
+    n = 0
+    for v in ?id(?mkr("a")).xs[0..]
+      n += v.len
+    n
+
+  fun t_loop_bare() -> Int
+    n = 0
+    for v in id(?mkr("a")).xs[0..]
+      n += v.len
+    n
+
+  sub main()
+    print(t_loop_q(), t_loop_bare())
+
+fail "reached view rejected where a match binds a field through a call's view of a made value", "19:13: this header binds a copy of its subject, since a temporary it makes ends with the header: bind the argument to a name first", errors: 1, whole: true
+  # The arm's binding would view the temporary `mkr("abc")` after the
+  # subject drops it.
+  obj R
+    name: String
+    xs: List[String]
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    R(name: mk(s), xs: <xs)
+
+  fun id(r: ?R) -> ?R
+    r
+
+  sub t_match()
+    match id(?mkr("abc")).name
+      "x" => print("x")
+      n => print(n)
+
+  sub main()
+    t_match()
