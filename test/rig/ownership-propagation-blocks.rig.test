@@ -664,7 +664,7 @@ fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b
 
 # PR C. Design 2.4 (t06), M1's block form: the clone goes on every leaf
 # that is not made; the owner leaf is named, never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`, which `dflt` owns: write `?match r` to view it, or `+p` and `+dflt` to clone it", known: "incompatible types `?String` and `String`"
+fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?match r` to view it, or `+p` and `+dflt` to clone it", known: "incompatible types `?String` and `String`"
   enum Lookup
     found(p: String)
     missing
@@ -678,7 +678,7 @@ fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may g
     print(who)
 
 # PR C. Design 2.4, M1's block form with two owner leaves, each named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` and `b`, which `a` and `b` own: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
+fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` and `b`: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
   obj P
     name: String
     score: Int

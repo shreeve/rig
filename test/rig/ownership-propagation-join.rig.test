@@ -289,8 +289,12 @@ test "a generic bare join of a `?T` and a `T`, used", ''', release: true, known:
     show(?one, 2, false)
 
 # PR B. Decision 4 inside a join: `+` over a join of two made values of a
-# type with no clone takes the one made; one value, dropped once.
+# type with no clone takes the one made; one value, dropped once. `c`'s
+# temporary `mk(0)` drops at the end of its statement, first ("drop 0", as
+# main prints for the same program without the `+`); `mk(1)` never runs;
+# the `mk(2)` taken drops once, at the end of `main`.
 test "`+` over a join of two made values of a type with no clone", ''', release: true, known: "cannot clone a `R`"
+  drop 0
   x 2
   drop 2
 '''
@@ -739,8 +743,8 @@ fail "M1: a kept field of a bare join of a read view and an owner", "`(a if c el
     show(?x, true)
 
 # PR B. M1: the join itself kept. The quote parenthesizes a ternary join
-# and names its owner leaf: "which `b` owns", never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may give `b`, which `b` owns", "`?(a if c else b)`", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
+# and names its owner leaf, `b` itself, with no "which ... owns" clause and never "you" (the lead's decisions, 2026-12-16; DESIGN-propagation.md, "Errata" 2).
+fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may give `b`: write", "`?(a if c else b)`", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
   obj P
     name: String
 
@@ -765,7 +769,7 @@ fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"
 # M1, not the per-leaf errors whose `?o` fails (e5). Both owner leaves are
 # named, in source order (the lead's decision 3); how the unwrapped leaf
 # `o` is quoted is open, so only the owners and the fixes are pinned.
-fail "M1: a kept bare `??` of an owned optional and an owner", "which `o` and `d` own", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
+fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give ", " and `d`: write", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
   obj R
     name: String
 
@@ -798,7 +802,7 @@ fail "M1: a kept `??` of a local optional String and a literal", "`?(nick ?? \"a
 # PR B. Design 2.4, M1 with a made leaf beside the owner leaf: no `?` is
 # offered; the owner leaf takes today's per-leaf fixes. The design's text,
 # with the `catch` join parenthesized and its owner named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) catch dflt)` may give `dflt`, which `dflt` owns: write `catch <dflt` to move it or `catch +dflt` to clone it", known: "`dflt` owns a `C`"
+fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) catch dflt)` may give `dflt`: write `catch <dflt` to move it or `catch +dflt` to clone it", known: "`dflt` owns a `C`"
   obj C
     port: Int
     host: String
