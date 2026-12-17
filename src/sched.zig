@@ -11445,6 +11445,17 @@ test "a batch the watcher reads from a short-fibered worker's poller is not kept
     // thread, may each wait milliseconds for a CPU on a loaded machine.
     // A batch kept on worker 1 shows as the other reader waiting for
     // the first to end, or for worker 0 to sleep and be woken.
+    //
+    // So the test leans on no timed path taking the kept reader in worker
+    // 0's place while the first fiber computes, up to the 2 s limit, but
+    // one that sleeps worker 0 first: that is why `slept` is checked. A
+    // kept batch is run today only after worker 0 sleeps and something
+    // wakes it (the mutant that keeps every batch: 20 runs of 20, about
+    // 10 ms late, each failing on `slept`). The computing fiber makes no
+    // yield check, and a signal's stop (`rt.preempt`, off in this build)
+    // reaches only a program's own code (`inCode`). A change that lets a
+    // timed stop or wake reach worker 0 without a sleep must recheck this
+    // test.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
@@ -11573,6 +11584,17 @@ test "the rest of a batch a worker keeps while its first fiber computes is taken
     // take the rest while the first fiber still computes; a batch left
     // in its holder's ring waits for that fiber's end, which here comes
     // only at the limit.
+    //
+    // So the test leans on no timed path taking a kept rest in the
+    // watcher's place while the first fiber computes, up to the 2 s
+    // limit. None does today: the fiber makes no yield check; a signal's
+    // stop (`rt.preempt`, off in this build) reaches only a program's own
+    // code (`inCode`), which this loop is not; and the monitor wakes a
+    // sleeper only for a worker blocked in a foreign call (`watchSlices`).
+    // A searching worker may take it, which is scheduling as owed, and
+    // `other_on_one` still asks for worker 1. A change that lets a timed
+    // stop or wake reach such a fiber must recheck this test: a forced
+    // stranding (the watcher never takes the rest) fails it 29 runs of 30.
     const Run = struct {
         var fds: [2][2]i32 = undefined;
         var regs: [2]*Registration = undefined;
