@@ -2474,12 +2474,39 @@ fail "a name a header binds over a part of a view a call returns, or of a plain 
   sub main()
     pass
 
-fail "a header's subject that is a part of a slice a call returns is a copy the header holds", "21:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `sl(?xs)` to a name first", "29:10: this header binds a copy of its subject, since a temporary it makes ends with the header: bind `sl(?mkxs())` to a name first", errors: 2, whole: true
-  # The reference checker's own verdicts: a part of a slice a call returns
-  # is no view the call returns, so the header holds a copy of the subject,
-  # whose loans end with it, as the compiler's sema says.
-  # oracle: c_slice reject C5
+fail "a header's subject that is a part of a slice a call returns over a temporary argument is a copy the header holds", "19:14: this header binds a copy of its subject, since a temporary it makes ends with the header: bind the argument to a name first", errors: 1, whole: true
+  # The temporary is the argument, `mkxs()`: what `sl` returns views it
+  # (a call with no `from` views every argument, Core §5), and it ends
+  # with the header, so the header holds a copy whose loans end with it.
   # oracle: c_slice_temp reject C5
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun sl(x: ?List[String]) -> []String
+    ?x[..]
+
+  sub c_slice_temp()
+    k: ?String = "q"
+    match ?sl(?mkxs())[0]
+      "" => print("e")
+      v => k = v
+    print(k)
+
+  sub main()
+    pass
+
+fail "a header's subject that is a part of a slice a call returns over a local views the local", "24:3: cannot change `xs` while a read view of it is still in use", errors: 1, whole: true
+  # A part reached through the read view `sl(?xs)` returns counts as that
+  # view (Core §5): `v` views `xs`, so `k = v` keeps a view of `xs`, and
+  # changing `xs` while `k` is in use is the error. The reference checker
+  # rejects it too, as a header copy (C5).
+  # oracle: c_slice reject C5
   fun mk() -> String
     String("alpha beta", " gamma delta epsilon")
 
@@ -2499,13 +2526,6 @@ fail "a header's subject that is a part of a slice a call returns is a copy the 
       "" => print("e")
       v => k = v
     !xs.push(mk())
-    print(k)
-
-  sub c_slice_temp()
-    k: ?String = "q"
-    match ?sl(?mkxs())[0]
-      "" => print("e")
-      v => k = v
     print(k)
 
   sub main()
