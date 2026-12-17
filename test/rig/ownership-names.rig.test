@@ -7130,8 +7130,7 @@ fail "names h98 d_grid", "85:25: `row` is dropped here, at the end of its scope,
     smash()
     showi(k)
 
-# known: 3 hand:h98/d_grid2: marked `# ok`, and main rejects it
-fail "names h98 d_grid2", "85:24: `row` is dropped here, at the end of its scope, while a read view of it is still in use"
+test "names h98 d_grid2", "94 2\n5\n6"
   # ok
   obj P
     name: String
@@ -7220,7 +7219,7 @@ fail "names h98 d_grid2", "85:24: `row` is dropped here, at the end of its scope
     smash()
     showi(k)
 
-fail "names h98 d_grid3", "85:24: `row` is dropped here, at the end of its scope, while a read view of it is still in use"
+fail "names h98 d_grid3", "86:3: cannot assign to `g[1][1]` while a read view of `g` is still in use"
   # bad
   obj P
     name: String

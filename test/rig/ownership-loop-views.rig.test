@@ -1076,6 +1076,90 @@ test "loop view kept, read bare beside it, and passed on", "1 1 true 2\n2 2 true
     t_n_write_loop(!l)
     t_o_compound(?a)
 
+test "loop view of a part of the element kept or returned", "1\n1\n1\n1\ntrue\n9\n5\n6\n9\n5\n6", release: true, whole: true
+  # `?e.v`, `?row[1..]`, and the rest a `match ?row` binds view the slot
+  # the loop reads, as `?x` does.
+  # oracle: Map.get accept
+  # oracle: Map.gete accept
+  # oracle: getv accept
+  # oracle: getv2 accept
+  # oracle: slice_direct accept
+  # oracle: match_rest accept
+  obj Entry
+    k: ?String
+    v: Int
+
+  obj Map
+    es: List[Entry]
+
+    fun get(?@, k: ?String) -> (?Int)?
+      for e in ?@es
+        if e.k == k
+          return ?e.v
+      none
+
+    fun gete(?@, k: ?String) -> (?Entry)?
+      for e in ?@es
+        if e.k == k
+          return ?e
+      none
+
+  fun getv(es: ?List[Entry], k: ?String) -> (?Int)?
+    for e in es
+      if e.k == k
+        return ?e.v
+    none
+
+  fun getv2(es: ?List[Entry]) -> ?Int
+    for e in es
+      return ?e.v
+    ?es[0].v
+
+  sub main_g1()
+    m = Map(es: List())
+    !m.es.push(Entry(k: "a", v: 1))
+    if m.get("a") as v
+      print(v)
+    if m.gete("a") as v
+      print(v.v)
+    if getv(?m.es, "a") as v
+      print(v)
+    print(getv2(?m.es))
+    print(m.get("b") == none)
+
+  sub smash()
+    a = [9, 9, 9, 9, 9, 9, 9, 9]
+    print(a[1])
+
+  sub showi(v: []Int)
+    for q in v
+      print(q)
+
+  sub slice_direct()
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in ?g
+      k = ?row[1..]
+    smash()
+    showi(k)
+
+  sub match_rest()
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in ?g
+      match ?row
+        [_, ..r] => k = r
+    smash()
+    showi(k)
+
+
+  sub main()
+    main_g1()
+    slice_direct()
+    match_rest()
+
 test "loop view at a type parameter returned over each read view source", "Int 13440\n11\n11\n11\n11\n11\n33.0 s10 s11 s12", release: true, whole: true
   # The generic body the concrete ones now match (SWEEP-loop-views.md).
   # oracle: la accept
