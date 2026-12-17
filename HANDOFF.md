@@ -152,6 +152,8 @@ one section per item below.
    and its architectural lesson:
    [CLOSURES-root-cause.md](docs/history/records/2026-12/v075-plan/CLOSURES-root-cause.md),
    [CLOSURES-sites.md](docs/history/records/2026-12/v075-plan/CLOSURES-sites.md).
+   In review: #1533 (fix (a), with a hash of the closure's tree in the
+   key; [CLOSURES-fix.md](docs/history/records/2026-12/v075-plan/CLOSURES-fix.md)).
 4. **Constants in payloads** (`.circle(K)`; SCOUT row 30; done in
    #1531): the owner
    said nested variant patterns go into 0.7.5 if straightforward and

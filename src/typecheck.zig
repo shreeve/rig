@@ -544,6 +544,13 @@ pub const Checker = struct {
     /// The types quiet checks found for the fallbacks inside the `??` or
     /// `catch` being checked (`ExprCheck.fallbackGives`).
     fallbacks: Fallbacks = .{},
+    /// The quiet checks of closure bodies kept (`ClosureMemo`).
+    closure_memo: ClosureMemo = .{},
+    /// A trial (`ExprCheck.noteTakeable`) reported something, filled a
+    /// reported-once set, and dropped the report: the set holds an entry
+    /// no diagnostic shows, so the closure memo is off for the rest of
+    /// the module.
+    trial_reported: bool = false,
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
     /// how it takes its self and what it returns; the type each
@@ -685,6 +692,71 @@ pub const Checker = struct {
         pub fn close(self: *Fallbacks) void {
             self.open -= 1;
             if (self.open == 0) self.types.clearRetainingCapacity();
+        }
+    };
+
+    /// The quiet checks of closure bodies, each by what it read
+    /// (`ClosureCheck.checkLambdaGiven`). A closure nested in a generic
+    /// call, a `??` fallback, or a std form's closure is checked quietly
+    /// to learn its type and then for real, at every check of the
+    /// closure around it, so the checks of the innermost would grow two
+    /// to six times with each level. A quiet check that reported nothing
+    /// is kept and answers the next one at the same inputs, while the
+    /// program has no diagnostic; the real check always runs, so every
+    /// fact and diagnostic still comes from one. Emptied at each body
+    /// that is not a closure's and at each rewrite (`checkUnderMark`).
+    pub const ClosureMemo = struct {
+        entries: std.AutoHashMapUnmanaged(u64, Entry) = .empty,
+
+        pub const Key = struct {
+            node: parser.NodeId,
+            /// A hash of the closure's tree (`ClosureCheck.treeHash`): the
+            /// checker changes a tree where it learns its type (a closure's
+            /// last line made a drop, a parameter list padded, a loop or a
+            /// projection elaborated in place), and a node changed since is
+            /// another key.
+            tree: u64,
+            /// The type the closure is checked against, or `type_invalid`.
+            expected: TypeId,
+            fails: bool,
+            /// `Expect.under_poison` and `Expect.trial_take`, which the
+            /// body keeps (`checkClosure`); whether a quiet argument check
+            /// is open (`tentative`, of which only zero or not is read);
+            /// whether a closure around it has a parameter with no type
+            /// yet, where no rewrite is made (`untyped_params`); and
+            /// `never_gives` as the check found it.
+            under_poison: bool,
+            trial_take: bool,
+            tentative: bool,
+            untyped: bool,
+            never_before: bool,
+        };
+
+        pub const Entry = struct {
+            key: Key,
+            /// The types given to the parameters, and each captured
+            /// name's outer symbol with its type (`ClosureCheck.captureKey`).
+            given: []const TypeId,
+            captures: []const u64,
+            /// What the check left on each capture's own symbol, in
+            /// capture order: a hit sets them again, since code after the
+            /// closure's check reads them (`StdFormCheck.parCapture`, ...).
+            capture_types: []const TypeId,
+            capture_origins: []const sema.SymbolId,
+            ty: TypeId,
+            never_after: bool,
+        };
+
+        /// Called at every body and rewrite, where the memo is most often
+        /// empty: the test is inline, the clearing out of line, so the
+        /// hot paths that call it stay as they were.
+        pub inline fn clear(self: *ClosureMemo) void {
+            if (self.entries.size != 0) self.empty();
+        }
+
+        noinline fn empty(self: *ClosureMemo) void {
+            @branchHint(.cold);
+            self.entries.clearRetainingCapacity();
         }
     };
 
@@ -939,6 +1011,7 @@ pub const Checker = struct {
         self.refused.deinit(a);
         self.arg_types.deinit(a);
         self.arg_typed.deinit(a);
+        self.closure_memo.entries.deinit(a);
         self.fallbacks.types.deinit(a);
         self.methods.deinit(a);
         self.expected.deinit(a);
@@ -2469,6 +2542,10 @@ pub const Checker = struct {
     /// A body's statements, checked as `context`; in a `fun`, the last one
     /// is its value.
     pub fn checkBody(self: *Checker, body: Sexp, context: Body) Error!void {
+        // A body other than a closure's starts with no closure check
+        // kept: a generic body checked again binds its parameters to
+        // other types.
+        if (!context.in_closure) self.closure_memo.clear();
         const diag_start = self.ctx.diagnostics.items.len;
         const rewrap_start = self.rewraps.items.len;
         try self.checkBodyStmts(body, context);
@@ -2682,6 +2759,7 @@ pub const Checker = struct {
             for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);
             self.arg_typed.shrinkRetainingCapacity(typed);
             self.fallbacks.types.clearRetainingCapacity();
+            self.closure_memo.clear();
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);

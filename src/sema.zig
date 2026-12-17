@@ -16076,6 +16076,11 @@ pub var projection_stats: bool = false;
 /// decides against the rule as the whole statement finds it, and prints
 /// each that disagrees (`Projection.verify`).
 pub var projection_verify: bool = false;
+/// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
+/// kept quiet check would answer (`Checker.ClosureMemo`), and prints a
+/// line for each: `same`, or `MISMATCH` where its type, diagnostics, or
+/// `never_gives` differ from the kept one.
+pub var closure_memo_verify: bool = false;
 
 pub const Answer = enum { no, yes, depends };
 

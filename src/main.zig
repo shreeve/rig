@@ -496,6 +496,7 @@ pub fn main(init: std.process.Init) !void {
     sema.projection = !std.mem.eql(u8, env.get("RIG_PROJECTION") orelse "1", "0");
     sema.projection_stats = sema.projection and env.flag("RIG_PROJECTION_STATS");
     sema.projection_verify = sema.projection and env.flag("RIG_PROJECTION_VERIFY");
+    sema.closure_memo_verify = env.flag("RIG_CLOSURE_MEMO_VERIFY");
     const args = try init.minimal.args.toSlice(allocator);
     // `rig lsp` serves an editor until it says `exit`.
     if (args.len > 1 and eql(args[1], "lsp")) {
