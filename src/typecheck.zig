@@ -796,7 +796,10 @@ pub const Checker = struct {
         chain_for: Sexp = .nil,
         /// The `new x` binding whose value is being checked: not visible yet.
         pending: SymbolId = sema.symbol_invalid,
-        /// The names `new q, r = f()` declares, while its call is checked.
+        /// Names a `new` declares that its value does not see yet besides
+        /// `pending`: those of `new q, r = f()` while its call is checked,
+        /// and of every `new` whose value holds this one (a chain's
+        /// rewrite, `new k = xs.map(|+k, x| x + k).sum()`).
         pending_names: []const SymbolId = &.{},
         /// The operand of the `!` or `catch` being checked: a fallible call
         /// there is handled.
