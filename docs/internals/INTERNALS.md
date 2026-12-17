@@ -1847,10 +1847,13 @@ the `?String`, and emit writes each as the String's `.bytes()`:
   the body: the loop walks the elements by address and binds each one's
   bytes (`lower.bindsStringBytes`, the loop's `element` storage);
 - `for x in xs` whose body writes `?x` or a view of a part of `x`, with `x`
-  of a type that only may copy (a `T`), walks the elements by address
+  of a type that only may copy (a `T`), or of plain data over a read view
+  (a source typed as a view, `?[3]Int`, `[]Int`, `?List[Int]`, or written
+  `?xs`), walks the elements by address
   (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
   gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
-  may outlive the pass;
+  may outlive the pass; a slice of such an element is stored in the
+  source, so it takes no frame loan on `x` (`transfer.inVarStorage`);
 - a payload binding of a String field, `.full(t)`, is `t = ?payload.t[..]`,
   bound by address (`viewsStringBytes`, `lower.payloadByAddress`), and
   the ownership checker gives it the `read` ref a view of a field has,

@@ -952,7 +952,7 @@ test "syntax-review-complete-en1", "404"
   s: Status = .missing
   print(Int(s))
 
-fail "syntax-review-complete-g1", "cannot return a view of `e`, which belongs to this function"
+test "syntax-review-complete-g1", "1\ntrue"
   obj Entry
     k: ?String
     v: Int
@@ -1140,7 +1140,7 @@ test "syntax-review-complete-g7", '''
   if m.find(1) as v
     print(v.n)
 
-fail "syntax-review-complete-g8", "cannot return a view of `x`, which belongs to this function"
+test "syntax-review-complete-g8", "1"
   obj Val
     n: Int
 

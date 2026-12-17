@@ -431,11 +431,11 @@ fail "slice push while live", "10:1: cannot change `v` while a read view of it i
   eat(<v)
   print(s)
 
-fail "slice return array copy", "10:4: cannot return a view of `a`: a parameter taken by value belongs to this function and ends with it; take `a: ?[3]Int`", "13:4: cannot return a view of `p`", "17:13: cannot return a view of `x`, which belongs to this function", "`b` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 4
-  # A parameter taken by value, and a loop's copy of an element, belong
-  # to the function, so a view of them cannot be returned. A view
-  # returned from an array parameter that is a read view views the
-  # caller's array, which must outlive it.
+fail "slice return array copy", "10:4: cannot return a view of `a`: a parameter taken by value belongs to this function and ends with it; take `a: ?[3]Int`", "13:4: cannot return a view of `p`", "`b` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 3
+  # A parameter taken by value belongs to the function, so a view of it
+  # cannot be returned; `rows` may return a slice of a loop's element over
+  # a read view, held where the source is, and a view returned from a read
+  # view parameter views the caller's array, which must outlive it.
 
   obj Pt
     x: Int
