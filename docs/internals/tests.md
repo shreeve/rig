@@ -223,8 +223,10 @@ pool. `tools/baseline` builds under the same `rig:build` label, with
 instead of adding to it; on Linux each is limited to 16 GiB. Each uses a private
 build directory and publishes its executable by atomic rename. The
 `rig:build` cap applies on both platforms. The generated ownership tests'
-shards (`views`, `views-full`) run under `rig:views`, at most 16 at a
-time, since a shard blocked on disk counts as no CPU. With
+shards (`views`, `views-full`) run under `rig:views`, at most `RIG_VIEWS_MAX` at a
+time (default 32, about 0.3 GB of tmpfs scratch per live shard;
+`RIG_VIEWS_MAX=16` drops it back if burst's disk IO pressure or RAM climbs),
+since a shard blocked on disk counts as no CPU. With
 `RIG_VIEWS_DIR` set, `test/views/views.py` keeps its work there instead
 of `.zig-cache/rig-tests/views`, and each shard's `TMPDIR` is under it;
 `tools/burst-core` sets it to a folder on burst's tmpfs `/tmp`. Builds already

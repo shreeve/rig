@@ -1474,16 +1474,21 @@ checkMatrixRun = (c) ->
 # a finding test/views/known.txt does not list fails it. The sample's
 # packs build in the build store; the full set's outside it, as the
 # matrix's do, since few of its builds are ever made again.
-# The shards run under their own label, at most 16 at a time: a shard
-# blocked on disk counts as no CPU, so with no cap the pool keeps starting
-# more (burst once reached load 520 with 190 shards waiting on ZFS). With
+# The shards run under their own label, at most RIG_VIEWS_MAX at a time
+# (default 32): a shard blocked on disk counts as no CPU, so with no cap the
+# pool keeps starting more (burst once reached load 520 with 190 shards
+# waiting on ZFS). With
 # RIG_VIEWS_DIR set (burst-core puts it on /tmp, a tmpfs), each shard's
 # scratch and build output go there too, under tmp/.
 viewsShards = 2
 viewsFullShards = 256
+viewsMax = ->
+  v = process.env.RIG_VIEWS_MAX ?? '32'
+  throw Error.new("RIG_VIEWS_MAX must be a positive integer, got '#{v}'") unless /^[1-9][0-9]*$/.test(v)
+  v
 viewsLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:views', '--max-label', '16', '--']
+  [launcher[0], 'run', '-l', 'rig:views', '--max-label', viewsMax(), '--']
 viewsEnv = (set) ->
   env = { RIG_BUILD_STORE: (if set is 'full' then '' else store) }
   if process.env.RIG_VIEWS_DIR
@@ -1619,8 +1624,8 @@ leftBehind = ->
 # or inside a Ripsaw task), the workers are the cap: one per CPU, Swarm's
 # own default. `-w N` chooses another number either way.
 # views-full's 256 shards share this queue with the rest of `all`; with
-# at most 16 of them live (`rig:views`), at most 240 workers wait on
-# them, and the rest (144 on burst's 96 CPUs) still submit more than
+# at most RIG_VIEWS_MAX (32) of them live (`rig:views`), at most 224 workers
+# wait on them, and the rest (160 on burst's 96 CPUs) still submit more than
 # Ripsaw runs, so no other case waits for a worker.
 workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
 await swarm { setup, perform, workers }
