@@ -4107,7 +4107,7 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // the same names with the same types, so they are bound
             // as that one binds them.
             if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| {
-                if (!alt.isKind(.variant_pattern) or !rig.matchesBinds(self.sema.source, alt)) continue;
+                if (!alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) continue;
                 _ = try bindPattern(self, alt, info, scrut_value);
                 break;
             };

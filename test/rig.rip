@@ -38,7 +38,8 @@
 import { swarm, init, todo, args } from 'rip/swarm'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
-import { constants as osConstants, tmpdir } from 'os'
+import { constants as osConstants, tmpdir, cpus as hostCpus } from 'os'
+import { isMainThread } from 'worker_threads'
 
 root = resolve(import.meta.dir, '..')
 rig  = join(root, 'bin', 'rig')
@@ -1473,16 +1474,20 @@ checkMatrixRun = (c) ->
 # a finding test/views/known.txt does not list fails it. The sample's
 # packs build in the build store; the full set's outside it, as the
 # matrix's do, since few of its builds are ever made again.
-# The shards run under their own label, at most 16 at a time: a shard
-# blocked on disk counts as no CPU, so with no cap the pool keeps starting
-# more (burst once reached load 520 with 190 shards waiting on ZFS). With
-# RIG_VIEWS_DIR set (burst-core puts it on /tmp, a tmpfs), each shard's
-# scratch and build output go there too, under tmp/.
+# The shards run under their own label, at most RIG_VIEWS_MAX at a time
+# (default 32): a shard blocked on disk counts as no CPU, so with no cap the
+# pool keeps starting more (burst once reached load 520 with 190 shards
+# waiting on ZFS). With RIG_VIEWS_DIR set (burst-core puts it on /tmp, a
+# tmpfs), each shard's scratch and build output go there too, under tmp/.
 viewsShards = 2
 viewsFullShards = 256
+viewsMax = ->
+  v = process.env.RIG_VIEWS_MAX ?? '32'
+  throw Error.new("RIG_VIEWS_MAX must be a positive integer, got '#{v}'") unless /^[1-9][0-9]*$/.test(v)
+  v
 viewsLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:views', '--max-label', '16', '--']
+  [launcher[0], 'run', '-l', 'rig:views', '--max-label', viewsMax(), '--']
 viewsEnv = (set) ->
   env = { RIG_BUILD_STORE: (if set is 'full' then '' else store) }
   if process.env.RIG_VIEWS_DIR
@@ -1514,11 +1519,21 @@ checkGenerated = (c) ->
   throw Error.new(r.ended) unless r.code?
   throw Error.new(firstLine(r.out + r.err).split(root + '/tools/../').join('').split(root + '/').join('')) unless r.code is 0
 
-# The compiler's own Zig tests.
+# The compiler's own Zig tests. The whole output is kept in
+# .zig-cache/rig-tests/unit/zig-build-test.log, and a failure names the
+# tests that failed (Zig's `NAME...FAIL` and `error: 'NAME' failed`
+# lines), so a gate that loses its terminal still says which test it was.
 checkUnit = (c) ->
   r = run(['zig', 'build', 'test', '-Dself-check=true', ...buildJobs()], {}, Number(c.opts.timeout), root, true, buildLauncher())
-  throw Error.new(r.ended) unless r.code?
-  throw Error.new("zig build test failed: #{(r.err + r.out).trim().split('\n').slice(-3).join(' / ')}") unless r.code is 0
+  mkdirSync(join(work, 'unit'), { recursive: true })
+  log = join(work, 'unit', 'zig-build-test.log')
+  writeFileSync(log, (r.out ?? '') + (r.err ?? ''))
+  throw Error.new("#{r.ended} (output: #{log})") unless r.code?
+  return if r.code is 0
+  text = (r.err + r.out).trim()
+  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
+  shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
+  throw Error.new("zig build test failed: #{shown} (output: #{log})")
 
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
@@ -1599,8 +1614,9 @@ loose = ->
 
 # A run writes only into .swarm, .zig-cache, and its out dirs: a file it
 # leaves in the checkout fails it, as a died job does, so nothing a run
-# makes can be committed by `git add` after it.
-leftBefore = loose()
+# makes can be committed by `git add` after it. Only the main thread
+# looks: each Swarm worker runs this file too, but stays inside swarm.
+leftBefore = if isMainThread then loose() else null
 leftBehind = ->
   return unless leftBefore?
   now = loose() or []
@@ -1610,7 +1626,17 @@ leftBehind = ->
   process.stdout.write("\x1b[31mthe run left #{extra.length} file(s) in the checkout:\x1b[0m\n" + extra.slice(0, 20).map((l) -> "  #{l}\n").join(''))
   process.exit(1)
 
-# Swarm's own default workers, one per CPU (`-w N` chooses another number).
-await swarm { setup, perform }
+# Swarm's workers: with Ripsaw as the launcher, 4 per CPU by default. A
+# worker then mostly waits on its `ripsaw run` client, so the workers
+# bound only how many cases are submitted at once; Ripsaw's live limit
+# caps how many run. With another launcher, or none (`RIG_UNIT_LAUNCHER=`,
+# or inside a Ripsaw task), the workers are the cap: one per CPU, Swarm's
+# own default. `-w N` chooses another number either way.
+# views-full's 256 shards share this queue with the rest of `all`; with
+# at most RIG_VIEWS_MAX (32) of them live (`rig:views`), at most 224 workers
+# wait on them, and the rest (160 on burst's 96 CPUs) still submit more than
+# Ripsaw runs, so no other case waits for a worker.
+workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
+await swarm { setup, perform, workers }
 verdict()
 leftBehind()

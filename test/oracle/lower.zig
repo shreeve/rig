@@ -639,6 +639,24 @@ const Lowerer = struct {
         return self.resultTypeAs(ty, self.ret_ty);
     }
 
+    /// The type of the var a `return e` leaves by. A binding that sees a
+    /// payload where it stands (`match lv.o` / `.some(v) => return v` in
+    /// a generic body: an alias of a `T`, typed `T`) is a view of what
+    /// the subject views, so it leaves as the declared `?T` does, which
+    /// carries its loans past the regions the return leaves (Core s3,
+    /// s7), as `k = v` then `return k` does. A `T` var would carry none.
+    fn viewedResultType(self: *Lowerer, e: Sexp) Error!TypeId {
+        const ty = try self.resultType(try self.typeOf(e));
+        const rt = self.ret_ty orelse return ty;
+        if (!self.isPlaceSyntax(e)) return ty;
+        const x = self.rootVar(e) orelse return ty;
+        const xv = self.f.vars.items[x];
+        if (!xv.alias or !xv.holds_views) return ty;
+        if ((try self.kinds.of(ty)).holds_views) return ty;
+        if (!(try self.kinds.of(rt)).holds_views) return ty;
+        return rt;
+    }
+
     /// `resultType` for a result declared `declared`: one of several.
     fn resultTypeAs(self: *Lowerer, ty: TypeId, declared: ?TypeId) Error!TypeId {
         const result = declared orelse return ty;
@@ -1692,9 +1710,13 @@ const Lowerer = struct {
         if (root.isKind(.@"if")) return self.branchOfReadViews(root);
         if (!root.isKind(.call)) return false;
         const ty = self.ctx.typeOf(root) orelse return false;
-        // Only a read view (Core §3's `?pass(xs)[0]`): a part of a slice
-        // or a `?String` a call returns is a copy the header holds, as
-        // the compiler has it.
+        // A slice of a `?String` a call returns (`?pass1(?t)[1..]`) is a
+        // `?String` of the bytes that view sees, which the call's
+        // arguments viewed, as a part of a read view is (Core §3).
+        if (self.ctx.types.get(ty) == .string_view and isSlice(operand) and ir.get(operand, .object).isKind(.call)) return true;
+        // Otherwise only a read view (Core §3's `?pass(xs)[0]`): a part
+        // of a slice or a `?String` a call returns is a copy the header
+        // holds, as the compiler has it.
         return self.ctx.types.get(ty) == .read_view;
     }
 
@@ -2326,7 +2348,7 @@ const Lowerer = struct {
     /// `return e` or a `fun`'s last value: the value, then every region
     /// left, then the return (Core s3, s7).
     fn retValue(self: *Lowerer, e: Sexp) Error!void {
-        const r = try self.newVar("the result", try self.resultType(try self.typeOf(e)), true, self.posOf(e));
+        const r = try self.newVar("the result", try self.viewedResultType(e), true, self.posOf(e));
         try self.pushRegion();
         try self.valueInto(e, .ret, r);
         try self.popRegion(self.posOf(e));
@@ -3175,9 +3197,21 @@ const Lowerer = struct {
                 // `for x in ?xs`), forwards that view bare (Core §2,
                 // sentence 4): no copy is made. One a bare `for` binds over
                 // an owned value is for use, and keeping it is a copy.
-                if (how == .take and p.via == .read and !self.for_use.contains(p.root)) if (want) |w| switch (self.ctx.types.get(w)) {
-                    .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
-                    else => {},
+                // So does one a `return` leaves by where a `?T` goes
+                // (`viewedResultType`).
+                // The view may be inside an optional or a fallible result,
+                // `(?T)?` or `(?T)!`, as `resultTypeAs` reads it.
+                if ((how == .take or how == .ret) and p.via == .read and !self.for_use.contains(p.root)) if (want) |w0| {
+                    var w = w0;
+                    while (true) switch (self.ctx.types.get(w)) {
+                        .optional => |i| w = i,
+                        .fallible => |i| w = i.ok,
+                        else => break,
+                    };
+                    switch (self.ctx.types.get(w)) {
+                        .read_view => |inner| if (inner == p.ty) return try self.viewPlace(p, .read, e, w),
+                        else => {},
+                    }
                 };
                 if (info.generic_copy and !payload) {
                     self.copies_t = true;
