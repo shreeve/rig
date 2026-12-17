@@ -346,7 +346,8 @@ the owner's rules of work are in [docs/internals/process/](docs/internals/proces
 Machine-specific practice (the owner's machines):
 
 - **Running work.** Use `~/.local/bin/ripsaw` on the Mac, pup and burst.
-  On the Mac run `swarm test/rig.rip -w 4 -q` outside the pool.
+  On the Mac run `swarm test/rig.rip -q` outside the pool, with no `-w`:
+  Ripsaw caps the live tasks (`-w` only with another launcher).
   Leave `RIG_UNIT_LAUNCHER` unset so the driver submits each build and
   case to Ripsaw. On burst, `tools/burst-core` runs the release at a
   commit. An unavailable scheduler is an error. An explicitly empty

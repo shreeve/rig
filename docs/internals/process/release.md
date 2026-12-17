@@ -29,7 +29,7 @@ The gates of a release ([gates.md](gates.md)), every one on the
 release commit itself:
 
 - `all` on burst (`ssh burst bash -s FULL_SHA all < tools/burst-core`)
-  and on the Mac (`swarm test/rig.rip all -q -w 4`, with
+  and on the Mac (`swarm test/rig.rip all -q`, no `-w`, with
   `RIG_UNIT_LAUNCHER` unset);
 - Trig's unit gate and release-check;
 - Trig's full gate, and **Trig's sign-off** before the tag;
