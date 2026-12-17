@@ -3,7 +3,7 @@
 # value it views (SPEC "Views": an operator reads a view of a number as
 # the value): literal, range, and payload patterns on it (SCOUT row 11),
 # and a constant of literals passed where a `?Int` goes (0.7.5 item 6,
-# part 2). The last case keeps what must stay rejected.
+# part 2). The last two cases keep what must stay rejected.
 test "view value matched by literal, range, and payload patterns", "eleven\n0\nlimit\nyes\nneg\nno\nlow\nyes\nmid\nno\n12\nyes\nthree\nother", release: true, whole: true
   # `match at(?xs)` with literal arms, a `?Int` and a `?Bool` parameter
   # with a constant, literal, negative, range, and `..=` arm, and `.at(3)`
@@ -113,3 +113,23 @@ fail "view value patterns and constants of another type", "8:5: type mismatch: e
     g(?b)
     z = 1
     h(?z)
+
+fail "view value of a constant of literals kept past its statement", "9:3: cannot let this call store a view of `4 + 1` in `l`: `l` outlives it", "12:3: cannot let this call store a view of `-1` in `l`: `l` outlives it", errors: 2, whole: true
+  # A view of a constant of literals is a view of a temporary (Core §3),
+  # as one of `y + 1` is: a List the caller holds may not keep it.
+  # oracle: keep_sum reject C5
+  # oracle: keep_neg reject C5
+  fun id(x: ?Int) -> ?Int
+    x
+
+  sub keep_sum(l: !List[?Int])
+    !l.push(id(4 + 1))
+
+  sub keep_neg(l: !List[?Int])
+    !l.push(id(-1))
+
+  sub main()
+    l = List[?Int]()
+    keep_sum(!l)
+    keep_neg(!l)
+    print(l.len)
