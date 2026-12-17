@@ -1996,7 +1996,8 @@ reported once and does not report again among them (`kept_reported`,
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
-statement it rewrites. Nor are the types of the fallbacks inside the
+statement it rewrites, and each check of a closure body has its own,
+since its parameters may take other types at its next check. Nor are the types of the fallbacks inside the
 `??` or `catch` being checked (`Checker.fallbacks`), kept so that nested
 fallbacks are, until the outermost form is checked. `rollback` gives
 every column what it held at the mark, drops the diagnostics reported
@@ -5195,6 +5196,13 @@ chain held, its source, its stages' functions, and a `for`'s body,
 keeps the names the module's walk gave it, and each scope of it stands
 in the loop's. A `for` over a chain keeps its loop names' symbols, in
 the `for`'s scope, which stands around its body's block.
+
+A closure body checked while a parameter has no type yet, as inference
+tries a closure before the call's other arguments bind its parameters
+(`viewedLambdaType`), makes no rewrite: what it would write depends on
+types it lacks. It drops the rewrites it found
+(`Checker.untyped_params`, `Checker.dropRewrites`), and the check that
+knows the types finds them again.
 
 ### Groups and spreads
 
