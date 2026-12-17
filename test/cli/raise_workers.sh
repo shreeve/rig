@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# timeout: 120
+# timeout: 300
+# builds: shared
 # `task.set_worker_count(n)` after the first task, in a release build and with
 # real threads, which `seeds:` cannot give: a task raises the workers
 # one at a time while others make and steal tasks, so workers look at
 # the ring of a worker whose thread has not begun. A fiber lost hangs
 # the run, and one run twice fails the sum. New workers take work, and
 # a raise racing `os.exit` neither crashes nor changes the exit status.
+# Each program is built apart from its timed runs, in its own output
+# directory (`rig`): three cold release compiles under a gate's load can
+# pass 120 s, while every run stays under its own 60 s.
 source "$ROOT/test/cli/_lib.sh"
 
 cat > stress.rig <<'RIG'
@@ -49,7 +53,7 @@ sub main()
   sum = >a + >b
   print(sum, >r, task.worker_count())
 RIG
-"$RIG" build --release -o stress stress.rig >build.txt 2>&1 || fail "build stress.rig: $(cat build.txt)"
+rig build --release -o stress stress.rig >build.txt 2>&1 || fail "build stress.rig: $(cat build.txt)"
 end=$(( $(date +%s) + 20 ))
 run=0
 while (( run < 3 || $(date +%s) < end )); do
@@ -78,7 +82,7 @@ sub main()
   xs = >ts
   print(xs.len)
 RIG
-"$RIG" build --release -o spread spread.rig >build-s.txt 2>&1 || fail "build spread.rig: $(cat build-s.txt)"
+rig build --release -o spread spread.rig >build-s.txt 2>&1 || fail "build spread.rig: $(cat build-s.txt)"
 out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spread 2>stats.txt | tr '\n' ' ') || fail "spread: $out"
 expect_eq "$out" "true 64 " "spread"
 ran=$(grep -cE 'rig: worker [1-3]: ran [1-9]' stats.txt) || true
@@ -109,7 +113,7 @@ sub main()
   print(xs.len)
   os.exit(3)
 RIG
-"$RIG" build --release -o exiting exiting.rig >build-e.txt 2>&1 || fail "build exiting.rig: $(cat build-e.txt)"
+rig build --release -o exiting exiting.rig >build-e.txt 2>&1 || fail "build exiting.rig: $(cat build-e.txt)"
 for run in $(seq 1 30); do
     status=0
     out=$("$TIMEOUT_CMD" 60 ./exiting 2>err.txt) || status=$?
@@ -130,5 +134,5 @@ test "a deterministic run keeps to one thread when asked for more"
   if task.worker_count() != 1
     panic("a deterministic run has more than one thread")
 RIG
-"$RIG" test --seeds=5 seeded.rig >seeded.txt 2>&1 || fail "seeded: $(cat seeded.txt)"
+rig test --seeds=5 seeded.rig >seeded.txt 2>&1 || fail "seeded: $(cat seeded.txt)"
 echo ok
