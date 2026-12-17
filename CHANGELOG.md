@@ -24,6 +24,7 @@ the `rig` to check with).
 
 ### Tools
 
+- The reference checker (`bin/rig-oracle`) rejects a generic body that returns a `match` binding read in place over a view of a local (`lv = ?l; match lv.o` / `.some(v) => return v`, a branch with `?l`, `getw(?l).o`: the final 0.7.4 review's M1), as the compiler does: the binding leaves by the declared `?T`, carrying the view's loans. It accepts a name a header binds over a slice of a `?String` a call returns (`match ?pass1(?t)[1..]` / `v => k = v`), as the compiler does. Its three known gaps for M1 are gone from `test/oracle/differences`.
 - `tools/migrate-0.7.py --only=RULES` makes only the fixes of those rules; `tools/migrate-marks.sh` runs it with `--once-steps=off --only=view.kept,view.returned`.
 - test/views takes the projection's wants: a place reached through a read view (`@xs` in a `?@` method, `qb.xs`, `match vw[0]`, an owned part of a name a header binds over a read view) wants no mark, and a `part.*` row's `ret` over its `?` parameter wants OK, or OWN where the owner changes after; the traps the projection changes are relabelled so (the 0.7.4 review's corrections, classes A and B).
 
