@@ -601,6 +601,10 @@ pub const Func = struct {
     /// its op (`Op.aux - 1`); filled in a self-checking build.
     places: Checked(Place) = if (self_check) .empty else .{},
     body: RegionId = 0,
+    /// The body holds a `?` the read-view projection made of a place
+    /// written bare (`SemContext.isProjected`), which its count walks as
+    /// the place (`accounts.zig`, `Bare`).
+    projected: bool = false,
 
     pub fn addVar(f: *Func, a: std.mem.Allocator, v: Var) !VarId {
         try f.vars.append(a, v);

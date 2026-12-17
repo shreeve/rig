@@ -6054,6 +6054,13 @@ pub const SemContext = struct {
         return p.marked(.projected, node);
     }
 
+    /// Whether `node` is a view a method's self is written with, its `?`
+    /// or `!` the self's (`?x.m()`; `rig.Parser.Mark.self_sigil`).
+    pub fn isSelfSigil(self: *const SemContext, node: Sexp) bool {
+        const p = self.parser orelse return false;
+        return p.marked(.self_sigil, node);
+    }
+
     /// Whether `node` yields a view whose value its context reads
     /// (`Facts.reads`).
     pub fn readsThrough(self: *const SemContext, node: Sexp) bool {

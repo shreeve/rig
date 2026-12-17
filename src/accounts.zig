@@ -295,7 +295,8 @@ const Walker = struct {
     }
 
     fn choice(w: *Walker, c: lir.Expr.Choice, slots: *Slots) Error!void {
-        try w.expr(c.subject, false, true, slots);
+        // A `match` reads its subject in place.
+        try w.expr(if (w.f.projected) w.bare(c.subject) else c.subject, false, true, slots);
         for (c.arms) |a| try w.region(a, false, true, slots);
     }
 
@@ -349,7 +350,9 @@ const Walker = struct {
                 try w.expr(h.value, bound, copied, slots);
             },
             .coerce => |c| {
-                w.ops += 1;
+                // The bare place a projected read stands for has no
+                // coercion to count (`bare`).
+                if (!w.f.projected or w.bare(c.value) == c.value) w.ops += 1;
                 try w.expr(c.value, bound, copied, slots);
             },
             .block => |r| {
@@ -413,8 +416,10 @@ const Walker = struct {
             return;
         };
         // A keyword argument counts as its value: its name emits nothing,
-        // so naming an option never changes a decision.
-        if (kind != .kwarg) w.ops += 1;
+        // so naming an option never changes a decision; nor does a
+        // projected read that is a method's self, as the bare self is
+        // not one (`bare`).
+        if (kind != .kwarg and !(w.f.projected and w.projectedSelf(o))) w.ops += 1;
         if (kind == .box) {
             // A fill built in the box's allocation is no temporary.
             const in_place = lowering.fillsInPlace(ctx, node);
@@ -438,7 +443,35 @@ const Walker = struct {
         }
         const kids = rig.children(node);
         const by_child = o.args.len == kids.len;
-        for (o.args, 0..) |a, i| try w.expr(a, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+        // An operation that reads its operands in place reads a projected
+        // one as its bare place (`bare`).
+        const in_place = w.f.projected and takesInPlace(ctx, node, kind);
+        for (o.args, 0..) |a, i| try w.expr(if (in_place) w.bare(a) else a, false, if (by_child) copiedIn(ctx, node, kids[i]) else true, slots);
+    }
+
+    /// The projection makes a place written bare through a read view the
+    /// `?` it means (`SemContext.isProjected`; lowering marks the bodies
+    /// that hold one, `lir.Func.projected`). Where its context reads it in
+    /// place (an argument of `takesInPlace`, a `match` subject), emit writes
+    /// the bare place, so the count walks the place, not the `?` and its
+    /// coercions; a coercion of a `?` read elsewhere, and a `?` that is a
+    /// method's self, are not counted either. So the rule changes no
+    /// body's count, and no `inline` decision (slow-rows row 9b). `id`'s
+    /// place when it is such a `?` or a coercion of one; else `id`.
+    fn bare(w: *const Walker, id: lir.ExprId) lir.ExprId {
+        const exprs = w.f.exprs.items;
+        var e = id;
+        while (true) switch (exprs[e]) {
+            .coerce => |c| e = c.value,
+            .op => |o| return if (o.kind == .view and o.args.len == 1 and o.node.isKind(.read) and w.ctx.isProjected(o.node)) o.args[0] else id,
+            else => return id,
+        };
+    }
+
+    /// Whether `o` is a projected `?` written as a method's self
+    /// (`?x.m()`), which the bare self's body does not count (`bare`).
+    fn projectedSelf(w: *const Walker, o: lir.Expr.Op) bool {
+        return o.kind == .view and o.node.isKind(.read) and w.ctx.isProjected(o.node) and w.ctx.isSelfSigil(o.node);
     }
 
     /// A copy of the value of `node` in the frame's reach, unless it is
@@ -562,6 +595,18 @@ fn copiedIn(ctx: *SemContext, parent: Sexp, child: Sexp) bool {
         .read, .write => !readsInPlace(ctx, child),
         .call => !compat.sameSite(child, ctx.calleeOf(parent)),
         else => true,
+    };
+}
+
+/// Whether `node`, of kind `kind`, reads its operands in place: a clone,
+/// a comparison, an `as`, a template, and the values `print` and String's
+/// calls write. Emit writes a projected `?` there as its bare place
+/// (`emit.zig`, `seeProjected`); the count follows (`Walker.bare`).
+fn takesInPlace(ctx: *SemContext, node: Sexp, kind: Tag) bool {
+    return switch (kind) {
+        .clone, .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .as, .template => true,
+        .call => ctx.isPrintCall(node) or lowering.stringCall(ctx, node) != null,
+        else => false,
     };
 }
 
