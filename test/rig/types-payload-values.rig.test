@@ -866,3 +866,167 @@ fail "payload value function name", "12:13: pattern binding `g` has the same nam
 
   sub main()
     print(f(.dot), g())
+
+fail "payload value constant in a rejected pattern", "11:6: no variant `circel` on enum `Shape`", "15:3: type mismatch: expected `String`, got `Int`", errors: 2
+  # A pattern rejected for its variant leaves the constant it names as
+  # it was: a later error that uses the constant is still reported.
+  enum Shape
+    circle(r: Int)
+    dot
+
+  K = 2
+
+  fun f(s: Shape) -> Int
+    match s
+      .circel(K) => 1
+      _ => 0
+
+  fun g() -> String
+    K
+
+  sub main()
+    print(f(.dot), g())
+
+fail "payload value constant in rejected alternatives", "12:5: `x` is bound by `.sq(x)` but not by `.circle(K)`: every alternative must bind the same names", "16:3: type mismatch: expected `String`, got `Int`"
+  # Alternatives rejected for the names they bind leave the constant
+  # one of them names as it was.
+  enum Shape
+    circle(r: Int)
+    sq(r: Int)
+    dot
+
+  K = 2
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(K), .sq(x) => 1
+      _ => 0
+
+  fun g() -> String
+    K
+
+  sub main()
+    print(f(.dot), g())
+
+test "payload value constants negative, smallest, byte, generic", '''
+  1 3 2 3
+  4 0 5 true
+  1 2 0
+  true false
+'''
+  # A negative constant, the smallest `Int`, a `U8` byte, and a field of
+  # a generic enum's instance test as their literals would.
+  enum E
+    n(v: Int)
+    c(ch: U8)
+    other
+
+  enum Box[T]
+    some(v: T)
+    empty
+
+  NEG = -2
+  MIN = -9223372036854775808
+  CH: U8 = 'a'
+  NL: U8 = 10
+  K = 2
+
+  fun f(e: E) -> Int
+    match e
+      .n(NEG) => 1
+      .n(MIN) => 2
+      .n => 3
+      .c(CH) => 4
+      .c(NL) => 5
+      _ => 0
+
+  fun g(b: Box[Int]) -> Int
+    match b
+      .some(K) => 1
+      .some => 2
+      .empty => 0
+
+  sub main()
+    print(f(.n(v: -2)), f(.n(v: 2)), f(.n(v: -9223372036854775808)), f(.n(v: 0)))
+    print(f(.c(ch: 'a')), f(.c(ch: 'b')), f(.c(ch: 10)), E.c(ch: 97) matches .c(CH))
+    print(g(.some(v: 2)), g(.some(v: 3)), g(.empty))
+    b = Box[Int].some(v: 2)
+    print(b matches .some(K), Box[Int].some(v: 5) matches .some(K))
+
+test "payload value constants with alternatives that bind", '''
+  six 6
+  took 6
+  drop 6
+  end
+'''
+  # `match !s`, `matches ... and`, and `match <s` with a constant beside
+  # names the alternatives bind.
+  obj B
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  enum Slot
+    full(b: B, k: Int)
+    half(b: B, k: Int)
+    empty
+
+  K = 1
+
+  sub main()
+    s: Slot = .full(b: B(n: 5), k: 1)
+    match !s
+      .full(:b, k: K), .half(:b, k: 2) => b.n += 1
+      _ => print("other")
+    if s matches .full(:b, k: K) and b.n > 5
+      print("six", b.n)
+    match <s
+      .full(:b, k: K) => print("took", b.n)
+      _ => print("none")
+    print("end")
+
+fail "payload value equal constants never run", "14:6: this arm never runs: `.circle(K)` before it matches every value of `.circle(J)`", "15:6: this arm never runs: `.circle(K)` before it matches every value of `.circle(L)`", "17:6: this arm never runs: the arms before it cover every value of `.circle(K)`", errors: 3
+  # Two constants of one value test the same values, whoever names them,
+  # and an arm that binds the field covers the constants after it.
+  enum Shape
+    circle(r: Int)
+    dot
+
+  K = 2
+  J = 2
+  L = K
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(K) => 1
+      .circle(J) => 2
+      .circle(L) => 3
+      .circle(r) => r
+      .circle(K) => 4
+      .dot => 0
+
+  sub main()
+    print(f(.dot))
+
+fail "payload value constants cover nothing", "13:9: `match` is not exhaustive: it misses `.circle` (its arm tests a field's value), `.flag` (its arm tests a field's value); add an arm for each, or `_ =>` for the rest", errors: 1
+  # An arm that tests a field against a constant covers none of its
+  # variant, not even both values of a `Bool`.
+  enum Shape
+    circle(r: Int)
+    flag(on: Bool)
+    dot
+
+  K = 2
+  T = true
+  F = false
+
+  fun f(s: Shape) -> Int
+    match s
+      .circle(K) => 1
+      .flag(T) => 2
+      .flag(F) => 3
+      .dot => 0
+
+  sub main()
+    print(f(.dot))
