@@ -2953,3 +2953,78 @@ fail "a rest of a match subject carries the loan of what the header reads", "37:
     made_index()
     stashed()
     named()
+
+fail "a `?String` a match arm binds carries its loans when matched again", "43:13: cannot reassign `ps` while a read view of it is still in use", "55:11: cannot reassign `ps` while a read view of it is still in use", "67:11: cannot reassign `t` while a read view of it is still in use", errors: 3
+  # oracle: split reject C4
+  # oracle: nested reject C4
+  # oracle: rematched reject C4
+  # A `?String` a match arm binds, matched again, binds the same view: the
+  # inner binding carries every loan the outer one does (CORE s7), the
+  # loan on what a call viewed through `split_once` among them.
+  obj P
+    name: String
+    n: Int
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub split()
+    ps = mkps()
+    match pass_ps(ps)[0].name
+      "" => print("e")
+      v0 =>
+        if v0.split_once(" ") as v1, w1
+          print(w1.len)
+          match v1
+            "" => print("e")
+            v2 =>
+              k = tail(?v2)
+              ps = mkps()
+              use_text(k)
+
+  sub nested()
+    ps = mkps()
+    match ps[0].name
+      "" => print("e")
+      v0 =>
+        match v0
+          "" => print("e")
+          v2 =>
+            k = tail(?v2)
+            ps = mkps()
+            use_text(k)
+
+  sub rematched()
+    t = mk()
+    match t
+      "" => print("e")
+      v0 =>
+        match v0
+          "" => print("e")
+          v2 =>
+            k = tail(?v2)
+            t = mk()
+            use_text(k)
+
+  sub main()
+    split()
+    nested()
+    rematched()
