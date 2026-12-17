@@ -46,15 +46,17 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
     if (!e.isKind(.member) and !e.isKind(.index)) return;
     if (self.ctx.types.get(ty) != .optional or sema.moves(self.ctx, ty) != .yes) return;
     if (sema.moveSource(self.ctx, e) != .optional_part) return;
-    const mark = self.ctx.diagnostics.items.len;
     const place = StmtCheck.placeOf(self, e);
     // A trial: it records nothing a take would, such as a table's
-    // slot reached to write.
+    // slot reached to write, and what it reports is taken back whole,
+    // with the reported-once sets the report fills, so a module with no
+    // diagnostic has nothing reported in them (`ClosureMemo`).
+    const mark = self.ctx.mark();
     const saved = self.expect.trial_take;
     defer self.expect.trial_take = saved;
     self.expect.trial_take = true;
     const ok = place.cell_list_elem == null and try StmtCheck.requireAccess(self, place, .take, e);
-    self.ctx.diagnostics.shrinkRetainingCapacity(mark);
+    try self.ctx.rollback(mark);
     if (!ok) try self.ctx.record(.untakeable, e, {});
 }
 

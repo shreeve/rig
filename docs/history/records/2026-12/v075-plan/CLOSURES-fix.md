@@ -111,7 +111,8 @@ a needless field costs only a missed hit, a missing one a wrong type.
 | `fails` | whether the result may be a failure changes `!` and `return`'s check |
 | the given parameter types | `viewedLambdaType` gives each its own, poison for unbound |
 | each captured name's outer symbol and that symbol's type | the body reads them; a symbol's type changes with narrowing |
-| `under_poison`, `trial_take` | the two `Expect` fields the clean context keeps: they are modes of the whole check (the probe patch reset `trial_take`; kept here, since a trial take records nothing and a body inside one must not either) |
+| `under_poison`, `trial_take` | `Expect` fields the clean context keeps: they are modes of the whole check (the probe patch reset `trial_take`; kept here, since a trial take records nothing and a body inside one must not either) |
+| (kept, not keyed) `pending`, `pending_names` | the names a `new` is declaring, not visible yet; the clean context keeps them (the second review: resetting them let `\|+x\|` in `new x = ...` capture the `x` being declared, which check passed and emit could not build). They are in the key through the captures: each capture's outer symbol is found as the check finds it |
 | `tentative != 0` | read only as zero or not, by the argument checks inside the body |
 | `untyped_params != 0` | item 2's rewrite hold: a body checked under it makes no rewrite |
 | `never_gives` before the check | the only reader (`taskSelect` after `armResult`) sees it after; its value after is stored and restored |

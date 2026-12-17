@@ -117,6 +117,11 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
             std.debug.print("RIG_CLOSURE_MEMO_VERIFY: {s} at byte {d}: checks as `{s}`, kept as `{s}`\n", .{ if (same) "same" else "MISMATCH", self.startOf(body), try self.tyName(ty), try self.tyName(kept.ty) });
             return ty;
         }
+        // What the kept check left on each capture's own symbol, which
+        // code after the closure's check reads (`parCapture`, ...). Its
+        // parameters' symbols are not set again: only the body reads
+        // them, nothing after the closure's check does, and the check
+        // that is not quiet always walks the body and sets them.
         for (sema.captureList(ir.Lambda.captures(node)), kept.capture_types, kept.capture_origins) |cap, cty, origin| {
             const name_node = sema.captureNameNode(cap).?;
             const sym = try self.ctx.symbolMut(self.ctx.symbolOf(name_node).?);
@@ -197,14 +202,22 @@ fn captureKey(self: *Checker, node: Sexp, held: []u64) ?[]const u64 {
 }
 
 /// `checkLambdaGiven`'s check. The body starts from a clean expression
-/// context, so what it finds depends on its own inputs only: of the
-/// context around the closure it keeps that a size is not reported
-/// (`under_poison`) and that a trial take records nothing
-/// (`trial_take`).
+/// context, so what it finds depends on its own inputs only. It keeps
+/// what is no expression context but holds for the whole check around
+/// it: that a size is not reported (`under_poison`), that a trial take
+/// records nothing (`trial_take`), and which names a `new` is declaring
+/// and so are not visible yet (`pending`, `pending_names`): `|+x|` in
+/// the value of `new x = ...` captures the `x` before it, as
+/// `captureKey` finds it.
 fn checkClosure(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []const TypeId, fails: bool) Error!TypeId {
     const saved_expect = self.expect;
     defer self.expect = saved_expect;
-    self.expect = .{ .under_poison = saved_expect.under_poison, .trial_take = saved_expect.trial_take };
+    self.expect = .{
+        .under_poison = saved_expect.under_poison,
+        .trial_take = saved_expect.trial_take,
+        .pending = saved_expect.pending,
+        .pending_names = saved_expect.pending_names,
+    };
     const captures = sema.captureList(ir.Lambda.captures(node));
     const outer = self.scope;
     const prev = self.enter(node);

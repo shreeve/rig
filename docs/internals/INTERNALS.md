@@ -5076,9 +5076,26 @@ it, and some fifty more, is one value, `Checker.Expect`, held at
 and puts it back when that check returns, so a helper's context is
 read in one place rather than from fields scattered over the checker.
 A closure body starts from a clean one (`ClosureCheck.checkClosure`),
-keeping only that a size is not reported (`under_poison`) and that a
-trial take records nothing (`trial_take`): a body's check sees none of
-its caller's expression flags.
+keeping what holds for the whole check around it rather than for an
+expression: that a size is not reported (`under_poison`), that a trial
+take records nothing (`trial_take`), and which names a `new` is
+declaring (`pending`, `pending_names`), which are not visible yet. A
+body's check sees none of its caller's expression flags, and a capture
+in the value of `new x = ...` captures the `x` before it:
+
+```rig
+fun ap[T](x: Int, f: ?fun(Int) -> T) -> T
+  f(x)
+
+sub main()
+  x = 10
+  new x = ap(1, |+x, b| x + b)
+  print(x)
+```
+
+```output
+11
+```
 
 ### Closures checked quietly
 
