@@ -27,6 +27,7 @@ spec).
 | [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
 | [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |
 | [CLOSURES-root-cause.md](CLOSURES-root-cause.md), [CLOSURES-sites.md](CLOSURES-sites.md), `closures/` | SCOUT row 29: why nested closures check in exponential time, its architectural lesson, every site that re-checks a subtree, the fix options; and a found bug (a closure's argument-type cache) |
+| [CLOSURES-fix.md](CLOSURES-fix.md) | Items 2 and 3 as built: what a closure body's check keeps, the variants tried, the memo of quiet closure checks, and their measurements and gates |
 | [NESTED-VARIANTS.md](NESTED-VARIANTS.md) | SCOUT row 30: constants in payloads (straightforward, 3-5 h) and nested variant patterns with fields (not low-risk; 0.8) |
 | [REDESIGN-projection-cost.md](REDESIGN-projection-cost.md) | Item 10: where the projection's check cost goes, by site, and the redesign left for later (estimate, floor, and whether it would simplify anything; it would not) |
 | [INLINE-COUNT-status.md](INLINE-COUNT-status.md), `item10/` | 0.7.5's release blocker: the inlining count's fix, its design, its unfinished patch, and #1526's review |
