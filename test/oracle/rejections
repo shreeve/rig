@@ -3382,6 +3382,8 @@ test/reject/ownership/for_held_iterator_keeps_a_view.rig viewed
 test/reject/ownership/for_iterator_view_keeps_its_place.rig main
 test/reject/ownership/for_loop_move.rig main
 test/reject/ownership/for_move_element_keeps_view.rig main
+test/reject/ownership/for_over_a_List_of_views_holds_the_List_while_it_walks_it.rig ints
+test/reject/ownership/for_over_a_List_of_views_holds_the_List_while_it_walks_it.rig strs
 test/reject/ownership/for_over_a_call's_view:_no_drop_of_the_owner.rig main
 test/reject/ownership/for_over_a_call's_view:_stored_element_keeps_the_view.rig main
 test/reject/ownership/for_over_a_call's_view_keeps_the_owner_viewed.rig main
