@@ -1,0 +1,382 @@
+# ownership: tests whose names start `oracle return`: the reference
+# checker's own verdicts (`# oracle:`) on a generic body that returns a
+# `match` binding read in place over a view of a local (the final 0.7.4
+# review's M1, probes g13, g05, g09, g10, r01, r02), beside the controls
+# it already rejected (g08, r03, r04) and the shapes both accept.
+
+fail "oracle return of a match binding through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `lv = ?l` views the local `l`, so `v`, which `match lv.o` binds where
+  # it stands, views `l` too: returning it outlives `l` (Core s3, s7).
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "oracle return of a match binding through a view of a branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `?(a if c else ?l).o` may be `l`'s, so `v` may view the local `l`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match ?(a if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "oracle return of a match binding through a branch of views", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `(?a if c else ?l).o`, each leaf a view: the same as `?(a if c else ?l).o`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match (?a if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`", errors: 2
+  # The result is `(?T)?`: the view inside the optional is still of `l`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], mk: W[T]) -> (?T)? from a
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return none
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    print(pick(?x, <y) ?? "none")
+
+fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # Both leaves are `?l`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match ?(?l if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "oracle return of a match binding through a call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `getw(?l).o` is reached through the view of `l` the call returns.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun getw[T](w: ?W[T]) -> ?W[T] from w
+    w
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match getw(?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+fail "oracle return of a match binding through a viewed call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `?getw(?l).o`: the same, marked.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun getw[T](w: ?W[T]) -> ?W[T] from w
+    w
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    match ?getw(?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+  # The `match` as the returned value: its arm's `v` leaves by the
+  # `return` as `return v` does. (The compiler also reads the arm's bare
+  # `v` as a copy of a `T`.)
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    return match lv.o
+      .some(v) => v
+      .nothing => d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+  # The `match` as the body's last value.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => v
+      .nothing => d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+fail "oracle return of a match binding in a nested branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], c: Bool, d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    if c
+      match lv.o
+        .some(v) => return v
+        .nothing => return d
+    d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, true, ?z, <y))
+
+# The controls: a body that is no generic, and `k = v` then `return k`,
+# were rejected before M1's fix and stay so.
+
+fail "oracle return of a match binding through a branch, not generic", "cannot return a view of `l`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  enum Opt
+    some(v: String)
+    nothing
+
+  obj W
+    o: Opt
+
+  fun pick(a: ?W, c: Bool, d: ?String, mk: W) -> ?String from a, d
+    l = <mk
+    match ?(a if c else ?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x = W(o: .some(v: String("a")))
+    y = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, false, ?z, <y))
+
+fail "oracle return of a match binding through a call, not generic", "cannot return a view of `l`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  enum Opt
+    some(v: String)
+    nothing
+
+  obj W
+    o: Opt
+
+  fun getw(w: ?W) -> ?W from w
+    w
+
+  fun pick(a: ?W, d: ?String, mk: W) -> ?String from a, d
+    l = <mk
+    match getw(?l).o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    x = W(o: .some(v: String("a")))
+    y = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+fail "oracle return of a match binding kept in a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+  # `k = v` keeps the view `v` is, and `return k` returns it.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> ?T from a, d
+    l = <mk
+    lv = ?l
+    k = d
+    match lv.o
+      .some(v) => k = v
+      .nothing => k = d
+    k
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y))
+
+# What is safe stays accepted: a binding of what a parameter views, and
+# a copy where the bound says `T` copies.
+
+test "oracle return of a match binding through a branch of parameters", "a b"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], b: ?W[T], c: Bool, d: ?T) -> ?T from a, b, d
+    match ?(a if c else b).o
+      .some(v) => return v
+      .nothing => return d
+
+  x: W[String] = W(o: .some(v: String("a")))
+  y: W[String] = W(o: .some(v: String("b")))
+  z = String("z")
+  print(pick(?x, ?y, true, ?z), pick(?x, ?y, false, ?z))
+
+test "oracle return of a match binding through a view parameter's local", "a z"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T) -> ?T from a, d
+    lv = a
+    match lv.o
+      .some(v) => return v
+      .nothing => return d
+
+  x: W[String] = W(o: .some(v: String("a")))
+  y: W[String] = W(o: .nothing)
+  z = String("z")
+  print(pick(?x, ?z), pick(?y, ?z))
+
+test "oracle return of a copied match binding", "7 0"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T: Copy](d: T, mk: W[T]) -> T
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return v
+      .nothing => return d
+
+  print(pick(0, W(o: .some(v: 7))), pick(0, W(o: .nothing)))

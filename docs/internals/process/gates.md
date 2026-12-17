@@ -22,15 +22,16 @@ is in [machines.md](machines.md).
 ```sh
 zig build                     # bin/rig (ReleaseSafe); -Doptimize=debug for compiler work
 zig build test                # the compiler's and runtime's Zig unit tests
-swarm test/rig.rip -q -w 4         # the core suite; flags go after the script
-swarm test/rig.rip AREA -q -w 4    # one area: std-text, doc-SPEC, cli.lsp, views
+swarm test/rig.rip -q              # the core suite; flags go after the script
+swarm test/rig.rip AREA -q         # one area: std-text, doc-SPEC, cli.lsp, views
 ```
 
 Leave `RIG_UNIT_LAUNCHER` unset: the runner then sends each build and
 case through Ripsaw itself (`ripsaw` on `PATH`; a cold pool starts on
 demand) and stops with an error when Ripsaw is missing. Start Swarm
-outside the pool, never as one Ripsaw task. On the Mac `-w 4` is the
-most ([machines.md](machines.md)).
+outside the pool, never as one Ripsaw task. Swarm's default, 4 workers
+per CPU, bounds only how many cases are submitted at once; Ripsaw's live
+limit caps how many run ([tests.md](../tests.md)).
 
 Failures land in `.swarm/died`, reasons in `.swarm/errors.log`, times
 in `.swarm/times`.
@@ -39,17 +40,25 @@ in `.swarm/times`.
 
 | Gate | Command | Where, how long | Pass bar |
 |---|---|---|---|
-| **Core suite** | `swarm test/rig.rip -q -w 4` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty |
+| **Core suite** | `swarm test/rig.rip -q` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty |
 | **Doc examples** | `swarm test/rig.rip doc` (all docs) or `doc-NAME` (`doc-SPEC`, `doc-learn-02-ownership`) | in the core; seconds per doc | every block as its fence says ([tests.md](../tests.md), "Doc examples"); `docs/releases/` and `docs/history/` are not tested |
 | **views** (sample) | `swarm test/rig.rip views` | in the core, about 30 CPU s | no finding outside `test/views/known.txt`, no listed finding gone |
-| **views-full** | `ssh burst bash -s FULL_SHA views-full < tools/burst-core`, then `python3 test/views/views.py --set full --apply REPORT` locally if lines changed | burst, about 3.5 CPU hours (minutes at 64 workers) | `0 new, 0 gone` against known.txt; a safety finding (`0`, `1`, `1b`, `run`, `out`) is never listed |
-| **all** | `swarm test/rig.rip all -q -w 4` on the Mac; `ssh burst bash -s FULL_SHA all < tools/burst-core` (core, the matrix, views-full) | burst, and the Mac at `-w 4` | as the core |
+| **views-full** | `ssh burst bash -s FULL_SHA views-full < tools/burst-core`, then `python3 test/views/views.py --set full --apply REPORT` locally if lines changed | burst, about 3.5 CPU hours (minutes on burst's 96 CPUs) | `0 new, 0 gone` against known.txt; a safety finding (`0`, `1`, `1b`, `run`, `out`) is never listed |
+| **all** | `swarm test/rig.rip all -q` on the Mac; `ssh burst bash -s FULL_SHA all < tools/burst-core` (core, the matrix, views-full) | burst, and the Mac | as the core |
 | **Trig light gate** | from a Trig checkout: `tools/pup-rig COMMIT`, then `TRIG_RIG_OVERRIDE=1 PUP_RIG=/zfs/trig-pup/rig-<sha>/bin/rig tools/light` | pup, about 1 min | `GREEN`: six cli projects four ways, byte-identical to tsc |
 | **Trig unit gate** | from Trig main: `tools/gate-rig --unit FULL_SHA BRANCH` | burst, about 10 min; no `~/cpuq/worktrees/rig-<sha10>` there yet | `gate-rig GREEN`, died none |
 | **Trig release-check** | from Trig: `tools/release-check FULL_SHA BRANCH` | burst, about 21 min | `release-check SHA9 GREEN`: 26 projects at 1, 2, 4, 8 checkers, same as tsc |
 | **Trig full gate** | Trig's, on the release commit: what Trig's docs/TESTS.md, "A Rig version change", lists (`tools/gate-merge` on the pin PR, and Trig's suites on pup); Trig runs it and signs off | burst and pup, about an hour | GREEN, and Trig's sign-off before a tag |
-| **loco light gate** | from `~/Data/Code/loc`, pulled: `rig/tools/light RIG=/path/to/bin/rig` | Mac, about 2 min | `GREEN`: 122 runs equal to the Rust loc's |
+| **loco light gate** | from `~/Data/Code/loc`, pulled: `LIGHT_NO_CPUQ=1 LIGHT_TREES="F/trig F/rig" rig/tools/light RIG=/path/to/bin/rig`, through `ripsaw run`, over frozen exports (below) | Mac, about 2 min (more under load) | `GREEN`: 122 runs equal to the Rust loc's |
 | **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | Mac or pup, minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline |
+
+loco's light gate counts lines in Rig's and Trig's trees as well as its
+own, and a live checkout changes under it while other sessions write
+there, so a run can differ from the Rust loc's for that reason alone.
+It reads frozen exports instead: `git -C ~/Data/Code/rig archive SHA |
+tar -x -C F/rig`, and the same for Trig into `F/trig`, with `F` a scratch
+folder. `LIGHT_TREES` then names them in place of the live checkouts.
+Each arm compared reads the same export.
 
 On burst, `tools/burst-core` keeps the generated ownership tests'
 scratch off ZFS: `RIG_VIEWS_DIR` is `/tmp/rig-views-SHA10-PID` on the

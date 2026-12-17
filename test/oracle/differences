@@ -42,6 +42,7 @@ test/reject/probes/R15-p-m2.rig main prod-rejects prod-strict `w = !s.arr[..]` v
 # view's loans (Core §6): `swap` exchanges two fields' views, and a
 # re-pointed field may view what outlives its holder.
 test/reject/probes/review-step45-g09_repoint_closure.rig main prod-rejects prod-strict `w = !n` while `f = |!w| ...` holds a write view of `m`, what `w` saw
+test/behavior/ownership/last_use_of_a_write_view_re-pointed_while_a_closure_holds_what_it_saw.rig main prod-rejects prod-strict `w = !n` while `f = |!w| ...` holds a write view of `m`, what `w` saw
 
 # A header subject of plain data, which copies (Core s1).
 test/reject/probes/r3-s36-reads-f06_for_array_write_in_body.rig main prod-rejects prod-strict `for x in a` of a `[3]Int` copies it (Core s1), so `a[0] = 9` in the body is free
@@ -235,14 +236,6 @@ test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.
 test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
 test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects prod-strict `Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied (`Wrap.get` copies `@v`, a `T` reached through the read view `@`)
 
-# A generic body that returns a `match` binding read in place over a view
-# of a local (`lv = ?l; match lv.o`, a branch with `?l`, `getw(?l).o`)
-# returns a view of the local; the oracle's in-place header read carries
-# no loan on it into the `return` (final review M1; 0.7.5 item 7).
-test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_view_of_it.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
-test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_branch.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
-test/reject/projection/a_generic_body_returns_no_`match`_binding_that_views_a_local_through_a_call.rig pick prod-rejects ref-gap cannot return a view of `l`, which belongs to this function
-
 # The rest are rejections the compiler makes and the oracle does not. The
 # oracle checks the ownership core (Core §1 to §7) on lowered functions,
 # and these rest on what it does not read: a signature's `from` and
@@ -274,7 +267,6 @@ test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` 
 test/reject/ownership/type_param_method_stores_argument.rig put prod-rejects ref-gap `put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`
 test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd prod-rejects ref-gap `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`
 test/behavior/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_branch.rig main prod-rejects ref-gap cannot change `e` while a write view of it is still in use
-test/behavior/ownership/last_use_of_a_write_view_re-pointed_while_a_closure_holds_what_it_saw.rig main prod-rejects ref-gap cannot reassign `w` while a write view of it is still in use
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already

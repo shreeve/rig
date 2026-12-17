@@ -42,6 +42,12 @@ for d in obj fun const enum error alias generic use; do
             [[ $o == before ]] && msg_before=$first || msg_after=$first
         done
         expect_eq "$msg_before" "$msg_after" "$d/$s: same diagnostic in both orders"
+        # A module constant in a payload tests the field's value (SPEC,
+        # "Patterns"), so `.circle(Thing)` binds nothing and cannot clash.
+        if [[ $d == const && $s == match ]]; then
+            expect_has "$msg_after" "is not exhaustive: it misses \`.circle\` (its arm tests a field's value)" "$d/$s"
+            continue
+        fi
         [[ $d == use || ( $d == const && ( $s == local || $s == test ) ) ]] || expect_has "$msg_after" "has the same name as the module-level declaration" "$d/$s"
     done
 done

@@ -199,13 +199,17 @@ before every other job but `build.unit`, the largest first: the jobs
 that need no pack (the scripts of `test/cli`, the oracle, `fail` and
 `code` cases) run while the packs compile, and a `test` or `bomb` case
 waits only for its own pack. Each job checks one case and lands in
-`done/` or, with its reason in `errors.log`, in `died/`. Swarm runs a
-job per CPU at once (`-w N` chooses another number; more than the CPUs
-is slower, as each job waits on a process of its own), and each job's
-time goes to `.swarm/times`. On the Mac run `swarm test/rig.rip -w 4 -q`.
-On burst run `ssh burst bash -s SHA < tools/burst-core` at a pushed
-commit. The default on burst is 64 workers. Leave the Swarm driver
-outside the pool so the runner can submit individual cases.
+`done/` or, with its reason in `errors.log`, in `died/`. With Ripsaw
+as the launcher, Swarm runs 4 workers per CPU (`-w N` chooses another
+number). A worker mostly waits on its `ripsaw run` client, so the
+workers bound only how many cases are submitted at once: Ripsaw's live
+limit caps how many run, sharing the CPUs with other projects. With
+another launcher, or none, each worker runs its case itself, and Swarm
+runs one per CPU. Each job's time goes to `.swarm/times`. On the Mac run
+`swarm test/rig.rip -q`. On burst run
+`ssh burst bash -s SHA < tools/burst-core` at a pushed commit
+(`RIG_SUITE_W` sets its workers). Leave the Swarm driver outside the
+pool so the runner can submit individual cases.
 
 Leave `RIG_UNIT_LAUNCHER` unset to use Ripsaw. Each case keeps its own
 timeout. Queue time does not count against its attempt limit. A build
