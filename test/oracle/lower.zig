@@ -4726,6 +4726,7 @@ const Lowerer = struct {
         @memset(keep, true);
         var reach: kinds.Reach = .{ .a = self.a };
         var memo: std.AutoHashMapUnmanaged(struct { TypeId, TypeId }, bool) = .empty;
+        var pointee_memo: @TypeOf(memo) = .empty;
         for (self.f.vars.items, 0..) |v, vi| {
             if (!v.holds_views or v.holds_writes or v.alias) continue;
             // A binding that sees an owner's payload is a view whatever its
@@ -4746,6 +4747,11 @@ const Lowerer = struct {
                 continue;
             }
             if (info.holds_type_var or info.has_type_var or info.poison) continue;
+            // A read view typed as what it views (a `for` source, a
+            // header's subject) points at that value, not only into what
+            // the value's views see: it keeps the loan on the value's
+            // place (Core s5), as a `?T` of a `T` does.
+            const pointee = v.kind == .read_view and kind.kind != .read_view;
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
                 // write: the var carries it as any view of it does, so
@@ -4755,8 +4761,8 @@ const Lowerer = struct {
                 // passed to the task only where its type could hold that,
                 // as any call's result does (Core s7).
                 if (l.external or (l.deref and !(v.waited and v.kind != .write_view)) or l.ty == sema.type_invalid) continue;
-                const gop = try memo.getOrPut(self.a, .{ l.ty, v.ty });
-                if (!gop.found_existing) gop.value_ptr.* = try reach.owns(self.ctx, l.ty, v.ty);
+                const gop = try (if (pointee) &pointee_memo else &memo).getOrPut(self.a, .{ l.ty, v.ty });
+                if (!gop.found_existing) gop.value_ptr.* = if (pointee) try reach.ownsPointee(self.ctx, l.ty, v.ty) else try reach.owns(self.ctx, l.ty, v.ty);
                 keep[vi * nl + li] = gop.value_ptr.*;
             }
         }

@@ -801,6 +801,16 @@ pub const Reach = struct {
         return (try self.walk(ctx, holder, try self.targetsOf(ctx, view))).owned;
     }
 
+    /// `owns`, for a view of a value of type `pointee` (a `?T` of a `T`):
+    /// it points at the value itself, as well as into what the value's
+    /// own views point into.
+    pub fn ownsPointee(self: *Reach, ctx: *const SemContext, holder: TypeId, pointee: TypeId) std.mem.Allocator.Error!bool {
+        var t = try self.targetsOf(ctx, pointee);
+        try self.addTarget(&t, .{ .ctx = ctx, .ty = pointee });
+        if (ctx.types.get(pointee) == .string) t.bytes = true;
+        return (try self.walk(ctx, holder, t)).owned;
+    }
+
     /// Whether an argument for a parameter of type `param` may lead to
     /// memory a value of type `view` points into, past a view: the
     /// parameter's own memory is the callee's.
