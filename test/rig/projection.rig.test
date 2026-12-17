@@ -2413,3 +2413,162 @@ fail "a task's argument viewing a projected part of a call's from-view over a te
   sub main()
     t = count(make(3).pragmas()[1].name)&
     print(>t)
+
+test "a call's view with no `from` keeps no slot of its own: it views the arguments, which live to the statement's end", "cd cd cd x none true"
+  # A clobber and 64 Strings run between taking each view and reading it:
+  # a temporary argument (`mklist()`) and a temporary self (`mk()`) of a
+  # call whose view has no `from` keep their own slots; a `(?T)?` view
+  # (`Map.get`) keeps nothing of its own either.
+  obj R
+    name: String
+    inn: In
+
+  obj In
+    nam: String
+
+    fun get(?@) -> ?String
+      ?@nam
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun mk() -> R
+    R(name: String("ab"), inn: In(nam: String("cd")))
+
+  fun mklist() -> List[R]
+    rs = List[R]()
+    !rs.push(mk())
+    rs
+
+  fun mkmap() -> Map[Int, String]
+    m = Map[Int, String]()
+    _ = !m.put_if_absent(1, String("x"))
+    m
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun churn(k: Int) -> Int
+    junk = List[String]()
+    for _ in 0..64
+      !junk.push(String("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "zzzzzzzzzzzzzzzz"))
+    junk.len + k
+
+  called fun after(s: ?String, k: Int) -> String
+    +s if k > 0 else String()
+
+  called fun opt(s: (?String)?, k: Int) -> String
+    if s as v
+      return +v if k > 0 else String()
+    String("none")
+
+  fun two(rs: ?List[R]) -> ?String
+    ?first(rs).inn.get()
+
+  sub main()
+    rs = mklist()
+    print(two(?rs), after(first(mklist()).inn.get(), churn(clobber(3))), after(mk().inn.get(), churn(clobber(3))), opt(mkmap().get(1), churn(clobber(3))), opt(mkmap().get(2), churn(0)), churn(0) > 0)
+
+fail "a call's view with no `from` over a local, returned, is still rejected", "cannot return a view of `l`"
+  obj R
+    nam: String
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun bad() -> ?String
+    l = List[R]()
+    !l.push(R(nam: String("cd")))
+    ?first(?l).nam
+
+  sub main()
+    print(bad())
+
+fail "a call's view with no `from` over a temporary argument, returned, is still rejected", "cannot return a view of `mklist()`"
+  obj R
+    nam: String
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun mklist() -> List[R]
+    rs = List[R]()
+    !rs.push(R(nam: String("cd")))
+    rs
+
+  fun bad() -> ?String
+    ?first(mklist()).nam
+
+  sub main()
+    print(bad())
+
+test "a call through a function value, and an element of a view with no `from`, keep no slot of their own: they view the arguments", "cd cd cd cd"
+  # A function value's call is typed by its type's parameters, as a
+  # named callee's is: its view ties to the arguments, and each
+  # temporary argument keeps its own slot (a clobber runs before each read).
+  obj R
+    inn: In
+
+  obj In
+    nam: String
+
+    fun get(?@) -> ?String
+      ?@nam
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun all(rs: ?List[R]) -> []R
+    ?rs[..]
+
+  fun mklist() -> List[R]
+    rs = List[R]()
+    !rs.push(R(inn: In(nam: String("cd"))))
+    rs
+
+  fun via(c: ?fun(?List[R]) -> ?R, l: ?List[R]) -> ?String
+    ?c(l).inn.get()
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun after(s: ?String, k: Int) -> String
+    +s if k > 0 else String()
+
+  sub main()
+    rs = mklist()
+    c = first
+    print(via(?c, ?rs), after(c(mklist()).inn.get(), clobber(3)), after(all(mklist())[0].inn.get(), clobber(3)), after(all(mklist())[0].inn.nam, clobber(3)))
+
+fail "a call through a function value over a temporary argument, returned, is still rejected", "cannot return a view of `mklist()`"
+  obj R
+    inn: In
+
+  obj In
+    nam: String
+
+    fun get(?@) -> ?String
+      ?@nam
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun mklist() -> List[R]
+    rs = List[R]()
+    !rs.push(R(inn: In(nam: String("cd"))))
+    rs
+
+  fun bad(c: ?fun(?List[R]) -> ?R) -> ?String
+    ?c(mklist()).inn.get()
+
+  sub main()
+    c = first
+    print(bad(?c))
