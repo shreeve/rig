@@ -3735,7 +3735,19 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
             try BuiltinCheck.checkLiteralFits(self, e, target);
             return target;
         },
-        .list => {},
+        // So is a constant of literals there (`f(4 + 1)`, `f(-1)`): a
+        // number made in the statement, which the call views as a
+        // temporary, as it views `f(y + 1)`.
+        .list => if (CompatCheck.sameExpr(e, self.expect.view_arg) and CompatCheck.isArithmetic(e)) switch (self.ctx.types.get(expected)) {
+            .read_view => |inner| if (sema.isNumeric(self.ctx, inner)) {
+                const ty = try FlowCheck.synthQuiet(self, e);
+                if (ty == self.t().int_literal_id or ty == self.t().float_literal_id) {
+                    try checkExpr(self, e, inner);
+                    return inner;
+                }
+            },
+            else => {},
+        },
         else => return null,
     }
     const head = e.kind() orelse return null;
