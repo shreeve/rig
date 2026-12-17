@@ -1558,6 +1558,7 @@ const Lowerer = struct {
             if (written == .list and c == .list and c.list.ptr == written.list.ptr) try l.selfTemps(e);
         }
         var o: lir.Expr.Op = .{ .node = e, .args = args, .kind = opKind(e) };
+        if (o.kind == .view and l.ctx.isProjected(e)) l.f.projected = true;
         if (o.kind == .call) {
             o.aux = @intCast(l.f.calls.items.len);
             try l.f.calls.append(l.a, l.callRecord(e));
@@ -3637,9 +3638,20 @@ pub fn catchesAll(ctx: *const SemContext, arm: Sexp) bool {
     return isCatchAll(ctx, ir.Arm.pattern(arm));
 }
 
-/// Whether some arm of `match` has a guard.
-fn matchGuarded(match: Sexp) bool {
-    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil or rig.patternTests(ir.Arm.pattern(arm))) return true;
+/// Whether some arm of `match` has a guard, or tests a payload field
+/// (`patternTests`), which a guard does as well.
+fn matchGuarded(ctx: *const SemContext, match: Sexp) bool {
+    for (ir.Match.arms(match)) |arm| if (ir.Arm.guard(arm) != .nil or patternTests(ctx, ir.Arm.pattern(arm))) return true;
+    return false;
+}
+
+/// Whether `pattern` tests a payload field in any alternative: as
+/// written (`rig.patternTests`), or by a constant's name, which only the
+/// resolver tells from a binding (`.circle(K)`, `SemContext.payloadValues`).
+fn patternTests(ctx: *const SemContext, pattern: Sexp) bool {
+    if (rig.patternTests(pattern)) return true;
+    const alts: []const Sexp = if (pattern.isKind(.alt_pattern)) ir.AltPattern.alts(pattern) else (&pattern)[0..1];
+    for (alts) |alt| if (alt.isKind(.variant_pattern) and ctx.payloadValues(alt) != null) return true;
     return false;
 }
 
@@ -3647,7 +3659,7 @@ fn matchGuarded(match: Sexp) bool {
 /// or the match is on text or on a slice's length (`sema.matchesSlices`),
 /// which a Zig `switch` cannot test. Decided once.
 pub fn matchSelects(ctx: *const SemContext, match: Sexp) bool {
-    if (matchGuarded(match) or sema.matchesSlices(match)) return true;
+    if (matchGuarded(ctx, match) or sema.matchesSlices(match)) return true;
     const ty = matchedType(ctx, match) orelse return false;
     return sema.isText(ctx, sema.unwrapViews(ctx, ty));
 }
@@ -3927,17 +3939,42 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
     if (mode == .write or mode == .move or source.isKind(.@"..") or forConsumes(ctx, loop)) return false;
     const sym = ctx.symbolOf(ir.For.@"var"(loop)) orelse return false;
     const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
-    if (sema.isViewType(ctx, bound) or sema.moves(ctx, bound) != .depends) return false;
+    if (sema.isViewType(ctx, bound)) return false;
+    // A type parameter's element, whose copy depends on the instance; or
+    // plain data over a read view (`for x in xs` of a `?[3]Int`, `[]Int`,
+    // `?List[Int]`, or `?a`): `?x` views the slot, as `?xs[i]` does (SPEC
+    // "Names a header binds"), so a body that writes `?x` reads the
+    // element where it is.
+    const moves = sema.moves(ctx, bound);
+    const over_view = moves == .no and (mode == .read or sema.isViewType(ctx, typeOf(ctx, source) orelse return false));
+    if (moves != .depends and !over_view) return false;
     // An array the header makes is the loop's own.
     const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
-    return !made and (ctx.symbols.items[sym].flags.kept_bare or writesViewOf(ctx, ir.For.body(loop), sym));
+    return !made and ((moves == .depends and ctx.symbols.items[sym].flags.kept_bare) or writesViewOf(ctx, ir.For.body(loop), sym));
 }
 
 /// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
+/// A view the element already holds, `?x.hv` of a field `hv: ?String`, is
+/// that view forwarded, not one of the slot, as bare `x.hv` is, so the two
+/// emit the same Zig.
 fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
     if (node != .list) return false;
-    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym) return true;
+    if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym and !forwardsHeldView(ctx, ir.Read.operand(node))) return true;
     for (node.items()) |c| if (writesViewOf(ctx, c, sym)) return true;
+    return false;
+}
+
+/// Whether a field on `path` holds a view, or an optional one: `x.hv`,
+/// `x.hv[1..]` of `hv: ?String` or `hv: (?String)?`. Only a field counts:
+/// `x.arr[1..]` makes a view of the slot's own array.
+fn forwardsHeldView(ctx: *const SemContext, path: Sexp) bool {
+    var p = path;
+    while (p.isKind(.member) or p.isKind(.index)) : (p = ir.get(p, .object)) {
+        if (!p.isKind(.member)) continue;
+        var t = typeOf(ctx, p) orelse continue;
+        while (ctx.types.get(t) == .optional) t = ctx.types.get(t).optional;
+        if (sema.isViewType(ctx, t)) return true;
+    }
     return false;
 }
 

@@ -6304,8 +6304,8 @@ pub const Emitter = struct {
 
     /// A Zig condition that holds when the field read as `field`, through
     /// any view it holds, holds payload value `v` (`Facts.payloadValues`):
-    /// equals its literal, enum value, or symbol, its text, or is in its
-    /// range.
+    /// equals its literal, enum value, symbol, or constant's value, its
+    /// text, or is in its range.
     fn writeValueTest(self: *Emitter, v: Sexp, field: []const u8) Error!void {
         if (v.isKind(.range_pattern)) {
             const b = try self.rangeBounds(v);
@@ -6318,6 +6318,13 @@ pub const Emitter = struct {
         }
         try self.w.print("{s} == ", .{field});
         if (v.isKind(.enum_lit)) return self.w.print(".{f}", .{ident(self.srcText(ir.EnumLit.name(v)))});
+        // A constant's name compares with its value, as it does in the
+        // head (`writePatternHead`): an enum of payloads compares by tag.
+        if (self.facts.patternConst(v)) |value| return switch (value) {
+            .int => |n| self.w.print("{d}", .{n}),
+            .boolean => |b| self.w.writeAll(if (b) "true" else "false"),
+            .variant => |name| self.w.print(".{f}", .{ident(name)}),
+        };
         try self.emitExpr(v);
     }
 
@@ -10311,10 +10318,13 @@ pub const Emitter = struct {
                 try self.emitBare(args[0]);
                 return self.w.writeAll(")");
             },
-            // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`).
+            // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`). A
+            // projected self is its place, as the bare self is; the
+            // argument is written as rule off writes it (a String's
+            // `.bytes()`), so the projection changes neither.
             .order => {
                 try self.w.writeAll(rt(.orderOf) ++ "(");
-                try self.emitExpr(ir.Member.object(callee));
+                try self.emitExpr(self.seeProjected(ir.Member.object(callee)));
                 try self.w.writeAll(", ");
                 try self.emitExpr(if (args[0].isKind(.kwarg)) ir.Kwarg.value(args[0]) else args[0]);
                 return self.w.writeAll(")");
@@ -12937,7 +12947,12 @@ pub const Emitter = struct {
 
     /// `e`, or, where `e` is the projection's `?` of a place written
     /// bare (`SemContext.isProjected`), that place: read in place, by a clone,
-    /// a comparison, or a hash, it makes the code the place does.
+    /// a comparison, or as the self of `order` or `hash`, it makes the code
+    /// the place does. The inlining count walks the same contexts as the
+    /// place (`accounts.zig`: `takesInPlace`, a `match` subject, a method's
+    /// self), and those where emit makes the place's code by another path
+    /// (`as`, a template, print and String calls); `tools/emit-equal`
+    /// holds both to the rule-off Zig and frame accounts.
     fn seeProjected(self: *Emitter, e: Sexp) Sexp {
         return if (e.isKind(.read) and self.facts.node(.isProjected, e)) ir.Read.operand(e) else e;
     }

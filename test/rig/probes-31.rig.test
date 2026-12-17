@@ -350,7 +350,7 @@ fail "review-step3-o05 plain payload escape", "`p` does not live long enough"
   print(clobber(1000))
   print(x.x, x.y)
 
-fail "review-step3-o06 loop elem escape", "cannot return a view of `p`, which belongs to this function"
+test "review-step3-o06 loop elem escape", "2003\n1 2"
   obj P
     x: Int
     y: Int

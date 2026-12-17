@@ -207,10 +207,10 @@ import sys
 factor = int(sys.argv[1])
 reach = {}
 for line in open(sys.argv[2]):
-    # "L:C label bytes reach marked auto": a frame owner's account; a
+    # "L:C label ops bytes reach marked auto": a frame owner's account; a
     # label has spaces. What the marked calls and the rule inline into a
     # frame land in it.
-    head, _, r, marked, auto = line.rsplit(None, 4)
+    head, _, _, r, marked, auto = line.rsplit(None, 5)
     label = head.split(None, 1)[1]
     name = label.split('`')[1] if '`' in label else label
     reach[name] = max(reach.get(name, 0), int(r) + int(marked) + int(auto))

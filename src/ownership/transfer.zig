@@ -1738,6 +1738,9 @@ pub fn inVarStorage(self: *const Checker, e: Sexp) bool {
         else => if (types.holdsElems(self, ty)) return false,
     };
     if (e.isKind(.member) or e.isKind(.index)) return inVarStorage(self, ir.get(e, .object));
+    // A loop's element bound where the source holds it (`in_slot`) is
+    // stored in the source, whose loans cover it.
+    if (resolvePlace(self, e)) |p| if (self.vars.items[p.root].in_slot != null) return false;
     return true;
 }
 
@@ -4114,7 +4117,7 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // the same names with the same types, so they are bound
             // as that one binds them.
             if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| {
-                if (!alt.isKind(.variant_pattern) or !rig.matchesBinds(self.sema.source, alt)) continue;
+                if (!alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) continue;
                 _ = try bindPattern(self, alt, info, scrut_value);
                 break;
             };

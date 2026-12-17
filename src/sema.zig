@@ -6054,6 +6054,13 @@ pub const SemContext = struct {
         return p.marked(.projected, node);
     }
 
+    /// Whether `node` is a view a method's self is written with, its `?`
+    /// or `!` the self's (`?x.m()`; `rig.Parser.Mark.self_sigil`).
+    pub fn isSelfSigil(self: *const SemContext, node: Sexp) bool {
+        const p = self.parser orelse return false;
+        return p.marked(.self_sigil, node);
+    }
+
     /// Whether `node` yields a view whose value its context reads
     /// (`Facts.reads`).
     pub fn readsThrough(self: *const SemContext, node: Sexp) bool {
@@ -16069,6 +16076,11 @@ pub var projection_stats: bool = false;
 /// decides against the rule as the whole statement finds it, and prints
 /// each that disagrees (`Projection.verify`).
 pub var projection_verify: bool = false;
+/// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
+/// kept quiet check would answer (`Checker.ClosureMemo`), and prints a
+/// line for each: `same`, or `MISMATCH` where its type, diagnostics, or
+/// `never_gives` differ from the kept one.
+pub var closure_memo_verify: bool = false;
 
 pub const Answer = enum { no, yes, depends };
 
@@ -18862,6 +18874,22 @@ pub fn patternConst(ctx: *const SemContext, pattern: Sexp) ?PatternConst {
         },
         else => return null,
     }
+}
+
+/// Whether a pattern after `matches` binds a name (`rig.matchesBinds`):
+/// a payload leaf the resolver took for a module constant
+/// (`patternConst`) tests its field, and binds nothing.
+pub fn matchesBinds(ctx: *const SemContext, pattern: Sexp) bool {
+    const Count = struct {
+        ctx: *const SemContext,
+        n: usize = 0,
+        pub fn bind(self: *@This(), leaf: Sexp) void {
+            if (patternConst(self.ctx, leaf) == null) self.n += 1;
+        }
+    };
+    var count: Count = .{ .ctx = ctx };
+    rig.eachPatternBinding(ctx.source, pattern, &rig.no_consts, &count);
+    return count.n > 0;
 }
 
 /// Whether symbol `id` is a module-level binding, which is a constant.

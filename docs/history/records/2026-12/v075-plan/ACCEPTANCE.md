@@ -305,6 +305,12 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
 - [ ] Every literal is static data; a viewed literal is a constant in
       read-only data (decision 3). Where an owned `String` is expected
       a literal is still a `String`.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Docs: SPEC's views section (unwrapping through a read view is a
       read; literals); the `?oi ?? 0` (copy) vs `?(oi ?? 0)` (view) row
       in the QINT examples (design §9, round 2, item 4), which PLAN
@@ -342,6 +348,12 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
       is not among the 256; the owner approved rejecting it, with the
       `?` fix-it, on 2026-12-16. Report its counts (std, docs, examples,
       bench, Trig, loco, test/views) in the PR, and add a MIGRATING line.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Docs: SPEC (the meet of `T`, `?T`, `!T`, `Static`); CORE's rule
       text (design, "The rule (CORE text)"): a CORE change; CHANGELOG.
 
@@ -359,12 +371,20 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
     `?match n` with a made arm (M3); `k = match n` / `1 => s` /
     `_ => b` (M1 offering `?match n`); `k = match ?r` with an owner leaf
     (M1 on the leaf, `.missing => ?dflt`, never `?match ?r`); `?` before
-    a labeled loop and before a block `catch |e|` (parse errors).
+    a labeled loop (a parse error). Not `?` before a block `catch |e|`:
+    it parses as `(?e) catch`, and main's check error is right (the
+    lead's decision, 2026-12-16).
 - [ ] Byte-identical emit, debug and `--release`, of every
       `?match`/`?if`/`?loop` case against its per-leaf twin (new
       `test/cli/view_blocks_emit.sh`): no `__rig_tmp` slot, live flag
       or `rig.drop` (soundness review Medium 6).
 - [ ] M1's block forms; the soundness review's Medium 8 notes in SPEC.
+- [ ] The reference checker (test/oracle) changed with the compiler in
+      this PR, so the oracle job passes with no new allowlist line for
+      this PR's accepted cases (the lead's decision, 2026-12-16).
+- [ ] Absences M1/M3 must show (no `?` offered for a made leaf, no clone
+      half for a type with no clone, never `?match ?r`) checked in this
+      PR's message tests or with `errors: 1`.
 - [ ] Editors: TextMate, hljs and Vim regenerated from Nexus
       `--describe`.
 - [ ] Docs: SPEC and [SYNTAX.md](../../../../SYNTAX.md) (`?if`,
@@ -606,6 +626,13 @@ learn/08-apis 4; bench shared/par-push 4). Out of scope: marks in
 - [ ] Docs: CHANGELOG (the switch is gone); the release notes say so.
 - [ ] Independent review.
 
+**Note (item 1):** since #1524, Trig itself needs one `?` to check
+with `RIG_PROJECTION=0` (`return ?c` at src/module/resolver.rig:950;
+0.7.4 accepted it bare). Item 1's comparisons (`tools/emit-equal
+--trig`) add it, with `tools/migrate-0.7.py` run rule off, only in
+their scratch copy; Trig is not changed. Removing the switch ends the
+need.
+
 **Bars:** check cost 0.15% (recorded, PLAN "Process"); the change
 removes work, so expect fewer. Run time: Zig identical for every edited
 file, so none applies.
@@ -678,6 +705,19 @@ release and Trig's pin.
 - [ ] The release notes list every form 0.7.4 accepted that 0.7.5
       rejects (item 1's 256 shapes, and cause C), with
       `tools/migrate-marks.sh`; Trig warned first (rules.md).
+- [ ] **Open release check: wall-time solos on pup.** Each timing below ran
+      first as non-solo `--on 6` parts judging user-mode instructions only
+      (as C123 and C127, while pup was held quiet for emdb's landing
+      gates); its PR could merge on that and its gates. Each still owes
+      its solo parts (`ripsaw run -l rig:timing --on 6 --solo`, the noise
+      method, an A/A arm) before the 0.7.5 tag:
+      - [ ] item 1 (#1538): check cost, base 42dce1f74 / main ac11f205c /
+            head a4d8099e7, rule on and off, Trig and bench/check's
+            workload (`misc/agents/builder/task2/drive6.sh` queues it);
+      - [ ] items 2 and 3 (#1532, #1533): the closures pair in one solo,
+            three shuffled arms (main / #1532 / #1533);
+      - [ ] item 10 (§10, slow row 3): after the one `compact_memory` the
+            owner approved.
 - [ ] The owner approves the release and the tag.
 - [ ] Trig's pin PR, with pr-measure showing row 9b's 0.065% gone.
 

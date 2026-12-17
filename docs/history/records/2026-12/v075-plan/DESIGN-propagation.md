@@ -399,3 +399,29 @@ partial tasks (3 and 11), so after one message the design should reach 12/12; to
 4. **Owner page.** Rows for `u.nick ?? u.name`, `u.nick?` and `cache.get(k) ?? load(k)` now quote today's errors;
    the two guarantees are stated as gates; a decision list with defaults ends the page. The `a = ?oi ?? 0` (copy)
    vs `a = ?(oi ?? 0)` (view) split goes in the QINT table, as `p.age` vs `?p.age`.
+
+## 10. Errata (the lead's decisions, 2026-12-16)
+
+Found while the cases were written from this design before the code (PR #1530); decided by the lead within the
+owner-approved design. The cases pin these.
+
+1. **M1's and M3's quote (2.4).** J is always parenthesized when it is a `??`, `catch` or ternary join, as 2.4's
+   rule says: M1's `(load(p) catch dflt) may give ...`, M3's `(cache.get(k) ?? load(k)) may give the new value
+   ...`. The bare quotes in 2.4's examples are errata.
+2. **M1's owner wording (2.4)** (revised by the lead). The message never says "you". When a leaf is itself the
+   owner it needs no clause: "may give `b`", "may give `dflt`", "may give `a` or `b`". When a leaf is a path, the
+   clause names its owner: "may give `b.name`, which `b` owns"; with several, every owner, in source order ("which
+   `b` and `e` own"). The examples that say "which you own" are errata. An unwrapped optional leaf is quoted as written:
+   "`(o ?? d)` may give `o` or `d`: write …" (both whole-leaf owners, so neither takes the clause).
+   "May give" always joins the leaves with "or", since a join gives one of them; the owner clause joins with "and",
+   naming everyone whose value is kept in view: "may give `b.name` or `e.name`, which `b` and `e` own".
+3. **M3 on a block form (2.2 q10, 2.4)** (revised by the lead). `+(J)` cannot apply to a block (`+match` does not parse and is not being
+   added). For a made arm of a block form, M3 offers the per-leaf fix that keeps evaluation order: the made arm
+   stays and `+` goes on every other leaf (`1 => mk()` / `_ => +a`), M1's block rule with decision 4. Binding the
+   temporary first (`t = mk()`) is not offered: it would run `mk()` on every path (2.4).
+4. **`?` before a block `catch |e|` (3, "Not added").** It parses as `(?e) catch`, since a prefix `?` binds to its
+   operand, and main's check error for it is right: there is no parse-error case.
+5. **"Compiles today" claims (2.1, 7), against main c1a374d70.** `+(a if c else b).name` (c2) does not compile on
+   main ("incompatible types `?P` and `P`"): it is a PR B contract. These rows, given as new, are accepted on main
+   and are guards: `nm(a if c else b)` (a5); `q = pa if c else pb` for a plain `Point`; a write-view leaf joined
+   and used; `print((mk() catch d).name)`.

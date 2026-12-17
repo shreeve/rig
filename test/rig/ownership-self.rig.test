@@ -983,3 +983,65 @@ test "self element viewed in place in an as header", "1.0 .matte(albedo: 0.5)"
   !world.balls.push(Ball(r: 2.0, mat: Mat.glass(index: 1.5)))
   if world.hit(0.0) as h
     print(h.t, h.mat)
+
+fail "self view result reaching an owned field beside a held view", "22:3: cannot assign to `h.own` while a read view of `h` is still in use", "30:17: `h` is dropped here, at the end of its scope, while a read view of it is still in use", "37:3: cannot assign to `h.own` while a read view of `h` is still in use", errors: 3, whole: true
+  # A `?@` method's result that reaches `own`, a field `h` owns, views `h`,
+  # though `h` also holds a view of `s`: it carries a loan on `h`, not
+  # only the loans `h` holds (Core s7). The reference checker's own
+  # verdicts (weak-spots, "Review findings not fixed"; 0.7.5 item 7).
+  # oracle: own_changed reject C4
+  # oracle: own_dropped reject C5
+  # oracle: whole_changed reject C4
+  obj H
+    v: ?String
+    own: String
+
+    fun get(?@) -> ?String
+      ?@own
+
+    fun me(?@) -> ?H
+      @
+
+  sub own_changed()
+    s = String("s")
+    h = H(v: ?s, own: String("x"))
+    r = ?h.get()
+    h.own = String("y")
+    print(r)
+
+  sub own_dropped()
+    s = String("s")
+    r: ?String = "q"
+    if s.len > 0
+      h = H(v: ?s, own: String("x"))
+      r = ?h.get()
+    print(r)
+
+  sub whole_changed()
+    s = String("s")
+    h = H(v: ?s, own: String("x"))
+    r = ?h.me().own
+    h.own = String("y")
+    print(r)
+
+  sub main()
+    pass
+
+test "self view result reaching an owned field beside a held view, kept while it lives", "x x s", whole: true
+  # oracle: main accept
+  obj H
+    v: ?String
+    own: String
+
+    fun get(?@) -> ?String
+      ?@own
+
+    fun me(?@) -> ?H
+      @
+
+  sub main()
+    s = String("s")
+    h = H(v: ?s, own: String("x"))
+    r = ?h.get()
+    q = ?h.me().own
+    print(r, q, h.v)

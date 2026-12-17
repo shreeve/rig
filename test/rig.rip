@@ -810,7 +810,10 @@ setup = ->
     env = Object.fromEntries(sweeps.map((v) -> [v, '1']))
     env.RIG_BUILD_STORE = (if /^# builds:[ \t]*shared[ \t]*$/m.test(text) then store else '')
     cpus = text.match(/^# cpus:[ \t]*(\d+)[ \t]*$/m)
-    todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1) } }))
+    # `# memory: 8G` raises the script's memory cap under Ripsaw on Linux
+    # (`--memory-max`; 4G when unmarked).
+    memory = text.match(/^# memory:[ \t]*(\d+[KMG])[ \t]*$/m)
+    todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined) } }))
   # Its id sorts before every other job's, as Swarm starts them in that
   # order: the slowest job, a compile of minutes when the compiler changed,
   # runs beside the rest instead of after them.
@@ -1327,7 +1330,7 @@ checkScript = (c) ->
   mkdirSync(join(out, 'work'), { recursive: true })
   seconds = Number(c.opts.timeout)
   timeoutCmd = (Bun.which('timeout') ?? Bun.which('gtimeout')) ?? 'timeout'
-  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), isRipsaw(launcher) or (c.opts.cpus ?? 1) <= 1)
+  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), isRipsaw(launcher) or (c.opts.cpus ?? 1) <= 1, launcher, (if c.opts.memory then { memory: c.opts.memory } else {}))
   throw Error.new(r.ended) unless r.code?
   unless r.code is 0
     all = r.out + r.err
@@ -1474,16 +1477,20 @@ checkMatrixRun = (c) ->
 # a finding test/views/known.txt does not list fails it. The sample's
 # packs build in the build store; the full set's outside it, as the
 # matrix's do, since few of its builds are ever made again.
-# The shards run under their own label, at most 16 at a time: a shard
-# blocked on disk counts as no CPU, so with no cap the pool keeps starting
-# more (burst once reached load 520 with 190 shards waiting on ZFS). With
-# RIG_VIEWS_DIR set (burst-core puts it on /tmp, a tmpfs), each shard's
-# scratch and build output go there too, under tmp/.
+# The shards run under their own label, at most RIG_VIEWS_MAX at a time
+# (default 32): a shard blocked on disk counts as no CPU, so with no cap the
+# pool keeps starting more (burst once reached load 520 with 190 shards
+# waiting on ZFS). With RIG_VIEWS_DIR set (burst-core puts it on /tmp, a
+# tmpfs), each shard's scratch and build output go there too, under tmp/.
 viewsShards = 2
 viewsFullShards = 256
+viewsMax = ->
+  v = process.env.RIG_VIEWS_MAX ?? '32'
+  throw Error.new("RIG_VIEWS_MAX must be a positive integer, got '#{v}'") unless /^[1-9][0-9]*$/.test(v)
+  v
 viewsLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:views', '--max-label', '16', '--']
+  [launcher[0], 'run', '-l', 'rig:views', '--max-label', viewsMax(), '--']
 viewsEnv = (set) ->
   env = { RIG_BUILD_STORE: (if set is 'full' then '' else store) }
   if process.env.RIG_VIEWS_DIR
@@ -1515,11 +1522,21 @@ checkGenerated = (c) ->
   throw Error.new(r.ended) unless r.code?
   throw Error.new(firstLine(r.out + r.err).split(root + '/tools/../').join('').split(root + '/').join('')) unless r.code is 0
 
-# The compiler's own Zig tests.
+# The compiler's own Zig tests. The whole output is kept in
+# .zig-cache/rig-tests/unit/zig-build-test.log, and a failure names the
+# tests that failed (Zig's `NAME...FAIL` and `error: 'NAME' failed`
+# lines), so a gate that loses its terminal still says which test it was.
 checkUnit = (c) ->
   r = run(['zig', 'build', 'test', '-Dself-check=true', ...buildJobs()], {}, Number(c.opts.timeout), root, true, buildLauncher())
-  throw Error.new(r.ended) unless r.code?
-  throw Error.new("zig build test failed: #{(r.err + r.out).trim().split('\n').slice(-3).join(' / ')}") unless r.code is 0
+  mkdirSync(join(work, 'unit'), { recursive: true })
+  log = join(work, 'unit', 'zig-build-test.log')
+  writeFileSync(log, (r.out ?? '') + (r.err ?? ''))
+  throw Error.new("#{r.ended} (output: #{log})") unless r.code?
+  return if r.code is 0
+  text = (r.err + r.out).trim()
+  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
+  shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
+  throw Error.new("zig build test failed: #{shown} (output: #{log})")
 
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
@@ -1619,8 +1636,8 @@ leftBehind = ->
 # or inside a Ripsaw task), the workers are the cap: one per CPU, Swarm's
 # own default. `-w N` chooses another number either way.
 # views-full's 256 shards share this queue with the rest of `all`; with
-# at most 16 of them live (`rig:views`), at most 240 workers wait on
-# them, and the rest (144 on burst's 96 CPUs) still submit more than
+# at most RIG_VIEWS_MAX (32) of them live (`rig:views`), at most 224 workers
+# wait on them, and the rest (160 on burst's 96 CPUs) still submit more than
 # Ripsaw runs, so no other case waits for a worker.
 workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
 await swarm { setup, perform, workers }

@@ -1847,10 +1847,13 @@ the `?String`, and emit writes each as the String's `.bytes()`:
   the body: the loop walks the elements by address and binds each one's
   bytes (`lower.bindsStringBytes`, the loop's `element` storage);
 - `for x in xs` whose body writes `?x` or a view of a part of `x`, with `x`
-  of a type that only may copy (a `T`), walks the elements by address
+  of a type that only may copy (a `T`), or of plain data over a read view
+  (a source typed as a view, `?[3]Int`, `[]Int`, `?List[Int]`, or written
+  `?xs`), walks the elements by address
   (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
   gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
-  may outlive the pass;
+  may outlive the pass; a slice of such an element is stored in the
+  source, so it takes no frame loan on `x` (`transfer.inVarStorage`);
 - a payload binding of a String field, `.full(t)`, is `t = ?payload.t[..]`,
   bound by address (`viewsStringBytes`, `lower.payloadByAddress`), and
   the ownership checker gives it the `read` ref a view of a field has,
@@ -1996,7 +1999,8 @@ reported once and does not report again among them (`kept_reported`,
 check taken back reports its errors again. The types `argType` finds
 (`Checker.arg_types`) are not on it, since a quiet check keeps them so
 that nested calls are typed once; `checkUnderMark` forgets those of a
-statement it rewrites. Nor are the types of the fallbacks inside the
+statement it rewrites, and each check of a closure body has its own,
+since its parameters may take other types at its next check. Nor are the types of the fallbacks inside the
 `??` or `catch` being checked (`Checker.fallbacks`), kept so that nested
 fallbacks are, until the outermost form is checked. `rollback` gives
 every column what it held at the mark, drops the diagnostics reported
@@ -2848,9 +2852,11 @@ the frames that use its own parameters, a type instance its methods'.
 An instance made in another module that finds a frame large records it
 in `large_foreign_frames`, which `inlining.decide` copies into the
 declaring module's `large_frames` before emit. `rig check
---facts=frames` prints each owner's account: its count, its reach, the
+--facts=frames` prints each owner's operations (`FrameOwner.ops`, the
+size `inlining.decide` reads) and account: its count, its reach, the
 reach the marked `inline` calls land in it, and what the rule inlines
-into it.
+into it; `--facts=frames-all` prints every module's, each after a
+`== NAME` line.
 
 Instances come from the program: `instantiation_sites` holds each
 generic type instance and where it is first spelled or inferred, and
@@ -5074,6 +5080,75 @@ it, and some fifty more, is one value, `Checker.Expect`, held at
 `Checker.expect`. A construct sets what it means for the check below it
 and puts it back when that check returns, so a helper's context is
 read in one place rather than from fields scattered over the checker.
+A closure body starts from a clean one (`ClosureCheck.checkClosure`),
+keeping what holds for the whole check around it rather than for an
+expression: that a size is not reported (`under_poison`), that a trial
+take records nothing (`trial_take`), and which names a `new` is
+declaring (`pending`, `pending_names`), which are not visible yet. A
+body's check sees none of its caller's expression flags, and a capture
+in the value of `new x = ...` captures the `x` before it:
+
+```rig
+fun ap[T](x: Int, f: ?fun(Int) -> T) -> T
+  f(x)
+
+sub main()
+  x = 10
+  new x = ap(1, |+x, b| x + b)
+  print(x)
+```
+
+```output
+11
+```
+
+### Closures checked quietly
+
+A closure is checked quietly to learn its type, then for real: as a
+generic call's argument (`viewedLambdaType`), inside a `??` or `catch`
+fallback whose type is learned first (`fallbackGives`), and as a std
+form's function tried as one that cannot fail and then as one that can
+(`closureType`, `lambdaErrorsQuietly`). Each check of a closure repeats
+this for every closure inside it, so a closure nested k deep would be
+checked 2^k to 6^k times. `Checker.ClosureMemo` keeps each quiet check
+of a closure body that reported nothing, and answers the next quiet
+check of the same body with the same inputs with its type, the
+`never_gives` it left, and the type and origin it gave each capture's
+own symbol, which code after the closure's check reads; a check that
+is not quiet always runs, so every
+fact and diagnostic comes from a walk. Its key is everything the body's
+check reads from outside the body:
+
+- the closure's node and a hash of its tree (`ClosureCheck.treeHash`),
+  since the checker changes a closure's tree where it learns its type
+  (its last line made a drop, its parameters padded, a loop or a
+  projection elaborated in place), and a check that changed it is not
+  kept; the function type it is checked against (or none), whether its
+  result can fail, and the types given to its parameters;
+- each captured name's outer symbol and that symbol's type; a closure
+  that captures a field path, or more than eight names, is never kept;
+- of the context: `under_poison` and `trial_take`, the two fields of
+  `Expect` the body keeps; whether a quiet argument check is open
+  (`tentative`, read only as zero or not); whether a closure around it
+  has a parameter with no type yet (`untyped_params`, under which no
+  rewrite is made); and `never_gives` as the check finds it.
+
+The memo is used only while the module has no diagnostic: a quiet
+check's errors are counted against what was reported before it (the
+`*_reported` sets on the trail), which no key holds. A closure that
+holds no closure is never kept: it is checked again only as often as
+the closure around it, whose check is kept, and keeping it would cost
+more than its walk. The memo is emptied at the start of every body that
+is not a closure's (`checkBody`),
+since a generic body checked again binds its type parameters to other
+types, and at each rewrite (`checkUnderMark`), since the tree changes.
+`RIG_CLOSURE_MEMO_VERIFY=1` checks the body again at each hit and
+prints `same` or `MISMATCH` with both types. With the memo, each shape
+of nesting checks in time that grows with its depth
+(`test/rig/types-closure-depth.rig.test`). Programs that already have a
+diagnostic, closures that capture a field path, and a std form's closure
+that uses `!` (its plain trial reports an error, so it is never kept)
+still check in exponential time.
 
 ### Loops over an iterator
 
@@ -5195,6 +5270,13 @@ chain held, its source, its stages' functions, and a `for`'s body,
 keeps the names the module's walk gave it, and each scope of it stands
 in the loop's. A `for` over a chain keeps its loop names' symbols, in
 the `for`'s scope, which stands around its body's block.
+
+A closure body checked while a parameter has no type yet, as inference
+tries a closure before the call's other arguments bind its parameters
+(`viewedLambdaType`), makes no rewrite: what it would write depends on
+types it lacks. It drops the rewrites it found
+(`Checker.untyped_params`, `Checker.dropRewrites`), and the check that
+knows the types finds them again.
 
 ### Groups and spreads
 
@@ -7664,7 +7746,14 @@ the loans of the views its value holds, and none on what it was read
 through. Header subjects follow the table in
 "Header subjects": a held part is a read view of the held value, and a
 read match's binding that is no plain data holds a loan on a hidden var
-of its arm, which ends with the arm.
+of its arm, which ends with the arm. A slice of a `?String` a call
+returns (`match ?pass1(?t)[1..]`) is a part of what that view sees, as a
+part of a read view a call returns is, so a name it binds carries the
+call's loans, never one on the header's temporary. In a generic body, a
+binding that sees a payload where it stands (`match lv.o` / `.some(v)
+=> return v`, `v` a `T`) leaves by a `return` as the declared view
+(`?T`) does, so it carries the view's loans past the scopes the return
+leaves, as `k = v` then `return k` does.
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose
