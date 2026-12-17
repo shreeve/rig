@@ -133,6 +133,7 @@ comptime {
         table_waiting,
         table_waiting_count,
         thp_mode,
+        small_first,
         table_holes,
         table_hole_count,
         table_live,
@@ -573,8 +574,17 @@ pub const Heap = struct {
         // segment, as a server's worker's, up to 2 MiB it has not
         // written. A worker started ahead of the work keeps small pages
         // for its first segment's first 2 MiB (`startSmall`).
-        const first_small = h.start_small and h.segment == null;
-        const huge = builtin.os.tag == .linux and if (first_small) firstHalfSmall(@intFromPtr(s)) else ask(@intFromPtr(s), segment_size, .huge);
+        // Measurement knob (slow row 3, `RIG_ALLOC_SMALL_FIRST`): under
+        // half, fix4 and fix5 a heap that does not lead also keeps small
+        // pages in its first segment, its first 2 MiB (half) or all of
+        // it (fix4, fix5). `leads` is not read under base, as on main.
+        const mode = if (h.segment == null) smallFirst() else .base;
+        const first_small = h.segment == null and (h.start_small or (mode != .base and !leads(h)));
+        const whole = mode == .fix4 or mode == .fix5;
+        const huge = builtin.os.tag == .linux and if (first_small)
+            (if (whole) allSmall(@intFromPtr(s)) else firstHalfSmall(@intFromPtr(s)))
+        else
+            ask(@intFromPtr(s), segment_size, .huge);
         // The header's page, of a segment of small pages: with the
         // segment's first window, or alone, each page then faulting in
         // as its class takes it (`faultFresh`).
@@ -592,6 +602,13 @@ pub const Heap = struct {
     fn firstHalfSmall(s: usize) bool {
         _ = ask(s, huge_page, .small);
         _ = ask(s + huge_page, segment_size - huge_page, .huge);
+        return false;
+    }
+
+    /// The first segment, at `s`, of a heap that does not lead, under
+    /// fix4 or fix5 (`smallFirst`): all of it keeps small pages.
+    fn allSmall(s: usize) bool {
+        _ = ask(s, segment_size, .small);
         return false;
     }
 
@@ -1304,6 +1321,42 @@ noinline fn readThpMode() Thp {
 /// Under the mode of `enabled` and `defrag` from now (a test's).
 fn useThpForTest(enabled: []const u8, defrag: []const u8) void {
     thp_mode.store(@bitCast(thpModeOf(enabled, "", defrag)), .monotonic);
+}
+
+/// Slow row 3's measurement (a measurement branch, never landed): which
+/// heaps keep small pages in their first segment. `RIG_ALLOC_SMALL_FIRST`
+/// = base | half | fix4 | fix5 (each four letters, so every arm's
+/// environment is the same size), read once; anything else is base.
+const SmallFirst = enum(u8) { unread = 0, base, half, fix4, fix5 };
+const small_first_default: SmallFirst = .base;
+var small_first_var: std.atomic.Value(u8) = .init(0);
+const small_first = split.cell(&small_first_var, "alloc.small_first");
+
+fn smallFirst() SmallFirst {
+    const m = small_first.load(.monotonic);
+    if (m != 0) return @enumFromInt(m);
+    return readSmallFirst();
+}
+
+noinline fn readSmallFirst() SmallFirst {
+    @branchHint(.cold);
+    var v = small_first_default;
+    if (!builtin.is_test) {
+        // A segment mapped before `runtime.start` stored the process
+        // takes the default and leaves the knob unread.
+        const p = @import("runtime.zig").process.* orelse return v;
+        if (p.environ.getPosix("RIG_ALLOC_SMALL_FIRST")) |s| {
+            v = std.meta.stringToEnum(SmallFirst, s) orelse small_first_default;
+            if (v == .unread) v = small_first_default;
+        }
+    }
+    small_first.store(@intFromEnum(v), .monotonic);
+    return v;
+}
+
+/// Under the knob's `mode` from now (a test's); null reads it again.
+fn useSmallFirstForTest(mode: ?SmallFirst) void {
+    small_first.store(if (mode) |m| @intFromEnum(m) else 0, .monotonic);
 }
 
 /// What a file of /proc or /sys reads, as much as fits `buf`; "" if it
@@ -2024,11 +2077,17 @@ fn carveSpan(h: *Heap, n: usize) ?usize {
         _ = span_spare.fetchSub(n * span_unit, .monotonic);
         return spanAt(seg, s);
     };
+    const first = sp.segment == null;
     sp.lock.unlock();
     const seg = mapSpanSegment() orelse return null;
     // Huge pages, for all of it, as a segment of small blocks asks: a
     // span's room it has not filled commits up to 2 MiB with them.
-    _ = ask(@intFromPtr(seg), span_segment_size, .huge);
+    // Measurement knob (slow row 3): under fix5 a heap that does not
+    // lead keeps its first span segment's first 2 MiB in small pages.
+    if (first and smallFirst() == .fix5 and !leads(h)) {
+        _ = ask(@intFromPtr(seg), huge_page, .small);
+        _ = ask(@intFromPtr(seg) + huge_page, span_segment_size - huge_page, .huge);
+    } else _ = ask(@intFromPtr(seg), span_segment_size, .huge);
     seg.heap = h;
     seg.used = span_first + n;
     handOutSpan(seg, span_first, n);
@@ -5643,6 +5702,81 @@ test "on Linux the first segment of a worker's heap started small keeps small pa
     try std.testing.expect(q & ~(segment_size - 1) != s);
     try std.testing.expect(segmentOf(@ptrFromInt(q)).huge);
     try std.testing.expect(try advisedHugeForTest(q));
+}
+
+test "on Linux, by RIG_ALLOC_SMALL_FIRST, a heap that does not lead keeps small pages in none, the first 2 MiB, or all of its first segment, and under fix5 the first 2 MiB of its first span segment" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    defer useSmallFirstForTest(null);
+    // The thread's heap takes two segments' worth, so a new heap of one
+    // segment beside it does not lead.
+    const mine = try allocator.alloc(u8, prefault_big);
+    defer allocator.free(mine);
+    for ([_]SmallFirst{ .base, .half, .fix4, .fix5 }) |mode| {
+        useSmallFirstForTest(mode);
+        var h = testHeap();
+        const p = h.newPage(0).?;
+        try std.testing.expect(!leads(&h));
+        const s = p & ~(segment_size - 1);
+        const head_small = mode != .base;
+        const tail_small = mode == .fix4 or mode == .fix5;
+        try std.testing.expectEqual(!head_small, segmentOf(@ptrFromInt(p)).huge);
+        try std.testing.expectEqual(!head_small, try advisedHugeForTest(s));
+        try std.testing.expectEqual(!head_small, try advisedHugeForTest(s + huge_page - 1));
+        try std.testing.expectEqual(!tail_small, try advisedHugeForTest(s + huge_page));
+        try std.testing.expectEqual(!tail_small, try advisedHugeForTest(s + segment_size - 1));
+        // Its next segment asks for huge pages whole, in every mode.
+        segmentOf(@ptrFromInt(p)).used = pages_per_segment;
+        const q = h.newPage(0).?;
+        try std.testing.expect(segmentOf(@ptrFromInt(q)).huge);
+        try std.testing.expect(try advisedHugeForTest(q & ~(segment_size - 1)));
+        // Its first span segment: small for its first 2 MiB only under fix5.
+        const b = allocLarge(&h, 64 << 10).?;
+        try std.testing.expect(isSpan(@intFromPtr(b)));
+        const seg = @intFromPtr(spanSegmentOf(@intFromPtr(b)));
+        try std.testing.expectEqual(mode != .fix5, try advisedHugeForTest(seg));
+        try std.testing.expectEqual(mode != .fix5, try advisedHugeForTest(seg + huge_page - 1));
+        try std.testing.expect(try advisedHugeForTest(seg + huge_page));
+        try std.testing.expect(try advisedHugeForTest(seg + span_segment_size - 1));
+        freeLarge(&h, b, 64 << 10);
+        trimAllForTest(&h);
+    }
+}
+
+test "on Linux, by RIG_ALLOC_SMALL_FIRST, a heap that leads asks for huge pages for its first segment and span segment whole in every mode" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    useBuddyinfoForTest(buddyinfo_plenty);
+    defer useBuddyinfoForTest(null);
+    defer useSmallFirstForTest(null);
+    for ([_]SmallFirst{ .base, .half, .fix4, .fix5 }) |mode| {
+        useSmallFirstForTest(mode);
+        var h = testHeap();
+        // Its count alone, above every other heap's: it leads.
+        h.taken = 1 << 40;
+        try std.testing.expect(leads(&h));
+        const p = h.newPage(0).?;
+        const s = p & ~(segment_size - 1);
+        try std.testing.expect(segmentOf(@ptrFromInt(p)).huge);
+        try std.testing.expect(try advisedHugeForTest(s));
+        try std.testing.expect(try advisedHugeForTest(s + segment_size - 1));
+        const b = allocLarge(&h, 64 << 10).?;
+        const seg = @intFromPtr(spanSegmentOf(@intFromPtr(b)));
+        try std.testing.expect(try advisedHugeForTest(seg));
+        try std.testing.expect(try advisedHugeForTest(seg + span_segment_size - 1));
+        freeLarge(&h, b, 64 << 10);
+        trimAllForTest(&h);
+    }
+}
+
+test "RIG_ALLOC_SMALL_FIRST is base by default and in a test, and a mode set for a test is read back" {
+    defer useSmallFirstForTest(null);
+    useSmallFirstForTest(null);
+    try std.testing.expectEqual(SmallFirst.base, smallFirst());
+    for ([_]SmallFirst{ .half, .fix4, .fix5, .base }) |mode| {
+        useSmallFirstForTest(mode);
+        try std.testing.expectEqual(mode, smallFirst());
+    }
 }
 
 test "on macOS a block that grows past 16 MiB moves its pages rather than copying them, from a span that starts on a page or from a mapping, and keeps its bytes" {
