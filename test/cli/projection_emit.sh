@@ -1,0 +1,82 @@
+# The read-view projection changes no program's Zig: every package is the
+# same, byte for byte, with the rule on and with RIG_PROJECTION=0, debug
+# and --release, and every function keeps its `inline` status
+# (tools/emit-equal). Emit writes a projected read as the bare place it
+# was (`SemContext.isProjected`), and the inlining count counts it as the
+# place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
+# bench/shared, examples/, the cases of std's tests and of the projection
+# tests, a body shaped like the Trig functions whose `inline` status the
+# rule changed, and Trig's release program when a Trig checkout is
+# there (TRIG, default ~/Data/Code/trig). The differences it may show
+# are listed, each with its reason, in test/cli/projection_emit.allow.
+# timeout: 900
+# cpus: 4
+source "$ROOT/test/cli/_lib.sh"
+
+# A body near the size rule's limit (inlining.max_size) that reads
+# places through `?@`: a method's self (`@files.trees[k].kind(0)`) and a
+# String compared in place (`@label == who`), as Trig's
+# `get_declaration_of_kind` does. Counted as written, the projected
+# reads put it past the limit with the rule on, not with it off.
+cat >shape.rig <<'RIG'
+obj Tree
+  kinds: List[Int]
+  name: String
+
+fun Tree.kind(?@, i: Int) -> Int
+  @kinds[i]
+
+obj Files
+  trees: List[Tree]
+
+obj Ck
+  files: Files
+  label: String
+
+fun Ck.find(?@, want: Int, who: ?String) -> Int
+  t = 0
+  t = t + want * 1
+  t = t + want * 2
+  t = t + want * 3
+  t = t + want * 4
+  t = t + want * 5
+  t = t + want * 6
+  t = t + want * 7
+  t = t + want * 8
+  t = t + want * 9
+  t = t + want * 10
+  t = t + want * 11
+  t = t + want * 12
+  t = t + want * 13
+  for k in 0..@files.trees.len
+    if @files.trees[k].kind(0) == want and @label == who
+      return k + t
+  -1
+
+sub main()
+  c = Ck(files: Files(trees: List[Tree]()), label: String("x"))
+  !c.files.trees.push(Tree(kinds: List[Int](), name: String("a")))
+  !c.files.trees.push(Tree(kinds: List[Int](), name: String("b")))
+  !c.files.trees[0].kinds.push(5)
+  !c.files.trees[1].kinds.push(9)
+  w = String("x")
+  print(c.find(9, ?w))
+RIG
+
+roots=(shape.rig "$ROOT/bench/shared/shared.rig" "$ROOT"/examples/*.rig)
+for area in std projection; do
+    for c in "$RIG_TESTS/behavior/$area"/*; do
+        [[ -d $c || $c == *.rig ]] && roots+=("$c")
+    done
+done
+(( ${#roots[@]} > 100 )) || fail "too few roots (${#roots[@]}): is RIG_TESTS ($RIG_TESTS) filled?"
+trig=${TRIG:-$HOME/Data/Code/trig}
+with_trig=()
+[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] && with_trig=(--trig "$trig")
+
+out=$(python3 "$ROOT/tools/emit-equal" -j 4 --rig "$RIG" --allow "$ROOT/test/cli/projection_emit.allow" \
+    --inline-dump inline "${with_trig[@]}" "${roots[@]}" 2>&1)
+rc=$?
+echo "$out" | tail -40
+[[ $rc -eq 0 ]] || fail "rule on and off emit differently (above)"
+expect_has "$out" "EQUAL" "the verdict"

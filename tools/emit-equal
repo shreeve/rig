@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""tools/emit-equal: the Zig each program makes is the same with the read-view
+projection on and off (RIG_PROJECTION=0), debug and --release.
+
+    tools/emit-equal [-j N] [--rig BIN] [--allow FILE] [--trig DIR] ROOT...
+
+A ROOT is a program (a .rig file with `sub main`, or a folder with a main.rig)
+or a file of tests (any other .rig file): each is written by `rig build`
+(`rig test` for tests) with ZIG set to a stand-in that fails, so Rig writes
+its package and nothing is compiled. With --trig DIR (a Trig checkout), Trig's
+release program is one more root, laid out as Trig's tools/bench/burst-build
+lays it out, with its libtrees made once by the projection-on Rig.
+
+Every file of the two packages must be byte-identical, after the numbers of
+the names emit makes up (`__rig_tmp_12`) are dropped, but for what an --allow
+file lists, one file a line:
+
+    ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON
+
+In that root's FILE, in both modes, the rule-on Zig may hold exactly COUNT
+temporaries that hold a call's slice result (`var __rig_tmp_K: []const T`),
+whose drop does nothing, where the rule-off Zig writes the call in place:
+each is folded back into its use before the files are compared, and in a
+debug package the file's site table (`__rig_sites`), whose sites they move,
+is not compared. Any other count fails, a stale entry's 0 too, so the list
+never keeps a line that no longer applies. Each function's `inline` status is
+compared as well, and printed with --inline-dump.
+
+The projection changes which view a place is read through, never what the
+program does; emit writes a projected read as the bare place it was
+(`SemContext.isProjected`) and the inlining count counts it as the place
+(`accounts.zig`). So any other difference is a bug in one of them. Exit 0
+when equal, 1 when not, 2 on a usage or build error.
+"""
+import argparse, concurrent.futures, difflib, os, re, shutil, subprocess, sys, tempfile
+
+def die(msg):
+    print("emit-equal: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+def is_program(path):
+    if os.path.isdir(path):
+        return True
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return re.search(r"^sub main\(", f.read(), re.M) is not None
+
+class Runner:
+    def __init__(self, rig, work):
+        self.rig = rig
+        self.work = work
+        self.fake = os.path.join(work, "fakezig")
+        with open(self.fake, "w") as f:
+            # Rig asks Zig some things before a build (`zig env`): those go
+            # to Zig; a build or run fails once the package is written.
+            f.write("#!/bin/sh\ncase \"$1\" in\n  build-exe|build-obj|build-lib|run|test) exit 3 ;;\nesac\nexec %s \"$@\"\n"
+                    % (shutil.which("zig") or "zig"))
+        os.chmod(self.fake, 0o755)
+
+    def emit(self, root, on, release, key, extra_env=None):
+        """The package of `root`, rule `on` or off, debug or `release`, in
+        a folder of its own: (folder, main file written, stderr)."""
+        out = os.path.join(self.work, "out", key, ("on" if on else "off") + ("-release" if release else "-debug"))
+        os.makedirs(out)
+        env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "ZIG", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
+        env.update(RIG_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
+        if extra_env:
+            env.update(extra_env)
+        target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
+        rel = ["--release"] if release else []
+        if is_program(root):
+            cmd = [self.rig, "build"] + rel + ["-o", os.path.join(out, "bin"), target]
+            main = "__rig_main.zig"
+        else:
+            cmd = [self.rig, "test"] + rel + [target]
+            main = "__rig_test.zig"
+        p = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(target)), env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        return out, os.path.isfile(os.path.join(out, main)), p.stderr
+
+def files_of(top):
+    found = {}
+    for d, dirs, names in os.walk(top):
+        dirs[:] = [x for x in dirs if x not in (".zig-cache", "zig-out")]
+        for n in names:
+            if n.endswith(".zig"):
+                p = os.path.join(d, n)
+                found[os.path.relpath(p, top)] = p
+    return found
+
+def read(p):
+    with open(p, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+NUMBERED = re.compile(r"\b__rig_\w+")
+
+def norm(text, out):
+    """`text` with its out folder named OUT and the numbers of the names
+    emit makes up (`__rig_tmp_12`) dropped: one temporary more early in a
+    file renumbers every one after it, which is not a difference."""
+    text = NUMBERED.sub(lambda m: re.sub(r"_\d+(?=_|$)", "_N", m.group(0)), text.replace(out, "OUT"))
+    return re.sub(r"(?<=\S)  +", " ", re.sub(r"[ \t]+$", "", text, flags=re.M))
+
+SLICE_TEMP = re.compile(r"var (__rig_tmp_\d+): \[\]const [^=;]+ = undefined; var \1_live = false; defer if \(\1_live\) rig\.drop\(&\1\); ")
+HEADER = re.compile(r"\(__rig_hdr_(\d+): \{ break :__rig_hdr_\1 ([^;]*); \}\)")
+
+def fold_slice_temps(text):
+    """`text` with each temporary that holds a call's slice result written
+    back where it is used, as the rule-off Zig writes it: (text, how many)."""
+    n = 0
+    while True:
+        m = SLICE_TEMP.search(text)
+        if not m:
+            return text, n
+        t = m.group(1)
+        text = text[:m.start()] + text[m.end():]
+        a = re.search(re.escape(t) + r" = (.*?); " + re.escape(t) + r"_live = true; ", text)
+        if not a:
+            return text, n  # not of the folding's shape: left to differ
+        value = a.group(1)
+        text = text[:a.start()] + text[a.end():]
+        text = text.replace("if (%s_live) { %s_live = false; rig.drop(&%s); }" % (t, t, t), "")
+        text = re.sub(re.escape(t) + r"\b(?!_)", lambda _: value, text)
+        text = HEADER.sub(lambda h: h.group(2), text)
+        n += 1
+
+def compare(on_dir, off_dir, folds, debug):
+    """The changed lines of every file: {file: [line, ...]}, each line `-X`
+    (only rule on) or `+X` (only rule off), X stripped of its indent; and,
+    for each file `folds` names, the slice temporaries folded in it."""
+    on, off = files_of(on_dir), files_of(off_dir)
+    diffs, folded = {}, {}
+    for name in sorted(set(on) | set(off)):
+        a = read(on[name]) if name in on else None
+        b = read(off[name]) if name in off else None
+        if a is not None and b is not None and name in folds:
+            # Both sides fold theirs; the rule-on Zig's extra ones count.
+            a, na = fold_slice_temps(a)
+            b, nb = fold_slice_temps(b)
+            folded[name] = na - nb
+            if debug and folded[name]:
+                a = re.sub(r"(?m)^.*pub const __rig_sites: .*$", "", a)
+                b = re.sub(r"(?m)^.*pub const __rig_sites: .*$", "", b)
+        a = norm(a, on_dir) if a is not None else None
+        b = norm(b, off_dir) if b is not None else None
+        if a == b:
+            continue
+        if a is None or b is None:
+            diffs[name] = ["%s(the whole file: only rule %s writes it)" % ("+" if a is None else "-", "off" if a is None else "on")]
+            continue
+        lines = []
+        for l in difflib.unified_diff(a.splitlines(), b.splitlines(), lineterm="", n=0):
+            if l.startswith(("---", "+++", "@@")):
+                continue
+            lines.append(l[0] + l[1:].strip())
+        if lines:
+            diffs[name] = lines
+    return diffs, folded
+
+FN = re.compile(r"^\s*(?:pub\s+)?(?:export\s+)?(inline\s+)?fn\s+(\w+)\(", re.M)
+
+def inline_status(top):
+    """Each function of the package and whether emit writes it `inline`:
+    `FILE<TAB>NAME[#K]<TAB>inline|call`, the K-th function of that name
+    in the file after the first."""
+    rows = []
+    for name, path in sorted(files_of(top).items()):
+        seen = {}
+        for m in FN.finditer(read(path)):
+            k = seen.get(m.group(2), 0)
+            seen[m.group(2)] = k + 1
+            rows.append("%s\t%s%s\t%s" % (name, m.group(2), "#%d" % k if k else "", "inline" if m.group(1) else "call"))
+    return rows
+
+def load_allow(path):
+    allow = []
+    if not path:
+        return allow
+    for i, l in enumerate(read(path).splitlines(), 1):
+        if not l.strip() or l.startswith("#"):
+            continue
+        parts = l.split("\t")
+        if len(parts) != 5 or parts[2] != "slice-temps" or not parts[3].isdigit() or not parts[4].strip():
+            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON" % (path, i))
+        allow.append({"root": parts[0], "file": parts[1], "count": int(parts[3]), "where": "%s:%d" % (path, i)})
+    return allow
+
+def trig_root(trig, work, rig):
+    """Trig's release program, laid out as tools/bench/burst-build does,
+    with its libtrees made once: (root, env for its builds). A `trig` that
+    is such a layout already (a main.rig beside libtrees/, as --keep
+    leaves trig-src) is used as it is."""
+    if os.path.isfile(os.path.join(trig, "main.rig")) and os.path.isdir(os.path.join(trig, "libtrees")):
+        return trig, {"TRIG_TARGET_CPU": ""}
+    tree = os.path.join(work, "trig-tree")
+    os.makedirs(tree)
+    a = subprocess.run("git -C %s archive HEAD src tools | tar -x -C %s" % (sh(trig), sh(tree)), shell=True)
+    if a.returncode:
+        die("cannot archive %s" % trig)
+    src = os.path.join(work, "trig-src")
+    os.makedirs(src)
+    for n in sorted(os.listdir(os.path.join(tree, "src"))):
+        if n != "checks" and os.path.isdir(os.path.join(tree, "src", n)):
+            shutil.copytree(os.path.join(tree, "src", n), os.path.join(src, n))
+    shutil.copytree(os.path.join(tree, "tools", "trig", "release", "checks"), os.path.join(src, "checks"))
+    shutil.copy(os.path.join(tree, "tools", "trig", "main.rig"), os.path.join(src, "main.rig"))
+    env = dict(os.environ, RIG=rig, TRIG_RIG_OVERRIDE="1", RIG_PROJECTION="1", RIG_OUT_DIR=os.path.join(work, "libtrees-out"))
+    g = subprocess.run([os.path.join(tree, "tools", "trig", "gen-libtrees"), src], env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if g.returncode:
+        die("Trig's gen-libtrees failed:\n" + g.stdout[-2000:])
+    # Since 0.7.5 item 1, a header's name kept with no `?` is an error
+    # with the rule off, where the projection gives it its `?` with the
+    # rule on: write those `?` (tools/migrate-marks.sh, rule off), so
+    # both builds check. A written `?` emits as the projection's does.
+    here = os.path.dirname(os.path.abspath(__file__))
+    m = subprocess.run([sys.executable, os.path.join(here, "migrate-0.7.py"), "--apply", "--once-steps=off",
+                        "--only=view.kept,view.returned", "--rig", rig, "--ledger", os.path.join(work, "ledger"), src],
+                       env=dict(os.environ, RIG_PROJECTION="0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True, errors="replace")
+    if m.returncode:
+        die("migrate-marks on Trig failed:\n" + m.stdout[-2000:])
+    print("emit-equal: Trig, rule off, takes these `?`:\n" + "\n".join("  " + l for l in m.stdout.splitlines() if "(view." in l))
+    return src, {"TRIG_TARGET_CPU": ""}
+
+def sh(s):
+    return "'" + s.replace("'", "'\\''") + "'"
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("roots", nargs="*")
+    ap.add_argument("-j", type=int, default=4)
+    ap.add_argument("--rig", default=os.environ.get("RIG") or "rig")
+    ap.add_argument("--allow")
+    ap.add_argument("--trig")
+    ap.add_argument("--keep", action="store_true", help="keep the work folder and print its path")
+    ap.add_argument("--inline-dump", metavar="DIR", help="write each root's inline status, rule on and off, to DIR")
+    a = ap.parse_args()
+    rig = shutil.which(a.rig) or a.rig
+    if not os.access(rig, os.X_OK):
+        die("no rig at %s" % a.rig)
+    rig = os.path.abspath(rig)
+    roots = [os.path.abspath(r) for r in a.roots]
+    for r in roots:
+        if not os.path.exists(r):
+            die("no root %s" % r)
+    if not roots and not a.trig:
+        die("no roots")
+    allow = load_allow(a.allow)
+    work = tempfile.mkdtemp(prefix="emit-equal.")
+    try:
+        r = Runner(rig, work)
+        envs = {}
+        if a.trig:
+            t, env = trig_root(os.path.abspath(a.trig), work, rig)
+            roots.append(t)
+            envs[t] = env
+        jobs = {}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=a.j) as pool:
+            for i, root in enumerate(roots):
+                for on in (True, False):
+                    for rel in (False, True):
+                        jobs[(root, on, rel)] = pool.submit(r.emit, root, on, rel, str(i), envs.get(root))
+        bad = 0
+        written = 0
+        for i, root in enumerate(roots):
+            res = {k[1:]: f.result() for k, f in jobs.items() if k[0] == root}
+            shown = "trig" if root in envs else root
+            for rel in (False, True):
+                mode = "release" if rel else "debug"
+                (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
+                if not on_ok and not off_ok:
+                    continue  # rejected either way: nothing to compare
+                if on_ok != off_ok:
+                    bad += 1
+                    print("%s (%s): only rule %s writes a package:\n%s" % (shown, mode, "on" if on_ok else "off", (off_err if on_ok else on_err)[-1500:]))
+                    continue
+                written += 1
+                ins_on, ins_off = inline_status(on_dir), inline_status(off_dir)
+                if a.inline_dump:
+                    os.makedirs(a.inline_dump, exist_ok=True)
+                    stem = "trig" if root in envs else re.sub(r"[^\w.-]", "_", os.path.relpath(root))
+                    for side, rows in (("on", ins_on), ("off", ins_off)):
+                        with open(os.path.join(a.inline_dump, "%s.%s.%s.txt" % (stem, mode, side)), "w") as f:
+                            f.write("\n".join(rows) + "\n")
+                flips = sorted(set(ins_on) ^ set(ins_off))
+                if flips:
+                    bad += 1
+                    print("%s (%s): inline status differs, rule on vs off (%d functions):" % (shown, mode, len(flips) // 2))
+                    for l in flips:
+                        print("  %s %s" % ("on " if l in ins_on else "off", l))
+                mine = {x["file"]: x for x in allow if shown.endswith(x["root"])}
+                diffs, folded = compare(on_dir, off_dir, mine, not rel)
+                for name, x in mine.items():
+                    if folded.get(name, 0) != x["count"]:
+                        bad += 1
+                        print("%s: %s (%s) %s has %d slice temporaries the rule-off Zig writes in place, not the %d listed"
+                              % (x["where"], shown, mode, name, folded.get(name, 0), x["count"]))
+                for name, lines in diffs.items():
+                    bad += 1
+                    print("%s (%s) %s:" % (shown, mode, name))
+                    for l in lines:
+                        print("  " + l)
+        print("emit-equal: %d roots, %d packages compared, %s" % (len(roots), written, "EQUAL" if not bad else "%d differences" % bad))
+        return 1 if bad else 0
+    finally:
+        if a.keep:
+            print("emit-equal: work kept in %s" % work)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+if __name__ == "__main__":
+    sys.exit(main())
