@@ -137,6 +137,23 @@ B8; each fixed row's `ostrict` line then comes out of known.txt.
   still un-points the header's loans as a whole, so the oracle is too strict
   there. A rest needs a loan of its own. (#1552 fixed the nameless `..`,
   which #1549 had un-pointed too.)
+- **A gap in the oracle, our independent net: what is reached through a
+  held write view** (found in #1568's review, fixed in #1568). Rig is right
+  on these shapes, so programs are safe today, but the oracle could not
+  have caught a Rig regression on them. Through `hw = !xs`, a named rest
+  (`match ?hw` with `[_, ..r] => keep = ?r[0]`), a slice (`y = ?hw[0..2]`;
+  `keep = ?y[0]`) or a table walk (`for e in ?w.m`) gave what it reached a
+  read loan, or no loan, on `xs`; the step into an element dropped `hw`'s
+  write loan. So the oracle accepted reading `xs` while `keep` lived.
+  Core s7 says such a view counts as a view of `hw`, which keeps `hw`, and
+  its write loan on `xs`, live. Cases: `j_rest_kept_read`,
+  `i_write_rest_kept_read`, `j_slice_kept_read`, `g_walk_then_read`, and
+  `w_drop`, `w_change`, `w_find` (test/rig/ownership-reached-views and
+  ownership-slice). The oracle at #1566 rejected the two rest shapes; the
+  slice and the walk shapes were never rejected. Still open, to settle
+  against CORE: a plain call's result (`keep = first(?hw)`, then
+  `print(xs.len)`). Rig rejects; the oracle makes every call's result a
+  read view of what it views, and accepts.
 - **LSP and `rig check` disagree on a message that quotes code across
   lines** (#1553, with §8 diagnostics): the server publishes the whole
   multi-line text, `rig check` prints its first line.
