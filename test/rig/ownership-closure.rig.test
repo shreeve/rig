@@ -968,3 +968,84 @@ fail "a call through a sub value may store a view of its write argument", "canno
       !n.stack.clear()
 
   print(1)
+
+fail "a closure that captures a read view through a held write view returns a view of it", "29:9: cannot use `xs` while a write view of it is still in use", "37:9: cannot use `xs` while a write view of it is still in use", "44:9: cannot use `xs` while a write view of it is still in use", "73:3: cannot change `p` while a read view of it is still in use", errors: 4, whole: true
+  # The reference checker's own verdicts: a closure that captures `?hw`, a read
+  # view through the held write view `hw = !xs`, gives what it returns
+  # through `hw`, which counts as a view of `hw` and keeps its write loan
+  # live (Core s7, §7).
+  # oracle: k_view reject C4
+  # oracle: k_view_slice reject C4
+  # oracle: k_closure_live reject C4
+  # oracle: k_param reject C4
+  # oracle: k_int accept
+  # oracle: k_read_hw accept
+  # oracle: k_dead accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub k_view()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| ?hw[0]
+    keep = f()
+    print(xs.len)
+    use_text(keep)
+
+  sub k_view_slice()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| ?hw[1..]
+    keep = f()
+    print(xs.len)
+    print(keep.len)
+
+  sub k_closure_live()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| hw.len
+    print(xs.len)
+    print(f())
+
+  sub k_int()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| hw.len
+    n = f()
+    print(xs.len, n)
+
+  sub k_read_hw()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| ?hw[0]
+    keep = f()
+    print(hw.len)
+    use_text(keep)
+
+  sub k_dead()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| ?hw[0]
+    keep = f()
+    use_text(keep)
+    print(xs.len)
+
+  sub k_param(p: !List[String])
+    f = |?p| ?p[0]
+    keep = f()
+    !p.clear()
+    use_text(keep)
+
+  sub main()
+    k_int()
+    k_read_hw()
+    k_dead()
