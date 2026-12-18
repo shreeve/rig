@@ -3547,3 +3547,204 @@ fail "a read view of a name a `!` header binds keeps the header's owner", "22:8:
 
   sub main()
     pass
+
+# `_ = w` of a write view reads as `x = w` does and keeps nothing (Core
+# sentence 1): of a value that copies, it copies what `w` sees and
+# discards the copy, and `w` stays a write view; of one that does not, it
+# is rejected as `x = w` is, and `_ = <w` ends the view.
+
+test "discard write view int", release: true, '''
+  5
+  6
+'''
+  a = 5
+  w = !a
+  _ = w
+  print(w)
+  w += 1
+  print(a)
+
+test "discard write view static", release: true, '''
+  lit
+  u
+'''
+  a: Static = "lit"
+  w = !a
+  _ = w
+  print(w)
+  w = "u"
+  print(a)
+
+test "discard write view result", release: true, '''
+  6 true
+'''
+  fun wv(x: !Int) -> (!Int, Bool)
+    return x, true
+
+  sub main()
+    a = 5
+    d1, ok = wv(!a)
+    _ = d1
+    d1 += 1
+    print(a, ok)
+
+test "discard write view parameter", release: true, '''
+  6
+'''
+  sub bump(w: !Int)
+    _ = w
+    w += 1
+
+  sub main()
+    a = 5
+    bump(!a)
+    print(a)
+
+test "discard write view loop element", release: true, '''
+  11 12
+'''
+  v: List[Int] = List()
+  !v.push(1)
+  !v.push(2)
+  for t in !v
+    _ = t
+    t += 10
+  print(v[0], v[1])
+
+test "discard write view branches", release: true, '''
+  6 8
+'''
+  fun pick() -> Bool
+    true
+
+  sub main()
+    a = 5
+    b = 7
+    w = !a
+    v = !b
+    _ = (w if pick() else v)
+    w += 1
+    v += 1
+    print(a, b)
+
+test "discard write view fallback", release: true, '''
+  7 3
+'''
+  sub f(o: !Int?, d: !Int)
+    _ = o ?? d
+    d += 1
+    o = 7
+
+  sub main()
+    a: Int? = none
+    b = 2
+    f(!a, !b)
+    print(a, b)
+
+test "discard write view moved optional fallback", release: true, '''
+  1 3
+'''
+  a = 1
+  b = 2
+  d = !b
+  o: (!Int)? = !a
+  _ = <o ?? d
+  d += 1
+  print(a, b)
+
+test "discard write view catch", release: true, '''
+  2 3
+'''
+  error Bad
+    bad
+
+  fun getw(w: !Int, k: Bool) -> (!Int)!
+    return Bad.bad if k
+    w
+
+  sub f(a: !Int, b: !Int)
+    _ = getw(!a, true) catch b
+    b += 1
+    a += 1
+
+  sub main()
+    a = 1
+    b = 2
+    f(!a, !b)
+    print(a, b)
+
+fail "discard write view of an owner", "4:7: bare use of write view `w` in `_ = w` would copy it, and a write view never copies; write `_ = <w` to end the view"
+  xs: List[Int] = List()
+  w = !xs
+  !w.push(1)
+  _ = w
+  print(xs.len)
+
+fail "discard write view still in use", "4:8: cannot use `a` while a write view of it is still in use"
+  a = 5
+  w = !a
+  r = ?a
+  _ = w
+  print(r)
+
+fail "discard moved write view used", "4:9: use of `w` after move"
+  a = 5
+  w = !a
+  _ = <w
+  print(w)
+
+test "discard moved write view then owner", '''
+  6
+'''
+  a = 5
+  w = !a
+  _ = <w
+  a += 1
+  print(a)
+
+test "discard moved write view parameter", '''
+  5
+'''
+  sub f(w: !Int)
+    _ = <w
+
+  sub main()
+    a = 5
+    f(!a)
+    print(a)
+
+fail "as result owner discarded", "`as` binds a result that owns its value to a name, and this one is a `String`: name it, and where the body does not use it, discard it there with `_ = <name`"
+  obj Pairs
+    ks: List[String]
+    i: Int
+
+    fun next(!@) -> (Int, String)?
+      return none if @i >= @ks.len
+      @i += 1
+      return @i, +@ks[@i - 1]
+
+  sub main()
+    p = Pairs(ks: List(), i: 0)
+    while (!p).next() as n, _
+      print(n)
+
+test "as result owner discarded by move", '''
+  1
+  2
+'''
+  obj Pairs
+    ks: List[String]
+    i: Int
+
+    fun next(!@) -> (Int, String)?
+      return none if @i >= @ks.len
+      @i += 1
+      return @i, +@ks[@i - 1]
+
+  sub main()
+    p = Pairs(ks: List(), i: 0)
+    !p.ks.push(String("a"))
+    !p.ks.push(String("b"))
+    while (!p).next() as n, s
+      _ = <s
+      print(n)
