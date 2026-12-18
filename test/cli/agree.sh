@@ -25,7 +25,7 @@ fi
 [[ -x $ROOT/bin/rig-oracle ]] || fail $? "no bin/rig-oracle"
 [[ -d ${RIG_TESTS:-} ]] || fail $? "no \$RIG_TESTS"
 log=$PWD/lrig-build.log
-(cd "$ROOT/formal" && lake build lrig >"$log" 2>&1) || { cat "$log"; fail "lake build lrig"; }
+(cd "$ROOT/formal" && lake build lrig >"$log" 2>&1) || { rc=$?; cat "$log"; fail $rc "lake build lrig"; }
 lrig=$ROOT/formal/.lake/build/bin/lrig
 
 python3 "$ROOT/test/cli/_agree.py" list "$RIG_TESTS" "$ROOT/examples" >programs.list
