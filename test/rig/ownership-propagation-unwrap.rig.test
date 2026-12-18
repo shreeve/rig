@@ -1311,3 +1311,65 @@ test "a view of a made String through catch or ??, given as an argument", releas
   sub main()
     for c in [true, false]
       print(run(c))
+
+test "a view of a bare variant of an enum with payloads is a constant", release: true, '''
+  dot
+  dot
+  dot
+  dot
+  line 3
+  pt 4
+'''
+  # `?.dot` views a constant of `S` (Core sentence 7), kept or returned,
+  # as `?.red` does of a plain enum; `o ?? .dot` views it where `o` is
+  # `none`. A variant made with a payload is viewed where its statement
+  # holds it (Core §4, the fallback of `??`), and read there.
+  enum S
+    dot
+    pt(x: Int)
+    line(v: List[Int])
+
+  fun three() -> List[Int]
+    xs = List[Int]()
+    for i in 0..3
+      !xs.push(i)
+    return <xs
+
+  sub show(v: ?S)
+    match v
+      .dot => print("dot")
+      .pt(x) => print("pt", x)
+      .line(items) => print("line", items.len)
+
+  fun made() -> ?S
+    return ?.dot
+
+  fun pick(o: (?S)?) -> ?S
+    o ?? .dot
+
+  sub main()
+    k: ?S = ?.dot
+    o: (?S)? = none
+    x = o ?? .dot
+    show(k)
+    show(made())
+    show(pick(none))
+    show(x)
+    show(o ?? .line(v: three()))
+    show(?.pt(x: 4))
+
+fail "a kept view of a variant made with a payload", "10:12: a view of the temporary `.line(v: List())` outlives its statement", "12:12: `(o ?? .pt(x: 4))` may give the new value `.pt(x: 4)`", errors: 2
+  enum S
+    dot
+    pt(x: Int)
+    line(v: List[Int])
+
+  sub show(v: ?S)
+    print("s")
+
+  sub main()
+    x: ?S = ?.line(v: List())
+    o: (?S)? = none
+    y = o ?? .pt(x: 4)
+    show(x)
+    show(y)

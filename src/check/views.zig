@@ -3809,10 +3809,13 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
         .read => {
             const operand = ir.Read.operand(e);
             // `?.red` where a `?C` is expected: the enum literal takes
-            // the viewed enum, a constant, as it would bare.
-            if (operand.isKind(.enum_lit)) switch (self.ctx.types.get(expected)) {
+            // the viewed enum, a constant, as it would bare; and so does
+            // a variant made there, `?.line(v: xs)`, as a temporary of its
+            // statement (`readLeaf`).
+            if (operand.isKind(.enum_lit) or (operand.isKind(.call) and ir.Call.callee(operand).isKind(.enum_lit))) switch (self.ctx.types.get(expected)) {
                 .read_view => |inner| {
                     try checkExpr(self, operand, inner);
+                    if (operand.isKind(.call)) try readLeaf(self, operand);
                     return expected;
                 },
                 else => return null,

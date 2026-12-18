@@ -8539,6 +8539,13 @@ pub const Emitter = struct {
         };
         if (self.isPtrViewExpr(place)) return self.emitWriteViewPtr(place);
         try self.w.writeAll("&");
+        // A bare variant has no Zig type of its own: `&@as(S, .dot)`, the
+        // address of a constant (`?.dot`).
+        if (place.isKind(.enum_lit)) if (self.typeOf(place)) |t| {
+            try self.writeAsOpen(t);
+            try self.emitPlace(place);
+            return self.w.writeAll(")");
+        };
         try self.emitPlace(place);
     }
 
