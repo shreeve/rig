@@ -2586,7 +2586,16 @@ const Lowerer = struct {
         const x = try self.newBlock();
         try self.branch(ok, other);
         self.cur = ok;
-        try self.storeLeaf(j, v, left);
+        if (if (self.read_leaves.get(j) == null) try self.viewsMadeLeft(e, left, v) else null) |ty| {
+            // The value a made left gives, viewed (`?mk() ?? r` is): a
+            // temporary of its statement, held where its error is
+            // (`errorSlot`), which the result views (Core §3), so a view
+            // of it kept past the statement outlives it.
+            const h = try self.newVar("temporary", ty, true, pos);
+            try self.regions.items[self.regions.items.len - 1].vars.append(self.a, h);
+            try self.store(h, v, pos);
+            try self.store(j, try self.viewPlace(.{ .root = h, .path = &.{}, .ty = ty }, .read, left, ty), pos);
+        } else try self.storeLeaf(j, v, left);
         try self.goto(x);
         self.cur = other;
         // The fallback is no statement of its own (Core §3), as an `if`
@@ -2598,6 +2607,22 @@ const Lowerer = struct {
         if (binds) try self.popRegion(pos);
         try self.goto(x);
         self.cur = x;
+    }
+
+    /// The value `left`, a result made in the statement (held in `v`),
+    /// gives, where `e`, a `catch` of it, gives a read view of that value
+    /// (`mk() catch r`, `r: ?R`), not the value, outside any read of the
+    /// join in place (`storeLeaf`); null for any other.
+    fn viewsMadeLeft(self: *Lowerer, e: Sexp, left: Sexp, v: ?VarId) Error!?TypeId {
+        if (!e.isKind(.@"catch") or v == null) return null;
+        const viewed = switch (self.ctx.types.get(try self.typeOf(e))) {
+            .read_view => |t| t,
+            else => return null,
+        };
+        return switch (self.ctx.types.get(try self.typeOf(left))) {
+            .fallible => |f| if (f.ok == viewed) viewed else null,
+            else => null,
+        };
     }
 
     /// The hidden `E?` of a fallible call's statement, `E` the call's set

@@ -5887,3 +5887,11 @@ test/reject/ownership/a_view_through_`??`_of_a_write_view's_optional_field,_then
 test/reject/ownership/M3:_a_kept_`??`_of_a_cached_record_or_a_loaded_one.rig main
 test/reject/ownership/M3:_a_kept_`??`_of_a_cached_or_loaded_record_that_has_no_clone.rig main
 test/reject/ownership/M3:_a_made_optional_left_of_`??`_with_a_view_fallback,_kept.rig show
+test/reject/ownership/T3:_a_kept_`??`_of_a_Map's_value_view_and_a_moved_owner.rig main
+test/reject/ownership/T3:_a_kept_`??`_of_a_Map's_value_view_and_a_clone.rig main
+test/reject/ownership/T3:_a_kept_`mk()_??_?d`.rig main
+test/reject/ownership/H1:_a_kept_bare_`mk()_catch_r`.rig show
+test/reject/ownership/H1:_a_kept_`?(mk()_catch_r).name`.rig show
+test/reject/ownership/H1:_a_returned_bare_`mk()_catch_r`.rig pick
+test/reject/ownership/H1:_a_pushed_bare_`mk()_catch_r`.rig fill
+test/reject/ownership/a_made_fallback_through_a_read_view_of_an_owned_optional,_kept.rig show
