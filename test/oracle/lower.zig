@@ -2713,13 +2713,15 @@ const Lowerer = struct {
         const r = self.read_leaves.get(j) orelse return self.store(j, v, pos);
         const made = v orelse return self.store(j, v, pos);
         const mv = self.f.vars.items[made];
-        // A made fallible left (`?(get() catch d)`) gives what it holds
-        // when it does not fail: a temporary of its own kind.
+        // A leaf's value that is no view was made there (a call's result,
+        // `n + 1`), whatever its type: a temporary of the statement. A
+        // made fallible left (`?(geti() catch 0)`) gives what it holds
+        // when it does not fail.
+        if (mv.kind == .read_view or mv.kind == .write_view) return self.store(j, v, pos);
         const ty = switch (self.ctx.types.get(mv.ty)) {
-            .fallible => |f| if ((try self.kinds.of(f.ok)).kind == .owning) f.ok else mv.ty,
+            .fallible => |f| f.ok,
             else => mv.ty,
         };
-        if (ty == mv.ty and mv.kind != .owning) return self.store(j, v, pos);
         const h = try self.newVar("temporary", ty, true, pos);
         try self.regions.items[r].vars.append(self.a, h);
         try self.store(h, made, pos);
