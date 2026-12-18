@@ -704,7 +704,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             .rejected => source_ty = self.t().invalid_id,
             .rewrite => {
                 const projected = sema.projection and Projection.made(self, source);
-                try self.ctx.rollback(mark);
+                try self.ctx.rollbackRewritten(mark);
                 const open = self.ctx.pauseTrail();
                 try self.ctx.parser.?.tableLoop(node, (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) == .map);
                 self.ctx.resumeTrail(open);
@@ -1039,7 +1039,7 @@ fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
 /// the new nodes get their names and scopes (`resolve.resolveIterWhile`),
 /// and the statement that stands there now is checked.
 pub fn elaborateFor(self: *Checker, node: Sexp, how: rig.IterSource, mark: sema.Mark) Error!void {
-    try self.ctx.rollback(mark);
+    try self.ctx.rollbackRewritten(mark);
     const p = self.ctx.parser.?;
     const w = (try p.elaborateIterLoop(self.tree, node, how)).?;
     // The rewritten tree stays, inside a check an open mark may take
