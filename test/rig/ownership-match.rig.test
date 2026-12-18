@@ -3118,3 +3118,158 @@ test "an as header copies plain data out of a call's view of its temporary", "7 
       n += 1
       if n > 0
         break
+
+# Core §2 sentence 2: `<x` of a name that holds a view moves the view,
+# never what it sees, and the new holder counts as that view of the same
+# place until its last use; a `match !e` payload binding is such a name.
+test "match !e payload `<s` moves the write view of an Int", '''
+  9
+  .one(n: 9)
+'''
+  enum E
+    one(n: Int)
+    two
+
+  e = E.one(n: 5)
+  match !e
+    .one(s) =>
+      y = <s
+      y += 4
+      print(y)
+    .two => print("two")
+  print(e)
+
+test "match !e payload `<s` moves the write view of a List", '''
+  [1, 2]
+  .one(xs: [1, 2])
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  v: List[Int] = List()
+  !v.push(1)
+  e = E.one(<v)
+  match !e
+    .one(s) =>
+      y = <s
+      !y.push(2)
+      print(y)
+    .two => print("two")
+  print(e)
+
+test "match !e payload `<s` re-points an outer write view", '''
+  6
+  .one(n: 6) 0
+'''
+  enum E
+    one(n: Int)
+    two
+
+  spare = 0
+  e = E.one(n: 1)
+  y = !spare
+  match !e
+    .one(s) => y = <s
+    .two => pass
+  y += 5
+  print(y)
+  print(e, spare)
+
+test "match ?e payload `<s` moves the read view", '''
+  [3]
+  .one(xs: [3])
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  v: List[Int] = List()
+  !v.push(3)
+  e = E.one(<v)
+  match ?e
+    .one(s) =>
+      y = <s
+      print(y)
+    .two => print("two")
+  print(e)
+
+test "a statement `<s` of a match !e payload ends the view", '''
+  .one(n: 2)
+  .one(n: 2)
+'''
+  enum E
+    one(n: Int)
+    two
+
+  e = E.one(n: 1)
+  match !e
+    .one(s) =>
+      s += 1
+      <s
+      print(e)
+    .two => print("two")
+  print(e)
+
+test "match !e payload `break <t` moves the write view out of the loop", '''
+  hello!
+  .a(t: "hello!")
+'''
+  enum E
+    a(t: String)
+    b
+
+  e = E.a(String("hello"))
+  d = String("dflt")
+  r = loop
+    match !e
+      .a(t) => break <t
+      .b => break !d
+  !r.append("!")
+  print(r)
+  print(e)
+
+fail "match !e payload `<s`: `e` stays unusable while the view lives", "cannot use `e` while a write view of it is still in use"
+  enum E
+    one(n: Int)
+    two
+
+  e = E.one(n: 1)
+  match !e
+    .one(s) =>
+      y = <s
+      print(e)
+      y += 4
+    .two => print("two")
+  print(e)
+
+fail "match !e payload `<s` into an outer `y`: `e` stays unusable while `y` lives", "cannot reassign `e` while a write view of it is still in use"
+  enum E
+    one(n: Int)
+    two
+
+  spare = 0
+  e = E.one(n: 1)
+  y = !spare
+  match !e
+    .one(s) => y = <s
+    .two => pass
+  e = E.two
+  y += 1
+  print(e, spare)
+
+fail "match !e payload `<s` of a header temporary", "this header binds a copy of its subject, since a temporary it makes ends with the header: bind `mk()` to a name first"
+  enum E
+    one(n: Int)
+    two
+
+  fun mk() -> E
+    E.one(n: 1)
+
+  spare = 0
+  y = !spare
+  match !mk()
+    .one(s) => y = <s
+    .two => pass
+  y += 1
+  print(spare)

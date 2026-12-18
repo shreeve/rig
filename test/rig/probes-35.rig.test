@@ -1271,7 +1271,11 @@ test "review-take-p13", '''
     .two => print("two")
   print(e)
 
-fail "review-take-p15", "cannot move out of `s`: it is a view of `e`"
+test "review-take-p15", '''
+  R(n: 1)
+  .one(s: R(n: 1))
+  drop 1
+'''
   obj R
     n: Int
     drop(!@)
