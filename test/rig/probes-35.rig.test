@@ -1271,7 +1271,7 @@ test "review-take-p13", '''
     .two => print("two")
   print(e)
 
-test "review-take-p15", '''
+test "review-take-p15", release: true, '''
   R(n: 1)
   .one(s: R(n: 1))
   drop 1

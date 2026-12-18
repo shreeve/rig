@@ -469,26 +469,56 @@ pub fn writeMatchAdvice(self: *Checker, subject: Sexp) Error![]const u8 {
 
 /// Report `e` when it is a read match's binding of a payload that is
 /// not plain data, which views the payload where it is, taken by
-/// `verb` (`move`, `drop`). True when reported.
+/// `verb` (`move`, `drop`), where nothing may take it: through a
+/// capture or a shared handle, or under a bare `match e`, whose
+/// bindings are for use, the owner's place under another name. Under
+/// `match ?e` it is a read view, which `<e` moves as any read view
+/// moves (Core §2 sentence 2). True when reported.
 pub fn payloadViewTaken(self: *Checker, e: Sexp, verb: []const u8) Error!bool {
-    if (e != .src) return false;
-    const sym = self.ctx.symbolOf(e) orelse return false;
-    const from = self.copied_from.get(sym) orelse return false;
-    if (from.kind != .match_copy and from.kind != .match_read) return false;
-    if (self.ctx.types.get(self.ctx.symbols.items[sym].ty) != .read_view) return false;
+    const p = (try payloadRead(self, e)) orelse return false;
     const name = self.text(e);
+    if (p.place.root == .capture) {
+        try self.errAt(e, "cannot {s} captured resource `{s}`: `{s}` views a payload of it, and a closure never gives up what it captured", .{ verb, CallCheck.sourceText(self, p.place.base), name });
+    } else if (p.shared) {
+        try self.errAt(e, "cannot {s} out of `{s}`: `{s}` is a shared handle, which only reads its value", .{ verb, name, CallCheck.sourceText(self, p.place.base) });
+    } else if (!p.for_use) {
+        return false;
+    } else if (p.viewed or p.place.root == .temporary) {
+        try self.errAt(e, "cannot {s} out of `{s}`: it is a view of `{s}`", .{ verb, name, CallCheck.sourceText(self, p.place.base) });
+    } else try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` to take its fields", .{ verb, name, p.shown, p.shown, p.shown, p.shown });
+    return true;
+}
+
+/// Report `e`, `s` or `<s` of a `match ?e` payload binding (a read
+/// view), where an owner is expected: the user wants the value, which
+/// `match <e` takes where `e` is a place the function holds. True when
+/// reported.
+pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
+    const operand = if (e.isKind(.move)) ir.Move.operand(e) else e;
+    const p = (try payloadRead(self, operand)) orelse return false;
+    const name = self.text(operand);
+    if (p.viewed or p.place.root == .temporary) {
+        try self.errAt(operand, "cannot move out of `{s}`: it is a view of `{s}`", .{ name, CallCheck.sourceText(self, p.place.base) });
+    } else try self.errAt(operand, "`{s}` is a view of `{s}`; write `match <{s}` to take its fields", .{ name, p.shown, p.shown });
+    return true;
+}
+
+const PayloadRead = struct { place: Checker.Place, shown: []const u8, viewed: bool, shared: bool, for_use: bool };
+
+/// `e`, when it names a read match's binding of a payload that is not
+/// plain data (a read view of the payload where it is): the place
+/// matched, and how it is reached.
+fn payloadRead(self: *Checker, e: Sexp) Error!?PayloadRead {
+    if (e != .src) return null;
+    const sym = self.ctx.symbolOf(e) orelse return null;
+    const from = self.copied_from.get(sym) orelse return null;
+    if (from.kind != .match_copy and from.kind != .match_read) return null;
+    if (self.ctx.types.get(self.ctx.symbols.items[sym].ty) != .read_view) return null;
     const shown = try ViewCheck.plainText(self, from.place);
     const place = StmtCheck.placeOf(self, from.place);
-    const viewed = from.kind == .match_read or place.indirect or if (self.ctx.typeOf(from.place)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
+    const viewed = place.indirect or if (self.ctx.typeOf(from.place)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
     const shared = if (self.ctx.typeOf(place.base)) |ty| self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .shared else false;
-    if (place.root == .capture) {
-        try self.errAt(e, "cannot {s} captured resource `{s}`: `{s}` views a payload of it, and a closure never gives up what it captured", .{ verb, CallCheck.sourceText(self, place.base), name });
-    } else if (shared) {
-        try self.errAt(e, "cannot {s} out of `{s}`: `{s}` is a shared handle, which only reads its value", .{ verb, name, CallCheck.sourceText(self, place.base) });
-    } else if (viewed or place.root == .temporary) {
-        try self.errAt(e, "cannot {s} out of `{s}`: it is a view of `{s}`", .{ verb, name, CallCheck.sourceText(self, place.base) });
-    } else try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` to take its fields", .{ verb, name, shown, shown, shown, shown });
-    return true;
+    return .{ .place = place, .shown = shown, .viewed = viewed, .shared = shared, .for_use = from.kind == .match_copy };
 }
 
 /// The held base turns out to hold nothing (its part is plain data):

@@ -16,6 +16,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Added
+
+- **`<s` of a match payload binding moves its view** (CORE §2 sentence 2, decision 7a): `y = <s` of a `match !e` binding moves the write view into `y`, and of a `match ?e` binding the read view (a bare `match e` binding stays for use); `y` then limits `e` as the binding did until its last use, so a write or reassignment of `e` while `y` lives is rejected. `break <t` moves the view out of a loop, and a statement `<s` ends the view. Where an owner is expected (`y: List[Int] = <s`, an owning parameter), a `match ?e` binding is rejected with "`s` is a view of `e`; write `match <e` to take its fields". Non-breaking: 0.7.5 rejected every such program.
+
 ## v0.7.5 (2026-12-18)
 
 ### Added

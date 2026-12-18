@@ -1220,9 +1220,10 @@ pub fn moveVar(self: *Checker, id: VarId, pos: u32, verb: MoveVerb) Error!Value 
     const value = live.varValue(self, id);
     if (try rules.rejectGlobal(self, id, pos, vt)) return .{};
 
-    // A payload that views its scrutinee cannot leave it; a copied
-    // payload is not a view (`bindPayload`).
-    if (v.payload_view) return movePayload(self, id, pos, vt);
+    // A payload that views its scrutinee cannot leave it, but for one
+    // that holds a view, which moves as any view does; a copied payload
+    // is not a view (`bindPayload`).
+    if (v.payload_view and !payloadHoldsView(self, v)) return movePayload(self, id, pos, vt);
 
     if (try rules.conflicts(self, id, whole_path, .{ .consume = vt }, pos)) return .{};
     // Emit arms a drop flag only for a binding a use may move
@@ -1244,6 +1245,14 @@ pub fn moveVar(self: *Checker, id: VarId, pos: u32, verb: MoveVerb) Error!Value 
 /// same call cannot view or move their roots.
 pub fn holdMoved(self: *Checker, value: Value) Error!void {
     for (value.loans) |l| if (!l.ext) try live.addTemp(self, l);
+}
+
+/// A match payload binding that holds a view by its type, of the
+/// value a match views (`match !e`, `match ?e`): `<s` moves that view,
+/// never what it sees, and the new holder carries the loan `s` holds on
+/// the matched place (Core §2 sentence 2); a statement `<s` ends it.
+pub fn payloadHoldsView(self: *const Checker, v: Var) bool {
+    return v.payload_view and v.via == .viewed and v.ref != .none and types.refOfType(self, v.ty) != .none;
 }
 
 /// Move (or drop, `op`) a match payload binding out of its
@@ -1479,7 +1488,7 @@ pub fn walkDrop(self: *Checker, e: lowered.Expr) Error!void {
         return;
     }
     if (!try rules.checkParts(self, id, whole_path, pos)) return;
-    if (v.payload_view) {
+    if (v.payload_view and !payloadHoldsView(self, v)) {
         _ = try movePayload(self, id, pos, "drop");
         if (!self.flowLive(id)) try self.markInvalid(id, .dropped, pos);
         return;

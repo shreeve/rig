@@ -1945,6 +1945,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
     switch (at) {
         .read_view, .write_view => |inner| if (CompatCheck.compatible(self.ctx, inner, expected)) {
             if (try PatternCheck.payloadViewTaken(self, e, "move")) return;
+            if (try PatternCheck.payloadOwnerHint(self, e)) return;
             // A bounded `T` copies only where its bounds name `Copy`.
             switch (self.ctx.types.get(inner)) {
                 .type_var => |param| if (sema.checkedByBounds(sema.symbolAt(self.ctx, param).*))
