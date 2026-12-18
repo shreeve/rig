@@ -70,11 +70,11 @@ out=$(rig check tree/jobs.rig 2>&1); expect_rc $? 1 "before: rejected"
 expect_has "$out" "\`Moves\` is now \`Sends\`" "before: the new name"
 expect_has "$out" "\`Shares\` is now \`Syncs\`" "before: the other new name"
 
-python3 "$script" --dry-run tree >out.txt 2>&1 || fail "dry run: $(cat out.txt)"
+python3 "$script" --dry-run tree >out.txt 2>&1 || fail $? "dry run: $(cat out.txt)"
 expect_has "$(cat out.txt)" "+api Job: Sends" "the dry run's diff"
-diff -r tree before >/dev/null || fail "the dry run changed the tree"
+diff -r tree before >/dev/null || fail $? "the dry run changed the tree"
 
-python3 "$script" tree >out.txt 2>&1 || fail "rename: $(cat out.txt)"
+python3 "$script" tree >out.txt 2>&1 || fail $? "rename: $(cat out.txt)"
 jobs=$(cat tree/jobs.rig)
 expect_has "$jobs" "api Job: Sends" "an API's header"
 expect_has "$jobs" "fun hand[T: Sends + Clone](x: T) -> T" "a bound beside another"
@@ -82,7 +82,7 @@ expect_has "$jobs" "fun look[T: Syncs](x: ?T) -> Int" "Shares"
 expect_has "$jobs" "b: ^{Job + Sends} = ^Add(n: 2)" "an object's braces"
 expect_has "$jobs" "# A job's bound was \`Moves\` before; this comment keeps the word." "a comment"
 expect_has "$jobs" '"Moves and Shares")' "a string"
-cmp -s tree/own/own.rig before/own/own.rig || fail "a program's own Moves changed: $(cat tree/own/own.rig)"
+cmp -s tree/own/own.rig before/own/own.rig || fail $? "a program's own Moves changed: $(cat tree/own/own.rig)"
 expect_has "$(cat out.txt)" "CHECK tree/own/own.rig:1:" "its own Moves is reported"
 guide=$(cat tree/docs/guide.md)
 expect_has "$guide" 'builds on `Sends`, and a reader'"'"'s on `Syncs`: `[T: Syncs]`.' "prose spans"
@@ -98,5 +98,5 @@ expect_eq "$out" "3 1 3 Moves and Shares" "after: the output"
 out=$(rig run tree/own/own.rig 2>&1); expect_rc $? 0 "its own Moves runs ($out)"
 
 cp -R tree once
-python3 "$script" tree >out.txt 2>&1 || fail "second run: $(cat out.txt)"
-diff -r tree once >/dev/null || fail "the second run changed the tree: $(diff -r tree once)"
+python3 "$script" tree >out.txt 2>&1 || fail $? "second run: $(cat out.txt)"
+diff -r tree once >/dev/null || fail $? "the second run changed the tree: $(diff -r tree once)"

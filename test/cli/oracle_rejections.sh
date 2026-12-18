@@ -5,7 +5,7 @@
 # checker shows. A listed rejection it keeps passes.
 source "$ROOT/test/cli/_lib.sh"
 ORACLE="$ROOT/bin/rig-oracle"
-[[ -x $ORACLE ]] || fail "bin/rig-oracle is not built"
+[[ -x $ORACLE ]] || fail $? "bin/rig-oracle is not built"
 
 # `bad` writes `v` while a read view of it lives: both checkers reject
 # it. `good` is accepted by both.

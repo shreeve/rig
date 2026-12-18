@@ -40,7 +40,7 @@ in `.swarm/times`.
 
 | Gate | Command | Where, how long | Pass bar |
 |---|---|---|---|
-| **Core suite** | `swarm test/rig.rip -q` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty |
+| **Core suite** | `swarm test/rig.rip -q` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty; on burst exit 0, never 3 (a FLAKY-CRASH or FLAKY-HANG: "A crash that passes on rerun") |
 | **Doc examples** | `swarm test/rig.rip doc` (all docs) or `doc-NAME` (`doc-SPEC`, `doc-learn-02-ownership`) | in the core; seconds per doc | every block as its fence says ([tests.md](../tests.md), "Doc examples"); `docs/releases/` and `docs/history/` are not tested |
 | **views** (sample) | `swarm test/rig.rip views` | in the core, about 30 CPU s | no finding outside `test/views/known.txt`, no listed finding gone |
 | **views-full** | `ssh burst bash -s FULL_SHA views-full < tools/burst-core`, then `python3 test/views/views.py --set full --apply REPORT` locally if lines changed | burst, about 3.5 CPU hours (minutes on burst's 96 CPUs) | `0 new, 0 gone` against known.txt; a safety finding (`0`, `1`, `1b`, `run`, `out`) is never listed |
@@ -77,14 +77,97 @@ lists main's commits since BASE that touch the branch's files and exits
 1 when there are any: read them, merge main, and rerun the gates they
 touch.
 
+### A crash that passes on rerun
+
+The owner's rule (2026-12-18): an unexpected crash, sanitizer finding,
+or runtime assertion stays visible and unresolved even when a retry
+passes, and its first failure, logs, environment, and reproduction
+conditions are kept. `concurrency-actor.056` aborted (exit 134, an
+actor's `panic: mid` escaping) in four burst gates that printed GREEN,
+because the rerun passed.
+
+- **What is kept.** A job that dies writes `.swarm/kept/JOB/`
+  (`test/rig.rip`): its line of errors.log, the job, and its last three
+  commands whole (`run-K.stdout`, `run-K.stderr`, and `run-K.json`: the
+  command, its variables with `RIG_SEED` among them, its exit status or
+  the signal that ended it), with `job.json` (host, time, load average,
+  HEAD, `bin/rig`'s path and sha256). Before its rerun clears `.swarm`,
+  `tools/burst-core` moves each first-pass death with
+  `tools/gate-flaky keep` into `$HOME/gate-logs/flaky/SHA10-PID/JOB/`
+  of the host it runs on (`JOB~2`, `~3`, ... if that is taken: nothing
+  is written over or skipped), adding `gate.txt` (host, `uptime`,
+  workers, HEAD, `bin/rig`'s sha256, the gate's `RIG_` variables) and
+  `class.txt`, and prints the folder's path and size. The case's
+  `seeds:` value is in its `case.json`. The rerun never writes there,
+  and nothing deletes or trims it: a person does, after triage. Text
+  only, never a copy of a binary. A core file is kept only when it is
+  provably the job's: left during the job in a directory of its own
+  (its `RIG_OUT_DIR`, or a working directory other than the shared
+  checkout) and under 512 MB; it is moved, so no other job gets it, and
+  `job.json` says "no core" otherwise.
+- **What is a crash.** The exit status decides first: a status of 128
+  or more the case does not ask for (134 or 139 where it wants 0), or a
+  run a signal ended (`killed by signal`), is a crash; so is a `bomb`
+  that aborts with a panic other than the one it names. Then, at any
+  status and for every verb, a fault (`Segmentation fault`, `General
+  protection exception`, `Illegal instruction`, `Bus error`, `error:
+  rig: stack overflow`, a failed C `Assertion`, `the compiler crashed`)
+  or a sanitizer finding (`rig: use of freed memory`, `access past the
+  end`, `double free`, `memory leak detected`, AddressSanitizer,
+  ThreadSanitizer, UBSan's `runtime error:`) in a kept run's output or
+  the reason is a crash, unless the case's expected text names it. A
+  panic's text alone (`panic: `, Rig's and Zig's: `integer overflow`,
+  `index out of bounds`, `reached unreachable code`) is not: a task
+  that catches a panic prints its report and goes on, so a caught
+  report with exit 0 or 1 is a FLAKY, not a FLAKY-CRASH. A script's
+  `FAIL:` line that quotes a panic is not one either; its abort shows
+  in the script's status: every `cmd || fail $? "..."` passes cmd's
+  status (`test/cli/_lib.sh`), and `fail` exits with it when a signal
+  ended cmd (128 + N, SIGPIPE aside), so a script whose program, `rig
+  run`, or compiler aborted exits 134. An exit 137 from a
+  memory cap is a crash; triage records a cap kill as "capacity".
+- **What is a hang.** A first-pass death by its own time limit (`timed
+  out after`, a script's exit 124) that is not a crash. One that passes
+  on rerun is what a lost wakeup or a scheduler deadlock looks like, so
+  it is kept as a crash is and needs triage too. Since #1548 a compile
+  does not count against a run's limit: the timeout is the run's own.
+  Ripsaw's `queue and run deadline exceeded` is the host's load, not the
+  job's: its class is `capacity`, listed as `FLAKY JOB: capacity: ...`.
+- **The verdict.** After the rerun, `tools/gate-flaky verdict` lists
+  each first-pass death that passed: `FLAKY-CRASH JOB: WHY` for a crash,
+  `FLAKY-HANG JOB: WHY` for a hang, `FLAKY JOB: WHY` for any other
+  failure (`capacity` among them), with their counts. A FLAKY-CRASH or a FLAKY-HANG makes
+  burst-core exit **3, NEEDS TRIAGE**, never GREEN; a
+  FLAKY alone lets it pass, listed. burst-core exits 0 for green, 1 for
+  a failure (a job died twice, or was not rerun), 2 for a refusal, and 3
+  for triage. A revision older than `tools/gate-flaky`, or a
+  `gate-flaky` that fails, cannot class the deaths: one that passes on
+  rerun gives 3 too.
+- **On the Mac** `swarm test/rig.rip` reruns nothing: a died job fails
+  the run (exit 1), its record in `.swarm/kept/JOB/` until the next run.
+  A case's `seeds: K` is no retry: every seed's run must pass.
+
+`test/cli/gate_flaky.sh` checks the rule with fixture jobs, no gate
+needed: a job that aborts (134) once and then passes leaves the verdict
+at 3 with FLAKY-CRASH; one that times out once and then passes, at 3
+with FLAKY-HANG; a wrong output once gives 0 with a FLAKY line; a
+clean run keeps nothing and prints nothing. It also holds the cases of
+the review of #1556: a caught panic's report with exit 1, a `bomb` with
+another panic, a script with a sanitizer finding past its first line,
+a queue deadline, and a job kept twice.
+
 Rules for reading a gate:
 
 - **Classify a death by its exit cause** before calling it noise: 124
   is a timeout, 134 or 139 a signal. Rerun one alone with crash reports
   on. A control run on main that fails the same way means main has the
   bug, not that the machine is flaky. Never pass a PR on a red gate.
-- **burst-core reruns** the areas whose jobs died with 8 workers and
-  exits 0 only when none died.
+- **burst-core reruns** the areas whose jobs died with 8 workers. It
+  exits 0 when none died again and none of its first-pass deaths was a
+  crash or a hang; a FLAKY line names a plain failure that passed on rerun, kept
+  in `~/gate-logs/flaky/` for a look. **Exit 3 (NEEDS TRIAGE) is not
+  green:** each FLAKY-CRASH or FLAKY-HANG is an open bug until a person reads its kept
+  folder and files or fixes it ("A crash that passes on rerun").
 - **The tree merged is the tree tested:** after a merge, check that
   main's tree equals the gated commit's (`git rev-parse M^{tree}`).
 

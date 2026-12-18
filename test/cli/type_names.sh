@@ -17,7 +17,7 @@ sub main()
   print(name[List[Point]](), $name(Point))
 EOF2
 
-"$RIG" emit main.rig >main.zig 2>err.txt || fail "rig emit: $(cat err.txt)"
+"$RIG" emit main.rig >main.zig 2>err.txt || fail $? "rig emit: $(cat err.txt)"
 expect_has "$(cat main.zig)" 'pub const __rig_name = .{ .module = "", .name = .{ "Point" } };' "the name written into a type"
 expect_has "$(cat main.zig)" '.{ i64, "Int" },' "the table of built-in types"
 expect_has "$(cat main.zig)" '.{ rig.List, .{ "List[", 0, "]" } },' "the table of the runtime's generic types"
@@ -26,7 +26,7 @@ expect_has "$(cat main.zig)" '.{ rig.List, .{ "List[", 0, "]" } },' "the table o
 # starts each generic type's spelling.
 names=$(sed -n '/^const __rig_names = /,/^};/p' main.zig |
     sed -nE 's/^ *\.\{ [^,]+, "([?A-Za-z0-9]+)" \},$/\1/p; s/^ *\.\{ [^,]+, \.\{ "([A-Za-z0-9]+)\[".*/\1/p')
-(( $(wc -l <<<"$names") >= 20 )) || fail "too few names in the table: $names"
+(( $(wc -l <<<"$names") >= 20 )) || fail $? "too few names in the table: $names"
 
 section=$(sed -n '/^\/\/ Type names$/,/^\/\/ Zig-backed declarations$/p' "$ROOT/src/runtime.zig")
 expect_has "$section" "pub fn typeName(" "the runtime's section that names types"
@@ -34,5 +34,5 @@ while read -r n; do
     if grep -nE "\"${n//\?/\\?}(\"|\\[)" <<<"$section"; then fail "src/runtime.zig spells the type name $n"; fi
 done <<<"$names"
 
-rig run main.rig >out.txt 2>err.txt || fail "rig run: $(cat err.txt)"
+rig run main.rig >out.txt 2>err.txt || fail $? "rig run: $(cat err.txt)"
 expect_eq "$(cat out.txt)" "List[Point] Point" "the names printed"

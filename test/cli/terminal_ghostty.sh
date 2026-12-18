@@ -18,5 +18,5 @@ if [[ -z ${ZIG_GHOSTTY:-} ]] && ! mise where zig@0.16.0 >/dev/null 2>&1; then
     echo "Zig 0.16.0 is not installed (set ZIG_GHOSTTY): skipped"
     exit 0
 fi
-python3 "$ROOT/tools/terminal_ghostty.py" --check || fail "test/rig/std-terminal-ghostty.rig.test is not what tools/terminal_ghostty.py writes"
-python3 "$ROOT/tools/terminal_ghostty.py" --fuzz 6000 --seed "${TERMINAL_GHOSTTY_SEED:-1}" --rig "$RIG" || fail "std.terminal differs from Ghostty on fuzzed streams"
+python3 "$ROOT/tools/terminal_ghostty.py" --check || fail $? "test/rig/std-terminal-ghostty.rig.test is not what tools/terminal_ghostty.py writes"
+python3 "$ROOT/tools/terminal_ghostty.py" --fuzz 6000 --seed "${TERMINAL_GHOSTTY_SEED:-1}" --rig "$RIG" || fail $? "std.terminal differs from Ghostty on fuzzed streams"

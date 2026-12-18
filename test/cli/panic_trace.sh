@@ -42,7 +42,7 @@ sub main()
   print(m.pick(?xs, 1))
   print(m.pick(?xs, 2))
 EOF2
-rig build -o mod mod.rig >build.txt 2>&1 || fail "build mod.rig: $(cat build.txt)"
+rig build -o mod mod.rig >build.txt 2>&1 || fail $? "build mod.rig: $(cat build.txt)"
 out=$(./mod 2>err.txt); expect_rc $? 134 "the module's panic"
 expect_eq "$out" 4 "what the module's program prints"
 expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
@@ -51,14 +51,14 @@ expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
 
 # Zig's trace after the Rig one, on request.
 RIG_ZIG_TRACE=1 ./mod >/dev/null 2>err.txt
-grep -q '^  mod\.rig:6:9 in main$' err.txt || fail "RIG_ZIG_TRACE=1 drops the Rig trace: $(cat err.txt)"
-grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in ' err.txt || fail "RIG_ZIG_TRACE=1 shows no Zig line: $(cat err.txt)"
+grep -q '^  mod\.rig:6:9 in main$' err.txt || fail $? "RIG_ZIG_TRACE=1 drops the Rig trace: $(cat err.txt)"
+grep -qE '__rig_main\.zig:[0-9]+:[0-9]+: 0x[0-9a-f]+ in ' err.txt || fail $? "RIG_ZIG_TRACE=1 shows no Zig line: $(cat err.txt)"
 
 # A release build and a stripped one: the report alone, from a package
 # that carries no table of places, which a debug build's does.
-grep -q '__rig_sites_anchor' "$RIG_OUT_DIR"/programs/mod/__rig_main.zig || fail "a debug build's package has no table of places"
+grep -q '__rig_sites_anchor' "$RIG_OUT_DIR"/programs/mod/__rig_main.zig || fail $? "a debug build's package has no table of places"
 for flag in --release --strip; do
-    rig build $flag -o mod-bare mod.rig >build.txt 2>&1 || fail "build $flag mod.rig: $(cat build.txt)"
+    rig build $flag -o mod-bare mod.rig >build.txt 2>&1 || fail $? "build $flag mod.rig: $(cat build.txt)"
     if grep -lE $'__rig_sites_anchor|[\x01\x02]' "$RIG_OUT_DIR"/programs/mod/*.zig; then fail "a $flag build's package holds places"; fi
     ./mod-bare >/dev/null 2>err.txt; expect_rc $? 134 "the panic of a $flag build"
     expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds' "what a $flag build writes for a panic"
@@ -78,15 +78,15 @@ sub main()
   print(head("abc", 2 - os.args().len * 3))
 EOF2
 at=$(grep -nF 'panic("text.first_chars: the count is negative")' "$ROOT/std/text.rig" | cut -d: -f1)
-[[ $at =~ ^[0-9]+$ ]] || fail "no one line of std/text.rig holds first_chars's panic: '$at'"
+[[ $at =~ ^[0-9]+$ ]] || fail $? "no one line of std/text.rig holds first_chars's panic: '$at'"
 report="std/text.rig:$at:5: panic: text.first_chars: the count is negative"
-rig build -o std std.rig >build.txt 2>&1 || fail "build std.rig: $(cat build.txt)"
+rig build -o std std.rig >build.txt 2>&1 || fail $? "build std.rig: $(cat build.txt)"
 ./std >/dev/null 2>err.txt; expect_rc $? 134 "the panic in std code"
 expect_eq "$(grep -v 'killed by signal' err.txt)" "$report
   std/text.rig:$at:5 in first_chars
   std.rig:5:10 in head
   std.rig:8:9 in main" "the trace of a panic in std code"
-rig build --release -o std-bare std.rig >build.txt 2>&1 || fail "build --release std.rig: $(cat build.txt)"
+rig build --release -o std-bare std.rig >build.txt 2>&1 || fail $? "build --release std.rig: $(cat build.txt)"
 ./std-bare >/dev/null 2>err.txt; expect_rc $? 134 "the panic in std code, release"
 expect_eq "$(grep -v 'killed by signal' err.txt)" "$report" "what a release build writes for a panic in std code"
 
@@ -118,7 +118,7 @@ sub main()
   print(go(5))
 EOF2
 for n in 1 2 4; do
-    rig build --units=$n -o big$n big.rig >build.txt 2>&1 || fail "build --units=$n big.rig: $(cat build.txt)"
+    rig build --units=$n -o big$n big.rig >build.txt 2>&1 || fail $? "build --units=$n big.rig: $(cat build.txt)"
     ./big$n >/dev/null 2>err.txt; expect_rc $? 134 "the panic of $n units"
     expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
   big.rig:14:3 in pick
@@ -147,7 +147,7 @@ sub main()
   print(top(?xs, 2, 1))
   print(top(?xs, 3, 1))
 EOF2
-rig build --units=3 -o cut cut.rig >build.txt 2>&1 || fail "build --units=3 cut.rig: $(cat build.txt)"
+rig build --units=3 -o cut cut.rig >build.txt 2>&1 || fail $? "build --units=3 cut.rig: $(cat build.txt)"
 ./cut >/dev/null 2>err.txt; expect_rc $? 134 "the panic of calls between units"
 expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
   cut.rig:4:3 in at
@@ -186,9 +186,9 @@ EOF2
 # many lines before the next.
 expect_whole() {
     expect_eq "$(grep -c '^panic: index out of bounds$' err.txt)" 24 "reports"
-    awk -v want="$1" '/^panic: /{ if (NR > 1 && frames != want) bad = 1; frames = 0; next } /^  many\.rig:/{ frames++ } END { exit bad || frames != want }' err.txt || fail "a report is not followed by its trace: $(head -60 err.txt)"
+    awk -v want="$1" '/^panic: /{ if (NR > 1 && frames != want) bad = 1; frames = 0; next } /^  many\.rig:/{ frames++ } END { exit bad || frames != want }' err.txt || fail $? "a report is not followed by its trace: $(head -60 err.txt)"
 }
-rig build -o many many.rig >build.txt 2>&1 || fail "build many.rig: $(cat build.txt)"
+rig build -o many many.rig >build.txt 2>&1 || fail $? "build many.rig: $(cat build.txt)"
 for _ in 1 2 3 4 5; do
     out=$(./many 2>err.txt); expect_rc $? 0 "isolated panics on several threads: $(head -5 err.txt)"
     expect_eq "$(sort -u <<<"$out")" -1 "what each isolate gives"
@@ -200,11 +200,11 @@ done
 # on without its trace, every later one shows no trace, and nothing waits
 # on a lock that is never let go. The package's runtime is changed to
 # raise one.
-rig emit many.rig >/dev/null 2>&1 || fail "emit many.rig"
+rig emit many.rig >/dev/null 2>&1 || fail $? "emit many.rig"
 dir=$RIG_OUT_DIR/programs/many
-grep -q '^        defer unlockInfo(info, debug_io);$' "$dir/rig/runtime.zig" || fail "the runtime reads no trace where this case breaks it"
+grep -q '^        defer unlockInfo(info, debug_io);$' "$dir/rig/runtime.zig" || fail $? "the runtime reads no trace where this case breaks it"
 sed -i.bak 's/^        defer unlockInfo(info, debug_io);$/& if (frames.len > 0) @panic("inside the trace");/' "$dir/rig/runtime.zig"
-(cd "$dir" && ${ZIG:-zig} build-exe __rig_main.zig -lc -femit-bin="$OLDPWD/broken") >build.txt 2>&1 || fail "build the changed package: $(cat build.txt)"
+(cd "$dir" && ${ZIG:-zig} build-exe __rig_main.zig -lc -femit-bin="$OLDPWD/broken") >build.txt 2>&1 || fail $? "build the changed package: $(cat build.txt)"
 out=$("$TIMEOUT_CMD" 60 ./broken 2>err.txt); expect_rc $? 0 "panics whose trace panics: $(head -5 err.txt)"
 expect_eq "$(sort -u <<<"$out")" -1 "what each isolate gives without a trace"
 expect_whole 0
@@ -215,7 +215,7 @@ expect_eq "$(grep -c "^  (no trace: reading the program's debug information fail
 # so.
 if [[ $(uname -s) == Darwin ]] && command -v dsymutil >/dev/null; then
     mkdir -p own
-    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build -o gone mod.rig >build.txt 2>&1 || fail "build gone: $(cat build.txt)"
+    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build -o gone mod.rig >build.txt 2>&1 || fail $? "build gone: $(cat build.txt)"
     dsymutil -s gone 2>/dev/null | sed -n "s/.*N_OSO.*'\(.*\)'.*/\1/p" | sort -u >objects.txt
     while read -r o; do
         [[ $o != "$PWD"/own/* ]] || rm -f "$o"
@@ -246,7 +246,7 @@ sub main()!
 error Odd
   much
 EOF2
-    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o old again.rig >build.txt 2>&1 || fail "build again.rig: $(cat build.txt)"
+    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o old again.rig >build.txt 2>&1 || fail $? "build again.rig: $(cat build.txt)"
     ./old >/dev/null 2>err.txt; expect_rc $? 134 "the panic of a split build"
     expect_eq "$(grep -v 'killed by signal' err.txt)" 'panic: index out of bounds
   again.rig:4:3 in gf0
@@ -256,7 +256,7 @@ EOF2
 \
 &/; s/gf0/gf1/g' again.rig
     sleep 1.1 # the linker keeps an object's time in seconds
-    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o new again.rig >build.txt 2>&1 || fail "build again.rig again: $(cat build.txt)"
+    RIG_BUILD_STORE= RIG_OUT_DIR="$PWD/own" rig build --units=2 -o new again.rig >build.txt 2>&1 || fail $? "build again.rig again: $(cat build.txt)"
     replaced='  (no trace: the program was built again, which replaced its debug information)'
     ./old >/dev/null 2>err.txt; expect_rc $? 134 "the panic of the build replaced"
     expect_eq "$(grep -v 'killed by signal' err.txt)" "panic: index out of bounds

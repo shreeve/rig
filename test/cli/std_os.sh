@@ -28,9 +28,9 @@ out=$(RIG_BUILD_STORE= RIG_STD_OS_TEST= rig run args.rig 2>/dev/null); expect_rc
 expect_eq "$out" "" "an empty variable is set, to nothing"
 mkdir store
 out=$(RIG_BUILD_STORE=store rig run args.rig 2>err.txt); expect_rc $? 0 "built in a store"
-[[ $(cat err.txt) =~ store/[0-9a-f]{32}/ ]] || fail "under rig run with a store, the cached executable comes first: $(cat err.txt)"
+[[ $(cat err.txt) =~ store/[0-9a-f]{32}/ ]] || fail $? "under rig run with a store, the cached executable comes first: $(cat err.txt)"
 
-rig build -o args args.rig >/dev/null 2>&1 || fail "build args.rig"
+rig build -o args args.rig >/dev/null 2>&1 || fail $? "build args.rig"
 out=$(./args -x "" 2>err.txt); expect_rc $? 2 "built program's arguments"
 expect_eq "$out" $'0 -x\n1 \nunset' "built program's arguments"
 expect_eq "$(cat err.txt)" "./args" "a built program's name comes first"

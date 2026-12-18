@@ -75,7 +75,7 @@ EOF2
 with_pipe() { perl -e '$SIG{PIPE} = shift; exec @ARGV or die "exec: $!"' "$@"; }
 for mode in "" "--release"; do
   how=${mode:-debug}
-  rig build $mode -o pipe pipe.rig >build.log 2>&1 || fail "build pipe.rig $how: $(cat build.log)"
+  rig build $mode -o pipe pipe.rig >build.log 2>&1 || fail $? "build pipe.rig $how: $(cat build.log)"
   for what in plain back die inherit; do
     for sigpipe in DEFAULT IGNORE; do
       want=0; [[ $what == die || $what/$sigpipe == inherit/DEFAULT ]] && want=141
@@ -85,7 +85,7 @@ for mode in "" "--release"; do
       expect_eq "$(cat err.txt)" "" "closed pipe writes no error $what SIGPIPE $sigpipe $how"
     done
   done
-  rig build $mode -o file file.rig >build.log 2>&1 || fail "build file.rig $how: $(cat build.log)"
+  rig build $mode -o file file.rig >build.log 2>&1 || fail $? "build file.rig $how: $(cat build.log)"
   for what in write flush caught; do
     want=141; err=""
     [[ $what == caught ]] && { want=0; err="caught file.Error.broken_pipe(path: \"/dev/stdout\")"; }
@@ -94,7 +94,7 @@ for mode in "" "--release"; do
     expect_eq "$(cat rc.txt)" "rc=$want" "closed pipe exit status io.stdout $what $how"
     expect_eq "$(cat err.txt)" "$err" "closed pipe stderr io.stdout $what $how"
   done
-  rig build $mode -o inherit inherit.rig >build.log 2>&1 || fail "build inherit.rig $how: $(cat build.log)"
+  rig build $mode -o inherit inherit.rig >build.log 2>&1 || fail $? "build inherit.rig $how: $(cat build.log)"
   # The parent ignored SIGPIPE, as in uutils' test_sigpipe_ignored_reports_write_error.
   rm -f err.txt rc.txt
   first=$(sh -c "trap '' PIPE; { ./inherit 2>err.txt; echo \$? >rc.txt; } | head -n1")

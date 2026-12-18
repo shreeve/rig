@@ -48,10 +48,10 @@ sub main()!
   _ = task.isolate(|+a| a.boom(9)) catch -1
   print(task.isolate(|+a| a.get()) catch -2)
 EOF
-rig build -o restarts restarts.rig >build.log 2>&1 || fail "build restarts: $(cat build.log)"
+rig build -o restarts restarts.rig >build.log 2>&1 || fail $? "build restarts: $(cat build.log)"
 want=$'-1 105 200\n300 3\n-2'
 for seed in $(seq 1 20); do
-    out=$(RIG_SEED=$seed ./restarts 2>/dev/null) || fail "seed $seed: exit $?"
+    out=$(RIG_SEED=$seed ./restarts 2>/dev/null) || fail $? "seed $seed: exit $?"
     expect_eq "$out" "$want" "seed $seed"
 done
 exit 0

@@ -11,5 +11,5 @@ source "$ROOT/test/cli/_lib.sh"
 
 floor=880
 untyped=160
-[[ -d ${RIG_TESTS:-} ]] || fail "no \$RIG_TESTS"
-python3 "$ROOT/tools/generic-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --floor "$floor" --most-untyped "$untyped" || fail "a generic body keeps less than its view instance (above)"
+[[ -d ${RIG_TESTS:-} ]] || fail $? "no \$RIG_TESTS"
+python3 "$ROOT/tools/generic-diff.py" --rig "$RIG" --tree "$RIG_TESTS" -j 1 --floor "$floor" --most-untyped "$untyped" || fail $? "a generic body keeps less than its view instance (above)"

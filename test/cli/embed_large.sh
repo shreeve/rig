@@ -14,5 +14,5 @@ BIG = $embed("big.txt")
 sub main()
   print(BIG.len, BIG[0], BIG[19], BIG[BIG.len - 1], BIG[BIG.len - 20..BIG.len - 1])
 EOF2
-out=$(RIG_OUT_DIR="$PWD/out" "$RIG" build --release -o big big.rig 2>&1) || fail "rig build --release of a 9 MB embed: $out"
+out=$(RIG_OUT_DIR="$PWD/out" "$RIG" build --release -o big big.rig 2>&1) || fail $? "rig build --release of a 9 MB embed: $out"
 expect_eq "$(./big)" "9000000 48 10 10 0123456789abcdefghi" "a 9 MB embed's bytes"

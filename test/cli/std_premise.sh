@@ -14,8 +14,8 @@ mods=$(cd "$ROOT/std" && ls *.rig | sed -n 's/\.rig$//p' | grep -v '^__' | grep 
 # The program names none of them, so each `use` is reported unused; the
 # check reports that only when it found nothing else.
 env -u RIG_STD "$RIG" check all.rig >out.txt 2>&1
-[[ -z $(grep error out.txt | grep -v 'is imported but never used') ]] || fail "every std module: $(grep error out.txt | grep -v 'never used' | head -5)"
-(( $(grep -c 'is imported but never used' out.txt) == $(wc -w <<<"$mods") )) || fail "every std module: $(head -5 out.txt)"
+[[ -z $(grep error out.txt | grep -v 'is imported but never used') ]] || fail $? "every std module: $(grep error out.txt | grep -v 'never used' | head -5)"
+(( $(grep -c 'is imported but never used' out.txt) == $(wc -w <<<"$mods") )) || fail $? "every std module: $(head -5 out.txt)"
 
 cp -R "$ROOT/std" stdcopy
 cat >>stdcopy/shared.rig <<'EOF2'

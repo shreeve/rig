@@ -44,8 +44,8 @@ sub main()
   print(copies(2), small(3), twice(big)[1], lib.pick(big, big, true)[1])
   print(peek(?big, 1) + peek(?big, 2), tiny(?big, 1) + tiny(?big, 2))
 EOF3
-rig check app/main.rig >/dev/null 2>&1 || fail "check app"
-out=$(rig emit app/main.rig 2>&1) || fail "emit app: $out"
+rig check app/main.rig >/dev/null 2>&1 || fail $? "check app"
+out=$(rig emit app/main.rig 2>&1) || fail $? "emit app: $out"
 expect_has "$out" 'pub noinline fn copies(' "a function that copies 960 KB"
 grep -qF 'pub noinline fn small(' <<<"$out" && fail "a small function is noinline"
 expect_has "$out" 'pub noinline fn twice(' "a generic function at a large instance"
@@ -87,11 +87,11 @@ sub main()
   s = Small(n: 2)
   print(run(1))
 EOF3
-out=$(rig run owners.rig 2>&1) || fail "run owners: $out"
+out=$(rig run owners.rig 2>&1) || fail $? "run owners: $out"
 expect_eq "$out" $'5\n2\n3' "owners.rig"
-out=$(rig emit owners.rig 2>&1) || fail "emit owners: $out"
+out=$(rig emit owners.rig 2>&1) || fail $? "emit owners: $out"
 expect_has "$out" 'noinline fn __rig_user_drop(self: *Big)' "a drop body that copies 960 KB"
 expect_has "$out" '    fn __rig_user_drop(self: *Small)' "a small drop body"
-[[ $(grep -c 'pub noinline fn __rig_invoke(' <<<"$out") == 1 ]] || fail "one closure body copies 960 KB: $out"
-[[ $(grep -c 'pub fn __rig_invoke(' <<<"$out") == 1 ]] || fail "one closure body is small: $out"
+[[ $(grep -c 'pub noinline fn __rig_invoke(' <<<"$out") == 1 ]] || fail $? "one closure body copies 960 KB: $out"
+[[ $(grep -c 'pub fn __rig_invoke(' <<<"$out") == 1 ]] || fail $? "one closure body is small: $out"
 exit 0

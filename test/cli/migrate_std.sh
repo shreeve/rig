@@ -89,30 +89,30 @@ sub main()
   print(iter.count(!u), iter.sum(!e) ?? 0, stdtext.compare("a", "b"))
 EOF
 cp trig.rig trig.orig
-python3 "$ROOT/tools/migrate-std-0.3.py" trig.rig >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-std-0.3.py" trig.rig >out.txt 2>&1 || fail $? "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "trig.rig: 18" "the sites rewritten"
 expect_has "$(cat out.txt)" "MANUAL trig.rig:78: a \`compare\` result used as an \`Int\`" "a compare result printed"
 expect_has "$(cat out.txt)" "18 rewritten, 1 MANUAL" "the totals"
-grep -q 'stdtext.compare("a", "b")' trig.rig || fail "the MANUAL site changed: $(diff trig.orig trig.rig)"
+grep -q 'stdtext.compare("a", "b")' trig.rig || fail $? "the MANUAL site changed: $(diff trig.orig trig.rig)"
 for want in 'doc = json.parse(contents) catch |_|' 'doc = json.parse(data) catch return ParseError.invalid' \
     'key = ?doc.string(j)' 'doc.int(v)' 'n += 1 if doc.bool(v)' 'n += 1 if doc.float(v) > 0.5' 'n * 100 + doc.len' \
     'c = rest.order(?half)' 'c == .greater or c == .equal and q != even' \
     'names[j - 1].order(?names[j]) == .greater' 'q.to_float()' 'slices.contains(?names, ?sought)' \
     'math.pow(2.0, 10.0)' '(!u).count(), (!e).sum()'; do
-    grep -qF -- "$want" trig.rig || fail "no [$want] in: $(diff trig.orig trig.rig)"
+    grep -qF -- "$want" trig.rig || fail $? "no [$want] in: $(diff trig.orig trig.rig)"
 done
 grep -q 'use std.iter' trig.rig && fail "use std.iter kept: $(cat trig.rig)"
 cp trig.rig once.rig
-python3 "$ROOT/tools/migrate-std-0.3.py" trig.rig >again.txt 2>&1 || fail "second run: $(cat again.txt)"
-cmp -s trig.rig once.rig || fail "a second run changed: $(diff once.rig trig.rig)"
+python3 "$ROOT/tools/migrate-std-0.3.py" trig.rig >again.txt 2>&1 || fail $? "second run: $(cat again.txt)"
+cmp -s trig.rig once.rig || fail $? "a second run changed: $(diff once.rig trig.rig)"
 
 # The MANUAL site by hand, as its message says, with the `use` it leaves
 # unused, and the program runs, once tools/migrate-0.6.py gives it 0.6's
 # names (`names.contains(?sought)`) and 0.7's fix gives it `Float(q)`.
 sed -i.bak -e 's/stdtext.compare("a", "b"))/"a".order("b"))/' -e '/^use std.text as stdtext$/d' -e 's/q\.to_float()/Float(q)/' trig.rig
-python3 "$ROOT/tools/migrate-0.6.py" --apply trig.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
-grep -qF 'names.contains(?sought)' trig.rig || fail "migrate-0.6 left: $(cat trig.rig)"
-got=$(rig run trig.rig 2>&1) || fail "trig.rig: $got"
+python3 "$ROOT/tools/migrate-0.6.py" --apply trig.rig >m06.txt 2>&1 || fail $? "migrate-0.6: $(cat m06.txt)"
+grep -qF 'names.contains(?sought)' trig.rig || fail $? "migrate-0.6 left: $(cat trig.rig)"
+got=$(rig run trig.rig 2>&1) || fail $? "trig.rig: $got"
 expect_eq "$got" "3 -1
 208 -1
 false true 4.0
@@ -146,13 +146,13 @@ sub main()
   print(math.powf(2, -1), math.powf(2, 3) / 3, third(2.0, 3.0))
   print(iter.sum(!a) ?? 0 + 1, (iter.sum(!b) ?? 0))
 END
-python3 "$ROOT/tools/migrate-std-0.3.py" meaning.rig >m.txt 2>&1 || fail "migrate: $(cat m.txt)"
+python3 "$ROOT/tools/migrate-std-0.3.py" meaning.rig >m.txt 2>&1 || fail $? "migrate: $(cat m.txt)"
 expect_has "$(cat m.txt)" "MANUAL meaning.rig:14: \`math.powf(x, y)\` of arguments not visibly Floats" "a powf of names"
 expect_has "$(cat m.txt)" "MANUAL meaning.rig:20: \`iter.sum(!it) ?? ...\` with more after it" "a ?? 0 with more after it"
 expect_has "$(cat m.txt)" "3 rewritten, 2 MANUAL" "the totals"
-grep -qF 'print(math.pow(2.0, -1.0), math.pow(2.0, 3.0) / 3, third(2.0, 3.0))' meaning.rig || fail "powf literals: $(cat meaning.rig)"
-grep -qF 'print(iter.sum(!a) ?? 0 + 1, ((!b).sum()))' meaning.rig || fail "iter.sum: $(cat meaning.rig)"
+grep -qF 'print(math.pow(2.0, -1.0), math.pow(2.0, 3.0) / 3, third(2.0, 3.0))' meaning.rig || fail $? "powf literals: $(cat meaning.rig)"
+grep -qF 'print(iter.sum(!a) ?? 0 + 1, ((!b).sum()))' meaning.rig || fail $? "iter.sum: $(cat meaning.rig)"
 sed -i.bak -e 's/math.powf(x, y)/math.pow(x, y)/' -e 's/iter.sum(!a) ?? 0 + 1/(!a).sum() + 1/' -e '/use std.iter/d' meaning.rig
-got=$(rig run meaning.rig 2>&1) || fail "meaning.rig: $got"
+got=$(rig run meaning.rig 2>&1) || fail $? "meaning.rig: $got"
 expect_eq "$got" "0.5 2.6666666666666665 2.6666666666666665
 11 10" "the meaning kept"

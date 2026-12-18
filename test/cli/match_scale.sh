@@ -34,7 +34,7 @@ program() {
 timed() {
   local TIMEFORMAT=%R rc t
   { time "$TIMEOUT_CMD" 120 "$RIG" emit "m$1.rig" >/dev/null 2>"m$1.err"; rc=$?; } 2>"m$1.run"
-  [[ $rc -eq 0 ]] || fail "${1}-arm matches, exit status $rc: $(cat "m$1.err")"
+  [[ $rc -eq 0 ]] || fail $? "${1}-arm matches, exit status $rc: $(cat "m$1.err")"
   t=$(<"m$1.run")
   [[ -f "m$1.time" ]] && awk -v t="$t" -v b="$(<"m$1.time")" 'BEGIN { exit !(b <= t) }' && return
   printf '%s\n' "$t" >"m$1.time"
@@ -49,4 +49,4 @@ done
 small=$(<m1000.time) large=$(<m4000.time)
 # Under half a second, startup and noise outweigh the arms.
 awk -v s="$small" -v l="$large" 'BEGIN { exit !(l < 0.5 || l < 8 * s) }' ||
-  fail "4000 arms took ${large}s, 1000 took ${small}s: more than 8 times as long"
+  fail $? "4000 arms took ${large}s, 1000 took ${small}s: more than 8 times as long"

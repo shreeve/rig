@@ -48,15 +48,15 @@ sub main()
   print(s > 0)
 EOF2
 
-rig build --release -o spread spread.rig || fail "build spread"
-rig build --release -o pinned pinned.rig || fail "build pinned"
+rig build --release -o spread spread.rig || fail $? "build spread"
+rig build --release -o pinned pinned.rig || fail $? "build pinned"
 
 # CPU time over wall time, times ten, of running `$1` with four workers:
 # the best of three runs.
 ratio() {
     local TIMEFORMAT='%R %U' t best=0 r
     for _ in 1 2 3; do
-        t=$( { time RIG_WORKERS=4 "./$1" >/dev/null; } 2>&1 ) || fail "$1 failed"
+        t=$( { time RIG_WORKERS=4 "./$1" >/dev/null; } 2>&1 ) || fail $? "$1 failed"
         r=$(awk '{ printf "%d", ($1 > 0 ? $2 / $1 : 0) * 10 }' <<<"$t")
         (( r > best )) && best=$r
     done
@@ -65,6 +65,6 @@ ratio() {
 
 free=$(ratio spread)
 pinned=$(ratio pinned)
-(( free >= 15 )) || fail "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5"
-(( pinned <= 13 )) || fail "local tasks spread: CPU time over wall time was $pinned/10, expected about 1"
+(( free >= 15 )) || fail $? "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5"
+(( pinned <= 13 )) || fail $? "local tasks spread: CPU time over wall time was $pinned/10, expected about 1"
 exit 0

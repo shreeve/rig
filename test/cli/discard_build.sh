@@ -31,6 +31,6 @@ sub main()
   print("before")
   print(arm(mk(1), 1))''')
 PY
-out=$(rig run build.rig 2>&1) || fail "an arm with 12,000 exits: $out"
+out=$(rig run build.rig 2>&1) || fail $? "an arm with 12,000 exits: $out"
 expect_eq "$out" $'before\n5' "an arm with 12,000 exits"
 exit 0

@@ -18,7 +18,7 @@ for f in "$ROOT"/test/cli/fixtures/migrate_029/*.rig; do
     cp "$f" "tree/$b/$b.rig"
     n=$((n + 1))
 done
-(( n >= 40 )) || fail "only $n fixtures"
+(( n >= 40 )) || fail $? "only $n fixtures"
 
 cat >tree/doc.md <<'EOF'
 # Notes
@@ -59,25 +59,25 @@ test "self and a label", 3
 EOF
 cp -R tree before
 
-python3 "$ROOT/tools/migrate-0.3.py" apply tree --force tree/*/*.rig >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" apply tree --force tree/*/*.rig >out.txt 2>&1 || fail $? "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "43 files: 42 rewritten" "the summary"
 expect_has "$(cat out.txt)" "MANUAL doc.md:19: a \`rig reject\` block" "a reject block is reported"
 l=self-syntax-review-symmetry-p_kw_self_local
-cmp -s "tree/$l/$l.rig" "before/$l/$l.rig" || fail "a local named self changed: $(cat "tree/$l/$l.rig")"
-(( $(grep -c MANUAL out.txt) == 1 )) || fail "MANUAL: $(cat out.txt)"
+cmp -s "tree/$l/$l.rig" "before/$l/$l.rig" || fail $? "a local named self changed: $(cat "tree/$l/$l.rig")"
+(( $(grep -c MANUAL out.txt) == 1 )) || fail $? "MANUAL: $(cat out.txt)"
 
 # A 0.2.9 program then takes 0.4.0's `loop` for `while true`
 # (tools/migrate-loops.py), 0.5.0's rules (tools/migrate-0.5.py), and
 # 0.7's `x = e` for the `x =! e` its `const` became (tools/migrate-0.7.py),
 # on a copy, before it checks.
 cp -R tree loops
-python3 "$ROOT/tools/migrate-loops.py" --quiet loops >out.txt 2>&1 || fail "migrate-loops: $(cat out.txt)"
-python3 "$ROOT/tools/migrate-0.5.py" --apply loops >out.txt 2>&1 || fail "migrate-0.5: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-loops.py" --quiet loops >out.txt 2>&1 || fail $? "migrate-loops: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.5.py" --apply loops >out.txt 2>&1 || fail $? "migrate-0.5: $(cat out.txt)"
 python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" --once-steps=off --apply loops >out.txt 2>&1
 expect_eq "$(grep -c '^ERROR' out.txt)" "0" "migrate-0.7 leaves no error: $(cat out.txt)"
 for d in loops/*/; do
     b=$(basename "$d")
-    (cd "$d" && "$RIG" check "$b.rig") >err.txt 2>&1 || fail "$b: $(cat err.txt)"
+    (cd "$d" && "$RIG" check "$b.rig") >err.txt 2>&1 || fail $? "$b: $(cat err.txt)"
 done
 
 doc=$(cat tree/doc.md)
@@ -93,19 +93,19 @@ awk '/^```rig$/{p=1; next} /^```$/{p=0} p' tree/doc.md >block.rig
 python3 "$ROOT/tools/migrate-loops.py" --quiet block.rig >/dev/null 2>&1
 python3 "$ROOT/tools/migrate-0.5.py" --apply block.rig >/dev/null 2>&1
 python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" --once-steps=off --apply block.rig >/dev/null 2>&1
-"$RIG" check block.rig >err.txt 2>&1 || fail "the doc's block: $(cat err.txt)"
+"$RIG" check block.rig >err.txt 2>&1 || fail $? "the doc's block: $(cat err.txt)"
 expect_has "$(cat tree/cases.rig.test)" "      @n += 1" "a test case"
 expect_has "$(cat tree/cases.rig.test)" "  \$outer: while true" "a test case's label"
 
 cp -R tree once
-python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail "migrate again: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail $? "migrate again: $(cat out.txt)"
 expect_has "$(cat out.txt)" "43 files: 0 rewritten, 41 already migrated" "idempotent"
-diff -r -x .rig-migrated-0.3 tree once >/dev/null || fail "the second run changed the tree: $(diff -r tree once)"
-python3 "$ROOT/tools/migrate-0.3.py" --dry-run tree/*/*.rig >out.txt 2>&1 || fail "dry run: $(cat out.txt)"
+diff -r -x .rig-migrated-0.3 tree once >/dev/null || fail $? "the second run changed the tree: $(diff -r tree once)"
+python3 "$ROOT/tools/migrate-0.3.py" --dry-run tree/*/*.rig >out.txt 2>&1 || fail $? "dry run: $(cat out.txt)"
 expect_has "$(cat out.txt)" "41 files: 0 to rewrite" "a dry run of the migrated tree"
-diff -r tree once >/dev/null || fail "the dry run changed the tree"
+diff -r tree once >/dev/null || fail $? "the dry run changed the tree"
 
-python3 "$ROOT/tools/migrate-0.3.py" --dry-run before/*/*.rig >out.txt 2>&1 || fail "dry run: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" --dry-run before/*/*.rig >out.txt 2>&1 || fail $? "dry run: $(cat out.txt)"
 expect_has "$(cat out.txt)" "+  fun get(?@) -> Int" "a dry run prints the diff"
 diff -r -x .rig-migrated-0.3 before once >/dev/null && fail "the tree did not change"
-cmp -s before/self-box-c1/self-box-c1.rig "$ROOT/test/cli/fixtures/migrate_029/self-box-c1.rig" || fail "the dry run changed a file"
+cmp -s before/self-box-c1/self-box-c1.rig "$ROOT/test/cli/fixtures/migrate_029/self-box-c1.rig" || fail $? "the dry run changed a file"

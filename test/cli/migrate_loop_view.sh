@@ -80,13 +80,13 @@ EOF
 # not checked here: the scan reads their text.
 cp -R tree before
 
-python3 "$ROOT/tools/migrate-0.3.py" scan tree >out.txt 2>&1 || fail "scan: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" scan tree >out.txt 2>&1 || fail $? "scan: $(cat out.txt)"
 expect_has "$(cat out.txt)" "MANUAL hit/hit.rig:7: \`l = while\` holds the write view every \`break\` hands over, where 0.2.9 copied the value: write \`l: T = while\`, T the value's type, to copy as 0.2.9 did, or keep the view, through which assigning \`l\` writes" "a call's write view"
 expect_has "$(cat out.txt)" "MANUAL hit/hit.rig:10: \`k = for\`" "a write view at every break and the else"
 expect_has "$(cat out.txt)" "MANUAL hit/hit.rig:15: \`o = while\`" "a nested loop's break is its own"
 expect_has "$(cat out.txt)" "MANUAL used/main.rig:5: \`w = while\`" "a function of a module used"
-(( $(grep -c MANUAL out.txt) == 4 )) || fail "MANUAL for the hits only: $(cat out.txt)"
+(( $(grep -c MANUAL out.txt) == 4 )) || fail $? "MANUAL for the hits only: $(cat out.txt)"
 
-python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail "apply: $(cat out.txt)"
-(( $(grep -c MANUAL out.txt) == 4 )) || fail "apply reports the hits: $(cat out.txt)"
-diff -r -x .rig-migrated-0.3 tree before >/dev/null || fail "a site was rewritten: $(diff -r tree before)"
+python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail $? "apply: $(cat out.txt)"
+(( $(grep -c MANUAL out.txt) == 4 )) || fail $? "apply reports the hits: $(cat out.txt)"
+diff -r -x .rig-migrated-0.3 tree before >/dev/null || fail $? "a site was rewritten: $(diff -r tree before)"

@@ -53,9 +53,9 @@ expect_has "$out" "-pub fun total[T](xs: ?List[T]) -> T" "dry run diff"
 expect_has "$out" "+pub fun total[T: Copy + Num](xs: ?List[T]) -> T" "dry run diff"
 expect_has "$out" "+pub obj Pair[T: Copy]" "dry run diff"
 expect_has "$(cat err.txt)" "3 type parameter(s) of 3 declaration(s) in 1 file(s) would state their bounds" "dry run count"
-cmp -s geo/stats.rig before.rig || fail "a dry run changed geo/stats.rig"
+cmp -s geo/stats.rig before.rig || fail $? "a dry run changed geo/stats.rig"
 
-"$script" --rig "$RIG" main.rig 2>err.txt || fail "state-bounds: $(cat err.txt)"
+"$script" --rig "$RIG" main.rig 2>err.txt || fail $? "state-bounds: $(cat err.txt)"
 expect_has "$(cat err.txt)" "3 type parameter(s) of 3 declaration(s) in 1 file(s) state their bounds" "count"
 expect_has "$(cat geo/stats.rig)" "pub fun total[T: Copy + Num](xs: ?List[T]) -> T" "rewritten"
 expect_has "$(cat geo/stats.rig)" "pub fun count[K, V](m: ?Map[K, V], k: ?K) -> Int" "implied bound left out"
@@ -66,7 +66,7 @@ out=$(rig run main.rig 2>&1); expect_rc $? 0 "the rewritten program runs"
 expect_eq "$out" "5 0 4 6 2" "the rewritten program's output"
 
 # Clean: a second run changes nothing.
-"$script" --rig "$RIG" main.rig 2>err.txt || fail "second run: $(cat err.txt)"
+"$script" --rig "$RIG" main.rig 2>err.txt || fail $? "second run: $(cat err.txt)"
 expect_has "$(cat err.txt)" "0 type parameter(s)" "second run"
 
 # A method call on a `T` that no API names has no fix to write.

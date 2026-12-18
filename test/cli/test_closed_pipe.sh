@@ -10,7 +10,7 @@ expect_rc "${PIPESTATUS[0]}" 1 "rig test with a failing test and a closed stdout
 
 printf 'sub main()\n  print("fine")\n  panic("boom")\n' >panics.rig
 rig run panics.rig 2>/dev/null | (exec 0<&-; sleep 1)
-[[ ${PIPESTATUS[0]} -ne 0 ]] || fail "a panic with a closed stdout exits 0"
+[[ ${PIPESTATUS[0]} -ne 0 ]] || fail $? "a panic with a closed stdout exits 0"
 
 printf 'sub main()\n  print("fine")\n' >plain.rig
 rig run plain.rig 2>/dev/null | (exec 0<&-; sleep 1)

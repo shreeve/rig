@@ -4,7 +4,7 @@
 # is gone fails the run (FIXED), so the list stays exact.
 source "$ROOT/test/cli/_lib.sh"
 ORACLE="$ROOT/bin/rig-oracle"
-[[ -x $ORACLE ]] || fail "bin/rig-oracle is not built"
+[[ -x $ORACLE ]] || fail $? "bin/rig-oracle is not built"
 
 # `twice` calls a `once` closure twice: the compiler rejects it, and the
 # oracle does not read `once`. `main` is accepted by both.

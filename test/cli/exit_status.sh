@@ -18,12 +18,12 @@ fun main() -> Int
 EOF2
 out=$(rig run status.rig 2>&1); expect_rc $? 3 "exit status"
 expect_eq "$out" $'status 3\ndrop 3' "exit status after the drops"
-rig build -o status status.rig >/dev/null 2>&1 || fail "build status.rig"
+rig build -o status status.rig >/dev/null 2>&1 || fail $? "build status.rig"
 ./status >/dev/null; expect_rc $? 3 "built program's exit status"
 
 printf 'fun main() -> Int\n  256\n' >big.rig
 out=$(rig run big.rig 2>&1); rc=$?
-[[ $rc -ne 0 ]] || fail "an exit status out of range exits 0"
+[[ $rc -ne 0 ]] || fail $? "an exit status out of range exits 0"
 expect_has "$out" "exit status 256 is not in 0..255" "exit status out of range"
 
 cat >fails.rig <<'EOF2'

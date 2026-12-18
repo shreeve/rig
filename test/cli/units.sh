@@ -70,8 +70,8 @@ EOF
 build_in one run main.rig >one.txt 2>&1; rc1=$?
 [[ -e $RIG_OUT_DIR/programs/units-one/__rig_unit_0.zig ]] && fail "a small program's debug build was split"
 build_in three run --units=3 main.rig >three.txt 2>&1; rc3=$?
-[[ -e $RIG_OUT_DIR/programs/units-three/__rig_unit_2.zig ]] || fail "--units=3 wrote no third unit"
-grep -q "rig.split.away" "$RIG_OUT_DIR"/programs/units-three/*.zig || fail "--units=3 cut no function"
+[[ -e $RIG_OUT_DIR/programs/units-three/__rig_unit_2.zig ]] || fail $? "--units=3 wrote no third unit"
+grep -q "rig.split.away" "$RIG_OUT_DIR"/programs/units-three/*.zig || fail $? "--units=3 cut no function"
 expect_eq "$(cat three.txt)" "$(cat one.txt)" "rig run, three units against one"
 expect_rc $rc3 $rc1 "rig run, three units against one"
 expect_has "$(cat three.txt)" "2250" "rig run --units=3"
@@ -86,7 +86,7 @@ expect_rc $rc2 $rc1 "rig test, two units against one"
 grep -q "could not write where the program's code lies" t1.txt t2.txt && fail "rig test was linked to be preempted: $(cat t1.txt)"
 expect_has "$(cat t2.txt)" "2 passed, 1 failed" "rig test --units=2"
 
-build_in b build --units=2 -o prog main.rig || fail "rig build --units=2"
+build_in b build --units=2 -o prog main.rig || fail $? "rig build --units=2"
 out=$(./prog 2>&1)
 expect_eq "$out" "$(cat one.txt)" "rig build --units=2"
 
@@ -114,7 +114,7 @@ sub main()
   stop.check(false, "stopped")
 EOF
 build_in never run --units=2 never/main.rig >never.txt 2>&1 && fail "rig run --units=2 of a program that stops ended clean"
-grep -q "fn fail(msg: \[\]const u8) noreturn" "$RIG_OUT_DIR"/programs/units-never/stop.zig || fail "--units=2: fail is not noreturn"
+grep -q "fn fail(msg: \[\]const u8) noreturn" "$RIG_OUT_DIR"/programs/units-never/stop.zig || fail $? "--units=2: fail is not noreturn"
 expect_has "$(cat never.txt)" "!! stop stopped" "a call of a function that never returns, across units"
 expect_has "$(cat never.txt)" "panic: stopped" "a call of a function that never returns, across units"
 

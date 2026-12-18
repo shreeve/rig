@@ -28,11 +28,11 @@ RIG
 # with no local task: where preemption is built (Linux x86-64, arm64
 # macOS), a signal stops it and the other runs, and the scheduler's
 # counts show a task preempted; elsewhere the yield checks hand over.
-on=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run --release spin.rig 2>err-spin.txt) || fail "spin.rig (timeout 60 s): $on $(cat err-spin.txt)"
+on=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run --release spin.rig 2>err-spin.txt) || fail $? "spin.rig (timeout 60 s): $on $(cat err-spin.txt)"
 expect_eq "$on" "0 1" "spin.rig"
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
-        grep -q 'preempted [1-9]' err-spin.txt || fail "spin.rig: no task preempted: $(cat err-spin.txt)" ;;
+        grep -q 'preempted [1-9]' err-spin.txt || fail $? "spin.rig: no task preempted: $(cat err-spin.txt)" ;;
 esac
 
 # Each stop takes, from the stopped stack pointer to its switch to the
@@ -48,5 +48,5 @@ room() {
 }
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
-        msg=$(room err-spin.txt "spin.rig") || fail "$msg" ;;
+        msg=$(room err-spin.txt "spin.rig") || fail $? "$msg" ;;
 esac

@@ -19,7 +19,7 @@ sub main()
 RIG
 "$RIG" check --fixes=json old.rig >out.json 2>err.txt
 expect_rc $? 1 "rig check --fixes=json of a program with old spellings"
-[[ ! -s err.txt ]] || fail "rig check --fixes=json writes to stderr: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "rig check --fixes=json writes to stderr: $(cat err.txt)"
 expect_eq "$(json out.json 'd["rig"] != ""')" "True" "the document names rig's version"
 expect_eq "$(json out.json 'len(d["errors"])')" "0" "no error but the fixes"
 expect_eq "$(json out.json '[(f["rule"], f["kind"], f["resolved"], f["line"], f["col"]) for f in d["fixes"]]')" \
@@ -40,7 +40,7 @@ for e in sorted((e for f in d["fixes"] for e in f["edits"]), key=lambda e: -e["s
     src = src[:e["start"]] + e["text"].encode() + src[e["end"]:]
 open(sys.argv[3], "wb").write(src)
 PY
-out=$("$RIG" check new.rig 2>&1) || fail "the fixed program does not check: $out"
+out=$("$RIG" check new.rig 2>&1) || fail $? "the fixed program does not check: $out"
 
 # A suggestion carries no edit, and an error with no fix is listed under
 # `errors`, with its place; a note is not listed.
@@ -155,7 +155,7 @@ expect_eq "$(json many.json 'len(d["fixes"])')" "120" "no cap on the fixes"
 
 # A program that checks gives an empty document and exits 0.
 printf 'sub main()\n  print(1)\n' >ok.rig
-"$RIG" check --fixes=json ok.rig >ok.json || fail "rig check --fixes=json of a program that checks"
+"$RIG" check --fixes=json ok.rig >ok.json || fail $? "rig check --fixes=json of a program that checks"
 expect_eq "$(json ok.json '(d["fixes"], d["errors"])')" "([], [])" "nothing to fix"
 
 out=$("$RIG" emit --fixes=json ok.rig 2>&1)

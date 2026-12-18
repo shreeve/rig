@@ -38,7 +38,7 @@
 import { swarm, init, todo, args } from 'rip/swarm'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
-import { constants as osConstants, tmpdir, cpus as hostCpus } from 'os'
+import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg } from 'os'
 import { isMainThread } from 'worker_threads'
 
 root = resolve(import.meta.dir, '..')
@@ -840,8 +840,63 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # Ripsaw applies the attempt timeout after queueing. The outer clock also
 # bounds queue time. Keep program diagnostics separate so a real exit 124 or
 # text that resembles a scheduler error is reported as program output.
+# What a job that dies keeps (docs/internals/process/gates.md, "A crash
+# that passes on rerun"): `run` adds each command a job runs to jobRuns,
+# which perform empties as the job starts (a worker runs one job at a
+# time), and a job that dies writes the last `keptRuns` of them, whole,
+# into .swarm/kept/JOB/: reason.txt (its line of errors.log), case.json
+# (the job), job.json (host, time, load, HEAD, bin/rig's path and sha256,
+# the suite's variables), and for each run run-K.json (its command, its
+# variables, RIG_SEED among them, its exit status or what ended it) with
+# run-K.stdout and run-K.stderr. Text only, never a binary. A core file is
+# kept only when it is provably the job's: one a run left during the job
+# in a directory of the job's own (its RIG_OUT_DIR, or a working directory
+# other than the checkout, which every job shares), under 512 MB, moved in,
+# so no other job's folder gets it; job.json says "no core" otherwise.
+# tools/gate-flaky reads the folder; Swarm's init clears it.
+jobRuns = []
+keptRuns = 3
+coreMax = 512 * 1024 * 1024
+keptVars = (env) -> Object.fromEntries(Object.entries(env).filter((kv) -> /^(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|PATH$|RIPSAW_ACTIVE$)/.test(kv[0])))
+rigSum = null
+keepFailure = (task, c, reason, started) ->
+  try
+    dir = join(dirname(dirname(task)), 'kept', basename(task))
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    rigSum ?= (if existsSync(rig) then Bun.CryptoHasher.new('sha256').update(readFileSync(rig)).digest('hex') else 'none')
+    head = Bun.spawnSync({ cmd: ['git', 'rev-parse', 'HEAD'], cwd: root, stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim()
+    kept = jobRuns.slice(-keptRuns)
+    first = jobRuns.length - kept.length + 1
+    info = { job: basename(task), host: hostname(), when: Date.new().toISOString(), seconds: ((Date.now() - started) / 1000).toFixed(1), loadavg: loadavg().map((x) -> x.toFixed(2)), head, rig, rig_sha256: rigSum, runs: jobRuns.length, env: keptVars(process.env), cores: [] }
+    own = (d) -> d? and d isnt root and existsSync(d) and statSync(d).isDirectory()
+    writeFileSync(join(dir, 'reason.txt'), "#{basename(task)}: #{reason}\n")
+    writeFileSync(join(dir, 'case.json'), JSON.stringify(c, null, 2) + '\n')
+    for r, k in kept
+      n = first + k
+      writeFileSync(join(dir, "run-#{n}.json"), JSON.stringify({ cmd: r.cmd, launched: r.launched, cwd: r.cwd, env: r.env, seconds: r.seconds, expect: r.expect, took: r.took, code: r.code, ended: r.ended, scheduler: r.scheduler }, null, 2) + '\n')
+      writeFileSync(join(dir, "run-#{n}.stdout"), r.out ?? '')
+      writeFileSync(join(dir, "run-#{n}.stderr"), r.err ?? '')
+      for d in [r.cwd, r.env?.RIG_OUT_DIR] when own(d)
+        for f in readdirSync(d) when /^core(\.\d+)?$/.test(f)
+          s = statSync(join(d, f))
+          continue unless s.isFile() and s.mtimeMs >= started
+          if s.size < coreMax
+            try
+              renameSync(join(d, f), join(dir, "run-#{n}.#{f}"))
+              info.cores.push("run-#{n}.#{f} (#{s.size} bytes, moved from #{join(d, f)})")
+            catch err
+              info.cores.push("#{join(d, f)} (#{s.size} bytes, left there: #{err.code})")
+          else
+            info.cores.push("#{join(d, f)} (#{s.size} bytes, not kept: 512 MB or more)")
+    info.cores = 'no core' if info.cores.length is 0
+    writeFileSync(join(dir, 'job.json'), JSON.stringify(info, null, 2) + '\n')
+  catch err
+    process.stderr.write("rig.rip: could not keep #{basename(task)}'s failure: #{err.message}\n")
+
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
+  asked = cmd
   managed = pooled and isRipsaw(via)
   if managed
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
@@ -872,7 +927,9 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}
     notices = diag.split('\n').filter((l) -> /^ripsaw: SOLO job /.test(l))
     process.stderr.write(notices.join('\n') + '\n') if managed and notices.length
     scheduler = if managed then diag.split('\n').filter((l) -> /^ripsaw: (?!SOLO job )/.test(l)).map((l) -> l + '\n').join('') else ''
-    { code, scheduler, ended, out: r.stdout.toString(), err }
+    result = { code, scheduler, ended, out: r.stdout.toString(), err }
+    jobRuns.push({ cmd: asked, launched: cmd, cwd, env, seconds, expect: limits.expect ?? null, took: ((performance.now() - start) / 1000).toFixed(1), code, ended, scheduler, out: result.out, err })
+    result
   finally
     rmSync(errFile, { force: true }) if errFile
     rmSync(codeFile, { force: true }) if codeFile
@@ -1544,6 +1601,7 @@ checkUnit = (c) ->
 
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
+  jobRuns.length = 0
   # Each job's time goes to .swarm/times, `MS<TAB>JOB` a line, so the
   # slowest are easy to find: `sort -rn .swarm/times | head`.
   started = Date.now()
@@ -1577,23 +1635,27 @@ perform = (task, ctx) ->
   finally
     appendFileSync(join(root, '.swarm', 'times'), "#{Date.now() - started}\t#{basename(task)}\n")
   where = "#{c.file}:#{c.line} #{c.verb} \"#{c.name}\""
+  # A job that dies keeps what its runs saw, then fails.
+  died = (message) ->
+    keepFailure(task, c, message, started)
+    throw Error.new(message)
   # A known bug is a case written as Rig should behave, marked with the
   # failure it waits for, `known: "TEXT"`: it passes while it fails with
   # TEXT in the failure, and fails the day it passes, so its mark comes
   # off as the bug is fixed, or the day it fails some other way.
   if c.opts?.known?
-    throw Error.new("#{where}: a known bug names the failure it waits for: `known: \"TEXT\"`") if c.opts.known is 'true'
+    died("#{where}: a known bug names the failure it waits for: `known: \"TEXT\"`") if c.opts.known is 'true'
     return if failure? and failure.message.includes(c.opts.known)
-    throw Error.new("#{where}: a known bug fails for another reason: #{failure.message}") if failure?
-    throw Error.new("#{where}: a known bug no longer fails: remove `known: \"#{c.opts.known}\"`")
+    died("#{where}: a known bug fails for another reason: #{failure.message}") if failure?
+    died("#{where}: a known bug no longer fails: remove `known: \"#{c.opts.known}\"`")
   # A pending doc example states a rule decided but not built: it passes
   # while it fails for want of the rule (rejected, accepted where it must
   # be rejected, or printing something else), and fails the day it works.
   if c.opts?.pending is 'true'
-    throw Error.new("#{where}: the pending example now works: change ```rig pending to ```rig") unless failure?
+    died("#{where}: the pending example now works: change ```rig pending to ```rig") unless failure?
     return if /^(rejected|output differs|accepted \(|no diagnostic|expected \d+ error\(s\), got)/.test(failure.message)
-    throw Error.new("#{where}: pending example: #{failure.message}")
-  throw Error.new("#{where}: #{failure.message}") if failure?
+    died("#{where}: pending example: #{failure.message}")
+  died("#{where}: #{failure.message}") if failure?
 
 # The run, then its verdict: each job that died, with its reason (the
 # lines of errors.log), and an exit status of 1, so neither a person
@@ -1609,7 +1671,7 @@ verdict = ->
   return if died.length is 0
   reasons = if existsSync(join(here, 'errors.log')) then readFileSync(join(here, 'errors.log'), 'utf8').split('\n').filter((l) -> l.trim() isnt '').sort() else []
   shown = reasons.slice(0, 40)
-  process.stdout.write("\x1b[31m#{died.length} died:\x1b[0m\n" + shown.map((l) -> "  #{l}\n").join('') + (if reasons.length > shown.length then "  ... and #{reasons.length - shown.length} more in #{relative(process.cwd(), join(here, 'errors.log'))}\n" else ''))
+  process.stdout.write("\x1b[31m#{died.length} died:\x1b[0m\n" + shown.map((l) -> "  #{l}\n").join('') + (if reasons.length > shown.length then "  ... and #{reasons.length - shown.length} more in #{relative(process.cwd(), join(here, 'errors.log'))}\n" else '') + "each one's runs, whole: #{relative(process.cwd(), join(here, 'kept'))}/JOB/\n")
   process.exit(1)
 
 # What the checkout holds beyond its commit (`git status --porcelain`,

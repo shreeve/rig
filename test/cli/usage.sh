@@ -8,10 +8,10 @@ out=$("$RIG" help 2>/dev/null); expect_rc $? 0 "help"
 expect_has "$out" "Usage:" "help"
 
 out=$("$RIG" --version 2>/dev/null); expect_rc $? 0 "--version"
-[[ "$out" =~ ^rig\ [0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "--version printed [$out]"
+[[ "$out" =~ ^rig\ [0-9]+\.[0-9]+\.[0-9]+$ ]] || fail $? "--version printed [$out]"
 for v in -V version; do
   out2=$("$RIG" $v 2>/dev/null); expect_rc $? 0 "$v"
-  [[ "$out2" == "$out" ]] || fail "$v printed [$out2], --version printed [$out]"
+  [[ "$out2" == "$out" ]] || fail $? "$v printed [$out2], --version printed [$out]"
 done
 
 out=$("$RIG" 2>&1); expect_rc $? 2 "no arguments"
@@ -64,6 +64,6 @@ out=$("$RIG" run --facts x.rig 2>&1); expect_rc $? 2 "--facts on run"
 expect_has "$out" "\`--facts\` applies to check" "--facts on run"
 printf 'sub main()\n  print(missing)\n' >bad.rig
 "$RIG" check --facts bad.rig >facts.txt 2>err.txt; expect_rc $? 1 "--facts on a rejected program"
-[[ ! -s facts.txt ]] || fail "facts printed for a rejected program: $(cat facts.txt)"
+[[ ! -s facts.txt ]] || fail $? "facts printed for a rejected program: $(cat facts.txt)"
 expect_has "$(cat err.txt)" "bad.rig:2:9: error: use of unbound name \`missing\`" "--facts on a rejected program"
 exit 0

@@ -50,9 +50,9 @@ for store in "" "$PWD/store"; do
   out=$(cd one && ZIG=$zig RIG_BUILD_STORE=$store RIG_OUT_DIR=tout "$RIG" test t.rig 2>&1); expect_eq "${out%%$'\n'*}" "1" "first program's tests$mode"
   out=$(cd two && ZIG=$zig RIG_BUILD_STORE=$store RIG_OUT_DIR=tout "$RIG" test t.rig 2>&1); expect_eq "${out%%$'\n'*}" "3" "second program's tests$mode"
   if [[ -z $store ]]; then
-    [[ -f one/out/__rig_main.zig && -d one/out/.zig-cache ]] || fail "without a store, rig did not build in the output directory"
+    [[ -f one/out/__rig_main.zig && -d one/out/.zig-cache ]] || fail $? "without a store, rig did not build in the output directory"
   else
-    [[ ! -e one/out && -n $(find store -mindepth 1 -maxdepth 1 -type d ! -name '.*') ]] || fail "with a store, rig did not build in it"
+    [[ ! -e one/out && -n $(find store -mindepth 1 -maxdepth 1 -type d ! -name '.*') ]] || fail $? "with a store, rig did not build in it"
     expect_eq "$(wc -l <caches | tr -d ' ')" 5 "builds in the store"
     expect_eq "$(sort -u caches | wc -l | tr -d ' ')" 5 "Zig caches of the five builds in the store"
   fi

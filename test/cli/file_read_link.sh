@@ -24,7 +24,7 @@ sub main()
   for p in ["rel", "dangling", "chain", "missing", "d/file", "d", "d/file/x"]
     show(p)
 EOF2
-out=$(rig run links.rig 2>&1) || fail "links.rig: $out"
+out=$(rig run links.rig 2>&1) || fail $? "links.rig: $out"
 expect_eq "$out" "rel d/file
 dangling nowhere
 chain abs

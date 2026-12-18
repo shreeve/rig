@@ -46,7 +46,7 @@ sub main()
 RIG
 "$RIG" check --fixes=json app/main.rig >app.json 2>err.txt
 expect_rc $? 1 "rig check --fixes=json of a program with old spellings in two modules"
-[[ ! -s err.txt ]] || fail "rig check --fixes=json writes to stderr: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "rig check --fixes=json writes to stderr: $(cat err.txt)"
 expect_eq "$(json app.json 'sorted((f["file"], f["line"], f["rule"], f["resolved"]) for f in d["fixes"])')" \
     "[('app/lib.rig', 2, 'Map.put_new', True), ('app/main.rig', 6, 'token.&&', True), ('app/main.rig', 7, 'math.PI', True)]" "every fix of the import graph"
 expect_eq "$(json app.json '[(e["file"], e["line"], e["message"]) for e in d["errors"]]')" \
@@ -55,7 +55,7 @@ expect_eq "$(json app.json '[(e["file"], e["line"], e["message"]) for e in d["er
 # Nothing is built while a fix is pending: no Zig is written.
 RIG_OUT_DIR="$PWD/out" "$RIG" build app/main.rig >build.txt 2>&1
 expect_rc $? 1 "rig build of a program with a fix pending"
-[[ -z $(find out -name '*.zig' 2>/dev/null) ]] || fail "rig build wrote Zig with a fix pending: $(find out -name '*.zig' | head -1)"
+[[ -z $(find out -name '*.zig' 2>/dev/null) ]] || fail $? "rig build wrote Zig with a fix pending: $(find out -name '*.zig' | head -1)"
 "$RIG" emit app/main.rig >emit.txt 2>&1
 expect_rc $? 1 "rig emit of a program with a fix pending"
 
@@ -176,13 +176,13 @@ sub main()
 RIG
 "$RIG" check --fixes=json same/main.rig >same.json 2>err.txt
 expect_rc $? 1 "a module below a fixed import, with an error of its own"
-[[ ! -s err.txt ]] || fail "the check below a fixed import: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "the check below a fixed import: $(cat err.txt)"
 expect_eq "$(json same.json '[f["rule"] for f in d["fixes"]]')" "['math.PI']" "the import's fix"
 json same.json '[(e["file"], e["line"], e["col"], e["message"]) for e in d["errors"]]' >below.txt
 apply same.json
 "$RIG" check --fixes=json same/main.rig >same2.json 2>/dev/null
 json same2.json '[(e["file"], e["line"], e["col"], e["message"]) for e in d["errors"]]' >clean.txt
-[[ -s below.txt && $(cat below.txt) != "[]" ]] || fail "the module below a fixed import reports no error of its own"
+[[ -s below.txt && $(cat below.txt) != "[]" ]] || fail $? "the module below a fixed import reports no error of its own"
 expect_eq "$(cat below.txt)" "$(cat clean.txt)" "the check below a fixed import and below the import fixed"
 
 # A word whose new spelling is a literal is not checked as it, so the
@@ -204,7 +204,7 @@ RIG
 expect_eq "$(json word.json '(sorted((f["line"], f["rule"], f["resolved"]) for f in d["fixes"]), d["errors"])')" \
     "([(2, 'name.nil', False), (4, 'name.None', False), (8, 'name.True', False)], [])" "a literal word: its fix alone"
 apply word.json
-"$RIG" check word.rig >/dev/null 2>&1 || fail "the literal words fixed do not check"
+"$RIG" check word.rig >/dev/null 2>&1 || fail $? "the literal words fixed do not check"
 
 # A module's member read as its new name is that member wherever the
 # check looks: a module constant of it is known at compile time.

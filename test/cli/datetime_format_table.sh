@@ -37,11 +37,11 @@ for k in 0 1 2 3; do
             for p in "${pats[@]:start:chunk}"; do echo "  _ = x.format($(lit "$p"))"; done
         } >"check_${ty}_$start.rig"
         out=$("$RIG" check "check_${ty}_$start.rig" 2>&1)
-        [[ $out != *"not shown"* ]] || fail "$ty: errors not shown"
+        [[ $out != *"not shown"* ]] || fail $? "$ty: errors not shown"
         # The patterns the compiler refuses, by their lines: the first
         # statement is line 5.
         for line in $(grep -oE "^check_${ty}_$start\.rig:[0-9]+:" <<<"$out" | cut -d: -f2 | sort -un); do
-            (( line >= 5 )) || fail "$ty: an error before the patterns: $out"
+            (( line >= 5 )) || fail $? "$ty: an error before the patterns: $out"
             refused+=" $((start + line - 5)) "
         done
     done
@@ -56,13 +56,13 @@ for k in 0 1 2 3; do
         echo "  x = ${values[k]}"
         for p in "${pats[@]}"; do echo "  print(took(x, $(lit "$p")))"; done
     } >"run_$ty.rig"
-    ran=$(rig run "run_$ty.rig" 2>&1) || fail "try_format on a $ty: $ran"
+    ran=$(rig run "run_$ty.rig" 2>&1) || fail $? "try_format on a $ty: $ran"
     n=0
     accepted=0
     while IFS= read -r answer; do
         p=${pats[n]}
         if [[ $refused == *" $n "* ]]; then compiled=no; else compiled=ok; fi
-        [[ $compiled == "$answer" ]] || fail "$ty: $(lit "$p"): format compiles $compiled, try_format gives $answer"
+        [[ $compiled == "$answer" ]] || fail $? "$ty: $(lit "$p"): format compiles $compiled, try_format gives $answer"
         [[ $answer == ok ]] && accepted=$((accepted + 1))
         n=$((n + 1))
     done <<<"$ran"

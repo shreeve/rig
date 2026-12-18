@@ -30,7 +30,7 @@ case "$(uname -s)/$(uname -m)" in
 esac
 
 factor=$(sed -n 's/^pub const reach_factor: u64 = \([0-9]*\);.*/\1/p' "$ROOT/src/sema.zig")
-[[ -n $factor ]] || fail "no reach_factor in src/sema.zig"
+[[ -n $factor ]] || fail $? "no reach_factor in src/sema.zig"
 
 python3 - >grid.rig <<'PY'
 N = 8192
@@ -180,19 +180,19 @@ print('sub main()')
 for c in calls:
     print(f'  {c}')
 PY
-"$RIG" check --facts=frames grid.rig >counts.txt 2>check.txt || fail "grid.rig is rejected: $(head -5 check.txt)"
+"$RIG" check --facts=frames grid.rig >counts.txt 2>check.txt || fail $? "grid.rig is rejected: $(head -5 check.txt)"
 
 if [[ $how == asm ]]; then
-    rig emit grid.rig >/dev/null 2>&1 || fail "emit grid.rig"
+    rig emit grid.rig >/dev/null 2>&1 || fail $? "emit grid.rig"
     pkg=$RIG_OUT_DIR/programs/grid
     for mode in Debug ReleaseSafe; do
-        (cd "$pkg" && zig_once "$PWD/../grid-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../grid-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail "$mode assembly: $(cat build.log)"
+        (cd "$pkg" && zig_once "$PWD/../grid-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../grid-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode assembly: $(cat build.log)"
         python3 "$ROOT/test/cli/_frames.py" "$RIG_OUT_DIR/programs/grid-$mode.s" >"real-$mode.txt"
     done
 else
     for mode in Debug ReleaseSafe; do
         flag=; [[ $mode == ReleaseSafe ]] && flag=--release
-        rig build $flag -o "grid-$mode" grid.rig >build.log 2>&1 || fail "build $mode: $(cat build.log)"
+        rig build $flag -o "grid-$mode" grid.rig >build.log 2>&1 || fail $? "build $mode: $(cat build.log)"
         objdump -d -M intel --no-show-raw-insn "grid-$mode" >"grid-$mode.dis"
         python3 "$ROOT/test/cli/_frames.py" "grid-$mode.dis" >"real-$mode.txt"
     done

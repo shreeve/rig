@@ -17,5 +17,5 @@ if ! command -v go >/dev/null; then
     echo "go is not installed: skipped"
     exit 0
 fi
-python3 "$ROOT/tools/text_go.py" --check || fail "test/rig/std-text-go.rig.test is not what tools/text_go.py writes"
-python3 "$ROOT/tools/text_go.py" --compare "$RIG" || fail "std.utf8, std.utf16, and is_space differ from Go"
+python3 "$ROOT/tools/text_go.py" --check || fail $? "test/rig/std-text-go.rig.test is not what tools/text_go.py writes"
+python3 "$ROOT/tools/text_go.py" --compare "$RIG" || fail $? "std.utf8, std.utf16, and is_space differ from Go"

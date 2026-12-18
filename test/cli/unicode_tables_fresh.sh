@@ -20,6 +20,6 @@ if [[ -z ${RIG_UCD:-} ]]; then
     echo "RIG_UCD is not set: tables not regenerated"
     exit 0
 fi
-command -v python3 >/dev/null || fail "python3 is needed to regenerate the tables"
-python3 -I "$ROOT/tools/gen-unicode.py" --ucd "$RIG_UCD" --check || fail "generated files are stale"
-python3 -I "$ROOT/tools/verify-unicode.py" --ucd "$RIG_UCD" --rig "$RIG" || fail "tables differ from the Character Database"
+command -v python3 >/dev/null || fail $? "python3 is needed to regenerate the tables"
+python3 -I "$ROOT/tools/gen-unicode.py" --ucd "$RIG_UCD" --check || fail $? "generated files are stale"
+python3 -I "$ROOT/tools/verify-unicode.py" --ucd "$RIG_UCD" --rig "$RIG" || fail $? "tables differ from the Character Database"

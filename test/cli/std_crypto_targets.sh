@@ -27,13 +27,13 @@ EOF2
 
 pkg=$RIG_OUT_DIR/crypto
 rm -rf "$pkg"
-RIG_OUT_DIR="$pkg" "$RIG" emit crypto.rig >/dev/null 2>err.txt || fail "rig emit: $(cat err.txt)"
-grep -qF 'if (arch == .x86_64) {' "$pkg/__rig_std_crypto.zig" || fail "the loop's MAC is not Zig's choice"
-grep -qF 'return long(ip, Mac64,' "$pkg/__rig_std_crypto.zig" || fail "no x86-64 loop"
-grep -qF 'return long(ip, Mac,' "$pkg/__rig_std_crypto.zig" || fail "no arm64 loop"
+RIG_OUT_DIR="$pkg" "$RIG" emit crypto.rig >/dev/null 2>err.txt || fail $? "rig emit: $(cat err.txt)"
+grep -qF 'if (arch == .x86_64) {' "$pkg/__rig_std_crypto.zig" || fail $? "the loop's MAC is not Zig's choice"
+grep -qF 'return long(ip, Mac64,' "$pkg/__rig_std_crypto.zig" || fail $? "no x86-64 loop"
+grep -qF 'return long(ip, Mac,' "$pkg/__rig_std_crypto.zig" || fail $? "no arm64 loop"
 for t in aarch64-linux:neoverse_n1 aarch64-linux:cortex_a72 aarch64-linux:baseline aarch64-linux:neoverse_v1 x86_64-linux:baseline aarch64-macos:apple_m1 x86_64-macos:baseline; do
     (cd "$pkg" && "${ZIG:-zig}" build-exe -O ReleaseFast -target "${t%%:*}" -mcpu="${t##*:}" -fno-emit-bin __rig_main.zig) >build.log 2>&1 \
-        || fail "std.crypto for ${t%%:*} (${t##*:}): $(head -20 build.log)"
+        || fail $? "std.crypto for ${t%%:*} (${t##*:}): $(head -20 build.log)"
 done
 
 out=$("$RIG" test std.crypto 2>&1); expect_rc $? 0 "rig test std.crypto: $out"

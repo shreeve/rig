@@ -26,8 +26,8 @@ expect_eq "$out" "1" "a file ending in a continuation, and files with no tokens"
 mkdir -p q/a/b
 printf 'use a.b\n\nsub main()\n  print(b.one())\n' >q/main.rig
 printf 'pub fun one() -> Int\n  1\n' >q/a/b/one.rig
-RIG_OUT_DIR="$PWD/qout" "$RIG" emit q/main.rig >/dev/null 2>&1 || fail "nested module: rig emit"
-[[ -f qout/a.b.zig ]] || fail "nested module emits a.b.zig: $(ls qout)"
+RIG_OUT_DIR="$PWD/qout" "$RIG" emit q/main.rig >/dev/null 2>&1 || fail $? "nested module: rig emit"
+[[ -f qout/a.b.zig ]] || fail $? "nested module emits a.b.zig: $(ls qout)"
 
 # An empty directory is no module.
 mkdir -p q/e
