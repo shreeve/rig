@@ -526,7 +526,7 @@ checks it with a lint:
 | `oracle.tests` | the behavior and rejection tests, as `test/rig.rip` writes them out, and `examples` |
 | `oracle.docs` | every doc example but fragments |
 | `oracle.matrix` | the matrix programs (`test/matrix.py --oracle`) |
-| `oracle.trig` | Trig, when `TRIG` names a checkout or `~/Data/Code/trig` exists (about 30 s) |
+| `oracle.trig` | Trig, when `TRIG` names a checkout or `~/Data/Code/trig` exists (about 30 s); on macOS only when `TRIG` is set (it needs 48G), else the run prints `oracle.trig: not run here` and burst's runs check it |
 
 `oracle.trig` reads Trig and never changes it: the run links Trig's
 `src/` modules into a folder of its own, takes `tools/trig/main.rig` as
