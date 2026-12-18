@@ -8,15 +8,11 @@ test/reject/probes/review-take-p15.rig main prod-rejects core-gap `y = <s` of a 
 # the view also keeps the binding's own loan on what it views, which is
 # enough to keep that value from changing while the view lives (Core s7).
 test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main prod-rejects prod-strict `w = !p[0..1]` of a `match !o` binding re-points `w` past the arm
-test/reject/probes/review-payload-view-3-f02_write_binding_break_out.rig main prod-rejects prod-strict a bare `break t` of a `match !e` binding, which must be written `<t`
-test/reject/probes/review-payload-view-3-f02b_write_binding_break_move.rig main prod-rejects prod-strict `break <t` of a `match !e` binding moves out of the view of `e`
-test/reject/probes/review-payload-view-3-f04_for_write_moved_out.rig main prod-rejects prod-strict a bare `break t` of a `for t in !v` binding, which must be written `<t`
 
 # A view of a write-view binding moved out of its construct keeps what
 # it views read-only (Core s6): `!v.clear()` while `r`, a write view of an
 # element of `v`, is printed after, frees what `r` views. The oracle does
 # not keep the loan through `break <t`.
-test/reject/probes/review-payload-view-3-f04b_for_write_break_move.rig main prod-rejects ref-gap `!v.clear()` while `r = for t in !v` with `break <t` lives
 
 # A match of a branch of write views (`match (!e if c else !d)`) views
 # every leaf for as long as its bindings' views live (Core s5), so a view
@@ -137,7 +133,6 @@ test/reject/probes/optwrite-review-f01-owned-closure-clone-capture.rig mk prod-r
 test/reject/probes/optwrite-review-f02-index-store.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-g01-caller-branch.rig main prod-rejects ref-gap `set(!h if c else none, ?u)` stores `?u` in `h` through a `(!T)?` parameter, and `u` ends first
 test/reject/probes/optwrite-review-h01-box-path.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
-test/reject/probes/optwrite-review-h04-break-value.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-i03-closure-result.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j01-box-opt.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j02-slice-obj.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
@@ -167,7 +162,6 @@ doc/CORE/35dae348303b Reader.word prod-rejects ref-gap `from @text` returns a vi
 # A binding of a loop's value that is a write view at every `break` holds
 # the view, as an `if`'s does (the compiler, since 384290706); the oracle
 # still reads the loop's value as a copy.
-test/reject/ownership/write_view_held_by_a_loop_value_stays_in_use_while_it_lives.rig main prod-rejects ref-gap a loop's write view held by the binding, read while it lives
 
 # The ownership checker bounds its work: a store it would follow through
 # more write views than its bound is rejected, never accepted unchecked
