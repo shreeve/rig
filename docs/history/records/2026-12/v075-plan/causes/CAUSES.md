@@ -26,6 +26,15 @@ in `--release`, with a clobber before the use: a 16-deep recursion, each frame h
 then 64 heap Strings. That covers 5 probes and 14 C1 programs with their match subject named. Every danger-direction
 probe near the five causes was rejected by Rig: 63 probes in all, listed under "Safety probes" below.
 
+## Independent review
+
+A fresh reviewer, given only the two S-medium families' shapes, examples and code paths (not this analysis's
+verdict), and the one probe Rig accepted, argued each from CORE and the checker's code and probed about 15,700
+programs, counting a rejection only when the safe twin (the use moved before the change) was accepted. Result: the
+chain family SOUND, the rest family SOUND, and the accepted probe SOUND; no hole. Its limits: two pattern shapes do
+not parse in this candidate (`[_, ..r] | [..r]`, a slice pattern inside a variant payload), and the liveness engine
+(`src/ownership/live.zig`) is relied on, not proved. Full text: REVIEW-independent.md.
+
 ## How members were assigned
 
 - **820:** `rig check` gives all 792 of the remaining rows one message, `a view of X does not outlive the match that
@@ -170,7 +179,7 @@ sub main()
   use_text(keep)
 ```
 
-**S (medium), unresolved; for the independent reviewer.**
+**S (medium): reviewed independently, SOUND** (REVIEW-independent.md; this analysis's notes below were written before it).
 - Nothing independent checks Rig's rejections across this whole family of shapes: every chain consumer and
   reverse/zip stage over `vw[..]`, with any keep. A change that made Rig accept one would be caught only by
   views.py class 1, for the shapes the generator makes, or by a sanitizer run that happens to crash.
@@ -221,7 +230,7 @@ sub main()
   use_text(keep)
 ```
 
-**S (medium), unresolved; for the independent reviewer.**
+**S (medium): reviewed independently, SOUND** (REVIEW-independent.md; this analysis's notes below were written before it).
 - Rest patterns on a call's result or a held write view are common, and the oracle cannot see any keep through
   their elements.
 - All 17 `sp/v2_*` probes were rejected by Rig: change, move, scope drop, return, nested, last element, the
@@ -276,7 +285,7 @@ reviewer: the same code paths as the rest cause, plus Rig's Map `for` entry bind
 dangerous direction:
 - `c1_*` 7, `f_*` 4, `v1_*` 25, `v2_*` 17, `v3_*` 10.
 
-Rig rejected every one except `f_vs_holder_clob`, which this work judged safe (independent review: see the release report). Its view is of `t`, which stays alive; it ran clean
+Rig rejected every one except `f_vs_holder_clob`, which this work judged safe; the independent review (REVIEW-independent.md, item 3) argued it SOUND from CORE and the checker's code: the copied element carries the loans on `t`, not a loan on `vs`. Its view is of `t`, which stays alive; it ran clean
 with the clobber. The oracle's verdicts on the same probes set the extents given above. The probe sources are in `probes/` in this folder.
 The `fx_*` files are the clobbered copies of fixed-by-1537 rows, `C1*.rig` and `V*.rig` are the minimal
 examples, and each probe file's name gives its cause.
