@@ -4188,3 +4188,35 @@ test "the for-use hint of an `as` binding applied with `y` declared before: `mat
         .one(s) => y = <s
         .two => pass
     print(y)
+
+fail "a generic payload gets only the conditioned take hint", "cannot move `v` out of `o`: `match o` reads `o`; write `match <o` if `o` isn't used after"
+  enum Opt[T]
+    some(v: T)
+    no
+
+  fun first[T](o: Opt[T], d: T) -> T
+    match o
+      .some(v) => v
+      .no => d
+
+  sub main()
+    xs: List[Int] = List()
+    !xs.push(5)
+    print(first(Opt.some(<xs), List[Int]()))
+
+test "the generic take hint applied: `match <o`", release: true, '''
+  [5]
+'''
+  enum Opt[T]
+    some(v: T)
+    no
+
+  fun first[T](o: Opt[T], d: T) -> T
+    match <o
+      .some(v) => v
+      .no => d
+
+  sub main()
+    xs: List[Int] = List()
+    !xs.push(5)
+    print(first(Opt.some(<xs), List[Int]()))
