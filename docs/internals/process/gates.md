@@ -50,7 +50,7 @@ in `.swarm/times`.
 | **Trig release-check** | from Trig: `tools/release-check FULL_SHA BRANCH` | burst, about 21 min | `release-check SHA9 GREEN`: 26 projects at 1, 2, 4, 8 checkers, same as tsc |
 | **Trig full gate** | Trig's, on the release commit: what Trig's docs/TESTS.md, "A Rig version change", lists (`tools/gate-merge` on the pin PR, and Trig's suites on pup); Trig runs it and signs off | burst and pup, about an hour | GREEN, and Trig's sign-off before a tag |
 | **loco light gate** | from `~/Data/Code/loc`, pulled: `LIGHT_NO_CPUQ=1 LIGHT_TREES="F/trig F/rig" rig/tools/light RIG=/path/to/bin/rig`, through `ripsaw run`, over frozen exports (below) | Mac, about 2 min (more under load) | `GREEN`: 122 runs equal to the Rust loc's |
-| **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | Mac or pup, minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline |
+| **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | the Mac (the guards count instructions with macOS's `/usr/bin/time -l`), minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline; json's program does not compile under 0.7's text rules yet (0.7.6 fixes it) |
 
 loco's light gate counts lines in Rig's and Trig's trees as well as its
 own, and a live checkout changes under it while other sessions write

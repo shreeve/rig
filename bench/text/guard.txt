@@ -1,10 +1,10 @@
 # instructions retired per search, rig build --release; bench/text/guard.py --update writes it
-short 67.28
-line 48.86
-medium-miss 2845.47
-long-1-miss 297316.87
-long-3-miss 688658.46
-long-12-miss 885952.07
-long-40-miss 689168.33
-long-hit 689568.53
-count 1226617.07
+short 74.31
+line 55.91
+medium-miss 2854.56
+long-1-miss 297390.88
+long-3-miss 688814.59
+long-12-miss 886138.22
+long-40-miss 689128.69
+long-hit 689711.40
+count 1227343.25
