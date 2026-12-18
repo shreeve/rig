@@ -154,3 +154,62 @@ fail "a read view of a join loans every leaf, and a made leaf ends with its stat
     t_int_ok()
     print(o_kept_ok())
     q_qint_ok()
+
+fail "a view of a join kept past its statement outlives a made left of any type", "31:9: a view of the temporary `geti(yes()) catch 0` outlives its statement, which drops it: write `+(geti(yes()) catch 0)` for a value of its own", "36:9: a view of the temporary `getb(yes()) catch b` outlives its statement, which drops it: write `+(getb(yes()) catch b)` for a value of its own", "41:9: a view of the temporary `geti(yes()) catch n` outlives its statement, which drops it: write `+(geti(yes()) catch n)` for a value of its own", "47:9: a view of the temporary `mkoi() ?? 0` outlives its statement, which drops it: write `+(mkoi() ?? 0)` for a value of its own", errors: 4, whole: true
+  # The reference checker's own verdicts: a made left of a `catch` or a
+  # `??` is a temporary of its statement whatever its type (Core s7), so a
+  # view of the join kept past the statement outlives it; one used only in
+  # its statement is fine.
+  # oracle: p_catch_int_lit reject C5
+  # oracle: p_catch_bool reject C5
+  # oracle: n_catch_int_ok reject C5
+  # oracle: p_qq_int_lit reject C5
+  # oracle: p_catch_int_in_stmt accept
+  error Bad
+    nope
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun geti(ok: Bool) -> Int!
+    return Bad.nope if not ok
+    7
+
+  fun getb(ok: Bool) -> Bool!
+    return Bad.nope if not ok
+    true
+
+  fun mkoi() -> Int?
+    mk().len
+
+  sub p_catch_int_lit()
+    k = ?(geti(yes()) catch 0)
+    print(k)
+
+  sub p_catch_bool()
+    b = false
+    k = ?(getb(yes()) catch b)
+    print(k)
+
+  sub n_catch_int_ok()
+    n = 1
+    k = ?(geti(yes()) catch n)
+    print(k)
+    n = 2
+    print(n)
+
+  sub p_qq_int_lit()
+    k = ?(mkoi() ?? 0)
+    print(k)
+
+  sub p_catch_int_in_stmt()
+    n = 1
+    print(?(geti(yes()) catch n))
+    n = 2
+    print(n)
+
+  sub main()
+    p_catch_int_in_stmt()
