@@ -16,7 +16,7 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased
+## v0.7.5 (2026-12-18)
 
 ### Added
 
@@ -39,13 +39,11 @@ the `rig` to check with).
 - **A closure checked before its parameters have types:** a closure given to a generic call is checked to learn its type, sometimes before the call's other arguments bind its parameters, and then for real. What that first check found was kept: the types of its calls' arguments, and a chain it rewrote. So `ap3(|c| id(c.len + 1), |b| String("q"), n)` and `ap3(|c| [c].map(|x| x + 1).sum(), |b| 5, n)` passed `rig check` and failed to build with an internal error, and `ap3(|c| [c].map(|x| x.len).sum(), |b| String("q"), n)` was accepted though `[c]` copies an owner. Each check of a closure body now keeps what it finds to itself, and a rewrite is made only by a check that knows the parameters' types; the last program is rejected as `[c]` is anywhere.
 - **A projected part of a call's view of its arguments may leave the statement** (#1542): with the rule on, `?x.pragmas()[1].name` returned from a function `from x`, `?@f.pragmas()[1].name` from a method `from @`, a match arm's value, and a closure's return are accepted, and so, rule on and off, is a task's argument (`t = count(f.pragmas()[1].name)&`). They were rejected as views of a temporary (`f.pragmas()`), which holds nothing to drop. A view of a local, of a temporary self or argument, or of a parameter not named in `from` is still rejected, now naming the place it views (`l`, `make(3)`).
 - **A chain inside a `new`, or inside another chain's source, is checked as written:** in `new k = xs.map(|+k, x| x + k).sum()` the capture `+k` and in `new xs = xs.map(f).collect()` the root `xs` found the binding being declared (rejected: "used before it has a value"); and in `two(xs.map(|x| x).sum()).map(|y| y + 1).sum()` the inner closure's parameter was left untyped (an internal error in emit, or in a self-check build). Both found by the review of #1532–#1533 and its fuzz (f0708). Also accepted now, each correct: a `new j` inside a block-valued `new j` (it reads the earlier `j`, with no chain involved), and a stage's argument naming the `new`'s own name (`new k = xs.take(k).sum()` reads the earlier `k`); and the false "`List()` needs its element type" rejection of `new xs = xs.map(f).collect()` and of a `collect` nested in another chain's source is gone. A chain in a `new` that reads the name with no earlier binding now says "use of unbound name `s`", as `new x = x + 1` does.
-
-### Fixed
-
 - **A written `+(?place)` of a String clones the place, as `+place` does** (zig.py's twins): `+(?r.name)` made `rig.String.of(.{ r.name.bytes() })` where the projected `+r.name` makes `r.name.clone()`; a written `?` of a String member, element, or name now emits the same, so a written and an implied `?` make one code.
 - **The read-view projection no longer changes which functions are inlined** (slow-rows row 9b): the inlining size rule counted each `?` the projection makes as an operation, so 11 of Trig's functions changed `inline` status with the rule on. It now counts the place, as the rule-off build does, and a projected body's frame account (its operations, bytes and reach) is the rule-off one; no ownership verdict changes. Trig's rule-on Zig equals its `RIG_PROJECTION=0` Zig but for 4 temporaries whose drop does nothing.
 - **A call's view of its own arguments takes no statement slot** (slow-rows row 9b closed): an element read from a call whose result is a `[]T`, `?T`, or `?String` its `from` ties to its arguments (`@pragmas()[i].name == name`, with `pragmas(?@) -> []Pragma from @`) is read in place, not held in a slot whose drop does nothing (rule on and off). What the view points into still lives to the statement's end. Trig's rule-on Zig now equals rule-off's.
 - **A call's view with no `from`, an optional view, or a view returned through a function value takes no statement slot** either: `?first(rs).inn.get()` (with `first(rs: ?List[R]) -> ?R` and `get(?@) -> ?String`, no `from`) is a view of `rs` and may be returned, and `m.get(k)` (`(?String)?`) holds nothing of its own. Each temporary argument and self still lives to its statement's end. A written `?call().f` now emits the same Zig as the bare form: zig.py's 108 `tmp` and 2 `blk` differing twin pairs on main become identical.
+- **A chain in a `for` body over a chain, capturing the loop's name, is typed again after the outer rewrite** (#1547): `for y in xs.map(|b| b * 2)` / `t += xs.map(|+y, c| c + y).sum()` was accepted and its Zig did not build, and with `.collect()` it was falsely rejected ("`List()` needs its element type"). A rewrite's rollback now also undoes what was written to the symbols it made, so the statement is checked again whole; the same fix goes to a `for` over an iterator and over a Map or Set.
 
 ### Changed
 
@@ -57,6 +55,11 @@ the `rig` to check with).
 - The reference checker (`bin/rig-oracle`) rejects a generic body that returns a `match` binding read in place over a view of a local (`lv = ?l; match lv.o` / `.some(v) => return v`, a branch with `?l`, `getw(?l).o`: the final 0.7.4 review's M1), as the compiler does: the binding leaves by the declared `?T`, carrying the view's loans. It accepts a name a header binds over a slice of a `?String` a call returns (`match ?pass1(?t)[1..]` / `v => k = v`), as the compiler does. Its three known gaps for M1 are gone from `test/oracle/differences`.
 - `tools/migrate-0.7.py --only=RULES` makes only the fixes of those rules; `tools/migrate-marks.sh` runs it with `--once-steps=off --only=view.kept,view.returned`.
 - test/views takes the projection's wants: a place reached through a read view (`@xs` in a `?@` method, `qb.xs`, `match vw[0]`, an owned part of a name a header binds over a read view) wants no mark, and a `part.*` row's `ret` over its `?` parameter wants OK, or OWN where the owner changes after; the traps the projection changes are relabelled so (the 0.7.4 review's corrections, classes A and B).
+- The reference checker closes four of its gaps where Rig was right (#1549, B1-B3, B8): a `for` over a List of views holds the List, a rest `..r` carries the loan of what its header reads, a `?String` an arm binds keeps its loans when matched again, and a `match` on a call's read-view result holds it as a view.
+- The reference checker: a slice of a read-view field carries that view's loan, not its holder's, and only a named rest un-points a header's loans (#1552, A1).
+- test/views (#1551): every line of `known.txt` carries a reason its header names (a reviewed list), and `--apply` adds a line only with one; the oracle is compared both ways; a comparison that does not run fails. `tools/emit-equal` fails when a comparison does not run.
+- `cli.preempt` and `cli.raise_workers` build their programs apart from their timed runs (#1548): their timeouts on burst were cold compiles against the whole script's limit, not the scheduler.
+- `lsp_check` skips a fail case the core lists as accepted for now (#1553).
 
 ## v0.7.4 (2026-12-15)
 

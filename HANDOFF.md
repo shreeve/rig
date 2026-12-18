@@ -28,43 +28,33 @@ previous agents' private notes: what was decided is in this repository.
 4. Start on the **release blocker** (the inlining count). No PRs are
    open ([PRs at the hand-over](#prs-at-the-hand-over)).
 
-## State (2026-12-16)
+## State (2026-12-18)
 
-- **Release:** `v0.7.4` = 9624b1b38 ([notes](docs/releases/v0.7.4.md)).
-  The tag was moved once, to add the version bump (#1518); a clone
-  fetched before 2026-12-16 00:11 needs `git fetch --tags --force`.
-  The release also carries the projection corpus and its SHA-256
-  ([record](docs/history/records/2026-12/projection/README.md#the-corpus)).
-  `v0.7.3` is 7a571aa52.
-- **0.7.5 so far, on main** (not yet released; `build.zig` still says
-  0.7.4 until the release commit):
-  - **Item 1, missing marks (#1524, breaking, owner-approved):** 256
-    programs that kept a view without its `?` are now rejected, each
-    with the exact fix; the 132 that are legitimately views stay
-    accepted. `tools/migrate-marks.sh` applies the fixes. Std, the
-    examples, the bench, Trig and loco needed no change
-    ([MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
-  - **Item 10, the projection's cost (#1526, merged as dd3f6d32a):**
-    Trig's `rig check`
-    from 0.514% to 0.483% more instructions than main 42dce1f74, with
-    no wall-time change. The owner accepted the rest on 2026-12-16
-    (0.15% stays the aspiration; why a redesign isn't worth it now:
-    [REDESIGN-projection-cost.md](docs/history/records/2026-12/v075-plan/REDESIGN-projection-cost.md)).
-    A projected String's clone, comparison and hash emit as 0.7.3 did,
-    and `Tok.eof == r.name` now gives the right answer (it was wrong on
-    0.7.4 too, for any place).
-  - **Item 4, constants in payloads (#1531):** `.circle(K)` and
-    `.circle(r: K)` test the field against a bare module constant's
-    value, at all six sites of
-    [NESTED-VARIANTS](docs/history/records/2026-12/v075-plan/NESTED-VARIANTS.md)
-    §1; every such program was rejected before, and `tools/emit-diff`
-    is identical. `m.K` in a payload and nested variant patterns with
-    fields stay out (0.8).
-  - Also since the tag: the test runner uses Ripsaw only (#1516), the
-    release check of `build.zig`'s version (#1519), bounded Linux
-    baseline builds (#1520, #1523), the corpus docs (#1525).
+- **Release:** `v0.7.5` ([notes](docs/releases/v0.7.5.md)), tagged on
+  the merge of its release commit (`release: v0.7.5`). The candidate
+  every gate ran on was 2e675d4e9; the tag's tree differs from it only
+  by the release record (docs/history/records/2026-12/v075-plan/causes/)
+  and the release commit's version line, notes, CHANGELOG and this page
+  ([CAUSES.md](docs/history/records/2026-12/v075-plan/causes/CAUSES.md)
+  holds the residue by cause). `v0.7.4` is 9624b1b38 (its tag was moved
+  once, #1518: a clone fetched before 2026-12-16 00:11 needs
+  `git fetch --tags --force`); it carries the projection corpus and its
+  SHA-256 ([record](docs/history/records/2026-12/projection/README.md#the-corpus)),
+  which the projection gates still read. `v0.7.3` is 7a571aa52.
+- **0.7.5 holds** ([CHANGELOG](CHANGELOG.md)): the missing marks
+  (#1524, breaking, `tools/migrate-marks.sh`), the projection's cost and
+  its effect on inlining removed (#1526, #1546), constants in payloads
+  (#1531), fewer false rejections of views (#1537), and the
+  stabilization pass: views.py's reviewed reasons (#1551), the scheduler
+  tests' timeouts (#1548, cold compiles, not the scheduler), stale
+  checker state (#1547), and the reference checker's gaps (#1549, #1550,
+  #1552).
+- **Next: 0.7.6**, then 0.8. 0.7.6 accepts the 792 conservative
+  rejections, closes the reference checker's 563 blind spots and the
+  other gaps [ORACLE-GAPS-076.md](docs/history/records/2026-12/v075-plan/ORACLE-GAPS-076.md)
+  lists, and removes `RIG_PROJECTION=0` last.
 - **The plan to 1.0:** 0.7.x the language, 0.8 the standard library,
-  0.9 freeze and tooling, then 1.0. 0.7.5 is the last 0.7.x
+  0.9 freeze and tooling, then 1.0. 0.7.6 is the last 0.7.x
   ([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md): every
   item, and every owner decision, dated and verbatim).
 - **Branches:** `main` only. A change gets a short-lived branch and
@@ -108,7 +98,9 @@ their branches and worktrees are gone:
 - **#1528,** this hand-over, merged after #1526 (it links #1526's
   records).
 
-## Next, in order: the rest of 0.7.5
+## Next, in order: the list written during 0.7.5
+
+What 0.7.5 did not finish of this list moves to 0.7.6.
 
 The goal: enter 0.8 with the language, ownership model, grammar and
 diagnostics in excellent condition. Any soundness or correctness issue
@@ -214,13 +206,13 @@ Run this from a fresh worktree of `origin/main` (`wt new verify
 origin/main`, then `cd` into it), never the main checkout:
 
 ```sh
-git fetch --tags --force origin        # takes the moved v0.7.4 tag
+git fetch --tags origin
 git ls-remote --heads origin           # main only
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # none
-git describe --tags origin/main        # v0.7.4-N-g...
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.4" until 0.7.5's release commit
+git describe --tags origin/main        # v0.7.5-N-g... (v0.7.5 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 is the merge of its release commit
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.5"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN
