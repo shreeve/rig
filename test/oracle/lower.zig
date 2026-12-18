@@ -4556,7 +4556,10 @@ const Lowerer = struct {
         // loans (Core s7): a loan the result carries is on those
         // elements, not a pointer at their holder that the step into an
         // element leaves out.
-        if (result != null and self.slicesOf(rt)) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+        // So does a walker a Map or a Set gives (`items`, `keys`,
+        // `values`, what a `for` over a table walks) when what the table
+        // holds holds no views: each item views the table's own storage.
+        if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
             if (std.mem.findScalar(VarId, whole.no_result, v) == null) self.unpointViews(v, 8);
         };
         // A `from` that names paths of self (Core s7): the result carries
@@ -4633,6 +4636,43 @@ const Lowerer = struct {
             .optional => |inner| self.ctx.types.get(inner) == .slice,
             else => false,
         };
+    }
+
+    /// Whether call `e`, with result type `rt`, is a method of a Map or a
+    /// Set that gives a value walking it (an `Items`, not a view, an
+    /// optional, or plain data), of a table whose keys and values hold no
+    /// views: what the walker's items view is then the table's own
+    /// storage, never a view stored there.
+    fn walksOwnTable(self: *Lowerer, e: Sexp, rt: TypeId) Error!bool {
+        const callee = self.ctx.calleeOf(e);
+        if (!callee.isKind(.member)) return false;
+        if (self.ctx.types.get(rt) != .parameterized_nominal) return false;
+        if (!(try self.kinds.of(rt)).holds_views) return false;
+        const recv_ty = sema.unwrapViews(self.ctx, self.ctx.typeOf(ir.Member.object(callee)) orelse return false);
+        const pn = switch (self.ctx.types.get(recv_ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => return false,
+        };
+        for (pn.args) |a| if ((try self.kinds.of(a)).holds_views) return false;
+        // `Map`, `Set`, `HashMap`, `HashSet`: std.prelude's objects over
+        // one of the built-in tables (`sema.isHashTable`).
+        const decl = sema.nominalDecl(self.ctx, recv_ty) orelse return false;
+        var ctx = decl.ctx;
+        var sym = decl.symbol();
+        if (sema.isAlias(sym)) {
+            if (sym.from.module_id == 0) return false;
+            const foreign = ctx.foreign_semas.get(sym.from.module_id) orelse return false;
+            ctx = foreign;
+            sym = foreign.symbols.items[sym.from.sym];
+        }
+        for (sym.fields orelse &.{}) |f| {
+            if (f.is_method or f.is_variant) continue;
+            switch (ctx.types.get(f.ty)) {
+                .parameterized_nominal => |fp| if (sema.isHashTable(ctx, fp.sym)) return true,
+                else => {},
+            }
+        }
+        return false;
     }
 
     /// The loans of the views `v` was made from, through copies of it,
