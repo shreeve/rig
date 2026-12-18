@@ -1544,11 +1544,12 @@ fail "coalesce view value generic", "8:3: `m.get(k) ?? d` would copy out the `T`
   e: List[Int] = List()
   print(lookup(?m, "a", 0), lookup2(?m, "a", 0), first_or(?e, 4))
 
-fail "coalesce view value owner", "18:5: `m.get(\"a\") ?? String(\"none\")` would copy out the `String` that `m.get(\"a\")` views, since its fallback is a value, not a view; only a value that copies is copied out of a view, and a `String` owns a resource: make the fallback a view, so the result is one, and clone that for a `String` of its own: `+(m.get(\"a\") ?? ?String(\"none\"))`", "20:5: a `List[Int]` owns a resource: make the fallback a view, so the result is one", "22:5: an `Own` owns a resource: make the fallback a view, so the result is one, and clone that for an `Own` of its own: `+(o.get(\"a\") ?? ?Own(items: List()))`", "24:5: `+(pick(?t, true) catch ?String(\"u\"))`", errors: 4
+fail "coalesce view value owner", "19:19: `(m.get(\"a\") ?? String(\"none\"))` may give the new value `String(\"none\")`, and a view of a value made here ends with the statement: write `+(m.get(\"a\") ?? String(\"none\"))` for a value of its own", "21:19: `(l.get(\"a\") ?? List[Int]())` may give the new value `List[Int]()`", "23:19: `(o.get(\"a\") ?? Own(items: List()))` may give the new value `Own(items: List())`", "25:26: `(pick(?t, true) catch String(\"u\"))` may give the new value `String(\"u\")`", errors: 4
   # `a ?? b` and `a catch b` copy out the value a view on the left reaches
-  # only when it copies: a String, a List, and an owning object do not,
-  # and the diagnostic shows the fallback viewed, which gives the view, and
-  # that cloned.
+  # only when it copies: a String, a List, and an owning object do not.
+  # Since 0.7.6 PR A (design §2.3 and §2.4, M3), a fallback made in the
+  # statement is viewed there, so each kept form is a view of a value made
+  # here, and the fix clones the whole join.
 
 
   error Bad
@@ -3304,11 +3305,12 @@ fail "fallback not fresh", "15:16: `e` owns a `String`, which can't be copied by
   y = mko(0) ?? (e if c else g)
   print(y, f(none))
 
-fail "fallback variant literal viewed hint", "18:6: make the fallback a view, so the result is one, and clone that for a `Val` of its own: `+(o ?? ?(Val.empty))`", "19:6: make the fallback a view, so the result is one, and clone that for a `Val` of its own: `+(o ?? ?(Val.table(m: List())))`"
-  # A `??` whose fallback is a value copies out what its left side views;
-  # the hint views the fallback in a form that parses and types: a
-  # variant literal names its enum, and a call through a type is
-  # parenthesized, since `?Val.table(...)` would view `Val`.
+test "fallback variant literal viewed", "empty\n0", release: true
+  # Since 0.7.6 PR A (design §2.3 and §1, sentence 7: every literal is
+  # static data, and a fallback made in the statement is viewed there),
+  # a variant literal or a made variant after a view of an optional's
+  # value is a view, read in its statement: accepted, where it was a
+  # type error with a hint that viewed the fallback.
 
   enum Val
     num(n: Int)
