@@ -105,6 +105,10 @@ const Place = struct {
     /// type on the way has a `drop` body), and that holder's type.
     holder: Holder = .object,
     holder_ty: TypeId = 0,
+    /// The last step is a field of a read view (`r.hv` of an `r: ?R`): a
+    /// copy of the field holds what the field holds, which the place's
+    /// holder holds, and no view of the holder (Core s7).
+    field_of_view: bool = false,
 
     const Via = enum { own, read, write };
     const Holder = enum { object, box, drop_body, other };
@@ -1532,7 +1536,11 @@ const Lowerer = struct {
     /// var of the statement holds (Core §3). A bare place is taken as a
     /// binding takes it (`as`, `how` take) or read where it stands
     /// (`match`, `how` read); see `subject` for the rest.
-    fn asHeader(self: *Lowerer, value: Sexp, how: How) Error!Held {
+    fn asHeader(self: *Lowerer, written: Sexp, how: How) Error!Held {
+        // A `?` written on a read view already is one changes nothing
+        // there (Core sentence 4): `?first(rs).xs.find(f)` is the view
+        // `first(rs).xs.find(f)` gives.
+        const value = try self.readOfView(written);
         const pos = self.posOf(value);
         const ty = try self.typeOf(value);
         // Under the planned rule a bare place an `as` binds is read where
@@ -1556,9 +1564,9 @@ const Lowerer = struct {
             const p = try self.place(value) orelse return abstain("an unusual match subject");
             break :blk try self.viewPlace(p, .read, value, ty);
         } else try self.subject(value, bare, "the `as` value");
-        // A read view of plain data that is no place's, written `?mk()`
-        // or a call's result, is read as its value in the header, which
-        // carries no loan (Core §4).
+        // A read view of plain data that is no place's, written `?mk()`,
+        // is read as its value in the header, which carries no loan
+        // (Core §4).
         const named = if (value.isKind(.read)) ir.Read.operand(value) else value;
         // A bare `match` subject, or a view of a view a call returns
         // (`viewsHeldView`), reads a `T` in that view where it is, as it
@@ -1566,7 +1574,12 @@ const Lowerer = struct {
         // payload through the view (Core s1), and a generic body's copy
         // of one is the instance's question where the binding is used.
         const in_place = how == .read and self.kinds.generic and (!value.isKind(.read) or self.viewsHeldView(value) or self.partOfHeldView(value));
-        if (!value.isKind(.write) and !self.isPlaceSyntax(named)) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
+        // A call's read-view result is a view of what the call was given
+        // (Core s7): a name a `match` binds from it is that view, which
+        // keeps its loans (s4, s6), not a copy of what it sees. An `as`
+        // binding of plain data is a copy (Core §1), read here.
+        const call_view = how == .read and value.isKind(.call) and !in_place;
+        if (!value.isKind(.write) and !self.isPlaceSyntax(named) and !call_view) v = if (in_place) try self.readPlainThrough(v, pos) else try self.readThrough(v, pos);
         const h = try self.hold(v, "the `as` value", pos);
         try self.popRegion(pos);
         var carry_from: ?VarId = null;
@@ -1581,11 +1594,25 @@ const Lowerer = struct {
             // stored `?String`: a name that binds the whole subject views
             // the String, and carries the loan on it.
             const own_bytes = (try self.typeOf(lp)) == self.ctx.types.string_id;
-            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes) carry_from = r;
+            // A name that holds a `?String` (or an optional one) is no
+            // holder of it: what it holds are the `?String`'s loans, each
+            // one a binding of it carries, a loan on what a view it was
+            // read through pointed at among them (Core s7).
+            const is_text_view = lp == .src and self.holdsTextView(try self.typeOf(lp));
+            if (rv.kind != .write_view and !rv.alias and !isSlice(lp) and !own_bytes and !is_text_view) carry_from = r;
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
         return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
+    }
+
+    /// Whether a value of `ty` is a `?String`, or an optional of one.
+    fn holdsTextView(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .string_view => true,
+            .optional => |inner| self.ctx.types.get(inner) == .string_view,
+            else => false,
+        };
     }
 
     /// The subject of a `match` with a guard, when it is a place of plain
@@ -1810,6 +1837,12 @@ const Lowerer = struct {
             .read_view, .write_view, .string_view, .slice => if (views_string or (self.ctx.types.get(xv.ty) != .string_view and (stored == null or stored.? != xv.ty))) {
                 const mode: core.Mode = if (self.ctx.types.get(xv.ty) == .write_view) .write else .read;
                 const loan = try self.newLoan(self.rootPlace(h.v), mode, false, h.pos);
+                // A slice (a rest) or a `?String` views the held value's
+                // elements or bytes, as `viewPlace` makes it.
+                self.f.loans.items[loan].pointer = switch (self.ctx.types.get(xv.ty)) {
+                    .slice, .string_view => false,
+                    else => true,
+                };
                 try self.emit(.{ .pos = h.pos, .what = .view, .reads = try self.one(h.v), .def = x, .loan = loan, .access = .{ .root = h.v, .kind = if (mode == .read) .read else .write } });
                 return;
             },
@@ -1993,6 +2026,12 @@ const Lowerer = struct {
                 .slice_pattern => for (ir.SlicePattern.elems(pattern)) |el| {
                     const rest = el.isKind(.rest_pattern);
                     try self.bindHeld(rig.sliceBinding(el), h, if (rest) null else self.elementOf(sema.unwrapViews(self.ctx, h.ty)));
+                    // The rest slices the subject's elements: the loans of
+                    // the views the header reads it through are on what
+                    // the slice views, and an element reached through it
+                    // carries them (Core s3, s5), as a slice a call
+                    // returned does (`unpointViews`).
+                    if (rest) self.unpointViews(h.v, 8);
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -3086,7 +3125,8 @@ const Lowerer = struct {
             },
             else => {},
         }
-        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty };
+        const field_of_view = k == .member and self.ctx.types.get(base.ty) == .read_view;
+        return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
     /// Whether a field moves out of a value of type `ty` alone (Core §5):
@@ -3143,7 +3183,9 @@ const Lowerer = struct {
         }
         const kind: kinds.Kind = if (holds_write) .owning else info.kind;
         switch (kind) {
-            .plain, .read_view => return try self.copy(p, p.ty, pos),
+            // A field declared as a read view, reached through one, is a
+            // copy of the view it holds (`storedCopy`).
+            .plain, .read_view => return try self.copyAs(p, p.ty, pos, storedCopy(p) and self.declaresReadView(p.ty)),
             .write_view => {
                 // A write view read as its value copies what it reaches,
                 // a name, field, or element alike (Core s1, SPEC §7); a
@@ -3228,9 +3270,48 @@ const Lowerer = struct {
     }
 
     fn copy(self: *Lowerer, p: Place, ty: TypeId, pos: u32) Error!VarId {
+        return self.copyAs(p, ty, pos, false);
+    }
+
+    /// `copy`, told whether it copies what a field reached through a
+    /// read view holds (`storedCopy`).
+    fn copyAs(self: *Lowerer, p: Place, ty: TypeId, pos: u32, stored: bool) Error!VarId {
         const t = try self.temp(ty, pos);
-        try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry });
+        try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
         return t;
+    }
+
+    /// Whether a copy of place `p` copies what a field reached through a
+    /// read view holds (`Place.field_of_view`): it carries the loans the
+    /// place's holder holds, each pointer loan on a holder standing for
+    /// what that holder holds (`core.Op.unpoint`), not the view of the
+    /// holder (Core s7). Through a slice (`carry`) or a write view, the
+    /// copy carries what it did.
+    fn storedCopy(p: Place) bool {
+        return p.field_of_view and p.via == .read and !p.carry and !p.under_write and !p.slice and !p.handle;
+    }
+
+    /// `e` without a `?` written on a value that is a read view already
+    /// (`declaresReadView`), made in the header (Core sentence 4: it
+    /// changes nothing there).
+    fn readOfView(self: *Lowerer, e: Sexp) Error!Sexp {
+        if (!e.isKind(.read)) return e;
+        const operand = ir.Read.operand(e);
+        if (!self.madeSubject(operand)) return e;
+        return if (self.declaresReadView(try self.typeOf(operand))) operand else e;
+    }
+
+    /// Whether `ty` is a read view a field may declare: a `?T`, a `[]T`,
+    /// a `?String`, or an optional of one.
+    fn declaresReadView(self: *Lowerer, ty: TypeId) bool {
+        const t = switch (self.ctx.types.get(ty)) {
+            .optional => |inner| inner,
+            else => ty,
+        };
+        return switch (self.ctx.types.get(t)) {
+            .read_view, .string_view, .slice => true,
+            else => false,
+        };
     }
 
     /// What reading a place accesses: nothing behind a read view; the
@@ -3610,7 +3691,10 @@ const Lowerer = struct {
         if (p.via == .read or (p.via == .own and pk == .read_view and !p.slice and !pointer) or held_view) {
             if (mode != .read) return abstain("a write view through a read view");
             const t = try self.viewTemp(ty, kind, pos);
-            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry });
+            // `?r.hv` of a field declared as a read view is the copy
+            // `r.hv` is (Core sentence 4).
+            const stored = self.declaresReadView(p.ty) and storedCopy(p);
+            try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
             return t;
         }
         const deref = p.via == .write or (!p.slice and self.isWriteRef(p.ty));
@@ -4726,6 +4810,7 @@ const Lowerer = struct {
         @memset(keep, true);
         var reach: kinds.Reach = .{ .a = self.a };
         var memo: std.AutoHashMapUnmanaged(struct { TypeId, TypeId }, bool) = .empty;
+        var pointee_memo: @TypeOf(memo) = .empty;
         for (self.f.vars.items, 0..) |v, vi| {
             if (!v.holds_views or v.holds_writes or v.alias) continue;
             // A binding that sees an owner's payload is a view whatever its
@@ -4746,6 +4831,11 @@ const Lowerer = struct {
                 continue;
             }
             if (info.holds_type_var or info.has_type_var or info.poison) continue;
+            // A read view typed as what it views (a `for` source, a
+            // header's subject) points at that value, not only into what
+            // the value's views see: it keeps the loan on the value's
+            // place (Core s5), as a `?T` of a `T` does.
+            const pointee = v.kind == .read_view and kind.kind != .read_view;
             for (self.f.loans.items, 0..) |l, li| {
                 // A loan through a write view is on memory the view may
                 // write: the var carries it as any view of it does, so
@@ -4755,8 +4845,8 @@ const Lowerer = struct {
                 // passed to the task only where its type could hold that,
                 // as any call's result does (Core s7).
                 if (l.external or (l.deref and !(v.waited and v.kind != .write_view)) or l.ty == sema.type_invalid) continue;
-                const gop = try memo.getOrPut(self.a, .{ l.ty, v.ty });
-                if (!gop.found_existing) gop.value_ptr.* = try reach.owns(self.ctx, l.ty, v.ty);
+                const gop = try (if (pointee) &pointee_memo else &memo).getOrPut(self.a, .{ l.ty, v.ty });
+                if (!gop.found_existing) gop.value_ptr.* = if (pointee) try reach.ownsPointee(self.ctx, l.ty, v.ty) else try reach.owns(self.ctx, l.ty, v.ty);
                 keep[vi * nl + li] = gop.value_ptr.*;
             }
         }

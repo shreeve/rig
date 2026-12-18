@@ -321,7 +321,7 @@ def program(levels, src, part, keep, nxt, marks):
         elif keep == 'ret': own = not fnsrc or nxt in ('chg', 'mv')
         else: own = nxt in ('chg', 'mv', 're', 'loop', 'drop')
     if nxt == 'loop' and src in ('view', 'fview', 'held', 'cview', 'sview'): own = True  # the held view is read again on the next pass
-    if keep in INB and nxt in ('chg', 'mv', 're', 'chgh', 'chgt') and (R == 'int' or hold):
+    if keep in INB and nxt in ('chg', 'mv', 're', 'chgh', 'chgt') and (R == 'int' or hold) and not (nxt == 'chgh' and p[3] == 2 and not any(F[l[0]].get('loop') for l in levels)):
         want = 'REF'
         if hold and nxt == 'chgt': want = 'OWN'
     elif mark is True: want = 'MARK'

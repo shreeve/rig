@@ -521,12 +521,23 @@ pub fn makesTemps(self: *Checker, node: Sexp, base: Sexp) bool {
 }
 
 /// The temporary place `e` reads into, where `e` is a field or
-/// element path, or a view, of one (`mk().e`, `?mk()`).
+/// element path, or a view, of one (`mk().e`, `?mk()`). A path from a
+/// read view held as a pointer (`first(rs).xs[0..]` of a `?R` result)
+/// reads into what the view views, not into its temporary, which holds
+/// only the address: what the header binds views no temporary.
 pub fn tempBase(self: *Checker, e: Sexp) ?Sexp {
     if (!ViewCheck.hands(self, e).hasStorage()) return null;
     const base = StmtCheck.placeOf(self, e).base;
     if (base != .list or !self.ctx.dropsTemp(base)) return null;
+    if (!CompatCheck.sameNode(base, e) and readViewByAddress(self, base)) return null;
     return base;
+}
+
+/// Whether `base` is a read view (`?T`) held as the address of what it
+/// views (`sema.viewHeldAsPointer`), not as a copy of it.
+fn readViewByAddress(self: *Checker, base: Sexp) bool {
+    const ty = self.ctx.typeOf(base) orelse return false;
+    return self.ctx.types.get(ty) == .read_view and sema.viewHeldAsPointer(self.ctx, ty);
 }
 
 /// Whether an arm of `match` binds a name that views the matched
@@ -796,7 +807,7 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                 return checkTextPattern(self, pattern, scrutinee, cov);
             }
             if (CompatCheck.isLiteralText(name)) {
-                try ViewCheck.checkExpr(self, pattern, scrutinee);
+                try ViewCheck.checkExpr(self, pattern, valueSubject(self, scrutinee));
                 if (std.mem.eql(u8, name, "true") or std.mem.eql(u8, name, "false")) {
                     const i: usize = if (name[0] == 't') 1 else 0;
                     if (cov.hasBool(i)) try self.errAt(pattern, "this pattern overlaps an earlier arm", .{});
@@ -863,13 +874,26 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                 .slice_pattern => try checkSlicePattern(self, pattern, scrutinee, cov, mode),
                 .set_pattern => try BuiltinCheck.checkSetPattern(self, pattern, scrutinee, cov),
                 else => {
-                    try ViewCheck.checkExpr(self, pattern, scrutinee);
+                    try ViewCheck.checkExpr(self, pattern, valueSubject(self, scrutinee));
                     if (ExprCheck.constInt(self, pattern)) |v| try coverInts(self, cov, v, v, self.startOf(pattern));
                 },
             }
         },
         else => {},
     }
+}
+
+/// The type a literal or range pattern is checked against: a read view
+/// of a value that copies (`?Int`, `?Bool`) reads as the value it views
+/// (SPEC "Views": an operator reads a view of a number as the value), as
+/// a string pattern reads a `?String` (`checkTextPattern`) and a constant
+/// pattern any view (`BuiltinCheck.checkConstPattern`). Matching only
+/// compares the value; nothing is kept.
+pub fn valueSubject(self: *Checker, scrutinee: TypeId) TypeId {
+    return switch (self.ctx.types.get(scrutinee)) {
+        .read_view => |inner| if (sema.copies(self.ctx, inner) == .yes) inner else scrutinee,
+        else => scrutinee,
+    };
 }
 
 /// The length a slice pattern with a rest covers up to: no end.
@@ -1079,7 +1103,7 @@ pub fn checkTextPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *
 pub fn checkRangePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Checker.MatchCoverage) Error!void {
     const lo_node = ir.RangePattern.lo(pattern);
     const pos = self.startOf(lo_node);
-    try ViewCheck.checkExpr(self, lo_node, scrutinee);
+    try ViewCheck.checkExpr(self, lo_node, valueSubject(self, scrutinee));
     const hi_node = ir.RangePattern.hi(pattern);
     // A half-open range's end may be one past the largest value; an
     // inclusive one's is a value.
@@ -1091,7 +1115,7 @@ pub fn checkRangePattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: 
         const bound_ty = if (st == .int) sema.unwrapViews(self.ctx, scrutinee) else self.t().int_id;
         try self.ctx.recordType(hi_node, bound_ty);
         if (hi_node.isKind(.neg)) try self.ctx.recordType(ir.Neg.operand(hi_node), bound_ty);
-    } else try ViewCheck.checkExpr(self, hi_node, scrutinee);
+    } else try ViewCheck.checkExpr(self, hi_node, valueSubject(self, scrutinee));
     if (self.isPoison(scrutinee)) return;
     // A bound already reported (a string of more than one byte).
     for ([2]Sexp{ lo_node, hi_node }) |b| if (self.isPoison(self.ctx.typeOf(b) orelse self.t().int_id)) return;

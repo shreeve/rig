@@ -1394,3 +1394,78 @@ test "a loop over a slice of a view lets the view be re-pointed, and its owner c
     clear = !w.xs
     !clear.clear()
     print(xs.len, p.xs.len)
+
+fail "for over a List of views holds the List while it walks it", "20:5: cannot reassign `vs` while a read view of it is still in use", "26:5: cannot reassign `vs` while a read view of it is still in use", "33:5: cannot reassign `vs` while a read view of it is still in use", "40:5: cannot change `vs` while a read view of it is still in use", "47:5: cannot reassign `vs` while a read view of it is still in use", "55:5: cannot reassign `vs` while a read view of it is still in use", "63:5: cannot reassign `vs` while a read view of it is still in use", errors: 7
+  # oracle: ints reject C4
+  # oracle: strs reject C4
+  # oracle: views reject C4
+  # oracle: clear_views reject C4
+  # oracle: qviews reject C4
+  # oracle: closure reject C4
+  # oracle: element reject C4
+  # A `for` holds a read view of the List it walks until the loop ends,
+  # whatever the List's elements are: a List of views too (CORE s5).
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub ints()
+    vs = List[Int]()
+    !vs.push(1)
+    for _ in vs
+      vs = List[Int]()
+
+  sub strs()
+    vs = List[String]()
+    !vs.push(mk())
+    for _ in vs
+      vs = List[String]()
+
+  sub views()
+    t = mk()
+    vs = List[?String]()
+    !vs.push(?t)
+    for _ in vs
+      vs = List[?String]()
+
+  sub clear_views()
+    t = mk()
+    vs = List[?String]()
+    !vs.push(?t)
+    for _ in vs
+      !vs.clear()
+
+  sub qviews()
+    t = mk()
+    vs = List[?String]()
+    !vs.push(?t)
+    for _ in ?vs
+      vs = List[?String]()
+
+  sub closure()
+    t = mk()
+    vs = List[?String]()
+    !vs.push(?t)
+    for v0 in vs
+      k = |?v0| use_text(v0)
+      vs = List[?String]()
+      k()
+
+  sub element()
+    t = mk()
+    vs = List[?String]()
+    !vs.push(?t)
+    for v0 in vs
+      vs = List[?String]()
+      use_text(v0)
+
+  sub main()
+    ints()
+    strs()
+    views()
+    clear_views()
+    qviews()
+    closure()
+    element()
