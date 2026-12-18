@@ -3249,3 +3249,53 @@ fail "a rest of a call's result or of a view through a held write view keeps the
 
   sub main()
     pass
+
+fail "a rest of a nested call or of a method's view of its self keeps the loan of the place", "34:3: cannot reassign `xs` while a read view of it is still in use", "44:3: cannot reassign `b` while a read view of it is still in use", errors: 2, whole: true
+  # The reference checker's own verdicts: a rest of a nested call's result,
+  # or of a method's view of its self, carries the loan on the place the
+  # call was given (Core s7).
+  # oracle: r_chain reject C4
+  # oracle: r_method reject C4
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  obj Box
+    xs: List[String]
+
+    fun items(?@) -> ?List[String] from @
+      ?@xs
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub r_chain()
+    xs = mkxs()
+    keep: ?String = "none"
+    match pass_xs(pass_xs(?xs))
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    xs = mkxs()
+    use_text(keep)
+
+  sub r_method()
+    b = Box(xs: mkxs())
+    keep: ?String = "none"
+    match b.items()
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    b = Box(xs: mkxs())
+    use_text(keep)
+
+  sub main()
+    pass
