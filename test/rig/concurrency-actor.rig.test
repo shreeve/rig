@@ -1424,3 +1424,52 @@ test "an isolate inside a method run inline keeps the actor", seeds: 20, '''
   a = *Actor(S(n: 1))
   print(a.safe())
   print(a.get())
+
+bomb "a call to an actor a panic ended, from a task outside the isolate, ends the program", seeds: 20, "S.slow: the actor died from a panic in S.work", prints: "42 42\ncaught task.Error.panicked"
+  # The order the cases above guard against, made certain: `first` calls
+  # the actor only once the isolate has ended. `work` ran inline in
+  # `second`, so its panic ended the actor; the isolate stopped that
+  # panic. `first` started before the isolate, so it is not under it, and
+  # its call to the dead actor panics with no isolate to stop it: the
+  # program ends (SPEC §18).
+  use std.task
+  use std.time
+
+  sub nap(ms: Int)
+    time.sleep(ms: ms) catch |_|
+      return
+
+  sub reader(s: ?[8]Int)
+    nap(20)
+    print(s[0], s[7])
+
+  obj S
+    n: Int
+
+    sub slow(!@)
+      nap(20)
+
+    fun work(!@) -> Int
+      local = [8 of @n + 41]
+      t = reader(?local)&
+      panic("mid") if @n > 0
+      >t
+      1
+
+  sub first(a: *Actor[S], late: *Chan[Int])
+    (!late).recv() catch |_|
+      return
+    !a.slow()
+
+  fun second(a: *Actor[S]) -> Int
+    !a.work()
+
+  a = *Actor(S(n: 1))
+  late = *Chan[Int](1)
+  t = first(+a, +late)&
+  u = task.isolate(|+a| second(+a)) catch |e|
+    print("caught", e)
+    -1
+  !late.send(u)!
+  >t
+  print(u)
