@@ -66,7 +66,7 @@ test "match arm statement liveness", '''
     .point => pass
   print(v.len)
 
-fail "match bare payload move", "23:17: cannot move `v` out of `o`: `match o` reads `o`; write `+v` to copy it, or `match <o` if `o` isn't used after", "28:25: cannot move `box` out of `s`: `match s` reads `s`; write `+box` to copy it, or `match <s` if `s` isn't used after", "32:21: cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if `t` isn't used after"
+fail "match bare payload move", "23:17: cannot move `v` out of `o`: `match o` reads `o`; write `+v` to copy it, or `match <o` if nothing uses `o` after (no view, closure, task or `defer` of it)", "28:25: cannot move `box` out of `s`: `match s` reads `s`; write `+box` to copy it, or `match <s` if nothing uses `s` after (no view, closure, task or `defer` of it)", "32:21: cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if nothing uses `t` after (no view, closure, task or `defer` of it)"
   # A bare `match e` on a value that owns a resource reads it: moving a
   # payload out takes `match <e`, which consumes `e`.
 
@@ -3305,7 +3305,7 @@ fail "match ?e payload `<s`: `e` stays read-only while the moved view lives", "c
       print(y)
     .two => print("two")
 
-fail "match ?e payload `<s` where an owner is expected", "`s` is a view of `e`; write `+s` to copy it, or `match <e` if `e` isn't used after"
+fail "match ?e payload `<s` where an owner is expected", "`s` is a view of `e`; write `+s` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -3337,7 +3337,7 @@ test "a statement `<s` of a match ?e payload ends the read view", release: true,
       print("ok")
     .two => print("two")
 
-fail "a statement `<box` under a bare match stays rejected", "cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if `t` isn't used after"
+fail "a statement `<box` under a bare match stays rejected", "cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if nothing uses `t` after (no view, closure, task or `defer` of it)"
   # A bare `match t` binds for use (the owner's place), so a statement
   # `<box` would drop what `t` owns; it is never a no-op view drop.
   obj B
@@ -3623,7 +3623,7 @@ test "the copy hint applied: `return String(t)`", release: true, '''
   sub main()
     print(first(E.a(String("hello"))))
 
-fail "a bare match of an owned local: `<t` into an owner gets the copy and `match <e` hints", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
+fail "a bare match of an owned local: `<t` into an owner gets the copy and `match <e` hints", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -3711,7 +3711,7 @@ test "the bare-match drop hint applied: `match <t` with `<box`", release: true, 
       .empty => print(0)
     print("end")
 
-fail "the copy hint where `e` is used after the match", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
+fail "the copy hint where `e` is used after the match", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -3767,7 +3767,7 @@ test "the `match ?e` copy hint applied where `e` is used after: `y: List[Int] = 
       .two => pass
     print(e)
 
-fail "the copy hint in a loop", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
+fail "the copy hint in a loop", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -3825,7 +3825,7 @@ test "the `match ?e` copy hint applied in a loop: `y: List[Int] = +s`", release:
           print(y)
         .two => pass
 
-fail "the hints of a field: `match <h.e` if `h` isn't used after", "cannot move `t` out of `h.e`: `match h.e` reads `h.e`; write `+t` to copy it, or `match <h.e` if `h` isn't used after"
+fail "the hints of a field: `match <h.e` if nothing uses `h` after (no view, closure, task or `defer` of it)", "cannot move `t` out of `h.e`: `match h.e` reads `h.e`; write `+t` to copy it, or `match <h.e` if nothing uses `h` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -3892,7 +3892,7 @@ test "the `match <h.e` hint applied where `h` is not used after", release: true,
       .one(t) => take(<t)
       .two => pass
 
-fail "the `match ?h.e` hints of a field", "`s` is a view of `h.e`; write `+s` to copy it, or `match <h.e` if `h` isn't used after"
+fail "the `match ?h.e` hints of a field", "`s` is a view of `h.e`; write `+s` to copy it, or `match <h.e` if nothing uses `h` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -4025,7 +4025,7 @@ fail "a statement `<t` of a field under a `drop` body gets no take hint", "canno
       .one(t) => <t
       .two => pass
 
-fail "a statement `<t` under a bare match gets the conditioned take hint", "cannot drop `t` out of `e`: `match e` reads `e`; write `match <e` if `e` isn't used after"
+fail "a statement `<t` under a bare match gets the conditioned take hint", "cannot drop `t` out of `e`: `match e` reads `e`; write `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
   enum E
     one(xs: List[Int])
     two
@@ -4054,7 +4054,7 @@ test "the drop hint applied: `match <e` with `<t`", release: true, '''
       .two => pass
     print("done")
 
-fail "a payload that has no clone gets only the take hint", "cannot move `t` out of `f`: `match f` reads `f`; write `match <f` if `f` isn't used after"
+fail "a payload that has no clone gets only the take hint", "cannot move `t` out of `f`: `match f` reads `f`; write `match <f` if nothing uses `f` after (no view, closure, task or `defer` of it)"
   obj U
     n: Int
 
@@ -4189,7 +4189,7 @@ test "the for-use hint of an `as` binding applied with `y` declared before: `mat
         .two => pass
     print(y)
 
-fail "a generic payload gets only the conditioned take hint", "cannot move `v` out of `o`: `match o` reads `o`; write `match <o` if `o` isn't used after"
+fail "a generic payload gets only the conditioned take hint", "cannot move `v` out of `o`: `match o` reads `o`; write `match <o` if nothing uses `o` after (no view, closure, task or `defer` of it)"
   enum Opt[T]
     some(v: T)
     no
@@ -4220,3 +4220,21 @@ test "the generic take hint applied: `match <o`", release: true, '''
     xs: List[Int] = List()
     !xs.push(5)
     print(first(Opt.some(<xs), List[Int]()))
+
+fail "the take hint's condition counts a view of `e` used after", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    r = ?e
+    match e
+      .one(t) => take(<t)
+      .two => pass
+    print(r)
