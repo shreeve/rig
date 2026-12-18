@@ -1925,3 +1925,95 @@ fail "M4 with no field after the join is the type error alone", "incompatible ty
     c = a.name.len > 5
     k = ?(a if c else h)
     print(k.name)
+
+# PR B. Soundness review, required cases b1/h1, b11 and b7b (REVIEW-design-
+# soundness, "Required cases"; q8 and q5 are PR C's `?match`/`?if`
+# spellings): each written spelling and its bare twin stay rejected, and
+# M1 offers no `?` for a leaf a branch declares or the join writes.
+fail "b1 written: a branch-local leaf kept", "`t` does not live long enough"
+  sub main()
+    a = String("ay")
+    n = 1
+    k = match n
+      1 =>
+        t = String("tee")
+        ?t
+      _ => ?a
+    print(k)
+
+fail "b1 bare: a branch-local leaf kept, only the clone offered", "`match n` may give `t` or `a`: write `+t` and `+a` to clone it", errors: 1
+  sub main()
+    a = String("ay")
+    n = 1
+    k = match n
+      1 =>
+        t = String("tee")
+        t
+      _ => a
+    print(k)
+
+fail "h1: a view of a branch local beside a view parameter, kept", "`t` does not live long enough"
+  sub show(r: ?String, c: Bool)
+    k = if c
+      t = String("tee")
+      v = ?t
+      v
+    else
+      r
+    print(k)
+
+  sub main()
+    s = String("ess")
+    show(?s, true)
+
+fail "b11 written: a `defer` in the arm writes the leaf kept", "cannot reassign `a` while a read view of it is still in use"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    k = match n
+      1 =>
+        defer a = String("zz")
+        ?a
+      _ => ?b
+    print(k)
+
+fail "b11 bare: a `defer` in the arm writes the leaf, only the clone offered", "`match n` may give `a` or `b`: write `+a` and `+b` to clone it", errors: 1
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    k = match n
+      1 =>
+        defer a = String("zz")
+        a
+      _ => b
+    print(k)
+
+fail "b7b written: a header-bound view kept, then its optional set to none", "cannot reassign `o` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = R(name: String("oh"))
+    d = R(name: String("dee"))
+    k = if o as x
+      ?x
+    else
+      ?d
+    o = none
+    print(k.name)
+
+fail "b7b bare: a header-bound name kept beside a view", "`x` is for use: the `as` that binds it reads `o` with no `?`"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = R(name: String("oh"))
+    d = R(name: String("dee"))
+    k = if o as x
+      x
+    else
+      ?d
+    o = none
+    print(k.name)
