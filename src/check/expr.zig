@@ -1986,12 +1986,17 @@ pub fn synthCatch(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
 /// statement, gives an `inner` that does not copy and the handler `h`
 /// gives a read view of one: a read view of either, the made value
 /// viewed for its statement, as `?mk() ?? r` views an optional made
-/// there (`?(mk() catch r).name`). `inner` for any other.
+/// there (`?(mk() catch r).name`). The made value is the statement's
+/// temporary, as a read of it makes it (`ViewCheck.readLeaf`), so a view
+/// of it kept past the statement is reported (M3), wherever it is kept.
+/// `inner` for any other.
 fn madeViewed(self: *Checker, value: Sexp, inner: TypeId, handler: Sexp) Error!TypeId {
     if (ViewCheck.hands(self, value).kind != .made or sema.isReadOrWriteView(self.ctx, inner) or sema.copies(self.ctx, inner) == .yes) return inner;
     const view = try self.ctx.intern(.{ .read_view = inner });
     const gives = try fallbackGives(self, handler);
-    return if (gives == view) view else inner;
+    if (gives != view) return inner;
+    if (self.ctx.quiet == 0 and self.tentative == 0) try self.ctx.record(.temp_drops, value, {});
+    return view;
 }
 
 /// `e!`: the value of fallible `e`; its failure goes to `fail_to`.

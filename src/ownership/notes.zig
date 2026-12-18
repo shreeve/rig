@@ -797,7 +797,11 @@ fn joinPath(self: *Checker, node: Sexp, pos: u32, path: *std.ArrayList(Sexp)) Er
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.gpa);
         try sema.yieldedLeaves(self.gpa, self.source, node, &leaves);
-        for (leaves.items) |leaf| if (leaf.isKind(.read) and startOf(self, ir.Read.operand(leaf)) == pos) return true;
+        // A made `catch` left viewed (`ExprCheck.madeViewed`) is no `?x`.
+        for (leaves.items) |leaf| {
+            const made = if (leaf.isKind(.read)) ir.Read.operand(leaf) else if (node.isKind(.@"catch") and std.meta.eql(leaf, ir.Catch.value(node))) leaf else continue;
+            if (startOf(self, made) == pos) return true;
+        }
     }
     for (node.items()) |c| if (try joinPath(self, c, pos, path)) return true;
     _ = path.pop();
