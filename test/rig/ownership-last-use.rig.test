@@ -317,12 +317,10 @@ test "last use of a read view re-pointed by a match whose arm writes", '''
     _ => ?u[0..1]
   print(r[0], v.len)
 
-test "last use of a view held across passes of a match on a branch", ''', known: "cannot change `e` while a write view of it is still in use"
-  1
-  2
-  2
-  3
-'''
+fail "last use of a view held across passes of a match on a branch", "cannot change `e` while a write view of it is still in use"
+  # `keep = ?r.v[..]` is reached through the arm's write view of `e`, so
+  # it counts as a view of `e` (Core s7); the next pass makes `!e` while
+  # `keep` is still used (Core §3, s5). The reference checker agrees.
   obj Res
     n: Int
     v: List[Int]

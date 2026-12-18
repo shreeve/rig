@@ -759,3 +759,63 @@ fail "a chain over a slice of a read view a call returned or a field holds keeps
 
   sub main()
     pass
+
+fail "an element of a slice through a held write view keeps a loan on the List", "29:17: `xs` is dropped here, at the end of its scope, while a read view of it is still in use", "37:3: cannot reassign `xs` while a write view of it is still in use", "46:3: cannot reassign `xs` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a slice of a List through a held
+  # write view views the List's elements (Core §4, s7), so an element
+  # reached through it keeps a loan on the List.
+  # oracle: w_drop reject C5
+  # oracle: w_change reject C4
+  # oracle: w_find reject C4
+  # oracle: w_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub w_drop()
+    keep: ?String = "none"
+    if yes()
+      xs = mkxs()
+      hw = !xs
+      s = ?hw[1..]
+      keep = ?s[0]
+    use_text(keep)
+
+  sub w_change()
+    xs = mkxs()
+    hw = !xs
+    s = ?hw[1..]
+    keep = ?s[0]
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_find()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    if ?hw[0..].find(|q| q.len > 2) as v0
+      keep = ?v0
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_ok()
+    xs = mkxs()
+    hw = !xs
+    s = ?hw[1..]
+    keep = ?s[0]
+    use_text(keep)
+    xs = mkxs()
+
+  sub main()
+    pass
