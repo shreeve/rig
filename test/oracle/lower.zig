@@ -41,6 +41,11 @@ pub fn leafText(s: Sexp, source: []const u8) []const u8 {
     };
 }
 
+/// Whether a binding's leaf binds no name: none, or `_`.
+fn unnamed(leaf: Sexp, source: []const u8) bool {
+    return leaf == .nil or std.mem.eql(u8, leafText(leaf, source), "_");
+}
+
 /// Why the last lowering abstained.
 pub var abstain_reason: []const u8 = "";
 
@@ -105,7 +110,8 @@ const Place = struct {
     /// type on the way has a `drop` body), and that holder's type.
     holder: Holder = .object,
     holder_ty: TypeId = 0,
-    /// The last step is a field of a read view (`r.hv` of an `r: ?R`): a
+    /// The last step is a field of a read view (`r.hv` of an `r: ?R`), or
+    /// a slice of one the field declares a read view (`r.hv[1..]`): a
     /// copy of the field holds what the field holds, which the place's
     /// holder holds, and no view of the holder (Core s7).
     field_of_view: bool = false,
@@ -1807,7 +1813,7 @@ const Lowerer = struct {
     /// ends with the statement (Core §3: a view of what a header made
     /// does not outlive it).
     fn bindHeld(self: *Lowerer, leaf: Sexp, h: Held, stored: ?TypeId) Error!void {
-        if (leaf == .nil or std.mem.eql(u8, leafText(leaf, self.src), "_")) {
+        if (unnamed(leaf, self.src)) {
             try self.emit(.{ .pos = h.pos, .what = .use, .uses = try self.one(h.v) });
             return;
         }
@@ -2025,13 +2031,17 @@ const Lowerer = struct {
                 // there is, and `r` a slice of the rest, a view.
                 .slice_pattern => for (ir.SlicePattern.elems(pattern)) |el| {
                     const rest = el.isKind(.rest_pattern);
-                    try self.bindHeld(rig.sliceBinding(el), h, if (rest) null else self.elementOf(sema.unwrapViews(self.ctx, h.ty)));
+                    const leaf = rig.sliceBinding(el);
+                    try self.bindHeld(leaf, h, if (rest) null else self.elementOf(sema.unwrapViews(self.ctx, h.ty)));
                     // The rest slices the subject's elements: the loans of
                     // the views the header reads it through are on what
                     // the slice views, and an element reached through it
                     // carries them (Core s3, s5), as a slice a call
-                    // returned does (`unpointViews`).
-                    if (rest) self.unpointViews(h.v, 8);
+                    // returned does (`unpointViews`). A rest that binds no
+                    // name (`[v0, ..]`) is no slice: the loans still point
+                    // at the subject, so a copy of a view an element's
+                    // field holds carries what that holds (`storedCopy`).
+                    if (rest and !unnamed(leaf, self.src)) self.unpointViews(h.v, 8);
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -3125,7 +3135,11 @@ const Lowerer = struct {
             },
             else => {},
         }
-        const field_of_view = k == .member and self.ctx.types.get(base.ty) == .read_view;
+        // A slice of a field declared as a read view, reached through one
+        // (`v0.hv[1..]`), views what the field's view views (Core sentence
+        // 4): it is a copy of that view too, not a view of the holder.
+        const field_of_view = (k == .member and self.ctx.types.get(base.ty) == .read_view) or
+            (slice and base.field_of_view and self.declaresReadView(base.ty));
         return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
@@ -3285,10 +3299,11 @@ const Lowerer = struct {
     /// read view holds (`Place.field_of_view`): it carries the loans the
     /// place's holder holds, each pointer loan on a holder standing for
     /// what that holder holds (`core.Op.unpoint`), not the view of the
-    /// holder (Core s7). Through a slice (`carry`) or a write view, the
-    /// copy carries what it did.
+    /// holder (Core s7). A slice of such a field is a copy of it too
+    /// (`r.hv[1..]`). Through a stored slice (`carry`) or a write view,
+    /// the copy carries what it did.
     fn storedCopy(p: Place) bool {
-        return p.field_of_view and p.via == .read and !p.carry and !p.under_write and !p.slice and !p.handle;
+        return p.field_of_view and p.via == .read and !p.carry and !p.under_write and !p.handle;
     }
 
     /// `e` without a `?` written on a value that is a read view already

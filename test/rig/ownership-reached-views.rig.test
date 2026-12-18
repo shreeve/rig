@@ -479,3 +479,194 @@ fail "reached view rejected where a match binds a field through a call's view of
 
   sub main()
     t_match()
+
+test "reached view of a read-view field, or a slice of it, kept past its holder", "alpha beta gamma delta epsilon 70 64\nalpha beta gamma delta epsilon 70 64\nalpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64", release: true, whole: true
+  # `v0.hv`, with `v0` an element of `ms` bound by `[v0, ..]` and
+  # `hv: ?String` a view of `t`, views `t`, not `ms` (Core sentence 7), and
+  # so does the slice `v0.hv[1..]`, which views what the field's view
+  # views (Core sentence 4): `ms` may be replaced while either lives, kept
+  # in a name, a field, or a match's value. `clobber` and `churn` reuse
+  # the stack and heap before it is read.
+  # oracle: hv_asg accept
+  # oracle: hv_fld accept
+  # oracle: hv_val accept
+  # oracle: hsl_asg accept
+  # oracle: hsl_fld accept
+  # oracle: hsl_val accept
+  # oracle: main accept
+  obj H_text
+    hv: ?String
+
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun clobber(n: Int) -> Int
+    a = [32 of n]
+    a[3] = n * 7
+    if n > 0
+      return a[3] + clobber(n - 1)
+    a[0]
+
+  fun churn() -> List[String]
+    ss = List[String]()
+    for _ in 0..64
+      !ss.push(String("ZZZZZZZZZZZZZZZZZZZZ", "YYYYYYYYYYYYYYYYYYYYYYYYYYYY"))
+    ss
+
+  sub hv_asg()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hv_fld()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(hh.hv, clobber(4), junk.len)
+
+  sub hv_val()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv
+      _ => "none"
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hsl_asg()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hsl_fld()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(hh.hv, clobber(4), junk.len)
+
+  sub hsl_val()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv[1..]
+      _ => "none"
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub main()
+    hv_asg()
+    hv_fld()
+    hv_val()
+    hsl_asg()
+    hsl_fld()
+    hsl_val()
+
+fail "reached view rejected where a slice of a read-view field outlives its source", "29:3: cannot reassign `t` while a read view of it is still in use", "41:3: cannot change `t` while a read view of it is still in use", "52:4: cannot drop `t` while a read view of it is still in use", "64:3: cannot reassign `ms` while a read view of it is still in use", errors: 4, whole: true
+  # The slice `v0.hv[1..]` keeps its loan on `t`, which the field views:
+  # reassigning, changing, or dropping `t` while it lives is rejected. A
+  # slice of an owned field (`?v0.name[1..]`) views `ms`, which may not be
+  # replaced while it lives.
+  # oracle: neg_asg_t reject C4
+  # oracle: neg_fld_t reject C4
+  # oracle: neg_val_t reject C4
+  # oracle: neg_name_ms reject C4
+  obj H_text
+    hv: ?String
+
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub neg_asg_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    t = mk()
+    print(keep)
+
+  sub neg_fld_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv[1..]
+      _ => print("other")
+    !t.append("x")
+    print(hh.hv)
+
+  sub neg_val_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv[1..]
+      _ => "none"
+    <t
+    print(keep)
+
+  sub neg_name_ms()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = ?v0.name[1..]
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub main()
+    print(1)
