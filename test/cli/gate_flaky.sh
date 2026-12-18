@@ -99,7 +99,8 @@ out=$("$G" keep .swarm "$D" 2>&1)
 expect_rc $? 0 "a second keep with no deaths"
 mkdir -p .swarm/died; : >.swarm/died/concurrency-actor.056; echo "concurrency-actor.056: again" >.swarm/errors.log
 out=$("$G" keep .swarm "$D" 2>&1)
-expect_rc $? 2 "a keep over a kept job"
+expect_rc $? 0 "a keep over a kept job"
+expect_has "$(cat "$D/concurrency-actor.056~2/reason.txt")" "again" "a job kept again goes in a fresh folder"
 expect_has "$(cat "$D/concurrency-actor.056/reason.txt")" "panic: mid" "a kept job is never overwritten"
 
 # 2. A wrong output once, then right: the gate passes, the job listed.
@@ -154,7 +155,9 @@ while IFS='|' read -r want line; do
     expect_eq "$got" "$want" "the class of: $line"
 done <<'LINES'
 crash|concurrency-actor.056: concurrency-actor.rig.test:1226 test "a panic on an actor's task stops what its method started": expected exit 0, got 134: a_panic_on_an_actor_s_task_stops_what_its_method_started.rig:21:5: panic: mid
-crash|cli.dense_actors: test/cli/dense_actors.sh:1 script "dense_actors": FAIL: sanitized stops run 2: stops.rig:21:5: panic: mid
+fail|cli.dense_actors: test/cli/dense_actors.sh:1 script "dense_actors": FAIL: sanitized stops run 2: stops.rig:21:5: panic: mid
+fail|t056.x: t.rig.test:1 test "a": expected exit 0, got 1: t056.rig:21:5: panic: mid
+capacity|q.009: q.rig.test:1 test "g": queue and run deadline exceeded after 3700.0s
 hang|cli.blocking_cancel: test/cli/blocking_cancel.sh:1 script "blocking_cancel": timed out after 120s
 hang|std-net.012: std-net.rig.test:348 test "net tasks share a listener": timed out after 10s
 hang|cli.y: test/cli/y.sh:1 script "y": exit 124: ripsaw: timeout
@@ -166,22 +169,24 @@ crash|fail-x.003: fail-x.rig.test:4 fail "z": the compiler crashed: thread 1 pan
 crash|oracle.a: test/oracle/a:1 oracle "a": exit 137 (SIGKILL: out of memory or external kill)
 crash|cli.x: test/cli/x.sh:1 script "x": exit 139: Segmentation fault at address 0x0
 fail|runtime-panic.004: runtime-panic.rig.test:7 bomb "b": expected panic "index out of bounds", exited 0
-fail|runtime-panic.005: runtime-panic.rig.test:9 bomb "c": expected panic "one"; got: c.rig:3:5: panic: two
+crash|runtime-panic.005: runtime-panic.rig.test:9 bomb "c": expected panic "one"; got: c.rig:3:5: panic: two
 crash|runtime-panic.006: runtime-panic.rig.test:11 bomb "d": expected panic "one"; got: Segmentation fault at address 0x8
 fail|runtime-exit.007: runtime-exit.rig.test:2 test "e": expected exit 134, got 1: no
 fail|output-x.008: output-x.rig.test:1 test "f": output differs at line 2: expected "panic: a", got "panic: b"
 LINES
 
-# 6. A kept run decides past its reason: an abort the case did not ask
-# for is a crash, one a `bomb` asks for is not, and a panic a test caught
-# (exit 0, the report on stderr) with a wrong output is not.
+# 6. A kept run decides past its reason, by its exit status first: an
+# abort the case did not ask for is a crash, one a `bomb` asks for is
+# not, unless its panic is another; a panic's report alone (a task caught
+# it) is not, at exit 0 or 1; a sanitizer finding is, at any status and
+# any verb.
 k=.swarm/kept/k
 mkrun() {  # mkrun VERB EXIT CODE STDERR REASON
     rm -rf .swarm; mkdir -p .swarm/died "$k"; : >.swarm/died/k
     echo "k: k.rig.test:1 $1 \"k\": $5" >.swarm/errors.log; cp .swarm/errors.log "$k/reason.txt"
     printf '{"verb": "%s", "opts": {%s}, "args": [], "out": "1\\n"}\n' "$1" "$2" >"$k/case.json"
     printf '{"expect": null, "code": %s, "ended": null}\n' "$3" >"$k/run-1.json"
-    printf '%s\n' "$4" >"$k/run-1.stderr"; : >"$k/run-1.stdout"
+    printf '%b\n' "$4" >"$k/run-1.stderr"; : >"$k/run-1.stdout"
 }
 n=10
 while IFS='|' read -r want verb opts code err reason; do
@@ -196,5 +201,17 @@ fail|test||0|k.rig:2:3: panic: mid|stderr differs
 crash|test||0|error: rig: use of freed memory at address 0x10|stderr differs
 fail|test|"exit": "3"|3|k.rig:2:3: panic: mid|stderr differs
 crash|script||134||exit 134:
+fail|test||1|k.rig:21:5: panic: mid\n  k.rig:21:5 in S.work|expected exit 0, got 1: k.rig:21:5: panic: mid
+crash|bomb||134|k.rig:3:5: panic: index out of bounds|expected panic "mid"; got: k.rig:3:5: panic: index out of bounds
+crash|script||1|FAIL: output differs\nerror: rig: use of freed memory at 0x10|FAIL: output differs
+fail|script||1||FAIL: bomb: expected [134], got [1]: t.rig:2:3: panic: two
 RUNS
+
+# 7. Ripsaw's queue deadline is the host's load: listed, not triage.
+mkrun test "" null "" "queue and run deadline exceeded after 3700.0s"
+C=$HOME/gate-logs/flaky/0123456789-99
+"$G" keep .swarm "$C" >/dev/null 2>&1
+out=$("$G" verdict "$C" 2>&1)
+expect_rc $? 0 "a queue deadline that passed on rerun"
+expect_has "$out" "FLAKY k: capacity: " "the capacity line"
 exit 0

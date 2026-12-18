@@ -6,34 +6,35 @@ test/cli/gate_flaky.sh.
 
   gate-flaky keep SWARM DEST [--workers N] [--root DIR]
       Before the rerun: each job in SWARM/died (Swarm's folder, .swarm)
-      gets DEST/JOB/, holding what test/rig.rip kept of it
-      (SWARM/kept/JOB/: its runs' stdout, stderr, command, variables and
-      seed, whole) or, from an older runner, its lines of errors.log;
-      gate.txt (host, time, uptime, workers, HEAD, bin/rig's path and
-      sha256, the gate's variables); and class.txt, `crash: WHY`,
-      `hang: WHY`, or `fail: WHY`. A job already in DEST is never written over (exit 2).
-      Prints each job's class and the folder with its size.
+      moves what test/rig.rip kept of it (SWARM/kept/JOB/: its runs'
+      stdout, stderr, command, variables and seed, whole) into DEST/JOB/,
+      or, from an older runner, writes its lines of errors.log there; and
+      adds gate.txt (host, time, uptime, workers, HEAD, bin/rig's path and
+      sha256, the gate's variables) and class.txt, `CLASS: WHY`. A job
+      DEST already keeps goes in DEST/JOB~2 (~3, ...): nothing is written
+      over, and nothing is skipped. Prints each class, the folder, its size.
   gate-flaky verdict DEST [JOB...]
-      After the rerun, JOBs being those that died again: each other job
-      in DEST passed on rerun, and is listed: `FLAKY-CRASH JOB: WHY` for a
-      crash, `FLAKY-HANG JOB: WHY` for a timeout, `FLAKY JOB: WHY` for any
-      other failure. Exits 3 when there is a FLAKY-CRASH or a FLAKY-HANG:
-      the gate needs triage, and is not green.
+      After the rerun, JOBs being those that died again: each other job in
+      DEST passed on rerun, and is listed by its class: `FLAKY-CRASH JOB:
+      WHY`, `FLAKY-HANG JOB: WHY`, or `FLAKY JOB: WHY`. Exits 3 when there
+      is a FLAKY-CRASH or a FLAKY-HANG: the gate needs triage, not green.
   gate-flaky classify
       The class of each errors.log line on stdin, for a replay.
 
-Text only: never a copy of a binary (a core file test/rig.rip kept is
-under 512 MB). Nothing here deletes or trims DEST; a person does.
-
-A crash is a death the case did not ask for by a signal (a status of 128
-or more, or `killed by signal`), an unexpected panic, an assertion, a
-fault, or a sanitizer finding. Only a death the job's own case expects is
-not: a `bomb` that aborts (134) as asked, a test's `exit: N`, a panic a
-task caught (exit 0, its report on stderr). Unsure, it says crash: a
-person decides. A hang is a death by its time limit (`timed out after`,
-a deadline, exit 124): one that passes on rerun is what a lost wakeup or
-a scheduler deadlock looks like. Since #1548 a compile does not count
-against a run's limit, so the timeout is the run's own.
+The classes, first by the exit status, then by what the job printed:
+  crash     a signal: a status of 128 or more the case does not ask for
+            (134 where it wants 0), or a run a signal ended; a `bomb` that
+            aborts with a panic other than the one it names; or, at any
+            status, a fault (a segfault, a stack overflow, a failed C
+            assert) or a sanitizer finding the case does not expect. A
+            panic's text alone is not a crash: a task that catches a panic
+            prints its report and goes on.
+  hang      its time limit ended it (`timed out after`, a status of 124).
+            Since #1548 a compile does not count against the limit.
+  capacity  Ripsaw's queue and run deadline: the host's load, not the job.
+  fail      anything else.
+Text only: never a copy of a binary (a core file test/rig.rip kept is the
+job's own, under 512 MB). Nothing here deletes or trims DEST; a person does.
 """
 
 import hashlib
@@ -47,75 +48,30 @@ import sys
 import time
 
 NEEDS_TRIAGE = 3
+FLAKY = {"crash": "FLAKY-CRASH", "hang": "FLAKY-HANG"}
 
-# A death by a fault or a signal, whatever the case expects of its output
-# (Zig's segfault handler, Rig's stack overflow report, rig's line for a
-# program a signal ended, tools/rig.rip's for a command one ended, Zig's
-# build runner's for a test binary, C's assert).
-HARD = re.compile(
+# A fault, at any exit status: Zig's handlers, Rig's stack overflow
+# report, C's assert, and test/rig.rip's line for a compiler that crashed.
+FAULT = re.compile(
     r"Segmentation fault|General protection exception|Illegal instruction|Bus error"
-    r"|error: rig: stack overflow|killed by signal|terminated with signal"
-    r"|Assertion .*failed|the compiler crashed"
+    r"|error: rig: stack overflow|Assertion .*failed|the compiler crashed"
 )
-# A panic: Rig's and Zig's (`FILE:L:C: panic: MSG`, `panic: integer
-# overflow`, `panic: index out of bounds`, `panic: reached unreachable
-# code`, which is also how a Zig `assert` fails), and the runtime's own
-# `(compiler bug)` checks. A crash unless the case asked for a panic.
-PANIC = re.compile(r"panic: |reached unreachable code|\(compiler bug\)")
 # The sanitizer's findings (RIG_SANITIZE, src/runtime.zig) and the other
-# sanitizers', which no case expects unless its expected text names them.
+# sanitizers'.
 SANITIZER = re.compile(
     r"rig: use of freed memory|rig: access past the end|double free|memory leak detected"
     r"|rig: a thread used another thread's heap|rig: free with the wrong size"
     r"|rig: a large block freed twice|AddressSanitizer|ThreadSanitizer|LeakSanitizer"
     r"|UndefinedBehaviorSanitizer|: runtime error: "
 )
-# A death by its time limit: rig.rip's `timed out after Ns`, Ripsaw's
-# deadline, and `timeout`'s status 124 (a script's own limit).
-HANG = re.compile(r"timed out after|deadline exceeded|ripsaw: timeout|(?<!expected )\bexit 124\b")
+# test/rig.rip's words for a command a signal ended, and Zig's build
+# runner's for a test binary (not rig's own `the program was killed by
+# signal N`, which follows every panic a case may ask for).
+SIGNALED = re.compile(r"killed by signal \S+ \(\d+\) after|terminated with signal")
+HANG = re.compile(r"timed out after|(?<!expected )\bexit 124\b")
+CAPACITY = re.compile(r"queue and run deadline exceeded")
 # `JOB: FILE:LINE VERB "NAME": MESSAGE`, test/rig.rip's line of errors.log.
 LINE = re.compile(r'^(\S+): \S+:\d+ ([\w-]+) "(?:[^"\\]|\\.)*": (.*)$', re.S)
-
-
-def first(rx, text):
-    m = rx.search(text)
-    return m.group(0) if m else None
-
-
-def by_reason(text):
-    """A crash's why from a job's errors.log line, or None."""
-    m = LINE.match(text)
-    verb, msg = (m.group(2), m.group(3)) if m else ("", text.split(": ", 1)[-1])
-    if hit := first(HARD, msg):
-        return f"ended by a fault or signal ({hit})"
-    if m := re.search(r"expected exit (\d+), got (\d+)", msg):
-        if int(m.group(2)) >= 128 and m.group(1) != m.group(2):
-            return f"exit {m.group(2)} where {m.group(1)} was expected"
-    for m in re.finditer(r"(?<!expected )\bexit (\d+)\b", msg):
-        if int(m.group(1)) >= 128:
-            return f"exit {m.group(1)}"
-    if hit := first(SANITIZER, msg):
-        return f"a sanitizer finding ({hit})"
-    # A bomb whose panic is not the one it names ended as it asked; an
-    # output that differs quotes what the program printed.
-    if not re.match(r"expected panic |output differs", msg) and (hit := first(PANIC, msg)):
-        return f"an unexpected panic ({hit.strip()})"
-    return None
-
-
-def hang_of(text, job_dir=None):
-    """A hang's why from a job's reason or its kept runs, or None."""
-    if hit := first(HANG, text):
-        return f"its time limit ended it ({hit})"
-    if job_dir and os.path.isdir(job_dir):
-        for name in sorted(f for f in os.listdir(job_dir) if re.fullmatch(r"run-\d+\.json", f)):
-            try:
-                run = json.loads(read(os.path.join(job_dir, name)))
-            except ValueError:
-                continue
-            if run.get("code") is None and (hit := first(HANG, run.get("ended") or "")):
-                return f"{name[:-5]}: {run.get('ended')}"
-    return None
 
 
 def read(path):
@@ -126,45 +82,70 @@ def read(path):
         return ""
 
 
-def by_runs(job_dir):
-    """A crash's why from the runs test/rig.rip kept of a job, or None."""
+def load(path):
     try:
-        case = json.loads(read(os.path.join(job_dir, "case.json")) or "{}")
+        return json.loads(read(path) or "{}")
     except ValueError:
-        case = {}
-    verb, opts = case.get("verb", ""), case.get("opts") or {}
-    # The proofs compare three builds of programs that may panic on
-    # purpose: their reason says how the builds differ.
-    if verb == "proofs":
-        return None
-    want = None
-    if verb in ("test", "bomb"):
-        want = int(opts.get("exit", 134 if verb == "bomb" else 0))
-    elif verb == "script":
-        want = 0
-    expected = "\n".join(str(x) for x in (case.get("out"), case.get("err"), opts.get("stderr"),
-                                           opts.get("prints"), opts.get("known"), *(case.get("args") or [])) if x)
-    for name in sorted(f for f in os.listdir(job_dir) if re.fullmatch(r"run-\d+\.json", f)):
-        try:
-            run = json.loads(read(os.path.join(job_dir, name)))
-        except ValueError:
-            continue
-        stem = os.path.join(job_dir, name[:-5])
+        return {}
+
+
+def runs_of(job_dir):
+    """The runs test/rig.rip kept of a job: (name, run, its output)."""
+    if not job_dir or not os.path.isdir(job_dir):
+        return []
+    names = sorted(f[:-5] for f in os.listdir(job_dir) if re.fullmatch(r"run-\d+\.json", f))
+    return [(n, load(os.path.join(job_dir, n + ".json")),
+             read(os.path.join(job_dir, n + ".stderr")) + read(os.path.join(job_dir, n + ".stdout"))) for n in names]
+
+
+def classed(reason, job_dir=None):
+    """A job's class and why, from its errors.log line and kept runs."""
+    m = LINE.match(reason)
+    verb, msg = (m.group(2), m.group(3)) if m else ("", reason.split(": ", 1)[-1])
+    case = load(os.path.join(job_dir, "case.json")) if job_dir else {}
+    verb, opts = case.get("verb", verb), case.get("opts") or {}
+    want = {"test": int(opts.get("exit", 0)), "bomb": int(opts.get("exit", 134)), "script": 0}.get(verb)
+    # A bomb whose named panic is missing: rig.rip says `expected panic`.
+    other_panic = verb == "bomb" and msg.startswith("expected panic ")
+    runs = runs_of(job_dir)
+
+    # The exit status first. The proofs compare builds of programs that
+    # may abort on purpose: their reason says how the builds differ.
+    for name, run, _ in runs:
         code, ended = run.get("code"), run.get("ended") or ""
-        want_run = run.get("expect") if run.get("expect") is not None else want
-        if "killed by signal" in ended:
-            return f"{name[:-5]}: {ended}"
-        if code is not None and code >= 128 and code != want_run:
-            return f"{name[:-5]}: exit {code}" + (f" where {want_run} was expected" if want_run is not None else "")
-        if verb not in ("test", "bomb"):
-            continue
-        text = read(stem + ".stderr") + read(stem + ".stdout")
-        for hit in SANITIZER.findall(text):
-            if hit not in expected:
-                return f"{name[:-5]}: a sanitizer finding ({hit})"
-        if code != want_run and ((hit := first(HARD, text)) or (hit := first(PANIC, text))):
-            return f"{name[:-5]}: exit {code} with {hit.strip()!r} where {want_run} was expected"
-    return None
+        expect = run.get("expect") if run.get("expect") is not None else want
+        if SIGNALED.search(ended):
+            return "crash", f"{name}: {ended}"
+        if code is not None and code >= 128 and verb != "proofs":
+            if code != expect:
+                return "crash", f"{name}: exit {code}" + (f", the case wants {expect}" if expect is not None else "")
+            if other_panic:
+                return "crash", f"{name}: exit {code} with a panic other than the one it names"
+    if hit := SIGNALED.search(msg):
+        return "crash", f"ended by a signal ({hit.group(0)})"
+    if (m := re.search(r"expected exit (\d+), got (\d+)", msg)) and int(m.group(2)) >= 128 and m.group(1) != m.group(2):
+        return "crash", f"exit {m.group(2)}, the case wants {m.group(1)}"
+    if (m := re.search(r"(?<!expected )\bexit (\d+)\b", msg)) and int(m.group(1)) >= 128:
+        return "crash", f"exit {m.group(1)}"
+    if other_panic and "panic: " in msg.split("; got: ", 1)[-1]:
+        return "crash", "a panic other than the one it names"
+
+    # Then a fault or a sanitizer finding, at any status, in what any run
+    # printed or the reason, unless the case expects its text.
+    expected = "\n".join(str(x) for x in (case.get("out"), case.get("err"), opts.get("stderr"), opts.get("prints"),
+                                          opts.get("known"), *(case.get("args") or [])) if x)
+    for name, text in [(n, t) for n, _, t in runs] + [("reason", msg)]:
+        for rx in (FAULT, SANITIZER):
+            for hit in rx.findall(text):
+                if hit not in expected:
+                    return "crash", f"{name}: {hit}"
+
+    ends = [run.get("ended") or "" for _, run, _ in runs] + [msg]
+    if hit := next((HANG.search(e) for e in ends if HANG.search(e)), None):
+        return "hang", f"its time limit ended it ({hit.group(0)})"
+    if any(CAPACITY.search(e) for e in ends):
+        return "capacity", "Ripsaw's queue and run deadline (the host's load)"
+    return "fail", msg.splitlines()[0][:300] if msg else "(no reason)"
 
 
 def reasons(swarm, died):
@@ -181,17 +162,15 @@ def reasons(swarm, died):
 
 
 def size_of(path):
-    n = 0
-    for d, _, files in os.walk(path):
-        n += sum(os.lstat(os.path.join(d, f)).st_size for f in files)
-    return n
+    return sum(os.lstat(os.path.join(d, f)).st_size for d, _, fs in os.walk(path) for f in fs)
 
 
 def human(n):
-    for unit in ("bytes", "KB", "MB", "GB"):
-        if n < 1024 or unit == "GB":
-            return f"{n} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+    for unit in ("bytes", "KB", "MB"):
+        if n < 1024:
+            return f"{n} bytes" if unit == "bytes" else f"{n:.1f} {unit}"
         n /= 1024
+    return f"{n:.1f} GB"
 
 
 def sh(cmd, cwd=None):
@@ -212,49 +191,47 @@ def sha256(path):
         return "none"
 
 
+def fresh(path):
+    """PATH, or PATH~2, PATH~3, ...: the first that does not exist."""
+    n, p = 1, path
+    while os.path.exists(p):
+        n += 1
+        p = f"{path}~{n}"
+    return p
+
+
+def write(path, text):
+    with open(path, "w") as f:
+        f.write(text)
+
+
 def keep(swarm, dest, workers, root):
     died_dir = os.path.join(swarm, "died")
     died = sorted(os.listdir(died_dir)) if os.path.isdir(died_dir) else []
     if not died:
         return 0
-    clash = [j for j in died if os.path.exists(os.path.join(dest, j))]
-    if clash:
-        print(f"gate-flaky: {dest} already keeps {', '.join(clash)}: a kept failure is never written over", file=sys.stderr)
-        return 2
     os.makedirs(dest, exist_ok=True)
     why = reasons(swarm, died)
     rig = os.path.join(root, "bin", "rig")
     env = "".join(f"  {k}={v}\n" for k, v in sorted(os.environ.items())
                   if re.match(r"(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|RIPSAW_ACTIVE$)", k))
-    gate = (f"host: {socket.gethostname()}\n"
-            f"when: {time.strftime('%Y-%m-%d %H:%M:%S %z')}\n"
-            f"uptime: {sh(['uptime'])}\n"
-            f"workers: {workers}\n"
-            f"root: {root}\n"
+    gate = (f"host: {socket.gethostname()}\nwhen: {time.strftime('%Y-%m-%d %H:%M:%S %z')}\n"
+            f"uptime: {sh(['uptime'])}\nworkers: {workers}\nroot: {root}\n"
             f"head: {sh(['git', 'rev-parse', 'HEAD'], cwd=root) or 'unknown'}\n"
-            f"rig: {rig}\n"
-            f"rig sha256: {sha256(rig)}\n"
-            f"variables:\n{env}")
+            f"rig: {rig}\nrig sha256: {sha256(rig)}\nvariables:\n{env}")
     for j in died:
-        to = os.path.join(dest, j)
-        src = os.path.join(swarm, "kept", j)
+        to, src = fresh(os.path.join(dest, j)), os.path.join(swarm, "kept", j)
         if os.path.isdir(src):
-            shutil.copytree(src, to)
+            shutil.move(src, to)
         else:
             os.makedirs(to)
         reason = why.get(j) or read(os.path.join(to, "reason.txt")).strip() or f"{j}: (no reason in errors.log)"
         if not os.path.exists(os.path.join(to, "reason.txt")):
-            with open(os.path.join(to, "reason.txt"), "w") as f:
-                f.write(reason + "\n")
-        with open(os.path.join(to, "gate.txt"), "w") as f:
-            f.write(gate)
-        crash = (by_runs(to) if os.path.isdir(src) else None) or by_reason(reason)
-        hang = None if crash else hang_of(reason, to if os.path.isdir(src) else None)
-        cls = (f"crash: {crash}" if crash else f"hang: {hang}" if hang
-               else f"fail: {reason.splitlines()[0][len(j) + 2:][:300]}")
-        with open(os.path.join(to, "class.txt"), "w") as f:
-            f.write(cls + "\n")
-        print(f"gate-flaky: {cls.split(':', 1)[0]} {j}: {cls.split(': ', 1)[1][:200]}")
+            write(os.path.join(to, "reason.txt"), reason + "\n")
+        write(os.path.join(to, "gate.txt"), gate)
+        kind, because = classed(reason, to)
+        write(os.path.join(to, "class.txt"), f"{kind}: {because}\n")
+        print(f"gate-flaky: {kind} {j}: {because[:200]}")
     print(f"gate-flaky: kept the first failure of {len(died)} job(s) in {dest} ({human(size_of(dest))})")
     return 0
 
@@ -262,52 +239,43 @@ def keep(swarm, dest, workers, root):
 def verdict(dest, dead):
     if not os.path.isdir(dest):
         return 0
-    crashes, hangs, flakes = [], [], []
-    for j in sorted(os.listdir(dest)):
-        cls = read(os.path.join(dest, j, "class.txt")).strip()
-        if not cls or j in dead:
+    listed = {"FLAKY-CRASH": [], "FLAKY-HANG": [], "FLAKY": []}
+    for d in sorted(os.listdir(dest)):
+        cls = read(os.path.join(dest, d, "class.txt")).strip()
+        if not cls or re.sub(r"~\d+$", "", d) in dead:
             continue
-        kind, why = cls.split(": ", 1) if ": " in cls else (cls, "")
-        {"crash": crashes, "hang": hangs}.get(kind, flakes).append((j, why))
-    for j, why in crashes:
-        print(f"FLAKY-CRASH {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
-    for j, why in hangs:
-        print(f"FLAKY-HANG {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
-    for j, why in flakes:
-        print(f"FLAKY {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
-    if crashes or hangs or flakes:
-        print(f"gate-flaky: {len(crashes)} FLAKY-CRASH, {len(hangs)} FLAKY-HANG, {len(flakes)} FLAKY (passed on rerun); "
-              f"first failures kept in {dest} ({human(size_of(dest))})")
-    return NEEDS_TRIAGE if crashes or hangs else 0
+        kind, why = cls.split(": ", 1)
+        listed[FLAKY.get(kind, "FLAKY")].append(f"{re.sub(r'~\d+$', '', d)}: "
+                                                f"{(kind + ': ') if kind == 'capacity' else ''}{why[:200]} "
+                                                f"(kept: {os.path.join(dest, d)})")
+    for label, lines in listed.items():
+        for line in lines:
+            print(f"{label} {line}")
+    if any(listed.values()):
+        print("gate-flaky: " + ", ".join(f"{len(v)} {k}" for k, v in listed.items()) +
+              f" (passed on rerun); first failures kept in {dest} ({human(size_of(dest))})")
+    return NEEDS_TRIAGE if listed["FLAKY-CRASH"] or listed["FLAKY-HANG"] else 0
 
 
 def classify():
     for line in sys.stdin:
-        line = line.rstrip("\n")
-        if not line.strip():
-            continue
-        job, crash = line.split(": ", 1)[0], by_reason(line)
-        hang = None if crash else hang_of(line)
-        print(f"crash {job}: {crash}" if crash else f"hang {job}: {hang}" if hang else f"fail {job}")
+        if line.strip():
+            kind, why = classed(line.rstrip("\n"))
+            print(f"{kind} {line.split(': ', 1)[0]}: {why}")
     return 0
 
 
 def main(argv):
     usage = "usage: gate-flaky keep SWARM DEST [--workers N] [--root DIR] | verdict DEST [JOB...] | classify"
-    if not argv:
-        print(usage, file=sys.stderr)
-        return 2
-    cmd, rest = argv[0], argv[1:]
-    if cmd == "keep" and len(rest) >= 2:
+    cmd, rest = (argv[0], argv[1:]) if argv else ("", [])
+    if cmd == "keep" and len(rest) >= 2 and len(rest) % 2 == 0:
         opts = {"--workers": "unknown", "--root": os.getcwd()}
-        args = rest[2:]
-        while args:
-            if args[0] not in opts or len(args) < 2:
-                print(usage, file=sys.stderr)
-                return 2
-            opts[args[0]] = args[1]
-            args = args[2:]
-        return keep(rest[0], rest[1], opts["--workers"], os.path.abspath(opts["--root"]))
+        for k, v in zip(rest[2::2], rest[3::2]):
+            if k not in opts:
+                break
+            opts[k] = v
+        else:
+            return keep(rest[0], rest[1], opts["--workers"], os.path.abspath(opts["--root"]))
     if cmd == "verdict" and rest:
         return verdict(rest[0], set(rest[1:]))
     if cmd == "classify" and not rest:

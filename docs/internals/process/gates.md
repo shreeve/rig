@@ -92,48 +92,54 @@ because the rerun passed.
   command, its variables with `RIG_SEED` among them, its exit status or
   the signal that ended it), with `job.json` (host, time, load average,
   HEAD, `bin/rig`'s path and sha256). Before its rerun clears `.swarm`,
-  `tools/burst-core` copies each first-pass death with
+  `tools/burst-core` moves each first-pass death with
   `tools/gate-flaky keep` into `$HOME/gate-logs/flaky/SHA10-PID/JOB/`
-  of the host it runs on, adding `gate.txt` (host, `uptime`, workers,
-  HEAD, `bin/rig`'s sha256, the gate's `RIG_` variables) and `class.txt`,
-  and prints the folder's path and size. The case's `seeds:` value is in
-  its `case.json`. The rerun never writes there, and nothing deletes or
-  trims it: a person does, after triage. Text only, never a copy of a
-  binary; a core file a run left in its working or output directory is
-  kept when under 512 MB.
-- **What is a crash.** A first-pass death is a crash, unless the case
-  expects it, when it ended by a signal (a status of 128 or more, 134
-  and 139 among them, or `killed by signal`), or its output has a fault
-  (`Segmentation fault`, `General protection exception`, `Illegal
-  instruction`, `Bus error`, `error: rig: stack overflow`), a panic
-  (`panic: `, Rig's and Zig's: `integer overflow`, `index out of
-  bounds`, `reached unreachable code`, which is also a failed `assert`;
-  the runtime's `(compiler bug)` checks; `the compiler crashed`), or a
-  sanitizer finding (`rig: use of freed memory`, `access past the end`,
-  `double free`, `memory leak detected`, AddressSanitizer,
-  ThreadSanitizer, UBSan's `runtime error:`). A case expects a death
-  when it asks for that exit: a `bomb` aborting with 134, a test's
-  `exit: N`; a panic a task caught (exit 0, its report on stderr) is no
-  crash, and neither is a `bomb` whose panic is another one. A
-  sanitizer finding counts unless the case's expected text names it.
-  When unsure it says crash: a person decides. An exit 137 from a
-  memory cap is a crash here too; triage records a cap kill as
-  "capacity".
-- **What is a hang.** A first-pass death by its time limit (`timed out
-  after`, Ripsaw's deadline, a script's exit 124) that is not a crash.
-  One that passes on rerun is what a lost wakeup or a scheduler deadlock
-  looks like, so it is kept as a crash is and needs triage too. Since
-  #1548 a compile does not count against a run's limit: the timeout is
-  the run's own.
+  of the host it runs on (`JOB~2`, `~3`, ... if that is taken: nothing
+  is written over or skipped), adding `gate.txt` (host, `uptime`,
+  workers, HEAD, `bin/rig`'s sha256, the gate's `RIG_` variables) and
+  `class.txt`, and prints the folder's path and size. The case's
+  `seeds:` value is in its `case.json`. The rerun never writes there,
+  and nothing deletes or trims it: a person does, after triage. Text
+  only, never a copy of a binary. A core file is kept only when it is
+  provably the job's: left during the job in a directory of its own
+  (its `RIG_OUT_DIR`, or a working directory other than the shared
+  checkout) and under 512 MB; it is moved, so no other job gets it, and
+  `job.json` says "no core" otherwise.
+- **What is a crash.** The exit status decides first: a status of 128
+  or more the case does not ask for (134 or 139 where it wants 0), or a
+  run a signal ended (`killed by signal`), is a crash; so is a `bomb`
+  that aborts with a panic other than the one it names. Then, at any
+  status and for every verb, a fault (`Segmentation fault`, `General
+  protection exception`, `Illegal instruction`, `Bus error`, `error:
+  rig: stack overflow`, a failed C `Assertion`, `the compiler crashed`)
+  or a sanitizer finding (`rig: use of freed memory`, `access past the
+  end`, `double free`, `memory leak detected`, AddressSanitizer,
+  ThreadSanitizer, UBSan's `runtime error:`) in a kept run's output or
+  the reason is a crash, unless the case's expected text names it. A
+  panic's text alone (`panic: `, Rig's and Zig's: `integer overflow`,
+  `index out of bounds`, `reached unreachable code`) is not: a task
+  that catches a panic prints its report and goes on, so a caught
+  report with exit 0 or 1 is a FLAKY, not a FLAKY-CRASH. A script's
+  `FAIL:` line that quotes a panic is not one either; its abort shows
+  only if the script's own status or output does. An exit 137 from a
+  memory cap is a crash; triage records a cap kill as "capacity".
+- **What is a hang.** A first-pass death by its own time limit (`timed
+  out after`, a script's exit 124) that is not a crash. One that passes
+  on rerun is what a lost wakeup or a scheduler deadlock looks like, so
+  it is kept as a crash is and needs triage too. Since #1548 a compile
+  does not count against a run's limit: the timeout is the run's own.
+  Ripsaw's `queue and run deadline exceeded` is the host's load, not the
+  job's: its class is `capacity`, listed as `FLAKY JOB: capacity: ...`.
 - **The verdict.** After the rerun, `tools/gate-flaky verdict` lists
   each first-pass death that passed: `FLAKY-CRASH JOB: WHY` for a crash,
   `FLAKY-HANG JOB: WHY` for a hang, `FLAKY JOB: WHY` for any other
-  failure, with their counts. A FLAKY-CRASH or a FLAKY-HANG makes
+  failure (`capacity` among them), with their counts. A FLAKY-CRASH or a FLAKY-HANG makes
   burst-core exit **3, NEEDS TRIAGE**, never GREEN; a
   FLAKY alone lets it pass, listed. burst-core exits 0 for green, 1 for
   a failure (a job died twice, or was not rerun), 2 for a refusal, and 3
-  for triage. A revision older than `tools/gate-flaky` cannot class its
-  deaths: one that passes on rerun gives 3 too.
+  for triage. A revision older than `tools/gate-flaky`, or a
+  `gate-flaky` that fails, cannot class the deaths: one that passes on
+  rerun gives 3 too.
 - **On the Mac** `swarm test/rig.rip` reruns nothing: a died job fails
   the run (exit 1), its record in `.swarm/kept/JOB/` until the next run.
   A case's `seeds: K` is no retry: every seed's run must pass.
@@ -142,7 +148,10 @@ because the rerun passed.
 needed: a job that aborts (134) once and then passes leaves the verdict
 at 3 with FLAKY-CRASH; one that times out once and then passes, at 3
 with FLAKY-HANG; a wrong output once gives 0 with a FLAKY line; a
-clean run keeps nothing and prints nothing.
+clean run keeps nothing and prints nothing. It also holds the cases of
+the review of #1556: a caught panic's report with exit 1, a `bomb` with
+another panic, a script with a sanitizer finding past its first line,
+a queue deadline, and a job kept twice.
 
 Rules for reading a gate:
 

@@ -848,8 +848,11 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # (the job), job.json (host, time, load, HEAD, bin/rig's path and sha256,
 # the suite's variables), and for each run run-K.json (its command, its
 # variables, RIG_SEED among them, its exit status or what ended it) with
-# run-K.stdout and run-K.stderr. Text only, never a binary: a core file a
-# run left in its working or output directory is copied when under 512 MB.
+# run-K.stdout and run-K.stderr. Text only, never a binary. A core file is
+# kept only when it is provably the job's: one a run left during the job
+# in a directory of the job's own (its RIG_OUT_DIR, or a working directory
+# other than the checkout, which every job shares), under 512 MB, moved in,
+# so no other job's folder gets it; job.json says "no core" otherwise.
 # tools/gate-flaky reads the folder; Swarm's init clears it.
 jobRuns = []
 keptRuns = 3
@@ -866,6 +869,7 @@ keepFailure = (task, c, reason, started) ->
     kept = jobRuns.slice(-keptRuns)
     first = jobRuns.length - kept.length + 1
     info = { job: basename(task), host: hostname(), when: Date.new().toISOString(), seconds: ((Date.now() - started) / 1000).toFixed(1), loadavg: loadavg().map((x) -> x.toFixed(2)), head, rig, rig_sha256: rigSum, runs: jobRuns.length, env: keptVars(process.env), cores: [] }
+    own = (d) -> d? and d isnt root and existsSync(d) and statSync(d).isDirectory()
     writeFileSync(join(dir, 'reason.txt'), "#{basename(task)}: #{reason}\n")
     writeFileSync(join(dir, 'case.json'), JSON.stringify(c, null, 2) + '\n')
     for r, k in kept
@@ -873,15 +877,19 @@ keepFailure = (task, c, reason, started) ->
       writeFileSync(join(dir, "run-#{n}.json"), JSON.stringify({ cmd: r.cmd, launched: r.launched, cwd: r.cwd, env: r.env, seconds: r.seconds, expect: r.expect, took: r.took, code: r.code, ended: r.ended, scheduler: r.scheduler }, null, 2) + '\n')
       writeFileSync(join(dir, "run-#{n}.stdout"), r.out ?? '')
       writeFileSync(join(dir, "run-#{n}.stderr"), r.err ?? '')
-      for d in [r.cwd, r.env?.RIG_OUT_DIR] when d? and existsSync(d) and statSync(d).isDirectory()
+      for d in [r.cwd, r.env?.RIG_OUT_DIR] when own(d)
         for f in readdirSync(d) when /^core(\.\d+)?$/.test(f)
           s = statSync(join(d, f))
           continue unless s.isFile() and s.mtimeMs >= started
           if s.size < coreMax
-            cpSync(join(d, f), join(dir, "run-#{n}.#{f}"))
-            info.cores.push("run-#{n}.#{f} (#{s.size} bytes, from #{join(d, f)})")
+            try
+              renameSync(join(d, f), join(dir, "run-#{n}.#{f}"))
+              info.cores.push("run-#{n}.#{f} (#{s.size} bytes, moved from #{join(d, f)})")
+            catch err
+              info.cores.push("#{join(d, f)} (#{s.size} bytes, left there: #{err.code})")
           else
-            info.cores.push("#{join(d, f)} (#{s.size} bytes, not copied: 512 MB or more)")
+            info.cores.push("#{join(d, f)} (#{s.size} bytes, not kept: 512 MB or more)")
+    info.cores = 'no core' if info.cores.length is 0
     writeFileSync(join(dir, 'job.json'), JSON.stringify(info, null, 2) + '\n')
   catch err
     process.stderr.write("rig.rip: could not keep #{basename(task)}'s failure: #{err.message}\n")
