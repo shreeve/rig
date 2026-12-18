@@ -4712,6 +4712,11 @@ const Lowerer = struct {
                 .call => for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
                     if (std.mem.findScalar(VarId, op.no_result, a) == null) try self.viewLoans(a, depth - 1, h, out, held);
                 },
+                // A closure made with its captures (`|?hw| ...`): what a
+                // call of it returns views what they view (Core §7, s7).
+                .make => if (fnTypeIn(self.ctx, vr.ty) != null) for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
+                    try self.viewLoans(a, depth - 1, h, out, held);
+                },
                 else => {},
             }
         };
