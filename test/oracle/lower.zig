@@ -2718,6 +2718,12 @@ const Lowerer = struct {
         // made fallible left (`?(geti() catch 0)`) gives what it holds
         // when it does not fail.
         if (mv.kind == .read_view or mv.kind == .write_view) return self.store(j, v, pos);
+        // A negated number literal (`-1`) is a constant, as `1` is (Core
+        // s7): it lives for the whole program.
+        if (e.isKind(.neg)) {
+            const n = ir.get(e, .operand);
+            if (n == .src and self.ctx.symbolOf(n) == null) return self.store(j, v, pos);
+        }
         const ty = switch (self.ctx.types.get(mv.ty)) {
             .fallible => |f| f.ok,
             else => mv.ty,
