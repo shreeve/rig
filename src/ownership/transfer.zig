@@ -1247,12 +1247,13 @@ pub fn holdMoved(self: *Checker, value: Value) Error!void {
     for (value.loans) |l| if (!l.ext) try live.addTemp(self, l);
 }
 
-/// A match payload binding that holds a view by its type, of the
-/// value a match views (`match !e`, `match ?e`): `<s` moves that view,
-/// never what it sees, and the new holder carries the loan `s` holds on
-/// the matched place (Core §2 sentence 2); a statement `<s` ends it.
+/// A match payload binding that holds a view by its type (a `?T`,
+/// `!T`, or the text view a `String` field binds), of the value a match
+/// views (`match !e`, `match ?e`): `<s` moves that view, never what it
+/// sees, and the new holder carries the loan `s` holds on the matched
+/// place (Core §2 sentence 2); a statement `<s` ends it.
 pub fn payloadHoldsView(self: *const Checker, v: Var) bool {
-    return v.payload_view and v.via == .viewed and v.ref != .none and types.refOfType(self, v.ty) != .none;
+    return v.payload_view and v.via == .viewed and v.ref != .none and types.isView(self, v.ty);
 }
 
 /// Move (or drop, `op`) a match payload binding out of its

@@ -291,7 +291,7 @@ sub main()
 **2. `<x` moves, `+x` makes a new owner.** `<x` moves what `x` holds: of
 a name that holds a view, the view, never what it sees, and the new holder
 counts as that view of the same place until its last use. A statement
-`<x` moves `x` nowhere, so it drops now; a view it drops ends. *(built)* `+x` is a copy, a count bump, or a deep
+`<x` moves `x` nowhere, so it drops now; a view it drops ends. *(built; a binding of a `match !` nested in a `match !` arm is planned)* `+x` is a copy, a count bump, or a deep
 copy, as the type says; a `unique` type or one with a `drop` body
 has none; `+s` of a `?String` is a new `String`. A `Signal` lives
 behind a `*Signal` handle, so a copy of a type holding one counts the

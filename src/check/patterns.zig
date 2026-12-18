@@ -513,7 +513,9 @@ fn payloadRead(self: *Checker, e: Sexp) Error!?PayloadRead {
     const sym = self.ctx.symbolOf(e) orelse return null;
     const from = self.copied_from.get(sym) orelse return null;
     if (from.kind != .match_copy and from.kind != .match_read) return null;
-    if (self.ctx.types.get(self.ctx.symbols.items[sym].ty) != .read_view) return null;
+    // A read view, or the text view a `String` field binds.
+    const bound = self.ctx.symbols.items[sym].ty;
+    if (self.ctx.types.get(bound) != .read_view and bound != self.ctx.types.string_view_id) return null;
     const shown = try ViewCheck.plainText(self, from.place);
     const place = StmtCheck.placeOf(self, from.place);
     const viewed = place.indirect or if (self.ctx.typeOf(from.place)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
