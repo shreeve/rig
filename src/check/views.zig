@@ -148,7 +148,7 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     // A number literal, negated too (`?-1`), or a value each of whose
     // leaves is one (`?(1 if c else -2)`), is a constant: no
     // statement's temporary holds it (Core sentence 7).
-    if (kind == .read and !try numberLiterals(self, operand)) try checkReadView(self, operand);
+    if (kind == .read and !numberLiterals(self, operand)) try checkReadView(self, operand);
     if (kind == .write and !try checkWriteView(self, operand)) return self.t().invalid_id;
     // `!c` views the handle itself, which a callee may point elsewhere,
     // only where `c` may be written (`handleWritable`, the one fact
@@ -177,17 +177,28 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
 }
 
 /// Whether each leaf `e` may give is a number literal, negated or not
-/// (`-1`, `1 if c else -2.5`).
-fn numberLiterals(self: *Checker, e: Sexp) Error!bool {
-    var leaves: std.ArrayList(Sexp) = .empty;
-    defer leaves.deinit(self.ctx.allocator);
-    try sema.valueLeaves(self.ctx.allocator, e, &leaves);
-    if (leaves.items.len == 0) return false;
-    for (leaves.items) |leaf| {
-        const lit = if (leaf.isKind(.neg)) ir.Neg.operand(leaf) else leaf;
-        if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return false;
+/// (`-1`, `1 if c else -2.5`). Only a negated literal or a branch is
+/// asked: a bare literal makes no temporary anyway (`viewTempIn`), and
+/// any other form is no literal.
+fn numberLiterals(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.neg) and !sema.isBranchingForm(e)) return false;
+    const n = literalLeaves(self, e) orelse return false;
+    return n > 0;
+}
+
+/// `numberLiterals`'s walk of the leaves (`sema.valueLeaves`), with no
+/// list made: how many there are, all number literals; null when one
+/// is not.
+fn literalLeaves(self: *Checker, e: Sexp) ?usize {
+    if (sema.isBranchingForm(e)) {
+        var parts = sema.valueParts(e);
+        var n: usize = 0;
+        while (parts.next()) |p| n += literalLeaves(self, p.node) orelse return null;
+        return n;
     }
-    return true;
+    const lit = if (e.isKind(.neg)) ir.Neg.operand(e) else e;
+    if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return null;
+    return 1;
 }
 
 /// The read view `?x` of a value of type `base`, made by the view
