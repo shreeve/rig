@@ -2037,11 +2037,24 @@ const Lowerer = struct {
                     // the views the header reads it through are on what
                     // the slice views, and an element reached through it
                     // carries them (Core s3, s5), as a slice a call
-                    // returned does (`unpointViews`). A rest that binds no
-                    // name (`[v0, ..]`) is no slice: the loans still point
-                    // at the subject, so a copy of a view an element's
-                    // field holds carries what that holds (`storedCopy`).
-                    if (rest and !unnamed(leaf, self.src)) self.unpointViews(h.v, 8);
+                    // returned does. The rest gets a loan of its own on
+                    // each of those places, no pointer at its holder; the
+                    // header's loans stay pointers, so a copy of a view an
+                    // element's field holds (`v0.hv`, `storedCopy`) still
+                    // carries what that holds, not the subject. A rest
+                    // that binds no name (`[v0, ..]`) is no slice.
+                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| {
+                        var loans: std.ArrayList(core.LoanId) = .empty;
+                        try self.viewLoans(h.v, 8, &loans);
+                        for (loans.items) |l| if (self.f.loans.items[l].pointer) {
+                            var own = self.f.loans.items[l];
+                            own.pointer = false;
+                            own.pos = h.pos;
+                            try self.f.loans.append(self.a, own);
+                            const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
+                            try self.emit(.{ .pos = h.pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
+                        };
+                    };
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -3717,7 +3730,7 @@ const Lowerer = struct {
             // The loan is un-pointed for the whole function, so an element
             // copy through `vw` elsewhere keeps it too. A slice reaches
             // this branch only through a read view.
-            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) self.unpointViews(p.root, 8);
+            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.unpointViews(p.root, 8);
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
             return t;
         }
@@ -4560,7 +4573,7 @@ const Lowerer = struct {
         // `values`, what a `for` over a table walks) when what the table
         // holds holds no views: each item views the table's own storage.
         if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-            if (std.mem.findScalar(VarId, whole.no_result, v) == null) self.unpointViews(v, 8);
+            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.unpointViews(v, 8);
         };
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
@@ -4680,20 +4693,28 @@ const Lowerer = struct {
     /// them onto its elements (`call`). So are those of a view made
     /// through a view (`?hw` of `hw = !xs`), and those of the arguments
     /// a call's result carries (`pass_xs(vw)`).
-    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) void {
+    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) Error!void {
+        var loans: std.ArrayList(core.LoanId) = .empty;
+        try self.viewLoans(v, depth, &loans);
+        for (loans.items) |l| self.f.loans.items[l].pointer = false;
+    }
+
+    /// The loans of the views `v` was made from (`unpointViews`), each
+    /// once; a caller's own (`external`) are left out.
+    fn viewLoans(self: *Lowerer, v: VarId, depth: u8, out: *std.ArrayList(core.LoanId)) Error!void {
         if (depth == 0) return;
         for (self.f.blocks.items) |b| for (b.ops.items) |op| {
             if (op.def != v) continue;
             switch (op.what) {
                 .view => if (op.loan) |l| {
-                    const loan = &self.f.loans.items[l];
-                    if (!loan.external) loan.pointer = false;
-                    if (loan.deref and op.reads.len == 1) self.unpointViews(op.reads[0], depth - 1);
+                    const loan = self.f.loans.items[l];
+                    if (!loan.external and std.mem.findScalar(core.LoanId, out.items, l) == null) try out.append(self.a, l);
+                    if (loan.deref and op.reads.len == 1) try self.viewLoans(op.reads[0], depth - 1, out);
                 },
-                .copy => if (op.reads.len == 1 and !op.carry) self.unpointViews(op.reads[0], depth - 1),
-                .move => if (op.moves.len == 1) self.unpointViews(op.moves[0], depth - 1),
+                .copy => if (op.reads.len == 1 and !op.carry) try self.viewLoans(op.reads[0], depth - 1, out),
+                .move => if (op.moves.len == 1) try self.viewLoans(op.moves[0], depth - 1, out),
                 .call => for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
-                    if (std.mem.findScalar(VarId, op.no_result, a) == null) self.unpointViews(a, depth - 1);
+                    if (std.mem.findScalar(VarId, op.no_result, a) == null) try self.viewLoans(a, depth - 1, out);
                 },
                 else => {},
             }
