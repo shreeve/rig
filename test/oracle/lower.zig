@@ -1028,7 +1028,7 @@ const Lowerer = struct {
                 _ = try self.resultsValue(rhs, self.regions.items.len - 1);
                 return;
             }
-            _ = try self.eval(rhs, .take, null);
+            _ = try self.eval(rhs, .take, try self.discardedValue(rhs));
             return;
         }
         if (assignedThrough(target)) return self.assignThrough(target, rhs, op.operator() != null, pos);
@@ -1108,6 +1108,18 @@ const Lowerer = struct {
         const deref = p.via == .write or write_in;
         const through: []const VarId = if (deref) try self.one(p.root) else &.{};
         try self.emit(.{ .pos = pos, .what = .assign, .moves = try self.list(v), .uses = try self.one(p.root), .weak = p.root, .through = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = deref, .kind = .write } });
+    }
+
+    /// The value `_ = e` wants of `e`: as `x = e` does (Core s1), a
+    /// write view not written `!x`, `<w`, or a call's reads the value it
+    /// sees where that copies, and the copy is discarded; anything else
+    /// is taken as it is.
+    fn discardedValue(self: *Lowerer, e: Sexp) Error!?TypeId {
+        if (e.isKind(.write) or e.isKind(.move) or e.isKind(.call)) return null;
+        const ty = self.ctx.typeOf(e) orelse return null;
+        if (!self.isWriteRef(ty)) return null;
+        const inner = try self.innerOf(ty);
+        return if ((try self.kinds.of(inner)).kind.copies()) inner else null;
     }
 
     /// A value `v` stored where a `want` goes: a `?T` or `!T` made

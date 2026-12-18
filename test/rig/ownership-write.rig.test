@@ -3673,21 +3673,53 @@ test "discard write view catch", release: true, '''
     f(!a, !b)
     print(a, b)
 
-fail "discard write view of an owner", "4:7: bare use of write view `w` in `_ = w` would copy it, and a write view never copies; write `_ = <w` to end the view"
+fail "discard write view of an owner", "4:5: bare use of write view `w` in `_ = w` would copy it, and a write view never copies; write `_ = <w` to end the view"
   xs: List[Int] = List()
   w = !xs
   !w.push(1)
   _ = w
   print(xs.len)
 
-fail "discard write view still in use", "4:8: cannot use `a` while a write view of it is still in use"
+test "discard write view of an owner by move", release: true, '''
+  2
+'''
+  xs: List[Int] = List()
+  w = !xs
+  !w.push(1)
+  _ = <w
+  !xs.push(2)
+  print(xs.len)
+
+test "discard write view parameter of an owner by move", release: true, '''
+  1
+'''
+  sub f(w: !List[Int])
+    !w.push(1)
+    _ = <w
+
+  sub main()
+    xs: List[Int] = List()
+    f(!xs)
+    print(xs.len)
+
+fail "discard write view parameter of an owner", "3:7: bare use of write view `w` in `_ = w` would copy it, and a write view never copies; write `_ = <w` to end the view"
+  sub f(w: !List[Int])
+    !w.push(1)
+    _ = w
+
+  sub main()
+    xs: List[Int] = List()
+    f(!xs)
+    print(xs.len)
+
+fail "discard write view still in use", "3:6: cannot use `a` while a write view of it is still in use"
   a = 5
   w = !a
   r = ?a
   _ = w
   print(r)
 
-fail "discard moved write view used", "4:9: use of `w` after move"
+fail "discard moved write view used", "4:7: use of `w` after move"
   a = 5
   w = !a
   _ = <w

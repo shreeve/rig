@@ -203,6 +203,9 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
             // A write view of a Copy value is copied where the
             // value is read; where a `!T` goes, the view would be.
             if (v.ref == .write and !readsThroughWriteView(self, v.ty)) {
+                // `_ = w` of a value that does not copy: `_ = <w` ends
+                // the view (Core sentence 1).
+                if (discardsWhole(self, expr)) return notes.err(self, pos, "bare use of write view `{s}` in `_ = {s}` would copy it, and a write view never copies; write `_ = <{s}` to end the view", .{ name, name, name });
                 try notes.err(self, pos, "bare use of write view `{s}` in {s} would copy it, and a write view never copies; use `<{s}` to move it", .{ name, sink.text(), name });
             } else if (v.ref != .write and types.carriesWriteView(self, v.ty)) {
                 try notes.err(self, pos, "bare use of `{s}` in {s} would copy the write view it holds; use `<{s}` to move it", .{ name, sink.text(), name });
@@ -235,6 +238,13 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
         },
         else => {},
     }
+}
+
+/// Whether `e`, a bare name, is the whole value of the `_ = e` being
+/// walked.
+fn discardsWhole(self: *const Checker, e: Sexp) bool {
+    const b = self.binding orelse return false;
+    return std.mem.eql(u8, b.name, "_") and b.value == .src and b.value.src.pos == e.src.pos;
 }
 
 /// Whether a bare name, field, or element of type `ty` hands over the
