@@ -182,3 +182,12 @@ holding a projected read) as a follow-up.
 3. Item 1's cause C (`w = !dp` used as a branch) is rejected in the join PR, with the `?` fix-it.
 4-6. #1527: its rules.md changes (the "Owner's principles" section) approved; its two principles stay in rules.md,
      not CORE.md; the panic-drops decision stays in the backlog until it is built.
+
+## OWNER APPROVED 2026-12-18 10:54 (typed in the lead session: "approve the defaults", for OWNER-1218 items 1-7)
+1. CORE text for 7a and 7b (#1562, #1563) and for `_ = w` (decision 5, built after PR A): approved; the PRs merge when their gates are green.
+2. CORE text for PR A (#1567): approved; A merges only after its re-review passes.
+3. Join split: spelling must not matter (rule 2), in PR B, with a census first and a MIGRATING line; back to the owner if more than a handful of programs change.
+4. Range search `index_of(pat, from:, to:)`: in 0.8's std work, not 0.7.x.
+5. Ripsaw holds a task until the disk has room for it (`run --disk-need`, Ripsaw 0.4.1); rig.rip passes it.
+6. The 12-17 technical-debt list: all six items go into the plan to 1.0, after 0.7.6 (ROADMAP, "The way to 1.0").
+7. A bare `-<literal>` passed as a view argument becomes static like `<literal>`, in a later 0.7.6 PR (an emit check and one test flip).
