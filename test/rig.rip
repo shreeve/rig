@@ -532,10 +532,14 @@ mirror = (parsed) ->
       continue unless t?
       put(join(tree, t.file), c.source)
       put(join(tree, t.dir, x.path), x.text) for x in c.files
+      t.accepted = true if c.verb is 'fail' and c.opts.known is 'accepted'
       list.push(t)
     mkdirSync(join(work, area), { recursive: true })
     writeFileSync(record, JSON.stringify({ key, list }))
     listed.push(...list)
+  # The `fail` cases `rig check` accepts today (`known: "accepted"`), one
+  # tree-relative path a line: the scripts that need a rejection skip them.
+  put(join(tree, 'reject', 'known-accepted.txt'), listed.filter((t) -> t.accepted).map((t) -> t.file).sort().map((f) -> f + '\n').join(''))
   listed
 
 setup = ->
