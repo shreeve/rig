@@ -3714,7 +3714,10 @@ const Lowerer = struct {
             // (Core §4, s7): the loans it copies are on those elements, not
             // pointers at their holder that the step into an element
             // leaves out (`unpointViews`, as for a slice a call returns).
-            if (p.slice and p.via == .read and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) self.unpointViews(p.root, 8);
+            // The loan is un-pointed for the whole function, so an element
+            // copy through `vw` elsewhere keeps it too. A slice reaches
+            // this branch only through a read view.
+            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) self.unpointViews(p.root, 8);
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
             return t;
         }
@@ -4634,17 +4637,24 @@ const Lowerer = struct {
 
     /// The loans of the views `v` was made from, through copies of it,
     /// are on what those views see: a slice a call returned carries
-    /// them onto its elements (`call`).
+    /// them onto its elements (`call`). So are those of a view made
+    /// through a view (`?hw` of `hw = !xs`), and those of the arguments
+    /// a call's result carries (`pass_xs(vw)`).
     fn unpointViews(self: *Lowerer, v: VarId, depth: u8) void {
         if (depth == 0) return;
         for (self.f.blocks.items) |b| for (b.ops.items) |op| {
             if (op.def != v) continue;
             switch (op.what) {
                 .view => if (op.loan) |l| {
-                    if (!self.f.loans.items[l].external) self.f.loans.items[l].pointer = false;
+                    const loan = &self.f.loans.items[l];
+                    if (!loan.external) loan.pointer = false;
+                    if (loan.deref and op.reads.len == 1) self.unpointViews(op.reads[0], depth - 1);
                 },
                 .copy => if (op.reads.len == 1 and !op.carry) self.unpointViews(op.reads[0], depth - 1),
                 .move => if (op.moves.len == 1) self.unpointViews(op.moves[0], depth - 1),
+                .call => for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
+                    if (std.mem.findScalar(VarId, op.no_result, a) == null) self.unpointViews(a, depth - 1);
+                },
                 else => {},
             }
         };
