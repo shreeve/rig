@@ -1112,14 +1112,16 @@ const Lowerer = struct {
 
     /// The value `_ = e` wants of `e`: as `x = e` does (Core s1), a
     /// write view not written `!x`, `<w`, or a call's reads the value it
-    /// sees where that copies, and the copy is discarded; anything else
-    /// is taken as it is.
+    /// sees where that copies, and the copy is discarded; of one that
+    /// does not, or of elements (`![]T`), it wants the view, which a
+    /// write view never copies. Anything else is taken as it is.
     fn discardedValue(self: *Lowerer, e: Sexp) Error!?TypeId {
         if (e.isKind(.write) or e.isKind(.move) or e.isKind(.call)) return null;
         const ty = self.ctx.typeOf(e) orelse return null;
         if (!self.isWriteRef(ty)) return null;
         const inner = try self.innerOf(ty);
-        return if ((try self.kinds.of(inner)).kind.copies()) inner else null;
+        const elems = self.ctx.types.get(inner) == .slice;
+        return if (!elems and (try self.kinds.of(inner)).kind.copies()) inner else ty;
     }
 
     /// A value `v` stored where a `want` goes: a `?T` or `!T` made

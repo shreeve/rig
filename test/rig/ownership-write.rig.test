@@ -3712,6 +3712,16 @@ fail "discard write view parameter of an owner", "3:7: bare use of write view `w
     f(!xs)
     print(xs.len)
 
+fail "discard write view of elements", "7:5: bare use of write view `w` in `_ = w` would copy it, and a write view never copies; write `_ = <w` to end the view"
+  # A `![]Int` views elements it does not own: `_ = w` is rejected as
+  # `x = w` is, by the reference checker too.
+  # oracle: main reject C2
+  xs = [1, 2, 3]
+  w = !xs[..]
+  w[0] = 9
+  _ = w
+  print(xs[0])
+
 fail "discard write view still in use", "3:6: cannot use `a` while a write view of it is still in use"
   a = 5
   w = !a
