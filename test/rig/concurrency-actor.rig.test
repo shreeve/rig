@@ -727,7 +727,9 @@ test "actor dies on its own task", seeds: 20, '''
   obj Slow
     n: Int
 
-    fun hold(!@) -> Int!
+    fun hold(!@, held: *Chan[Int]) -> Int!
+      # Running, it holds the actor: main, told so, calls it only now.
+      !held.send(1)!
       time.sleep(ms: 20)!
       @n
 
@@ -737,16 +739,17 @@ test "actor dies on its own task", seeds: 20, '''
     fun get(?@) -> Int
       @n
 
-  fun holder(a: *Actor[Slow]) -> Int!
-    (!a).hold()!
+  fun holder(a: *Actor[Slow], held: *Chan[Int]) -> Int!
+    (!a).hold(+held)!
 
   fun behind(a: *Actor[Slow]) -> Int!
     time.sleep(ms: 2)!
     task.isolate(|+a| a.get()) catch -2
 
   a = *Actor(Slow(n: 1))
-  t = holder(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = holder(+a, +held)&
+  (!held).recv()!
   u = behind(+a)&
   n = task.isolate(|+a| a.boom(9)) catch |e|
     print("caught", e)
@@ -1245,7 +1248,10 @@ test "a panic on an actor's task stops what its method started", seeds: 20, '''
   obj S
     n: Int
 
-    sub slow(!@)
+    sub slow(!@, held: *Chan[Int])
+      # Running, it holds the actor: main, told so, calls it only now.
+      !held.send(1) catch |_|
+        return
       nap(20)
 
     fun work(!@) -> Int
@@ -1255,15 +1261,16 @@ test "a panic on an actor's task stops what its method started", seeds: 20, '''
       >t
       1
 
-  sub first(a: *Actor[S])
-    !a.slow()
+  sub first(a: *Actor[S], held: *Chan[Int])
+    !a.slow(+held)
 
   fun second(a: *Actor[S]) -> Int
     !a.work()
 
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| second(+a)) catch |e|
     print("caught", e)
     -1
@@ -1291,7 +1298,10 @@ test "a panic on an actor's task answers its caller after what it started", seed
   obj S
     n: Int
 
-    sub slow(!@)
+    sub slow(!@, held: *Chan[Int])
+      # Running, it holds the actor: main, told so, calls it only now.
+      !held.send(1) catch |_|
+        return
       nap(20)
 
     fun work(?@, v: ?[8]Int) -> Int
@@ -1300,16 +1310,17 @@ test "a panic on an actor's task answers its caller after what it started", seed
       >t
       1
 
-  sub first(a: *Actor[S])
-    !a.slow()
+  sub first(a: *Actor[S], held: *Chan[Int])
+    !a.slow(+held)
 
   fun second(a: *Actor[S]) -> Int
     local = [8 of 7]
     a.work(?local)
 
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| second(+a)) catch |e|
     print("caught", e)
     -1
@@ -1337,7 +1348,10 @@ test "a panic in a task an actor's method started ends the actor", seeds: 20, ''
   obj S
     n: Int
 
-    sub slow(!@)
+    sub slow(!@, held: *Chan[Int])
+      # Running, it holds the actor: main, told so, calls it only now.
+      !held.send(1) catch |_|
+        return
       nap(20)
 
     fun work(?@) -> Int
@@ -1348,12 +1362,13 @@ test "a panic in a task an actor's method started ends the actor", seeds: 20, ''
     fun get(?@) -> Int
       @n
 
-  sub first(a: *Actor[S])
-    !a.slow()
+  sub first(a: *Actor[S], held: *Chan[Int])
+    !a.slow(+held)
 
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| a.work()) catch |e|
     print("caught", e)
     -1
@@ -1383,7 +1398,10 @@ test "an isolate inside a method on the actor's task keeps the actor", seeds: 20
   obj S
     n: Int
 
-    sub slow(!@)
+    sub slow(!@, held: *Chan[Int])
+      # Running, it holds the actor: main, told so, calls it only now.
+      !held.send(1) catch |_|
+        return
       nap(20)
 
     fun safe(?@) -> Int
@@ -1392,12 +1410,13 @@ test "an isolate inside a method on the actor's task keeps the actor", seeds: 20
     fun get(?@) -> Int
       @n
 
-  sub first(a: *Actor[S])
-    !a.slow()
+  sub first(a: *Actor[S], held: *Chan[Int])
+    !a.slow(+held)
 
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   print(a.safe())
   >t
   print(a.get())
