@@ -3355,3 +3355,60 @@ fail "a statement `<box` under a bare match stays rejected", "cannot drop `box` 
     .tagged(:box) => <box
     .empty => print(0)
   print("end")
+
+test "match ?e payload `<t` of a String moves the text view", release: true, '''
+  hello
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  e = E.a(String("hello"))
+  d = String("d")
+  y = ?d
+  match ?e
+    .a(t) => y = <t
+    .b => pass
+  print(y)
+  r = loop
+    match ?e
+      .a(t) => break <t
+      .b => break ?d
+  print(r)
+
+fail "match ?e payload `<t` of a String: `e` stays read-only while `y` lives", "cannot reassign `e` while a read view of it is still in use"
+  enum E
+    a(t: String)
+    b
+
+  e = E.a(String("hello"))
+  d = String("d")
+  y = ?d
+  match ?e
+    .a(t) => y = <t
+    .b => pass
+  e = E.b
+  print(y)
+
+fail "a nested match !s binding moved into an outer `y` stays rejected (planned)", "`s` is dropped here, at the end of its scope, while a write view of it is still in use"
+  # CORE §2 sentence 2: a binding of a `match !` nested in a `match !`
+  # arm is planned; until it is built, its view is held to the binding.
+  enum F
+    a(n: Int)
+    b
+
+  enum E
+    one(s: F)
+    two
+
+  spare = 0
+  e = E.one(s: F.a(n: 1))
+  y = !spare
+  match !e
+    .one(s) => match !s
+      .a(t) => y = <t
+      .b => pass
+    .two => pass
+  y += 5
+  print(e, spare)
