@@ -26,6 +26,7 @@ spec).
 | [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |
 | [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
 | [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |
+| [ORACLE-GAPS-076.md](ORACLE-GAPS-076.md) | Item 4: views-full compared with the oracle both ways (2026-12-18): Rig accepts nothing the oracle rejects; 563 real violations the oracle misses in 8 families (one example each), the open oracle gaps for 0.7.6; the loop-rule and known-limit rest |
 | [CLOSURES-root-cause.md](CLOSURES-root-cause.md), [CLOSURES-sites.md](CLOSURES-sites.md), `closures/` | SCOUT row 29: why nested closures check in exponential time, its architectural lesson, every site that re-checks a subtree, the fix options; and a found bug (a closure's argument-type cache) |
 | [CLOSURES-fix.md](CLOSURES-fix.md) | Items 2 and 3 as built: what a closure body's check keeps, the variants tried, the memo of quiet closure checks, and their measurements and gates |
 | [NESTED-VARIANTS.md](NESTED-VARIANTS.md) | SCOUT row 30: constants in payloads (straightforward, 3-5 h) and nested variant patterns with fields (not low-risk; 0.8) |
