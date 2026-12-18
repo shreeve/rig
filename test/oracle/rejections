@@ -5950,3 +5950,5 @@ test/reject/ownership/a_kept_view_of_a_made_`[a,_b]`.rig main
 test/reject/ownership/a_kept_view_of_a_variant_made_with_a_payload.rig main
 test/reject/ownership/coalesce_jump_through_a_read_view_keeps_the_place_read.rig main
 test/reject/ownership/propagate_none_through_a_read_view_keeps_the_place_read.rig g
+test/reject/ownership/a_kept_view_of_a_join_whose_leaves_are_all_made.rig main
+test/reject/ownership/a_kept_view_of_a_join_with_a_place_leaf.rig main
