@@ -808,9 +808,12 @@ fail "a view through `??` of an optional element inside a cell", "cannot read or
 
 # ---- round 2: the tests CORE-076-A's text rests on (core076a/FINAL.md, T1-T8)
 
-# PR A, T1. A `?` written on each leaf by hand is the same program as one
-# `?` over the `??`: `?oi ?? ?0` keeps a view of `oi`'s value or of `0`.
-fail "T1: a hand-spelled `?oi ?? ?0` keeps a view, then `oi` reassigned", "cannot reassign `oi` while a read view of it is still in use"
+# PR A, T1 (the lead's decision (a), round 2). A binding of a join that
+# no `?(...)` is written over reads a read view of a scalar through and
+# binds the scalar (src/check/stmt.zig:886, Core sentence 1), so
+# `k = ?oi ?? ?0` copies, as `k = ?a if c else ?b` does on main: it is
+# consistent with `if`; the general split is an open question for B/C.
+test "T1: a hand-spelled `?oi ?? ?0` bound copies, as a hand-spelled `if` does", "7", release: true
   sub main()
     oi: Int? = 7
     k = ?oi ?? ?0
@@ -985,3 +988,191 @@ test "T7: a `??` of a Map's value view and a made String, printed", "ay none", r
     m = Map[String, String]()
     !m.put(String("a"), String("ay"))
     print(m.get("a") ?? String("none"), m.get("b") ?? String("none"))
+
+# ---- the independent review (round 2): H1, a made `catch` left
+
+# PR B (design §4 (iii), the §4 table's made-fallback row). A view of the
+# value a made `catch` left gives is PR B's (the join file's bare made
+# `catch` case); in A each form is a type error, as on main, and none is
+# kept: kept, returned, pushed, and viewed by a written `?`.
+fail "H1: a kept bare `mk() catch r`", "15:20: type mismatch: expected `R`, got `?R`"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub show(r: ?R, ok: Bool)
+    k = mk(ok) catch r
+    print("after")
+    print(k.name)
+
+  sub main()
+    d = R(name: String("dee"))
+    show(?d, true)
+    show(?d, false)
+
+fail "H1: a kept `?(mk() catch r).name`", "15:22: type mismatch: expected `R`, got `?R`"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub show(r: ?R, ok: Bool)
+    k = ?(mk(ok) catch r).name
+    print("after")
+    print(k)
+
+  sub main()
+    d = R(name: String("dee"))
+    show(?d, true)
+
+fail "H1: a returned bare `mk() catch r`", "15:16: type mismatch: expected `R`, got `?R`"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  fun pick(r: ?R, ok: Bool) -> ?R from r
+    mk(ok) catch r
+
+  sub main()
+    d = R(name: String("dee"))
+    print(pick(?d, true).name)
+
+fail "H1: a pushed bare `mk() catch r`", "15:27: type mismatch: expected `R`, got `?R`"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub fill(r: ?R, xs: !List[?R])
+    !xs.push(mk(true) catch r)
+
+  sub main()
+    d = R(name: String("dee"))
+    xs = List[?R]()
+    fill(?d, !xs)
+    print(xs[0].name)
+
+# ---- the independent review (round 2): H2, accepted on main, unchanged
+
+# PR A, unchanged (ACCEPTANCE §5, "nothing accepted today is rejected";
+# design §1 sentence 1, §2.1: a used mixed join needs no mark). A `??`
+# whose left is reached through a read view and whose fallback a name
+# owns, used where it stands: each leaf viewed in place.
+test "H2: `(h.o ?? d).name` with `h: ?H` and a local owner `d`, used", "dee\noh", release: true
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub f(h: ?H)
+    d = R(name: String("dee"))
+    print((h.o ?? d).name)
+
+  sub main()
+    h = H(o: none)
+    f(?h)
+    g = H(o: R(name: String("oh")))
+    f(?g)
+
+test "H2: `(h.o ?? d).name` with an owner parameter `d`, used", "dee", release: true
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub f(h: ?H, d: R)
+    print((h.o ?? d).name)
+
+  sub main()
+    h = H(o: none)
+    f(?h, R(name: String("dee")))
+
+test "H2: `u.nick ?? fb` with `u: ?U` and an owned String `fb`, used", "ada\nfriend", release: true
+  obj U
+    name: String
+    nick: String?
+
+  sub greet(u: ?U)
+    fb = String("friend")
+    print(u.nick ?? fb)
+
+  sub main()
+    a = U(name: String("Ada"), nick: String("ada"))
+    b = U(name: String("Bob"), nick: none)
+    greet(?a)
+    greet(?b)
+
+# PR A, unchanged (review L1): taking through a view keeps main's fix.
+fail "L1: `consume(h.o ?? <d)` through a read view names main's fix", "`consume` takes ownership of an `R?`, and `h.o` can't be copied: write `+h.o` to pass a clone"
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub consume(r: R)
+    print(r.name)
+
+  sub f(h: ?H, d: R)
+    consume(h.o ?? <d)
+
+  sub main()
+    h = H(o: R(name: String("oh")))
+    f(?h, R(name: String("d")))
+
+# PR A, T3 (the lead's decision, round 2): a bare kept `mk_opt() ?? "none"`
+# holds no view; the literal is no `String` here, as on main. Accepted in
+# PR B (design §2.1's meet).
+fail "T3: a bare kept `mk_opt() ?? \"none\"` stays a type error", "expected `String`, got `Static`"
+  fun mk_opt() -> String?
+    none
+
+  sub main()
+    k = mk_opt() ?? "none"
+    print(k)
+
+# PR A, T3. Its kept view is a view of a value made in the statement: M3,
+# not the older "bind the value to a name first" (design §2.4).
+fail "T3: a kept `?(mk_opt() ?? \"none\")`", "a view of the temporary `mk_opt() ?? \"none\"` outlives its statement, which drops it: write `+(mk_opt() ?? \"none\")` for a value of its own"
+  fun mk_opt() -> String?
+    none
+
+  sub main()
+    k = ?(mk_opt() ?? "none")
+    print(k)
