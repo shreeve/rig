@@ -1725,7 +1725,9 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
         }
         break :result fallbackType(self, value, expected);
     } else view_result;
-    // The fallback, viewed where it is made (`viewMadeFallback`).
+    // The fallback, viewed where it is made (`viewMadeFallback`) or
+    // where a name holds it (`viewHeldFallback`).
+    try viewHeldFallback(self, e, result);
     const fallback = ir.@"??".right(e);
     if (try errorAsFallback(self, fallback, result, "??")) return result;
     try ViewCheck.checkExpr(self, fallback, result);
@@ -1858,6 +1860,32 @@ fn viewMadeFallback(self: *Checker, e: Sexp, fallback: Sexp) Error!bool {
     return true;
 }
 
+/// The fallback of `e`, a `??` or `catch` that gives `result`, a read
+/// view of a value of the type it views: one made in the statement
+/// (`?o ?? load()`), viewed there as `viewMadeFallback` views it, so
+/// kept it is M3; or one a name holds (`d` in `?o ?? d`), a leaf of a
+/// join of a view and an owner, read in place as `(a if c else b)`'s
+/// owner leaf is (Projection's `bare_parts`), so used it needs no mark
+/// and kept it takes its `?` (`ViewCheck.keptViews`).
+fn viewHeldFallback(self: *Checker, e: Sexp, result: TypeId) Error!void {
+    if (self.ctx.quiet != 0 or self.tentative != 0) return;
+    const value = switch (self.ctx.types.get(result)) {
+        .read_view => |inner| inner,
+        .string_view => self.t().string_id,
+        else => return,
+    };
+    const items = @constCast(e.list.items());
+    const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return;
+    if (slot.isKind(.read)) return;
+    const kind = ViewCheck.hands(self, slot.*).kind;
+    if (kind != .place and (kind != .made or slot.* != .list)) return;
+    if (try fallbackGives(self, slot.*) != value) return;
+    const p = self.ctx.parser orelse return;
+    const read = try p.base.newNode(.read, &.{slot.*}, p.span(slot.*));
+    slot.* = read;
+    if (kind == .place) try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
+}
+
 /// A read view of the fallback `b` of `a ?? b`, as a hint writes it: a
 /// variant literal names its enum, `?(Val.v(...))`, since only its
 /// context gives `.v(...)` its type, and a call through a type is
@@ -1976,9 +2004,13 @@ pub fn synthCatch(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
         }
         break :result fallbackType(self, copied, expected);
     } else view_result;
-    if (try errorAsFallback(self, handler, result, "catch")) return result;
-    try ViewCheck.checkExpr(self, handler, result);
-    try recordFallbackLiterals(self, handler);
+    // The handler, viewed where it is made (`viewMadeFallback`) or
+    // where a name holds it (`viewHeldFallback`).
+    try viewHeldFallback(self, e, result);
+    const fallback = ir.Catch.handler(e);
+    if (try errorAsFallback(self, fallback, result, "catch")) return result;
+    try ViewCheck.checkExpr(self, fallback, result);
+    try recordFallbackLiterals(self, fallback);
     return result;
 }
 
