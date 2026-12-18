@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""tools/gate-flaky: what a gate does with a job that died on its first
+run and passed when it ran again (docs/internals/process/gates.md, "A
+crash that passes on rerun"). tools/burst-core runs it; the test is
+test/cli/gate_flaky.sh.
+
+  gate-flaky keep SWARM DEST [--workers N] [--root DIR]
+      Before the rerun: each job in SWARM/died (Swarm's folder, .swarm)
+      gets DEST/JOB/, holding what test/rig.rip kept of it
+      (SWARM/kept/JOB/: its runs' stdout, stderr, command, variables and
+      seed, whole) or, from an older runner, its lines of errors.log;
+      gate.txt (host, time, uptime, workers, HEAD, bin/rig's path and
+      sha256, the gate's variables); and class.txt, `crash: WHY` or
+      `fail: WHY`. A job already in DEST is never written over (exit 2).
+      Prints each job's class and the folder with its size.
+  gate-flaky verdict DEST [JOB...]
+      After the rerun, JOBs being those that died again: each other job
+      in DEST passed on rerun, and is listed: `FLAKY-CRASH JOB: WHY` for a
+      crash, `FLAKY JOB: WHY` for any other failure. Exits 3 when there
+      is a FLAKY-CRASH: the gate needs triage, and is not green.
+  gate-flaky classify
+      The class of each errors.log line on stdin, for a replay.
+
+Text only: never a copy of a binary (a core file test/rig.rip kept is
+under 512 MB). Nothing here deletes or trims DEST; a person does.
+
+A crash is a death the case did not ask for by a signal (a status of 128
+or more, or `killed by signal`), an unexpected panic, an assertion, a
+fault, or a sanitizer finding. Only a death the job's own case expects is
+not: a `bomb` that aborts (134) as asked, a test's `exit: N`, a panic a
+task caught (exit 0, its report on stderr). Unsure, it says crash: a
+person decides.
+"""
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+
+NEEDS_TRIAGE = 3
+
+# A death by a fault or a signal, whatever the case expects of its output
+# (Zig's segfault handler, Rig's stack overflow report, rig's line for a
+# program a signal ended, tools/rig.rip's for a command one ended, Zig's
+# build runner's for a test binary, C's assert).
+HARD = re.compile(
+    r"Segmentation fault|General protection exception|Illegal instruction|Bus error"
+    r"|error: rig: stack overflow|killed by signal|terminated with signal"
+    r"|Assertion .*failed|the compiler crashed"
+)
+# A panic: Rig's and Zig's (`FILE:L:C: panic: MSG`, `panic: integer
+# overflow`, `panic: index out of bounds`, `panic: reached unreachable
+# code`, which is also how a Zig `assert` fails), and the runtime's own
+# `(compiler bug)` checks. A crash unless the case asked for a panic.
+PANIC = re.compile(r"panic: |reached unreachable code|\(compiler bug\)")
+# The sanitizer's findings (RIG_SANITIZE, src/runtime.zig) and the other
+# sanitizers', which no case expects unless its expected text names them.
+SANITIZER = re.compile(
+    r"rig: use of freed memory|rig: access past the end|double free|memory leak detected"
+    r"|rig: a thread used another thread's heap|rig: free with the wrong size"
+    r"|rig: a large block freed twice|AddressSanitizer|ThreadSanitizer|LeakSanitizer"
+    r"|UndefinedBehaviorSanitizer|: runtime error: "
+)
+# `JOB: FILE:LINE VERB "NAME": MESSAGE`, test/rig.rip's line of errors.log.
+LINE = re.compile(r'^(\S+): \S+:\d+ ([\w-]+) "(?:[^"\\]|\\.)*": (.*)$', re.S)
+
+
+def first(rx, text):
+    m = rx.search(text)
+    return m.group(0) if m else None
+
+
+def by_reason(text):
+    """A crash's why from a job's errors.log line, or None."""
+    m = LINE.match(text)
+    verb, msg = (m.group(2), m.group(3)) if m else ("", text.split(": ", 1)[-1])
+    if hit := first(HARD, msg):
+        return f"ended by a fault or signal ({hit})"
+    if m := re.search(r"expected exit (\d+), got (\d+)", msg):
+        if int(m.group(2)) >= 128 and m.group(1) != m.group(2):
+            return f"exit {m.group(2)} where {m.group(1)} was expected"
+    for m in re.finditer(r"(?<!expected )\bexit (\d+)\b", msg):
+        if int(m.group(1)) >= 128:
+            return f"exit {m.group(1)}"
+    if hit := first(SANITIZER, msg):
+        return f"a sanitizer finding ({hit})"
+    # A bomb whose panic is not the one it names ended as it asked; an
+    # output that differs quotes what the program printed.
+    if not re.match(r"expected panic |output differs", msg) and (hit := first(PANIC, msg)):
+        return f"an unexpected panic ({hit.strip()})"
+    return None
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def by_runs(job_dir):
+    """A crash's why from the runs test/rig.rip kept of a job, or None."""
+    try:
+        case = json.loads(read(os.path.join(job_dir, "case.json")) or "{}")
+    except ValueError:
+        case = {}
+    verb, opts = case.get("verb", ""), case.get("opts") or {}
+    # The proofs compare three builds of programs that may panic on
+    # purpose: their reason says how the builds differ.
+    if verb == "proofs":
+        return None
+    want = None
+    if verb in ("test", "bomb"):
+        want = int(opts.get("exit", 134 if verb == "bomb" else 0))
+    elif verb == "script":
+        want = 0
+    expected = "\n".join(str(x) for x in (case.get("out"), case.get("err"), opts.get("stderr"),
+                                           opts.get("prints"), opts.get("known"), *(case.get("args") or [])) if x)
+    for name in sorted(f for f in os.listdir(job_dir) if re.fullmatch(r"run-\d+\.json", f)):
+        try:
+            run = json.loads(read(os.path.join(job_dir, name)))
+        except ValueError:
+            continue
+        stem = os.path.join(job_dir, name[:-5])
+        code, ended = run.get("code"), run.get("ended") or ""
+        want_run = run.get("expect") if run.get("expect") is not None else want
+        if "killed by signal" in ended:
+            return f"{name[:-5]}: {ended}"
+        if code is not None and code >= 128 and code != want_run:
+            return f"{name[:-5]}: exit {code}" + (f" where {want_run} was expected" if want_run is not None else "")
+        if verb not in ("test", "bomb"):
+            continue
+        text = read(stem + ".stderr") + read(stem + ".stdout")
+        for hit in SANITIZER.findall(text):
+            if hit not in expected:
+                return f"{name[:-5]}: a sanitizer finding ({hit})"
+        if code != want_run and ((hit := first(HARD, text)) or (hit := first(PANIC, text))):
+            return f"{name[:-5]}: exit {code} with {hit.strip()!r} where {want_run} was expected"
+    return None
+
+
+def reasons(swarm, died):
+    """Each died job's lines of errors.log (a reason may run over lines)."""
+    out, job = {}, None
+    for line in read(os.path.join(swarm, "errors.log")).splitlines():
+        head = line.split(": ", 1)[0]
+        if head in died:
+            job = head
+            out.setdefault(job, []).append(line)
+        elif job:
+            out[job].append(line)
+    return {j: "\n".join(v) for j, v in out.items()}
+
+
+def size_of(path):
+    n = 0
+    for d, _, files in os.walk(path):
+        n += sum(os.lstat(os.path.join(d, f)).st_size for f in files)
+    return n
+
+
+def human(n):
+    for unit in ("bytes", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n} {unit}" if unit == "bytes" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def sh(cmd, cwd=None):
+    try:
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=30).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def sha256(path):
+    try:
+        h = hashlib.sha256()
+        with open(path, "rb") as f:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                h.update(block)
+        return h.hexdigest()
+    except OSError:
+        return "none"
+
+
+def keep(swarm, dest, workers, root):
+    died_dir = os.path.join(swarm, "died")
+    died = sorted(os.listdir(died_dir)) if os.path.isdir(died_dir) else []
+    if not died:
+        return 0
+    clash = [j for j in died if os.path.exists(os.path.join(dest, j))]
+    if clash:
+        print(f"gate-flaky: {dest} already keeps {', '.join(clash)}: a kept failure is never written over", file=sys.stderr)
+        return 2
+    os.makedirs(dest, exist_ok=True)
+    why = reasons(swarm, died)
+    rig = os.path.join(root, "bin", "rig")
+    env = "".join(f"  {k}={v}\n" for k, v in sorted(os.environ.items())
+                  if re.match(r"(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|RIPSAW_ACTIVE$)", k))
+    gate = (f"host: {socket.gethostname()}\n"
+            f"when: {time.strftime('%Y-%m-%d %H:%M:%S %z')}\n"
+            f"uptime: {sh(['uptime'])}\n"
+            f"workers: {workers}\n"
+            f"root: {root}\n"
+            f"head: {sh(['git', 'rev-parse', 'HEAD'], cwd=root) or 'unknown'}\n"
+            f"rig: {rig}\n"
+            f"rig sha256: {sha256(rig)}\n"
+            f"variables:\n{env}")
+    for j in died:
+        to = os.path.join(dest, j)
+        src = os.path.join(swarm, "kept", j)
+        if os.path.isdir(src):
+            shutil.copytree(src, to)
+        else:
+            os.makedirs(to)
+        reason = why.get(j) or read(os.path.join(to, "reason.txt")).strip() or f"{j}: (no reason in errors.log)"
+        if not os.path.exists(os.path.join(to, "reason.txt")):
+            with open(os.path.join(to, "reason.txt"), "w") as f:
+                f.write(reason + "\n")
+        with open(os.path.join(to, "gate.txt"), "w") as f:
+            f.write(gate)
+        crash = (by_runs(to) if os.path.isdir(src) else None) or by_reason(reason)
+        cls = f"crash: {crash}" if crash else f"fail: {reason.splitlines()[0][len(j) + 2:][:300]}"
+        with open(os.path.join(to, "class.txt"), "w") as f:
+            f.write(cls + "\n")
+        print(f"gate-flaky: {cls.split(':', 1)[0]} {j}: {cls.split(': ', 1)[1][:200]}")
+    print(f"gate-flaky: kept the first failure of {len(died)} job(s) in {dest} ({human(size_of(dest))})")
+    return 0
+
+
+def verdict(dest, dead):
+    if not os.path.isdir(dest):
+        return 0
+    crashes, flakes = [], []
+    for j in sorted(os.listdir(dest)):
+        cls = read(os.path.join(dest, j, "class.txt")).strip()
+        if not cls or j in dead:
+            continue
+        kind, why = cls.split(": ", 1) if ": " in cls else (cls, "")
+        (crashes if kind == "crash" else flakes).append((j, why))
+    for j, why in crashes:
+        print(f"FLAKY-CRASH {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
+    for j, why in flakes:
+        print(f"FLAKY {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
+    if crashes or flakes:
+        print(f"gate-flaky: {len(crashes)} FLAKY-CRASH, {len(flakes)} FLAKY (passed on rerun); "
+              f"first failures kept in {dest} ({human(size_of(dest))})")
+    return NEEDS_TRIAGE if crashes else 0
+
+
+def classify():
+    for line in sys.stdin:
+        line = line.rstrip("\n")
+        if not line.strip():
+            continue
+        crash = by_reason(line)
+        print(f"crash {line.split(': ', 1)[0]}: {crash}" if crash else f"fail {line.split(': ', 1)[0]}")
+    return 0
+
+
+def main(argv):
+    usage = "usage: gate-flaky keep SWARM DEST [--workers N] [--root DIR] | verdict DEST [JOB...] | classify"
+    if not argv:
+        print(usage, file=sys.stderr)
+        return 2
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "keep" and len(rest) >= 2:
+        opts = {"--workers": "unknown", "--root": os.getcwd()}
+        args = rest[2:]
+        while args:
+            if args[0] not in opts or len(args) < 2:
+                print(usage, file=sys.stderr)
+                return 2
+            opts[args[0]] = args[1]
+            args = args[2:]
+        return keep(rest[0], rest[1], opts["--workers"], os.path.abspath(opts["--root"]))
+    if cmd == "verdict" and rest:
+        return verdict(rest[0], set(rest[1:]))
+    if cmd == "classify" and not rest:
+        return classify()
+    print(usage, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
