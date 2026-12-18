@@ -2762,6 +2762,13 @@ const Lowerer = struct {
             .read, .write => {
                 const operand = ir.get(e, .operand);
                 if (k == .write) return try self.viewPlace(try self.writePlace(operand), .write, e, try self.typeOf(e));
+                // A written `?-1` views a number literal, which lives for
+                // the whole program (Core s7), as `?1` does; a bare `-1`
+                // given as a view argument is still made in its statement.
+                if (operand.isKind(.neg)) {
+                    const n = ir.get(operand, .operand);
+                    if (n == .src and self.ctx.symbolOf(n) == null) return null;
+                }
                 const p = try self.place(operand) orelse blk: {
                     if (isBranching(operand)) return abstain("a view of a branching value (Core §3, planned)");
                     const t = try self.eval(operand, .take, null) orelse return null;
