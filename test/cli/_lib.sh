@@ -10,7 +10,16 @@ set -uo pipefail
 # cache.
 export RIG_RESULTS_CACHE=
 
-fail() { echo "FAIL: $*"; exit 1; }
+# fail <what>: the test fails. Called right after the command that failed
+# (`cmd || fail ...`), so with pipefail $? is that command's status: a
+# program a signal ended (128 + N) passes its status on, and a gate counts
+# the script as crashed, not as a wrong output (tools/gate-flaky).
+fail() {
+    local rc=$?
+    echo "FAIL: $*"
+    ((rc > 128 && rc < 160)) && { echo "FAIL: ended by signal $((rc - 128)) (exit $rc)"; exit "$rc"; }
+    exit 1
+}
 
 # quiet <program> [args...]: run a built program that panics on purpose so no crash report is
 # filed for it: RIG_NO_CRASH_REPORT=1 (Linux: no apport). On macOS the variable does nothing for
