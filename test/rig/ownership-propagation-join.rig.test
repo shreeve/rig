@@ -338,7 +338,7 @@ test "M3's fix: `+` over a join of a read view and a made value", ''', release: 
 # PR B (A's jump-leaf gap). Design 1: a jump is no leaf, and a chain's
 # consumer is a call: `?(ps.min_by(f) ?? return)` is
 # `?ps.min_by(f) ?? return`, the spelling SPEC writes; both kept.
-test "a written `?` over `??` of a chain's result and `return`, kept", ''', release: true, known: "incompatible types `none` and `?(?P)?`"
+test "a written `?` over `??` of a chain's result and `return`, kept", ''', release: true
   bo bo
   done
 '''
@@ -361,7 +361,7 @@ test "a written `?` over `??` of a chain's result and `return`, kept", ''', rele
 
 # PR B (A's jump-leaf gap): `break`, `continue` and `panic` are no leaves
 # either, over a chain's result of an owned List, as over a call's.
-test "a written `?` over `??` of a chain's result and `break`, `continue` or `panic`", ''', release: true, known: "incompatible types `none` and `?(?P)?`"
+test "a written `?` over `??` of a chain's result and `break`, `continue` or `panic`", ''', release: true
   bo
   ann
   ann
@@ -390,7 +390,7 @@ test "a written `?` over `??` of a chain's result and `break`, `continue` or `pa
 
 # PR B (A's jump-leaf gap): a chain's plain result and a jump, used; the
 # `?` views the value the chain makes, for the statement.
-test "a written `?` over `??` of a chain's Int result and a jump, used", "9 9 0", release: true, known: "incompatible types `none` and `?Int?`"
+test "a written `?` over `??` of a chain's Int result and a jump, used", "9 9 0", release: true
   fun top(xs: ?List[Int]) -> Int
     print(?(xs.max() ?? return 0), ?xs.max() ?? return 0, ?(List[Int]().max() ?? 0))
     1
@@ -401,7 +401,7 @@ test "a written `?` over `??` of a chain's Int result and a jump, used", "9 9 0"
 
 # PR B (A's jump-leaf gap): kept, a view of the value the chain makes is
 # M3, whose fix compiles (below).
-fail "a written `?` over `??` of a chain's Int result and a jump, kept", "write `+(xs.max() ?? return 0)` for a value of its own", known: "incompatible types `none` and `?Int?`"
+fail "a written `?` over `??` of a chain's Int result and a jump, kept", "write `+(xs.max() ?? return 0)` for a value of its own"
   fun top(xs: ?List[Int]) -> Int
     k = ?(xs.max() ?? return 0)
     k

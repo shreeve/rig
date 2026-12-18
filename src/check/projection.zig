@@ -968,6 +968,10 @@ pub fn spreads(e: Sexp) bool {
 /// where another part does; or what keeps its spelling (`keep`).
 fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
     if (part.isKind(.read) or part.isKind(.write)) return .keep;
+    // A chain's consumer is a call the program wrote, rewritten into a
+    // loop whose values are the compiler's own names: a `?` over it is
+    // the call's, as `?ps.min_by(f)` writes it, never one on those names.
+    if (rig.isHiddenLeaf(sema.pathRoot(part))) return .keep;
     if (part == .src and std.mem.eql(u8, self.text(part), "none")) return .keep;
     switch (sema.handsOver(self.ctx, part).kind) {
         .jump, .none, .view => return .keep,
