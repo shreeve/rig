@@ -1735,8 +1735,8 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
 
 /// `mk() ?? r`, where `mk()` makes an optional of a value that does not
 /// copy and the fallback `r` gives a read view of one: the optional made
-/// in the statement is viewed for it, `?mk() ?? r`, so that the form gives a view of either, as
-/// `mk() catch r` does (`madeViewed`).
+/// in the statement is viewed for it, `?mk() ?? r`, so the form gives a
+/// view of either, as `mk() catch r` does (`madeViewed`).
 fn viewMadeLeft(self: *Checker, e: Sexp) Error!void {
     const items = @constCast(e.list.items());
     const slot = &items[ir.slot(.@"??", .left)];

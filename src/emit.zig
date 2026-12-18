@@ -7825,6 +7825,16 @@ pub const Emitter = struct {
             .optional => |inner| inner,
             else => gives,
         };
+        // Through a generic view (`rig.ReadView`), the value inside is
+        // viewed as the instance's `T` is.
+        if (self.genericReadView(held)) |opt| if (self.facts.types.get(view) == .read_view) {
+            try self.w.writeAll(rt(.someView) ++ "(");
+            try self.emitTypeTy(opt);
+            try self.w.writeAll(", ");
+            try self.emitWriteViewPtr(holder);
+            try self.w.writeAll(")");
+            return true;
+        };
         if (view == self.facts.types.string_view_id and value == self.facts.types.string_id) {
             // The capture is in scope only in its own branch, which holds
             // no other: one name serves every such unwrap.
@@ -7843,6 +7853,7 @@ pub const Emitter = struct {
         try self.w.writeAll(")");
         return true;
     }
+
     /// Whether `catch` form `form` gives a view, held by address, of the
     /// value its made left gives (`ExprCheck.madeViewed`).
     fn catchViewsValue(self: *Emitter, form: Sexp) bool {
