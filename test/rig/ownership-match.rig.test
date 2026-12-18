@@ -3274,7 +3274,7 @@ fail "match !e payload `<s` of a header temporary", "this header binds a copy of
   y += 1
   print(spare)
 
-fail "match e payload `<s`: a bare match's binding is the owner's place", "cannot move `s` out of `e`: `match e` reads `e`; write `match <e` to take its fields"
+fail "match e payload `<s`: a bare match's binding is for use", "`s` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `y`, write `?s`, or `match ?e`"
   enum E
     one(xs: List[Int])
     two
