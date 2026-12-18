@@ -880,3 +880,133 @@ test "a named rest of a field reached through a view leaves the view's loan a po
 
   sub main()
     g_rest_mixed()
+
+fail "what is reached through a held write view keeps its write loan live; reads through it are fine", "54:9: cannot use `xs` while a write view of it is still in use", "65:9: cannot use `ms` while a write view of it is still in use", "73:9: cannot use `xs` while a write view of it is still in use", "82:9: cannot use `h.m.len` while a write view of `h` is still in use", errors: 4, whole: true
+  # The reference checker's own verdicts: what is reached through a held
+  # write view `hw` (a named rest, a slice, a table's walker) counts as a
+  # view of `hw` (Core s7), so it keeps `hw`'s write loan live; reads
+  # through `hw` meanwhile are fine.
+  # oracle: j_rest_kept_read reject C4
+  # oracle: i_write_rest_kept_read reject C4
+  # oracle: j_slice_kept_read reject C4
+  # oracle: g_walk_then_read reject C4
+  # oracle: j_rest_read_hw accept
+  # oracle: j_slice_read_hw accept
+  # oracle: g_walk_read_w accept
+  # oracle: two_reads accept
+  obj M
+    name: String
+    hv: ?String
+
+  obj HV
+    m: Map[Int, String] = Map()
+    s: ?String = "x"
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  fun mkms(t: ?String) -> List[M]
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: t))
+    !ms.push(M(name: mk(), hv: t))
+    <ms
+
+  fun mkh(t: ?String) -> HV
+    h = HV(s: t)
+    !h.m.put(1, mk())
+    <h
+
+  fun first(x: ?List[String]) -> ?String
+    ?x[0]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub j_rest_kept_read()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    match ?hw
+      [_, ..r] => keep = ?r[0]
+      _ => print("o")
+    print(xs.len)
+    use_text(keep)
+
+  sub i_write_rest_kept_read()
+    t = mk()
+    ms = mkms(?t)
+    w = !ms
+    keep: ?String = "none"
+    match ?w
+      [_, ..r] => keep = ?r[0].name
+      _ => print("o")
+    print(ms.len)
+    use_text(keep)
+
+  sub j_slice_kept_read()
+    xs = mkxs()
+    hw = !xs
+    y = ?hw[0..2]
+    keep = ?y[0]
+    print(xs.len)
+    use_text(keep)
+
+  sub g_walk_then_read()
+    h = mkh("q")
+    w = !h
+    keep: ?String = "none"
+    for e in ?w.m
+      keep = ?e.value[1..]
+    print(h.m.len)
+    use_text(keep)
+
+  sub j_rest_read_hw()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    match ?hw
+      [_, ..r] => keep = ?r[0]
+      _ => print("o")
+    print(hw.len)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub j_slice_read_hw()
+    xs = mkxs()
+    hw = !xs
+    y = ?hw[0..2]
+    keep = ?y[0]
+    print(hw.len)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub g_walk_read_w()
+    h = mkh("q")
+    w = !h
+    keep: ?String = "none"
+    for e in ?w.m
+      keep = ?e.value[1..]
+    print(w.m.len)
+    use_text(keep)
+
+  sub two_reads()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub main()
+    j_rest_read_hw()
+    j_slice_read_hw()
+    g_walk_read_w()
+    two_reads()
