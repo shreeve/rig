@@ -495,7 +495,9 @@ zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
 # Every compiler build shares the label rig:build, at most 2 at a time on a
 # host (tools/baseline's too). A Linux attempt includes all descendants.
 # The two main compiles plus a third can exceed 8 GiB.
-memoryArgs = (limit) -> if process.platform is 'linux' then ['--memory-max', limit] else []
+# Ripsaw counts a task's memory cap as its need unless it is told the need
+# (`--memory-need`, the expected peak): a loose cap would hold memory back.
+memoryArgs = (limit, need) -> if process.platform is 'linux' then [...(if need then ['--memory-need', need] else []), '--memory-max', limit] else []
 buildLauncher = ->
   return launcher unless isRipsaw(launcher)
   [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '2', '-t', '30m', '--']
@@ -900,7 +902,7 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}
   managed = pooled and isRipsaw(via)
   if managed
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
-    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G')
+    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need)
     via = [...via.slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
     cmd = [join(root, 'tools', 'no-swap'), ...cmd] if process.platform is 'linux'
   errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
@@ -1559,7 +1561,7 @@ viewsEnv = (set) ->
     mkdirSync(env.TMPDIR, { recursive: true })
   env
 checkViews = (c) ->
-  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], viewsEnv(c.set), Number(c.opts.timeout), root, true, viewsLauncher(), { memory: '8G' })
+  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], viewsEnv(c.set), Number(c.opts.timeout), root, true, viewsLauncher(), { memory: '8G', need: '1G' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
