@@ -3575,9 +3575,10 @@ pub const Emitter = struct {
                 try self.emitPointerTy(ty.?);
             }
         } else {
-            if (ty != null and (type_node != .nil or self.isPlainTy(ty.?) or self.isEnumTy(ty.?))) {
+            if (ty != null and (type_node != .nil or self.isPlainTy(ty.?) or self.isEnumTy(ty.?) or self.isPlainTy(self.peelViews(ty.?)))) {
                 // Literal and branch values need a runtime type, and so
-                // does a bare variant of an enum with payloads.
+                // does a bare variant of an enum with payloads, and a
+                // view held by value of a plain value (`?(oi ?? 0)`).
                 try self.w.writeAll(": ");
                 try self.emitTypeTy(ty.?);
             }
@@ -7806,24 +7807,56 @@ pub const Emitter = struct {
         };
     }
 
-    /// Where `??` or `e?` unwraps `holder` through a read view to a view
-    /// of the value inside (`sema.unwrapViewed`), that view as a Zig
-    /// optional: the address of the value inside, `rig.somePtr(p)`, or a
-    /// String's bytes. False, writing nothing, for any other holder.
-    fn emitViewedPayload(self: *Emitter, holder: Sexp) Error!bool {
-        const viewed = self.facts.layout(.unwrapViewed, self.typeOf(holder) orelse return false) orelse return false;
-        if (viewed != self.facts.types.string_id) {
-            try self.w.writeAll(rt(.somePtr) ++ "(");
+    /// Where `form`, a `??` or `e?`, unwraps `holder` through a read view
+    /// to a view of the value inside held by address (`ExprCheck.unwrapThrough`):
+    /// that view as a Zig optional, the address of the value inside,
+    /// `rig.somePtr(p)`, or a String's bytes. False, writing nothing, for
+    /// any other: a value copied out, or a view of one held by value.
+    fn emitViewedPayload(self: *Emitter, form: Sexp, holder: Sexp) Error!bool {
+        const held = self.typeOf(holder) orelse return false;
+        if (self.facts.types.get(held) != .read_view) return false;
+        const value = switch (self.facts.types.get(self.peelViews(held))) {
+            .optional => |inner| inner,
+            else => return false,
+        };
+        if (self.facts.layout(.isReadOrWriteView, value)) return false;
+        const gives = self.typeOf(form) orelse return false;
+        const view = switch (self.facts.types.get(gives)) {
+            .optional => |inner| inner,
+            else => gives,
+        };
+        if (view == self.facts.types.string_view_id and value == self.facts.types.string_id) {
+            // The capture is in scope only in its own branch, which holds
+            // no other: one name serves every such unwrap.
+            try self.w.writeAll("(if (" ++ rt(.somePtr) ++ "(");
             try self.emitWriteViewPtr(holder);
-            try self.w.writeAll(")");
+            try self.w.writeAll(")) |__rig_text| @as(?[]const u8, __rig_text.bytes()) else null)");
             return true;
         }
-        // The capture is in scope only in its own branch, which holds
-        // no other: one name serves every such unwrap.
-        try self.w.writeAll("(if (" ++ rt(.somePtr) ++ "(");
+        const viewed = switch (self.facts.types.get(view)) {
+            .read_view => |inner| inner,
+            else => return false,
+        };
+        if (viewed != value or !self.facts.layout(.viewHeldAsPointer, view)) return false;
+        try self.w.writeAll(rt(.somePtr) ++ "(");
         try self.emitWriteViewPtr(holder);
-        try self.w.writeAll(")) |__rig_text| @as(?[]const u8, __rig_text.bytes()) else null)");
+        try self.w.writeAll(")");
         return true;
+    }
+    /// Whether `catch` form `form` gives a view, held by address, of the
+    /// value its made left gives (`ExprCheck.madeViewed`).
+    fn catchViewsValue(self: *Emitter, form: Sexp) bool {
+        const gives = self.typeOf(form) orelse return false;
+        const viewed = switch (self.facts.types.get(gives)) {
+            .read_view => |inner| inner,
+            else => return false,
+        };
+        const left = self.typeOf(ir.Catch.value(form)) orelse return false;
+        const value = switch (self.facts.types.get(left)) {
+            .fallible => |f| f.ok,
+            else => return false,
+        };
+        return value == viewed and self.facts.layout(.viewHeldAsPointer, gives);
     }
 
     /// `rig.some(` when `e`'s optional goes through the helpers; the
@@ -8063,6 +8096,13 @@ pub const Emitter = struct {
                 // element holding one reads through it already.
                 const operand = ir.Read.operand(sexp);
                 if (operand != .src and !operand.isKind(.member) and !operand.isKind(.index) and self.isPtrViewExpr(operand)) return self.emitDeref(operand);
+                // A view of a number literal views a constant of its type,
+                // which a branch or a binding takes, never a `comptime_int`.
+                if (operand == .src and self.facts.node(.symbolOf, operand) == null) if (self.typeOf(sexp)) |t| if (self.facts.layout(.isNumeric, self.peelViews(t))) {
+                    try self.writeAsOpen(self.peelViews(t));
+                    try self.emitBare(operand);
+                    return self.w.writeAll(")");
+                };
                 // A view never moves its operand, even in tail position.
                 self.bare = bare;
                 try self.emitValue(operand, false);
@@ -8183,7 +8223,7 @@ pub const Emitter = struct {
             .propagate_none => {
                 const operand = ir.PropagateNone.value(sexp);
                 try self.w.writeAll("(");
-                if (try self.emitViewedPayload(operand)) {
+                if (try self.emitViewedPayload(sexp, operand)) {
                     try self.w.writeAll(" orelse ");
                     try self.writeReturnNone();
                     return self.w.writeAll(")");
@@ -8287,7 +8327,7 @@ pub const Emitter = struct {
                 try self.w.writeAll("(");
                 // A payload copied out is copied from the Zig `?T` the
                 // helpers give (`emitFallbackHolder`).
-                if (!try self.emitViewedPayload(left)) {
+                if (!try self.emitViewedPayload(sexp, left)) {
                     const some = !self.facts.node(.copiesPayload, sexp) and try self.openSome(left);
                     try self.emitFallbackHolder(sexp, left);
                     try self.closeSome(some);
@@ -8320,8 +8360,13 @@ pub const Emitter = struct {
                     try self.w.writeAll(", ");
                 }
                 try self.w.writeAll("(");
+                // A view of the value a made left gives, held where the
+                // statement holds it (`ExprCheck.madeViewed`), is its
+                // address there.
+                const viewed = self.catchViewsValue(sexp);
+                if (viewed) try self.w.writeAll("if (");
                 try self.emitFallbackHolder(sexp, ir.Catch.value(sexp));
-                try self.w.writeAll(" catch ");
+                try self.w.writeAll(if (viewed) ") |*__rig_ok| __rig_ok else " else " catch ");
                 const name = ir.Catch.name(sexp);
                 const sym: ?SymbolId = if (name != .nil) self.facts.node(.symbolOf, name) else null;
                 if (sym != null and self.facts.layout(.isUsed, sym.?)) {
