@@ -4688,14 +4688,25 @@ const Lowerer = struct {
     /// copies of it, through a view made through a view (`?hw` of
     /// `hw = !xs`), and through the arguments a call's result carries
     /// (`pass_xs(vw)`). A caller's own (`external`) are left out. Those
-    /// a named write view holds (`hw`'s) go in `held` too.
-    fn viewLoans(self: *Lowerer, v: VarId, depth: u8, in_held: bool, out: *std.ArrayList(core.LoanId), held: *std.ArrayList(core.LoanId)) Error!void {
-        if (depth == 0) return;
+    /// a named write view holds (`hw`'s) go in `held` too. The walk has
+    /// no depth limit: each var is walked once (twice if it is first
+    /// reached outside a named write view, then inside one), so a chain
+    /// of any length reaches what it starts from.
+    fn viewLoans(self: *Lowerer, v: VarId, out: *std.ArrayList(core.LoanId), held: *std.ArrayList(core.LoanId)) Error!void {
+        var seen: std.ArrayList(u64) = .empty;
+        try self.viewLoansFrom(v, false, out, held, &seen);
+    }
+
+    fn viewLoansFrom(self: *Lowerer, v: VarId, in_held: bool, out: *std.ArrayList(core.LoanId), held: *std.ArrayList(core.LoanId), seen: *std.ArrayList(u64)) Error!void {
         const vr = self.f.vars.items[v];
         // A value that holds no view (an Int copied out, `v0`) carries no
         // loan of what it was copied from.
         if (!vr.holds_views) return;
         const h = in_held or (!vr.hidden and vr.kind == .write_view);
+        const key = @as(u64, v) * 2;
+        if (std.mem.findScalar(u64, seen.items, key + 1) != null) return;
+        if (!h and std.mem.findScalar(u64, seen.items, key) != null) return;
+        try seen.append(self.a, key + @intFromBool(h));
         for (self.f.blocks.items) |b| for (b.ops.items) |op| {
             if (op.def != v) continue;
             switch (op.what) {
@@ -4705,17 +4716,19 @@ const Lowerer = struct {
                         if (std.mem.findScalar(core.LoanId, out.items, l) == null) try out.append(self.a, l);
                         if (h and std.mem.findScalar(core.LoanId, held.items, l) == null) try held.append(self.a, l);
                     }
-                    if (loan.deref and op.reads.len == 1) try self.viewLoans(op.reads[0], depth - 1, h, out, held);
+                    // Through a view of a closure (`h = ?g`), a call
+                    // reaches what the closure captured (`.make` below).
+                    if (op.reads.len == 1 and (loan.deref or fnTypeIn(self.ctx, self.f.vars.items[op.reads[0]].ty) != null)) try self.viewLoansFrom(op.reads[0], h, out, held, seen);
                 },
-                .copy => if (op.reads.len == 1 and !op.carry) try self.viewLoans(op.reads[0], depth - 1, h, out, held),
-                .move => if (op.moves.len == 1) try self.viewLoans(op.moves[0], depth - 1, h, out, held),
+                .copy => if (op.reads.len == 1 and !op.carry) try self.viewLoansFrom(op.reads[0], h, out, held, seen),
+                .move => if (op.moves.len == 1) try self.viewLoansFrom(op.moves[0], h, out, held, seen),
                 .call => for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
-                    if (std.mem.findScalar(VarId, op.no_result, a) == null) try self.viewLoans(a, depth - 1, h, out, held);
+                    if (std.mem.findScalar(VarId, op.no_result, a) == null) try self.viewLoansFrom(a, h, out, held, seen);
                 },
                 // A closure made with its captures (`|?hw| ...`): what a
                 // call of it returns views what they view (Core §7, s7).
                 .make => if (fnTypeIn(self.ctx, vr.ty) != null) for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
-                    try self.viewLoans(a, depth - 1, h, out, held);
+                    try self.viewLoansFrom(a, h, out, held, seen);
                 },
                 else => {},
             }
@@ -4731,7 +4744,7 @@ const Lowerer = struct {
     fn ownLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
-        try self.viewLoans(from, 8, false, &loans, &held);
+        try self.viewLoans(from, &loans, &held);
         for (loans.items) |l| if (self.f.loans.items[l].pointer) {
             var own = self.f.loans.items[l];
             own.pointer = false;
@@ -4759,7 +4772,7 @@ const Lowerer = struct {
     fn heldLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
         var loans: std.ArrayList(core.LoanId) = .empty;
         var held: std.ArrayList(core.LoanId) = .empty;
-        try self.viewLoans(from, 8, false, &loans, &held);
+        try self.viewLoans(from, &loans, &held);
         for (held.items) |l| if (self.f.loans.items[l].mode != .read) {
             var own = self.f.loans.items[l];
             own.pos = pos;

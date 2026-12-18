@@ -1049,3 +1049,289 @@ fail "a closure that captures a read view through a held write view returns a vi
     k_int()
     k_read_hw()
     k_dead()
+
+fail "a view of a closure that captured a read view through a held write view returns a view of it", "35:9: cannot use `xs` while a write view of it is still in use", "43:9: cannot use `xs` while a write view of it is still in use", "52:9: cannot use `xs` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a view of a closure that captured
+  # `?hw` (`h = ?g`, `call_v(?f)`) returns through `hw`, so what it returns
+  # counts as a view of `hw` and keeps its write loan live (Core s7, §7).
+  # oracle: v_view_call reject C4
+  # oracle: v_pass_view reject C4
+  # oracle: v_view_slice reject C4
+  # oracle: v_view_int accept
+  # oracle: v_pass_int accept
+  # oracle: v_view_read_hw accept
+  # oracle: v_view_dead accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  sub use_text(v: ?String)
+    print(v)
+
+  fun call_it(f: ?fun() -> Int) -> Int
+    f()
+
+  fun call_v(f: ?fun() -> ?String) -> ?String from f
+    f()
+
+  sub v_view_call()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h = ?g
+    keep = h()
+    print(xs.len)
+    use_text(keep)
+
+  sub v_pass_view()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| ?hw[0]
+    keep = call_v(?f)
+    print(xs.len)
+    use_text(keep)
+
+  sub v_view_slice()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[1..]
+    h = ?g
+    keep = h()
+    print(xs.len)
+    print(keep.len)
+
+  sub v_view_int()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| hw.len
+    h = ?g
+    n = h()
+    print(xs.len, n)
+
+  sub v_pass_int()
+    xs = mkxs()
+    hw = !xs
+    f = |?hw| hw.len
+    n = call_it(?f)
+    print(xs.len, n)
+
+  sub v_view_read_hw()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h = ?g
+    keep = h()
+    print(hw.len)
+    use_text(keep)
+
+  sub v_view_dead()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h = ?g
+    use_text(h())
+    print(xs.len)
+
+  sub main()
+    v_view_int()
+    v_pass_int()
+    v_view_read_hw()
+    v_view_dead()
+
+fail "a closure that captured a read view through a held write view, reached through any chain of bindings, returns a view of it", "31:9: cannot use `xs` while a write view of it is still in use", "40:9: cannot use `xs` while a write view of it is still in use", "89:9: cannot use `xs` while a write view of it is still in use", "138:9: cannot use `xs` while a write view of it is still in use", errors: 4, whole: true
+  # The reference checker's own verdicts: a closure that captured `?hw`,
+  # reached through any number of bindings and calls (`h2 = h`,
+  # `pass_f(?g)`, a long chain), still returns a view of `hw` (Core s7, §7).
+  # oracle: d_rebind reject C4
+  # oracle: d_pass reject C4
+  # oracle: d_long reject C4
+  # oracle: d_long_view reject C4
+  # oracle: d_long_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  sub use_text(v: ?String)
+    print(v)
+
+  fun pass_f(f: ?fun() -> ?String) -> ?fun() -> ?String from f
+    f
+
+  sub d_rebind()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h = ?g
+    h2 = h
+    keep = h2()
+    print(xs.len)
+    use_text(keep)
+
+  sub d_pass()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h = pass_f(?g)
+    keep = h()
+    print(xs.len)
+    use_text(keep)
+
+  sub d_long()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h0 = ?g
+    h1 = h0
+    h2 = h1
+    h3 = h2
+    h4 = h3
+    h5 = h4
+    h6 = h5
+    h7 = h6
+    h8 = h7
+    h9 = h8
+    h10 = h9
+    h11 = h10
+    h12 = h11
+    h13 = h12
+    h14 = h13
+    h15 = h14
+    h16 = h15
+    h17 = h16
+    h18 = h17
+    h19 = h18
+    h20 = h19
+    h21 = h20
+    h22 = h21
+    h23 = h22
+    h24 = h23
+    h25 = h24
+    h26 = h25
+    h27 = h26
+    h28 = h27
+    h29 = h28
+    h30 = h29
+    h31 = h30
+    h32 = h31
+    h33 = h32
+    h34 = h33
+    h35 = h34
+    h36 = h35
+    h37 = h36
+    h38 = h37
+    h39 = h38
+    h40 = h39
+    keep = h40()
+    print(xs.len)
+    use_text(keep)
+
+  sub d_long_view()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h0 = ?g
+    h1 = h0
+    h2 = pass_f(h1)
+    h3 = h2
+    h4 = pass_f(h3)
+    h5 = h4
+    h6 = pass_f(h5)
+    h7 = h6
+    h8 = pass_f(h7)
+    h9 = h8
+    h10 = pass_f(h9)
+    h11 = h10
+    h12 = pass_f(h11)
+    h13 = h12
+    h14 = pass_f(h13)
+    h15 = h14
+    h16 = pass_f(h15)
+    h17 = h16
+    h18 = pass_f(h17)
+    h19 = h18
+    h20 = pass_f(h19)
+    h21 = h20
+    h22 = pass_f(h21)
+    h23 = h22
+    h24 = pass_f(h23)
+    h25 = h24
+    h26 = pass_f(h25)
+    h27 = h26
+    h28 = pass_f(h27)
+    h29 = h28
+    h30 = pass_f(h29)
+    h31 = h30
+    h32 = pass_f(h31)
+    h33 = h32
+    h34 = pass_f(h33)
+    h35 = h34
+    h36 = pass_f(h35)
+    h37 = h36
+    h38 = pass_f(h37)
+    h39 = h38
+    h40 = pass_f(h39)
+    keep = h40()
+    print(xs.len)
+    use_text(keep)
+
+  sub d_long_ok()
+    xs = mkxs()
+    hw = !xs
+    g = |?hw| ?hw[0]
+    h0 = ?g
+    h1 = h0
+    h2 = pass_f(h1)
+    h3 = h2
+    h4 = pass_f(h3)
+    h5 = h4
+    h6 = pass_f(h5)
+    h7 = h6
+    h8 = pass_f(h7)
+    h9 = h8
+    h10 = pass_f(h9)
+    h11 = h10
+    h12 = pass_f(h11)
+    h13 = h12
+    h14 = pass_f(h13)
+    h15 = h14
+    h16 = pass_f(h15)
+    h17 = h16
+    h18 = pass_f(h17)
+    h19 = h18
+    h20 = pass_f(h19)
+    h21 = h20
+    h22 = pass_f(h21)
+    h23 = h22
+    h24 = pass_f(h23)
+    h25 = h24
+    h26 = pass_f(h25)
+    h27 = h26
+    h28 = pass_f(h27)
+    h29 = h28
+    h30 = pass_f(h29)
+    h31 = h30
+    h32 = pass_f(h31)
+    h33 = h32
+    h34 = pass_f(h33)
+    h35 = h34
+    h36 = pass_f(h35)
+    h37 = h36
+    h38 = pass_f(h37)
+    h39 = h38
+    h40 = pass_f(h39)
+    keep = h40()
+    use_text(keep)
+    print(xs.len)
+
+  sub main()
+    d_long_ok()
