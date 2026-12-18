@@ -5819,8 +5819,6 @@ test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_
 test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_i_write_in_body
 test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_n_local_list_kept
 test/reject/ownership/loop_view_rejected_where_the_element_is_no_slot_of_a_read_view_it_outlives.rig t_a_copy_elem
-test/behavior/ownership/`u.nick?`_through_a_read_view_parameter.rig nick_len
-test/behavior/ownership/an_optional_field_through_a_read_view,_with_a_literal_fallback.rig greet
 test/reject/ownership/twin_c1:_a_List_that_grows_under_a_header_view_of_its_optional_element.rig main
 test/reject/ownership/twin_c2:_a_Map_that_grows_under_a_header_view_of_its_optional_value.rig main
 test/reject/ownership/twin_c4:_a_write_view's_optional_field_viewed,_then_the_write_view_used.rig f
@@ -5876,3 +5874,16 @@ test/reject/projection/a_call_through_a_function_value_over_a_temporary_argument
 test/reject/projection/a_match_arm's_value_holding_a_projected_part_of_a_call's_from-view_over_a_temporary_is_still_rejected.rig main
 test/reject/projection/a_closure_returning_a_projected_part_of_a_call's_from-view_over_a_temporary_is_still_rejected.rig main
 test/reject/projection/a_task's_argument_viewing_a_projected_part_of_a_call's_from-view_over_a_temporary_is_still_rejected.rig main
+doc/SPEC/13cfa638c123 main
+doc/CORE/7b08da494cb6 main
+test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_moved.rig main
+test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_set_to_none.rig main
+test/reject/ownership/a_view_of_an_owned_optional's_value,_then_a_write_view_of_the_optional.rig main
+test/reject/ownership/a_view_of_an_owned_optional's_value_kept_past_the_optional's_scope.rig main
+test/reject/ownership/a_view_through_`??`,_then_its_owner_fallback_reassigned.rig main
+test/reject/ownership/a_view_through_`??`_of_a_List's_optional_element,_then_the_List_grows.rig main
+test/reject/ownership/a_view_through_two_`??`_of_a_Map's_optional_value,_then_the_Map_grows.rig main
+test/reject/ownership/a_view_through_`??`_of_a_write_view's_optional_field,_then_the_write_view_used.rig f
+test/reject/ownership/M3:_a_kept_`??`_of_a_cached_record_or_a_loaded_one.rig main
+test/reject/ownership/M3:_a_kept_`??`_of_a_cached_or_loaded_record_that_has_no_clone.rig main
+test/reject/ownership/M3:_a_made_optional_left_of_`??`_with_a_view_fallback,_kept.rig show
