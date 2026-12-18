@@ -3,25 +3,10 @@
 # the view also keeps the binding's own loan on what it views, which is
 # enough to keep that value from changing while the view lives (Core s7).
 test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main prod-rejects prod-strict `w = !p[0..1]` of a `match !o` binding re-points `w` past the arm
-test/reject/probes/review-payload-view-3-f02_write_binding_break_out.rig main prod-rejects prod-strict a bare `break t` of a `match !e` binding, which must be written `<t`
-test/reject/probes/review-payload-view-3-f04_for_write_moved_out.rig main prod-rejects prod-strict a bare `break t` of a `for t in !v` binding, which must be written `<t`
 test/reject/ownership/a_nested_match_!s_binding_moved_into_an_outer_`y`_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <t` of a `match !s` binding nested in a `match !e` arm: the view stays held to `s` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!x_of_an_`if_!o_as_x`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !x` of an `if !o as x` binding: the view stays held to `x` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!t_of_a_`for_t_in_!v`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !t` of a `for t in !v` binding: the view stays held to `t` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_bare_match's_`<t`_into_a_view_parameter_is_a_view_of_`e`.rig main prod-rejects prod-strict `look(<t)` of a bare `match e` binding, which is for use (the owner's place), not a view `<` moves (CORE §2 sentence 4)
-
-# A view of a write-view binding moved out of its construct keeps what
-# it views read-only (Core s6): `!v.clear()` while `r`, a write view of an
-# element of `v`, is printed after, frees what `r` views. The oracle does
-# not keep the loan through `break <t`.
-test/reject/probes/review-payload-view-3-f02b_write_binding_break_move.rig main prod-rejects ref-gap `e = E.b` while `r = loop` with `break <t` of a `match !e` binding lives
-test/reject/probes/review-payload-view-3-f04b_for_write_break_move.rig main prod-rejects ref-gap `!v.clear()` while `r = for t in !v` with `break <t` lives
-
-# A match of a branch of write views (`match (!e if c else !d)`) views
-# every leaf for as long as its bindings' views live (Core s5), so a view
-# kept across loop passes keeps both unusable, though the passes
-# alternate.
-test/reject/probes/review-payload-view-4-e15_loop_hold_across.rig main prod-rejects prod-strict `keep = ?r.v[..]` held across passes of `match (!e if i % 2 == 0 else !d)`
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
@@ -137,7 +122,6 @@ test/reject/probes/optwrite-review-f01-owned-closure-clone-capture.rig mk prod-r
 test/reject/probes/optwrite-review-f02-index-store.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-g01-caller-branch.rig main prod-rejects ref-gap `set(!h if c else none, ?u)` stores `?u` in `h` through a `(!T)?` parameter, and `u` ends first
 test/reject/probes/optwrite-review-h01-box-path.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
-test/reject/probes/optwrite-review-h04-break-value.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-i03-closure-result.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j01-box-opt.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j02-slice-obj.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
@@ -153,8 +137,6 @@ test/reject/probes/optwrite-review-a01-cross-param-ok.rig set prod-rejects prod-
 # first. The oracle does not follow the binding's write view to the List.
 test/reject/probes/optwrite-relax-p02-for-write.rig main prod-rejects ref-gap `!x.put(?d)` through a `for x in !l` binding, with `d` local to the body
 test/reject/probes/optwrite-relax-p03-for-write-chain.rig main prod-rejects ref-gap `!w.put(?d)` through `w = !x` of a `for x in !l` binding, with `d` local to the body
-test/reject/probes/review258-p136b_loop_binding.rig main prod-rejects ref-gap `wrap(!x) = H(s: ?u)` through a `for x in !v` binding, then `<u`
-test/reject/probes/review258-p139b_loop_binding_local.rig main prod-rejects ref-gap `wrap(!x) = H(s: ?u)` through a `for x in !v` binding, with `u` local to the body
 
 # A method whose `from` names a path of self (`from @text`) returns views
 # of that path only (Core s7, "The body is checked against the path").
@@ -169,7 +151,6 @@ doc/CORE/35dae348303b Reader.word prod-rejects ref-gap `from @text` returns a vi
 # A binding of a loop's value that is a write view at every `break` holds
 # the view, as an `if`'s does (the compiler, since 384290706); the oracle
 # still reads the loop's value as a copy.
-test/reject/ownership/write_view_held_by_a_loop_value_stays_in_use_while_it_lives.rig main prod-rejects ref-gap a loop's write view held by the binding, read while it lives
 
 # The ownership checker bounds its work: a store it would follow through
 # more write views than its bound is rejected, never accepted unchecked
@@ -265,7 +246,6 @@ test/reject/ownership/generic_value_from.rig get prod-rejects ref-gap `pick` ret
 test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/type_param_method_stores_argument.rig put prod-rejects ref-gap `put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`
 test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd prod-rejects ref-gap `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`
-test/behavior/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_branch.rig main prod-rejects ref-gap cannot change `e` while a write view of it is still in use
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already

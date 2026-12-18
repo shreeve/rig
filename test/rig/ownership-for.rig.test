@@ -1469,3 +1469,196 @@ fail "for over a List of views holds the List while it walks it", "20:5: cannot 
     qviews()
     closure()
     element()
+
+fail "what a for over a Map reaches in an entry keeps the loan on the Map", "45:3: cannot reassign `m` while a read view of it is still in use", "57:3: cannot reassign `m` while a read view of it is still in use", "68:3: cannot reassign `m` while a read view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: what a `for` over a Map reaches
+  # in an entry (`?v0.value`) views the Map's own storage when the Map's
+  # keys and values hold no views (Core s7), so a name a `match` binds
+  # from it keeps the loan on the Map; a stored `?String` does not.
+  # oracle: map_entry reject C4
+  # oracle: map_view_entry reject C4
+  # oracle: hash_entry reject C4
+  # oracle: map_entry_ok accept
+  # oracle: views_map_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkm() -> Map[Int, String]
+    x = Map[Int, String]()
+    !x.put(1, mk())
+    !x.put(2, mk())
+    <x
+
+  fun mkhm() -> HashMap[Int, String]
+    x = HashMap[Int, String]()
+    !x.put(1, mk())
+    <x
+
+  fun mks() -> Set[String]
+    x = Set[String]()
+    !x.add(mk())
+    <x
+
+  fun mkmv(t: ?String) -> Map[Int, ?String]
+    x = Map[Int, ?String]()
+    !x.put(1, t)
+    <x
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub map_entry()
+    m = mkm()
+    keep: ?String = "none"
+    for v0 in ?m
+      match ?v0.value
+        "" => print("e")
+        v1 =>
+          keep = ?v1[1..]
+    m = mkm()
+    use_text(keep)
+
+  sub map_view_entry()
+    m = mkm()
+    vw = ?m
+    keep: ?String = "none"
+    for v0 in ?vw
+      match ?v0.value
+        "" => print("e")
+        v1 =>
+          keep = ?v1[1..]
+    m = mkm()
+    use_text(keep)
+
+  sub hash_entry()
+    m = mkhm()
+    keep: ?String = "none"
+    for v0 in ?m
+      match ?v0.value
+        "" => print("e")
+        v1 =>
+          keep = ?v1[1..]
+    m = mkhm()
+    use_text(keep)
+
+  sub map_entry_ok()
+    m = mkm()
+    keep: ?String = "none"
+    for v0 in ?m
+      match ?v0.value
+        "" => print("e")
+        v1 =>
+          keep = ?v1[1..]
+    use_text(keep)
+    m = mkm()
+
+  sub views_map_ok()
+    t = mk()
+    m = mkmv(?t)
+    keep: ?String = "none"
+    for v0 in ?m
+      match ?v0.value
+        "" => print("e")
+        v1 =>
+          keep = ?v1[1..]
+    m = mkmv(?t)
+    use_text(keep)
+
+  sub main()
+    pass
+
+fail "a read view a call returned or a field holds keeps its loan through a walk", "45:3: cannot reassign `xs` while a read view of it is still in use", "54:3: cannot reassign `xs` while a read view of it is still in use", "63:3: cannot reassign `mp` while a read view of it is still in use", "72:3: cannot reassign `mp` while a read view of it is still in use", "81:3: cannot reassign `xs` while a read view of it is still in use", "90:3: cannot reassign `xs` while a read view of it is still in use", errors: 6, whole: true
+  # The reference checker's own verdicts (item 6 of the 0.7.6 oracle queue):
+  # what a walk over a read view a call returned, or a field holds, reaches
+  # keeps the loan on what that view views (Core s7).
+  # oracle: w_call_list reject C4
+  # oracle: w_field_list reject C4
+  # oracle: w_call_map reject C4
+  # oracle: w_field_map reject C4
+  # oracle: w_call_slice_walk reject C4
+  # oracle: w_field_slice_walk reject C4
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkm() -> Map[Int, String]
+    m: Map[Int, String] = Map()
+    !m.put(1, mk())
+    <m
+
+  sub use_text(v: ?String)
+    print(v)
+
+  fun pickl(x: ?List[String]) -> ?List[String]
+    x
+
+  fun pickm(m: ?Map[Int, String]) -> ?Map[Int, String]
+    m
+
+  obj HL
+    l: ?List[String]
+
+  obj HM
+    m: ?Map[Int, String]
+
+  sub w_call_list()
+    xs = mkxs()
+    vw = pickl(?xs)
+    keep: ?String = "none"
+    for q in ?vw
+      keep = ?q
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_field_list()
+    xs = mkxs()
+    h = HL(l: ?xs)
+    keep: ?String = "none"
+    for q in ?h.l
+      keep = ?q
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_call_map()
+    mp = mkm()
+    vw = pickm(?mp)
+    keep: ?String = "none"
+    for e in ?vw
+      keep = ?e.value
+    mp = mkm()
+    use_text(keep)
+
+  sub w_field_map()
+    mp = mkm()
+    h = HM(m: ?mp)
+    keep: ?String = "none"
+    for e in ?h.m
+      keep = ?e.value
+    mp = mkm()
+    use_text(keep)
+
+  sub w_call_slice_walk()
+    xs = mkxs()
+    vw = pickl(?xs)
+    keep: ?String = "none"
+    for q in ?vw[1..]
+      keep = ?q
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_field_slice_walk()
+    xs = mkxs()
+    h = HL(l: ?xs)
+    keep: ?String = "none"
+    for q in ?h.l[0..]
+      keep = ?q
+    xs = mkxs()
+    use_text(keep)
+
+  sub main()
+    pass

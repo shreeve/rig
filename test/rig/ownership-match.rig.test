@@ -4238,3 +4238,184 @@ fail "the take hint's condition counts a view of `e` used after", "cannot move `
       .one(t) => take(<t)
       .two => pass
     print(r)
+
+fail "a rest of a call's result or of a view through a held write view keeps the loan of the place", "56:26: `xs` is dropped here, at the end of its scope, while a read view of it is still in use", "69:3: cannot reassign `xs` while a write view of it is still in use", "79:11: cannot move `xs` while a read view of it is still in use", "90:3: cannot reassign `xs` while a read view of it is still in use", "105:12: cannot move `xss` while a read view of it is still in use", errors: 5, whole: true
+  # The reference checker's own verdicts: a rest of a match subject that is
+  # a call's result, or a view made through a held write view, slices what
+  # the call's arguments or the write view view (Core s3, s5, s7), so an
+  # element reached through it keeps the loan of the place.
+  # oracle: held_rest reject C5
+  # oracle: held_nested reject C4
+  # oracle: call_rest reject C4
+  # oracle: call_view_rest reject C4
+  # oracle: call_nested reject C4
+  # oracle: held_ok accept
+  # oracle: call_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkxss() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    !x.push(mkxs())
+    <x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  fun pass_xss(x: ?List[List[String]]) -> ?List[List[String]]
+    x
+
+  sub eat_xs(x: List[String])
+    _ = <x
+
+  sub eat_xss(x: List[List[String]])
+    _ = <x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub held_rest()
+    keep: ?String = "none"
+    if yes()
+      xs = mkxs()
+      hw = !xs
+      match ?hw
+        [_, ..v0] =>
+          keep = ?v0[0]
+        _ => print("other")
+    use_text(keep)
+
+  sub held_nested()
+    xs = mkxs()
+    hw = !xs
+    keep = match ?hw
+      [_, ..v0] =>
+        match ?v0[0]
+          "" => "none"
+          v1 =>
+            tail(?v1)
+      _ => "none"
+    xs = mkxs()
+    use_text(keep)
+
+  sub call_rest()
+    xs = mkxs()
+    keep: ?String = "none"
+    match pass_xs(?xs)
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    eat_xs(<xs)
+    use_text(keep)
+
+  sub call_view_rest()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    match pass_xs(vw)
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    xs = mkxs()
+    use_text(keep)
+
+  sub call_nested()
+    xss = mkxss()
+    keep = match pass_xss(?xss)
+      [v0, ..] =>
+        match ?v0
+          [_, ..v1] =>
+            match ?v1[0]
+              "" => "none"
+              v2 =>
+                ?v2[1..]
+          _ => "none"
+      _ => "none"
+    eat_xss(<xss)
+    use_text(keep)
+
+  sub held_ok()
+    xs = mkxs()
+    hw = !xs
+    match ?hw
+      [_, ..v0] =>
+        use_text(tail(?v0[0]))
+      _ => print("other")
+    xs = mkxs()
+    use_text(xs[0])
+
+  sub call_ok()
+    xs = mkxs()
+    keep: ?String = "none"
+    match pass_xs(?xs)
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    use_text(keep)
+    eat_xs(<xs)
+
+  sub main()
+    pass
+
+fail "a rest of a nested call or of a method's view of its self keeps the loan of the place", "34:3: cannot reassign `xs` while a read view of it is still in use", "44:3: cannot reassign `b` while a read view of it is still in use", errors: 2, whole: true
+  # The reference checker's own verdicts: a rest of a nested call's result,
+  # or of a method's view of its self, carries the loan on the place the
+  # call was given (Core s7).
+  # oracle: r_chain reject C4
+  # oracle: r_method reject C4
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun pass_xs(x: ?List[String]) -> ?List[String]
+    x
+
+  obj Box
+    xs: List[String]
+
+    fun items(?@) -> ?List[String] from @
+      ?@xs
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub r_chain()
+    xs = mkxs()
+    keep: ?String = "none"
+    match pass_xs(pass_xs(?xs))
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    xs = mkxs()
+    use_text(keep)
+
+  sub r_method()
+    b = Box(xs: mkxs())
+    keep: ?String = "none"
+    match b.items()
+      [_, ..v0] =>
+        keep = ?v0[0]
+      _ => print("other")
+    b = Box(xs: mkxs())
+    use_text(keep)
+
+  sub main()
+    pass

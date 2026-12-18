@@ -595,3 +595,227 @@ fail "an element view of a slice a call returns views what the call's argument v
 
   sub main()
     pass
+
+fail "a chain over a slice of a read view keeps the loan of what the view views", "35:11: cannot change `xs` while a read view of it is still in use", "44:23: `xs` is dropped here, at the end of its scope, while a read view of it is still in use", "53:11: cannot change `xs` while a read view of it is still in use", "61:11: cannot change `xs` while a read view of it is still in use", "69:3: cannot reassign `a` while a read view of it is still in use", errors: 5, whole: true
+  # The reference checker's own verdicts: a slice of a read view of a List
+  # or an array views that place's elements (Core s7), so what a chain
+  # over it gives (`find`, `reverse`, an element) keeps the loan.
+  # oracle: c4_find_if reject C4
+  # oracle: c4_find_drop reject C5
+  # oracle: c4_reverse reject C4
+  # oracle: c4_index reject C4
+  # oracle: c4_array reject C4
+  # oracle: c4_ok accept
+  # oracle: c4_ok_reverse accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  sub chg_xs(x: !List[String])
+    x = mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub c4_find_if()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    if ?vw[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_find_drop()
+    keep: ?String = "none"
+    if yes()
+      xs = mkxs()
+      vw = ?xs
+      if ?vw[0..].find(|q| q.len > 2) as v0
+        keep = tail(?v0)
+    use_text(keep)
+
+  sub c4_reverse()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    for v0 in ?vw[0..].reverse()
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_index()
+    xs = mkxs()
+    vw = ?xs
+    s = ?vw[0..]
+    keep = tail(?s[0])
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_array()
+    a = [mk(), mk()]
+    va = ?a
+    s = ?va[0..]
+    keep = tail(?s[1])
+    a = [mk(), mk()]
+    use_text(keep)
+
+  sub c4_ok()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    if ?vw[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    use_text(keep)
+    chg_xs(!xs)
+
+  sub c4_ok_reverse()
+    xs = mkxs()
+    vw = ?xs
+    for v0 in ?vw[0..].reverse()
+      use_text(tail(?v0))
+    chg_xs(!xs)
+
+  fun yes() -> Bool
+    true
+
+  sub main()
+    pass
+
+fail "a chain over a slice of a read view a call returned or a field holds keeps the loan", "38:11: cannot change `xs` while a read view of it is still in use", "47:11: cannot change `xs` while a read view of it is still in use", "55:11: cannot change `xs` while a read view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a slice of a read view a call
+  # returned, or of one a field holds, views the List the view views
+  # (Core §4, s7), so what a chain over it gives keeps the loan.
+  # oracle: c5_call_find reject C4
+  # oracle: c5_field_find reject C4
+  # oracle: c5_field_index reject C4
+  # oracle: c5_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  sub chg_xs(x: !List[String])
+    x = mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  fun pickl(x: ?List[String]) -> ?List[String]
+    x
+
+  obj HL
+    l: ?List[String]
+
+  sub c5_call_find()
+    xs = mkxs()
+    vw = pickl(?xs)
+    keep: ?String = "none"
+    if ?vw[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c5_field_find()
+    xs = mkxs()
+    h = HL(l: ?xs)
+    keep: ?String = "none"
+    if ?h.l[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c5_field_index()
+    xs = mkxs()
+    h = HL(l: ?xs)
+    s = ?h.l[0..]
+    keep = tail(?s[0])
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c5_ok()
+    xs = mkxs()
+    h = HL(l: ?xs)
+    keep: ?String = "none"
+    if ?h.l[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    use_text(keep)
+    chg_xs(!xs)
+
+  sub main()
+    pass
+
+fail "an element of a slice through a held write view keeps a loan on the List", "29:17: `xs` is dropped here, at the end of its scope, while a read view of it is still in use", "37:3: cannot reassign `xs` while a write view of it is still in use", "46:3: cannot reassign `xs` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a slice of a List through a held
+  # write view views the List's elements (Core §4, s7), so an element
+  # reached through it keeps a loan on the List.
+  # oracle: w_drop reject C5
+  # oracle: w_change reject C4
+  # oracle: w_find reject C4
+  # oracle: w_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub w_drop()
+    keep: ?String = "none"
+    if yes()
+      xs = mkxs()
+      hw = !xs
+      s = ?hw[1..]
+      keep = ?s[0]
+    use_text(keep)
+
+  sub w_change()
+    xs = mkxs()
+    hw = !xs
+    s = ?hw[1..]
+    keep = ?s[0]
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_find()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    if ?hw[0..].find(|q| q.len > 2) as v0
+      keep = ?v0
+    xs = mkxs()
+    use_text(keep)
+
+  sub w_ok()
+    xs = mkxs()
+    hw = !xs
+    s = ?hw[1..]
+    keep = ?s[0]
+    use_text(keep)
+    xs = mkxs()
+
+  sub main()
+    pass
