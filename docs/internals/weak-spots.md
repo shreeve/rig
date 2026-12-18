@@ -72,14 +72,13 @@ and run the suite after.
 - **`defer`/`errdefer` at exits,** owners behind `Cell`, `^T`, and
   `*T`, and generic instances.
 - **Review findings not fixed:**
-  - Over-rejections of the reviews (the cases
-    `review-b4b-2-p22`, `p24`, `p25`, and `p43` of
-    test/rig/probes-18.rig.test): a payload
-    view pushed into a List inside a `for` stays rooted on the loop
-    binding; a view returned from a `match` nested on an outer payload
-    binding (`match r.i` in `.a(r)`) is rooted on that binding; and a
-    write-view local a payload view came through cannot be re-pointed
-    while the view lives.
+  - A write-view local a payload view came through cannot be
+    re-pointed while the view lives (`review-b4b-2-p43` of
+    test/rig/probes-18.rig.test). This is CORE's rule, not an
+    over-rejection: a view reached through the write view a binding
+    holds counts as a view of the binding too (sentence 7). The
+    reviews' other over-rejections there (`p22`, `p24`, `p25`) are
+    fixed and accepted.
   - An operator, generic inference, and a binding with no type read a
     read view of a scalar as the value (`readsAsValue`), but keep a read
     view of a plain object, array, or optional as the view: copying

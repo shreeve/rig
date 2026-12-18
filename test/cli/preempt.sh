@@ -6,6 +6,13 @@
 # section, and it ends: tasks that spin-wait on each other, local ones
 # among them, on one worker. A program with no local task is placed
 # there where preemption is built.
+# Each program is built apart from its timed run, and each in its own
+# output directory (`rig`), so a loaded machine's slow compile counts
+# against the script's limit and not against a run, and a rerun's
+# builds are warm (on a gate host the four release compiles alone can
+# pass 120 s; their runs take about a second).
+# timeout: 300
+# builds: shared
 source "$ROOT/test/cli/_lib.sh"
 
 cat > hold.rig <<'RIG'
@@ -121,14 +128,16 @@ sub main()
 RIG
 
 for p in hold starve ring; do
-    out=$("$TIMEOUT_CMD" 60 "$RIG" run --release $p.rig 2>err-$p.txt) || fail "$p.rig (timeout 60 s): $out $(cat err-$p.txt)"
-    [ ! -s err-$p.txt ] || fail "$p.rig wrote to stderr: $(cat err-$p.txt)"
-    "$RIG" emit $p.rig > $p.zig 2>&1 || fail "emit $p.rig: $(cat $p.zig)"
+    rig build --release -o $p $p.rig >build-$p.txt 2>&1 || fail "build $p.rig: $(cat build-$p.txt)"
+    out=$("$TIMEOUT_CMD" 60 ./$p 2>err-$p.txt) || fail "$p (timeout 60 s): $out $(cat err-$p.txt)"
+    [ ! -s err-$p.txt ] || fail "$p wrote to stderr: $(cat err-$p.txt)"
+    rig emit $p.rig > $p.zig 2>&1 || fail "emit $p.rig: $(cat $p.zig)"
     ! grep -q "linksection(rig.preempt_section)" $p.zig || fail "$p.rig makes local tasks, but its functions are placed for preemption"
 done
-out=$("$RIG" run --release plain.rig 2>&1) || fail "plain.rig: $out"
-expect_eq "$out" "498497" "plain.rig"
-"$RIG" emit plain.rig > plain.zig 2>&1 || fail "emit plain.rig: $(cat plain.zig)"
+rig build --release -o plain plain.rig >build-plain.txt 2>&1 || fail "build plain.rig: $(cat build-plain.txt)"
+out=$("$TIMEOUT_CMD" 60 ./plain 2>&1) || fail "plain: $out"
+expect_eq "$out" "498497" "plain"
+rig emit plain.rig > plain.zig 2>&1 || fail "emit plain.rig: $(cat plain.zig)"
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
         grep -q "linksection(rig.preempt_section)" plain.zig || fail "plain.rig makes no local task, but its functions are not placed for preemption" ;;

@@ -2008,7 +2008,14 @@ and the decisions asked since, and closes the mark; `commit` closes it
 and keeps them. Marks nest, and with none open the trail is empty and
 a write costs nothing more. A symbol written through
 `SemContext.symbolMut` goes on the trail whole, so a rollback gives back
-its type and flags; one made since the mark stays as it was written.
+its type and flags. One made since the mark stays as it was written,
+for a quiet check's rollback (a padded closure's `_` parameters stay
+named and typed). A rewrite's rollback (`rollbackRewritten`: in
+`checkUnderMark`, `elaborateFor`, and the Map or Set `tableLoop`) gives
+one back what it was made as too: the statement is checked again whole,
+and a rewrite inside it (a chain in a `for` body, rewritten while the
+outer `for` was checked the first time, when its name had no type yet)
+must be typed anew, not as that first check found it.
 The lists a check adds to (`CheckList`: the generic instances and uses
 it makes, the API calls, what it requires of type parameters, the
 embedded files), with the sets and the index of what they hold, are on
@@ -6909,9 +6916,11 @@ across modules, and only std.prelude's scope names them.
 - **Facts.** The tables are heap built-ins (`sema.isHashTable`, in
   `isHeapBuiltin`): glue and not plain, their entries behind them, a
   deep clone where every parameter clones, and 56 bytes; a `Map` is
-  64, a line. A table counts as running a drop body (`runsDropBody`), as a
-  type with glue declared in another module does, so a view a Map
-  holds of a value dropped before it is rejected.
+  64, a line. A table's drop (`__rig_drop`) drops each entry's value
+  and key and frees its memory, as a List's does, and hashes and
+  compares nothing, so it runs a drop body (`runsDropBody`) only where
+  a key or value does: the views a table holds end at its last use
+  (CORE sentence 6).
 - **Hash and `==`.** The table hashes with `rig.hash` and compares with
   `rig.eql` (an integer, `Bool`, or plain enum with Zig's `==`), what
   `.hash()` and `==` emit, so a key hashes and compares as a program's

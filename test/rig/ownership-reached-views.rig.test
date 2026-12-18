@@ -1,0 +1,672 @@
+# ownership: tests whose names start `reached view`: a view reached through
+# a read view counts as that view, not as a view of what holds it (Core
+# sentence 7), and a `?` on a read view already established changes nothing
+# (Core sentence 4), however the expression that reaches it is written
+# (0.7.5 item 6, part 2: the projection spec's Q6 and Q13, the 0.7.3
+# review's "safe loop g01"). Each runs under the sanitizer and with
+# `--release`; the `fail` cases keep what must stay rejected.
+test "reached view field copied through a read view", "tt! tt! b!", release: true, whole: true
+  # `r = ?rr`, then `k = r.hv` and `?r.hv` of a field declared `?String`:
+  # each is a copy of the view the field holds, which counts as that view,
+  # not as a view of `rr` (Core sentence 7), so `rr` may be replaced while
+  # they live, as after `k = rr.hv` (Clarification Q6).
+  # oracle: q6 accept
+  # oracle: main accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+    ins: List[In]
+
+  obj H
+    hv: ?String
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static, t: ?String) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    !xs.push(mk("x1"))
+    ins = List[In]()
+    !ins.push(In(name: mk("i0")))
+    R(name: mk(s), hv: t, xs: <xs, ins: <ins)
+
+  sub q6()
+    t = mk("tt")
+    rr = mkr("a", ?t)
+    r = ?rr
+    k = r.hv
+    j = ?r.hv
+    rr = mkr("b", ?t)
+    print(k, j, rr.name)
+
+  sub main()
+    q6()
+
+test "reached view field of a call's read view walked by a loop", "e!\nf!\n0 2", release: true, whole: true
+  # `for x in firstv(?vs).l` walks the List the field `l: ?List[In]` views,
+  # which is `il`'s, so the body may clear `vs` (Core sentence 7; the 0.7.3
+  # review's "safe loop g01"), and so may a binding of the field.
+  # oracle: g01 accept
+  # oracle: main accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun firstv(xs: ?List[VL]) -> ?VL
+    ?xs[0]
+
+  fun mkil() -> List[In]
+    l = List[In]()
+    !l.push(In(name: mk("e")))
+    !l.push(In(name: mk("f")))
+    <l
+
+  sub g01()
+    il = mkil()
+    vs = List[VL]()
+    !vs.push(VL(l: ?il))
+    for x in firstv(?vs).l
+      !vs.clear()
+      print(x.name)
+    !vs.push(VL(l: ?il))
+    l = firstv(?vs).l
+    !vs.clear()
+    print(vs.len, l.len)
+
+  sub main()
+    g01()
+
+test "reached view slice of a call's read view walked by a loop", "9", release: true, whole: true
+  # `for v in ?first(rs).xs[0..]`: the slice views the List `first(rs)`
+  # points at, which is the caller's; the temporary holds only the address,
+  # so the loop walks no temporary (Clarification Q13).
+  # oracle: q13a accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+    ins: List[In]
+
+  obj H
+    hv: ?String
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static, t: ?String) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    !xs.push(mk("x1"))
+    ins = List[In]()
+    !ins.push(In(name: mk("i0")))
+    R(name: mk(s), hv: t, xs: <xs, ins: <ins)
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun q13a(rs: ?List[R]) -> Int
+    n = 0
+    for v in ?first(rs).xs[0..]
+      n += v.len
+    for v in first(rs).xs[1..]
+      n += v.len
+    n
+
+  sub main()
+    t = mk("t")
+    rs = List[R]()
+    !rs.push(mkr("abc", ?t))
+    !rs.push(mkr("de", ?t))
+    print(q13a(?rs))
+
+test "reached view written on a call's read view in an if as header", "x0!", release: true, whole: true
+  # `if ?first(rs).xs.find(f) as v`: a `?` on a read view a call gives
+  # changes nothing (Core sentence 4), so the header binds what the bare
+  # header binds (Clarification Q13).
+  # oracle: q13b accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+    ins: List[In]
+
+  obj H
+    hv: ?String
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static, t: ?String) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    !xs.push(mk("x1"))
+    ins = List[In]()
+    !ins.push(In(name: mk("i0")))
+    R(name: mk(s), hv: t, xs: <xs, ins: <ins)
+
+  fun first(rs: ?List[R]) -> ?R
+    ?rs[0]
+
+  fun q13b(rs: ?List[R]) -> ?String
+    if ?first(rs).xs.find(|s| s.len > 2) as v
+      return v
+    "none"
+
+  sub main()
+    t = mk("t")
+    rs = List[R]()
+    !rs.push(mkr("abc", ?t))
+    !rs.push(mkr("de", ?t))
+    print(q13b(?rs))
+
+test "reached view of a call's read view stored in a field", "3", release: true, whole: true
+  # `hh.hv = ?pass(r).name[1..]` stores what `k = ?pass(r).name[1..]` binds:
+  # a view of `r`'s String, not of the temporary view `pass(r)`
+  # (Core sentence 7; Clarification Q13).
+  # oracle: q13c accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+    ins: List[In]
+
+  obj H
+    hv: ?String
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static, t: ?String) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    !xs.push(mk("x1"))
+    ins = List[In]()
+    !ins.push(In(name: mk("i0")))
+    R(name: mk(s), hv: t, xs: <xs, ins: <ins)
+
+  fun pass(r: ?R) -> ?R
+    r
+
+  fun q13c(r: ?R) -> Int
+    hh = H(hv: "none")
+    hh.hv = ?pass(r).name[1..]
+    hh.hv.len
+
+  sub main()
+    t = mk("t")
+    rs = List[R]()
+    !rs.push(mkr("abc", ?t))
+    !rs.push(mkr("de", ?t))
+    print(q13c(?rs[0]))
+
+test "reached view through a loop name over a read view", "4", release: true, whole: true
+  # `for r in rs` of an `rs: ?List[R]` binds established read views
+  # (Core sentence 4), so `for v in ?r.ins` walks what `r` views, the
+  # caller's List, and `v` may be kept past `r` (Clarification Q13).
+  # oracle: q13d accept
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+    ins: List[In]
+
+  obj H
+    hv: ?String
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static, t: ?String) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    !xs.push(mk("x1"))
+    ins = List[In]()
+    !ins.push(In(name: mk("i0")))
+    R(name: mk(s), hv: t, xs: <xs, ins: <ins)
+
+  fun q13d(rs: ?List[R]) -> Int
+    l = List[?In]()
+    for r in rs
+      for v in ?r.ins
+        !l.push(v)
+      for v in r.ins
+        !l.push(v)
+    l.len
+
+  sub main()
+    t = mk("t")
+    rs = List[R]()
+    !rs.push(mkr("abc", ?t))
+    !rs.push(mkr("de", ?t))
+    print(q13d(?rs))
+
+fail "reached view rejected where the holder or a made value is still viewed", "50:3: cannot reassign `t` while a read view of it is still in use", "58:3: cannot reassign `rr` while a read view of it is still in use", "65:3: cannot reassign `rr` while a read view of it is still in use", "74:5: cannot change `il` while a read view of it is still in use", "79:12: a view of the temporary `mkr(\"abc\")` outlives its statement, which drops it; bind the value to a name first", "89:3: cannot reassign `rs` while a read view of it is still in use", errors: 6, whole: true
+  # The source the field views changes while the copy lives; an untyped
+  # `k = r.h` of a field that holds a view is a view of `rr` (SPEC
+  # "Views"); a result whose signature views its parameter; the List a
+  # field views cleared in the loop over it; a view of a value made in the
+  # statement stored in a field; and an owner replaced while a List holds
+  # views of it.
+  # oracle: t_a_source_changes reject C4
+  # oracle: t_b_holder_view reject C4
+  # oracle: t_c_result_views_param reject C4
+  # oracle: t_d_viewed_list_cleared reject C4
+  # oracle: t_f_made_store reject C5
+  # oracle: t_g_owner_replaced reject C4
+  obj In
+    name: String
+
+  obj VL
+    l: ?List[In]
+
+  obj R
+    name: String
+    hv: ?String
+    xs: List[String]
+
+  obj H
+    hv: ?String
+
+  obj RH
+    name: String
+    h: H
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    R(name: mk(s), hv: "none", xs: <xs)
+
+  fun hv(r: ?R) -> ?String
+    r.hv
+
+  fun firstv(xs: ?List[VL]) -> ?VL
+    ?xs[0]
+
+  sub t_a_source_changes()
+    t = mk("tt")
+    rr = R(name: mk("a"), hv: ?t, xs: List[String]())
+    r = ?rr
+    k = r.hv
+    t = mk("zz")
+    print(k)
+
+  sub t_b_holder_view()
+    t = mk("tt")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k = r.h
+    rr = RH(name: mk("b"), h: H(hv: ?t))
+    print(k.hv, rr.name)
+
+  sub t_c_result_views_param()
+    t = mk("tt")
+    rr = R(name: mk("a"), hv: ?t, xs: List[String]())
+    k = hv(?rr)
+    rr = R(name: mk("b"), hv: ?t, xs: List[String]())
+    print(k, rr.name)
+
+  sub t_d_viewed_list_cleared()
+    il = List[In]()
+    !il.push(In(name: mk("e")))
+    vs = List[VL]()
+    !vs.push(VL(l: ?il))
+    for x in firstv(?vs).l
+      !il.clear()
+      print(x.name)
+
+  fun t_f_made_store() -> Int
+    hh = H(hv: "none")
+    hh.hv = ?mkr("abc").name[1..]
+    hh.hv.len
+
+  sub t_g_owner_replaced()
+    rs = List[R]()
+    !rs.push(mkr("a"))
+    l = List[?String]()
+    for r in rs
+      for v in ?r.xs
+        !l.push(v)
+    rs = List[R]()
+    print(l.len, rs.len)
+
+  sub main()
+    print(1)
+
+fail "reached view rejected where a loop walks a slice of a made value", "13:13: the loop would walk the temporary `mkr()` after its header drops it; bind it to a name first", errors: 1, whole: true
+  # `mkr()` makes the value the slice views, in the header: the loop
+  # would walk it after the header drops it.
+  obj R
+    xs: List[String]
+
+  fun mkr() -> R
+    xs = List[String]()
+    !xs.push(String("x0"))
+    R(xs: <xs)
+
+  fun t_e_made_source() -> Int
+    n = 0
+    for v in ?mkr().xs[0..]
+      n += v.len
+    n
+
+  sub main()
+    print(t_e_made_source())
+
+fail "reached view rejected where a chain's made value is kept past the chain", "13:7: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `if ?t.find(|s| s.len > 1) as v`", "17:6: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `if t.find(|s| s.len > 1) as v`", "21:7: a view of the temporary `mkl()` outlives the chain that makes it, which drops it; bind it to a name first: `t = mkl()`, then `k = t.find(|s| s.len > 1)`", errors: 3, whole: true
+  # A chain holds the value it walks (`mkl()`) only while it runs: a view
+  # an `as` header or a binding keeps of what it finds outlives it. The
+  # error names the value the program wrote, with the fix.
+  # oracle: t_ifas_q reject C5
+  # oracle: t_ifas_bare reject C5
+  # oracle: t_bind reject C5
+  fun mkl() -> List[String]
+    l = List[String]()
+    !l.push(String("abc"))
+    <l
+
+  sub t_ifas_q()
+    if ?mkl().find(|s| s.len > 1) as v
+      print(v)
+
+  sub t_ifas_bare()
+    if mkl().find(|s| s.len > 1) as v
+      print(v)
+
+  sub t_bind()
+    k = mkl().find(|s| s.len > 1)
+    print(k)
+
+  sub main()
+    t_ifas_q()
+
+fail "reached view rejected where a loop walks a slice through a call's view of a made value", "22:17: a view of the temporary `mkr(\"a\")` outlives its statement, which drops it; bind the value to a name first", "28:16: a view of the temporary `mkr(\"a\")` outlives its statement, which drops it; bind the value to a name first", errors: 2, whole: true
+  # `id(?mkr("a"))` views a value the header makes: the slice the loop
+  # walks views that temporary, which its statement drops.
+  # oracle: t_loop_q reject C5
+  # oracle: t_loop_bare reject C5
+  obj R
+    name: String
+    xs: List[String]
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    R(name: mk(s), xs: <xs)
+
+  fun id(r: ?R) -> ?R
+    r
+
+  fun t_loop_q() -> Int
+    n = 0
+    for v in ?id(?mkr("a")).xs[0..]
+      n += v.len
+    n
+
+  fun t_loop_bare() -> Int
+    n = 0
+    for v in id(?mkr("a")).xs[0..]
+      n += v.len
+    n
+
+  sub main()
+    print(t_loop_q(), t_loop_bare())
+
+fail "reached view rejected where a match binds a field through a call's view of a made value", "19:13: this header binds a copy of its subject, since a temporary it makes ends with the header: bind the argument to a name first", errors: 1, whole: true
+  # The arm's binding would view the temporary `mkr("abc")` after the
+  # subject drops it.
+  obj R
+    name: String
+    xs: List[String]
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun mkr(s: Static) -> R
+    xs = List[String]()
+    !xs.push(mk("x0"))
+    R(name: mk(s), xs: <xs)
+
+  fun id(r: ?R) -> ?R
+    r
+
+  sub t_match()
+    match id(?mkr("abc")).name
+      "x" => print("x")
+      n => print(n)
+
+  sub main()
+    t_match()
+
+test "reached view of a read-view field, or a slice of it, kept past its holder", "alpha beta gamma delta epsilon 70 64\nalpha beta gamma delta epsilon 70 64\nalpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64\nlpha beta gamma delta epsilon 70 64", release: true, whole: true
+  # `v0.hv`, with `v0` an element of `ms` bound by `[v0, ..]` and
+  # `hv: ?String` a view of `t`, views `t`, not `ms` (Core sentence 7), and
+  # so does the slice `v0.hv[1..]`, which views what the field's view
+  # views (Core sentence 4): `ms` may be replaced while either lives, kept
+  # in a name, a field, or a match's value. `clobber` and `churn` reuse
+  # the stack and heap before it is read.
+  # oracle: hv_asg accept
+  # oracle: hv_fld accept
+  # oracle: hv_val accept
+  # oracle: hsl_asg accept
+  # oracle: hsl_fld accept
+  # oracle: hsl_val accept
+  # oracle: main accept
+  obj H_text
+    hv: ?String
+
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun clobber(n: Int) -> Int
+    a = [32 of n]
+    a[3] = n * 7
+    if n > 0
+      return a[3] + clobber(n - 1)
+    a[0]
+
+  fun churn() -> List[String]
+    ss = List[String]()
+    for _ in 0..64
+      !ss.push(String("ZZZZZZZZZZZZZZZZZZZZ", "YYYYYYYYYYYYYYYYYYYYYYYYYYYY"))
+    ss
+
+  sub hv_asg()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hv_fld()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(hh.hv, clobber(4), junk.len)
+
+  sub hv_val()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv
+      _ => "none"
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hsl_asg()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub hsl_fld()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    junk = churn()
+    print(hh.hv, clobber(4), junk.len)
+
+  sub hsl_val()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv[1..]
+      _ => "none"
+    ms = List[M]()
+    junk = churn()
+    print(keep, clobber(4), junk.len)
+
+  sub main()
+    hv_asg()
+    hv_fld()
+    hv_val()
+    hsl_asg()
+    hsl_fld()
+    hsl_val()
+
+fail "reached view rejected where a slice of a read-view field outlives its source", "29:3: cannot reassign `t` while a read view of it is still in use", "41:3: cannot change `t` while a read view of it is still in use", "52:4: cannot drop `t` while a read view of it is still in use", "64:3: cannot reassign `ms` while a read view of it is still in use", errors: 4, whole: true
+  # The slice `v0.hv[1..]` keeps its loan on `t`, which the field views:
+  # reassigning, changing, or dropping `t` while it lives is rejected. A
+  # slice of an owned field (`?v0.name[1..]`) views `ms`, which may not be
+  # replaced while it lives.
+  # oracle: neg_asg_t reject C4
+  # oracle: neg_fld_t reject C4
+  # oracle: neg_val_t reject C4
+  # oracle: neg_name_ms reject C4
+  obj H_text
+    hv: ?String
+
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub neg_asg_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = v0.hv[1..]
+      _ => print("other")
+    ms = List[M]()
+    t = mk()
+    print(keep)
+
+  sub neg_fld_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    hh = H_text(hv: "none")
+    match ms
+      [v0, ..] =>
+        hh.hv = v0.hv[1..]
+      _ => print("other")
+    !t.append("x")
+    print(hh.hv)
+
+  sub neg_val_t()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep = match ?ms
+      [v0, ..] =>
+        ?v0.hv[1..]
+      _ => "none"
+    <t
+    print(keep)
+
+  sub neg_name_ms()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..] =>
+        keep = ?v0.name[1..]
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub main()
+    print(1)

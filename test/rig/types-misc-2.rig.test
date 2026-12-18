@@ -4795,7 +4795,7 @@ test "text a method keeps in its self as bytes", "3 2 1"
     !log.add(?t.trim())
     print(xs.len, xs[0].len, log.items.len)
 
-fail "a temporary a method would keep as bytes", "a view of the temporary `made().trim()` outlives its statement", "a view of the temporary `n{k}` outlives its statement", errors: 2
+fail "a temporary a method would keep as bytes", "a view of the temporary `made()` outlives its statement", "a view of the temporary `n{k}` outlives its statement", errors: 2
   fun made() -> String
     String(" ab ")
 

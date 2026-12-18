@@ -579,6 +579,12 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
     if (root.arm_of.len > 0) return reportArmView(self, l);
     if (root.call_held) return reportCallHeld(self, l, holder);
     if (root.kind == .hidden and root.name.len > 0) return reportTempOutlived(self, l, holder);
+    if (std.mem.eql(u8, root.name, rig.hiddenChainName())) if (madeAt(self, self.cur_stmt, l.pos) orelse madeAt(self, self.fn_body, l.pos)) |made| {
+        // The binding a chain holds its source in is no name the
+        // program wrote: say what it holds, the value the chain makes.
+        const text = spanText(self, made);
+        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, text) });
+    };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
         // where the view is made: counted, as a repeated error is.
@@ -703,6 +709,14 @@ fn walkerOf(self: *const Checker, holder: ?VarId) ?[]const u8 {
     const name = self.vars.items[holder orelse return null].name;
     if (std.mem.eql(u8, name, rig.hiddenIteratorName())) return "loop";
     return if (std.mem.eql(u8, name, rig.hiddenChainName())) "chain" else null;
+}
+
+/// The innermost call in `node` that starts at `pos`: `mkl()` in
+/// `mkl().find(f)`.
+fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
+    if (node != .list) return null;
+    for (node.items()) |c| if (madeAt(self, c, pos)) |found| return found;
+    return if (node.isKind(.call) and startOf(self, node) == pos) node else null;
 }
 
 /// `: `t = mk()`, then `for l in t.lines()``: the line at `pos`, where
