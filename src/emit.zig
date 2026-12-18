@@ -7806,6 +7806,26 @@ pub const Emitter = struct {
         };
     }
 
+    /// Where `??` or `e?` unwraps `holder` through a read view to a view
+    /// of the value inside (`sema.unwrapViewed`), that view as a Zig
+    /// optional: the address of the value inside, `rig.somePtr(p)`, or a
+    /// String's bytes. False, writing nothing, for any other holder.
+    fn emitViewedPayload(self: *Emitter, holder: Sexp) Error!bool {
+        const viewed = self.facts.layout(.unwrapViewed, self.typeOf(holder) orelse return false) orelse return false;
+        if (viewed != self.facts.types.string_id) {
+            try self.w.writeAll(rt(.somePtr) ++ "(");
+            try self.emitWriteViewPtr(holder);
+            try self.w.writeAll(")");
+            return true;
+        }
+        // The capture is in scope only in its own branch, which holds
+        // no other: one name serves every such unwrap.
+        try self.w.writeAll("(if (" ++ rt(.somePtr) ++ "(");
+        try self.emitWriteViewPtr(holder);
+        try self.w.writeAll(")) |__rig_text| @as(?[]const u8, __rig_text.bytes()) else null)");
+        return true;
+    }
+
     /// `rig.some(` when `e`'s optional goes through the helpers; the
     /// caller writes `e` and `closeSome`.
     fn openSome(self: *Emitter, e: Sexp) Error!bool {
@@ -8163,6 +8183,11 @@ pub const Emitter = struct {
             .propagate_none => {
                 const operand = ir.PropagateNone.value(sexp);
                 try self.w.writeAll("(");
+                if (try self.emitViewedPayload(operand)) {
+                    try self.w.writeAll(" orelse ");
+                    try self.writeReturnNone();
+                    return self.w.writeAll(")");
+                }
                 const some = try self.openSome(operand);
                 try self.emitExpr(operand);
                 try self.closeSome(some);
@@ -8262,9 +8287,11 @@ pub const Emitter = struct {
                 try self.w.writeAll("(");
                 // A payload copied out is copied from the Zig `?T` the
                 // helpers give (`emitFallbackHolder`).
-                const some = !self.facts.node(.copiesPayload, sexp) and try self.openSome(left);
-                try self.emitFallbackHolder(sexp, left);
-                try self.closeSome(some);
+                if (!try self.emitViewedPayload(left)) {
+                    const some = !self.facts.node(.copiesPayload, sexp) and try self.openSome(left);
+                    try self.emitFallbackHolder(sexp, left);
+                    try self.closeSome(some);
+                }
                 try self.w.writeAll(" orelse ");
                 const some_right = packed_into != null and self.typeOf(right) != self.facts.types.noreturn_id;
                 if (some_right) try self.w.writeAll(rt(.some) ++ "(");

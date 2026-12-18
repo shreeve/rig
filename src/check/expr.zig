@@ -1702,24 +1702,20 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
         _ = try PatternCheck.synthExpr(self, right);
         return opt;
     }
-    const inner = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, opt))) {
-        .optional => |i| i,
+    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, opt))) {
+        .optional => {},
         else => {
             try self.errAt(left, "`??` needs an optional on its left; this expression has type `{s}`", .{try self.tyName(opt)});
             _ = try PatternCheck.synthExpr(self, right);
             return self.t().invalid_id;
         },
-    };
+    }
     // A view of an optional gives up nothing; the value inside stays
     // where it is. Otherwise a read reads the value inside where
     // it is, and a take takes it, which the ownership checker requires
     // of each operand.
-    const through_view = sema.unwrapViews(self.ctx, opt) != opt;
-    if (through_view and try ViewCheck.cannotCopy(self, inner, self.startOf(left), "copies out with `??` a value")) {
-        try viewGivesUp(self, left, opt);
-        return self.t().invalid_id;
-    }
-    _ = try ViewCheck.readThrough(self, left, opt, sema.unwrapViews(self.ctx, opt));
+    const inner = try unwrapThrough(self, left, opt, "copies out with `??` a value");
+    if (self.isPoison(inner)) return inner;
     const view_result = try joinFallback(self, fallbackType(self, inner, expected), right);
     const result = if (try fallbackCopy(self, e, left, opt, view_result, right, expected)) |value| result: {
         if (self.isPoison(value)) {
@@ -2062,8 +2058,8 @@ pub fn synthPropagateNone(self: *Checker, e: Sexp) Error!TypeId {
         try self.errAt(operand, "`?` propagates `none`, and `{s}` fails with an error instead: propagate the failure with `{s}!`, or handle it with `catch`", .{ shown, shown });
         return self.ctx.types.get(ty).fallible.ok;
     }
-    const inner = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
-        .optional => |i| i,
+    switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
+        .optional => {},
         else => {
             // `*w?` is `*(w?)`; propagating a gone value is `(*w)?`.
             if (CompatCheck.sameNode(e, self.expect.shared_operand) and self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .weak) {
@@ -2074,7 +2070,7 @@ pub fn synthPropagateNone(self: *Checker, e: Sexp) Error!TypeId {
             try self.errAt(operand, "`?` needs an optional operand; this expression has type `{s}`", .{try self.tyName(canonical(self, ty))});
             return self.t().invalid_id;
         },
-    };
+    }
     switch (self.body.fail_to) {
         .deferred => return noneNotReturned(self, operand, "cannot use `?` inside `defer`; deferred code cannot return, so take the value out with `if x as v` or `??`"),
         // An inferred closure's type returns no optional.
@@ -2096,13 +2092,26 @@ pub fn synthPropagateNone(self: *Checker, e: Sexp) Error!TypeId {
             return self.t().invalid_id;
         },
     }
-    const through_view = sema.unwrapViews(self.ctx, ty) != ty;
-    if (through_view and (try ViewCheck.cannotCopy(self, inner, self.startOf(operand), "moves out of a view a value"))) {
+    return unwrapThrough(self, operand, ty, "moves out of a view a value");
+}
+
+/// The value `??` or `e?` unwraps from `operand`, of optional type `ty`
+/// or a view of one: the value inside, read where it is. Unwrapping
+/// through a read view is a read: a value that does not copy, or may
+/// not in every instance of a generic body, gives a read view of it,
+/// one level per unwrap (`?(R?)` gives `?R`, `?((R?)?)` gives `?(R?)`),
+/// which loans the whole optional while it is used; plain data is
+/// copied out. A write view cannot give up the resource inside it.
+pub fn unwrapThrough(self: *Checker, operand: Sexp, ty: TypeId, op: []const u8) Error!TypeId {
+    const opt = sema.unwrapViews(self.ctx, ty);
+    const inner = self.ctx.types.get(opt).optional;
+    if (opt == ty) return inner;
+    if (sema.unwrapViewed(self.ctx, ty)) |viewed| return self.ctx.intern(.{ .read_view = viewed });
+    if (try ViewCheck.cannotCopy(self, inner, self.startOf(operand), op)) {
         try viewGivesUp(self, operand, ty);
         return self.t().invalid_id;
     }
-    _ = try ViewCheck.readThrough(self, operand, ty, sema.unwrapViews(self.ctx, ty));
-    return inner;
+    return ViewCheck.readThrough(self, operand, ty, opt);
 }
 
 /// `o ?? ...` or `o?` over a view `ty` of an optional that owns a

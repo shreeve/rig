@@ -16388,6 +16388,25 @@ pub fn payloadViewed(ctx: *const SemContext, holder: TypeId) ?TypeId {
     return viewed;
 }
 
+/// The value `??` or `e?` views where it unwraps `holder`, a read view
+/// of an optional whose value is no view and does not copy, or may not
+/// in every instance of a generic body: unwrapping through a read view
+/// is a read, which gives a read view of the value inside, one level
+/// per unwrap (the `R` of a `?(R?)`, the `R?` of a `?((R?)?)`). Null
+/// for any other holder, whose value is copied out or given up.
+pub fn unwrapViewed(ctx: *const SemContext, holder: TypeId) ?TypeId {
+    const opt = switch (ctx.types.get(holder)) {
+        .read_view => unwrapViews(ctx, holder),
+        else => return null,
+    };
+    const inner = switch (ctx.types.get(opt)) {
+        .optional => |inner| inner,
+        else => return null,
+    };
+    if (isReadOrWriteView(ctx, inner) or copies(ctx, inner) == .yes) return null;
+    return inner;
+}
+
 /// What `+x` does for an `x` of type `ty`.
 pub const Clone = enum {
     /// Copies the value.
@@ -18611,11 +18630,14 @@ pub const ValuePart = struct {
         /// The tail of an `if` branch, of a `match` arm, or of a block,
         /// which the value takes.
         tail,
-        /// An operand of `??` or `catch` (its value, or its handler's
-        /// tail), or the value of `e!`, which the value passes through.
+        /// An operand of `??`, or the tail of a `catch` handler, which
+        /// the value passes through.
         operand,
         /// The optional of `e?`: what the value gives is the value inside.
         unwrapped,
+        /// The result `catch` handles or `e!` passes on, which is never a
+        /// place: its value is a call's, made there or a view it gives.
+        result,
     };
 
     fn at(slot: ?*Sexp, via: Via) ValuePart {
@@ -18675,11 +18697,11 @@ pub const ValueParts = struct {
                 else => null,
             },
             .@"catch" => switch (i) {
-                0 => .at(childSlot(e, ir.slot(.@"catch", .value)), .operand),
+                0 => .at(childSlot(e, ir.slot(.@"catch", .value)), .result),
                 1 => .at(tailSlot(childSlot(e, ir.slot(.@"catch", .handler))), .operand),
                 else => null,
             },
-            .propagate => if (i == 0) .at(childSlot(e, ir.slot(.propagate, .value)), .operand) else null,
+            .propagate => if (i == 0) .at(childSlot(e, ir.slot(.propagate, .value)), .result) else null,
             .propagate_none => if (i == 0) .at(childSlot(e, ir.slot(.propagate_none, .value)), .unwrapped) else null,
             else => null,
         };
@@ -18773,13 +18795,13 @@ pub fn yieldedLeaves(a: std.mem.Allocator, source: []const u8, node: Sexp, out: 
     const Leaves = struct {
         a: std.mem.Allocator,
         out: *std.ArrayList(Sexp),
-        pub fn leaf(v: *@This(), slot: *Sexp) std.mem.Allocator.Error!void {
+        pub fn leaf(v: *@This(), slot: *Sexp, _: ?ValuePart.Via) std.mem.Allocator.Error!void {
             try v.out.append(v.a, slot.*);
         }
     };
     var root = node;
     var leaves: Leaves = .{ .a = a, .out = out };
-    try eachYieldedLeaf(a, source, &root, &leaves);
+    try eachYieldedLeaf(a, source, &root, null, &leaves);
 }
 
 /// The slots of the leaves of the value in `slot` (`yieldedLeaves`),
@@ -18789,20 +18811,22 @@ pub fn yieldedLeafSlots(a: std.mem.Allocator, source: []const u8, slot: *Sexp, o
     const Slots = struct {
         a: std.mem.Allocator,
         out: *std.ArrayList(*Sexp),
-        pub fn leaf(v: *@This(), s: *Sexp) std.mem.Allocator.Error!void {
+        pub fn leaf(v: *@This(), s: *Sexp, _: ?ValuePart.Via) std.mem.Allocator.Error!void {
             try v.out.append(v.a, s);
         }
     };
     var slots: Slots = .{ .a = a, .out = out };
-    try eachYieldedLeaf(a, source, slot, &slots);
+    try eachYieldedLeaf(a, source, slot, null, &slots);
 }
 
-/// Call `visitor.leaf(s)` for the slot `s` of each leaf of the value in
-/// `slot`, in source order: the one walk `yieldedLeaves` and
-/// `yieldedLeafSlots` share.
-pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, visitor: anytype) std.mem.Allocator.Error!void {
+/// Call `visitor.leaf(s, via)` for the slot `s` of each leaf of the
+/// value in `slot`, in source order, with how the walk reached it: `via`
+/// of its last step, or `.result` for any leaf of a result `catch` or
+/// `e!` takes; null for the value itself. The one walk `yieldedLeaves`,
+/// `yieldedLeafSlots`, and `Projection.spread` share.
+pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, via: ?ValuePart.Via, visitor: anytype) std.mem.Allocator.Error!void {
     const node = slot.*;
-    switch (node.kind() orelse return visitor.leaf(slot)) {
+    switch (node.kind() orelse return visitor.leaf(slot, via)) {
         .@"while", .@"for", .labeled => if (hasValueBreaks(source, node)) {
             const l = loopOf(source, node).?;
             const Breaks = struct {
@@ -18815,7 +18839,7 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
             var breaks: Breaks = .{ .a = a };
             defer breaks.out.deinit(a);
             try eachJumpTo(source, l.loop, l.label, &breaks);
-            for (breaks.out.items) |s| try eachYieldedLeaf(a, source, s, visitor);
+            for (breaks.out.items) |s| try eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
             return;
         },
         else => {},
@@ -18824,9 +18848,9 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
     var any = false;
     while (parts.next()) |p| {
         any = true;
-        if (p.slot) |s| if (s.* != .nil) try eachYieldedLeaf(a, source, s, visitor);
+        if (p.slot) |s| if (s.* != .nil) try eachYieldedLeaf(a, source, s, if (via == .result) .result else p.via, visitor);
     }
-    if (!any) try visitor.leaf(slot);
+    if (!any) try visitor.leaf(slot, via);
 }
 
 /// A loop used as a value: a `while` or `for`, labeled or not, that a
