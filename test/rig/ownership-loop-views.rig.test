@@ -1410,3 +1410,64 @@ fail "loop view rejected where the element is reassigned or kept bare", "9:5: ca
 
   sub main()
     print(1)
+
+fail "a loop's value a `break` leaves with as a write view keeps its loan", "21:4: cannot use `v` while a write view of it is still in use", "28:4: cannot use `v` while a write view of it is still in use", "36:4: cannot use `v` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a loop's value that a `break`
+  # leaves with as a write view (`break <t`, `break !v[0]`) is that write
+  # view, and keeps its loan while the binding lives (Core s1, s7).
+  # oracle: b_move reject C4
+  # oracle: b_direct reject C4
+  # oracle: b_labeled reject C4
+  # oracle: b_ok accept
+  # oracle: b_direct_ok accept
+  fun mkv() -> List[String]
+    v: List[String] = List()
+    !v.push(String("hello"))
+    !v.push(String("world"))
+    <v
+
+  sub b_move()
+    v = mkv()
+    i = 0
+    r = loop
+      t = !v[i]
+      break <t
+    !v.clear()
+    print(r)
+
+  sub b_direct()
+    v = mkv()
+    r = loop
+      break !v[0]
+    !v.clear()
+    print(r)
+
+  sub b_labeled()
+    v = mkv()
+    r = $found: loop
+      loop
+        break $found !v[1]
+    !v.clear()
+    print(r)
+
+  sub b_ok()
+    v = mkv()
+    i = 0
+    r = loop
+      t = !v[i]
+      break <t
+    print(r)
+    !v.clear()
+    print(v.len)
+
+  sub b_direct_ok()
+    v = mkv()
+    r = loop
+      break !v[0]
+    print(r)
+    !v.clear()
+    print(v.len)
+
+  sub main()
+    b_ok()
+    b_direct_ok()
