@@ -972,6 +972,9 @@ checkFail = (c) ->
     msgs.push({ at: bodyAt(c, m[1], Number(m[2]), Number(m[3])), text: m[4] }) if m
   throw Error.new("a diagnostic has no position: #{firstLine(all)}") if msgs.length is 0
   for a in c.args
+    if a.regex?
+      throw Error.new("no diagnostic matches /#{a.regex}/; got: #{msgs[0].at}: #{msgs[0].text}") unless msgs.some((d) -> RegExp.new(a.regex, a.flags).test(d.text))
+      continue
     want = printed(a)
     pin = null
     m = want.match(/^(\d+:\d+): (.*)$/)
