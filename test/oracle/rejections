@@ -2698,6 +2698,10 @@ test/reject/probes/review-payload-view-3-o03_labeled_break_value_binding.rig mai
 test/reject/probes/review-payload-view-3-o04_method_self_match_write.rig E.grow
 test/reject/probes/review-payload-view-3-p01_if_as_writeparam_live.rig f
 test/reject/probes/review-payload-view-3-p03_for_index_write_live.rig main
+test/reject/probes/review-payload-view-3-f02_write_binding_break_out.rig main
+test/reject/probes/review-payload-view-3-f02b_write_binding_break_move.rig main
+test/reject/probes/review-payload-view-3-f04_for_write_moved_out.rig main
+test/reject/probes/review-payload-view-3-f04b_for_write_break_move.rig main
 test/reject/probes/review-payload-view-4-e03_call_live_reassign.rig main
 test/reject/probes/review-payload-view-4-e04_call_live_read_owner.rig main
 test/reject/probes/review-payload-view-4-e05_branch_live_write_other.rig main
@@ -4954,6 +4958,7 @@ test/reject/probes/optwrite-review-i05-match-arm-value.rig set
 test/reject/probes/optwrite-review-j03-opt-obj.rig set
 test/reject/probes/optwrite-review-j05-generic-owned-param.rig stash
 test/reject/probes/optwrite-review-j05b-generic-owned-plain.rig stash
+test/reject/probes/optwrite-review-h04-break-value.rig set
 test/reject/probes/viewvalue-a6.rig main
 test/reject/probes/viewvalue-c2.rig main
 test/reject/probes/viewvalue-c3.rig main
@@ -5858,6 +5863,7 @@ test/reject/ownership/a_chain_over_a_slice_of_a_read_view_keeps_the_loan_of_what
 test/reject/ownership/a_header's_subject_that_is_a_part_of_a_slice_a_call_returns_over_a_local_views_the_local.rig c_slice
 test/reject/ownership/twin:_a_block_`if`_returning_a_view_of_a_local.rig f
 test/reject/ownership/twin_b6:_a_payload_of_a_made_subject_viewed_per_arm_and_kept.rig main
+test/reject/ownership/write_view_held_by_a_loop_value_stays_in_use_while_it_lives.rig main
 test/reject/ownership/a_name_a_header_binds_over_a_slice_of_a_`?String`_a_call_returns_keeps_what_that_view_sees.rig changed
 test/reject/ownership/a_name_a_header_binds_over_a_slice_of_a_`?String`_a_call_returns_keeps_what_that_view_sees.rig dropped
 test/reject/ownership/a_named_rest_has_a_loan_of_its_own,_and_a_field's_view_an_element_holds_is_still_that_view.rig rest_elem
@@ -5874,6 +5880,15 @@ test/reject/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_bran
 test/reject/ownership/a_call's_result_reached_through_a_held_write_view_keeps_its_write_loan_live;_one_made_for_the_call_is_a_read_view.rig c_first_read
 test/reject/ownership/a_call's_result_reached_through_a_held_write_view_keeps_its_write_loan_live;_one_made_for_the_call_is_a_read_view.rig c_method_read
 test/reject/ownership/a_call's_result_reached_through_a_held_write_view_keeps_its_write_loan_live;_one_made_for_the_call_is_a_read_view.rig c_pass_read
+test/reject/ownership/a_loop's_value_a_`break`_leaves_with_as_a_write_view_keeps_its_loan.rig b_direct
+test/reject/ownership/a_loop's_value_a_`break`_leaves_with_as_a_write_view_keeps_its_loan.rig b_labeled
+test/reject/ownership/a_loop's_value_a_`break`_leaves_with_as_a_write_view_keeps_its_loan.rig b_move
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_call_list
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_call_map
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_call_slice_walk
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_field_list
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_field_map
+test/reject/ownership/a_read_view_a_call_returned_or_a_field_holds_keeps_its_loan_through_a_walk.rig w_field_slice_walk
 test/reject/ownership/an_element_of_a_slice_through_a_held_write_view_keeps_a_loan_on_the_List.rig w_change
 test/reject/ownership/an_element_of_a_slice_through_a_held_write_view_keeps_a_loan_on_the_List.rig w_drop
 test/reject/ownership/an_element_of_a_slice_through_a_held_write_view_keeps_a_loan_on_the_List.rig w_find
