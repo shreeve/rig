@@ -29,7 +29,9 @@ into findings, one `CLASS ID` each:
           family). A build is made once per distinct emitted Zig, so
           placements that emit the same Zig cost one build.
   oracle  the reference ownership checker (bin/rig-oracle) over every
-          accepted program: a function it rejects is a finding (`oracle`)
+          program, both ways: a function it rejects that rig accepts is a
+          finding (`oracle`), and one it accepts that rig rejects for its
+          ownership, a false rejection or the oracle's gap (`ostrict`)
   zig     the placements of a family the spec gives one meaning must
           emit the same Zig, comments aside (`zig`, by family)
 
@@ -54,12 +56,19 @@ not list (`+ CLASS ID`) and on a line it lists that the run covered and
 no longer finds (`- CLASS ID`, to remove). It never lists a finding of
 REFUSED, which `--update` and `--apply` refuse to add. An oracle finding
 is one function's rejection, matched by its rule and message too:
-`oracle ID FUNCTION RULE L:C MESSAGE`. `--update` rewrites the lines the
+`oracle ID FUNCTION RULE L:C MESSAGE`, and `ostrict ID FUNCTION` for one
+the oracle accepts and rig rejects. `--update` rewrites the lines the
 last run's shards covered, so a fix that ends a finding removes its
 line, and a known.txt without that line is the fix's failing test.
 A line may end in `  # REASON`, one word saying why it is expected
-(`--apply FILE --reason REASON` tags the lines it adds); a line keeps its
-reason while it stays, so the lines of one cause stay countable apart.
+(`--apply FILE --reason REASON` tags the lines it adds). Every line has
+one, and only a reason known.txt's head names, the reviewed list: a new
+reason is a change to the head, which review sees, and `--update` adds no
+line, it only takes out the lines that are gone. A line keeps its reason
+while it stays, so the lines of one cause stay countable apart.
+A comparison that does not run fails as one that differs: a Zig twin
+`rig emit` gives no Zig for, a program not run in both modes, and a
+program the oracle did not read.
 The generators want what the read-view projection gives (CORE §2): a
 place reached through a read view is one, so a keep of it wants no `?`;
 a class 2 line is a missing mark.
@@ -153,7 +162,7 @@ CHECK_SECONDS = 120   # each `rig check` and `rig emit`
 RUN_SECONDS = 60      # each program's run
 STEPS = ("check", "run", "oracle", "zig")
 CHECK_CLASSES = ("0", "1", "1b", "2", "3", "4", "5", "6", "7", "8", "9", "place")
-STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "out": "run", "oracle": "oracle", "zig": "zig"}
+STEP_OF = {**{c: "check" for c in CHECK_CLASSES}, "run": "run", "out": "run", "oracle": "oracle", "ostrict": "oracle", "zig": "zig"}
 # Safety findings: known.txt never lists one. Each is fixed, or the
 # generator or the spec changes, with review.
 REFUSED = ("0", "1", "1b", "run", "out")
@@ -494,7 +503,11 @@ def run(args, rows, tmp, plain):
 
 
 def oracle(args, rows, tmp):
-    """The reference checker over the rows: id -> its DIFF lines."""
+    """The reference checker over the rows, both ways: id -> its findings,
+    (`oracle`, FUNCTION RULE L:C MESSAGE) for a function it rejects that
+    rig accepts (DIFF), and (`ostrict`, FUNCTION) for one it accepts that
+    rig rejects for its ownership (STRICTER; one rig rejects for its types
+    the oracle does not judge)."""
     got = {}
     for a in range(0, len(rows), 200):
         part = rows[a:a + 200]
@@ -505,10 +518,17 @@ def oracle(args, rows, tmp):
         p = subprocess.run([args.oracle, "--list", listing], capture_output=True, text=True, errors="replace", timeout=1800, stdin=subprocess.DEVNULL)
         t = p.stdout + p.stderr
         diffs = re.findall(r"^DIFF q(\d+) (.*)$", t, re.M)
-        if p.returncode not in (0, 1) or (p.returncode == 1 and not diffs) or not re.search(r"^oracle: \d+ programs", t, re.M):
+        strict = re.findall(r"^STRICTER q(\d+) (\S+) prod=reject ref=accept", t, re.M)
+        n = re.search(r"^oracle: (\d+) programs", t, re.M)
+        if p.returncode not in (0, 1) or (p.returncode == 1 and not diffs and not strict) or not n:
             raise SystemExit(f"rig-oracle failed (exit {p.returncode}): {t[-600:]}")
+        # A comparison that did not run fails the run, as one that differs.
+        if int(n[1]) != len(part):
+            raise SystemExit(f"rig-oracle read {n[1]} of the {len(part)} programs it was given: {t[-600:]}")
         for j, line in diffs:
-            got.setdefault(part[int(j)]["id"], []).append(" ".join(line.replace("prod=accept ref=reject ", "").split())[:300])
+            got.setdefault(part[int(j)]["id"], []).append(("oracle", " ".join(line.replace("prod=accept ref=reject ", "").split())[:300]))
+        for j, function in strict:
+            got.setdefault(part[int(j)]["id"], []).append(("ostrict", function))
         shutil.rmtree(os.path.join(tmp.dir, "p"), ignore_errors=True)
     return got
 
@@ -592,6 +612,12 @@ def judge_run(R, rows):
     names (a value only a source the loop must not read again holds); and
     a family whose placements that run do not all print the same."""
     F = {}
+    # A program the step was given that did not run in both modes is a
+    # comparison that did not run (debug against release): a finding.
+    for r in rows:
+        gone = [m for m in ("debug", "rel") if m not in R.get(r["id"], {})]
+        if gone:
+            F["run", r["id"]] = f"not run ({', '.join(gone)}): the comparison did not run"
     absent = {r["id"]: r["absent"] for r in rows if r.get("absent")}
     fam = defaultdict(dict)
     for r in rows:
@@ -628,7 +654,13 @@ def judge_zig(rows, V, args, tmp, plain):
         for r in rs:
             if r["id"] not in plain:
                 plain[r["id"]] = emit(args, r["src"], tmp, False)
-            z.append((r["mark"], plain[r["id"]] or "EMIT"))
+            z.append((r["mark"], plain[r["id"]]))
+        # A placement `rig emit` gave no Zig for is a comparison that did
+        # not run: a finding, never two empty texts that agree.
+        missing = [m for m, t in z if not t]
+        if missing:
+            F["zig", f] = f"no Zig from {', '.join(missing)}: the comparison did not run"
+            continue
         for m, t in z[1:]:
             if t != z[0][1]:
                 d = next(([a.strip(), b.strip()] for a, b in zip(z[0][1].split("\n"), t.split("\n")) if a != b), ["length"])
@@ -639,9 +671,19 @@ def judge_zig(rows, V, args, tmp, plain):
 
 # ---- Known findings ----------------------------------------------------------
 
+REASON = re.compile(r"^#   ([a-z0-9][a-z0-9.-]*)  +\S")
+
+
+def reasons(head):
+    """The reasons known.txt's head names, the reviewed list: a line's
+    reason is one of them, and a new one is a change to the head, which
+    review sees."""
+    return {m[1] for l in head if (m := REASON.match(l))}
+
+
 def read_known(path=KNOWN):
     """known.txt's findings, its comment lines (kept by --update), and
-    each tagged finding's reason."""
+    each finding's reason, which every line has, one of the head's."""
     head, found, why = [], set(), {}
     if os.path.exists(path):
         for line in open(path):
@@ -651,13 +693,17 @@ def read_known(path=KNOWN):
                 continue
             line, _, reason = line.partition("  # ")
             w = line.split(None, 1)
-            if len(w) != 2 or w[0] not in STEP_OF or (w[0] == "oracle") != (" " in w[1].strip()):
-                raise SystemExit(f"test/views/known.txt: not `CLASS ID` (`oracle ID FUNCTION RULE L:C MESSAGE`): {line.strip()}")
+            if len(w) != 2 or w[0] not in STEP_OF or (w[0] in ("oracle", "ostrict")) != (" " in w[1].strip()):
+                raise SystemExit(f"test/views/known.txt: not `CLASS ID` (`oracle ID FUNCTION RULE L:C MESSAGE`, `ostrict ID FUNCTION`): {line.strip()}")
             if w[0] in REFUSED:
                 raise SystemExit(f"test/views/known.txt lists a safety finding, which is fixed, never listed: {line.strip()}")
             found.add((w[0], w[1].strip()))
             if reason.strip():
                 why[w[0], w[1].strip()] = reason.strip()
+    ok = reasons(head)
+    bad = sorted(f"{c} {i}" + (f"  # {why[c, i]}" if (c, i) in why else "") for c, i in found if why.get((c, i)) not in ok)
+    if bad:
+        raise SystemExit(f"test/views/known.txt: {len(bad)} line(s) with no reason its head names (the reviewed list), e.g. {bad[0]}")
     return head, found, why
 
 
@@ -727,9 +773,14 @@ def update(args):
     keep = {l for l in known if not in_domain(l, domain)}
     if refuse(found):
         return 1
-    write_known(head, keep | found, why)
-    print(f"views: known.txt: {len(keep | found)} findings ({len(found - known)} added, {len(known - found - keep)} removed)")
-    return 0
+    # A line is added only with its reviewed reason (`--apply FILE
+    # --reason REASON`); --update only takes out the lines that are gone.
+    new = sorted(found - known)
+    for c, i in new[:20]:
+        print(f"views: not added: `{c} {i}` needs a reason: --apply FILE --reason REASON", file=sys.stderr)
+    write_known(head, keep | (found & known), why)
+    print(f"views: known.txt: {len(keep | (found & known))} findings ({len(known - found - keep)} removed; {len(new)} new, not added)")
+    return 1 if new else 0
 
 
 def apply(args):
@@ -741,13 +792,10 @@ def apply(args):
             (add if m[1] == "+" else rm).add((m[2], m[3].strip()))
     if refuse(add):
         return 1
-    if args.reason:
-        # A reason says why a check finding is expected; an oracle, Zig,
-        # or run finding is never tagged as one.
-        odd = sorted(l for l in add - known if l[0] not in ("2", "4", "9"))
-        for c, i in odd:
-            print(f"views: refused: --reason tags classes 2, 4, and 9 only, not `{c} {i}`", file=sys.stderr)
-        if odd:
+    # Every line added carries a reason the head names (the reviewed list).
+    if add - known:
+        if args.reason not in reasons(head):
+            print(f"views: refused: lines added need --reason REASON, one of known.txt's head: {', '.join(sorted(reasons(head)))}", file=sys.stderr)
             return 1
         why.update({l: args.reason for l in add - known})
     write_known(head, (known - rm) | add, why)
@@ -818,8 +866,8 @@ def show(args):
                 for line in (out + err).rstrip("\n").split("\n"):
                     print("#   " + line)
             F.update(judge_run(R, [r]))
-            for line in oracle(args, [r], tmp).get(r["id"], []):
-                print(f"# oracle: {line}")
+        for c, line in oracle(args, [r], tmp).get(r["id"], []):
+            print(f"# oracle: {c} {line}")
         for (c, i), t in sorted(F.items()):
             print(f"# finding: {c} {i}  # {t}")
     finally:
@@ -872,10 +920,12 @@ def shard(args):
             F.update(z)
             lap("zig")
         if "oracle" in args.steps:
-            for i, lines in oracle(args, accepted, tmp).items():
-                for line in lines:
-                    F["oracle", f"{i} {line}"] = "the reference checker rejects it"
-            domain["oracle"] = [r["id"] for r in accepted]
+            # Every program rig decided, both ways; one it rejected for its
+            # types (no ownership verdict) the oracle skips.
+            for i, lines in oracle(args, rows, tmp).items():
+                for c, line in lines:
+                    F[c, f"{i} {line}"] = "the reference checker rejects it" if c == "oracle" else "the reference checker accepts it"
+            domain["oracle"] = [r["id"] for r in rows]
             lap("oracle")
         if "run" in args.steps:
             torun = [r for r in accepted if args.set == "full" or r.get("run")]

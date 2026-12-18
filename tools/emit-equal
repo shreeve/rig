@@ -28,6 +28,9 @@ is not compared. Any other count fails, a stale entry's 0 too, so the list
 never keeps a line that no longer applies. Each function's `inline` status is
 compared as well, and printed with --inline-dump.
 
+A comparison that does not run fails: both frame reports must exist for a
+root written in both modes, and Trig must check and write its package in
+both modes, debug and --release; the roots rejected either way are counted.
 The projection changes which view a place is read through, never what the
 program does; emit writes a projected read as the bare place it was
 (`SemContext.isProjected`) and the inlining count counts it as the place
@@ -304,6 +307,7 @@ def main():
         bad = 0
         written = 0
         needs = 0
+        rejected = 0
         for i, root in enumerate(roots):
             res = {k[1:]: f.result() for k, f in jobs.items() if k[0] == root}
             shown = "trig" if root in envs else root
@@ -314,6 +318,14 @@ def main():
             # owners may differ, exactly, as a `slice-temps` one counts.
             fa, fb = res.get((True, "facts")), res.get((False, "facts"))
             frames_ok = {x["file"]: x for x in allow if x["kind"] == "frames" and shown.endswith(x["root"])}
+            # Both frame reports exist wherever both modes check: a root
+            # written either way, and Trig, which must check either way.
+            # A report missing is a comparison that did not run: it fails.
+            both = all(res[(on, rel)][1] for on in (True, False) for rel in (False, True))
+            if (fa is None or fb is None) and (both or root in envs):
+                bad += 1
+                print("%s: no frame report (`rig check --facts=frames-all`) with the rule %s: the frames are not compared"
+                      % (shown, " or ".join(m for m, f in (("on", fa), ("off", fb)) if f is None)))
             if fa is not None and fb is not None:
                 lines = [l for l in difflib.unified_diff(fa.splitlines(), fb.splitlines(), lineterm="", n=0) if not l.startswith(("---", "+++", "@@"))]
                 owners = {}
@@ -333,8 +345,16 @@ def main():
             for rel in (False, True):
                 mode = "release" if rel else "debug"
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
+                if root in envs and not (on_ok and off_ok):
+                    # Trig is built and compared in both modes, debug and
+                    # release: one it does not write is a failure, never a skip.
+                    bad += 1
+                    print("trig (%s): the rule %s writes no package:\n%s" % (mode, " or ".join(m for m, ok, err in (("on", on_ok, on_err), ("off", off_ok, off_err)) if not ok),
+                          (on_err if not on_ok else off_err)[-1500:]))
+                    continue
                 if not on_ok and not off_ok:
-                    continue  # rejected either way: nothing to compare
+                    rejected += 1  # rejected either way: nothing to compare
+                    continue
                 if on_ok and not off_ok:
                     needs += 1  # checks only with the projection: what the rule is for
                     continue
@@ -369,8 +389,8 @@ def main():
                     print("%s (%s) %s:" % (shown, mode, name))
                     for l in lines:
                         print("  " + l)
-        print("emit-equal: %d roots, %d packages compared (%d check only with the rule on), %s"
-              % (len(roots), written, needs, "EQUAL" if not bad else "%d differences" % bad))
+        print("emit-equal: %d roots, %d packages compared (%d check only with the rule on, %d rejected either way, not compared), %s"
+              % (len(roots), written, needs, rejected, "EQUAL" if not bad else "%d differences" % bad))
         return 1 if bad else 0
     finally:
         if a.keep:
