@@ -22,7 +22,6 @@ test/reject/probes/review-payload-view-3-f04b_for_write_break_move.rig main prod
 # every leaf for as long as its bindings' views live (Core s5), so a view
 # kept across loop passes keeps both unusable, though the passes
 # alternate.
-test/reject/probes/review-payload-view-4-e15_loop_hold_across.rig main prod-rejects prod-strict `keep = ?r.v[..]` held across passes of `match (!e if i % 2 == 0 else !d)`
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
@@ -266,7 +265,6 @@ test/reject/ownership/generic_value_from.rig get prod-rejects ref-gap `pick` ret
 test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
 test/reject/ownership/type_param_method_stores_argument.rig put prod-rejects ref-gap `put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`
 test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd prod-rejects ref-gap `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`
-test/behavior/ownership/last_use_of_a_view_held_across_passes_of_a_match_on_a_branch.rig main prod-rejects ref-gap cannot change `e` while a write view of it is still in use
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
