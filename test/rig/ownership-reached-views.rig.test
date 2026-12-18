@@ -601,7 +601,7 @@ test "reached view of a read-view field, or a slice of it, kept past its holder"
     hsl_fld()
     hsl_val()
 
-fail "reached view rejected where a slice of a read-view field outlives its source", "21:3: cannot reassign `t` while a read view of it is still in use", "33:3: cannot change `t` while a read view of it is still in use", "44:4: cannot drop `t` while a read view of it is still in use", "56:3: cannot reassign `ms` while a read view of it is still in use", errors: 4, whole: true
+fail "reached view rejected where a slice of a read-view field outlives its source", "29:3: cannot reassign `t` while a read view of it is still in use", "41:3: cannot change `t` while a read view of it is still in use", "52:4: cannot drop `t` while a read view of it is still in use", "64:3: cannot reassign `ms` while a read view of it is still in use", errors: 4, whole: true
   # The slice `v0.hv[1..]` keeps its loan on `t`, which the field views:
   # reassigning, changing, or dropping `t` while it lives is rejected. A
   # slice of an owned field (`?v0.name[1..]`) views `ms`, which may not be
