@@ -8288,8 +8288,11 @@ source and `if … as` do:
 | `match !e` | write views of the fields: assigning one writes the field in place |
 | `match <e` | own the fields: `e` is consumed, and what an arm does not move on is dropped at the end of the arm |
 
-A bare `match e` of a place only reads it, so moving a payload out of
-it is rejected; that takes `match <e`. So does a match of a view a call
+A bare `match e` of a place only reads it, and its bindings are for use
+([Names a header binds](#names-a-header-binds)); under `match ?e` they
+are read views of it: `y = <s` moves that view (Core §2 sentence 2), and
+`e` stays read-only while `y` is in use. A payload taken where an owner
+goes takes `match <e`. So does a match of a view a call
 returns, of a branching value, or of a field or element of either. A call's result is taken, as
 `match <e` would take it ([§7](#temporaries)): `match make()` owns its
 payloads. A binding of `match <e`
@@ -8298,7 +8301,9 @@ write view. A `Bool` is not matched with `!`: `match !flag` reads as
 negation and is rejected, as `!flag` is anywhere a `!Bool` is not
 expected. `match !e` needs a place that may be
 written, as `!e` does, and while one of its bindings is in use `e` is
-unusable. `match <e` needs a value `e` owns, not a view. A
+unusable; `y = <s` moves the binding's view into `y`, which then limits
+`e` as the binding did, until `y`'s last use. `swap(!s, none)` takes the
+value out of an optional payload. `match <e` needs a value `e` owns, not a view. A
 boxed enum is matched where the box holds it, `match b` (as `match ?b`)
 or `match !b` ([§10](#boxes-t)), and so is the value a handle holds,
 `match h`, which reads it. A write view the subject makes, a call's
@@ -8387,7 +8392,7 @@ sub main()
 ```
 
 ```error
-cannot move `b` out of `s`: `match s` reads `s`; write `match <s` to take its fields
+cannot move `b` out of `s`: `match s` reads `s`; write `+b` to copy it, or `match <s` if nothing uses `s` after (no view, closure, task or `defer` of it)
 ```
 
 ```rig
@@ -9454,6 +9459,38 @@ sub main()
 
 ```error
 cannot change `u` while a read view of it is still in use
+```
+
+Unwrapping is a read. `??`, `e?`, `if … as`, and `match` unwrap a read
+view of an optional, `?o` of an `o: R?`, to a read view of its value,
+`?R`, one level per unwrap: with `o: (R?)?`, `?o` unwrapped once is a
+`?(R?)`, and again a `?R`. Plain data is copied out: `n = ?oi ?? 0`
+copies the `Int`, since the `?` binds to `oi`. The view loans the whole
+optional while it is used, so `o = none`, `<o`, `!o`, and the end of
+`o`'s scope wait for it. A `?` written over `??`, `catch`, or `e?` goes
+on each leaf, as over a branch: `?(o ?? d)` is `?o ?? ?d`, `?(o?)` is
+`(?o)?`, and `?(oi ?? 0)` keeps a view of `oi`'s value or of `0`, so
+`oi` cannot change while it is used. Every literal is static data: a view
+of one (`?0`, `?"none"`) is a constant, which never ends. Where an owned
+`String` is expected, a literal is still a `String`.
+
+```rig
+
+obj R
+  name: String
+
+sub main()
+  o: R? = R(name: String("oh"))
+  d = R(name: String("dee"))
+  k = ?(o ?? d).name
+  oi: Int? = 7
+  n = ?oi ?? 0
+  v = ?(oi ?? 0)
+  print(k, n, v)
+```
+
+```output
+oh 7 7
 ```
 
 ### How long a view lasts
@@ -13919,9 +13956,14 @@ an optional view is expected keeps the view instead, and a binding
 with no type then reads a view of a number as the number. `catch` does
 the same for a fallible view (`(?T)!`). A `T` that does not copy, such
 as a `String` or a `List`, is not copied out: make the fallback a view,
-which gives the view, and clone that for a value of its own. Nor is a type
-parameter `T` in a generic body, which may not copy in every instance,
-as a view read where its `T` is expected is not.
+which gives the view, and clone that for a value of its own. A fallback
+made in the statement is viewed there, so the value is a view of either:
+used in its statement it works, `print(m.get(k) ?? String("none"))`, and
+kept it is rejected, since the new value ends with the statement;
+`+(m.get(k) ?? String("none"))` clones the value found or takes the new
+one. Nor is a type parameter `T` in a generic body copied out, which may
+not copy in every instance: `o ?? d` of an `o: ?(T?)` and a `d: ?T` is a
+`?T`.
 
 ```rig
 
@@ -13961,7 +14003,7 @@ sub main()
 ```
 
 ```error
-only a value that copies is copied out of a view, and a `String` owns a resource: make the fallback a view, so the result is one, and clone that for a `String` of its own: `+(names.get("a") ?? ?String("nobody"))`
+`(names.get("a") ?? String("nobody"))` may give the new value `String("nobody")`, and a view of a value made here ends with the statement: write `+(names.get("a") ?? String("nobody"))` for a value of its own
 ```
 
 ---

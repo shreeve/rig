@@ -670,3 +670,448 @@ fail "reached view rejected where a slice of a read-view field outlives its sour
 
   sub main()
     print(1)
+
+fail "a named rest has a loan of its own, and a field's view an element holds is still that view", "68:3: cannot reassign `ms` while a read view of it is still in use", "81:3: cannot reassign `ms` while a read view of it is still in use", "94:3: cannot reassign `ms` while a read view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a named rest (`..r`) has a loan
+  # of its own on what the header reads, no pointer at the subject, so an
+  # element reached through it keeps the loan (Core s3, s5); the header's
+  # loans stay pointers, so `v0.hv`, a view an element's field holds,
+  # still counts as that view, not as a view of `ms` (Core sentence 7).
+  # oracle: rest_hv accept
+  # oracle: rest_hsl accept
+  # oracle: rest_view_hv accept
+  # oracle: rest_name reject C4
+  # oracle: rest_elem reject C4
+  # oracle: rest_view_elem reject C4
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub rest_hv()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = v0.hv
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_hsl()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = v0.hv[1..]
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_view_hv()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ?ms
+      [v0, ..r] =>
+        keep = v0.hv
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_name()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = ?v0.name
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_elem()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [_, ..r] =>
+        keep = ?r[0].name
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_view_elem()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ?ms
+      [_, ..r] =>
+        keep = ?r[0].name
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub main()
+    pass
+
+test "a slice or a table walk through a read view leaves the view's loan a pointer at its holder", "alpha beta gamma delta epsilon\n1\nalpha beta gamma delta epsilon\n1\nalpha beta gamma delta epsilon\n1", whole: true
+  # The reference checker's own verdicts: a slice or a table walk through
+  # a read view gives the slice or walker a loan of its own; the view's
+  # loan stays a pointer at its holder, so a stored view copied out
+  # through the same view (`hv.s`) is that view, not a view of `h`
+  # (Core s7).
+  # oracle: e_keys accept
+  # oracle: s_mixed accept
+  # oracle: f_slice accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub use_text(v: ?String)
+    print(v)
+
+  obj HV
+    m: Map[Int, String] = Map()
+    s: ?String = "x"
+
+  obj HL
+    xs: List[String] = List()
+    s: ?String = "x"
+
+  fun mkh(t: ?String) -> HV
+    h = HV(s: t)
+    !h.m.put(1, mk())
+    <h
+
+  fun mkl(t: ?String) -> HL
+    h = HL(s: t)
+    !h.xs.push(mk())
+    <h
+
+  sub e_keys()
+    t = mk()
+    h = mkh(?t)
+    hv = ?h
+    n = 0
+    for k in ?hv.m.keys()
+      n += k
+    keep = hv.s
+    h = mkh(?t)
+    use_text(keep)
+    print(n)
+
+  sub s_mixed()
+    t = mk()
+    h = mkh(?t)
+    hv = ?h
+    n = 0
+    for e in ?hv.m
+      n += e.key
+    keep = hv.s
+    h = mkh(?t)
+    use_text(keep)
+    print(n)
+
+  sub f_slice()
+    t = mk()
+    h = mkl(?t)
+    hv = ?h
+    y = ?hv.xs[0..1]
+    n = y.len
+    keep = hv.s
+    h = mkl(?t)
+    use_text(keep)
+    print(n)
+
+  sub main()
+    e_keys()
+    s_mixed()
+    f_slice()
+
+test "a named rest of a field reached through a view leaves the view's loan a pointer at its holder", "alpha beta gamma delta epsilon\n1", whole: true
+  # The reference checker's own verdict: a named rest of `?hv.xs` gets its
+  # own loan, and `hv`'s stays a pointer at `h`, so `keep = hv.s`, a stored
+  # view copied out through the same view, is that view (Core s7).
+  # oracle: g_rest_mixed accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub use_text(v: ?String)
+    print(v)
+
+  obj HL
+    xs: List[String] = List()
+    s: ?String = "x"
+
+  fun mkl(t: ?String) -> HL
+    h = HL(s: t)
+    !h.xs.push(mk())
+    !h.xs.push(mk())
+    <h
+
+  sub g_rest_mixed()
+    t = mk()
+    h = mkl(?t)
+    hv = ?h
+    n = 0
+    match ?hv.xs
+      [_, ..rest] => n = rest.len
+      _ => n = 0
+    keep = hv.s
+    h = mkl(?t)
+    use_text(keep)
+    print(n)
+
+  sub main()
+    g_rest_mixed()
+
+fail "what is reached through a held write view keeps its write loan live; reads through it are fine", "54:9: cannot use `xs` while a write view of it is still in use", "65:9: cannot use `ms` while a write view of it is still in use", "73:9: cannot use `xs` while a write view of it is still in use", "82:9: cannot use `h.m.len` while a write view of `h` is still in use", errors: 4, whole: true
+  # The reference checker's own verdicts: what is reached through a held
+  # write view `hw` (a named rest, a slice, a table's walker) counts as a
+  # view of `hw` (Core s7), so it keeps `hw`'s write loan live; reads
+  # through `hw` meanwhile are fine.
+  # oracle: j_rest_kept_read reject C4
+  # oracle: i_write_rest_kept_read reject C4
+  # oracle: j_slice_kept_read reject C4
+  # oracle: g_walk_then_read reject C4
+  # oracle: j_rest_read_hw accept
+  # oracle: j_slice_read_hw accept
+  # oracle: g_walk_read_w accept
+  # oracle: two_reads accept
+  obj M
+    name: String
+    hv: ?String
+
+  obj HV
+    m: Map[Int, String] = Map()
+    s: ?String = "x"
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  fun mkms(t: ?String) -> List[M]
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: t))
+    !ms.push(M(name: mk(), hv: t))
+    <ms
+
+  fun mkh(t: ?String) -> HV
+    h = HV(s: t)
+    !h.m.put(1, mk())
+    <h
+
+  fun first(x: ?List[String]) -> ?String
+    ?x[0]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub j_rest_kept_read()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    match ?hw
+      [_, ..r] => keep = ?r[0]
+      _ => print("o")
+    print(xs.len)
+    use_text(keep)
+
+  sub i_write_rest_kept_read()
+    t = mk()
+    ms = mkms(?t)
+    w = !ms
+    keep: ?String = "none"
+    match ?w
+      [_, ..r] => keep = ?r[0].name
+      _ => print("o")
+    print(ms.len)
+    use_text(keep)
+
+  sub j_slice_kept_read()
+    xs = mkxs()
+    hw = !xs
+    y = ?hw[0..2]
+    keep = ?y[0]
+    print(xs.len)
+    use_text(keep)
+
+  sub g_walk_then_read()
+    h = mkh("q")
+    w = !h
+    keep: ?String = "none"
+    for e in ?w.m
+      keep = ?e.value[1..]
+    print(h.m.len)
+    use_text(keep)
+
+  sub j_rest_read_hw()
+    xs = mkxs()
+    hw = !xs
+    keep: ?String = "none"
+    match ?hw
+      [_, ..r] => keep = ?r[0]
+      _ => print("o")
+    print(hw.len)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub j_slice_read_hw()
+    xs = mkxs()
+    hw = !xs
+    y = ?hw[0..2]
+    keep = ?y[0]
+    print(hw.len)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub g_walk_read_w()
+    h = mkh("q")
+    w = !h
+    keep: ?String = "none"
+    for e in ?w.m
+      keep = ?e.value[1..]
+    print(w.m.len)
+    use_text(keep)
+
+  sub two_reads()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  sub main()
+    j_rest_read_hw()
+    j_slice_read_hw()
+    g_walk_read_w()
+    two_reads()
+
+fail "a call's result reached through a held write view keeps its write loan live; one made for the call is a read view", "43:9: cannot use `xs` while a write view of it is still in use", "50:9: cannot use `b.xs` while a write view of `b` is still in use", "57:9: cannot use `xs` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a call's result reached through a
+  # held write view `hw` counts as a view of `hw` (Core s7), so it keeps
+  # `hw`'s write loan live; a write view made for the call gives a read
+  # result.
+  # oracle: c_first_read reject C4
+  # oracle: c_method_read reject C4
+  # oracle: c_pass_read reject C4
+  # oracle: c_first_read_hw accept
+  # oracle: c_made_write accept
+  # oracle: c_two_reads accept
+  # oracle: c_task_copy accept
+  obj Box
+    xs: List[String]
+
+    fun top(?@) -> ?String
+      ?@xs[0]
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  fun first(x: ?List[String]) -> ?String
+    ?x[0]
+
+  fun firstw(x: !List[String]) -> ?String
+    ?x[0]
+
+  fun pass_s(s: ?String) -> ?String
+    s
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub c_first_read()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    print(xs.len)
+    use_text(keep)
+
+  sub c_method_read()
+    b = Box(xs: mkxs())
+    hw = !b
+    keep = ?hw.top()
+    print(b.xs.len)
+    use_text(keep)
+
+  sub c_pass_read()
+    xs = mkxs()
+    hw = !xs
+    keep = pass_s(?hw[0])
+    print(xs.len)
+    use_text(keep)
+
+  sub c_first_read_hw()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    print(hw.len)
+    use_text(keep)
+
+  sub c_made_write()
+    xs = mkxs()
+    keep = firstw(!xs)
+    print(xs.len)
+    use_text(keep)
+
+  sub c_two_reads()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  fun mkno() -> Int?
+    7
+
+  sub chg_no(x: !Int?)
+    x = mkno()
+
+  fun work_int(v: Int) -> Int
+    print(v)
+    1
+
+  sub c_task_copy()
+    no = mkno()
+    hw = !no
+    if ?hw as v0
+      j = work_int(v0)&
+      chg_no(!no)
+      print(>j)
+
+  sub main()
+    c_first_read_hw()
+    c_made_write()
+    c_two_reads()
+    c_task_copy()

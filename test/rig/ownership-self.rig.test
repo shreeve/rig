@@ -295,7 +295,7 @@ fail "self stored in argument siblings", "48:11: cannot let this call store a vi
   consumed(!h)
   temporary(!h)
 
-fail "self temporary view outlives statement", "36:5: a view of the temporary `mk()` outlives its statement", "37:5: a view of the temporary `mkh()` outlives its statement", "39:6: a view of the temporary `mkf(1) catch b` outlives its statement", errors: 3
+fail "self temporary view outlives statement", "36:5: a view of the temporary `mk()` outlives its statement", "37:5: a view of the temporary `mkh()` outlives its statement", "39:6: `(mkf(1) catch b).arr` may give the new value `mkf(1) catch b`, and a view of a value made here ends with the statement", errors: 3
   # A method called on a temporary runs on it where its statement keeps
   # it, so the view it returns may be used only within the statement
   # (Core §3): plain data, a fallible call's value, and a field holding a
@@ -337,7 +337,7 @@ fail "self temporary view outlives statement", "36:5: a view of the temporary `m
   t = (mkf(1) catch b).arr()
   print(r, s.n, t, mk().arr()[0])
 
-fail "self view of branch views it", "60:6: a view of the temporary `fails(false)` outlives its statement", "67:1: cannot assign to `a.t` while a read view of `a` is still in use", "68:1: cannot change `vs` while a read view of it is still in use", errors: 3
+fail "self view of branch views it", "60:6: `(fails(false) catch b).inner` may give the new value `fails(false)`, and a view of a value made here ends with the statement", "67:1: cannot assign to `a.t` while a read view of `a` is still in use", "68:1: cannot change `vs` while a read view of it is still in use", errors: 3
   # A `?@` method whose result may keep a view of its self views the
   # self, as `?e` does. A self that branches views each leaf it may
   # be, where it is: whether the branch is self itself, the value a

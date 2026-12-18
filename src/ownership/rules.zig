@@ -227,7 +227,7 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
                 var parts = sema.valueParts(expr);
                 while (parts.next()) |p| switch (p.via) {
                     .tail => try checkNoImplicitCopy(self, p.node, sink, top_return),
-                    .operand => try checkNoImplicitCopy(self, p.node, sink, false),
+                    .operand, .result => try checkNoImplicitCopy(self, p.node, sink, false),
                     .unwrapped => if (types.owningKind(self, ty) != null or types.carriesWriteView(self, ty)) try checkNoImplicitCopy(self, p.node, sink, false),
                 };
             },

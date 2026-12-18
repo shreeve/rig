@@ -754,11 +754,131 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     };
     if (is_view) {
         try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first", .{ name, name, name });
+    } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
+        try reportMadeLeaf(self, l, temp, m);
     } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first", .{temp});
     if (!self.last_err_kept) return;
     const h = holder orelse return;
     const hv = self.vars.items[h];
     if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it after the statement", .{hv.name});
+}
+
+/// A made leaf of a `??` or `catch` kept as a view (M3): the join, what
+/// a fix clones (the join with the path read of it, `(o ?? mk()).name`,
+/// or the `?` written over them), and whether that `?` is written.
+const MadeLeaf = struct { join: Sexp, shown: Sexp, written: bool };
+
+/// The `??` or `catch` of the statement being walked one of whose leaves
+/// (`sema.yieldedLeaves`) is a view of the value made at `pos`, with what
+/// stands over it (`MadeLeaf`); null when there is none.
+fn madeLeafOf(self: *Checker, pos: u32) Error!?MadeLeaf {
+    const m = try joinOfMadeLeaf(self, pos) orelse return null;
+    // A bare join each leaf of which is made there is one temporary, as
+    // on 0.7.5: bound to a name first, it is kept.
+    return if (!m.written and try allMade(self, m.join)) null else m;
+}
+
+/// Whether each leaf `join` may give (`sema.yieldedLeaves`) is a value
+/// made there, `?` written over it or not: none is a place or a view.
+fn allMade(self: *Checker, join: Sexp) Error!bool {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.gpa);
+    try sema.yieldedLeaves(self.gpa, self.source, join, &leaves);
+    for (leaves.items) |leaf| {
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        if (x != .list or transfer.resolvePlace(self, x) != null) return false;
+        // A call's view result, optional or fallible too, views a place.
+        var ty = types.exprType(self, x) orelse return false;
+        while (true) ty = switch (types.typeData(self, ty)) {
+            .optional => |inner| inner,
+            .fallible => |f| f.ok,
+            .read_view, .write_view, .string_view, .slice => return false,
+            else => break,
+        };
+    }
+    return leaves.items.len > 0;
+}
+
+/// `madeLeafOf`, for any join.
+fn joinOfMadeLeaf(self: *Checker, pos: u32) Error!?MadeLeaf {
+    var path: std.ArrayList(Sexp) = .empty;
+    defer path.deinit(self.gpa);
+    if (!try joinPath(self, self.cur_stmt, pos, &path)) {
+        // A `?` written over a join made whole, `?(mk() ?? "none")`.
+        const read = writtenJoinAt(self, self.cur_stmt, pos);
+        if (read == .nil) return null;
+        return .{ .join = ir.Read.operand(read), .shown = read, .written = true };
+    }
+    const join = path.items[path.items.len - 1];
+    var shown = join;
+    var i = path.items.len - 1;
+    while (i > 0) {
+        i -= 1;
+        const up = path.items[i];
+        if (up.isKind(.read) and self.source[startOf(self, up)] == '?') return .{ .join = join, .shown = up, .written = true };
+        if (!(up.isKind(.member) or up.isKind(.index)) or !std.meta.eql(ir.get(up, .object), shown)) break;
+        shown = up;
+    }
+    return .{ .join = join, .shown = shown, .written = false };
+}
+
+/// The written `?` in `node` over a `??` or `catch` that starts at `pos`;
+/// `.nil` for none.
+fn writtenJoinAt(self: *Checker, node: Sexp, pos: u32) Sexp {
+    if (node != .list) return .nil;
+    if (node.isKind(.read)) {
+        const o = ir.Read.operand(node);
+        if ((o.isKind(.@"??") or o.isKind(.@"catch")) and startOf(self, o) == pos and self.source[startOf(self, node)] == '?') return node;
+    }
+    for (node.items()) |c| {
+        const r = writtenJoinAt(self, c, pos);
+        if (r != .nil) return r;
+    }
+    return .nil;
+}
+
+/// The nodes from `node` down to a `??` or `catch` in it a leaf of which
+/// views the value made at `pos`, appended to `path`; false for none.
+fn joinPath(self: *Checker, node: Sexp, pos: u32, path: *std.ArrayList(Sexp)) Error!bool {
+    if (node != .list) return false;
+    try path.append(self.gpa, node);
+    if (node.isKind(.@"??") or node.isKind(.@"catch")) {
+        var leaves: std.ArrayList(Sexp) = .empty;
+        defer leaves.deinit(self.gpa);
+        try sema.yieldedLeaves(self.gpa, self.source, node, &leaves);
+        // A made `catch` left viewed (`ExprCheck.madeViewed`) is no `?x`.
+        for (leaves.items) |leaf| {
+            const made = if (leaf.isKind(.read)) ir.Read.operand(leaf) else if (node.isKind(.@"catch") and std.meta.eql(leaf, ir.Catch.value(node))) leaf else continue;
+            if (startOf(self, made) == pos) return true;
+        }
+    }
+    for (node.items()) |c| if (try joinPath(self, c, pos, path)) return true;
+    _ = path.pop();
+    return false;
+}
+
+/// M3: a view of `temp`, a value made in its statement as a leaf of the
+/// join `m` names, kept past the statement. Its fix is the clone of the
+/// whole join, which takes the made value and clones the rest, where the
+/// value has a clone; else the form that uses each where it is made.
+fn reportMadeLeaf(self: *Checker, l: Loan, temp: []const u8, m: MadeLeaf) Error!void {
+    const a = self.arena();
+    // A `?` written over the join is left out; a bare join is
+    // parenthesized, as `+` takes it.
+    const ext = span(self, m.shown);
+    var shown = self.source[ext.start + @intFromBool(m.written) .. ext.end];
+    if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
+    const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
+    const ty = types.exprType(self, m.join) orelse return err(self, l.pos, "{s}", .{fix});
+    const value = sema.unwrapViews(self.sema, ty);
+    if (sema.cloneable(self.sema, value) != .no) return err(self, l.pos, "{s}: write `+{s}` for a value of its own", .{ fix, shown });
+    const name = try sema.formatTypeIn(self.sema, self.arena(), value);
+    if (m.join.isKind(.@"??")) {
+        const left = ir.@"??".left(m.join);
+        const lt = span(self, left);
+        return err(self, l.pos, "{s}, and {s} `{s}` has no clone: use each where it is made, with `if {s} as c` … `else` …", .{ fix, article(name), name, self.source[lt.start..lt.end] });
+    }
+    return err(self, l.pos, "{s}, and {s} `{s}` has no clone: use each where it is made", .{ fix, article(name), name });
 }
 
 /// A statement's temporary, made since there were `depth` vars, that

@@ -22,6 +22,30 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
   Syntax changes still planned, such as options by name, are under
   "Language" below.
+- **After 0.7.6: technical debt** (owner, 2026-12-18). Six items
+  named on 2026-12-17, each fixed or decided before 0.9's freeze:
+  1. The checker rewrites a program while checking it (chains become
+     loops), then undoes the rewrite and checks again. Each redo must
+     reset several caches (`arg_types`, the closure memo, the
+     fallbacks); 0.7.5 fixed the loop-chain case (#1547). Make undo
+     provably restore everything, or stop rewriting during a check.
+  2. Test expectations changed to match the checker: #1537 changed
+     the generator's verdicts on 16 cases, citing CORE §5. Review each
+     such change against CORE, and keep the reference checker's gaps
+     ([ORACLE-GAPS-076](history/records/2026-12/v075-plan/ORACLE-GAPS-076.md))
+     falling.
+  3. The allocator's `half` change is the cost-free part of a fix:
+     the two fuller versions were about 2% slower. Its tests share
+     process-wide state, and its settings (4×, 8 MiB, 64 MiB) were
+     measured on two machines only.
+  4. Scheduler tests that fail under heavy load but pass alone: 0.7.5
+     reworked two (#1548), and `cli.preempt_align` missed its timing
+     once under load on 12-18. Make them reliable under load.
+  5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.6
+     removes the mode last; until then it is no full comparison.
+  6. Dead variables the generated code still has after the tmp-slots
+     PR, for calls through function values and fallible views: two
+     spellings of one program emit slightly different code.
 - **0.8, std.** std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
   characters escaped when text is printed nested.

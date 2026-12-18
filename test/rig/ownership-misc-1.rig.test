@@ -3501,10 +3501,10 @@ fail "coalesce jump owning place", "11:7: `o` owns a `Res?`, which can't be copi
 
   print(first(Res(id: 1)))
 
-fail "coalesce jump viewed optional", "9:7: a view cannot give up the resource inside it; make a view of the value inside with `if o as value`", "13:7: a view cannot give up the resource inside it; make a view of the value inside with `if !o as value`", "22:5: a view cannot give up the resource inside it; make a view of the value inside with `if view(?h) as value`"
+fail "coalesce jump viewed optional", "13:7: a view cannot give up the resource inside it; make a view of the value inside with `if !o as value`", errors: 1
   # `x ?? return` hands over the optional's value only when `x` owns it.
-  # Through a view of an optional the handle inside still belongs to the
-  # viewed place, so taking it out would free it twice.
+  # Through a write view the handle inside still belongs to the viewed
+  # place; through a read view, `n` views it (Core sentence 4).
 
   obj N
     v: Int
@@ -3524,6 +3524,44 @@ fail "coalesce jump viewed optional", "9:7: a view cannot give up the resource i
   take_read(?h)
   take_write(!h)
   n = view(?h) ?? return
+  print(n.v)
+
+test "coalesce jump through a read view views the handle", release: true, '''
+  1
+  1
+  false
+  true
+'''
+  # The value of an optional a read view views is a view (Core sentence
+  # 4): `n` views the handle inside, which stays `h`'s, and nothing is
+  # given up; `h` is free to change once `n` is no longer used.
+
+  obj N
+    v: Int
+
+  sub take_read(o: ?*N?)
+    n = <o ?? return
+    print(n.v)
+
+  fun view(o: ?*N?) -> ?*N?
+    o
+
+  h: *N? = *N(v: 1)
+  take_read(?h)
+  n = view(?h) ?? return
+  print(n.v)
+  print(h == none)
+  h = none
+  print(h == none)
+
+fail "coalesce jump through a read view keeps the place read", "7:1: cannot reassign `h` while a read view of it is still in use"
+  obj N
+    v: Int
+
+  h: *N? = *N(v: 1)
+  o = ?h
+  n = <o ?? return
+  h = none
   print(n.v)
 
 test "coalesce view jump", '''
@@ -6257,7 +6295,7 @@ fail "labeled break carries move", "use of `rc` after move"
       break $outer
   print(rc.payload)
 
-fail "a view of a branch of places", "37:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "44:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b)[0].o`", "57:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "71:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b).o`", "76:15: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "81:9: cannot make a view of `o ?? !d`: it may be `o`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?o ?? !d`", errors: 6
+fail "a view of a branch of places", "37:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "44:9: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b)[0].o`", "57:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "71:11: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!(!a if c else !b).o`", "76:15: cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`", "81:9: a view cannot give up the write view inside it; make a view of the value inside with `if o as value`", errors: 6
   # A branch is a value, never a place: a view (`?` or `!`) of a branch
   # (`a if c else b`, `a ?? b`, `e catch h`, `e?`, `e!`), or of a path
   # of fields, elements, and method calls from one, stands only where
@@ -6347,10 +6385,14 @@ fail "a view of a branch of places", "37:9: cannot make a write view of `a if c 
 
   pass
 
-fail "a view of a branch names the owner", "10:11: cannot make a view of `o?`: it may be `o`, a value a name holds, which a view of the branching value would copy; make a view of", errors: 1
-  # A view of a branching value that may be a value a name holds would
-  # view a copy of it: make a view of each branch instead. `?(a if c
-  # else b)` is that already, `?a if c else ?b`; `?o?` is not.
+test "a view of what an optional unwraps", release: true, '''
+  4
+  x
+  4 none 1
+'''
+  # A `?` written over a value that branches goes on each leaf (Core
+  # §3): `?(a if c else b)` is `?a if c else ?b`, and `?o?` views the
+  # value `o` holds (Core sentence 4), so `o` stays read while it is used.
 
 
   fun size(s: ?String) -> Int
@@ -6364,7 +6406,16 @@ fail "a view of a branch names the owner", "10:11: cannot make a view of `o?`: i
   b = String("bb")
   c = true
   print(size(?(a if c else b)))
-  print(size(?a if c else ?b), g(none))
+  print(size(?a if c else ?b), g(none), g(String(" x ")))
+
+fail "a view of what an optional unwraps keeps it read", "4:3: cannot reassign `o` while a read view of it is still in use"
+  fun g() -> Int?
+    o: String? = String("x")
+    k = ?o?
+    o = none
+    k.len
+
+  print(g())
 
 test "a view of each branch", release: true, '''
   13
@@ -8723,9 +8774,12 @@ fail "print slice view", "11:15: cannot change `v` while a read view of it is st
   t = String(w[..], bump(!w))
   print(t)
 
-fail "propagate none owning binding", "8:7: a view cannot give up the resource inside it; make a view of the value inside with `if m as value`"
-  # `m?` hands over the handle inside `m`, and a view cannot give up
-  # what it holds.
+test "propagate none through a read view", release: true, '''
+  none
+  5
+'''
+  # `m?` through a read view of an optional is a view of the handle
+  # inside (Core sentence 4): `b` views it, and nothing is given up.
 
   obj Wrap
     n: Int
@@ -8736,6 +8790,21 @@ fail "propagate none owning binding", "8:7: a view cannot give up the resource i
 
   w: *Wrap? = none
   print(g(?w))
+  v: *Wrap? = *Wrap(n: 5)
+  print(g(?v))
+
+fail "propagate none through a read view keeps the place read", "8:3: cannot reassign `w` while a read view of it is still in use"
+  obj Wrap
+    n: Int
+
+  fun g() -> Int?
+    w: *Wrap? = *Wrap(n: 1)
+    m = ?w
+    b = m?
+    w = none
+    b.n
+
+  print(g())
 
 fail "propagate none owning binding ownership", "8:7: `m` is a `*Wrap?` handle, which can't be copied by `=`: write `<m` to move it, `+m` for another handle, or `?m` to view it"
   # `m?` hands over the handle inside `m`: an owning binding is moved,

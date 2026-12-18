@@ -2427,7 +2427,7 @@ test "review-copies-2-q05e-catch-copyout-view-of-temp", "tmp 7"
   v: N = get(?N(s: "tmp", k: 7), true) catch ?b
   print(v.s, v.k)
 
-fail "review-copies-2-q05f-catch-handler-temp", "a view of the temporary `N(s: \"tmp\", k: 7)` outlives its statement, which drops it; bind the value to a name first"
+fail "review-copies-2-q05f-catch-handler-temp", "13:27: `(get(?a, false) catch ?N(s: \"tmp\", k: 7))` may give the new value `N(s: \"tmp\", k: 7)`, and a view of a value made here ends with the statement"
   error Bad
     oops
 

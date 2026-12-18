@@ -2037,11 +2037,14 @@ const Lowerer = struct {
                     // the views the header reads it through are on what
                     // the slice views, and an element reached through it
                     // carries them (Core s3, s5), as a slice a call
-                    // returned does (`unpointViews`). A rest that binds no
-                    // name (`[v0, ..]`) is no slice: the loans still point
-                    // at the subject, so a copy of a view an element's
-                    // field holds carries what that holds (`storedCopy`).
-                    if (rest and !unnamed(leaf, self.src)) self.unpointViews(h.v, 8);
+                    // returned does. The rest gets a loan of its own on
+                    // each of those places, no pointer at its holder
+                    // (`ownLoans`); the header's loans stay pointers, so a
+                    // copy of a view an element's field holds (`v0.hv`,
+                    // `storedCopy`) still carries what that holds, not the
+                    // subject. A rest that binds no name (`[v0, ..]`) is
+                    // no slice.
+                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| try self.ownLoans(r, h.v, h.pos);
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -2586,7 +2589,16 @@ const Lowerer = struct {
         const x = try self.newBlock();
         try self.branch(ok, other);
         self.cur = ok;
-        try self.storeLeaf(j, v, left);
+        if (if (self.read_leaves.get(j) == null) try self.viewsMadeLeft(e, left, v) else null) |ty| {
+            // The value a made left gives, viewed (`?mk() ?? r` is): a
+            // temporary of its statement, held where its error is
+            // (`errorSlot`), which the result views (Core §3), so a view
+            // of it kept past the statement outlives it.
+            const h = try self.newVar("temporary", ty, true, pos);
+            try self.regions.items[self.regions.items.len - 1].vars.append(self.a, h);
+            try self.store(h, v, pos);
+            try self.store(j, try self.viewPlace(.{ .root = h, .path = &.{}, .ty = ty }, .read, left, ty), pos);
+        } else try self.storeLeaf(j, v, left);
         try self.goto(x);
         self.cur = other;
         // The fallback is no statement of its own (Core §3), as an `if`
@@ -2598,6 +2610,22 @@ const Lowerer = struct {
         if (binds) try self.popRegion(pos);
         try self.goto(x);
         self.cur = x;
+    }
+
+    /// The value `left`, a result made in the statement (held in `v`),
+    /// gives, where `e`, a `catch` of it, gives a read view of that value
+    /// (`mk() catch r`, `r: ?R`), not the value, outside any read of the
+    /// join in place (`storeLeaf`); null for any other.
+    fn viewsMadeLeft(self: *Lowerer, e: Sexp, left: Sexp, v: ?VarId) Error!?TypeId {
+        if (!e.isKind(.@"catch") or v == null) return null;
+        const viewed = switch (self.ctx.types.get(try self.typeOf(e))) {
+            .read_view => |t| t,
+            else => return null,
+        };
+        return switch (self.ctx.types.get(try self.typeOf(left))) {
+            .fallible => |f| if (f.ok == viewed) viewed else null,
+            else => null,
+        };
     }
 
     /// The hidden `E?` of a fallible call's statement, `E` the call's set
@@ -2734,6 +2762,13 @@ const Lowerer = struct {
             .read, .write => {
                 const operand = ir.get(e, .operand);
                 if (k == .write) return try self.viewPlace(try self.writePlace(operand), .write, e, try self.typeOf(e));
+                // A written `?-1` views a number literal, which lives for
+                // the whole program (Core s7), as `?1` does; a bare `-1`
+                // given as a view argument is still made in its statement.
+                if (operand.isKind(.neg)) {
+                    const n = ir.get(operand, .operand);
+                    if (n == .src and self.ctx.symbolOf(n) == null) return null;
+                }
                 const p = try self.place(operand) orelse blk: {
                     if (isBranching(operand)) return abstain("a view of a branching value (Core §3, planned)");
                     const t = try self.eval(operand, .take, null) orelse return null;
@@ -2912,11 +2947,10 @@ const Lowerer = struct {
             .inst => return abstain("compile-time arguments"),
             .kwarg => return abstain("a keyword argument out of place"),
             .@"while", .@"for" => {
-                // A loop that `break` leaves with a value (SPEC §6); a
-                // write view's value is read through there.
-                var ty = try self.typeOf(e);
-                if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
-                const t = try self.temp(ty, pos);
+                // A loop that `break` leaves with a value (SPEC §6). A
+                // write view it leaves with stays one, with its loan,
+                // while what takes the loop's value lives (Core s1, s7).
+                const t = try self.temp(try self.typeOf(e), pos);
                 if (k == .@"while") try self.whileStmt(e, t) else try self.forStmt(e, t);
                 return t;
             },
@@ -2925,9 +2959,7 @@ const Lowerer = struct {
             .labeled => {
                 const inner = ir.Labeled.stmt(e);
                 if (!inner.isKind(.@"while") and !inner.isKind(.@"for")) return abstain("a labeled value that is no loop");
-                var ty = try self.typeOf(inner);
-                if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
-                const t = try self.temp(ty, pos);
+                const t = try self.temp(try self.typeOf(inner), pos);
                 self.label = leafText(ir.Labeled.label(e), self.src);
                 if (inner.isKind(.@"while")) try self.whileStmt(inner, t) else try self.forStmt(inner, t);
                 return t;
@@ -3709,7 +3741,14 @@ const Lowerer = struct {
             // `?r.hv` of a field declared as a read view is the copy
             // `r.hv` is (Core sentence 4).
             const stored = self.declaresReadView(p.ty) and storedCopy(p);
+            // A slice through a read view of a List or an array
+            // (`?vw[0..]`) views that place's elements, not the place
+            // (Core §4, s7): it gets a loan of its own on them, which the
+            // step into an element keeps (`ownLoans`, as for a slice a
+            // call returns). `vw`'s own loan stays a pointer. A slice
+            // reaches this branch only through a read view.
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
+            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.ownLoans(t, p.root, pos);
             return t;
         }
         const deref = p.via == .write or (!p.slice and self.isWriteRef(p.ty));
@@ -3732,6 +3771,10 @@ const Lowerer = struct {
                 .reserved => .reserve,
             },
         } });
+        // A slice of a List or an array through a write view
+        // (`?hw[1..]`) views what `hw` views the elements of: it gets a
+        // loan of its own on that, as through a read view (`ownLoans`).
+        if (p.slice and p.via == .write and mode == .read and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.ownLoans(t, p.root, pos);
         return t;
     }
 
@@ -4544,11 +4587,21 @@ const Lowerer = struct {
         };
         // A slice the call returns views the elements of what its
         // arguments view, so a view reached through it carries their
-        // loans (Core s7): a loan the result carries is on those
+        // loans (Core s7): the result gets a loan of its own on those
         // elements, not a pointer at their holder that the step into an
-        // element leaves out.
-        if (result != null and self.slicesOf(rt)) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-            if (std.mem.findScalar(VarId, whole.no_result, v) == null) self.unpointViews(v, 8);
+        // element leaves out (`ownLoans`).
+        // So does a walker a Map or a Set gives (`items`, `keys`,
+        // `values`, what a `for` over a table walks) when what the table
+        // holds holds no views: each item views the table's own storage.
+        // Any other result reached through a named write view (`first(?hw)`)
+        // counts as a view of it, and keeps its write loan live (Core s7;
+        // `heldLoans`); one made for the call (`f(!xs)`) is no such view.
+        if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) {
+            for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
+            };
+        } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
         };
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
@@ -4626,21 +4679,138 @@ const Lowerer = struct {
         };
     }
 
-    /// The loans of the views `v` was made from, through copies of it,
-    /// are on what those views see: a slice a call returned carries
-    /// them onto its elements (`call`).
-    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) void {
-        if (depth == 0) return;
+    /// Whether call `e`, with result type `rt`, is a method of a Map or a
+    /// Set that gives a value walking it (an `Items`, not a view, an
+    /// optional, or plain data), of a table whose keys and values hold no
+    /// views: what the walker's items view is then the table's own
+    /// storage, never a view stored there.
+    fn walksOwnTable(self: *Lowerer, e: Sexp, rt: TypeId) Error!bool {
+        const callee = self.ctx.calleeOf(e);
+        if (!callee.isKind(.member)) return false;
+        if (self.ctx.types.get(rt) != .parameterized_nominal) return false;
+        if (!(try self.kinds.of(rt)).holds_views) return false;
+        const recv_ty = sema.unwrapViews(self.ctx, self.ctx.typeOf(ir.Member.object(callee)) orelse return false);
+        const pn = switch (self.ctx.types.get(recv_ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => return false,
+        };
+        for (pn.args) |a| if ((try self.kinds.of(a)).holds_views) return false;
+        // `Map`, `Set`, `HashMap`, `HashSet`: std.prelude's objects over
+        // one of the built-in tables (`sema.isHashTable`).
+        const decl = sema.nominalDecl(self.ctx, recv_ty) orelse return false;
+        var ctx = decl.ctx;
+        var sym = decl.symbol();
+        if (sema.isAlias(sym)) {
+            if (sym.from.module_id == 0) return false;
+            const foreign = ctx.foreign_semas.get(sym.from.module_id) orelse return false;
+            ctx = foreign;
+            sym = foreign.symbols.items[sym.from.sym];
+        }
+        for (sym.fields orelse &.{}) |f| {
+            if (f.is_method or f.is_variant) continue;
+            switch (ctx.types.get(f.ty)) {
+                .parameterized_nominal => |fp| if (sema.isHashTable(ctx, fp.sym)) return true,
+                else => {},
+            }
+        }
+        return false;
+    }
+
+    /// The loans of the views `v` was made from, each once: through
+    /// copies of it, through a view made through a view (`?hw` of
+    /// `hw = !xs`), and through the arguments a call's result carries
+    /// (`pass_xs(vw)`). A caller's own (`external`) are left out. Those
+    /// a named write view holds (`hw`'s) go in `held` too. The walk has
+    /// no depth limit: each var is walked once (twice if it is first
+    /// reached outside a named write view, then inside one), so a chain
+    /// of any length reaches what it starts from.
+    fn viewLoans(self: *Lowerer, v: VarId, out: *std.ArrayList(core.LoanId), held: *std.ArrayList(core.LoanId)) Error!void {
+        var seen: std.ArrayList(u64) = .empty;
+        try self.viewLoansFrom(v, false, out, held, &seen);
+    }
+
+    fn viewLoansFrom(self: *Lowerer, v: VarId, in_held: bool, out: *std.ArrayList(core.LoanId), held: *std.ArrayList(core.LoanId), seen: *std.ArrayList(u64)) Error!void {
+        const vr = self.f.vars.items[v];
+        // A value that holds no view (an Int copied out, `v0`) carries no
+        // loan of what it was copied from.
+        if (!vr.holds_views) return;
+        const h = in_held or (!vr.hidden and vr.kind == .write_view);
+        const key = @as(u64, v) * 2;
+        if (std.mem.findScalar(u64, seen.items, key + 1) != null) return;
+        if (!h and std.mem.findScalar(u64, seen.items, key) != null) return;
+        try seen.append(self.a, key + @intFromBool(h));
         for (self.f.blocks.items) |b| for (b.ops.items) |op| {
             if (op.def != v) continue;
             switch (op.what) {
                 .view => if (op.loan) |l| {
-                    if (!self.f.loans.items[l].external) self.f.loans.items[l].pointer = false;
+                    const loan = self.f.loans.items[l];
+                    if (!loan.external) {
+                        if (std.mem.findScalar(core.LoanId, out.items, l) == null) try out.append(self.a, l);
+                        if (h and std.mem.findScalar(core.LoanId, held.items, l) == null) try held.append(self.a, l);
+                    }
+                    // Through a view of a closure (`h = ?g`), a call
+                    // reaches what the closure captured (`.make` below).
+                    if (op.reads.len == 1 and (loan.deref or fnTypeIn(self.ctx, self.f.vars.items[op.reads[0]].ty) != null)) try self.viewLoansFrom(op.reads[0], h, out, held, seen);
                 },
-                .copy => if (op.reads.len == 1 and !op.carry) self.unpointViews(op.reads[0], depth - 1),
-                .move => if (op.moves.len == 1) self.unpointViews(op.moves[0], depth - 1),
+                .copy => if (op.reads.len == 1 and !op.carry) try self.viewLoansFrom(op.reads[0], h, out, held, seen),
+                .move => if (op.moves.len == 1) try self.viewLoansFrom(op.moves[0], h, out, held, seen),
+                .call => for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
+                    if (std.mem.findScalar(VarId, op.no_result, a) == null) try self.viewLoansFrom(a, h, out, held, seen);
+                },
+                // A closure made with its captures (`|?hw| ...`): what a
+                // call of it returns views what they view (Core §7, s7).
+                .make => if (fnTypeIn(self.ctx, vr.ty) != null) for ([_][]const VarId{ op.reads, op.moves }) |g| for (g) |a| {
+                    try self.viewLoansFrom(a, h, out, held, seen);
+                },
                 else => {},
             }
+        };
+    }
+
+    /// `r` views the elements of what the views `from` was made from
+    /// view (a slice, a rest, a table's walker): it gets a loan of its
+    /// own on each place a pointer loan of theirs is on, no pointer at
+    /// its holder, so what it reaches keeps it. The views' own loans
+    /// stay pointers, for every other use of them (Core s7: a stored
+    /// view copied out through the same view is that view).
+    fn ownLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
+        var loans: std.ArrayList(core.LoanId) = .empty;
+        var held: std.ArrayList(core.LoanId) = .empty;
+        try self.viewLoans(from, &loans, &held);
+        for (loans.items) |l| if (self.f.loans.items[l].pointer) {
+            var own = self.f.loans.items[l];
+            own.pointer = false;
+            own.pos = pos;
+            // A write loan a named write view holds stays a write loan:
+            // what is reached through `hw` counts as a view of `hw`, and
+            // keeps it, and so its write loan, live (Core s7); reads
+            // through `hw` meet no loan on what it views. A write view
+            // made for a call (`f(!rows[0])`) gives a result that holds
+            // no write view a read loan (Core s7).
+            const rv = self.f.vars.items[r];
+            const kept = std.mem.findScalar(core.LoanId, held.items, l) != null;
+            if (own.mode != .read and !kept and !(rv.kind == .write_view or rv.holds_writes)) own.mode = .read;
+            try self.f.loans.append(self.a, own);
+            const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
+            try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
+        };
+    }
+
+    /// `r`, a call's result, counts as a view of each named write view
+    /// it is reached through from `from` (Core s7): it gets a write loan
+    /// of its own on what that view's write loans are on, which the call's
+    /// read result leaves out, so the view stays live while `r` does. The
+    /// loan points as the view's does.
+    fn heldLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
+        var loans: std.ArrayList(core.LoanId) = .empty;
+        var held: std.ArrayList(core.LoanId) = .empty;
+        try self.viewLoans(from, &loans, &held);
+        for (held.items) |l| if (self.f.loans.items[l].mode != .read) {
+            var own = self.f.loans.items[l];
+            own.pos = pos;
+            try self.f.loans.append(self.a, own);
+            const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
+            try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
         };
     }
 

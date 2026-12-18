@@ -489,6 +489,10 @@ pub const Checker = struct {
     /// one per part (`Projection.distributeArgs`): viewed for the call,
     /// with no `?` written, so a result kept that views one asks for it.
     bare_parts: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// Each `??` and `e?` a written `?` reaches (`Projection.spread`):
+    /// through a read view it unwraps to a view of the value inside, plain
+    /// data too (`ExprCheck.unwrapThrough`), as `?(oi ?? 0)` views `oi`'s.
+    viewed_unwraps: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// With the projection on, each header's subject (`Projection.madeBase`):
     /// one reached through a view a made value holds is left as written.
     header_subjects: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
@@ -1008,6 +1012,7 @@ pub const Checker = struct {
         self.projections.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
+        self.viewed_unwraps.deinit(a);
         self.header_subjects.deinit(a);
         self.group_uses.deinit(a);
         self.spreads.deinit(a);
