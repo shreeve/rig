@@ -5902,3 +5902,6 @@ test/reject/ownership/H1:_a_returned_bare_`mk()_catch_r`.rig pick
 test/reject/ownership/H1:_a_pushed_bare_`mk()_catch_r`.rig fill
 test/reject/ownership/a_made_fallback_through_a_read_view_of_an_owned_optional,_kept.rig show
 test/reject/ownership/a_kept_view_of_a_made_`[a,_b]`.rig main
+test/reject/ownership/a_kept_view_of_a_variant_made_with_a_payload.rig main
+test/reject/ownership/coalesce_jump_through_a_read_view_keeps_the_place_read.rig main
+test/reject/ownership/propagate_none_through_a_read_view_keeps_the_place_read.rig g
