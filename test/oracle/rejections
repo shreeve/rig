@@ -1912,6 +1912,7 @@ target.name_compound.plain.read main
 target.name_compound.ternary.grow main
 target.name_compound.ternary.move main
 target.name_compound.ternary.read main
+test/reject/ownership/a_read_match's_copy_of_a_field's_view_still_views_what_the_subject_views.rig bad
 test/reject/ownership/generic_value_from.rig first
 test/reject/ownership/generic_value_from.rig mk
 test/reject/ownership/generic_value_from.rig payload
