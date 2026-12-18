@@ -22,7 +22,11 @@ echo "ripsaw: job 7 waits for memory: a task may need 8.0 GiB (--memory-need, el
 [[ -e ${FAKE_LATE:-/nonexistent} && $* == *" check "* ]] && { echo "ripsaw: timeout" >&2; exit 124; }
 "$@"
 EOF2
-chmod +x r/fake/zig r/bin/rig r/bin/rig-oracle r/fake/ripsaw
+# On Linux the runner puts tools/no-swap before a build it gives the pool;
+# one that runs its command stands for it.
+mkdir -p r/tools
+printf '#!/bin/sh\nexec "$@"\n' >r/tools/no-swap
+chmod +x r/fake/zig r/bin/rig r/bin/rig-oracle r/fake/ripsaw r/tools/no-swap
 cat >r/test/rig/notice.rig.test <<'EOF2'
 fail "rejected", "no"
   x
