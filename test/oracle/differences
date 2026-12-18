@@ -1,23 +1,12 @@
-# Whether a `match !e` payload binding, a write view of the payload, may
-# be moved into a local (`y = <s`): SPEC §7 moves a write view with `<w`,
-# and the compiler reads `<s` as moving out of `e`.
-test/reject/probes/review-take-p15.rig main prod-rejects core-gap `y = <s` of a `match !e` payload binding
-
 # A view of a write-view binding (`if !o as w`, `match !e`) is a loan on
 # the binding, which ends with its scope (INTERNALS "Binding access");
 # the view also keeps the binding's own loan on what it views, which is
 # enough to keep that value from changing while the view lives (Core s7).
 test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main prod-rejects prod-strict `w = !p[0..1]` of a `match !o` binding re-points `w` past the arm
-
-# A view of a write-view binding moved out of its construct keeps what
-# it views read-only (Core s6): `!v.clear()` while `r`, a write view of an
-# element of `v`, is printed after, frees what `r` views. The oracle does
-# not keep the loan through `break <t`.
-
-# A match of a branch of write views (`match (!e if c else !d)`) views
-# every leaf for as long as its bindings' views live (Core s5), so a view
-# kept across loop passes keeps both unusable, though the passes
-# alternate.
+test/reject/ownership/a_nested_match_!s_binding_moved_into_an_outer_`y`_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <t` of a `match !s` binding nested in a `match !e` arm: the view stays held to `s` (CORE §2 sentence 2, planned)
+test/reject/ownership/a_nested_match_!x_of_an_`if_!o_as_x`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !x` of an `if !o as x` binding: the view stays held to `x` (CORE §2 sentence 2, planned)
+test/reject/ownership/a_nested_match_!t_of_a_`for_t_in_!v`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !t` of a `for t in !v` binding: the view stays held to `t` (CORE §2 sentence 2, planned)
+test/reject/ownership/a_bare_match's_`<t`_into_a_view_parameter_is_a_view_of_`e`.rig main prod-rejects prod-strict `look(<t)` of a bare `match e` binding, which is for use (the owner's place), not a view `<` moves (CORE §2 sentence 4)
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
@@ -289,9 +278,7 @@ doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`on
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 static.discard.write_view run prod-rejects ref-gap bare use of write view `w` in binding would copy it, and a write view never copies
 static.discard.destructure_write run prod-rejects ref-gap bare use of write view `d1` in binding would copy it, and a write view never copies
-shared.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
-drop.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`

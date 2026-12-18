@@ -2100,6 +2100,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
     switch (at) {
         .read_view, .write_view => |inner| if (CompatCheck.compatible(self.ctx, inner, expected)) {
             if (try PatternCheck.payloadViewTaken(self, e, "move")) return;
+            if (try PatternCheck.payloadOwnerHint(self, e)) return;
             // A bounded `T` copies only where its bounds name `Copy`.
             switch (self.ctx.types.get(inner)) {
                 .type_var => |param| if (sema.checkedByBounds(sema.symbolAt(self.ctx, param).*))
@@ -3021,15 +3022,29 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     };
     // A name whose header reads another header's name is a part of what
     // that one reads.
-    const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, n.by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
-    const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(n.by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, n.by.at) });
+    // A bare match's binding of a name another header bound (`match x`
+    // of `if o as x`) is for use whatever that header writes: the `?`
+    // goes on the match.
+    const by = if (try bareMatchOver(self, sema.pathRoot(of), n.by)) |m| m else n.by;
+    const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
+    const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, by.at) });
     const marked = try a.print("`?{s}`", .{shown});
     // A part of a view a call returns (`pass(xs)[0]`) is a place of what
     // the view views, which the header's `?` keeps as well.
     const by_header = !n.by.own or call_view;
-    const header = if (by_header) try a.print("`{s}`", .{try headerMarked(self, n.by)}) else "";
+    const header = if (by_header) try a.print("`{s}`", .{try headerMarked(self, by)}) else "";
     const fix = if (!by_header) marked else if (n.marks) try a.print("{s}, or {s}", .{ marked, header }) else header;
     try self.ctx.errAtEdits(n.leaf, row, &edits, "`{s}` is for use: {s}; to keep {s} {s}, write {s}", .{ name, reads, what, where, fix });
+}
+
+/// The bare match whose binding `root` is, as an unmarked read of its
+/// subject, when the read `by` names another header: that header's `?`
+/// leaves the binding for use.
+fn bareMatchOver(self: *Checker, root: Sexp, by: Unmarked) Error!?Unmarked {
+    if (!try PatternCheck.forUsePayload(self, root)) return null;
+    const h = self.header_names.get(self.ctx.symbolOf(root) orelse return null) orelse return null;
+    if (h.form != .match or CompatCheck.sameSite(h.subject, by.header.subject)) return null;
+    return .{ .at = h.subject, .header = h, .own = false };
 }
 
 /// Whether place `e` is a part of a read view a call returns, which views
@@ -3606,7 +3621,10 @@ fn portAsInt(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bo
 pub fn ownerHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error![]const u8 {
     if (expected != self.t().string_id) return "";
     if (actual != self.t().string_view_id and actual != self.t().static_id) return "";
-    return self.ctx.arena.allocator().print("; a `String` owns its text: write `String({s})` to copy it, or declare the place `?String` to only read it", .{try plainText(self, e)});
+    // A bare match's binding is the owner's place, which `<` does not
+    // move: the copy reads it bare.
+    const shown = if (e.isKind(.move) and try PatternCheck.forUsePayload(self, ir.Move.operand(e))) ir.Move.operand(e) else e;
+    return self.ctx.arena.allocator().print("; a `String` owns its text: write `String({s})` to copy it, or declare the place `?String` to only read it", .{try plainText(self, shown)});
 }
 
 /// Why a `?String` is not a `Static`, and the way out, when `actual`

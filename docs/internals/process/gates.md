@@ -52,6 +52,11 @@ in `.swarm/times`.
 | **loco light gate** | from `~/Data/Code/loc`, pulled: `LIGHT_NO_CPUQ=1 LIGHT_TREES="F/trig F/rig" rig/tools/light RIG=/path/to/bin/rig`, through `ripsaw run`, over frozen exports (below) | Mac, about 2 min (more under load) | `GREEN`: 122 runs equal to the Rust loc's |
 | **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | the Mac (the guards count instructions with macOS's `/usr/bin/time -l`), minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline; json's program does not compile under 0.7's text rules yet (0.7.6 fixes it) |
 
+On the Mac the core and `all` queue `oracle.trig` (the oracle over
+Trig, 48G) only with `TRIG` set; without it the run prints `oracle.trig:
+not run here`. A release or merge gate taken from a Mac core alone is
+then not complete: burst's `oracle` area must pass too.
+
 loco's light gate counts lines in Rig's and Trig's trees as well as its
 own, and a live checkout changes under it while other sessions write
 there, so a run can differ from the Rust loc's for that reason alone.

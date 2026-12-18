@@ -1,0 +1,215 @@
+# Views of joins: `?(a if c else b)`, `?(o ?? d)`, `?(f() catch d)`, `?o?`, and a
+# header's subject. A view of a join views every leaf (Core §3); a made
+# leaf is a temporary of its statement (Core s7). The reference checker's
+# verdicts are the `# oracle:` lines (BRIEF-joins, 0.7.6).
+
+fail "a read view of a join loans every leaf, and a made leaf ends with its statement", "41:3: cannot reassign `a` while a read view of it is still in use", "48:3: cannot reassign `b` while a read view of it is still in use", "62:9: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first", "68:3: cannot reassign `oi` while a read view of it is still in use", "82:3: cannot reassign `o` while a read view of it is still in use", "89:3: cannot reassign `d` while a read view of it is still in use", "94:9: a view of the temporary `get(yes())` outlives its statement, which drops it: write `+(get(yes()) catch d)` for a value of its own", "99:9: a view of the temporary `get(yes())` outlives its statement, which drops it: write `+(get(yes()) catch d)` for a value of its own", "100:3: cannot reassign `d` while a read view of it is still in use", "106:3: cannot reassign `o` while a read view of it is still in use", "120:3: cannot reassign `n` while a read view of it is still in use", "136:3: cannot reassign `b` while a read view of it is still in use", "143:5: cannot reassign `a` while a read view of it is still in use", errors: 13, whole: true
+  # The reference checker's own verdicts: a read view of a join (a ternary,
+  # `??`, `catch`, `?o?`, a header's subject) views every leaf (Core §3):
+  # each leaf's place is loaned while the view lives, and a made leaf is a
+  # temporary of its statement, which a view kept past it outlives.
+  # oracle: t_left reject C4
+  # oracle: t_right reject C4
+  # oracle: q_qint reject C4
+  # oracle: q_left reject C4
+  # oracle: q_right reject C4
+  # oracle: o_kept reject C4
+  # oracle: t_int reject C4
+  # oracle: q_nested reject C4
+  # oracle: h_if_as reject C4
+  # oracle: t_made reject C5
+  # oracle: c_made reject C5
+  # oracle: c_right reject C5
+  # oracle: t_ok accept
+  # oracle: q_qint_ok accept
+  # oracle: o_kept_ok accept
+  # oracle: t_int_ok accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  error Bad
+    nope
+
+  fun get(ok: Bool) -> String!
+    return Bad.nope if not ok
+    mk()
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub t_left()
+    a = mk()
+    b = mk()
+    k = ?(a if yes() else b)
+    a = mk()
+    use_text(k)
+
+  sub t_right()
+    a = mk()
+    b = mk()
+    k = ?(a if yes() else b)
+    b = mk()
+    use_text(k)
+
+  sub t_ok()
+    a = mk()
+    b = mk()
+    k = ?(a if yes() else b)
+    use_text(k)
+    a = mk()
+    b = mk()
+    print(a, b)
+
+  sub t_made()
+    a = mk()
+    k = ?(mk() if yes() else a)
+    use_text(k)
+
+  sub q_qint()
+    oi: Int? = 3
+    k = ?(oi ?? 0)
+    oi = 5
+    print(k)
+
+  sub q_qint_ok()
+    oi: Int? = 3
+    k = ?(oi ?? 0)
+    print(k)
+    oi = 5
+    print(oi ?? 1)
+
+  sub q_left()
+    o: String? = mk()
+    d = mk()
+    k = ?(o ?? d)
+    o = none
+    use_text(k)
+
+  sub q_right()
+    o: String? = mk()
+    d = mk()
+    k = ?(o ?? d)
+    d = mk()
+    use_text(k)
+
+  sub c_made()
+    d = mk()
+    k = ?(get(yes()) catch d)
+    use_text(k)
+
+  sub c_right()
+    d = mk()
+    k = ?(get(yes()) catch d)
+    d = mk()
+    use_text(k)
+
+  fun o_kept() -> Int?
+    o: String? = mk()
+    k = ?o?
+    o = none
+    k.len
+
+  fun o_kept_ok() -> Int?
+    o: String? = mk()
+    k = ?o?
+    n = k.len
+    o = none
+    n
+
+  sub t_int()
+    n = 1
+    m = 2
+    k = ?(n if yes() else m)
+    n = 3
+    print(k)
+
+  sub t_int_ok()
+    n = 1
+    m = 2
+    k = ?(n if yes() else m)
+    print(k)
+    n = 3
+    print(n, m)
+
+  sub q_nested()
+    o: String? = mk()
+    a = mk()
+    b = mk()
+    k = ?(o ?? (a if yes() else b))
+    b = mk()
+    use_text(k)
+
+  sub h_if_as()
+    a: String? = mk()
+    b: String? = mk()
+    if ?(a if yes() else b) as x
+      a = none
+      use_text(x)
+
+  sub main()
+    t_ok()
+    t_int_ok()
+    print(o_kept_ok())
+    q_qint_ok()
+
+fail "a view of a join kept past its statement outlives a made left of any type", "31:9: a view of the temporary `geti(yes()) catch 0` outlives its statement, which drops it: write `+(geti(yes()) catch 0)` for a value of its own", "36:9: a view of the temporary `getb(yes()) catch b` outlives its statement, which drops it: write `+(getb(yes()) catch b)` for a value of its own", "41:9: a view of the temporary `geti(yes()) catch n` outlives its statement, which drops it: write `+(geti(yes()) catch n)` for a value of its own", "47:9: a view of the temporary `mkoi() ?? 0` outlives its statement, which drops it: write `+(mkoi() ?? 0)` for a value of its own", errors: 4, whole: true
+  # The reference checker's own verdicts: a made left of a `catch` or a
+  # `??` is a temporary of its statement whatever its type (Core s7), so a
+  # view of the join kept past the statement outlives it; one used only in
+  # its statement is fine.
+  # oracle: p_catch_int_lit reject C5
+  # oracle: p_catch_bool reject C5
+  # oracle: n_catch_int_ok reject C5
+  # oracle: p_qq_int_lit reject C5
+  # oracle: p_catch_int_in_stmt accept
+  error Bad
+    nope
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun yes() -> Bool
+    mk().len > 2
+
+  fun geti(ok: Bool) -> Int!
+    return Bad.nope if not ok
+    7
+
+  fun getb(ok: Bool) -> Bool!
+    return Bad.nope if not ok
+    true
+
+  fun mkoi() -> Int?
+    mk().len
+
+  sub p_catch_int_lit()
+    k = ?(geti(yes()) catch 0)
+    print(k)
+
+  sub p_catch_bool()
+    b = false
+    k = ?(getb(yes()) catch b)
+    print(k)
+
+  sub n_catch_int_ok()
+    n = 1
+    k = ?(geti(yes()) catch n)
+    print(k)
+    n = 2
+    print(n)
+
+  sub p_qq_int_lit()
+    k = ?(mkoi() ?? 0)
+    print(k)
+
+  sub p_catch_int_in_stmt()
+    n = 1
+    print(?(geti(yes()) catch n))
+    n = 2
+    print(n)
+
+  sub main()
+    p_catch_int_in_stmt()

@@ -4,6 +4,7 @@
 # yield checks, as `rig test` builds one (docs/internals/scheduler.md,
 # "Deterministic runs").
 # timeout: 300
+# disk: 512M
 source "$ROOT/test/cli/_lib.sh"
 
 # A loop with no call that could wait.
