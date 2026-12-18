@@ -22,7 +22,7 @@ if OUTF: args = [a for a in args if a != OUTF]
 CORR = sys.argv[sys.argv.index('--corrections') + 1] if '--corrections' in sys.argv else None
 if CORR: args = [a for a in args if a != CORR]
 corpus, res = args[:2]
-OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|while a (read|write) view')
+OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|ends with the statement|while a (read|write) view')
 def kind(e):
     if e is None: return 'GONE'
     if not e: return 'OK'

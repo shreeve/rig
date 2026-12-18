@@ -105,7 +105,7 @@ def join(arm):
     with open(f'{out}/{arm}.res', 'w') as fo:
         for i, e in V.items(): fo.write(json.dumps([i, e]) + '\n')
     return V, have
-OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|while a (read|write) view')
+OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|ends with the statement|while a (read|write) view')
 def kind(e):  # judge.py's
     if e is None: return 'GONE'
     if not e: return 'OK'
