@@ -1387,3 +1387,84 @@ test "a kept view of a negated number literal is a constant", "-1 -2.5 2.5 -0.0 
   a = ?2.5
   e: ?Float = ?-0.0
   print(b, c, a, e, g(true), g(false))
+
+# Round 3 review: a join each leaf of which is made there is one
+# temporary, as on 0.7.5, and its fix, binding it to a name first,
+# compiles; a join with a place leaf is M3, whose fix is the clone.
+fail "a kept view of a join whose leaves are all made", "18:9: a view of the temporary `tr() catch mkp()` outlives its statement, which drops it; bind the value to a name first", "21:9: a view of the temporary `mko() ?? mkp()` outlives its statement, which drops it; bind the value to a name first", errors: 2
+  obj P
+    name: String
+
+  error E
+    bad
+
+  fun mkp() -> P
+    P(name: String("mkp"))
+
+  fun tr() -> P!
+    P(name: String("tr"))
+
+  fun mko() -> P?
+    none
+
+  sub main()
+    k: ?String = "q"
+    match (tr() catch mkp()).name
+      "" => print("e")
+      v => k = ?v
+    match (mko() ?? mkp()).name
+      "" => print("e")
+      v => k = ?v
+    print(k)
+
+test "a join whose leaves are all made, bound to a name first", "mkp", release: true
+  obj P
+    name: String
+
+  error E
+    bad
+
+  fun mkp() -> P
+    P(name: String("mkp"))
+
+  fun tr() -> P!
+    P(name: String("tr"))
+
+  fun mko() -> P?
+    none
+
+  sub main()
+    k: ?String = "q"
+    t = tr() catch mkp()
+    match t.name
+      "" => print("e")
+      v => k = ?v
+    u = mko() ?? mkp()
+    match u.name
+      "" => print("e")
+      v => k = ?v
+    print(k)
+
+fail "a kept view of a join with a place leaf", "9:9: a view of the temporary `mko()` outlives its statement, which drops it: write `+(mko() ?? d).name` for a value of its own"
+  obj P
+    name: String
+
+  fun mko() -> P?
+    P(name: String("o"))
+
+  sub main()
+    d = P(name: String("d"))
+    k = ?(mko() ?? d).name
+    print(k)
+
+test "a join with a place leaf, cloned", "o", release: true
+  obj P
+    name: String
+
+  fun mko() -> P?
+    P(name: String("o"))
+
+  sub main()
+    d = P(name: String("d"))
+    k = +(mko() ?? d).name
+    print(k)

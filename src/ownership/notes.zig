@@ -772,6 +772,35 @@ const MadeLeaf = struct { join: Sexp, shown: Sexp, written: bool };
 /// (`sema.yieldedLeaves`) is a view of the value made at `pos`, with what
 /// stands over it (`MadeLeaf`); null when there is none.
 fn madeLeafOf(self: *Checker, pos: u32) Error!?MadeLeaf {
+    const m = try joinOfMadeLeaf(self, pos) orelse return null;
+    // A bare join each leaf of which is made there is one temporary, as
+    // on 0.7.5: bound to a name first, it is kept.
+    return if (!m.written and try allMade(self, m.join)) null else m;
+}
+
+/// Whether each leaf `join` may give (`sema.yieldedLeaves`) is a value
+/// made there, `?` written over it or not: none is a place or a view.
+fn allMade(self: *Checker, join: Sexp) Error!bool {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.gpa);
+    try sema.yieldedLeaves(self.gpa, self.source, join, &leaves);
+    for (leaves.items) |leaf| {
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        if (x != .list or transfer.resolvePlace(self, x) != null) return false;
+        // A call's view result, optional or fallible too, views a place.
+        var ty = types.exprType(self, x) orelse return false;
+        while (true) ty = switch (types.typeData(self, ty)) {
+            .optional => |inner| inner,
+            .fallible => |f| f.ok,
+            .read_view, .write_view, .string_view, .slice => return false,
+            else => break,
+        };
+    }
+    return leaves.items.len > 0;
+}
+
+/// `madeLeafOf`, for any join.
+fn joinOfMadeLeaf(self: *Checker, pos: u32) Error!?MadeLeaf {
     var path: std.ArrayList(Sexp) = .empty;
     defer path.deinit(self.gpa);
     if (!try joinPath(self, self.cur_stmt, pos, &path)) {

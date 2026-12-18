@@ -11617,7 +11617,7 @@ test "names h98 f_view", release: true, '''
     if ?w.o as v
       print(v)
 
-fail "names h98 g_catch", "106:9: `(tr() catch mkp()).name` may give the new value `tr() catch mkp()`, and a view of a value made here ends with the statement: write `+(tr() catch mkp()).name` for a value of its own"
+fail "names h98 g_catch", "106:9: a view of the temporary `tr() catch mkp()` outlives its statement, which drops it; bind the value to a name first"
   # bad
   obj P
     name: String
@@ -11729,7 +11729,7 @@ fail "names h98 g_catch", "106:9: `(tr() catch mkp()).name` may give the new val
     smash()
     print(k)
 
-fail "names h98 g_catch_bare", "106:9: `(tr() catch mkp()).name` may give the new value `tr() catch mkp()`, and a view of a value made here ends with the statement: write `+(tr() catch mkp()).name` for a value of its own"
+fail "names h98 g_catch_bare", "106:9: a view of the temporary `tr() catch mkp()` outlives its statement, which drops it; bind the value to a name first"
   # bad
   obj P
     name: String
