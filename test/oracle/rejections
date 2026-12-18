@@ -525,6 +525,7 @@ drop.recv_read_then_write.read_view run
 drop.recv_read_then_write.ternary run
 drop.recv_read_then_write.write_view run
 drop.recv_view.call run
+drop.recv_view.catch run
 drop.recv_view.ctor run
 drop.recv_view_held_then_write.call run
 drop.recv_view_held_then_write.catch run
@@ -1430,6 +1431,7 @@ shared.recv_read_then_write.read_view run
 shared.recv_read_then_write.ternary run
 shared.recv_read_then_write.write_view run
 shared.recv_view.call run
+shared.recv_view.catch run
 shared.recv_view.clone run
 shared.recv_view.ctor run
 shared.recv_view_held_then_write.call run
@@ -4116,6 +4118,7 @@ text.for_literal.optional run
 text.for_literal.place run
 text.for_literal.ternary run
 text.for_source.call run
+text.for_source.catch run
 text.for_source.clone run
 text.for_source.ctor run
 text.for_source.move run
