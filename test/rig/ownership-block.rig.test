@@ -365,7 +365,7 @@ test "block arm earlier statement keeps its binding", '''
 
   print(a(1, none), b(1, none), c(1, Node(id: 3), none))
 
-fail "block arm earlier statement moves an owner only when told", "use of `x` after move", "`x` owns a `String`, which can't be copied by `=`", errors: 2
+fail "block arm earlier statement moves an owner only when told", "use of `x` after move", "`(<o ?? x)` may give `x`: write `?? +x` to clone it", errors: 2
   # The sibling shapes: an owner in an arm's earlier statement moves only
   # with `<`, and is not copied; the arm's last value still moves its
   # own binding.

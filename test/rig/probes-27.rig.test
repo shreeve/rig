@@ -1280,7 +1280,7 @@ test "review-sc3-nh3", "-3"
     x
   print(y)
 
-fail "review-sc3-oo", "`o` owns an `N?`, which can't be copied by `=`: write `<o` to move it or `?o` to view it"
+fail "review-sc3-oo", "`(o ?? return)` may give `o`: write `?(o ?? return)` to view it"
   obj N
     id: Int
 

@@ -97,7 +97,7 @@ fail "alias generic with resource arg", "12:5: `h` owns a `Holder[*Wrap]`, which
   g = h
   print(g.value.n)
 
-fail "alias if expr", "9:3: `rc` is a `*Wrap` handle, which can't be copied by `=`: write `<rc` to move it, `+rc` for another handle, or `?rc` to view it", "11:3: `rc` is a `*Wrap` handle, which can't be copied by `=`: write `<rc` to move it, `+rc` for another handle, or `?rc` to view it"
+fail "alias if expr", "`if true` may give `rc`: write `?rc` to view it, or `+rc` to clone it"
   # A shared handle chosen by an if-expression is still a bare copy of
   # the handle: each branch must write `<rc` or `+rc`.
 
@@ -111,7 +111,7 @@ fail "alias if expr", "9:3: `rc` is a `*Wrap` handle, which can't be copied by `
     rc
   print(x.payload)
 
-fail "alias match expr", "10:8: `rc` is a `*Wrap` handle, which can't be copied by `=`: write `<rc` to move it, `+rc` for another handle, or `?rc` to view it", "11:8: `rc` is a `*Wrap` handle, which can't be copied by `=`: write `<rc` to move it, `+rc` for another handle, or `?rc` to view it"
+fail "alias match expr", "`match n` may give `rc`: write `?rc` to view it, or `+rc` to clone it"
   # A shared handle chosen by a match expression is still a bare copy of
   # the handle: each arm must write `<rc` or `+rc`.
 
@@ -1819,7 +1819,7 @@ test "auto drop shared", '''
   rc = *Counter(value: 7)
   print(rc.value)
 
-fail "bare name moves only from its block", "11:11: `v` owns a `List[Int]`, which can't be copied out by `break`: write `<v` to move it or `+v` to clone it", "18:3: `v` owns a `List[Int]`, which can't be copied by `=`: write `<v` to move it, `+v` to clone it, or `?v` to view it", errors: 2
+fail "bare name moves only from its block", "11:11: `v` owns a `List[Int]`, which can't be copied out by `break`: write `<v` to move it or `+v` to clone it", "`if c` may give `v`: write `<v` to move it or `+v` to clone it", errors: 2
   # A bare name moves an owning value only where its scope ends with the
   # move: `return x`, the last value of the function or block that
   # declares it (`test/behavior/ownership/value_tails_leave.rig`), and
@@ -3485,7 +3485,7 @@ test "coalesce jump owning", '''
     r = make(k) ?? continue
     print("got", r.id)
 
-fail "coalesce jump owning place", "11:7: `o` owns a `Res?`, which can't be copied by `=`: write `<o` to move it or `?o` to view it"
+fail "coalesce jump owning place", "11:7: `(o ?? return 0)` may give `o`: write `?(o ?? return 0)` to view it"
   # `??` taking the value out of an optional a binding still holds would
   # copy an owner; move it out with `<o ?? return`.
 
@@ -4882,7 +4882,7 @@ test "failing condition store unused after", '''
   viaMatch()
   viaWhile()
 
-fail "fallback bare owner", "8:15: `d` owns a `String`, which can't be copied by `=`: write `<d` to move it, `+d` to clone it, or `?d` to view it", errors: 1
+fail "fallback bare owner", "`(mko(0) ?? d)` may give `d`: write `?? <d` to move it or `?? +d` to clone it", errors: 1
   # A named owner as the fallback of `??` over a fresh optional would be
   # copied into the result: it is moved, written `<d`.
 

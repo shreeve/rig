@@ -229,7 +229,7 @@ test "r3-s36-n24 needless view counter", "5 2"
   n += 1
   print(r, n)
 
-fail "r3-s36-n25 match value bare owner", "`a` owns an `R`, which can't be copied by `=`: write `<a` to move it or `?a` to view it"
+fail "r3-s36-n25 match value bare owner", "`match k` may give `a` or `b`: write `?a` and `?b` to view it"
   obj R
     n: Int
 
@@ -244,7 +244,7 @@ fail "r3-s36-n25 match value bare owner", "`a` owns an `R`, which can't be copie
     _ => b
   print(x.n)
 
-fail "r3-s36-n26 ternary value bare owner", "`a` owns an `R`, which can't be copied by `=`: write `<a` to move it or `?a` to view it"
+fail "r3-s36-n26 ternary value bare owner", "`(a if c else b)` may give `a` or `b`: write `?(a if c else b)` to view it"
   obj R
     n: Int
 
@@ -257,7 +257,9 @@ fail "r3-s36-n26 ternary value bare owner", "`a` owns an `R`, which can't be cop
   x = a if c else b
   print(x.n)
 
-fail "r3-s36-n27 if value outer owner bare", "`a` owns an `R`, which can't be copied by `=`: write `<a` to move it or `?a` to view it"
+# `<a` would break the later `print(a.n)`, and an `R` has no clone: M1
+# offers no fix (CORE-076-B FINAL.md: every offered fix compiles).
+fail "r3-s36-n27 if value outer owner bare", "9:5: `if c` may give `a`"
   obj R
     n: Int
 

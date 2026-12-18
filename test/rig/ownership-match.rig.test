@@ -1614,7 +1614,7 @@ test "match tail payload moves out", '''
   y = get2(<p, *B(n: 3))
   print(y.n)
 
-fail "match tail payload of viewed", "cannot move out of `v`: it is a view of `@`", "23:17: incompatible types `?*B` and `*B`"
+fail "match tail payload of viewed", "cannot move out of `v`: it is a view of `@`", "type mismatch: expected `*B`, got `?*B`"
   # A match that yields a payload of a viewed scrutinee as its value
   # would copy the handle out of the viewed value (and drop it twice),
   # whether the match is returned or bound.

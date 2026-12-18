@@ -650,7 +650,10 @@ fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outliv
 
 # PR C. Design 2.2 (m3), M1's block form: bare arms of a view and an owner,
 # kept; the fix is `?match n`.
-fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b`", "write `?match n` to view it", known: "incompatible types `?String` and `String`"
+# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
+# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
+# forms); PR C restores the short form.
+fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b`", "write `?b` to view it"
   sub pick(n: Int, s: ?String)
     b = String("bee")
     k = match n
@@ -664,7 +667,10 @@ fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b
 
 # PR C. Design 2.4 (t06), M1's block form: the clone goes on every leaf
 # that is not made; the owner leaf is named, never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?match r` to view it, or `+p` and `+dflt` to clone it", known: "incompatible types `?String` and `String`"
+# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
+# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
+# forms); PR C restores the short form.
+fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?p` and `?dflt` to view it, or `+p` and `+dflt` to clone it"
   enum Lookup
     found(p: String)
     missing
@@ -678,7 +684,10 @@ fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may g
     print(who)
 
 # PR C. Design 2.4, M1's block form with two owner leaves, each named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` or `b`: write `?if a.score >= b.score` to view it, or `+a` and `+b` to clone it", known: "`a` owns a `P`"
+# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
+# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
+# forms); PR C restores the short form.
+fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
   obj P
     name: String
     score: Int
@@ -694,7 +703,7 @@ fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may gi
 
 # PR C. Design 2.2 and 2.4 (u06): with `match ?r`, M1 puts the `?` on the
 # owner leaf, never `?match ?r`.
-fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to view it", known: "incompatible types `?String` and `String`"
+fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to view it"
   enum Lookup
     found(p: String)
     missing
