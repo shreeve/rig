@@ -16219,10 +16219,11 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath) bool 
             // A task's drop waits for its call, which uses the loans the
             // task keeps (CORE sentence 6).
             if (pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks) break :blk true;
-            // A hash table drops in the runtime, which the
-            // checker does not see, so it counts as running a body, as
-            // a type declared in another module with glue does.
-            if (isHashTable(ctx, pn.sym)) break :blk true;
+            // A hash table's drop (`__rig_drop` in src/ordered.zig and
+            // src/unordered.zig) drops each entry's value and key and
+            // frees its memory, as a List's drops its elements; it
+            // hashes and compares nothing, so it runs a body only where
+            // a key or value does.
             for (pn.args) |a| if (runsDropBody(ctx, a, path)) break :blk true;
             break :blk fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path);
         },
