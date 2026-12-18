@@ -34,4 +34,5 @@ spec).
 | [REDESIGN-projection-cost.md](REDESIGN-projection-cost.md) | Item 10: where the projection's check cost goes, by site, and the redesign left for later (estimate, floor, and whether it would simplify anything; it would not) |
 | [INLINE-COUNT-status.md](INLINE-COUNT-status.md), `item10/` | 0.7.5's release blocker: the inlining count's fix, its design, its unfinished patch, and #1526's review |
 | [FIX5-report.md](FIX5-report.md), `fix5/` | Slow row 3: fix4, fix5 and the 2 MiB-half variant, their patches, and the plan to measure them on matched hardware |
+| [release-gates/RELEASE-GATES.md](release-gates/RELEASE-GATES.md) | 0.7.5's release gates: the actor tests' abort and its review, concurrency-isolate.024's timeout, and the bench guards, each with its report |
 | `item1/` | Item 1 (#1524): the builder's report, the owner's checkpoint, and the two review rounds |

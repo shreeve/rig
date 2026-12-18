@@ -55,7 +55,17 @@ previous agents' private notes: what was decided is in this repository.
   remaining diagnostics; `_ = w` of a write view), accept the 792
   conservative rejections, close the reference checker's 563 blind spots
   and the other gaps [ORACLE-GAPS-076.md](docs/history/records/2026-12/v075-plan/ORACLE-GAPS-076.md)
-  lists, and remove `RIG_PROJECTION=0` last.
+  lists, and remove `RIG_PROJECTION=0` last. Also planned: cache the
+  parsed debug information on a debug build's first panic, since each
+  caught panic's trace scans it again (since 0.7.4, ba8643b40; about
+  0.3 s a panic in a 284-case test pack; `--release` compiles the trace
+  out), then restore concurrency-isolate.024's time limit
+  ([its triage](docs/history/records/2026-12/v075-plan/release-gates/RELEASE-GATES.md)),
+  and bring bench/json's program to 0.7's text rules, so its guard runs.
+  Proposed, the owner's call (a std addition): a range search,
+  `index_of(pat, from:, to:)`, that skips the rune-boundary check a
+  slice pays (about 7 instructions: bench/text's `short` and `line`
+  rows, +10.9% and +15.2% since 0.7.0's ae3fc01ab and 64e0756b2).
 - **The plan to 1.0:** 0.7.x the language, 0.8 the standard library,
   0.9 freeze and tooling, then 1.0. 0.7.6 is the last 0.7.x
   ([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md): every
