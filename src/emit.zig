@@ -7854,20 +7854,22 @@ pub const Emitter = struct {
         return true;
     }
 
-    /// Whether `catch` form `form` gives a view, held by address, of the
-    /// value its made left gives (`ExprCheck.madeViewed`).
-    fn catchViewsValue(self: *Emitter, form: Sexp) bool {
-        const gives = self.typeOf(form) orelse return false;
-        const viewed = switch (self.facts.types.get(gives)) {
-            .read_view => |inner| inner,
-            else => return false,
-        };
-        const left = self.typeOf(ir.Catch.value(form)) orelse return false;
+    /// How `catch` form `form` gives a view of the value its made left
+    /// gives (`ExprCheck.madeViewed`): held by address, as a String's
+    /// bytes, or not at all.
+    fn catchViewsValue(self: *Emitter, form: Sexp) enum { no, address, bytes } {
+        const gives = self.typeOf(form) orelse return .no;
+        const left = self.typeOf(ir.Catch.value(form)) orelse return .no;
         const value = switch (self.facts.types.get(left)) {
             .fallible => |f| f.ok,
-            else => return false,
+            else => return .no,
         };
-        return value == viewed and self.facts.layout(.viewHeldAsPointer, gives);
+        if (gives == self.facts.types.string_view_id) return if (value == self.facts.types.string_id) .bytes else .no;
+        const viewed = switch (self.facts.types.get(gives)) {
+            .read_view => |inner| inner,
+            else => return .no,
+        };
+        return if (value == viewed and self.facts.layout(.viewHeldAsPointer, gives)) .address else .no;
     }
 
     /// `rig.some(` when `e`'s optional goes through the helpers; the
@@ -8375,9 +8377,13 @@ pub const Emitter = struct {
                 // statement holds it (`ExprCheck.madeViewed`), is its
                 // address there.
                 const viewed = self.catchViewsValue(sexp);
-                if (viewed) try self.w.writeAll("if (");
+                if (viewed != .no) try self.w.writeAll("if (");
                 try self.emitFallbackHolder(sexp, ir.Catch.value(sexp));
-                try self.w.writeAll(if (viewed) ") |*__rig_ok| __rig_ok else " else " catch ");
+                try self.w.writeAll(switch (viewed) {
+                    .no => " catch ",
+                    .address => ") |*__rig_ok| __rig_ok else ",
+                    .bytes => ") |*__rig_ok| __rig_ok.bytes() else ",
+                });
                 const name = ir.Catch.name(sexp);
                 const sym: ?SymbolId = if (name != .nil) self.facts.node(.symbolOf, name) else null;
                 if (sym != null and self.facts.layout(.isUsed, sym.?)) {

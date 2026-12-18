@@ -1268,3 +1268,46 @@ fail "a kept view of a made `[a, b]`", "4:8: a view of the temporary `[a, b]` ou
     b = 2
     k = ?[a, b]
     print(k[0])
+
+test "a view of a made String through catch or ??, given as an argument", release: true, '''
+  18
+  18
+'''
+  # `?(fail(c) catch b)` is `?fail(c) catch ?b` (Core §3): the String
+  # the call makes is viewed where its statement holds it, as its bytes,
+  # and so are the other forms, made or held, through `catch` or `??`.
+  error E
+    bad
+
+  fun mk(n: Int) -> String
+    String("t", n)
+
+  fun fail(c: Bool) -> String!
+    return E.bad if c
+    mk(7)
+
+  fun mko(c: Bool) -> String?
+    return none if c
+    mk(8)
+
+  fun look(x: ?String) -> Int
+    x.len
+
+  fun run(c: Bool) -> Int
+    b: String = mk(2)
+    o: String? = mko(c)
+    s = 0
+    s += look(?(fail(c) catch b))
+    s += look(fail(c) catch ?b)
+    s += look(?(mko(c) ?? b))
+    s += look(mko(c) ?? ?b)
+    s += look(?(o ?? b))
+    s += look(?o ?? ?b)
+    s += look(?o ?? mk(3))
+    s += look(?(o ?? mk(3)))
+    s += look(?(fail(c) catch mk(4)))
+    s
+
+  sub main()
+    for c in [true, false]
+      print(run(c))
