@@ -1434,7 +1434,11 @@ fail "review-b4b-2-p42 write view local repoint", "cannot reassign `w` while a r
   print(saved.t, w)
 
 fail "review-b4b-2-p43 write view local repoint ok", "cannot reassign `w` while a read view of it is still in use"
-  # Write-view local re-pointed after the match; e1 untouched. Expect accept, prints one.
+  # Write-view local re-pointed after the match; e1 untouched. Rejected by
+  # CORE, by design: a view reached through the write view a binding holds
+  # counts as a view of the binding too, which ends with its scope (Core
+  # sentence 7), so `w` stays fixed while `saved` lives. Accepting it would
+  # need a CORE change (0.7.5 item 6, part 2).
   obj Res
     n: Int
     t: String

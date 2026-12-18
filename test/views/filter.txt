@@ -6656,8 +6656,6 @@ ok p1:tfld:self:use:none --
 ok p1:tfld:sl:tsk:none -?
 ok p1:tfld:trim:new:none -?
 ok p1:tfld:trim:tsk:none -?
-ok p1_hs:own:hv:new:chgh -- -? ?- ??
-ok p1_hs:own:hv:tsk:chgh -- -? ?- ??
 ok p1_vs:own:self:clo:chgh -? ??
 ok p1_vs:own:self:new:chgh -- -? ?- ??
 ok p1_vs:own:self:tsk:chgh -- -? ?- ??

@@ -2880,3 +2880,241 @@ fail "a name for a String a match reads by `?` holds its owner", "10:7: cannot r
 
   sub main()
     pass
+
+fail "a rest of a match subject carries the loan of what the header reads", "37:9: a view of the temporary `mkq()` outlives its statement, which drops it; bind the value to a name first", "44:9: a view of the temporary `mkLxs()` outlives its statement, which drops it; bind the value to a name first", "51:9: a view of the temporary `mkLxs()` outlives its statement, which drops it; bind the value to a name first", "64:3: cannot reassign `xs` while a read view of it is still in use", errors: 4
+  # oracle: made reject C5
+  # oracle: made_index reject C5
+  # oracle: stashed reject C5
+  # oracle: named reject C4
+  # A rest `..r` is a slice of the subject: a view through it views what
+  # the header made, which ends with the statement (CORE s3), or the
+  # named List, which stays read-only while the view lives (CORE s5).
+  obj Q
+    xs: List[String]
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  fun mkq() -> Q
+    Q(xs: mkxs())
+
+  fun mkLxs() -> List[List[String]]
+    x = List[List[String]]()
+    !x.push(mkxs())
+    !x.push(mkxs())
+    <x
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub stash_text(l: !List[?String], v: ?String) keeps v
+    !l.push(v)
+
+  sub made()
+    k: ?String = "q"
+    match mkq().xs
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    print(k)
+
+  sub made_index()
+    k: ?String = "q"
+    match mkLxs()[0]
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    print(k)
+
+  sub stashed()
+    l = List[?String]()
+    match mkLxs()[0]
+      [_, ..r] =>
+        stash_text(!l, ?r[0])
+      _ => print("other")
+    for q in l
+      use_text(q)
+
+  sub named()
+    xs = mkxs()
+    k: ?String = "q"
+    match xs
+      [_, ..r] => k = ?r[0]
+      _ => print("o")
+    xs = mkxs()
+    print(k)
+
+  sub main()
+    made()
+    made_index()
+    stashed()
+    named()
+
+fail "a `?String` a match arm binds carries its loans when matched again", "43:13: cannot reassign `ps` while a read view of it is still in use", "55:11: cannot reassign `ps` while a read view of it is still in use", "67:11: cannot reassign `t` while a read view of it is still in use", errors: 3
+  # oracle: split reject C4
+  # oracle: nested reject C4
+  # oracle: rematched reject C4
+  # A `?String` a match arm binds, matched again, binds the same view: the
+  # inner binding carries every loan the outer one does (CORE s7), the
+  # loan on what a call viewed through `split_once` among them.
+  obj P
+    name: String
+    n: Int
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkp() -> P
+    P(name: mk(), n: 7)
+
+  fun mkps() -> List[P]
+    x = List[P]()
+    !x.push(mkp())
+    !x.push(mkp())
+    <x
+
+  fun pass_ps(x: ?List[P]) -> ?List[P]
+    x
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub split()
+    ps = mkps()
+    match pass_ps(ps)[0].name
+      "" => print("e")
+      v0 =>
+        if v0.split_once(" ") as v1, w1
+          print(w1.len)
+          match v1
+            "" => print("e")
+            v2 =>
+              k = tail(?v2)
+              ps = mkps()
+              use_text(k)
+
+  sub nested()
+    ps = mkps()
+    match ps[0].name
+      "" => print("e")
+      v0 =>
+        match v0
+          "" => print("e")
+          v2 =>
+            k = tail(?v2)
+            ps = mkps()
+            use_text(k)
+
+  sub rematched()
+    t = mk()
+    match t
+      "" => print("e")
+      v0 =>
+        match v0
+          "" => print("e")
+          v2 =>
+            k = tail(?v2)
+            t = mk()
+            use_text(k)
+
+  sub main()
+    split()
+    nested()
+    rematched()
+
+fail "a name a match binds from a call's read-view result keeps the view", "19:3: cannot change `xs` while a read view of it is still in use", "26:7: cannot change `xs` while a read view of it is still in use", "28:9: cannot change `xs` while a read view of it is still in use", "37:3: cannot change `bs` while a read view of it is still in use", errors: 4
+  # oracle: kept reject C4
+  # oracle: cleared reject C4
+  # oracle: flagged reject C4
+  # A call's read-view result is a view of what the call was given
+  # (CORE s7): a name a `match` binds from it is that view (s4, s6), so
+  # the List stays read-only until the name's, or its keeper's, last use.
+  fun at(xs: ?List[Int]) -> ?Int
+    ?xs[0]
+
+  fun flag(bs: ?List[Bool]) -> ?Bool
+    ?bs[0]
+
+  sub kept()
+    z = 0
+    xs = List([11, 22])
+    keep: ?Int = ?z
+    match at(?xs)
+      n => keep = n
+    !xs.clear()
+    print(keep)
+
+  sub cleared()
+    xs = List([11, 22])
+    match at(?xs)
+      n =>
+        !xs.clear()
+        for _ in 0..100
+          !xs.push(7)
+        print(n)
+
+  sub flagged()
+    f = false
+    keep: ?Bool = ?f
+    bs = List([true, false])
+    match flag(?bs)
+      b => keep = b
+    !bs.clear()
+    print(keep)
+
+  sub main()
+    kept()
+    cleared()
+    flagged()
+
+test "an as header copies plain data out of a call's view of its temporary", "7 7 5740 64\n8 8 5740 64"
+  # oracle: main accept
+  # `pick(?mkh(k))` views an optional inside the header's own temporary;
+  # `as` binds plain data, a copy, so nothing outlives the header (CORE
+  # §1, §3), whatever runs between the header and the reads.
+  obj Q
+    xs: [4]Int
+
+  obj H
+    q: Q?
+    t: String
+
+  fun mkh(k: Int) -> H
+    H(q: Q(xs: [k, k, k, k]), t: String("a text long enough to live on the heap"))
+
+  fun pick(h: ?H) -> ?Q?
+    ?h.q
+
+  fun clobber(n: Int) -> Int
+    a = [32 of n]
+    a[3] = n * 7
+    if n > 0
+      return a[3] + clobber(n - 1)
+    a[0]
+
+  fun churn() -> List[String]
+    ss = List[String]()
+    for _ in 0..64
+      !ss.push(String("ZZZZZZZZZZZZZZZZZZZZ", "YYYYYYYYYYYYYYYYYYYYYYYYYYYY"))
+    ss
+
+  sub main()
+    if pick(?mkh(7)) as x
+      c = clobber(40)
+      ss = churn()
+      print(x.xs[0], x.xs[3], c, ss.len)
+    n = 0
+    while pick(?mkh(8)) as y
+      c = clobber(40)
+      ss = churn()
+      print(y.xs[0], y.xs[3], c, ss.len)
+      n += 1
+      if n > 0
+        break

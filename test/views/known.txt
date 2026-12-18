@@ -14,34 +14,6 @@
 #                           `?`, while its `parm.*` twin reads through a
 #                           read view
 #   gen-break-after-return  part.while's `break` after `return`
-3 fr_ms:own:hv:asg:chgh:--
-3 fr_ms:own:hv:asg:chgh:-?
-3 fr_ms:own:hv:asg:chgh:?-
-3 fr_ms:own:hv:asg:chgh:??
-3 fr_ms:own:hv:ctr:chgh:--
-3 fr_ms:own:hv:ctr:chgh:-?
-3 fr_ms:own:hv:ctr:chgh:?-
-3 fr_ms:own:hv:ctr:chgh:??
-3 fr_ms:own:hv:fld:chgh:--
-3 fr_ms:own:hv:fld:chgh:-?
-3 fr_ms:own:hv:fld:chgh:?-
-3 fr_ms:own:hv:fld:chgh:??
-3 fr_ms:own:hv:opt:chgh:--
-3 fr_ms:own:hv:opt:chgh:-?
-3 fr_ms:own:hv:opt:chgh:?-
-3 fr_ms:own:hv:opt:chgh:??
-3 fr_ms:own:hv:psh:chgh:--
-3 fr_ms:own:hv:psh:chgh:-?
-3 fr_ms:own:hv:psh:chgh:?-
-3 fr_ms:own:hv:psh:chgh:??
-3 fr_ms:own:hv:stf:chgh:--
-3 fr_ms:own:hv:stf:chgh:-?
-3 fr_ms:own:hv:stf:chgh:?-
-3 fr_ms:own:hv:stf:chgh:??
-3 fr_vs:own:self:fld:chgh:--
-3 fr_vs:own:self:fld:chgh:-?
-3 fr_vs:own:self:fld:chgh:?-
-3 fr_vs:own:self:fld:chgh:??
 3 kp/tm/mw:sview:call:fld:none:----
 3 kp/tm/mw:sview:call:fld:none:---?
 3 kp/tm/mw:sview:call:fld:none:--?-
@@ -112,10 +84,6 @@
 3 kp/tx:sview:trim:asg:none:?-?
 3 kp/tx:sview:trim:asg:none:??-
 3 kp/tx:sview:trim:asg:none:???
-3 loop:Int:elem:-:point:x:chg:-
-3 loop:Int:elem:-:point:x:chg:?
-3 loop:Int:elem:-:point:x:use:-
-3 loop:Int:elem:-:point:x:use:?
 3 loop:Int:elem:ss:after:x:use:-
 3 loop:Int:elem:ss:after:x:use:?
 3 loop:Int:elem:ss:none:_:use:-
@@ -136,10 +104,6 @@
 3 loop:Int:elem:ss:point:x:chg:?
 3 loop:Int:elem:ss:point:x:use:-
 3 loop:Int:elem:ss:point:x:use:?
-3 loop:Int:field:-:point:x:chg:-
-3 loop:Int:field:-:point:x:chg:?
-3 loop:Int:field:-:point:x:use:-
-3 loop:Int:field:-:point:x:use:?
 3 loop:Int:field:ss:after:x:use:-
 3 loop:Int:field:ss:after:x:use:?
 3 loop:Int:field:ss:none:_:use:-
@@ -248,38 +212,6 @@
 3 loop:Int:own:ss:othv:x:chg:?
 3 loop:Int:own:ss:othv:x:use:-
 3 loop:Int:own:ss:othv:x:use:?
-3 loop:Int:pass:s0:after:x:use:-
-3 loop:Int:pass:s0:after:x:use:?
-3 loop:Int:pass:s0:none:_:use:-
-3 loop:Int:pass:s0:none:_:use:?
-3 loop:Int:pass:s0:none:ix:use:-
-3 loop:Int:pass:s0:none:ix:use:?
-3 loop:Int:pass:s0:none:x:use:-
-3 loop:Int:pass:s0:none:x:use:?
-3 loop:Int:pass:s0:oth:x:chg:-
-3 loop:Int:pass:s0:oth:x:chg:?
-3 loop:Int:pass:s0:oth:x:use:-
-3 loop:Int:pass:s0:oth:x:use:?
-3 loop:Int:pass:s0:othv:x:chg:-
-3 loop:Int:pass:s0:othv:x:chg:?
-3 loop:Int:pass:s0:othv:x:use:-
-3 loop:Int:pass:s0:othv:x:use:?
-3 loop:Int:pass:s1:after:x:use:-
-3 loop:Int:pass:s1:after:x:use:?
-3 loop:Int:pass:s1:none:_:use:-
-3 loop:Int:pass:s1:none:_:use:?
-3 loop:Int:pass:s1:none:ix:use:-
-3 loop:Int:pass:s1:none:ix:use:?
-3 loop:Int:pass:s1:none:x:use:-
-3 loop:Int:pass:s1:none:x:use:?
-3 loop:Int:pass:s1:oth:x:chg:-
-3 loop:Int:pass:s1:oth:x:chg:?
-3 loop:Int:pass:s1:oth:x:use:-
-3 loop:Int:pass:s1:oth:x:use:?
-3 loop:Int:pass:s1:othv:x:chg:-
-3 loop:Int:pass:s1:othv:x:chg:?
-3 loop:Int:pass:s1:othv:x:use:-
-3 loop:Int:pass:s1:othv:x:use:?
 3 loop:Int:pass:ss:after:x:use:-
 3 loop:Int:pass:ss:after:x:use:?
 3 loop:Int:pass:ss:none:_:use:-
@@ -328,10 +260,6 @@
 3 loop:Int:vvfield:ss:othv:x:chg:?
 3 loop:Int:vvfield:ss:othv:x:use:-
 3 loop:Int:vvfield:ss:othv:x:use:?
-3 loop:P:elem:-:point:x:chg:-
-3 loop:P:elem:-:point:x:chg:?
-3 loop:P:elem:-:point:x:use:-
-3 loop:P:elem:-:point:x:use:?
 3 loop:P:elem:ss:after:x:use:-
 3 loop:P:elem:ss:after:x:use:?
 3 loop:P:elem:ss:none:_:use:-
@@ -352,10 +280,6 @@
 3 loop:P:elem:ss:point:x:chg:?
 3 loop:P:elem:ss:point:x:use:-
 3 loop:P:elem:ss:point:x:use:?
-3 loop:P:field:-:point:x:chg:-
-3 loop:P:field:-:point:x:chg:?
-3 loop:P:field:-:point:x:use:-
-3 loop:P:field:-:point:x:use:?
 3 loop:P:field:ss:after:x:use:-
 3 loop:P:field:ss:after:x:use:?
 3 loop:P:field:ss:none:_:use:-
@@ -464,38 +388,6 @@
 3 loop:P:own:ss:othv:x:chg:?
 3 loop:P:own:ss:othv:x:use:-
 3 loop:P:own:ss:othv:x:use:?
-3 loop:P:pass:s0:after:x:use:-
-3 loop:P:pass:s0:after:x:use:?
-3 loop:P:pass:s0:none:_:use:-
-3 loop:P:pass:s0:none:_:use:?
-3 loop:P:pass:s0:none:ix:use:-
-3 loop:P:pass:s0:none:ix:use:?
-3 loop:P:pass:s0:none:x:use:-
-3 loop:P:pass:s0:none:x:use:?
-3 loop:P:pass:s0:oth:x:chg:-
-3 loop:P:pass:s0:oth:x:chg:?
-3 loop:P:pass:s0:oth:x:use:-
-3 loop:P:pass:s0:oth:x:use:?
-3 loop:P:pass:s0:othv:x:chg:-
-3 loop:P:pass:s0:othv:x:chg:?
-3 loop:P:pass:s0:othv:x:use:-
-3 loop:P:pass:s0:othv:x:use:?
-3 loop:P:pass:s1:after:x:use:-
-3 loop:P:pass:s1:after:x:use:?
-3 loop:P:pass:s1:none:_:use:-
-3 loop:P:pass:s1:none:_:use:?
-3 loop:P:pass:s1:none:ix:use:-
-3 loop:P:pass:s1:none:ix:use:?
-3 loop:P:pass:s1:none:x:use:-
-3 loop:P:pass:s1:none:x:use:?
-3 loop:P:pass:s1:oth:x:chg:-
-3 loop:P:pass:s1:oth:x:chg:?
-3 loop:P:pass:s1:oth:x:use:-
-3 loop:P:pass:s1:oth:x:use:?
-3 loop:P:pass:s1:othv:x:chg:-
-3 loop:P:pass:s1:othv:x:chg:?
-3 loop:P:pass:s1:othv:x:use:-
-3 loop:P:pass:s1:othv:x:use:?
 3 loop:P:pass:ss:after:x:use:-
 3 loop:P:pass:ss:after:x:use:?
 3 loop:P:pass:ss:none:_:use:-
@@ -544,10 +436,6 @@
 3 loop:P:vvfield:ss:othv:x:chg:?
 3 loop:P:vvfield:ss:othv:x:use:-
 3 loop:P:vvfield:ss:othv:x:use:?
-3 loop:String:elem:-:point:x:chg:-
-3 loop:String:elem:-:point:x:chg:?
-3 loop:String:elem:-:point:x:use:-
-3 loop:String:elem:-:point:x:use:?
 3 loop:String:elem:ss:after:x:use:-
 3 loop:String:elem:ss:after:x:use:?
 3 loop:String:elem:ss:none:_:use:-
@@ -568,10 +456,6 @@
 3 loop:String:elem:ss:point:x:chg:?
 3 loop:String:elem:ss:point:x:use:-
 3 loop:String:elem:ss:point:x:use:?
-3 loop:String:field:-:point:x:chg:-
-3 loop:String:field:-:point:x:chg:?
-3 loop:String:field:-:point:x:use:-
-3 loop:String:field:-:point:x:use:?
 3 loop:String:field:ss:after:x:use:-
 3 loop:String:field:ss:after:x:use:?
 3 loop:String:field:ss:none:_:use:-
@@ -680,38 +564,6 @@
 3 loop:String:own:ss:othv:x:chg:?
 3 loop:String:own:ss:othv:x:use:-
 3 loop:String:own:ss:othv:x:use:?
-3 loop:String:pass:s0:after:x:use:-
-3 loop:String:pass:s0:after:x:use:?
-3 loop:String:pass:s0:none:_:use:-
-3 loop:String:pass:s0:none:_:use:?
-3 loop:String:pass:s0:none:ix:use:-
-3 loop:String:pass:s0:none:ix:use:?
-3 loop:String:pass:s0:none:x:use:-
-3 loop:String:pass:s0:none:x:use:?
-3 loop:String:pass:s0:oth:x:chg:-
-3 loop:String:pass:s0:oth:x:chg:?
-3 loop:String:pass:s0:oth:x:use:-
-3 loop:String:pass:s0:oth:x:use:?
-3 loop:String:pass:s0:othv:x:chg:-
-3 loop:String:pass:s0:othv:x:chg:?
-3 loop:String:pass:s0:othv:x:use:-
-3 loop:String:pass:s0:othv:x:use:?
-3 loop:String:pass:s1:after:x:use:-
-3 loop:String:pass:s1:after:x:use:?
-3 loop:String:pass:s1:none:_:use:-
-3 loop:String:pass:s1:none:_:use:?
-3 loop:String:pass:s1:none:ix:use:-
-3 loop:String:pass:s1:none:ix:use:?
-3 loop:String:pass:s1:none:x:use:-
-3 loop:String:pass:s1:none:x:use:?
-3 loop:String:pass:s1:oth:x:chg:-
-3 loop:String:pass:s1:oth:x:chg:?
-3 loop:String:pass:s1:oth:x:use:-
-3 loop:String:pass:s1:oth:x:use:?
-3 loop:String:pass:s1:othv:x:chg:-
-3 loop:String:pass:s1:othv:x:chg:?
-3 loop:String:pass:s1:othv:x:use:-
-3 loop:String:pass:s1:othv:x:use:?
 3 loop:String:pass:ss:after:x:use:-
 3 loop:String:pass:ss:after:x:use:?
 3 loop:String:pass:ss:none:_:use:-
@@ -1014,50 +866,6 @@
 3 lp:sview:sub:val:none:-?
 3 lp:sview:sub:val:none:?-  # projection-as-marked
 3 lp:sview:sub:val:none:??
-3 p1_ms:own:hcl:stf:chgh:--
-3 p1_ms:own:hcl:stf:chgh:-?
-3 p1_ms:own:hcl:stf:chgh:?-
-3 p1_ms:own:hcl:stf:chgh:??
-3 p1_ms:own:hsl:asg:chgh:--
-3 p1_ms:own:hsl:asg:chgh:-?
-3 p1_ms:own:hsl:asg:chgh:?-
-3 p1_ms:own:hsl:asg:chgh:??
-3 p1_ms:own:hsl:fld:chgh:--
-3 p1_ms:own:hsl:fld:chgh:-?
-3 p1_ms:own:hsl:fld:chgh:?-
-3 p1_ms:own:hsl:fld:chgh:??
-3 p1_ms:own:hsl:val:chgh:--
-3 p1_ms:own:hsl:val:chgh:-?
-3 p1_ms:own:hsl:val:chgh:?-
-3 p1_ms:own:hsl:val:chgh:??
-3 p1_ms:own:hv:asg:chgh:--
-3 p1_ms:own:hv:asg:chgh:-?
-3 p1_ms:own:hv:asg:chgh:?-
-3 p1_ms:own:hv:asg:chgh:??
-3 p1_ms:own:hv:ctr:chgh:--
-3 p1_ms:own:hv:ctr:chgh:-?
-3 p1_ms:own:hv:ctr:chgh:?-
-3 p1_ms:own:hv:ctr:chgh:??
-3 p1_ms:own:hv:fld:chgh:--
-3 p1_ms:own:hv:fld:chgh:-?
-3 p1_ms:own:hv:fld:chgh:?-
-3 p1_ms:own:hv:fld:chgh:??
-3 p1_ms:own:hv:opt:chgh:--
-3 p1_ms:own:hv:opt:chgh:-?
-3 p1_ms:own:hv:opt:chgh:?-
-3 p1_ms:own:hv:opt:chgh:??
-3 p1_ms:own:hv:psh:chgh:--
-3 p1_ms:own:hv:psh:chgh:-?
-3 p1_ms:own:hv:psh:chgh:?-
-3 p1_ms:own:hv:psh:chgh:??
-3 p1_ms:own:hv:stf:chgh:--
-3 p1_ms:own:hv:stf:chgh:-?
-3 p1_ms:own:hv:stf:chgh:?-
-3 p1_ms:own:hv:stf:chgh:??
-3 p1_ms:own:hv:val:chgh:--
-3 p1_ms:own:hv:val:chgh:-?
-3 p1_ms:own:hv:val:chgh:?-
-3 p1_ms:own:hv:val:chgh:??
 3 parm.arr:own:dint:new:none:?
 3 parm.arr:own:int:new:none:?
 3 parm.find:own:dint:new:none:?
@@ -8612,6 +8420,18 @@
 9 part.while:own:vtr:ret:none:-?
 9 part.while:own:vtr:ret:none:?-
 9 part.while:own:vtr:ret:none:??
+oracle p1_ms:own:hsl:asg:chgh:-- main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
+oracle p1_ms:own:hsl:asg:chgh:-? main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
+oracle p1_ms:own:hsl:asg:chgh:?- main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
+oracle p1_ms:own:hsl:asg:chgh:?? main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
+oracle p1_ms:own:hsl:fld:chgh:-- main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
+oracle p1_ms:own:hsl:fld:chgh:-? main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
+oracle p1_ms:own:hsl:fld:chgh:?- main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
+oracle p1_ms:own:hsl:fld:chgh:?? main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
+oracle p1_ms:own:hsl:val:chgh:-- main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
+oracle p1_ms:own:hsl:val:chgh:-? main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
+oracle p1_ms:own:hsl:val:chgh:?- main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
+oracle p1_ms:own:hsl:val:chgh:?? main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
 place part.arr:own:dint:new:none
 place part.arr:own:int:new:none
 place part.find:own:dint:new:none
