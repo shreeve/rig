@@ -150,10 +150,15 @@ B8; each fixed row's `ostrict` line then comes out of known.txt.
   `i_write_rest_kept_read`, `j_slice_kept_read`, `g_walk_then_read`, and
   `w_drop`, `w_change`, `w_find` (test/rig/ownership-reached-views and
   ownership-slice). The oracle at #1566 rejected the two rest shapes; the
-  slice and the walk shapes were never rejected. Still open, to settle
-  against CORE: a plain call's result (`keep = first(?hw)`, then
-  `print(xs.len)`). Rig rejects; the oracle makes every call's result a
-  read view of what it views, and accepts.
+  slice and the walk shapes were never rejected. The same gap held for a
+  plain call's result (`keep = first(?hw)`, `?hw.top()`,
+  `pass_s(?hw[0])`, then `print(xs.len)`): the oracle made every call's
+  result a read view, which CORE's read-result rule allows only for a
+  write view passed to the call (`firstw(!xs)`), not for one reached
+  through the held binding. Closed in the PR after #1568: such a result
+  gets a write loan of its own (`heldLoans`). Cases: `c_first_read`,
+  `c_method_read`, `c_pass_read`; `c_made_write` and `c_task_copy` (an
+  Int copied out of `?hw` into a task) stay accepted.
 - **LSP and `rig check` disagree on a message that quotes code across
   lines** (#1553, with §8 diagnostics): the server publishes the whole
   multi-line text, `rig check` prints its first line.
