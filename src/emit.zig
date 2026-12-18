@@ -8110,8 +8110,9 @@ pub const Emitter = struct {
                 const operand = ir.Read.operand(sexp);
                 if (operand != .src and !operand.isKind(.member) and !operand.isKind(.index) and self.isPtrViewExpr(operand)) return self.emitDeref(operand);
                 // A view of a number literal views a constant of its type,
-                // which a branch or a binding takes, never a `comptime_int`.
-                if (operand == .src and self.facts.node(.symbolOf, operand) == null) if (self.typeOf(sexp)) |t| if (self.facts.layout(.isNumeric, self.peelViews(t))) {
+                // which a branch or a binding takes, never a `comptime_int`;
+                // a float literal is written typed already.
+                if (operand == .src and self.facts.node(.symbolOf, operand) == null and !facts.syntax.isFloatLiteralText(self.srcText(operand))) if (self.typeOf(sexp)) |t| if (self.facts.layout(.isNumeric, self.peelViews(t))) {
                     try self.writeAsOpen(self.peelViews(t));
                     try self.emitBare(operand);
                     return self.w.writeAll(")");
