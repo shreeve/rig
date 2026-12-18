@@ -171,7 +171,7 @@ test "d1 bare: a join of a read view and a moved owner, used", ''', release: tru
 # PR B. Soundness review, required case: a made `catch` left that fails
 # and succeeds in one used join, bare, with a read-view fallback (g7's
 # program, a type error today).
-test "a bare made `catch` left that fails and succeeds, with a view fallback, used", ''', release: true, known: "expected `R`, got `?R`"
+test "a bare made `catch` left that fails and succeeds, with a view fallback, used", ''', release: true
   made
   drop made
   dee

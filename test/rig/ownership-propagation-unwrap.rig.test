@@ -991,11 +991,12 @@ test "T7: a `??` of a Map's value view and a made String, printed", "ay none", r
 
 # ---- the independent review (round 2): H1, a made `catch` left
 
-# PR B (design §4 (iii), the §4 table's made-fallback row). A view of the
-# value a made `catch` left gives is PR B's (the join file's bare made
-# `catch` case); in A each form is a type error, as on main, and none is
-# kept: kept, returned, pushed, and viewed by a written `?`.
-fail "H1: a kept bare `mk() catch r`", "15:20: type mismatch: expected `R`, got `?R`"
+# PR A (design §4 (iii) and the §4 table's made-fallback row; §5.2). The
+# value a made `catch` left gives, viewed (this file's written case and
+# the join file's bare one, used), is its statement's temporary, as
+# `?mk() ?? r`'s is: kept, returned, or stored, its view outlives it. An
+# `R` has no clone, so M3 names no fix to paste.
+fail "H1: a kept bare `mk() catch r`", "15:7: `(mk(ok) catch r)` may give the new value `mk(ok)`, and a view of a value made here ends with the statement, and an `R` has no clone: use each where it is made"
   error E
     bad
 
@@ -1019,7 +1020,7 @@ fail "H1: a kept bare `mk() catch r`", "15:20: type mismatch: expected `R`, got 
     show(?d, true)
     show(?d, false)
 
-fail "H1: a kept `?(mk() catch r).name`", "15:22: type mismatch: expected `R`, got `?R`"
+fail "H1: a kept `?(mk() catch r).name`", "15:9: a view of the temporary `mk(ok)` outlives its statement, which drops it, and an `R` has no clone: use each where it is made"
   error E
     bad
 
@@ -1042,7 +1043,7 @@ fail "H1: a kept `?(mk() catch r).name`", "15:22: type mismatch: expected `R`, g
     d = R(name: String("dee"))
     show(?d, true)
 
-fail "H1: a returned bare `mk() catch r`", "15:16: type mismatch: expected `R`, got `?R`"
+fail "H1: a returned bare `mk() catch r`", "15:3: cannot return a view of `mk(ok)`, which belongs to this function"
   error E
     bad
 
@@ -1063,7 +1064,7 @@ fail "H1: a returned bare `mk() catch r`", "15:16: type mismatch: expected `R`, 
     d = R(name: String("dee"))
     print(pick(?d, true).name)
 
-fail "H1: a pushed bare `mk() catch r`", "15:27: type mismatch: expected `R`, got `?R`"
+fail "H1: a pushed bare `mk() catch r`", "15:3: cannot let this call store a view of `mk(true)` in `xs`: `xs` outlives it"
   error E
     bad
 
@@ -1138,8 +1139,9 @@ test "H2: `u.nick ?? fb` with `u: ?U` and an owned String `fb`, used", "ada\nfri
     greet(?a)
     greet(?b)
 
-# PR A, unchanged (review L1): taking through a view keeps main's fix.
-fail "L1: `consume(h.o ?? <d)` through a read view names main's fix", "`consume` takes ownership of an `R?`, and `h.o` can't be copied: write `+h.o` to pass a clone"
+# PR A (review L1, open): taking through a view stays rejected; main named
+# a fix (`+h.o`), which A's two bare type errors no longer do.
+fail "L1: `consume(h.o ?? <d)` through a read view stays rejected", "11:11: type mismatch: expected `R`, got `?R`"
   obj R
     name: String
 
@@ -1156,10 +1158,11 @@ fail "L1: `consume(h.o ?? <d)` through a read view names main's fix", "`consume`
     h = H(o: R(name: String("oh")))
     f(?h, R(name: String("d")))
 
-# PR A, T3 (the lead's decision, round 2): a bare kept `mk_opt() ?? "none"`
-# holds no view; the literal is no `String` here, as on main. Accepted in
-# PR B (design §2.1's meet).
-fail "T3: a bare kept `mk_opt() ?? \"none\"` stays a type error", "expected `String`, got `Static`"
+# PR A, unchanged (round 2): a bare kept `mk_opt() ?? "none"` holds no
+# view: the `??` takes the made optional's `String`, and the literal is
+# the `String` that goes there. Accepted on main (0.7.5) too, so it stays
+# accepted (ACCEPTANCE §5, "nothing accepted today is rejected").
+test "T3: a bare kept `mk_opt() ?? \"none\"` holds an owned String", "none", release: true
   fun mk_opt() -> String?
     none
 
@@ -1176,3 +1179,63 @@ fail "T3: a kept `?(mk_opt() ?? \"none\")`", "a view of the temporary `mk_opt() 
   sub main()
     k = ?(mk_opt() ?? "none")
     print(k)
+
+# PR A (review M3; design §2.3's `cache.get(k) ?? load(k)` row and §2.4
+# M3: kept it is M3, so read in its statement it works). A made fallback
+# of a view of an owned optional's value, read in its statement, on the
+# path that makes it and the one that does not, dropped at its end.
+test "a made fallback through a read view of an owned optional, used", ''', release: true
+  have
+  next
+  load
+  fb
+  drop fb
+  next
+  drop have
+'''
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun load() -> R
+    print("load")
+    R(name: String("fb"))
+
+  sub show(o: ?(R?))
+    print((o ?? load()).name)
+    print("next")
+
+  sub main()
+    a: R? = R(name: String("have"))
+    b: R? = none
+    show(?a)
+    show(?b)
+
+# PR A, its twin kept: M3.
+fail "a made fallback through a read view of an owned optional, kept", "may give the new value `load()`"
+  obj R
+    name: String
+
+  fun load() -> R
+    R(name: String("fb"))
+
+  sub show(o: ?(R?))
+    k = o ?? load()
+    print(k.name)
+
+  sub main()
+    a: R? = none
+    show(?a)
+
+# PR A, T6. `?(o ?? 0)` and `?(o ?? true)` kept: views of constants.
+test "T6: views of `0` and `true` through `??`, kept", "0 true 7", release: true
+  sub main()
+    oi: Int? = none
+    ob: Bool? = none
+    on: Int? = 7
+    a = ?(oi ?? 0)
+    b = ?(ob ?? true)
+    c = ?(on ?? 0)
+    print(a, b, c)
