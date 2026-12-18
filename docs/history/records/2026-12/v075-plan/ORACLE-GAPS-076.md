@@ -130,3 +130,19 @@ B8; each fixed row's `ostrict` line then comes out of known.txt.
   oracle agrees). Each row's class-3 line is already in the 0.7.4 baseline:
   for 0.7.6 (§9).
 - 6 B5 rows (`part.get`, `part.vals`), which #1550 fixes in Rig.
+
+## Also for 0.7.6, found during 0.7.5
+
+- **The oracle's named rest** (#1552): a header's named rest (`[v0, ..r]`)
+  still un-points the header's loans as a whole, so the oracle is too strict
+  there. A rest needs a loan of its own. (#1552 fixed the nameless `..`,
+  which #1549 had un-pointed too.)
+- **LSP and `rig check` disagree on a message that quotes code across
+  lines** (#1553, with §8 diagnostics): the server publishes the whole
+  multi-line text, `rig check` prints its first line.
+  `LSP_CHECK_FULL=1` fails on two programs:
+  - `concurrency/actor_closure_literal_in_a_task_call`, 14:18: "an actor
+    runs its methods on a task of its own, and `|!total, x|…", where the
+    server adds the closure's body.
+  - `ownership/M1: a block catch |e|…`, 13:7: "`find(rs, i) catch |e|…",
+    where the server adds the block before "would copy out …".
