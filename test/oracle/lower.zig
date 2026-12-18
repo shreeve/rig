@@ -2038,23 +2038,13 @@ const Lowerer = struct {
                     // the slice views, and an element reached through it
                     // carries them (Core s3, s5), as a slice a call
                     // returned does. The rest gets a loan of its own on
-                    // each of those places, no pointer at its holder; the
-                    // header's loans stay pointers, so a copy of a view an
-                    // element's field holds (`v0.hv`, `storedCopy`) still
-                    // carries what that holds, not the subject. A rest
-                    // that binds no name (`[v0, ..]`) is no slice.
-                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| {
-                        var loans: std.ArrayList(core.LoanId) = .empty;
-                        try self.viewLoans(h.v, 8, &loans);
-                        for (loans.items) |l| if (self.f.loans.items[l].pointer) {
-                            var own = self.f.loans.items[l];
-                            own.pointer = false;
-                            own.pos = h.pos;
-                            try self.f.loans.append(self.a, own);
-                            const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
-                            try self.emit(.{ .pos = h.pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
-                        };
-                    };
+                    // each of those places, no pointer at its holder
+                    // (`ownLoans`); the header's loans stay pointers, so a
+                    // copy of a view an element's field holds (`v0.hv`,
+                    // `storedCopy`) still carries what that holds, not the
+                    // subject. A rest that binds no name (`[v0, ..]`) is
+                    // no slice.
+                    if (rest and !unnamed(leaf, self.src)) if (self.varOf(leaf)) |r| try self.ownLoans(r, h.v, h.pos);
                 },
                 .enum_lit, .symbol, .member, .range_pattern, .neg => {},
                 else => return abstain("an unusual pattern"),
@@ -3724,14 +3714,12 @@ const Lowerer = struct {
             const stored = self.declaresReadView(p.ty) and storedCopy(p);
             // A slice through a read view of a List or an array
             // (`?vw[0..]`) views that place's elements, not the place
-            // (Core §4, s7): the loans it copies are on those elements, not
-            // pointers at their holder that the step into an element
-            // leaves out (`unpointViews`, as for a slice a call returns).
-            // The loan is un-pointed for the whole function, so an element
-            // copy through `vw` elsewhere keeps it too. A slice reaches
-            // this branch only through a read view.
-            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.unpointViews(p.root, 8);
+            // (Core §4, s7): it gets a loan of its own on them, which the
+            // step into an element keeps (`ownLoans`, as for a slice a
+            // call returns). `vw`'s own loan stays a pointer. A slice
+            // reaches this branch only through a read view.
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
+            if (p.slice and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) try self.ownLoans(t, p.root, pos);
             return t;
         }
         const deref = p.via == .write or (!p.slice and self.isWriteRef(p.ty));
@@ -4566,14 +4554,14 @@ const Lowerer = struct {
         };
         // A slice the call returns views the elements of what its
         // arguments view, so a view reached through it carries their
-        // loans (Core s7): a loan the result carries is on those
+        // loans (Core s7): the result gets a loan of its own on those
         // elements, not a pointer at their holder that the step into an
-        // element leaves out.
+        // element leaves out (`ownLoans`).
         // So does a walker a Map or a Set gives (`items`, `keys`,
         // `values`, what a `for` over a table walks) when what the table
         // holds holds no views: each item views the table's own storage.
         if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.unpointViews(v, 8);
+            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
         };
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
@@ -4688,19 +4676,10 @@ const Lowerer = struct {
         return false;
     }
 
-    /// The loans of the views `v` was made from, through copies of it,
-    /// are on what those views see: a slice a call returned carries
-    /// them onto its elements (`call`). So are those of a view made
-    /// through a view (`?hw` of `hw = !xs`), and those of the arguments
-    /// a call's result carries (`pass_xs(vw)`).
-    fn unpointViews(self: *Lowerer, v: VarId, depth: u8) Error!void {
-        var loans: std.ArrayList(core.LoanId) = .empty;
-        try self.viewLoans(v, depth, &loans);
-        for (loans.items) |l| self.f.loans.items[l].pointer = false;
-    }
-
-    /// The loans of the views `v` was made from (`unpointViews`), each
-    /// once; a caller's own (`external`) are left out.
+    /// The loans of the views `v` was made from, each once: through
+    /// copies of it, through a view made through a view (`?hw` of
+    /// `hw = !xs`), and through the arguments a call's result carries
+    /// (`pass_xs(vw)`). A caller's own (`external`) are left out.
     fn viewLoans(self: *Lowerer, v: VarId, depth: u8, out: *std.ArrayList(core.LoanId)) Error!void {
         if (depth == 0) return;
         for (self.f.blocks.items) |b| for (b.ops.items) |op| {
@@ -4718,6 +4697,29 @@ const Lowerer = struct {
                 },
                 else => {},
             }
+        };
+    }
+
+    /// `r` views the elements of what the views `from` was made from
+    /// view (a slice, a table's walker): it gets a loan of its own on
+    /// each place a pointer loan of theirs is on, no pointer at its
+    /// holder, so what it reaches keeps it. The views' own loans stay
+    /// pointers, for every other use of them (Core s7: a stored view
+    /// copied out through the same view is that view).
+    fn ownLoans(self: *Lowerer, r: VarId, from: VarId, pos: u32) Error!void {
+        var loans: std.ArrayList(core.LoanId) = .empty;
+        try self.viewLoans(from, 8, &loans);
+        for (loans.items) |l| if (self.f.loans.items[l].pointer) {
+            var own = self.f.loans.items[l];
+            own.pointer = false;
+            own.pos = pos;
+            // What holds no write view carries a write loan as a read one,
+            // as a call's result does (Core s7).
+            const rv = self.f.vars.items[r];
+            if (own.mode != .read and !(rv.kind == .write_view or rv.holds_writes)) own.mode = .read;
+            try self.f.loans.append(self.a, own);
+            const id: core.LoanId = @intCast(self.f.loans.items.len - 1);
+            try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(r), .def = r, .loan = id });
         };
     }
 
