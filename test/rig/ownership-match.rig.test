@@ -3392,8 +3392,8 @@ fail "match ?e payload `<t` of a String: `e` stays read-only while `y` lives", "
   print(y)
 
 fail "a nested match !s binding moved into an outer `y` stays rejected (planned)", "`s` is dropped here, at the end of its scope, while a write view of it is still in use"
-  # CORE §2 sentence 2: a binding of a `match !` nested in a `match !`
-  # arm is planned; until it is built, its view is held to the binding.
+  # CORE §2 sentence 2: a `match !` whose subject is itself a write-view
+  # binding is planned; until then the view is held to that binding.
   enum F
     a(n: Int)
     b
@@ -3412,3 +3412,301 @@ fail "a nested match !s binding moved into an outer `y` stays rejected (planned)
     .two => pass
   y += 5
   print(e, spare)
+
+# CORE 7a review 2: the hints a moved payload binding gets, each with its
+# fix applied (a hint never suggests code that is then rejected).
+fail "a nested match !x of an `if !o as x` binding, moved into an outer `y`, stays rejected (planned)", "`x` is dropped here, at the end of its scope, while a write view of it is still in use"
+  # CORE §2 sentence 2: a `match !` whose subject is itself a write-view
+  # binding is planned; until then the view is held to that binding.
+  enum E
+    one(n: Int)
+    two
+
+  sub main()
+    spare = 0
+    o: E? = E.one(n: 1)
+    y = !spare
+    if !o as x
+      match !x
+        .one(s) => y = <s
+        .two => pass
+    y += 1
+    print(o, spare)
+
+fail "a nested match !t of a `for t in !v` binding, moved into an outer `y`, stays rejected (planned)", "`t` is dropped here, at the end of its scope, while a write view of it is still in use"
+  enum E
+    one(n: Int)
+    two
+
+  sub main()
+    spare = 0
+    v: List[E] = List()
+    !v.push(E.one(n: 1))
+    y = !spare
+    for t in !v
+      match !t
+        .one(s) => y = <s
+        .two => pass
+    y += 1
+    print(v, spare)
+
+fail "a bare match of an element: `<t` into an owner is a view of the element", "cannot move out of `t`: it is a view of `v[0]`"
+  # `match <v[0]` would be rejected (an element cannot be moved out of its
+  # container), so no `match <` hint is given.
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[E] = List()
+    !v.push(E.one(List()))
+    match v[0]
+      .one(t) => take(<t)
+      .two => pass
+    print(v.len)
+
+fail "a bare match's `y = <t` keeps the for-use hint", "`t` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `y`, write `?t`, or `match ?e`"
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    y = ?d
+    match e
+      .a(t) => y = <t
+      .b => y = ?d
+    print(y)
+
+test "the for-use hint applied: `y = ?t`", release: true, '''
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    y = ?d
+    match e
+      .a(t) => y = ?t
+      .b => y = ?d
+    print(y)
+
+test "the for-use hint applied: `match ?e` with `y = <t`", release: true, '''
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    y = ?d
+    match ?e
+      .a(t) => y = <t
+      .b => y = ?d
+    print(y)
+
+fail "a bare match's `break <t` keeps the for-use hint", "`t` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `r`, write `?t`, or `match ?e`"
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    r = loop
+      match e
+        .a(t) => break <t
+        .b => break ?d
+    print(r)
+
+test "the for-use hint applied: `break ?t`", release: true, '''
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    r = loop
+      match e
+        .a(t) => break ?t
+        .b => break ?d
+    print(r)
+
+test "the for-use hint applied: `match ?e` with `break <t`", release: true, '''
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  sub main()
+    e = E.a(String("hello"))
+    d = String("d")
+    r = loop
+      match ?e
+        .a(t) => break <t
+        .b => break ?d
+    print(r)
+
+fail "a bare match's String `take(<t)` keeps the copy hint", "a `String` owns its text: write `String(t)` to copy it"
+  enum E
+    a(t: String)
+    b
+
+  sub take(s: String)
+    print(s)
+
+  sub main()
+    e = E.a(String("hello"))
+    match e
+      .a(t) => take(<t)
+      .b => pass
+    print(e)
+
+test "the copy hint applied: `take(String(t))`", release: true, '''
+  hello
+  .a(t: "hello")
+'''
+  enum E
+    a(t: String)
+    b
+
+  sub take(s: String)
+    print(s)
+
+  sub main()
+    e = E.a(String("hello"))
+    match e
+      .a(t) => take(String(t))
+      .b => pass
+    print(e)
+
+fail "a bare match's String `return <t` keeps the copy hint", "a `String` owns its text: write `String(t)` to copy it"
+  enum E
+    a(t: String)
+    b
+
+  fun first(e: E) -> String
+    match e
+      .a(t) => return <t
+      .b => pass
+    String("none")
+
+  sub main()
+    print(first(E.a(String("hello"))))
+
+test "the copy hint applied: `return String(t)`", release: true, '''
+  hello
+'''
+  enum E
+    a(t: String)
+    b
+
+  fun first(e: E) -> String
+    match e
+      .a(t) => return String(t)
+      .b => pass
+    String("none")
+
+  sub main()
+    print(first(E.a(String("hello"))))
+
+fail "a bare match of an owned local: `<t` into an owner gets the `match <e` hint", "cannot move `t` out of `e`: `match e` reads `e`; write `match <e` to take its fields"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(1)
+    e = E.one(<v)
+    match e
+      .one(t) => take(<t)
+      .two => pass
+
+test "the `match <e` hint applied: `match <e` with `take(<t)`", release: true, '''
+  [1]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(1)
+    e = E.one(<v)
+    match <e
+      .one(t) => take(<t)
+      .two => pass
+
+fail "a bare match's `<t` into a view parameter is a view of `e`", "cannot move out of `t`: it is a view of `e`"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub look(xs: ?List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    e = E.one(<v)
+    match e
+      .one(t) => look(<t)
+      .two => pass
+    print(e)
+
+test "the `match ?e` owner hint applied: `match <e` with `y: List[Int] = <s`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match <e
+      .one(s) =>
+        y: List[Int] = <s
+        print(y)
+      .two => print("two")
+
+test "the bare-match drop hint applied: `match <t` with `<box`", release: true, '''
+  drop 3
+  end
+'''
+  obj B
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  enum Slot
+    tagged(box: *B, tag: Int)
+    empty
+
+  sub main()
+    t: Slot = .tagged(box: *B(n: 3), tag: 4)
+    match <t
+      .tagged(:box) => <box
+      .empty => print(0)
+    print("end")
