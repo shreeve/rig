@@ -8436,18 +8436,6 @@
 9 part.while:own:vtr:ret:none:-?
 9 part.while:own:vtr:ret:none:?-
 9 part.while:own:vtr:ret:none:??
-oracle p1_ms:own:hsl:asg:chgh:-- main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
-oracle p1_ms:own:hsl:asg:chgh:-? main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
-oracle p1_ms:own:hsl:asg:chgh:?- main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
-oracle p1_ms:own:hsl:asg:chgh:?? main C4 20:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#8)
-oracle p1_ms:own:hsl:fld:chgh:-- main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
-oracle p1_ms:own:hsl:fld:chgh:-? main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
-oracle p1_ms:own:hsl:fld:chgh:?- main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
-oracle p1_ms:own:hsl:fld:chgh:?? main C4 23:3 cannot move `ms` while a read loan of it is live (L3, carried by `hh`#9)
-oracle p1_ms:own:hsl:val:chgh:-- main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
-oracle p1_ms:own:hsl:val:chgh:-? main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
-oracle p1_ms:own:hsl:val:chgh:?- main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
-oracle p1_ms:own:hsl:val:chgh:?? main C4 19:3 cannot move `ms` while a read loan of it is live (L3, carried by `keep`#13)
 place part.arr:own:dint:new:none
 place part.arr:own:int:new:none
 place part.find:own:dint:new:none
