@@ -485,26 +485,40 @@ pub fn payloadViewTaken(self: *Checker, e: Sexp, verb: []const u8) Error!bool {
         try self.errAt(e, "cannot {s} out of `{s}`: `{s}` is a shared handle, which only reads its value", .{ verb, name, CallCheck.sourceText(self, p.place.base) });
     } else if (!p.for_use or std.mem.eql(u8, verb, "move")) {
         return false;
-    } else if (p.owned) {
-        try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` to take its fields", .{ verb, name, p.shown, p.shown, p.shown, p.shown });
-    } else try self.errAt(e, "cannot {s} out of `{s}`: it is a view of `{s}`", .{ verb, name, CallCheck.sourceText(self, p.place.base) });
+    } else if (p.takes) {
+        try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` if `{s}` isn't used after", .{ verb, name, p.shown, p.shown, p.shown, p.shown, p.root });
+    } else try self.errAt(e, "cannot {s} out of `{s}`: it is a view of `{s}`", .{ verb, name, p.viewOf(self) });
     return true;
 }
 
 /// Report `e`, `s` or `<s` of a read match's payload binding (a read
-/// view), where an owner is expected. `match <e` takes the value only
-/// out of a place the function owns (a local, a field of one, a
-/// by-value parameter); anywhere else the binding is a view of what it
-/// matched. True when reported.
+/// view), where an owner is expected. The fix a hint names compiles:
+/// `+s` where the value clones; `match <e` where `e` is a place the
+/// function owns (a local, a field of one, a by-value parameter) with no
+/// `drop` body on the way, and only if `e` isn't used after. With
+/// neither, the binding is a view of what it matched. True when
+/// reported.
 pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
     const operand = if (e.isKind(.move)) ir.Move.operand(e) else e;
     const p = (try payloadRead(self, operand)) orelse return false;
     const name = self.text(operand);
-    if (!p.owned) {
-        try self.errAt(operand, "cannot move out of `{s}`: it is a view of `{s}`", .{ name, CallCheck.sourceText(self, p.place.base) });
+    const a = self.ctx.arena.allocator();
+    // The copy first: it compiles wherever the binding's type clones.
+    // `match <e` only where nothing reads `e` after (a loop's next turn
+    // does).
+    const fix = if (p.copies and p.takes)
+        try a.print("write `+{s}` to copy it, or `match <{s}` if `{s}` isn't used after", .{ name, p.shown, p.root })
+    else if (p.copies)
+        try a.print("write `+{s}` to copy it", .{name})
+    else if (p.takes)
+        try a.print("write `match <{s}` if `{s}` isn't used after", .{ p.shown, p.root })
+    else
+        "";
+    if (fix.len == 0) {
+        try self.errAt(operand, "cannot move out of `{s}`: it is a view of `{s}`", .{ name, p.viewOf(self) });
     } else if (p.for_use) {
-        try self.errAt(operand, "cannot move `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` to take its fields", .{ name, p.shown, p.shown, p.shown, p.shown });
-    } else try self.errAt(operand, "`{s}` is a view of `{s}`; write `match <{s}` to take its fields", .{ name, p.shown, p.shown });
+        try self.errAt(operand, "cannot move `{s}` out of `{s}`: `match {s}` reads `{s}`; {s}", .{ name, p.shown, p.shown, p.shown, fix });
+    } else try self.errAt(operand, "`{s}` is a view of `{s}`; {s}", .{ name, p.shown, fix });
     return true;
 }
 
@@ -515,7 +529,26 @@ pub fn forUsePayload(self: *Checker, e: Sexp) Error!bool {
     return p.for_use;
 }
 
-const PayloadRead = struct { place: Checker.Place, shown: []const u8, owned: bool, shared: bool, for_use: bool };
+/// `takes`: `match <e` takes the payload, `e` being a place the
+/// function owns reached through fields of no type with a `drop` body;
+/// `root` names what must not be used after. `copies`: `+t` clones the
+/// binding's value.
+const PayloadRead = struct {
+    place: Checker.Place,
+    shown: []const u8,
+    root: []const u8,
+    owned: bool,
+    takes: bool,
+    copies: bool,
+    shared: bool,
+    for_use: bool,
+
+    /// What the binding is shown as a view of: the place matched, where
+    /// the function owns it, else where the view starts.
+    fn viewOf(p: PayloadRead, self: *Checker) []const u8 {
+        return if (p.owned) p.shown else CallCheck.sourceText(self, p.place.base);
+    }
+};
 
 /// `e`, when it names a read match's binding of a payload that is not
 /// plain data (a read view of the payload where it is): the place
@@ -535,7 +568,26 @@ fn payloadRead(self: *Checker, e: Sexp) Error!?PayloadRead {
     const viewed = place.indirect or if (self.ctx.typeOf(from.place)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
     const shared = if (self.ctx.typeOf(place.base)) |ty| self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .shared else false;
     const owned = !viewed and place.fields_only and !place.sliced and (place.root == .local or place.root == .param);
-    return .{ .place = place, .shown = shown, .owned = owned, .shared = shared, .for_use = from.kind == .match_copy };
+    const takes = owned and !dropBodyOnPath(self, from.place);
+    const copies = switch (sema.cloneable(self.ctx, bound)) {
+        .copy, .bump, .text, .deep => sema.objectView(self.ctx, bound) == null and sema.objectHeld(self.ctx, sema.unwrapViews(self.ctx, bound)) == null,
+        .depends, .no => false,
+    };
+    return .{ .place = place, .shown = shown, .root = CallCheck.sourceText(self, place.base), .owned = owned, .takes = takes, .copies = copies, .shared = shared, .for_use = from.kind == .match_copy };
+}
+
+/// Whether place `e`, or an object on its path of fields, is of a type
+/// with a `drop` body, which expects every field: `match <e` cannot take
+/// one out.
+fn dropBodyOnPath(self: *Checker, e: Sexp) bool {
+    var at = e;
+    while (true) {
+        if (self.ctx.typeOf(at)) |ty| if (sema.nominalDecl(self.ctx, sema.unwrapViews(self.ctx, ty))) |decl| {
+            for (decl.symbol().fields orelse &.{}) |fld| if (fld.is_drop_method) return true;
+        };
+        if (!at.isKind(.member)) return false;
+        at = ir.Member.object(at);
+    }
 }
 
 /// The held base turns out to hold nothing (its part is plain data):
