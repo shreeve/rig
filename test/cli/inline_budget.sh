@@ -23,12 +23,12 @@ gen=$ROOT/tools/inline_budget.py
 # what it prints.
 build() {
     local f=b_$2_$1 want out
-    python3 "$gen" grid "$1" "$2" >"$f.rig" || fail "write $f.rig"
+    python3 "$gen" grid "$1" "$2" >"$f.rig" || fail $? "write $f.rig"
     want=$(python3 "$gen" want "$1" "$2")
     if [[ $3 == debug ]]; then
-        out=$(rig run "$f.rig" 2>&1) || fail "debug $2 $1: $out"
+        out=$(rig run "$f.rig" 2>&1) || fail $? "debug $2 $1: $out"
     else
-        rig build --release -o "prog_$f" "$f.rig" >build.log 2>&1 || fail "release $2 $1: $(cat build.log)"
+        rig build --release -o "prog_$f" "$f.rig" >build.log 2>&1 || fail $? "release $2 $1: $(cat build.log)"
         out=$(./"prog_$f" 2>&1) || fail $? "release $2 $1 ran: $out"
     fi
     expect_eq "$out" "$want" "$3 $2 $1"

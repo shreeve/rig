@@ -123,11 +123,11 @@ for area in std projection; do
         [[ -d $c || $c == *.rig ]] && roots+=("$c")
     done
 done
-(( ${#roots[@]} > 100 )) || fail "too few roots (${#roots[@]}): is RIG_TESTS ($RIG_TESTS) filled?"
+(( ${#roots[@]} > 100 )) || fail $? "too few roots (${#roots[@]}): is RIG_TESTS ($RIG_TESTS) filled?"
 trig=${TRIG:-$HOME/Data/Code/trig}
 # Trig is a required root: a run with no Trig checkout fails, as any
 # comparison that does not run (burst's tools/burst-core clones one).
-[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] || fail "no Trig checkout at $trig (TRIG): Trig's packages and frames are not compared"
+[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] || fail $? "no Trig checkout at $trig (TRIG): Trig's packages and frames are not compared"
 with_trig=(--trig "$trig")
 
 # emit-equal's scratch (GBs for Trig) goes under this script's output
@@ -139,5 +139,5 @@ out=$(TMPDIR=$scratch python3 "$ROOT/tools/emit-equal" -j 4 --rig "$RIG" --allow
     "${with_trig[@]}" "${roots[@]}" 2>&1)
 rc=$?
 echo "$out" | tail -40
-[[ $rc -eq 0 ]] || fail "rule on and off emit differently (above)"
+[[ $rc -eq 0 ]] || fail $? "rule on and off emit differently (above)"
 expect_has "$out" "EQUAL" "the verdict"

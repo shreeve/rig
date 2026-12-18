@@ -26,7 +26,7 @@ test "deep"
   first = [1000 of 0]
   print(deep(2500, ?first))
 EOF2
-out=$(rig test deep.rig 2>&1) || fail "rig test on the program's stack: $out"
+out=$(rig test deep.rig 2>&1) || fail $? "rig test on the program's stack: $out"
 expect_has "$out" '2501' "a test on the program's stack"
 expect_has "$out" '1 passed, 0 failed' "rig test on the program's stack"
 
@@ -43,10 +43,10 @@ sub main()
   print("before")
   print(big(1))
 EOF2
-rig emit big.rig >/dev/null 2>&1 || fail "emit big.rig"
+rig emit big.rig >/dev/null 2>&1 || fail $? "emit big.rig"
 pkg=$RIG_OUT_DIR/programs/big
 perl -0pi -e 's/(pub noinline fn big\(i: i64\) i64 \{).*?\n\}/$1\n    var a: [13107200]i64 = undefined;\n    a[\@intCast(i)] = i;\n    std.mem.doNotOptimizeAway(&a);\n    return a[\@intCast(i)];\n}/s' "$pkg/__rig_main.zig"
-grep -q '13107200' "$pkg/__rig_main.zig" || fail "the 100 MiB frame was not written into the package"
+grep -q '13107200' "$pkg/__rig_main.zig" || fail $? "the 100 MiB frame was not written into the package"
 for mode in ReleaseSafe; do
     (cd "$pkg" && zig_once "$PWD/../big-$mode" -- . -- "${ZIG:-zig}" build-exe -O $mode -femit-bin="$PWD/../big-$mode" __rig_main.zig) >build.log 2>&1 || fail $? "build big $mode: $(cat build.log)"
     out=$(quiet "$RIG_OUT_DIR/programs/big-$mode" 2>err.txt); rc=$?
@@ -59,7 +59,7 @@ done
 # before it runs. Only Linux holds a process to an address-space limit.
 if [[ $(uname -s) == Linux ]]; then
     printf 'sub main()\n  print(42)\n' >hi.rig
-    RIG_SANITIZE=0 rig build -o hi hi.rig || fail "build hi"
+    RIG_SANITIZE=0 rig build -o hi hi.rig || fail $? "build hi"
     expect_eq "$(./hi)" "42" "a program with room for its stack"
     (ulimit -v 900000; ./hi >out.txt 2>err.txt); expect_rc $? 1 "a program with no room for its stack"
     expect_eq "$(cat out.txt)" "" "stdout of a program with no room for its stack"

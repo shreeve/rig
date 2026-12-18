@@ -32,7 +32,7 @@ sub main()
   xs = >ts
   print(sum, xs.len)
 EOF
-rig build -o spread spread.rig >build.log 2>&1 || fail "build spread: $(cat build.log)"
+rig build -o spread spread.rig >build.log 2>&1 || fail $? "build spread: $(cat build.log)"
 RIG_WORKERS=4 ./spread >out.txt 2>err.txt || fail $? "spread: exit $?: $(cat err.txt)"
 expect_eq "$(cat out.txt)" "210 8" "spread's output"
 expect_eq "$(grep -c '^rig: worker' err.txt)" 0 "no stats without RIG_SCHED_STATS"
@@ -40,10 +40,10 @@ RIG_SCHED_STATS=1 RIG_WORKERS=4 ./spread >out.txt 2>err.txt || fail $? "spread w
 expect_eq "$(grep -c '^rig: worker [0-3]: ran [0-9]*, pinned [0-9]*, stole [0-9]*, slept [0-9]*, inlined [0-9]*$' err.txt)" 4 "a line per worker"
 # The 20 local tasks, and `main` once it made one, ran pinned.
 pinned=$(sed -n 's/^rig: worker [0-9]*: ran [0-9]*, pinned \([0-9]*\),.*/\1/p' err.txt | paste -sd+ - | bc)
-(( pinned >= 20 )) || fail "pinned runs: $pinned, expected 20 or more: $(cat err.txt)"
+(( pinned >= 20 )) || fail $? "pinned runs: $pinned, expected 20 or more: $(cat err.txt)"
 # The free tasks ran on more than one worker.
 busy=$(awk '/^rig: worker/ { gsub(",", ""); if ($5 > 0) n++ } END { print n }' err.txt)
-(( busy >= 2 )) || fail "free tasks ran on $busy worker(s): $(cat err.txt)"
+(( busy >= 2 )) || fail $? "free tasks ran on $busy worker(s): $(cat err.txt)"
 # task.set_worker_count(n), before the first task, sets how many workers run, in
 # place of RIG_WORKERS.
 cat >asked.rig <<'EOF'
@@ -57,7 +57,7 @@ sub main()
   t = one()&
   print(>t)
 EOF
-rig build -o asked asked.rig >build.log 2>&1 || fail "build asked: $(cat build.log)"
+rig build -o asked asked.rig >build.log 2>&1 || fail $? "build asked: $(cat build.log)"
 RIG_SCHED_STATS=1 RIG_WORKERS=8 ./asked >out.txt 2>err.txt || fail $? "asked: exit $?"
 expect_eq "$(grep -c '^rig: worker' err.txt)" 3 "workers after task.set_worker_count(3)"
 exit 0

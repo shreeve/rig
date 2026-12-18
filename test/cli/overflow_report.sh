@@ -121,7 +121,7 @@ report() {
 }
 
 for mode in "" --release; do
-    RIG_SANITIZE=0 rig build $mode -o dives dives.rig >build.log 2>&1 || fail "build $mode dives.rig: $(cat build.log)"
+    RIG_SANITIZE=0 rig build $mode -o dives dives.rig >build.log 2>&1 || fail $? "build $mode dives.rig: $(cat build.log)"
     over="error: rig: stack overflow"
     report "a task's stack overflow $mode" "$over" 1 1 ./dives
     report "a task's stack overflow beside idle workers $mode" "$over" 3 1 ./dives
@@ -130,10 +130,10 @@ for mode in "" --release; do
     either=1 report "a panic, then a stack overflow $mode" "$over" 3 1 ./dives late
 done
 
-RIG_SANITIZE=1 rig emit freed.rig >/dev/null 2>&1 || fail "emit freed.rig"
+RIG_SANITIZE=1 rig emit freed.rig >/dev/null 2>&1 || fail $? "emit freed.rig"
 pkg=$RIG_OUT_DIR/programs/freed+RIG_SANITIZE=1
 perl -0pi -e 's/(pub noinline fn freed\(i: i64\)[^\n]* i64 \{).*?\n\}/$1\n    const a = rig.defaultAllocator();\n    const b = a.alloc(i64, 4) catch unreachable;\n    a.free(b);\n    return \@as(*volatile i64, \&b[\@intCast(i)]).*;\n}/s' "$pkg/__rig_main.zig"
-grep -q 'a.free(b)' "$pkg/__rig_main.zig" || fail "the use of freed memory was not written into the package"
+grep -q 'a.free(b)' "$pkg/__rig_main.zig" || fail $? "the use of freed memory was not written into the package"
 (cd "$pkg" && zig_once "$PWD/../freed-debug" -- . -- "${ZIG:-zig}" build-exe -O Debug -femit-bin="$PWD/../freed-debug" __rig_main.zig) >build.log 2>&1 || fail $? "build freed: $(cat build.log)"
 report "a task's use of freed memory" "error: rig: use of freed memory" 1 1 "$RIG_OUT_DIR/programs/freed-debug"
 exit 0

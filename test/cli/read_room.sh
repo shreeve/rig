@@ -34,14 +34,14 @@ sub main()!
   print(n, m, k, a, b, big, grew)
 EOF
 
-rig build --release -o room room.rig >build.log 2>&1 || fail "build: $(cat build.log)"
+rig build --release -o room room.rig >build.log 2>&1 || fail $? "build: $(cat build.log)"
 out=$(python3 -I -c '
 import resource, subprocess, sys
 out = subprocess.run(["./room"], capture_output=True, text=True, check=True).stdout.strip()
 peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
 if sys.platform != "darwin": peak *= 1024
-print(out, peak >> 20)') || fail "run: $out"
+print(out, peak >> 20)') || fail $? "run: $out"
 read -r n m k a b big grew mib <<<"$out"
 expect_eq "$n $m $k $a $b $big" "5 5 5 hello hello hello" "what was read"
 expect_eq "$grew" 16384 "the bytes a read of 16 KiB into an empty String took"
-(( mib < 32 )) || fail "peak resident memory $mib MiB after reads of 64 MiB that five bytes filled"
+(( mib < 32 )) || fail $? "peak resident memory $mib MiB after reads of 64 MiB that five bytes filled"

@@ -27,9 +27,9 @@ ends() {
   RIG_OUT_DIR="$RIG_OUT_DIR/programs/run_ends" "$RIG" "$@" >out.txt 2>&1 &
   rp=$!
   for _ in $(seq 1 3000); do grep -q started out.txt 2>/dev/null && break; sleep 0.1; done
-  grep -q started out.txt || fail "$what: the program never started: $(head -3 out.txt)"
+  grep -q started out.txt || fail $? "$what: the program never started: $(head -3 out.txt)"
   cp=$(pgrep -P "$rp" | head -1)
-  [[ -n "$cp" ]] || fail "$what: no program under rig"
+  [[ -n "$cp" ]] || fail $? "$what: no program under rig"
   kill -TERM "$rp"
   wait "$rp"
   expect_rc $? 143 "$what ends as the program does"
@@ -38,5 +38,5 @@ ends() {
 }
 
 ends "rig run" run spin.rig
-rig batch build pack spin.rig >/dev/null 2>&1 || fail "rig batch build"
+rig batch build pack spin.rig >/dev/null 2>&1 || fail $? "rig batch build"
 ends "rig batch run" batch run pack 0

@@ -7,7 +7,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 version=$(sed -n 's/^TZDB_VERSION = "\(.*\)"$/\1/p' "$ROOT/tools/gen-tzdb.py")
-[[ -n $version ]] || fail "no TZDB_VERSION in tools/gen-tzdb.py"
+[[ -n $version ]] || fail $? "no TZDB_VERSION in tools/gen-tzdb.py"
 expect_has "$(cat "$ROOT/std/tzdb_data.zig")" "pub const version = \"$version\";" "the tables' version"
 expect_has "$(head -3 "$ROOT/std/tzdb_names.zig")" "Database
 //! $version" "the names' version"
@@ -29,6 +29,6 @@ for f in jiff-1.0.0.crate jiff-tzdb-1.0.0.crate europe-dublin.tzif; do
         exit 0
     fi
 done
-command -v python3 >/dev/null || fail "python3 is needed to regenerate the tables"
-python3 -I "$ROOT/tools/gen-tzdb.py" --cache "$cache" --check "$ROOT/std" || fail "the zone tables are stale"
+command -v python3 >/dev/null || fail $? "python3 is needed to regenerate the tables"
+python3 -I "$ROOT/tools/gen-tzdb.py" --cache "$cache" --check "$ROOT/std" || fail $? "the zone tables are stale"
 echo "tables current ($version)"

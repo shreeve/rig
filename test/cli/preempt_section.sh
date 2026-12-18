@@ -70,10 +70,10 @@ functions() {
 # check BIN SECTION NAME: the scheduler's code in BIN's SECTION, as above.
 check() {
     local bin=$1 sect=$2 p=$3
-    objdump -h "$bin" | grep -q " $sect " || fail "bench/$p has no $sect section"
+    objdump -h "$bin" | grep -q " $sect " || fail $? "bench/$p has no $sect section"
     dis="$p$sect.dis"
     objdump -d -l --section="$sect" "$bin" >"$dis"
-    grep -qE '[[:space:]]x[0-9]+,' "$dis" || [[ $sect != __rig_text ]] || fail "bench/$p: no arm64 instructions read from $bin's $sect"
+    grep -qE '[[:space:]]x[0-9]+,' "$dis" || [[ $sect != __rig_text ]] || fail $? "bench/$p: no arm64 instructions read from $bin's $sect"
     lines=$(grep -oE '/sched\.zig:[0-9]+' "$dis" | sed 's/.*://' | sort -un)
     for f in $(functions "$ROOT/src/sched.zig" "$lines"); do
         case " $allowed " in
@@ -153,7 +153,7 @@ RIG
 # calls BIN SECTION NAME: every call from BIN's SECTION to a function
 # defined outside it is named in test/cli/preempt_calls.txt.
 calls() {
-    python3 - "$1" "$2" "$ROOT/test/cli/preempt_calls.txt" >"$3.calls" <<'PY' || fail "$3: the program's section calls outside it, unnamed in test/cli/preempt_calls.txt: $(tr '\n' ' ' <"$3.calls")"
+    python3 - "$1" "$2" "$ROOT/test/cli/preempt_calls.txt" >"$3.calls" <<'PY' || fail $? "$3: the program's section calls outside it, unnamed in test/cli/preempt_calls.txt: $(tr '\n' ' ' <"$3.calls")"
 import fnmatch, re, subprocess, sys
 binary, section, rules = sys.argv[1:4]
 allowed = [l.split()[0] for l in open(rules) if l.strip() and not l.startswith("#")]
@@ -183,7 +183,7 @@ PY
 # runtime's under `rig/` nor Zig's), unless test/cli/preempt_calls.txt
 # names it as a program or std function, not the runtime's (`rig.*`).
 outside() {
-    python3 - "$1" "$2" "$ROOT/test/cli/preempt_calls.txt" >"$3.outside" <<'PY' || fail "$3: the program's code is inlined outside its section, into functions unnamed in test/cli/preempt_calls.txt: $(tr '\n' ' ' <"$3.outside")"
+    python3 - "$1" "$2" "$ROOT/test/cli/preempt_calls.txt" >"$3.outside" <<'PY' || fail $? "$3: the program's code is inlined outside its section, into functions unnamed in test/cli/preempt_calls.txt: $(tr '\n' ' ' <"$3.outside")"
 import fnmatch, re, subprocess, sys
 binary, section, rules = sys.argv[1:4]
 # Only a program or std function that stays out by design is excused: a
@@ -220,9 +220,9 @@ src() { if [[ $1 == calls ]]; then echo "$PWD/calls.rig"; else echo "$ROOT/bench
 for p in tasks actors calls; do
     if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
         RIG_OUT_DIR="$PWD/mac-$p" "$RIG" build --release -o "mac-$p.bin" "$(src $p)" >/dev/null 2>build.err ||
-            fail "build bench/$p: $(cat build.err)"
+            fail $? "build bench/$p: $(cat build.err)"
         obj="mac-$p/__rig_program.o"
-        [[ -f $obj ]] || fail "bench/$p: no object $obj"
+        [[ -f $obj ]] || fail $? "bench/$p: no object $obj"
         # The section is folded into `__text`, and `bin/rig` wrote where it
         # lies (`linkSealed`): each range holds only the program's
         # functions, followed by nothing but the linker's padding, and
@@ -230,27 +230,27 @@ for p in tasks actors calls; do
         # program's code keeps its place within a page whatever the
         # runtime's size, unless something else cut its run there
         # (test/cli/_sealed.py).
-        python3 -I "$ROOT/test/cli/_sealed.py" "mac-$p.bin" "$obj" >seal.err 2>&1 || fail "bench/$p: $(head -3 seal.err)"
+        python3 -I "$ROOT/test/cli/_sealed.py" "mac-$p.bin" "$obj" >seal.err 2>&1 || fail $? "bench/$p: $(head -3 seal.err)"
         check "$obj" __rig_text "$p"
         calls "$obj" __rig_text "mac-$p"
         outside "$obj" __rig_text "mac-$p"
         x15='[[:space:],[](x15|w15)([[:space:],]|]|$)'
-        ! grep -qE "$x15" "${p}__rig_text.dis" || fail "bench/$p: the program's section uses x15: $(grep -m1 -E "$x15" "${p}__rig_text.dis")"
+        ! grep -qE "$x15" "${p}__rig_text.dis" || fail $? "bench/$p: the program's section uses x15: $(grep -m1 -E "$x15" "${p}__rig_text.dis")"
         objdump -r --section=__rig_text "$obj" >"$p.relocs"
-        ! grep -q TLVP "$p.relocs" || fail "bench/$p: the program's section reads a thread-local: $(grep -m1 TLVP "$p.relocs")"
+        ! grep -q TLVP "$p.relocs" || fail $? "bench/$p: the program's section reads a thread-local: $(grep -m1 TLVP "$p.relocs")"
     fi
     if [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]]; then
         "$RIG" build --release -o "$p" "$(src $p)" >/dev/null 2>build.err ||
-            fail "build bench/$p: $(cat build.err)"
+            fail $? "build bench/$p: $(cat build.err)"
     else
         RIG_OUT_DIR="$PWD/pkg-$p" "$RIG" emit "$(src $p)" >/dev/null 2>build.err ||
-            fail "emit bench/$p: $(cat build.err)"
+            fail $? "emit bench/$p: $(cat build.err)"
         (cd "pkg-$p" && "$ZIG" build-exe -OReleaseSafe -fomit-frame-pointer -fno-stack-protector -target x86_64-linux \
             --cache-dir "$RIG_OUT_DIR/preempt-section-cache" __rig_main.zig -femit-bin="../$p") >build.err 2>&1 ||
-            fail "build bench/$p for x86-64 Linux: $(cat build.err)"
+            fail $? "build bench/$p for x86-64 Linux: $(cat build.err)"
     fi
     check "$p" rig_text "$p"
     calls "$p" rig_text "$p"
     outside "$p" rig_text "$p"
-    ! grep -q '%fs:' "${p}rig_text.dis" || fail "bench/$p: the program's section reads a thread-local: $(grep -m1 '%fs:' "${p}rig_text.dis")"
+    ! grep -q '%fs:' "${p}rig_text.dis" || fail $? "bench/$p: the program's section reads a thread-local: $(grep -m1 '%fs:' "${p}rig_text.dis")"
 done

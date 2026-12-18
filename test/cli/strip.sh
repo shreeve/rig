@@ -46,7 +46,7 @@ export ZIG=$PWD/zig-listed
 compiles() { grep -c . zig.log; }
 stripped() { grep -c -- ' -fstrip ' zig.log; }
 
-"$RIG" emit p.rig 2>&1 | grep -q 'spawnDense(one' || fail "p.rig: one is not on a dense stack"
+"$RIG" emit p.rig 2>&1 | grep -q 'spawnDense(one' || fail $? "p.rig: one is not on a dense stack"
 guard() {
     python3 - "$1" <<'PY'
 import sys
@@ -65,7 +65,7 @@ debug_info() {
 
 : >zig.log
 out=$(rig build --release -o plain p.rig 2>&1); expect_rc $? 0 "build --release: $out"
-[[ $(compiles) -gt 0 ]] || fail "the build ran no Zig"
+[[ $(compiles) -gt 0 ]] || fail $? "the build ran no Zig"
 expect_eq "$(stripped)" 0 "Zig commands with -fstrip in a plain build"
 want=$(./plain) || fail $? "the plain program: $want"
 expect_eq "$want" "2
@@ -74,18 +74,18 @@ want_panic=$(quiet ./plain a b c 2>&1); expect_rc $? 134 "the plain program's pa
 
 : >zig.log
 out=$(rig build --release --strip -o lean p.rig 2>&1); expect_rc $? 0 "build --release --strip: $out"
-[[ $(compiles) -gt 0 ]] || fail "the stripped build ran no Zig: it took the plain build's executable"
+[[ $(compiles) -gt 0 ]] || fail $? "the stripped build ran no Zig: it took the plain build's executable"
 expect_has "$out" "note: \`--strip\` leaves out the names of the program's functions, so this build warns of no frame larger than a page" "a stripped release build"
 expect_eq "$(stripped)" "$(compiles)" "Zig commands with -fstrip in a stripped build, of $(compiles)"
 expect_eq "$(./lean)" "$want" "the stripped program"
 got=$(quiet ./lean a b c 2>&1); expect_rc $? 134 "the stripped program's panic"
 expect_eq "$got" "$want_panic" "the stripped program's panic"
 case $(uname -s) in Linux | Darwin)
-    [[ $(debug_info plain) -gt 0 ]] || fail "the plain program has no debug information to tell a stripped one by"
+    [[ $(debug_info plain) -gt 0 ]] || fail $? "the plain program has no debug information to tell a stripped one by"
     expect_eq "$(debug_info lean)" 0 "debug information in the stripped program" ;;
 esac
-[[ $(guard plain) -gt 0 ]] || fail "the plain program has no dense guard: $(guard plain)"
-[[ $(guard lean) -gt 0 && $(guard lean) -le $(guard plain) ]] || fail "the stripped program's dense guard is $(guard lean), the plain one's $(guard plain)"
+[[ $(guard plain) -gt 0 ]] || fail $? "the plain program has no dense guard: $(guard plain)"
+[[ $(guard lean) -gt 0 && $(guard lean) -le $(guard plain) ]] || fail $? "the stripped program's dense guard is $(guard lean), the plain one's $(guard plain)"
 
 # Several units: each unit's compile and the entry's.
 : >zig.log

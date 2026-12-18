@@ -8,7 +8,7 @@ cat >hello.rig <<'EOF'
 sub main()
   print("hello, rig")
 EOF
-out=$("$RIG" emit hello.rig 2>/dev/null) || fail "rig emit hello.rig"
+out=$("$RIG" emit hello.rig 2>/dev/null) || fail $? "rig emit hello.rig"
 expect_has "$out" 'pub fn main(__rig_init: std.process.Init.Minimal) void' "hello"
 expect_has "$out" 'rig.print(.{ "hello, rig", "\n" })' "hello"
 
@@ -24,7 +24,7 @@ sub main()
     x = 3
   print(x + y + z)
 EOF
-out=$("$RIG" emit bindings.rig 2>/dev/null) || fail "rig emit bindings.rig"
+out=$("$RIG" emit bindings.rig 2>/dev/null) || fail $? "rig emit bindings.rig"
 expect_has "$out" 'var x: i64 = 1;' "reassigned binding"
 expect_has "$out" 'const y: i64 = rig.rt(two());' "unchanged binding"
 # A local that never changes, of a value known at compile time, is a
@@ -43,7 +43,7 @@ sub main()
   x = foo()!
   print(x)
 EOF
-out=$("$RIG" emit fallible.rig 2>/dev/null) || fail "rig emit fallible.rig"
+out=$("$RIG" emit fallible.rig 2>/dev/null) || fail $? "rig emit fallible.rig"
 expect_has "$out" 'try (__rig_rt_1: { const __rig_c_1 = bar(__out); var __rig_v_1 = __rig_c_1; _ = &__rig_v_1; break :__rig_rt_1 __rig_v_1; })' "propagate, a view of the slot, its result a run-time value copied from a const"
 expect_has "$out" 'pub inline fn foo(__out: rig.ErrSlot) anyerror!i64' "fallible return type, with the slot"
 expect_has "$out" 'rig.onOwnStack(__rig_fail_main, .{__rig_init})' "fallible main"
@@ -55,7 +55,7 @@ sub main()
   rig = 4
   print(var + rig)
 EOF
-out=$("$RIG" emit names.rig 2>/dev/null) || fail "rig emit names.rig"
+out=$("$RIG" emit names.rig 2>/dev/null) || fail $? "rig emit names.rig"
 expect_has "$out" 'const @"var": i64 = 3;' "Zig keyword"
 expect_has "$out" "const @\"rig'\": i64 = 4;" "emitter name"
 
@@ -89,7 +89,7 @@ sub main()
   e = E.a(r: Res(n: 1, t: String("x")), k: 2)
   print(whole(?e), guarded(?e))
 EOF2
-out=$("$RIG" emit payload.rig 2>/dev/null) || fail "rig emit payload.rig"
+out=$("$RIG" emit payload.rig 2>/dev/null) || fail $? "rig emit payload.rig"
 expect_has "$out" 'const r = &__rig_payload_1.r;' "payload viewed where it is"
 expect_has "$out" 'else => |*x| rig.rt(count(x)),' "catch-all of a viewed subject"
 expect_has "$out" 'const x = &e.*;' "guarded catch-all of a viewed subject"
@@ -124,12 +124,12 @@ sub main()
   print(r)
   print(mks().pick(y: f(1), x: f(2)))
 EOF2
-out=$("$RIG" emit leaves.rig 2>/dev/null) || fail "rig emit leaves.rig"
+out=$("$RIG" emit leaves.rig 2>/dev/null) || fail $? "rig emit leaves.rig"
 expect_has "$out" 'const r: []const u8 = rig.rt((if (c) &a else &b).inner());' "branching receiver"
 expect_has "$out" '__rig_recv_' "kept receiver evaluated first"
 grep -q '@as(S, (if' <<<"$out" && fail "a branching receiver copied: $out"
 grep -qE 'var __rig_(arg|recv)_' <<<"$out" && fail "a temporary copied into the call's block: $out"
-grep -qE '__rig_recv_[0-9]+ = &\(rig\.keep\(' <<<"$out" || fail "kept receiver not reached in its slot: $out"
+grep -qE '__rig_recv_[0-9]+ = &\(rig\.keep\(' <<<"$out" || fail $? "kept receiver not reached in its slot: $out"
 
 # A `match` on a read view of a generic enum, a pointer at every
 # instance, switches on the value where the view points, never on a copy.
@@ -149,7 +149,7 @@ sub main()
   a = Opt.some(v: 3)
   print(a.all())
 EOF2
-out=$("$RIG" emit generic.rig 2>/dev/null) || fail "rig emit generic.rig"
+out=$("$RIG" emit generic.rig 2>/dev/null) || fail $? "rig emit generic.rig"
 expect_has "$out" 'switch (self.*)' "generic subject switched in place"
 
 # So does one on a generic read view a field or an element holds (`w.r`,
@@ -192,7 +192,7 @@ sub main()
   w = V(r: ?o)
   print(f(?w), g(?w), h(?o, ?o))
 EOF2
-out=$("$RIG" emit viewfield.rig 2>/dev/null) || fail "rig emit viewfield.rig"
+out=$("$RIG" emit viewfield.rig 2>/dev/null) || fail $? "rig emit viewfield.rig"
 expect_has "$out" 'switch (w.r.*)' "generic view in a field switched in place"
 expect_has "$out" '&w.r.*.some.v' "guarded payload of a generic view in a field"
 grep -qF '&rig.viewed(' <<<"$out" && fail "the address of a field of a rig.viewed copy: $out"
@@ -216,13 +216,13 @@ fun run() -> Int!
 sub main()
   print(run() catch 0, String("abc").len)
 EOF2
-out=$(RIG_SANITIZE=1 "$RIG" emit poison.rig 2>/dev/null) || fail "rig emit poison.rig"
+out=$(RIG_SANITIZE=1 "$RIG" emit poison.rig 2>/dev/null) || fail $? "rig emit poison.rig"
 expect_has "$out" 'defer rig.poison(&__rig_arg_' "hoisted argument poisoned"
 expect_has "$out" 'defer rig.poison(&__rig_tmp_' "statement temporary poisoned"
-grep -qE 'rig\.drop\(&__rig_tmp_[0-9]+\); \} rig\.poison\(&__rig_tmp_' <<<"$out" || fail "statement temporary not poisoned when the statement ends: $out"
-out=$(RIG_SANITIZE=0 "$RIG" emit poison.rig 2>/dev/null) || fail "rig emit poison.rig"
+grep -qE 'rig\.drop\(&__rig_tmp_[0-9]+\); \} rig\.poison\(&__rig_tmp_' <<<"$out" || fail $? "statement temporary not poisoned when the statement ends: $out"
+out=$(RIG_SANITIZE=0 "$RIG" emit poison.rig 2>/dev/null) || fail $? "rig emit poison.rig"
 grep -q 'rig.poison' <<<"$out" && fail "poisoned without the sanitizer: $out"
-out=$(RIG_SANITIZE=1 "$RIG" run poison.rig 2>&1) || fail "rig run poison.rig: $out"
+out=$(RIG_SANITIZE=1 "$RIG" run poison.rig 2>&1) || fail $? "rig run poison.rig: $out"
 expect_eq "$out" "3 3" "poisoned program runs"
 
 # The read view of a String is its bytes wherever it is bound: `?t`, a loop
@@ -259,7 +259,7 @@ sub main()
   u = +v
   print(same(?t, ?t), u, v)
 EOF2
-out=$("$RIG" emit textview.rig 2>/dev/null) || fail "rig emit textview.rig"
+out=$("$RIG" emit textview.rig 2>/dev/null) || fail $? "rig emit textview.rig"
 expect_has "$out" 'const v: []const u8 = t.bytes();' "?t is the Text's bytes"
 expect_has "$out" 'const x = __rig_elem_' "a loop binds each element's bytes"
 expect_has "$out" 'const p = __rig_opt_' "an as binding is the bytes"
@@ -276,7 +276,7 @@ sub main()
   for i, x in ?xs[..]
     print(x, i)
 EOF2
-out=$("$RIG" emit loop_index.rig 2>/dev/null) || fail "rig emit loop_index.rig"
+out=$("$RIG" emit loop_index.rig 2>/dev/null) || fail $? "rig emit loop_index.rig"
 expect_has "$out" '@as(i64, @bitCast(@as(u64, __rig_i_' "a loop index reads the counter's bits"
 grep -qF '@intCast(__rig_i_' <<<"$out" && fail "a loop index is range-checked each iteration: $out"
 
@@ -286,7 +286,7 @@ grep -qF '@intCast(__rig_i_' <<<"$out" && fail "a loop index is range-checked ea
 for f in maskBits maskBitsNot maskFirst maskAny maskAll nibbleMask foldBytes maskBytes opaqueBytes \
          maskBitsCast maskBitsNeon maskBitsOpaque maskBitsPieces maskBitsSwar mask maskOf \
          maskLanes maskArray maskAnd maskOr maskXor maskEq maskNe maskNot maskSelect; do
-  grep -qE "^(pub )?inline fn $f\(" "$ROOT/src/runtime.zig" || fail "runtime: $f is not an inline fn"
+  grep -qE "^(pub )?inline fn $f\(" "$ROOT/src/runtime.zig" || fail $? "runtime: $f is not an inline fn"
 done
 true
 
@@ -300,13 +300,13 @@ fun found(v: Simd[U8, 32], keys: ?[4]U8) -> Simd[Bool, 32]
     m |= v == k
   m
 EOF2
-out=$("$RIG" emit wide_mask.rig 2>/dev/null) || fail "rig emit wide_mask.rig"
+out=$("$RIG" emit wide_mask.rig 2>/dev/null) || fail $? "rig emit wide_mask.rig"
 expect_has "$out" 'rig.Mask(32)' "a mask type is rig.Mask"
 expect_has "$out" 'rig.maskOr(' "a mask's |= is the runtime's"
 expect_has "$out" 'rig.mask(v == ' "a comparison gives its lanes as a mask"
 grep -qF '@Vector(32, bool)' <<<"$out" && fail "a wide mask is a bool vector: $out"
-grep -qE '^pub fn Mask\(comptime n: comptime_int\) type \{$' "$ROOT/src/runtime.zig" || fail "runtime: no rig.Mask"
-grep -qF 'return if (n > 16) WideMask(n) else @Vector(n, bool);' "$ROOT/src/runtime.zig" || fail "runtime: a mask of more than 16 lanes is not bytes"
+grep -qE '^pub fn Mask\(comptime n: comptime_int\) type \{$' "$ROOT/src/runtime.zig" || fail $? "runtime: no rig.Mask"
+grep -qF 'return if (n > 16) WideMask(n) else @Vector(n, bool);' "$ROOT/src/runtime.zig" || fail $? "runtime: a mask of more than 16 lanes is not bytes"
 
 # A test the compiler proved is omitted (docs/internals/INTERNALS.md, "Proven
 # checks"): the proven half of an index or a byte read, and an add known
@@ -340,7 +340,7 @@ fun first(s: ?String, i: Int) -> U8
 sub main()
   print(skip_space("   x", 0), count("abcdefgh"), first("a", 0))
 EOF2
-out=$("$RIG" emit proven.rig 2>/dev/null) || fail "rig emit proven.rig"
+out=$("$RIG" emit proven.rig 2>/dev/null) || fail $? "rig emit proven.rig"
 expect_has "$out" 'rig.atProven(s, i, .{ .upper, .lower, __rig_ok_' "an index whose sign is unknown keeps its sign test, made while the loop's flag is false"
 expect_has "$out" '= rig.okNonneg(i); _ = &__rig_ok_' "the flag before the loop tests the sign once (docs/internals/INTERNALS.md, \"Flags\")"
 expect_has "$out" 'rig.readIntProven(u64, s, i, .little, .both)' "a read with both tests proven"
@@ -369,7 +369,7 @@ sub main()
   a = [3, 4, 6]
   print(hand(a[..]), chain(a[..]))
 EOF2
-RIG_OUT_DIR=$PWD/count-out "$RIG" build --release -o count count.rig >/dev/null 2>&1 || fail "rig build --release count.rig"
+RIG_OUT_DIR=$PWD/count-out "$RIG" build --release -o count count.rig >/dev/null 2>&1 || fail $? "rig build --release count.rig"
 out=$(cat count-out/__rig_main.zig)
 expect_has "$out" 'c = rig.addProven(c, 1);' "a hand count's proven add"
 expect_has "$out" '@"chain value" = rig.addProven(@"chain value", 1);' "a chain count's proven add"

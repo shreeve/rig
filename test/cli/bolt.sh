@@ -70,11 +70,11 @@ if ! perf record -q -e cycles:u -c 20011 -j any,u -o probe.data -- true >/dev/nu
     exit 0
 fi
 rm -f probe.data
-want=$("$RIG" run --release p.rig 2>&1) || fail "rig run: $want"
+want=$("$RIG" run --release p.rig 2>&1) || fail $? "rig run: $want"
 out=$("$RIG" build --release --bolt --bolt-profile=p.fdata -o prog p.rig -- ./prog 2>&1); expect_rc $? 0 "build --bolt: $out"
 expect_eq "$(./prog)" "$want" "the laid-out program"
-readelf -S prog | grep -q 'bolt' || fail "prog has no mark of BOLT: $(readelf -S prog | grep -c .)"
-[[ -s p.fdata ]] || fail "--bolt-profile kept no profile"
+readelf -S prog | grep -q 'bolt' || fail $? "prog has no mark of BOLT: $(readelf -S prog | grep -c .)"
+[[ -s p.fdata ]] || fail $? "--bolt-profile kept no profile"
 [[ -e prog.perf.data || -e prog.bolt ]] && fail "--bolt left its working files"
 # The saved profile, with no workload.
 out=$("$RIG" build --release --bolt --bolt-profile=p.fdata -o prog2 p.rig 2>&1); expect_rc $? 0 "build by a saved profile: $out"
@@ -110,20 +110,20 @@ EOF2
 if [[ $(uname -m) == x86_64 ]]; then
     for mode in safe; do
         out=$("$RIG" build --release=$mode --bolt -o spin-$mode spin.rig -- ./spin-$mode 2>&1); expect_rc $? 0 "build --bolt spin.rig, $mode: $out"
-        readelf -S spin-$mode | grep -q '\.text\.cold\|\.bolt\.org\.text' || fail "spin-$mode: BOLT moved nothing: $(readelf -S spin-$mode | grep -c .)"
+        readelf -S spin-$mode | grep -q '\.text\.cold\|\.bolt\.org\.text' || fail $? "spin-$mode: BOLT moved nothing: $(readelf -S spin-$mode | grep -c .)"
         on=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spin-$mode 2>err-spin-$mode.txt) || fail $? "spin-$mode laid out (timeout 60 s): $on $(cat err-spin-$mode.txt)"
         expect_eq "$on" $'true\n0 1' "spin-$mode laid out"
-        grep -q 'preempted [1-9]' err-spin-$mode.txt || fail "spin-$mode laid out: no task preempted: $(cat err-spin-$mode.txt)"
+        grep -q 'preempted [1-9]' err-spin-$mode.txt || fail $? "spin-$mode laid out: no task preempted: $(cat err-spin-$mode.txt)"
     done
     # Built on one machine, laid out on another: an empty profile leaves
     # the build as linked, relocations kept; `--bolt` of that executable
     # lays a copy out with no compile, and it is preempted too.
     : >empty.fdata
     out=$("$RIG" build --release --bolt --bolt-profile=empty.fdata -o spin-relocs spin.rig 2>&1); expect_rc $? 0 "build spin.rig with relocations: $out"
-    readelf -S spin-relocs | grep -q '\.rela' || fail "spin-relocs keeps no relocations"
+    readelf -S spin-relocs | grep -q '\.rela' || fail $? "spin-relocs keeps no relocations"
     out=$(PATH=$PWD/empty:/usr/bin:/bin ZIG=/nonexistent "$RIG" build --bolt -o spin-split spin-relocs -- ./spin-split 2>&1); expect_rc $? 0 "--bolt of spin-relocs: $out"
     on=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spin-split 2>err-spin-split.txt) || fail $? "spin-split (timeout 60 s): $on $(cat err-spin-split.txt)"
     expect_eq "$on" $'true\n0 1' "spin-split"
-    grep -q 'preempted [1-9]' err-spin-split.txt || fail "spin-split: no task preempted: $(cat err-spin-split.txt)"
+    grep -q 'preempted [1-9]' err-spin-split.txt || fail $? "spin-split: no task preempted: $(cat err-spin-split.txt)"
 fi
 exit 0

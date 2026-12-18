@@ -39,7 +39,7 @@ for mode in "" "--release"; do
   how=${mode:-debug}
   # A debug build adds the panic's trace (test/cli/panic_trace.sh).
   trace=; [[ -n $mode ]] || trace=$'\n  flush.rig:9:5 in main'
-  rig build $mode -o flush flush.rig >build.log 2>&1 || fail "build flush.rig $how: $(cat build.log)"
+  rig build $mode -o flush flush.rig >build.log 2>&1 || fail $? "build flush.rig $how: $(cat build.log)"
   out=$(quiet ./flush order 2>&1); expect_rc $? 134 "panic exit status $how"
   expect_eq "$out" "$want$trace" "print, warn, and panic in order $how"
   err=$(quiet ./flush order 2>&1 >/dev/null)

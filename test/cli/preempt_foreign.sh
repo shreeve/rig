@@ -50,12 +50,12 @@ sub main()
     _ = >ts
   print("answered", answered)
 RIG
-"$RIG" build --release -o foreign foreign.rig || fail "foreign.rig does not build"
+"$RIG" build --release -o foreign foreign.rig || fail $? "foreign.rig does not build"
 
 # Each line the program writes to stderr is answered by one character on
 # its stdin. Held open for both, the pipe's ends wait for no one.
 mkfifo answers
 exec 3<>answers
 "$TIMEOUT_CMD" 60 ./foreign <&3 2>&1 >out.txt | while read -r _; do printf x >&3; done ||
-    fail "foreign.rig: exit ${PIPESTATUS[0]} (124: a task waited for its maker's foreign call): $(cat out.txt)"
+    fail $? "foreign.rig: exit ${PIPESTATUS[0]} (124: a task waited for its maker's foreign call): $(cat out.txt)"
 expect_eq "$(cat out.txt)" "answered 20" "foreign.rig"

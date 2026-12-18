@@ -60,7 +60,7 @@ sub main()
     t = deep(arg(2), ?a, arg(3))&
     print(>t)
 RIG
-rig build --release -o deep deep.rig >build.txt 2>&1 || fail "build deep.rig: $(cat build.txt)"
+rig build --release -o deep deep.rig >build.txt 2>&1 || fail $? "build deep.rig: $(cat build.txt)"
 
 # The deepest recursion a task's stack holds, to within 1%.
 lo=1000; hi=1000
@@ -88,4 +88,4 @@ expect_eq "$out" "$(( burn + need ))" "main"
 out=$(RIG_SCHED_STATS=1 ./deep calls 1000 2>stats.txt) || fail $? "calls: $(tail -2 stats.txt)"
 expect_eq "$out" "1000" "calls"
 ran=$(awk '/^rig: worker/ { for (i = 1; i <= NF; i++) if ($i == "ran") { n = $(i + 1); sub(",", "", n); s += n } } END { print s + 0 }' stats.txt)
-(( ran < 100 )) || fail "calls: the workers ran $ran fibers for 1000 calls from main, so the calls went as messages: $(cat stats.txt)"
+(( ran < 100 )) || fail $? "calls: the workers ran $ran fibers for 1000 calls from main, so the calls went as messages: $(cat stats.txt)"

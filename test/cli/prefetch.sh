@@ -9,9 +9,9 @@ source "$ROOT/test/cli/_lib.sh"
 # test/rig/types-slice.rig.test, which checks what they compute; the
 # runner writes it out under $RIG_TESTS. `rig emit` writes its package,
 # which Zig builds here.
-[[ -n ${RIG_TESTS:-} ]] || fail "RIG_TESTS is not set: run this script with test/rig.rip"
-cp "$RIG_TESTS/behavior/types/slice_prefetch_kernels.rig" pk.rig || fail "no program of the case \"slice prefetch kernels\""
-out=$(rig emit pk.rig 2>&1) || fail "emit: $out"
+[[ -n ${RIG_TESTS:-} ]] || fail $? "RIG_TESTS is not set: run this script with test/rig.rip"
+cp "$RIG_TESTS/behavior/types/slice_prefetch_kernels.rig" pk.rig || fail $? "no program of the case \"slice prefetch kernels\""
+out=$(rig emit pk.rig 2>&1) || fail $? "emit: $out"
 pkg=$RIG_OUT_DIR/programs/pk
 [[ -d $pkg ]] || pkg=$RIG_OUT_DIR
 cat >"$pkg/pk_kernels.zig" <<'ZIG'

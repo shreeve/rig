@@ -36,7 +36,7 @@ fi
 
 # A copy inside a repository that is not Rig's: refused, and nothing is
 # left in that repository.
-mkdir outer && git -C outer init -q || fail "git init"
+mkdir outer && git -C outer init -q || fail $? "git init"
 copy outer/copy
 out=$(outer/copy/tools/gitdir 2>&1); expect_rc $? 2 "gitdir in a copy inside another repository"
 expect_has "$out" "$fix" "gitdir in a copy inside another repository"
@@ -44,7 +44,7 @@ expect_has "$out" "which is in $(cd outer && pwd -P)" "gitdir names the enclosin
 
 # A repository whose top level is Rig's: its own git directory.
 copy rig
-git -C rig init -q || fail "git init"
+git -C rig init -q || fail $? "git init"
 out=$(rig/tools/gitdir 2>&1); expect_eq "$out" "$(cd rig/.git && pwd -P)" "gitdir in Rig's repository"
 
 # An explicit GIT_DIR, relative or not, names the repository from a copy.

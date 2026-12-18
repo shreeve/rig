@@ -13,6 +13,6 @@
 source "$ROOT/test/cli/_lib.sh"
 
 py="$ROOT/test/cli/_maker_agree.py"
-python3 "$py" gen . || fail "could not write the programs"
+python3 "$py" gen . || fail $? "could not write the programs"
 rig run run.rig >std.out 2>run.err || { cat run.err; fail "the run program failed"; }
 python3 "$py" judge . || exit 1

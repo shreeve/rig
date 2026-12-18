@@ -10,11 +10,12 @@ set -uo pipefail
 # cache.
 export RIG_RESULTS_CACHE=
 
-# fail [status] <what>: the test fails. A line that runs a built program
-# passes the program's status first, `out=$(./p 2>err.txt) || fail $? "..."`
-# ($? expands before the message's own $(...) run): when a signal ended
-# the program (128 + N; not SIGPIPE), the script exits with that status,
-# so a gate counts it as a crash, not as a wrong output (tools/gate-flaky).
+# fail [status] <what>: the test fails. After a command that failed, pass
+# its status first: `cmd || fail $? "..."` ($? expands before the
+# message's own $(...) run). When a signal ended the command (128 + N; not
+# SIGPIPE), the script exits with that status, so a gate counts a program,
+# `rig run`, or the compiler that crashed as a crash, not as a wrong output
+# (tools/gate-flaky). A test whose own check fails exits 1.
 fail() {
     local rc=1
     [[ $# -gt 1 && $1 =~ ^[0-9]+$ ]] && { rc=$1; shift; }
@@ -31,13 +32,13 @@ quiet() {
 }
 
 # expect_eq <actual> <expected> <what>
-expect_eq() { [[ "$1" == "$2" ]] || fail "$3: expected [$2], got [$1]"; }
+expect_eq() { [[ "$1" == "$2" ]] || fail $? "$3: expected [$2], got [$1]"; }
 
 # expect_has <text> <substring> <what>
-expect_has() { grep -qF -- "$2" <<<"$1" || fail "$3: lacks [$2] in: $1"; }
+expect_has() { grep -qF -- "$2" <<<"$1" || fail $? "$3: lacks [$2] in: $1"; }
 
 # expect_rc <actual> <expected> <what>
-expect_rc() { [[ "$1" -eq "$2" ]] || fail "$3: exit status $1, expected $2"; }
+expect_rc() { [[ "$1" -eq "$2" ]] || fail $? "$3: exit status $1, expected $2"; }
 
 # rig <command> [options] <file.rig>: "$RIG" with an output directory of
 # its own for each root file and each setting of the variables that
@@ -69,7 +70,7 @@ zig_once() {
     local outs=() ins=() a f stamp sum
     while (($#)) && [[ $1 != -- ]]; do outs+=("$1"); shift; done; shift
     while (($#)) && [[ $1 != -- ]]; do ins+=("$1"); shift; done; shift
-    ((${#outs[@]} && $#)) || fail "zig_once: no output or no command"
+    ((${#outs[@]} && $#)) || fail $? "zig_once: no output or no command"
     stamp=${outs[0]}.zig-once
     sum=$({
         printf '%s\n' "$PWD" "$@"

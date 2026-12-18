@@ -15,15 +15,15 @@ printf 'sub main()\n  for x in [1]\n    print(x)\n  else\n    print(0)\n' >tree/
 printf 'sub main()\n  while (true)\n    break\n' >tree/c.rig
 printf 'sub loop()\n  pass\n\nsub main()\n  $l: loop\n    break $l\n' >tree/d.rig
 
-out=$(python3 "$ROOT/tools/migrate-loops.py" --dry-run tree gen.in 2>&1) || fail "dry run: $out"
+out=$(python3 "$ROOT/tools/migrate-loops.py" --dry-run tree gen.in 2>&1) || fail $? "dry run: $out"
 expect_has "$out" "would rewrite 4 \`while true\` in 4 files; 2 flagged" "the dry run's totals"
 expect_has "$out" "tree/b.rig:4: \`else\` on a \`for\` loop" "a loop else is flagged"
 expect_has "$out" "tree/d.rig:1: a name \`loop\`" "a name loop is flagged, and the keyword is not"
-cmp -s tree/a.rig gen.in || fail "the dry run changed a file"
+cmp -s tree/a.rig gen.in || fail $? "the dry run changed a file"
 
-out=$(python3 "$ROOT/tools/migrate-loops.py" tree gen.in 2>&1) || fail "migrate: $out"
+out=$(python3 "$ROOT/tools/migrate-loops.py" tree gen.in 2>&1) || fail $? "migrate: $out"
 for f in tree/a.rig tree/c.rig tree/driver.rig.tmpl gen.in; do
-    cmp -s "$f" want.rig || fail "$f not rewritten: $(cat "$f")"
+    cmp -s "$f" want.rig || fail $? "$f not rewritten: $(cat "$f")"
 done
-grep -q "while true" tree/notes.txt || fail "a file the directory walk does not read changed"
-(cd tree && "$RIG" check a.rig) >err.txt 2>&1 || fail "the rewritten program: $(cat err.txt)"
+grep -q "while true" tree/notes.txt || fail $? "a file the directory walk does not read changed"
+(cd tree && "$RIG" check a.rig) >err.txt 2>&1 || fail $? "the rewritten program: $(cat err.txt)"

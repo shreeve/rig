@@ -134,7 +134,7 @@ sub main()
   <s
   print(>a + >b)
 EOF
-RIG_LEAK_TRACE=1 RIG_SANITIZE=1 rig build -o frozen frozen.rig >build.log 2>&1 || fail "build frozen: $(cat build.log)"
+RIG_LEAK_TRACE=1 RIG_SANITIZE=1 rig build -o frozen frozen.rig >build.log 2>&1 || fail $? "build frozen: $(cat build.log)"
 for seed in $(seq 1 20); do
     out=$(RIG_SEED=$seed ./frozen 2>err.txt) || fail $? "frozen seed $seed: exit $?"
     expect_eq "$out" "4000.0" "frozen seed $seed"

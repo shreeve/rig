@@ -46,56 +46,56 @@ word() { python3 -I "$ROOT/test/cli/_sealed.py" --count "$1"; }
 # Sealed, whatever the reach, split in two units: no section, no dSYM,
 # the ranges written, a valid signature, and the busy worker signaled
 # while the other task waits on one worker.
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-far" "$RIG" build --units=2 -o far reach.rig 2>&1) || fail "a sealed build: $out"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-far" "$RIG" build --units=2 -o far reach.rig 2>&1) || fail $? "a sealed build: $out"
 expect_eq "$out" "" "a sealed build's output"
-! section far || fail "a sealed build has __rig_text"
-[[ ! -e far.dSYM ]] || fail "a sealed build wrote a dSYM"
-(( $(word far) >= 2 )) || fail "a sealed build of two units holds $(word far) ranges"
-codesign -v --strict far 2>/dev/null || fail "a sealed build's signature is not valid: $(codesign -v --strict far 2>&1)"
-python3 -I "$ROOT/test/cli/_sealed.py" far out-far/__rig_unit_*.o >sealed.err 2>&1 || fail "a sealed build's ranges: $(head -3 sealed.err)"
+! section far || fail $? "a sealed build has __rig_text"
+[[ ! -e far.dSYM ]] || fail $? "a sealed build wrote a dSYM"
+(( $(word far) >= 2 )) || fail $? "a sealed build of two units holds $(word far) ranges"
+codesign -v --strict far 2>/dev/null || fail $? "a sealed build's signature is not valid: $(codesign -v --strict far 2>&1)"
+python3 -I "$ROOT/test/cli/_sealed.py" far out-far/__rig_unit_*.o >sealed.err 2>&1 || fail $? "a sealed build's ranges: $(head -3 sealed.err)"
 RIG_WORKERS=1 RIG_SCHED_STATS=1 ./far >far.run 2>far.stats || fail $? "run a sealed build: $(cat far.run far.stats)"
 expect_eq "$(cat far.run)" "true true" "a sealed build's output"
-(( $(signaled far.stats) > 0 )) || fail "no signal in a sealed build: $(cat far.stats)"
+(( $(signaled far.stats) > 0 )) || fail $? "no signal in a sealed build: $(cat far.stats)"
 
 # The same build again copies the executable kept (`reuseBuild`).
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-far" "$RIG" build --units=2 -o far2 reach.rig 2>&1) || fail "the same build again: $out"
-(( $(word far2) >= 2 )) || fail "the kept build holds $(word far2) ranges"
-[[ ! -e far2.dSYM ]] || fail "the kept build wrote a dSYM"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-far" "$RIG" build --units=2 -o far2 reach.rig 2>&1) || fail $? "the same build again: $out"
+(( $(word far2) >= 2 )) || fail $? "the kept build holds $(word far2) ranges"
+[[ ! -e far2.dSYM ]] || fail $? "the kept build wrote a dSYM"
 
 # `rig run`, one unit.
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-run" "$RIG" run reach.rig 2>run.err) || fail "rig run sealed: $out $(cat run.err)"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-run" "$RIG" run reach.rig 2>run.err) || fail $? "rig run sealed: $out $(cat run.err)"
 expect_eq "$out" "true true" "rig run's output sealed"
 expect_eq "$(cat run.err)" "" "rig run's notes sealed"
-(( $(word out-run/__rig_split) >= 1 )) || fail "rig run's executable holds no ranges"
+(( $(word out-run/__rig_split) >= 1 )) || fail $? "rig run's executable holds no ranges"
 
 # A preempted batch.
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-batch" "$RIG" batch build --preempt b reach.rig 2>&1) || fail "a sealed batch: $out"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-batch" "$RIG" batch build --preempt b reach.rig 2>&1) || fail $? "a sealed batch: $out"
 expect_eq "$("$RIG" batch run b 0)" "true true" "a sealed batch's output"
-(( $(word "$(readlink -f b/bin 2>/dev/null || echo b/bin)") >= 1 )) || fail "a sealed batch holds no ranges"
+(( $(word "$(readlink -f b/bin 2>/dev/null || echo b/bin)") >= 1 )) || fail $? "a sealed batch holds no ranges"
 
 # Stripped, within the reach: the section apart, preempted.
-RIG_OUT_DIR="$PWD/out-near" "$RIG" build --strip -o near reach.rig >near.out 2>&1 || fail "a stripped build within the reach: $(cat near.out)"
-section near || fail "a stripped build within the reach has no __rig_text"
+RIG_OUT_DIR="$PWD/out-near" "$RIG" build --strip -o near reach.rig >near.out 2>&1 || fail $? "a stripped build within the reach: $(cat near.out)"
+section near || fail $? "a stripped build within the reach has no __rig_text"
 RIG_WORKERS=1 RIG_SCHED_STATS=1 ./near >near.run 2>near.stats || fail $? "run a stripped build within the reach: $(cat near.run near.stats)"
-(( $(signaled near.stats) > 0 )) || fail "no signal in a stripped build within the reach: $(cat near.stats)"
+(( $(signaled near.stats) > 0 )) || fail $? "no signal in a stripped build within the reach: $(cat near.stats)"
 
 # Stripped, past it: linked again without preemption, with a note.
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "a stripped build past the reach: $out"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail $? "a stripped build past the reach: $out"
 expect_has "$out" "past the 0 MiB an arm64 call reaches, so it is built without preemption" "the note past the reach"
-! section strip || fail "a stripped build past the reach still has __rig_text"
+! section strip || fail $? "a stripped build past the reach still has __rig_text"
 RIG_WORKERS=1 ./strip >strip.run 2>&1 || fail $? "run a stripped build past the reach: $(cat strip.run)"
 expect_eq "$(cat strip.run)" "true true" "output past the reach"
 
 # The same build again copies the executable kept: no link, no note.
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "the same build again: $out"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail $? "the same build again: $out"
 expect_eq "$out" "" "the same build again, kept"
 RIG_WORKERS=1 ./strip >strip.run 2>&1 || fail $? "run the kept build past the reach: $(cat strip.run)"
 expect_eq "$(cat strip.run)" "true true" "the kept build's output past the reach"
 
 # A normal build of the same package is not the one kept under the lower
 # reach: its section is apart, preempted.
-out=$(RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail "the same build at the real reach: $out"
-section strip || fail "the build at the real reach reused the one kept under the lower reach"
+out=$(RIG_OUT_DIR="$PWD/out-strip" "$RIG" build --strip --units=2 -o strip reach.rig 2>&1) || fail $? "the same build at the real reach: $out"
+section strip || fail $? "the build at the real reach reused the one kept under the lower reach"
 
 # Past the reach, a signal still leaves the yield check owed, which a
 # task pays at its next waiting point (`atWaitingPoint`): eight tasks
@@ -137,7 +137,7 @@ sub main()!
   total = >r0! + >r1! + >r2! + >r3! + >r4! + >r5! + >r6! + >r7!
   print("woke", ms < 2000, total > 0)
 RIG
-out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-reads" "$RIG" build --strip -o reads reads.rig 2>&1) || fail "build reads.rig past the reach: $out"
+out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-reads" "$RIG" build --strip -o reads reads.rig 2>&1) || fail $? "build reads.rig past the reach: $out"
 expect_has "$out" "built without preemption" "reads.rig's note past the reach"
 for i in 1 2 3; do
     out=$("$TIMEOUT_CMD" 60 ./reads 2>&1) || fail $? "reads.rig past the reach, run $i (timeout 60 s): $out"
@@ -147,5 +147,5 @@ done
 # A stripped release build past the reach fails, and leaves no executable.
 out=$(RIG_TEST_CALL_REACH=4096 RIG_OUT_DIR="$PWD/out-rel" "$RIG" build --release --strip -o rel reach.rig 2>&1) && fail "a stripped release build past the reach built: $out"
 expect_has "$out" "more than the 0 MiB an arm64 call reaches" "the release build's error"
-[[ ! -e rel ]] || fail "a release build past the reach left its executable"
+[[ ! -e rel ]] || fail $? "a release build past the reach left its executable"
 exit 0

@@ -16,10 +16,10 @@ sub main()
   a = [1, 2, 3]
   print(a[rt(3)])
 EOF
-rig build --release -o index index.rig || fail "rig build --release"
+rig build --release -o index index.rig || fail $? "rig build --release"
 out=$(quiet ./index 2>&1); rc=$?
 expect_has "$out" "index out of bounds" "release build index check"
-[[ $rc -ne 0 ]] || fail "release build: out-of-bounds index exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: out-of-bounds index exited 0"
 
 cat >slice.rig <<'EOF'
 fun rt(n: Int) -> Int
@@ -31,7 +31,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release slice.rig 2>&1); rc=$?
 expect_has "$out" "slice bounds out of range" "release build slice check"
-[[ $rc -ne 0 ]] || fail "release build: out-of-range slice exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: out-of-range slice exited 0"
 
 # So do the element methods' checks.
 cat >copy.rig <<'EOF'
@@ -45,7 +45,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release copy.rig 2>&1); rc=$?
 expect_has "$out" "copy between slices of different lengths" "release build copy check"
-[[ $rc -ne 0 ]] || fail "release build: copy of a different length exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: copy of a different length exited 0"
 
 cat >swap.rig <<'EOF'
 fun rt(n: Int) -> Int
@@ -57,7 +57,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release swap.rig 2>&1); rc=$?
 expect_has "$out" "index out of bounds" "release build swap check"
-[[ $rc -ne 0 ]] || fail "release build: out-of-range swap exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: out-of-range swap exited 0"
 
 cat >bytes.rig <<'EOF'
 fun rt(n: Int) -> Int
@@ -69,7 +69,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release bytes.rig 2>&1); rc=$?
 expect_has "$out" "byte read out of range" "release build read check"
-[[ $rc -ne 0 ]] || fail "release build: read past the end exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: read past the end exited 0"
 
 cat >store.rig <<'EOF'
 fun rt(n: Int) -> Int
@@ -81,7 +81,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release store.rig 2>&1); rc=$?
 expect_has "$out" "byte write out of range" "release build write check"
-[[ $rc -ne 0 ]] || fail "release build: write past the end exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: write past the end exited 0"
 
 # --release keeps the conversion checks.
 cat >convert.rig <<'EOF'
@@ -93,7 +93,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release convert.rig 2>&1); rc=$?
 expect_has "$out" "integer does not fit in destination type" "release build conversion check"
-[[ $rc -ne 0 ]] || fail "release build: failing conversion exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: failing conversion exited 0"
 
 # Vector lanes follow the scalar rule: --release keeps the lane overflow
 # check.
@@ -108,7 +108,7 @@ sub main()
 EOF
 out=$(RIG_NO_CRASH_REPORT=1 rig run --release vecover.rig 2>&1); rc=$?
 expect_has "$out" "integer overflow" "release build vector add check"
-[[ $rc -ne 0 ]] || fail "release build: overflowing vector add exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: overflowing vector add exited 0"
 
 # A vector program that does not overflow prints the same in every mode.
 cat >vecsame.rig <<'EOF'
@@ -124,8 +124,8 @@ sub main()
   print(-b)
   print(a << 2)
 EOF
-want=$(rig run vecsame.rig 2>&1) || fail "debug vector run: $want"
+want=$(rig run vecsame.rig 2>&1) || fail $? "debug vector run: $want"
 for m in --release; do
-    got=$(rig run "$m" vecsame.rig 2>&1) || fail "vector run $m: $got"
+    got=$(rig run "$m" vecsame.rig 2>&1) || fail $? "vector run $m: $got"
     expect_eq "$got" "$want" "vector output under $m"
 done

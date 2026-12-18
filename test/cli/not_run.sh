@@ -27,22 +27,22 @@ expect_has "$out" "rig: the program did not run" "no Zig"
 store=$PWD/store
 out=$(RIG_BUILD_STORE=$store RIG_RUN_STARTED=$PWD/s3 "$RIG" run own.rig 2>&1); expect_rc $? 125 "the program's own 125"
 expect_eq "$out" "" "the program's own 125"
-[[ -e s3 ]] || fail "a program that ran left no evidence"
+[[ -e s3 ]] || fail $? "a program that ran left no evidence"
 entry=$(find "$store" -mindepth 1 -maxdepth 1 -type d ! -name '.*')
 rm -rf "$entry/o"
 out=$(RIG_BUILD_STORE=$store RIG_RUN_STARTED=$PWD/s4 "$RIG" run own.rig 2>/dev/null); expect_rc $? 125 "an entry without binaries"
-[[ -e s4 ]] || fail "the rebuilt program left no evidence"
+[[ -e s4 ]] || fail $? "the rebuilt program left no evidence"
 
 # Only what `rig run` and `rig test` build has the hook: a program `rig
 # build` makes, its package in the store, or the package `rig emit`
 # writes, never mentions the variable, and the program never creates the
 # file.
-RIG_BUILD_STORE=$PWD/bstore "$RIG" build -o built ok.rig >/dev/null 2>&1 || fail "build ok.rig in a store"
+RIG_BUILD_STORE=$PWD/bstore "$RIG" build -o built ok.rig >/dev/null 2>&1 || fail $? "build ok.rig in a store"
 grep -q RIG_RUN_STARTED built && fail "a built program names RIG_RUN_STARTED"
 expect_eq "$(RIG_RUN_STARTED=$PWD/s5 ./built)" "ran" "the built program"
 [[ -e s5 ]] && fail "a built program created the RIG_RUN_STARTED file"
 grep -rq -e RIG_RUN_STARTED -e "\.run_started = " bstore && fail "rig build's package in the store has the hook"
-RIG_OUT_DIR=$PWD/emitted "$RIG" emit ok.rig >/dev/null 2>&1 || fail "emit ok.rig"
+RIG_OUT_DIR=$PWD/emitted "$RIG" emit ok.rig >/dev/null 2>&1 || fail $? "emit ok.rig"
 grep -rq -e RIG_RUN_STARTED -e "\.run_started = " emitted && fail "rig emit's package has the hook"
 
 # The matrix fails a program that never ran.

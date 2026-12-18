@@ -35,7 +35,7 @@ darwin=""
 # The control is started first, so the report it files is written while
 # the rest runs.
 if [[ -n $darwin ]]; then
-    rig build -o "crash_c_$tag" "crash_c_$tag.rig" >build.log 2>&1 || fail "build crash_c: $(cat build.log)"
+    rig build -o "crash_c_$tag" "crash_c_$tag.rig" >build.log 2>&1 || fail $? "build crash_c: $(cat build.log)"
     "./crash_c_$tag" >/dev/null 2>&1; expect_rc $? 134 "a panic not run quiet"
 fi
 
@@ -44,7 +44,7 @@ modes=debug
 for mode in $modes; do
     flag=""; [[ $mode == debug ]] || flag=--$mode
     exe=crash_q_$tag; [[ $mode == debug ]] || exe=boom-${mode//=/-}
-    rig build $flag -o "$exe" "crash_q_$tag.rig" >build.log 2>&1 || fail "build $mode: $(cat build.log)"
+    rig build $flag -o "$exe" "crash_q_$tag.rig" >build.log 2>&1 || fail $? "build $mode: $(cat build.log)"
     "./$exe" >out.txt 2>err.txt; rc=$?
     RIG_NO_CRASH_REPORT=1 "./$exe" >quiet_out.txt 2>quiet_err.txt; quiet_rc=$?
     expect_rc $rc 134 "$mode without RIG_NO_CRASH_REPORT"

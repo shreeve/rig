@@ -279,7 +279,7 @@ EOF2
 
 progs="opens task_opens opens_within task_opens_within reads_within task_reads_within copies_within writes_within task_writes_within task_file_writes_within queued_write queued_read accepts_within"
 for p in $progs; do
-  rig build -o $p $p.rig >/dev/null 2>&1 || fail "build $p.rig: $(rig build -o $p $p.rig 2>&1 | head -5)"
+  rig build -o $p $p.rig >/dev/null 2>&1 || fail $? "build $p.rig: $(rig build -o $p $p.rig 2>&1 | head -5)"
 done
 
 pid=

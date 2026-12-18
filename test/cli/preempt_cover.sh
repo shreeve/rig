@@ -262,7 +262,7 @@ where() {
 # where its declined signals were. PREEMPT_COVER_STRICT=1, the quiet gate
 # before a release, takes no second run.
 kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
-"$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail "build cover.rig: $(cat build.txt)"
+"$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do
         woke=
@@ -273,7 +273,7 @@ for k in $kinds; do
                 out=$("$TIMEOUT_CMD" 60 ./cover "$k" 2>&1) || fail $? "$k, run $i (timeout 60 s): $out"
             fi
             set -- $out
-            [ "$1" = woke ] && [ "$3" = true ] || fail "$k, run $i: $out"
+            [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"

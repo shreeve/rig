@@ -11,7 +11,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 G=$ROOT/tools/gate-flaky
-[ -x "$G" ] || fail "no tools/gate-flaky"
+[ -x "$G" ] || fail $? "no tools/gate-flaky"
 export HOME=$PWD/home
 mkdir -p "$HOME" fixtures
 
@@ -66,11 +66,11 @@ rm -f state.*
 dead=$(pass "concurrency-actor.056:crash:caught task.Error.panicked")
 expect_eq "$dead" "concurrency-actor.056" "the crash died on the first run"
 D=$HOME/gate-logs/flaky/0123456789-1
-out=$("$G" keep .swarm "$D" --workers 8 --root "$ROOT" 2>&1) || fail "keep: $out"
+out=$("$G" keep .swarm "$D" --workers 8 --root "$ROOT" 2>&1) || fail $? "keep: $out"
 expect_has "$out" "gate-flaky: crash concurrency-actor.056" "keep classifies the crash"
 expect_has "$out" "kept the first failure of 1 job(s) in $D (" "keep names the folder and its size"
 for f in reason.txt case.json run-1.json run-1.stdout run-1.stderr job.json gate.txt class.txt; do
-    [ -s "$D/concurrency-actor.056/$f" ] || fail "the kept folder lacks $f"
+    [ -s "$D/concurrency-actor.056/$f" ] || fail $? "the kept folder lacks $f"
 done
 expect_has "$(cat "$D/concurrency-actor.056/run-1.stderr")" "case.rig:21:5: panic: mid" "the first run's stderr, kept"
 expect_has "$(cat "$D/concurrency-actor.056/run-1.json")" '"RIG_SEED": "7"' "the seed, kept"
@@ -87,13 +87,13 @@ grep -q GREEN <<<"$out" && fail "a FLAKY-CRASH verdict says GREEN: $out"
 expect_has "$(cat "$D/concurrency-actor.056/run-1.stderr")" "panic: mid" "the rerun left the first failure as it was"
 # Text only, the binary named by path and sha256, never copied.
 for f in "$D"/concurrency-actor.056/*; do
-    grep -Iq . "$f" || fail "a kept file is not text: $f"
+    grep -Iq . "$f" || fail $? "a kept file is not text: $f"
 done
 expect_has "$g" "rig: $ROOT/bin/rig" "the binary's path"
 [ -e "$D/concurrency-actor.056/rig" ] && fail "a copy of the binary was kept"
 # Each host's own $HOME/gate-logs/flaky/, which nothing deletes.
-grep -qF 'kept=$HOME/gate-logs/flaky/$S10-$$' "$ROOT/tools/burst-core" || fail "burst-core keeps elsewhere than \$HOME/gate-logs/flaky/SHA10-PID"
-grep -Eq '^ *tools/gate-flaky (keep|verdict) ' "$ROOT/tools/burst-core" || fail "burst-core does not run tools/gate-flaky"
+grep -qF 'kept=$HOME/gate-logs/flaky/$S10-$$' "$ROOT/tools/burst-core" || fail $? "burst-core keeps elsewhere than \$HOME/gate-logs/flaky/SHA10-PID"
+grep -Eq '^ *tools/gate-flaky (keep|verdict) ' "$ROOT/tools/burst-core" || fail $? "burst-core does not run tools/gate-flaky"
 grep -Eq 'rm |rmtree|unlink|remove' "$G" && fail "tools/gate-flaky deletes something"
 out=$("$G" keep .swarm "$D" 2>&1)
 expect_rc $? 0 "a second keep with no deaths"
@@ -107,7 +107,7 @@ expect_has "$(cat "$D/concurrency-actor.056/reason.txt")" "panic: mid" "a kept j
 rm -f state.*
 E=$HOME/gate-logs/flaky/0123456789-2
 pass concurrency-sets.019:wrong:1 >/dev/null
-out=$("$G" keep .swarm "$E" --workers 8 2>&1) || fail "keep: $out"
+out=$("$G" keep .swarm "$E" --workers 8 2>&1) || fail $? "keep: $out"
 expect_has "$out" "gate-flaky: fail concurrency-sets.019" "keep classifies a wrong output"
 dead=$(pass concurrency-sets.019:wrong:1)
 expect_eq "$dead" "" "the rerun passed"
@@ -122,7 +122,7 @@ rm -f state.*
 H=$HOME/gate-logs/flaky/0123456789-4
 dead=$(pass std-net.006:hang:done)
 expect_eq "$dead" "std-net.006" "the hang died on the first run"
-out=$("$G" keep .swarm "$H" --workers 8 --root "$ROOT" 2>&1) || fail "keep: $out"
+out=$("$G" keep .swarm "$H" --workers 8 --root "$ROOT" 2>&1) || fail $? "keep: $out"
 expect_has "$out" "gate-flaky: hang std-net.006" "keep classifies the hang"
 expect_has "$(cat "$H/std-net.006/run-1.json")" '"ended": "timed out after 2s"' "the hang's run, kept"
 dead=$(pass std-net.006:hang:done)
@@ -142,11 +142,11 @@ grep -q "^FLAKY" <<<"$out" && fail "a job that died twice listed as a flake: $ou
 rm -f state.*
 F=$HOME/gate-logs/flaky/0123456789-3
 pass concurrency-sets.019:wrong:2 >/dev/null
-[[ -z $(ls .swarm/died) ]] || fail "the clean run died"
-out=$("$G" keep .swarm "$F" 2>&1) || fail "keep on a clean run: $out"
+[[ -z $(ls .swarm/died) ]] || fail $? "the clean run died"
+out=$("$G" keep .swarm "$F" 2>&1) || fail $? "keep on a clean run: $out"
 expect_eq "$out" "" "keep on a clean run"
 [ -e "$F" ] && fail "a clean run made a kept folder"
-out=$("$G" verdict "$F" 2>&1) || fail "verdict on a clean run: $out"
+out=$("$G" verdict "$F" 2>&1) || fail $? "verdict on a clean run: $out"
 expect_eq "$out" "" "verdict on a clean run"
 
 # 5. How a reason reads, by the lines of errors.log, the real ones first.

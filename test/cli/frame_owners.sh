@@ -40,15 +40,15 @@ want=1688700
 accounts() {
     local file=$1 facts
     shift
-    facts=$(rig check "$@" --facts=frames "$file" 2>&1) || fail "facts $file: $facts"
-    awk '$NF > 65536 { bad = 1 } END { exit bad }' <<<"$facts" || fail "$file: an owner's account adds more than 64 KiB: $facts"
+    facts=$(rig check "$@" --facts=frames "$file" 2>&1) || fail $? "facts $file: $facts"
+    awk '$NF > 65536 { bad = 1 } END { exit bad }' <<<"$facts" || fail $? "$file: an owner's account adds more than 64 KiB: $facts"
     printf '%s' "$facts"
 }
 
 # runs <file> <expected output> <what>
 runs() {
     local out
-    out=$(rig run "$1" 2>&1) || fail "$3: $out"
+    out=$(rig run "$1" 2>&1) || fail $? "$3: $out"
     expect_eq "$out" "$2" "$3"
 }
 
@@ -76,7 +76,7 @@ expect_has "$facts" 'test "pile"' "a test block is an owner"
     echo 'sub main()'
     echo '  print(w(1))'
 } >testmain.rig
-out=$(rig emit testmain.rig 2>&1) || fail "emit testmain: $out"
+out=$(rig emit testmain.rig 2>&1) || fail $? "emit testmain: $out"
 expect_has "$out" 'pub inline fn w(' "tests not compiled: w is inlined into main"
 runs testmain.rig 2 "tests not compiled"
 out=$(rig test testmain.rig 2>&1); expect_rc $? 0 "tests compiled: $out"

@@ -32,7 +32,7 @@ while [[ ! -e ready && $n -lt 600 ]]; do sleep 0.1; n=$((n + 1)); done
 out=$(RIG_RUN_STARTED=$PWD/shared "$RIG" run env.rig 2>err.txt); expect_rc $? 137 "a program's own 137"
 expect_eq "$out" "unset" "RIG_RUN_STARTED in the program's environment"
 expect_eq "$(cat err.txt)" "" "a program's own 137 says nothing"
-[[ -f shared ]] || fail "rig did not create RIG_RUN_STARTED for a program that ran"
+[[ -f shared ]] || fail $? "rig did not create RIG_RUN_STARTED for a program that ran"
 wait $a; expect_rc $? 125 "the failing one of two runs sharing a path"
 
 # A store entry whose `o/` holds no binary for its manifests heals.

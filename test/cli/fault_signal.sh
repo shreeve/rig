@@ -92,7 +92,7 @@ send() {
         sleep 0.05
     done
     pid=$(cat err.txt)
-    [[ $pid =~ ^[0-9]+$ ]] || fail "$prog did not start, $what: [$pid]"
+    [[ $pid =~ ^[0-9]+$ ]] || fail $? "$prog did not start, $what: [$pid]"
     sleep 0.2
     kill -$sig $pid
     for ((i = 0; i < 100; i++)); do
@@ -117,7 +117,7 @@ for how in debug release sanitized; do
         sanitized) san=1 ;;
     esac
     for prog in sleeps touches raises-SEGV raises-ILL raises-FPE dives; do
-        RIG_SANITIZE=$san rig build $mode -o $prog-$how $prog.rig >build.log 2>&1 || fail "build $prog.rig $how: $(cat build.log)"
+        RIG_SANITIZE=$san rig build $mode -o $prog-$how $prog.rig >build.log 2>&1 || fail $? "build $prog.rig $how: $(cat build.log)"
     done
     for sig in SEGV BUS ILL FPE; do
         send sleeps-$how $sig $how
@@ -143,10 +143,10 @@ sub main()
   print("before")
   print(freed(1))
 EOF2
-RIG_SANITIZE=1 rig emit freed.rig >/dev/null 2>&1 || fail "emit freed.rig"
+RIG_SANITIZE=1 rig emit freed.rig >/dev/null 2>&1 || fail $? "emit freed.rig"
 pkg=$RIG_OUT_DIR/programs/freed+RIG_SANITIZE=1
 perl -0pi -e 's/(pub noinline fn freed\(i: i64\) i64 \{).*?\n\}/$1\n    const a = rig.defaultAllocator();\n    const b = a.alloc(i64, 4) catch unreachable;\n    a.free(b);\n    return \@as(*volatile i64, \&b[\@intCast(i)]).*;\n}/s' "$pkg/__rig_main.zig"
-grep -q 'a.free(b)' "$pkg/__rig_main.zig" || fail "the use of freed memory was not written into the package"
+grep -q 'a.free(b)' "$pkg/__rig_main.zig" || fail $? "the use of freed memory was not written into the package"
 (cd "$pkg" && zig_once "$PWD/../freed-debug" -- . -- "${ZIG:-zig}" build-exe -O Debug -femit-bin="$PWD/../freed-debug" __rig_main.zig) >build.log 2>&1 || fail $? "build freed: $(cat build.log)"
 out=$(run "$RIG_OUT_DIR/programs/freed-debug" 2>/dev/null); rc=$?
 expect_rc $rc 134 "a use of freed memory ($(head -c 300 err.txt))"
@@ -163,10 +163,10 @@ called fun illegal(i: Int) -> Int
 sub main()
   print(illegal(1))
 EOF2
-rig emit illegal.rig >/dev/null 2>&1 || fail "emit illegal.rig"
+rig emit illegal.rig >/dev/null 2>&1 || fail $? "emit illegal.rig"
 pkg=$RIG_OUT_DIR/programs/illegal
 perl -0pi -e 's/(pub noinline fn illegal\(i: i64\) i64 \{).*?\n\}/$1\n    if (\@import("builtin").cpu.arch == .aarch64) asm volatile (".inst 0x00000000") else asm volatile ("ud2");\n    return i;\n}/s' "$pkg/__rig_main.zig"
-grep -q 'asm volatile' "$pkg/__rig_main.zig" || fail "the illegal instruction was not written into the package"
+grep -q 'asm volatile' "$pkg/__rig_main.zig" || fail $? "the illegal instruction was not written into the package"
 (cd "$pkg" && zig_once "$PWD/../illegal-debug" -- . -- "${ZIG:-zig}" build-exe -O Debug -femit-bin="$PWD/../illegal-debug" __rig_main.zig) >build.log 2>&1 || fail $? "build illegal: $(cat build.log)"
 out=$(run "$RIG_OUT_DIR/programs/illegal-debug" 2>/dev/null); rc=$?
 expect_rc $rc 134 "an illegal instruction ($(head -c 300 err.txt))"

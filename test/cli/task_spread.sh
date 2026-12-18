@@ -48,8 +48,8 @@ sub main()
   print(s > 0)
 EOF2
 
-rig build --release -o spread spread.rig || fail "build spread"
-rig build --release -o pinned pinned.rig || fail "build pinned"
+rig build --release -o spread spread.rig || fail $? "build spread"
+rig build --release -o pinned pinned.rig || fail $? "build pinned"
 
 # CPU time over wall time, times ten, of running `$1` with four workers:
 # the best of three runs.
@@ -65,6 +65,6 @@ ratio() {
 
 free=$(ratio spread)
 pinned=$(ratio pinned)
-(( free >= 15 )) || fail "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5"
-(( pinned <= 13 )) || fail "local tasks spread: CPU time over wall time was $pinned/10, expected about 1"
+(( free >= 15 )) || fail $? "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5"
+(( pinned <= 13 )) || fail $? "local tasks spread: CPU time over wall time was $pinned/10, expected about 1"
 exit 0

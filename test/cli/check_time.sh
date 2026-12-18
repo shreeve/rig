@@ -13,8 +13,8 @@ use lib
 sub main()
   print(lib.twice(21))
 RIG
-"$RIG" check --time main.rig >out.txt 2>err.txt || fail "rig check --time: $(cat err.txt)"
-[[ ! -s out.txt ]] || fail "rig check --time writes to stdout: $(cat out.txt)"
+"$RIG" check --time main.rig >out.txt 2>err.txt || fail $? "rig check --time: $(cat err.txt)"
+[[ ! -s out.txt ]] || fail $? "rig check --time writes to stdout: $(cat out.txt)"
 passes=$(sed -E 's/ +[0-9]+\.[0-9]{3} ms$//' err.txt)
 expect_eq "$passes" "lex and parse
 resolve
@@ -28,7 +28,7 @@ total" "the passes rig check --time prints"
 
 # Each time is a number of milliseconds, and they add up to the total.
 awk '/ ms$/ { v = $(NF - 1); if ($1 == "total") t = v; else s += v } END { if (s > t + 0.01 || s < t - 0.01) exit 1 }' err.txt ||
-    fail "the passes do not add up to the total: $(cat err.txt)"
+    fail $? "the passes do not add up to the total: $(cat err.txt)"
 
 # A program with errors prints them, then the times, and fails.
 printf 'sub main()\n  print(nope)\n' >bad.rig

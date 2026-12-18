@@ -21,7 +21,7 @@ sub main()
   c = task.cpus()
   print(c.threads, c.quota == none)
 RIG
-"$RIG" build --release -o counts counts.rig >build.txt 2>&1 || fail "build counts.rig: $(cat build.txt)"
+"$RIG" build --release -o counts counts.rig >build.txt 2>&1 || fail $? "build counts.rig: $(cat build.txt)"
 out=$("$TIMEOUT_CMD" 60 ./counts 2>err.txt) || fail $? "counts (status $?): $out $(tail -3 err.txt)"
 case "$out" in
 *" false") exit 0 ;;  # a cgroup quota caps the count; nproc does not say it

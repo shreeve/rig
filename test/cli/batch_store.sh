@@ -12,7 +12,7 @@ source "$ROOT/test/cli/_lib.sh"
 here=$PWD
 
 # A Zig that counts its builds.
-real=$(command -v "${ZIG:-zig}") || fail "no Zig"
+real=$(command -v "${ZIG:-zig}") || fail $? "no Zig"
 printf '#!/bin/sh\n[ "$1" = build-exe ] && echo build >>"%s/builds"\nexec "%s" "$@"\n' "$PWD" "$real" >zigc
 printf '#!/bin/sh\necho "zig: boom" >&2\nexit 1\n' >failzig
 chmod +x zigc failzig
@@ -28,7 +28,7 @@ out=$(batch a one.rig two.rig 2>&1); expect_rc $? 0 "a batch in the store: $out"
 expect_eq "$(builds)" 1 "Zig builds of the first batch"
 expect_eq "$("$RIG" batch run a 0)" "one" "program 0"
 expect_eq "$("$RIG" batch run a 1)" "two" "program 1"
-[[ -L a/bin ]] || fail "a/bin is not a link to the store's executable"
+[[ -L a/bin ]] || fail $? "a/bin is not a link to the store's executable"
 expect_eq "$(find "$store" -name __rig_std_text.zig | wc -l | tr -d ' ')" 1 "copies of std.text's Zig in the batch"
 expect_eq "$(find "$store" -name __rig_main.zig | wc -l | tr -d ' ')" 2 "the programs' own root modules"
 
@@ -43,7 +43,7 @@ expect_eq "$("$RIG" batch run elsewhere/b 1)" "two" "program 1 of the same batch
 printf 'use std.text\n\nsub main()\n  print(text.first_chars("three", 9))\n' >two.rig
 out=$(batch a one.rig two.rig 2>&1); expect_rc $? 0 "a changed batch: $out"
 expect_eq "$(builds)" 2 "Zig builds after a program changed"
-[[ "$(readlink a/bin)" != "$(readlink elsewhere/b/bin)" ]] || fail "a changed batch links to the old executable"
+[[ "$(readlink a/bin)" != "$(readlink elsewhere/b/bin)" ]] || fail $? "a changed batch links to the old executable"
 expect_eq "$("$RIG" batch run a 1)" "three" "the changed program"
 expect_eq "$("$RIG" batch run elsewhere/b 1)" "two" "the first batch, after another changed"
 
@@ -55,7 +55,7 @@ out=$(RIG_BUILD_STORE=$store ZIG=$PWD/failzig "$RIG" batch build a four.rig 2>&1
 # Without a store the batch builds in its directory, its shared files
 # there too.
 out=$(RIG_SANITIZE=1 RIG_BUILD_STORE= "$RIG" batch build c one.rig two.rig 2>&1); expect_rc $? 0 "a batch without a store: $out"
-[[ -f c/bin && ! -L c/bin ]] || fail "without a store, c/bin is not the executable"
+[[ -f c/bin && ! -L c/bin ]] || fail $? "without a store, c/bin is not the executable"
 expect_eq "$(find c -name __rig_std_text.zig | wc -l | tr -d ' ')" 1 "copies of std.text's Zig without a store"
 expect_eq "$("$RIG" batch run c 1)" "three" "program 1 without a store"
 exit 0

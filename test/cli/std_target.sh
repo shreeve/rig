@@ -26,10 +26,10 @@ fi
 
 # The constant's branch is Zig's: Rig folds neither branch away, and the
 # module's `arch` is Zig's own `builtin.cpu.arch`, as Rig's `Arch`.
-"$RIG" emit arch.rig >arch.zig 2>err.txt || fail "rig emit: $(cat err.txt)"
+"$RIG" emit arch.rig >arch.zig 2>err.txt || fail $? "rig emit: $(cat err.txt)"
 expect_has "$(cat arch.zig)" 'pub const TIER: i64 = @as(i64, if (' "a compile-time choice"
 expect_has "$(cat arch.zig)" '.arch == .x86_64) 0 else 16);' "both branches survive"
-grep -q "pub const arch: rig.Arch = " "$RIG_OUT_DIR"/*.zig || fail "std.target's arch is not Rig's Arch"
+grep -q "pub const arch: rig.Arch = " "$RIG_OUT_DIR"/*.zig || fail $? "std.target's arch is not Rig's Arch"
 expect_has "$(cat "$RIG_OUT_DIR/rig/std/target.zig")" "pub const arch = builtin.cpu.arch;" "Zig's arch"
 expect_has "$(cat "$RIG_OUT_DIR/rig/runtime.zig")" "pub const Arch = std.Target.Cpu.Arch;" "Rig's Arch is Zig's"
 
@@ -53,12 +53,12 @@ out=$(rig run os.rig 2>&1); expect_rc $? 0 "rig run os.rig: $out"
 if [[ -n $want ]]; then
     expect_eq "$out" "$want" "target.os is this machine's operating system"
 fi
-"$RIG" emit os.rig >os.zig 2>err.txt || fail "rig emit: $(cat err.txt)"
+"$RIG" emit os.rig >os.zig 2>err.txt || fail $? "rig emit: $(cat err.txt)"
 expect_has "$(cat os.zig)" 'pub const SIGBUS: i64 = @as(i64, if (' "a compile-time choice on the system"
 # Zig's standard library looks up `os` in the root module, so the Rig
 # name is written `os'` in the emitted Zig, as every `os` is.
 expect_has "$(cat os.zig)" ".@\"os'\" == .linux) 7 else 10);" "both of the system's branches survive"
-grep -q "pub const @\"os'\": rig.Os = " "$RIG_OUT_DIR"/*.zig || fail "std.target's os is not Rig's Os"
+grep -q "pub const @\"os'\": rig.Os = " "$RIG_OUT_DIR"/*.zig || fail $? "std.target's os is not Rig's Os"
 expect_has "$(cat "$RIG_OUT_DIR/rig/std/target.zig")" "pub const os = builtin.os.tag;" "Zig's os"
 expect_has "$(cat "$RIG_OUT_DIR/rig/runtime.zig")" "pub const Os = std.Target.Os.Tag;" "Rig's Os is Zig's"
 
@@ -83,7 +83,7 @@ out=$(rig run has.rig 2>&1); expect_rc $? 0 "rig run has.rig: $out"
 if [[ -n $want ]]; then
     expect_eq "$out" "$want" "target.has_feature answers for this machine's CPU"
 fi
-"$RIG" emit has.rig >has.zig 2>err.txt || fail "rig emit: $(cat err.txt)"
+"$RIG" emit has.rig >has.zig 2>err.txt || fail $? "rig emit: $(cat err.txt)"
 expect_has "$(cat has.zig)" 'pub const LANES: i64 = @as(i64, if (' "a compile-time choice on a feature"
 expect_has "$(cat has.zig)" '.has_feature(.avx2) or ' "the feature's branch survives"
 expect_has "$(cat has.zig)" '.arch == .aarch64)) 8 else 4);' "both of the feature's branches survive"
@@ -104,10 +104,10 @@ sub main()
 EOF
 pkg=$RIG_OUT_DIR/cross
 rm -rf "$pkg"
-RIG_OUT_DIR="$pkg" "$RIG" emit cross.rig >/dev/null 2>err.txt || fail "rig emit cross.rig: $(cat err.txt)"
+RIG_OUT_DIR="$pkg" "$RIG" emit cross.rig >/dev/null 2>err.txt || fail $? "rig emit cross.rig: $(cat err.txt)"
 for t in x86_64-linux aarch64-linux aarch64-macos; do
     (cd "$pkg" && "${ZIG:-zig}" build-exe -target "$t" -fno-emit-bin __rig_main.zig) >build.log 2>&1 \
-        || fail "target.has_feature for $t: $(head -20 build.log)"
+        || fail $? "target.has_feature for $t: $(head -20 build.log)"
 done
 
 # A value the target sets is rejected where Rig needs it while checking.

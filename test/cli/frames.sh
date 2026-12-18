@@ -27,9 +27,9 @@ if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
     echo "skipped: reads aarch64 assembly"
     exit 0
 fi
-[[ -n ${RIG_TESTS:-} ]] || fail "RIG_TESTS is not set: run this script with test/rig.rip"
-cp "$RIG_TESTS/behavior/emit/frames_every_owner.rig" ev.rig || fail "no case \`frames every owner\` in $RIG_TESTS"
-cp "$RIG_TESTS/behavior/emit/frames_inline_callers.rig" iv.rig || fail "no case \`frames inline callers\` in $RIG_TESTS"
+[[ -n ${RIG_TESTS:-} ]] || fail $? "RIG_TESTS is not set: run this script with test/rig.rip"
+cp "$RIG_TESTS/behavior/emit/frames_every_owner.rig" ev.rig || fail $? "no case \`frames every owner\` in $RIG_TESTS"
+cp "$RIG_TESTS/behavior/emit/frames_inline_callers.rig" iv.rig || fail $? "no case \`frames inline callers\` in $RIG_TESTS"
 
 # check.py <accounts> <asm> [asm...] -- <least> <label>=<pattern>...:
 # each owner `label`'s account against the stack the functions matching
@@ -94,10 +94,10 @@ if bad:
 PY
 
 # An owner of every kind; its test block passes under `rig test`.
-out=$(rig test ev.rig 2>&1) || fail "test: $out"
+out=$(rig test ev.rig 2>&1) || fail $? "test: $out"
 expect_has "$out" "1 passed, 0 failed" "test"
-rig check --tests --facts=frames ev.rig >accounts.txt 2>&1 || fail "facts: $(cat accounts.txt)"
-rig emit ev.rig >/dev/null 2>&1 || fail "emit"
+rig check --tests --facts=frames ev.rig >accounts.txt 2>&1 || fail $? "facts: $(cat accounts.txt)"
+rig emit ev.rig >/dev/null 2>&1 || fail $? "emit"
 pkg=$RIG_OUT_DIR/programs/ev
 # The emitted module holds its tests' functions, which only the table of
 # tests names: naming the table in the module has Zig compile them too,
@@ -115,8 +115,8 @@ python3 check.py accounts.txt "$pkg/../ev.s" -- 16000 \
     '`main`=__rig_run_main' || exit 1
 
 # Owners that call marked `inline` functions.
-rig check --facts=frames iv.rig >iv-accounts.txt 2>&1 || fail "facts iv: $(cat iv-accounts.txt)"
-rig emit iv.rig >/dev/null 2>&1 || fail "emit iv"
+rig check --facts=frames iv.rig >iv-accounts.txt 2>&1 || fail $? "facts iv: $(cat iv-accounts.txt)"
+rig emit iv.rig >/dev/null 2>&1 || fail $? "emit iv"
 pkg=$RIG_OUT_DIR/programs/iv
 for mode in Debug ReleaseSafe; do
     (cd "$pkg" && zig_once "$PWD/../iv-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../iv-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode asm iv: $(cat build.log)"

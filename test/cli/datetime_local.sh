@@ -15,7 +15,7 @@ sub main()
     return
   print(z.name())
 EOF2
-rig build local.rig -o local || fail "local.rig does not build"
+rig build local.rig -o local || fail $? "local.rig does not build"
 
 zones=$PWD/share/zoneinfo
 mkdir -p "$zones/Asia" link

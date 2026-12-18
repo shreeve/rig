@@ -18,7 +18,7 @@ sub main()!
   http.serve(<l, |req| http.text(String(req.path)))!
 EOF2
 
-out=$(rig build --release -o srv srv.rig 2>&1) || fail "build: $out"
+out=$(rig build --release -o srv srv.rig 2>&1) || fail $? "build: $out"
 
 cat >client.py <<'EOF2'
 import platform, re, socket, subprocess, sys, time
@@ -72,13 +72,13 @@ finally:
     p.wait()
 EOF2
 
-got=$(ulimit -n 8192 2>/dev/null; python3 client.py 2>&1) || fail "client: $got"
+got=$(ulimit -n 8192 2>/dev/null; python3 client.py 2>&1) || fail $? "client: $got"
 read -r per tables <<<"$got"
-[[ -n $tables ]] || fail "client printed: $got"
+[[ -n $tables ]] || fail $? "client printed: $got"
 echo "per idle connection: $per KiB, of it page tables $tables KiB"
 # A large stack each: 16 KiB of page table on the Mac and 4 KiB on
 # Linux. A dense stack: under 1 KiB on either.
-awk -v t="$tables" 'BEGIN { exit !(t < 2) }' || fail "page tables per idle connection: $tables KiB (2 or more: its task holds a large stack)"
+awk -v t="$tables" 'BEGIN { exit !(t < 2) }' || fail $? "page tables per idle connection: $tables KiB (2 or more: its task holds a large stack)"
 if [[ $(uname -s) == Darwin ]]; then limit=24; else limit=11; fi
-awk -v p="$per" -v l="$limit" 'BEGIN { exit !(p < l) }' || fail "per idle connection: $per KiB, $limit or more"
+awk -v p="$per" -v l="$limit" 'BEGIN { exit !(p < l) }' || fail $? "per idle connection: $per KiB, $limit or more"
 exit 0

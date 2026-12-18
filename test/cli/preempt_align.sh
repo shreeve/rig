@@ -36,14 +36,14 @@ RIG
 # The debug build: on x86-64 Linux, LLVM's (`-fllvm`), which preemption
 # is built for, and whose leaf functions leave the stack pointer
 # unaligned. One CPU, where it can be had.
-"$RIG" build -o align align.rig >build.txt 2>&1 || fail "build align.rig: $(cat build.txt)"
+"$RIG" build -o align align.rig >build.txt 2>&1 || fail $? "build align.rig: $(cat build.txt)"
 pin=env
 if command -v taskset >/dev/null 2>&1; then pin="taskset -c $(taskset -pc $$ | sed 's/.*: //; s/[-,].*//')"; fi
-want=$("$RIG" run --release align.rig 2>&1) || fail "align.rig, release: $want"
+want=$("$RIG" run --release align.rig 2>&1) || fail $? "align.rig, release: $want"
 out=$(RIG_SCHED_STATS=1 RIG_PREEMPT_SLICE_US=200 "$TIMEOUT_CMD" 240 $pin ./align 2>err.txt) || fail $? "align.rig, debug, stopped every 200 µs: $out $(head -20 err.txt)"
 expect_eq "$out" "$want" "align.rig, debug, stopped every 200 µs"
-grep -q 'preempted [1-9]' err.txt || fail "align.rig: no task preempted: $(cat err.txt)"
+grep -q 'preempted [1-9]' err.txt || fail $? "align.rig: no task preempted: $(cat err.txt)"
 if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then
-    grep -q '[1-9][0-9]* at an unaligned stack pointer' err.txt || fail "align.rig: no stop at an unaligned stack pointer, so the case no longer tests one: $(cat err.txt)"
+    grep -q '[1-9][0-9]* at an unaligned stack pointer' err.txt || fail $? "align.rig: no stop at an unaligned stack pointer, so the case no longer tests one: $(cat err.txt)"
 fi
 exit 0

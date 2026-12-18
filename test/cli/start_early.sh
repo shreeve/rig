@@ -41,8 +41,8 @@ sub main()
   print("done")
 RIG
 for p in ahead asked none; do
-    "$RIG" emit $p.rig >$p.zig 2>/dev/null || fail "rig emit $p.rig"
-    "$RIG" build --release -o $p $p.rig >build.txt 2>&1 || fail "build $p.rig: $(cat build.txt)"
+    "$RIG" emit $p.rig >$p.zig 2>/dev/null || fail $? "rig emit $p.rig"
+    "$RIG" build --release -o $p $p.rig >build.txt 2>&1 || fail $? "build $p.rig: $(cat build.txt)"
 done
 expect_has "$(cat ahead.zig)" ".start_early = true" "a program that makes a task and names no task.set_worker_count"
 grep -q "\.start_early = " asked.zig && fail "a program that names task.set_worker_count starts its workers at its first task"

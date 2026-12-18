@@ -38,5 +38,5 @@ for path in sorted(glob.glob(os.path.join(sys.argv[1], '*.zig'))):
                 print(f'{os.path.basename(path)}:{n}: {text.strip()}')
 PY
 )
-[[ -z $out ]] || fail "a message says lend or loan:
+[[ -z $out ]] || fail $? "a message says lend or loan:
 $out"

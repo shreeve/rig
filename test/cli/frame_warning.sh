@@ -32,29 +32,31 @@ RIG
 }
 
 program warn.rig "" called
-rig build --release -o warn warn.rig >out.txt 2>err.txt || fail "rig build --release: $(cat err.txt)"
+rig build --release -o warn warn.rig >out.txt 2>err.txt || fail $? "rig build --release: $(cat err.txt)"
 expect_has "$(cat err.txt)" "warn.rig:10:12: warning: \`step\` reserves" "the warning names the function and where it is"
 expect_has "$(cat err.txt)" "more than a page (4096 bytes), though its own values take 16: what is inlined into it holds the rest" "the warning says why"
 expect_has "$(cat err.txt)" "mark it \`called\`: \`report\`" "the warning names the callee to mark"
-[[ $(./warn) == 55 ]] || fail $? "the warned program runs"
+out=$(./warn) || fail $? "the warned program runs"
+[[ $out == 55 ]] || fail $? "the warned program prints 55, not $out"
 
 # A program that makes tasks keeps its functions in a section of their
 # own where it is preempted by signal: the warning reads that one too.
 {
     awk '/t \+= step/ { print "    s = step(i * os.args().len)&"; print "    t += >s"; next } { print }' warn.rig
 } >tasks.rig
-rig build --release -o tasks tasks.rig >out.txt 2>err.txt || fail "rig build --release of tasks.rig: $(cat err.txt)"
+rig build --release -o tasks tasks.rig >out.txt 2>err.txt || fail $? "rig build --release of tasks.rig: $(cat err.txt)"
 expect_has "$(cat err.txt)" "\`step\` reserves" "the warning reads a preempted program's own section"
-[[ $(./tasks) == 55 ]] || fail $? "the warned program that makes tasks runs"
+out=$(./tasks) || fail $? "the warned program that makes tasks runs"
+[[ $out == 55 ]] || fail $? "the warned program that makes tasks prints 55, not $out"
 
 program called.rig "called " called
-rig build --release -o called called.rig >out.txt 2>err.txt || fail "rig build --release of called.rig: $(cat err.txt)"
-[[ ! -s err.txt ]] || fail "a callee marked \`called\` leaves a warning: $(cat err.txt)"
+rig build --release -o called called.rig >out.txt 2>err.txt || fail $? "rig build --release of called.rig: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "a callee marked \`called\` leaves a warning: $(cat err.txt)"
 
 program rarely.rig "" "" "  rarely
 "
-rig build --release -o rarely rarely.rig >out.txt 2>err.txt || fail "rig build --release of rarely.rig: $(cat err.txt)"
-[[ ! -s err.txt ]] || fail "a \`rarely\` function is warned about: $(cat err.txt)"
+rig build --release -o rarely rarely.rig >out.txt 2>err.txt || fail $? "rig build --release of rarely.rig: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "a \`rarely\` function is warned about: $(cat err.txt)"
 
-rig build -o debug warn.rig >out.txt 2>err.txt || fail "rig build: $(cat err.txt)"
-[[ ! -s err.txt ]] || fail "a debug build warns: $(cat err.txt)"
+rig build -o debug warn.rig >out.txt 2>err.txt || fail $? "rig build: $(cat err.txt)"
+[[ ! -s err.txt ]] || fail $? "a debug build warns: $(cat err.txt)"

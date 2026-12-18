@@ -42,7 +42,7 @@ EOF2
 
 for mode in ReleaseSafe; do
     flag=--release
-    rig build $flag -o "waits-$mode" waits.rig >build.log 2>&1 || fail "build $mode: $(cat build.log)"
+    rig build $flag -o "waits-$mode" waits.rig >build.log 2>&1 || fail $? "build $mode: $(cat build.log)"
     out=$("./waits-$mode") || fail $? "run $mode: $out"
     expect_eq "$out" 4000 "the program's answer, $mode"
     if [[ $how == asm ]]; then
@@ -54,12 +54,12 @@ print(sum(int(m.group(1), 16) for m in re.finditer(r"sectname __thread_(?:data|b
         tls=$(readelf -lW "waits-$mode" | awk '$1 == "TLS" { print $6 }')
         [[ -n $tls ]] && tls=$((tls))
     fi
-    [[ -n $tls ]] || fail "$mode: no thread-local storage found"
-    (( tls < 4096 )) || fail "$mode: the thread-local storage is $tls bytes, a page or more"
+    [[ -n $tls ]] || fail $? "$mode: no thread-local storage found"
+    (( tls < 4096 )) || fail $? "$mode: the thread-local storage is $tls bytes, a page or more"
 done
 
 if [[ $how == asm ]]; then
-    rig emit waits.rig >/dev/null 2>&1 || fail "emit waits.rig"
+    rig emit waits.rig >/dev/null 2>&1 || fail $? "emit waits.rig"
     pkg=$RIG_OUT_DIR/programs/waits
     for mode in ReleaseSafe; do
         (cd "$pkg" && zig_once "$PWD/../waits-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../waits-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode assembly: $(cat build.log)"
@@ -73,8 +73,8 @@ else
 fi
 
 for mode in ReleaseSafe; do
-    grep -q '^rig\.sched\.walkFrom ' "frames-$mode.txt" || fail "$mode: no frame of its own for the deadlock walk (rig.sched.walkFrom)"
+    grep -q '^rig\.sched\.walkFrom ' "frames-$mode.txt" || fail $? "$mode: no frame of its own for the deadlock walk (rig.sched.walkFrom)"
     block=$(awk '$1 == "rig.sched.block" { print $2 }' "frames-$mode.txt")
-    [[ -z $block ]] || (( block < 4096 )) || fail "$mode: rig.sched.block reserves $block bytes, a page or more"
+    [[ -z $block ]] || (( block < 4096 )) || fail $? "$mode: rig.sched.block reserves $block bytes, a page or more"
 done
 exit 0

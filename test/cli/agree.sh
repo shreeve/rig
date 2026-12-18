@@ -22,13 +22,13 @@ if ! command -v lake >/dev/null; then
     echo "agree: SKIPPED: no lake on PATH; the checkers' agreement is not checked" >&2
     exit 0
 fi
-[[ -x $ROOT/bin/rig-oracle ]] || fail "no bin/rig-oracle"
-[[ -d ${RIG_TESTS:-} ]] || fail "no \$RIG_TESTS"
+[[ -x $ROOT/bin/rig-oracle ]] || fail $? "no bin/rig-oracle"
+[[ -d ${RIG_TESTS:-} ]] || fail $? "no \$RIG_TESTS"
 log=$PWD/lrig-build.log
 (cd "$ROOT/formal" && lake build lrig >"$log" 2>&1) || { cat "$log"; fail "lake build lrig"; }
 lrig=$ROOT/formal/.lake/build/bin/lrig
 
 python3 "$ROOT/test/cli/_agree.py" list "$RIG_TESTS" "$ROOT/examples" >programs.list
-"$ROOT/bin/rig-oracle" --lambda --list programs.list >exported.txt || fail "rig-oracle --lambda"
-"$lrig" <exported.txt >judged.txt || fail "lrig"
-python3 "$ROOT/test/cli/_agree.py" compare judged.txt "$ROOT/test/oracle/agreement" "$floor" || fail "the checkers disagree (above)"
+"$ROOT/bin/rig-oracle" --lambda --list programs.list >exported.txt || fail $? "rig-oracle --lambda"
+"$lrig" <exported.txt >judged.txt || fail $? "lrig"
+python3 "$ROOT/test/cli/_agree.py" compare judged.txt "$ROOT/test/oracle/agreement" "$floor" || fail $? "the checkers disagree (above)"

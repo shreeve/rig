@@ -31,16 +31,16 @@ build() {
 }
 
 : >launch.log
-RIG_UNIT_LAUNCHER="$PWD/launch.sh  tag-1" build || fail "rig build --units=2 under a launcher"
+RIG_UNIT_LAUNCHER="$PWD/launch.sh  tag-1" build || fail $? "rig build --units=2 under a launcher"
 expect_eq "$(wc -l <launch.log | tr -d ' ')" 2 "one launch per unit, none for the link"
 expect_eq "$(grep -c '^tag-1 .* build-obj ' launch.log)" 2 "each launch is a unit's build-obj, with the launcher's words"
-grep -q '__rig_unit_0\.zig' launch.log || fail "unit 0 was not launched"
-grep -q '__rig_unit_1\.zig' launch.log || fail "unit 1 was not launched"
+grep -q '__rig_unit_0\.zig' launch.log || fail $? "unit 0 was not launched"
+grep -q '__rig_unit_1\.zig' launch.log || fail $? "unit 1 was not launched"
 expect_eq "$(./prog 2>&1)" "sq 49" "the program built under a launcher"
 
 : >launch.log
 rm -f prog
-RIG_UNIT_LAUNCHER= build || fail "rig build --units=2 with RIG_UNIT_LAUNCHER empty"
+RIG_UNIT_LAUNCHER= build || fail $? "rig build --units=2 with RIG_UNIT_LAUNCHER empty"
 [[ -s launch.log ]] && fail "an empty RIG_UNIT_LAUNCHER launched"
 expect_eq "$(./prog 2>&1)" "sq 49" "the program built with no launcher"
 

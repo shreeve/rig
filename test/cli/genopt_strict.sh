@@ -27,7 +27,7 @@ progs=()
 for e in exp/*.txt; do
     n=$(basename "$e" .txt)
     p="$RIG_TESTS/behavior/emit/$n.rig"
-    [[ -f $p ]] || fail "no program for the case $n at $p"
+    [[ -f $p ]] || fail $? "no program for the case $n at $p"
     names+=("$n")
     progs+=("$p")
 done

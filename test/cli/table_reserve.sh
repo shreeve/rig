@@ -23,7 +23,7 @@ sub main()
     total += t[0] + t.len
   print(tables.len, total)
 EOF2
-rig build --release -o many many.rig >build.log 2>&1 || fail "build many: $(cat build.log)"
+rig build --release -o many many.rig >build.log 2>&1 || fail $? "build many: $(cat build.log)"
 case $(uname) in
     Darwin)
         out=$(/usr/bin/time -l ./many 2>time.log) || fail $? "run many: $(cat time.log)"
@@ -33,7 +33,7 @@ case $(uname) in
         rss=$(( $(awk -F: '/Maximum resident set size/ { print $2 }' time.log) * 1024 )) ;;
 esac
 expect_eq "$out" "22 253" "22 tables of 2 GiB"
-(( rss < 64 * 1024 * 1024 )) || fail "22 tables of 2 GiB, one page of each written, took $rss bytes resident"
+(( rss < 64 * 1024 * 1024 )) || fail $? "22 tables of 2 GiB, one page of each written, took $rss bytes resident"
 
 cat >same.rig <<'EOF2'
 obj P
@@ -53,9 +53,9 @@ sub main()
   print(t[a].on, t[b].x)
 EOF2
 want=$'0 false\n9 2\n1\n2\ntrue 2'
-got=$(rig run same.rig 2>&1) || fail "same: $got"
+got=$(rig run same.rig 2>&1) || fail $? "same: $got"
 expect_eq "$got" "$want" "a reserved table"
-got=$(RIG_TABLE_FALLBACK=1 rig run same.rig 2>&1) || fail "same, committed: $got"
+got=$(RIG_TABLE_FALLBACK=1 rig run same.rig 2>&1) || fail $? "same, committed: $got"
 expect_eq "$got" "$want" "a committed table"
 
 cat >grown.rig <<'EOF2'
@@ -68,9 +68,9 @@ sub main()
   print(t.len, t[0], t[69999], t[50000], s, t[s])
 EOF2
 want="70002 4 0 8 70001 5"
-got=$(rig run grown.rig 2>&1) || fail "grown: $got"
+got=$(rig run grown.rig 2>&1) || fail $? "grown: $got"
 expect_eq "$got" "$want" "a reserved table grown"
-got=$(RIG_TABLE_FALLBACK=1 rig run grown.rig 2>&1) || fail "grown, committed: $got"
+got=$(RIG_TABLE_FALLBACK=1 rig run grown.rig 2>&1) || fail $? "grown, committed: $got"
 expect_eq "$got" "$want" "a committed table grown"
 
 cat >matched.rig <<'EOF2'
@@ -91,7 +91,7 @@ sub main()
       x => x.len
     print(a, b, c, t.len)
 EOF2
-got=$(RIG_TABLE_FALLBACK=1 rig run matched.rig 2>&1) || fail "matched, committed: $got"
+got=$(RIG_TABLE_FALLBACK=1 rig run matched.rig 2>&1) || fail $? "matched, committed: $got"
 expect_eq "$got" "10 40 1 1" "a match on a committed table's slots"
 
 cat >noproofs.rig <<'EOF2'

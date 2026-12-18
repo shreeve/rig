@@ -60,15 +60,15 @@ sub main()
   zs = par.map(?xs, |+w, i| shifted(i, w))
   print(>t, ys.len, zs.len, deep(5))
 EOF
-rig build --release tasks.rig >build.out 2>&1 || fail "rig build: $(cat build.out)"
+rig build --release tasks.rig >build.out 2>&1 || fail $? "rig build: $(cat build.out)"
 out=$(./tasks) || fail $? "the program: $out"
 expect_eq "$out" "496491 64 64 5" "the program's output"
 
 row() { grep -F -e "| rig.sched.spawn" -e "| rig.sched.Record(" <<<"$1" | grep -F -- "$2"; }
-out=$(python3 -I "$census" tasks 2>&1) || fail "the census: $out"
+out=$(python3 -I "$census" tasks 2>&1) || fail $? "the census: $out"
 expect_has "$out" "3 task types" "the census's task types"
 bounded() {
-    [[ $2 =~ \|\ [0-9,]+\ B\ \|\ [0-9,]+\ B\ \| ]] || fail "$1: $2"
+    [[ $2 =~ \|\ [0-9,]+\ B\ \|\ [0-9,]+\ B\ \| ]] || fail $? "$1: $2"
 }
 spin_row=$(row "$out" "| __rig_main.spin |")
 bounded "a task of direct calls is bounded" "$spin_row"
@@ -76,13 +76,13 @@ bounded "a task of direct calls is bounded" "$spin_row"
 # runs column names a closure's function, or `?` where the debug
 # information inlines it away).
 map_row=$(grep -F -e "| rig.sched.spawn" -e "| rig.sched.Record(" <<<"$out" | grep -v -F -e "| __rig_main.spin |" -e "| __rig_main.deep |" | head -1)
-[[ -n $map_row ]] || fail "no par.map task in the census: $out"
+[[ -n $map_row ]] || fail $? "no par.map task in the census: $out"
 bounded "a par.map task, through its FnRef's thunks, is bounded" "$map_row"
 map_entry=$(awk -F' [|] ' '{print $1}' <<<"$map_row" | sed 's/^| *//; s/ *$//')
 deep_row=$(row "$out" "__rig_main.deep")
 expect_has "$deep_row" "| unknown: " "a recursive task stays unknown"
 grep -qE '\| [0-9,]+ B \|' <<<"$deep_row" && fail "a recursive task has a bound: $deep_row"
-out=$(python3 -I "$census" tasks --cold '^rig\.sched\.Poller\.failed$' 2>&1) || fail "the census, --cold: $out"
+out=$(python3 -I "$census" tasks --cold '^rig\.sched\.Poller\.failed$' 2>&1) || fail $? "the census, --cold: $out"
 expect_has "$(row "$out" "__rig_main.deep")" "unknown: a cycle of calls" "a recursive task's reason"
 
 # A frame of 4 KiB or more on arm64 is `sub sp, sp, #N, lsl #12`, which the
@@ -99,7 +99,7 @@ print(m.arm_effect(I("sub", "sp, sp, #0x3, lsl #12   ; =0x3000"), {"regs": {}})[
 print(m.arm_effect(I("sub", "sp, sp, #0x3, lsl #1"), {"regs": {}})[0])
 print(m.arm_effect(I("add", "sp, sp, #0x10   ; =0x10"), {"regs": {}})[:2])
 PY
-) || fail "the census's arm64 frames: $out"
+) || fail $? "the census's arm64 frames: $out"
 expect_eq "$out" "$(printf "('add', 12288)\nbad\n('add', -16)")" "an arm64 frame of 4 KiB or more counts its shift"
 
 # The FnRef fact, failing closed: a runtime that writes `call_fn` outside
@@ -108,13 +108,13 @@ mkdir -p bad/src bad/std
 sed 's/return self.call_fn(self.ctx, args);/self.call_fn = undefined; return self.call_fn(self.ctx, args);/' "$ROOT/src/runtime.zig" >bad/src/runtime.zig
 cmp -s bad/src/runtime.zig "$ROOT/src/runtime.zig" && fail "the test's edit of FnRef no longer applies"
 for src in bad missing; do
-    out=$(python3 -I "$census" tasks --rig-src "$src" 2>&1) || fail "the census, --rig-src $src: $out"
+    out=$(python3 -I "$census" tasks --rig-src "$src" 2>&1) || fail $? "the census, --rig-src $src: $out"
     expect_has "$out" "calls through a FnRef: unresolved" "the FnRef fact with --rig-src $src"
     expect_has "$(row "$out" "| $map_entry |")" "| unknown: " "a par.map task without the FnRef fact ($src)"
 done
 
 # The rules on instructions, on code made up for each.
-python3 -I - "$census" <<'EOF' || fail "the instruction rules (above)"
+python3 -I - "$census" <<'EOF' || fail $? "the instruction rules (above)"
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("census", sys.argv[1])
 sc = importlib.util.module_from_spec(spec)
