@@ -2278,3 +2278,41 @@ fail "a read match's copy of a field's view from a call keeps what the call view
       .b(r) => y = r
     a = List()
     print(y)
+
+fail "a write match of a `G[?List[Int]]` binds a view of the field, not a copy", "cannot return a view of `w`, which belongs to this function"
+  # Under `match !w` the field is a place the binding writes: its view
+  # stays held to `w` (Core §2 sentence 4 copies only under `match w`
+  # and `match ?w`).
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun nlist(x: ?List[Int], d: ?List[Int]) -> ?List[Int] from x, d
+    w: G[?List[Int]] = .a(r: x)
+    match !w
+      .a(r) => r
+      .b(r) => r
+
+  sub main()
+    a: List[Int] = List()
+    b: List[Int] = List()
+    print(nlist(?a, ?b))
+
+fail "a write match of a `G[?T]` binds a view of the field, not a copy", "cannot return a view of `w`, which belongs to this function"
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun gwrap[T](x: ?T) -> G[?T] from x
+    .a(r: x)
+
+  fun g[T](x: ?T, d: ?T) -> ?T from x, d
+    w = gwrap(x)
+    match !w
+      .a(r) => r
+      .b(r) => r
+
+  sub main()
+    a = String("aa")
+    b = String("bb")
+    print(g(?a, ?b))
