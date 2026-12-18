@@ -1780,9 +1780,25 @@ const Lowerer = struct {
         const first = sema.firstStmtTemp(ctx, subject) orelse return;
         if (headerPoints(ctx, headerSubject(node))) return;
         try ctx.recordHeaderCopy(node);
-        if (sema.handsOver(ctx, subject).kind == .made and (if (bound) |b| sema.holdsNoLoanButText(ctx, sema.unwrapViews(ctx, b)) else true)) return;
+        if (sema.handsOver(ctx, readOfView(ctx, subject)).kind == .made and (if (bound) |b| sema.holdsNoLoanButText(ctx, sema.unwrapViews(ctx, b)) else true)) return;
         const what = if (inPart(subject, first, .index)) "the index" else if (inPart(subject, first, .call)) "the argument" else try std.fmt.allocPrint(l.a, "`{s}`", .{diag.textOf(ctx.source, ctx.span(first))});
         try ctx.errAt(first, "this header binds a copy of its subject, since a temporary it makes ends with the header: bind {s} to a name first", .{what});
+    }
+
+    /// `e` without a `?` written on a value made here that is a read view
+    /// already (a `?T`, a `[]T`, a `?String`, or an optional of one), which
+    /// changes nothing there (Core sentence 4): `?first(rs).xs.find(f)`
+    /// hands over what `first(rs).xs.find(f)` does.
+    fn readOfView(ctx: *const SemContext, e: Sexp) Sexp {
+        if (!e.isKind(.read)) return e;
+        const operand = ir.Read.operand(e);
+        if (sema.handsOver(ctx, operand).kind != .made) return e;
+        var ty = typeOf(ctx, operand) orelse return e;
+        if (ctx.types.get(ty) == .optional) ty = ctx.types.get(ty).optional;
+        return switch (ctx.types.get(ty)) {
+            .read_view, .slice, .string_view => operand,
+            else => e,
+        };
     }
 
     /// A step of `while` loop `w` that reads a binding of its condition

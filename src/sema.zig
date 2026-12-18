@@ -16922,6 +16922,23 @@ pub fn lookupDataFieldConst(ctx: *const SemContext, self_ty: TypeId, name: []con
     return fields[memberIn(decl.ctx, fields, name, .data) orelse return null];
 }
 
+/// Whether data field `name` of `self_ty` is declared as a read view: a
+/// `?T`, a `[]T`, a `?String`, or an optional of one (Core sentence 7).
+pub fn fieldDeclaresReadView(ctx: *const SemContext, self_ty: TypeId, name: []const u8) bool {
+    const decl = nominalDecl(ctx, unwrapAccess(ctx, self_ty)) orelse return false;
+    if (decl.ctx.ref(decl.sym) == decl.ctx.builtins.box) return false;
+    const fields = decl.symbol().fields orelse return false;
+    const f = fields[memberIn(decl.ctx, fields, name, .data) orelse return false];
+    const t = switch (decl.ctx.types.get(f.ty)) {
+        .optional => |inner| inner,
+        else => f.ty,
+    };
+    return switch (decl.ctx.types.get(t)) {
+        .read_view, .slice, .string_view => true,
+        else => false,
+    };
+}
+
 /// A callable method of self's nominal (auto-deref through
 /// views and `*T`, then through each box: a box's own `unbox` comes
 /// before its value's methods). The user `drop` body is not callable.

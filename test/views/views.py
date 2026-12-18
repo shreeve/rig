@@ -123,6 +123,12 @@ def changed(c, r=None):
             and all(r[k] == c[k] for k in ("fam", "mark", "line", "fixes", "cls", "src")) \
             and (f.partition(":")[2].split(":")[0] in PROJECTED or "?" in c["mark"]):
         return "the projection's wants (CORE §2): a place reached through a read view needs no `?`"
+    # CORE §5: "A view reached through a read view that a value holds
+    # counts as that view, not as a view of the holder": `v0.hv` of an
+    # element of `ms` views `t`, so a move of `ms` leaves it be, and the
+    # base's OWN was a false rejection (#1537, clobber-checked).
+    if f in ("p1_ms:own:hv:new:chgh", "p1_ms:own:hv:tsk:chgh"):  # gen.py wants OK (was REF)
+        return "a view read through a view field counts as that view, not as a view of its holder (CORE §5)"
     if fnmatch.fnmatchcase(f, "loop:*:point:*"):
         return "loops.py's `point` re-points to other values, and wants OK"
     head, _, rest = f.partition(":")

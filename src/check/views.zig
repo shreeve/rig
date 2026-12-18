@@ -3743,6 +3743,19 @@ fn fromPrelude(self: *Checker, decl: ?sema.NominalDecl) bool {
     return false;
 }
 
+/// The number type `inner` when `e` is a constant of literals
+/// (`4 + 1`, `-1`) given where a view argument `?inner` goes.
+fn literalsViewArg(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId {
+    if (!CompatCheck.sameExpr(e, self.expect.view_arg) or !CompatCheck.isArithmetic(e)) return null;
+    const inner = switch (self.ctx.types.get(expected)) {
+        .read_view => |i| i,
+        else => return null,
+    };
+    if (!sema.isNumeric(self.ctx, inner)) return null;
+    const ty = try FlowCheck.synthQuiet(self, e);
+    return if (ty == self.t().int_literal_id or ty == self.t().float_literal_id) inner else null;
+}
+
 /// A form whose type comes from context: its type, or null when `e`
 /// is not one.
 pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId {
@@ -3765,7 +3778,15 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
             try BuiltinCheck.checkLiteralFits(self, e, target);
             return target;
         },
-        .list => {},
+        // A constant of literals there (`f(4 + 1)`, `f(-1)`) is a number
+        // made in the statement: it takes the viewed type, and the call
+        // views it as the temporary it is, as it views `f(y + 1)` (Core
+        // §3), so no view of it outlives the statement.
+        .list => if (try literalsViewArg(self, e, expected)) |inner| {
+            try checkExpr(self, e, inner);
+            try checkActual(self, e, inner, expected);
+            return inner;
+        },
         else => return null,
     }
     const head = e.kind() orelse return null;

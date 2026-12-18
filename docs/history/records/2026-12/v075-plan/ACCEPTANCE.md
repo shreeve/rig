@@ -472,6 +472,42 @@ and the oracle to match. Non-breaking."
 general bar, nothing slower by more than 0.15%, and the bench guards
 within 2% of `guard.txt` *(default; the owner may change)*.
 
+**Left after #1537** (the lead, 2026-12-17; neither is an escape):
+
+- *False rejection:* `k: H = r.h`, a typed copy of an object that holds
+  a view, is rejected where the untyped `k = r.hv` is accepted. Taking
+  it needs a path-level copy rule, not #1537's change.
+- *Oracle gap:* wider than probe `b08`, and older than #1537. With a
+  `?Int` or `?Bool` call result as a `match` subject (`match at(?xs)`),
+  the reference checker gives a binding arm no loan of the subject, so
+  it accepts the name kept (`b08`, `e05`, `d03`) or used (`d02b`) after
+  the viewed List changes (`!xs.clear()`); main's oracle accepts `e05`
+  too. The compiler rejects each (CORE sentences 5 and 6). A `?String`
+  subject, a named subject, and a payload are rejected by both. No
+  run-time hazard: these views are held by value. The oracle is the
+  looser of the two here; item 7 owns it, and a suite case that reaches
+  it is classed `ref-gap` (probes in the lead's
+  `v1/r075/reviews/1537-probes/`).
+- *Oracle gap, the other way (oracle-field-view):* the reference
+  checker ties a view read through a view field to the field's holder,
+  not to what the field views. In `p1_ms:own:hsl:{asg,fld,val}:chgh`
+  (12 placements), `keep = v0.hv[1..]` with `v0` an element of `ms` and
+  `hv: ?String` a view of `t` is reported as "cannot move `ms` while a
+  read loan of it is live", but CORE §5 says "A view reached through a
+  read view that a value holds counts as that view, not as a view of
+  the holder". #1537 accepts them, and all 12 run clean under
+  `RIG_SANITIZE=1` and `--release` with 64 Strings allocated over the
+  freed `ms` before the view is read. They are in `known.txt` as oracle
+  lines (`--reason` tags check classes only); item 7 owns the oracle's
+  fix. gen.py now wants OK, by the same rule, for a keep inside a
+  `match` arm read through a view field when the holder changes
+  (`p1_{ms,hs}:own:hv:{new,tsk}:chgh`, 16 placements), as it already
+  did for the keeps outside the arm; it had deferred them to the
+  base (REF), which wrongly rejected p1_ms's (its `bv … OWN` lines
+  stay as the record; views.py's `changed`). Inside a `for` header
+  (`fr_*`) they stay REF: reassigning what the loop walks is rejected
+  for the loop's own view, which the base's OWN settles.
+
 **Sources:** [SWEEP-loop-views.md](SWEEP-loop-views.md),
 [PLAN.md](PLAN.md) (item 6, its adds), [SCOUT.md](SCOUT.md),
 [QINT-EXAMPLES.md](QINT-EXAMPLES.md),
