@@ -2756,7 +2756,7 @@ pub const Checker = struct {
                 self.ctx.commit(m);
                 return result;
             }
-            try self.ctx.rollback(m);
+            try self.ctx.rollbackRewritten(m);
             if (self.body.returns) |r| r.shrinkRetainingCapacity(returns);
             // A call to be rewritten has no type yet (`preludeMethod`).
             for (self.arg_typed.items[typed..]) |id| _ = self.arg_types.remove(id);

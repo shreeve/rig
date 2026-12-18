@@ -6204,11 +6204,28 @@ pub const SemContext = struct {
     /// dropped. A symbol made since stays as it was made,
     /// with what was written to it since.
     pub fn rollback(self: *SemContext, m: Mark) std.mem.Allocator.Error!void {
+        return self.rollbackTo(m, m.symbols);
+    }
+
+    /// `rollback`, where a symbol made since goes back to what it was
+    /// made as, too: for a statement checked again whole once it is
+    /// rewritten (`Checker.checkUnderMark`, and a `for` rewritten as the
+    /// `while` over its iterator or its Map or Set's: `elaborateFor`,
+    /// `tableLoop`). A tree a rewrite made inside
+    /// it keeps its symbols, whose types its first check found where a
+    /// name around it had none yet (`for y in xs.map(...)` around
+    /// `xs.map(|+y, c| c + y).sum()`, its `y` typed only once the outer
+    /// chain is rewritten): the check again must find them anew.
+    pub fn rollbackRewritten(self: *SemContext, m: Mark) std.mem.Allocator.Error!void {
+        return self.rollbackTo(m, std.math.maxInt(u32));
+    }
+
+    fn rollbackTo(self: *SemContext, m: Mark, symbols: u32) std.mem.Allocator.Error!void {
         const entries = self.trail.entries.items;
         var i = entries.len;
         while (i > m.entries) {
             i -= 1;
-            try self.undo(entries[i], m.symbols);
+            try self.undo(entries[i], symbols);
         }
         self.trail.entries.shrinkRetainingCapacity(m.entries);
         self.trail.olds.shrinkRetainingCapacity(m.olds);
@@ -19509,6 +19526,42 @@ test "trail: a rollback gives each fact and symbol the value it had at the mark,
     // With no mark open, nothing is on the trail.
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
     try ctx.recordType(plus, ctx.types.bool_id);
+    try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
+}
+
+test "trail: a rewrite's rollback gives a symbol made since the mark what it was made as; a rollback leaves what was written to it" {
+    var r = try factsRun(
+        \\fun f(a: Int) -> Int
+        \\  b = a + 1
+        \\  b
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    ctx.sealed = .empty;
+    const b = r.at("b", 0);
+    const b_sym = ctx.symbolAt(leafAt(r.tree, b).?.src.leaf).?;
+    const b_was = ctx.symbols.items[b_sym];
+    for ([_]bool{ true, false }) |rewritten| {
+        const m = ctx.mark();
+        // A rewrite's names are made with the trail paused, as the
+        // resolver makes a chain's hidden bindings (`pauseTrail`).
+        const open = ctx.pauseTrail();
+        const made = try ctx.addSymbol(b_was);
+        ctx.resumeTrail(open);
+        // The check then types it, and an older symbol.
+        (try ctx.symbolMut(made)).ty = ctx.types.bool_id;
+        (try ctx.symbolMut(made)).flags.rebound = !b_was.flags.rebound;
+        (try ctx.symbolMut(b_sym)).ty = ctx.types.bool_id;
+        if (rewritten) try ctx.rollbackRewritten(m) else try ctx.rollback(m);
+        try std.testing.expectEqual(b_was.ty, ctx.symbols.items[b_sym].ty);
+        if (rewritten) {
+            try std.testing.expectEqual(b_was.ty, ctx.symbols.items[made].ty);
+            try std.testing.expectEqual(b_was.flags, ctx.symbols.items[made].flags);
+        } else {
+            try std.testing.expectEqual(ctx.types.bool_id, ctx.symbols.items[made].ty);
+        }
+    }
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
 }
 
