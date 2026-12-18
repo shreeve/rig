@@ -8,6 +8,7 @@
 # makes no task runs the call on its own thread, where the signal and an
 # alarm at the deadline end the system call; one that makes tasks runs
 # it on the blocking pool, and the waiting task stops waiting.
+# disk: 512M
 source "$ROOT/test/cli/_lib.sh"
 
 # Job control: each program runs in a process group of its own.
