@@ -670,3 +670,103 @@ fail "reached view rejected where a slice of a read-view field outlives its sour
 
   sub main()
     print(1)
+
+fail "a named rest has a loan of its own, and a field's view an element holds is still that view", "68:3: cannot reassign `ms` while a read view of it is still in use", "81:3: cannot reassign `ms` while a read view of it is still in use", "94:3: cannot reassign `ms` while a read view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a named rest (`..r`) has a loan
+  # of its own on what the header reads, no pointer at the subject, so an
+  # element reached through it keeps the loan (Core s3, s5); the header's
+  # loans stay pointers, so `v0.hv`, a view an element's field holds,
+  # still counts as that view, not as a view of `ms` (Core sentence 7).
+  # oracle: rest_hv accept
+  # oracle: rest_hsl accept
+  # oracle: rest_view_hv accept
+  # oracle: rest_name reject C4
+  # oracle: rest_elem reject C4
+  # oracle: rest_view_elem reject C4
+  obj M
+    name: String
+    hv: ?String
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub rest_hv()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = v0.hv
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_hsl()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = v0.hv[1..]
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_view_hv()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ?ms
+      [v0, ..r] =>
+        keep = v0.hv
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_name()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [v0, ..r] =>
+        keep = ?v0.name
+        print(r.len)
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_elem()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ms
+      [_, ..r] =>
+        keep = ?r[0].name
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub rest_view_elem()
+    t = mk()
+    ms = List[M]()
+    !ms.push(M(name: mk(), hv: ?t))
+    !ms.push(M(name: mk(), hv: ?t))
+    keep: ?String = "none"
+    match ?ms
+      [_, ..r] =>
+        keep = ?r[0].name
+      _ => print("other")
+    ms = List[M]()
+    print(keep)
+
+  sub main()
+    pass
