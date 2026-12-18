@@ -595,3 +595,97 @@ fail "an element view of a slice a call returns views what the call's argument v
 
   sub main()
     pass
+
+fail "a chain over a slice of a read view keeps the loan of what the view views", "35:11: cannot change `xs` while a read view of it is still in use", "44:23: `xs` is dropped here, at the end of its scope, while a read view of it is still in use", "53:11: cannot change `xs` while a read view of it is still in use", "61:11: cannot change `xs` while a read view of it is still in use", "69:3: cannot reassign `a` while a read view of it is still in use", errors: 5, whole: true
+  # The reference checker's own verdicts: a slice of a read view of a List
+  # or an array views that place's elements (Core s7), so what a chain
+  # over it gives (`find`, `reverse`, an element) keeps the loan.
+  # oracle: c4_find_if reject C4
+  # oracle: c4_find_drop reject C5
+  # oracle: c4_reverse reject C4
+  # oracle: c4_index reject C4
+  # oracle: c4_array reject C4
+  # oracle: c4_ok accept
+  # oracle: c4_ok_reverse accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    x = List[String]()
+    !x.push(mk())
+    !x.push(mk())
+    <x
+
+  sub chg_xs(x: !List[String])
+    x = mkxs()
+
+  fun tail(t: ?String) -> ?String
+    ?t[1..]
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub c4_find_if()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    if ?vw[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_find_drop()
+    keep: ?String = "none"
+    if yes()
+      xs = mkxs()
+      vw = ?xs
+      if ?vw[0..].find(|q| q.len > 2) as v0
+        keep = tail(?v0)
+    use_text(keep)
+
+  sub c4_reverse()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    for v0 in ?vw[0..].reverse()
+      keep = tail(?v0)
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_index()
+    xs = mkxs()
+    vw = ?xs
+    s = ?vw[0..]
+    keep = tail(?s[0])
+    chg_xs(!xs)
+    use_text(keep)
+
+  sub c4_array()
+    a = [mk(), mk()]
+    va = ?a
+    s = ?va[0..]
+    keep = tail(?s[1])
+    a = [mk(), mk()]
+    use_text(keep)
+
+  sub c4_ok()
+    xs = mkxs()
+    vw = ?xs
+    keep: ?String = "none"
+    if ?vw[0..].find(|q| q.len > 2) as v0
+      keep = tail(?v0)
+    use_text(keep)
+    chg_xs(!xs)
+
+  sub c4_ok_reverse()
+    xs = mkxs()
+    vw = ?xs
+    for v0 in ?vw[0..].reverse()
+      use_text(tail(?v0))
+    chg_xs(!xs)
+
+  fun yes() -> Bool
+    true
+
+  sub main()
+    pass
