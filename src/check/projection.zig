@@ -30,6 +30,7 @@ const ir = parser.ir;
 const TypeId = sema.TypeId;
 const Error = std.mem.Allocator.Error;
 const tc = @import("../typecheck.zig");
+const NeverCheck = @import("never.zig");
 const Checker = tc.Checker;
 const CallCheck = @import("calls.zig");
 const CompatCheck = @import("compat.zig");
@@ -897,16 +898,185 @@ pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const Type
             .read_view => |inner| if (try copiesAlways(self, inner, self.ctx.span(v).start)) continue,
             else => continue,
         }
-        // Typed already (a generic call's inference): left as it is.
-        if (self.ctx.typeOf(v) != null or self.arg_types.contains(v.list.id)) continue;
+        // Typed already (a generic call's inference): left as it is,
+        // unless its leaves met as a view (`BuiltinCheck.viewMeet`).
+        if (self.ctx.typeOf(v) != null) continue;
+        if (self.arg_types.get(v.list.id)) |found| if (!isViewType(self, found.ty)) continue;
         try spread(self, v, false);
     }
+}
+
+/// A join used as a value where its context gives no type (`a if c else
+/// b`, a `match`, a `loop`'s `break` values) whose leaves meet only as a
+/// read view (`BuiltinCheck.viewMeet`: an owner beside a view of its
+/// value, a value made there beside a view, text beside a literal): each
+/// leaf a name holds or the statement makes is read where it stands, as
+/// `?` there reads it, with no `?` written (`bare_parts`). Used, the join
+/// needs no mark; kept, it asks for one (M1). A quiet check learns
+/// whether they meet so, made only where one leaf may be a view and
+/// another an owner (`mayMeet`); before `node` is checked.
+pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
+    if (self.ctx.quiet != 0 or self.tentative != 0) return;
+    if (!try meetsAsView(self, node)) return;
+    if (try literalsOwned(self, node)) return;
+    var at = node;
+    try spreadAt(self, &at, false, true);
+}
+
+/// A join of `String`s made there and string literals, with no leaf
+/// that views or names a place, is text of its own: each literal is
+/// made a `String` where it stands (`ViewCheck.ownedString`), so
+/// `mk() if c else "lit"` is a `String`, as `mk_opt() ?? "none"` is.
+fn literalsOwned(self: *Checker, node: Sexp) Error!bool {
+    if (self.rewrites_open == 0) return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, node, &leaves);
+    var lits: std.ArrayList(Sexp) = .empty;
+    defer lits.deinit(self.ctx.allocator);
+    for (leaves.items) |leaf| {
+        if (leaf == .src and sema.isStringLiteralText(self.text(leaf))) {
+            try lits.append(self.ctx.allocator, leaf);
+            continue;
+        }
+        if (leaf == .src and std.mem.eql(u8, self.text(leaf), "none")) continue;
+        if (NeverCheck.callsNever(self, leaf)) continue;
+        switch (sema.handsOver(self.ctx, leaf).kind) {
+            .jump => continue,
+            .made => if (leaf == .src) return false,
+            else => return false,
+        }
+        if (try FlowCheck.synthQuiet(self, leaf) != self.t().string_id) return false;
+    }
+    if (lits.items.len == 0) return false;
+    for (lits.items) |lit| _ = try ViewCheck.ownedString(self, lit, self.t().string_id);
+    return true;
+}
+
+/// Whether the leaves of join `node` meet only as a read view
+/// (`BuiltinCheck.viewMeet`), which a quiet check learns.
+pub fn meetsAsView(self: *Checker, node: Sexp) Error!bool {
+    if (!sema.projection or node != .list or node.list.id == 0) return false;
+    if (!try mayMeet(self, node)) return false;
+    const before = self.view_meets;
+    _ = try FlowCheck.synthQuiet(self, node);
+    return self.view_meets != before;
+}
+
+/// Whether the leaves of join `node` may meet as a read view: one may be
+/// a view (a `?x` or `!x`, text, a call, or a name or path from a name
+/// whose type is a view or not known yet), and another an owner (a value
+/// made there, or a name or path from a name whose type is not a view).
+/// By the names' types alone, before the join is checked.
+fn mayMeet(self: *Checker, node: Sexp) Error!bool {
+    const Leaves = struct {
+        c: *Checker,
+        view: bool = false,
+        owner: bool = false,
+        /// How many leaves may be a view or an owner: two meet, never
+        /// one alone (`f() if c else 0`).
+        some: u32 = 0,
+        pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
+            _ = via;
+            var one: @This() = .{ .c = v.c };
+            try one.see(s.*);
+            if (one.view or one.owner) v.some += 1;
+            v.view = v.view or one.view;
+            v.owner = v.owner or one.owner;
+        }
+        /// What call `e` gives, by its callee's declaration: a value
+        /// that copies, a value of its own (a type's constructor, a
+        /// function whose result holds no view), a view, or not known
+        /// (a generic result, a method, a function value).
+        fn gives(v: *@This(), e: Sexp) enum { scalar, owner, view, unknown } {
+            const callee = ir.Call.callee(e);
+            if (callee != .src) return .unknown;
+            const ctx = v.c.ctx;
+            const id = ctx.symbolOf(callee) orelse CallCheck.lookupQuiet(v.c, callee) orelse
+                return if (std.mem.eql(u8, v.c.text(callee), "String")) .owner else .unknown;
+            const sym = ctx.symbols.items[id];
+            const ty = switch (sym.kind) {
+                .nominal_type, .type_alias => sym.ty,
+                .function => switch (ctx.types.get(sym.ty)) {
+                    .function => |f| if (sema.isGenericFn(ctx, f) or sema.containsTypeVar(ctx, f.returns)) return .unknown else f.returns,
+                    else => return .unknown,
+                },
+                else => return .unknown,
+            };
+            if (ty == v.c.t().unknown_id or v.c.isPoison(ty)) return .unknown;
+            if (sema.givesView(ctx, ty)) return .view;
+            if (sema.copies(ctx, ty) == .yes) return .scalar;
+            return .owner;
+        }
+        fn see(v: *@This(), e: Sexp) Error!void {
+            // A chain's own values are no leaves the program wrote.
+            if (rig.isHiddenLeaf(sema.pathRoot(e))) return;
+            if (e.isKind(.read) or e.isKind(.write)) {
+                v.view = true;
+                return;
+            }
+            if (e == .src and sema.isStringLiteralText(v.c.text(e))) {
+                v.view = true;
+                return;
+            }
+            if (NeverCheck.callsNever(v.c, e)) return;
+            switch (sema.handsOver(v.c.ctx, e).kind) {
+                .jump, .none, .branches => {},
+                .view => v.view = true,
+                .made => {
+                    if (e == .src or e.isKind(.neg)) return;
+                    v.owner = true;
+                    if (e.isKind(.call)) switch (v.gives(e)) {
+                        .scalar => v.owner = false,
+                        .owner => {},
+                        .view, .unknown => v.view = true,
+                    };
+                },
+                .place, .part_of_made => {
+                    const root = sema.pathRoot(e);
+                    // Not checked yet, a name is looked up as its check would.
+                    const sym = v.c.ctx.symbolOf(root) orelse (if (root == .src) CallCheck.lookupQuiet(v.c, root) else null) orelse {
+                        v.view = true;
+                        v.owner = true;
+                        return;
+                    };
+                    const ty = v.c.ctx.symbols.items[sym].ty;
+                    if (ty == v.c.t().unknown_id or v.c.isPoison(ty)) {
+                        v.view = true;
+                        v.owner = true;
+                        return;
+                    }
+                    switch (v.c.ctx.types.get(ty)) {
+                        .read_view, .write_view, .string_view, .static => v.view = true,
+                        else => {
+                            // A value that copies, and every part of it, meets nothing as a view.
+                            if (sema.copies(v.c.ctx, ty) == .yes) return;
+                            v.owner = true;
+                            // A part of an owner may be a view it holds.
+                            if (e != .src) v.view = true;
+                        },
+                    }
+                },
+            }
+        }
+    };
+    var leaves: Leaves = .{ .c = self };
+    var at = node;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
+    return leaves.view and leaves.owner and leaves.some >= 2;
 }
 
 /// The `?` on each part of `root` (`distribute`): `written` when the
 /// program wrote it over the branch, so it counts as written there. The
 /// parts are the leaves the loan and keep checks see (`sema.eachYieldedLeaf`).
 fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
+    var at = root;
+    return spreadAt(self, &at, written, false);
+}
+
+/// `spread` of the join in `slot`; with `made_alone`, its parts are
+/// viewed where only made ones are (`meetJoin`), too.
+fn spreadAt(self: *Checker, slot: *Sexp, written: bool, made_alone: bool) Error!void {
     const Parts = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
@@ -926,9 +1096,8 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
     var parts: Parts = .{ .c = self };
     defer parts.slots.deinit(self.ctx.allocator);
     defer parts.unwraps.deinit(self.ctx.allocator);
-    var at = root;
-    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &parts);
-    if (!parts.held) return;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, slot, null, &parts);
+    if (!parts.held and !(made_alone and parts.slots.items.len > 0)) return;
     if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
     for (parts.slots.items) |s| {
@@ -973,6 +1142,8 @@ fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
     // the call's, as `?ps.min_by(f)` writes it, never one on those names.
     if (rig.isHiddenLeaf(sema.pathRoot(part))) return .keep;
     if (part == .src and std.mem.eql(u8, self.text(part), "none")) return .keep;
+    // A call that never returns ends its path, as `return` does: no leaf.
+    if (NeverCheck.callsNever(self, part)) return .keep;
     switch (sema.handsOver(self.ctx, part).kind) {
         .jump, .none, .view => return .keep,
         .made => return .made,

@@ -1833,6 +1833,13 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
         if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
         return null;
     }
+    // One a name holds, where the context asks for no value of its
+    // own, is read in place, as a join's owner leaf is
+    // (`viewHeldFallback`): used, it needs no mark; kept, M1.
+    if (answer == .no and expected == null and sema.projection and try heldFallback(self, e, viewed)) {
+        if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
+        return null;
+    }
     if (answer != .yes) {
         const name = try self.tyName(viewed);
         const fix = try ViewCheck.spliced(self, e, &.{fallback}, &.{try viewedFallbackText(self, fallback, viewed)});
@@ -1845,6 +1852,15 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
     return viewed;
 }
 
+/// Whether the fallback of `e`, an `a ?? b` or `a catch b` (the last
+/// line of a handler block), is a value of type `viewed` a name holds.
+fn heldFallback(self: *Checker, e: Sexp, viewed: TypeId) Error!bool {
+    const items = @constCast(e.list.items());
+    const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return false;
+    if (ViewCheck.hands(self, slot.*).kind != .place) return false;
+    return try fallbackGives(self, slot.*) == viewed;
+}
+
 /// Where the fallback of `e`, an `a ?? b` or `a catch b` whose `a`
 /// gives a read view, is a value made in the statement (`b`, or the
 /// last line of a handler block): made a read view of it there, `?b`,
@@ -1852,6 +1868,8 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
 /// when it was.
 fn viewMadeFallback(self: *Checker, e: Sexp, fallback: Sexp) Error!bool {
     if (ViewCheck.hands(self, fallback).kind != .made or self.ctx.quiet != 0 or self.tentative != 0) return false;
+    // A call that never returns gives no value to view.
+    if (NeverCheck.callsNever(self, fallback)) return false;
     const p = self.ctx.parser orelse return false;
     const items = @constCast(e.list.items());
     const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return false;
@@ -1879,6 +1897,7 @@ fn viewHeldFallback(self: *Checker, e: Sexp, result: TypeId) Error!void {
     if (slot.isKind(.read)) return;
     const kind = ViewCheck.hands(self, slot.*).kind;
     if (kind != .place and (kind != .made or slot.* != .list)) return;
+    if (NeverCheck.callsNever(self, slot.*)) return;
     if (try fallbackGives(self, slot.*) != value) return;
     const p = self.ctx.parser orelse return;
     const read = try p.base.newNode(.read, &.{slot.*}, p.span(slot.*));

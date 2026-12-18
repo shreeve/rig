@@ -32,6 +32,7 @@ const CompatCheck = @import("compat.zig");
 const GenericCheck = @import("generics.zig");
 const BuiltinCheck = @import("builtins.zig");
 const CallCheck = @import("calls.zig");
+const NeverCheck = @import("never.zig");
 const ClosureCheck = @import("closures.zig");
 const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
@@ -601,6 +602,13 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
 /// (`rejectMadeParts`); the ownership checker decides the rest.
 pub fn synthMove(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Move.operand(e);
+    // A join one of whose leaves is a view gives no value `<` can take
+    // (`<` stays on each leaf): a view cannot give up what it views.
+    if (Projection.spreads(operand) and self.ctx.quiet == 0 and self.tentative == 0 and try Projection.meetsAsView(self, operand)) {
+        const shown = CallCheck.sourceText(self, operand);
+        try self.errAt(e, "`({s})` may give a view, which `<` cannot take, since a view cannot give up what it views: write `+({s})` for a value of its own", .{ shown, shown });
+        return self.t().invalid_id;
+    }
     const ty = try PatternCheck.synthExpr(self, operand);
     if (operand == .src) if (self.ctx.symbolOf(operand)) |id| try self.ctx.recordWrite(e, id, .move);
     if (try PatternCheck.payloadViewTaken(self, operand, "move")) return self.t().invalid_id;
@@ -897,8 +905,79 @@ pub fn synthWeak(self: *Checker, e: Sexp) Error!TypeId {
 /// statement drops, and a branching value's names are read in place.
 pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Clone.operand(e);
+    // A value made there is a value of its own already: `+` takes it,
+    // so nothing is cloned, a value with no clone too (decision 4). A
+    // part of one (`mk().name`) is cloned, and so is a call's result
+    // that may hold a view.
     if (try rejectSharedTemporary(self, operand)) return self.t().invalid_id;
-    const inner = try synthReadTemp(self, operand);
+    // `+` over a join is `+` on each leaf: a whole value made there is
+    // taken and every other leaf cloned, as written leaf by leaf.
+    if (try cloneEachLeaf(self, e, operand)) |ty| return ty;
+    // Taking it writes the statement without the `+` (`checkProjecting`).
+    if (sema.projection and operand == .list and e.list.id != 0 and self.ctx.parser != null and self.stmt_root != null and hands(self, operand).kind == .made) {
+        const ty = try PatternCheck.synthExpr(self, operand);
+        if (!self.isPoison(ty) and !sema.mayHoldView(self.ctx, ty)) {
+            if (self.ctx.quiet == 0 and self.tentative == 0) try self.clone_takes.append(self.ctx.allocator, e.list.id);
+            return ty;
+        }
+        if (!self.isPoison(ty)) try readLeaf(self, operand);
+        return cloneOf(self, e, operand, ty);
+    }
+    return cloneOf(self, e, operand, try synthReadTemp(self, operand));
+}
+
+/// `+J` of a branching join `J` (an `if` with an `else`, or a `match`):
+/// `J` with a `+` on each leaf, and the `+` over it dropped
+/// (`checkProjecting`), so `+(a if c else mk())` is `+a if c else
+/// +mk()`. A jump, `none`, a call that never returns, and the result
+/// `catch` handles keep their spelling. Null where nothing is rewritten:
+/// a quiet check, which learns only the type, and no join.
+fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!?TypeId {
+    if (!sema.projection or operand != .list or e.list.id == 0) return null;
+    if (self.ctx.quiet != 0 or self.tentative != 0) return null;
+    const p = self.ctx.parser orelse return null;
+    // A branch: `??` and `catch` unwrap what their operand gives, and a
+    // clone of that whole is the clone of the value found.
+    if (!Projection.spreads(operand)) return null;
+    // Only the value a binding takes, whole: kept by a call, an element,
+    // or a field, the join's value is a temporary there, checked whole.
+    const stmt = (self.stmt_root orelse return null).*;
+    if (!stmt.isKind(.set) or !std.meta.eql(ir.Set.value(stmt), e)) return null;
+    const Leaves = struct {
+        c: *Checker,
+        slots: std.ArrayList(*Sexp) = .empty,
+        pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
+            if (!sema.spreadsTo(via)) return;
+            const l = s.*;
+            if (l.isKind(.clone) or rig.isHiddenLeaf(sema.pathRoot(l))) return;
+            // A literal is text or a number of its own already.
+            if (l == .src and (sema.isLiteralLeafText(v.c.text(l)) or std.mem.eql(u8, v.c.text(l), "none"))) return;
+            if (NeverCheck.callsNever(v.c, l)) return;
+            switch (hands(v.c, l).kind) {
+                .jump => return,
+                // A whole value made there is taken as it is, with the
+                // views it holds; one that is itself a view is cloned.
+                .made => if (l == .list) {
+                    const ty = try FlowCheck.synthQuiet(v.c, l);
+                    if (!v.c.isPoison(ty) and !sema.givesView(v.c.ctx, ty)) return;
+                },
+                else => {},
+            }
+            try v.slots.append(v.c.ctx.allocator, s);
+        }
+    };
+    var leaves: Leaves = .{ .c = self };
+    defer leaves.slots.deinit(self.ctx.allocator);
+    var at = operand;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
+    for (leaves.slots.items) |s| s.* = try p.base.newNode(.clone, &.{s.*}, p.span(s.*));
+    try self.clone_takes.append(self.ctx.allocator, e.list.id);
+    return try PatternCheck.synthExpr(self, operand);
+}
+
+/// `+operand` (`e`) of type `inner`: the clone of the value it reads.
+fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
+    _ = e;
     if (self.isPoison(inner)) return inner;
     // A `![]T` reaches elements it does not own; a copy of the view
     // would be a second path to them.
@@ -1410,7 +1489,46 @@ pub fn readLeafAs(self: *Checker, e: Sexp, record_use: bool) Error!void {
 /// resource, where nothing takes ownership of it.
 pub fn rejectResourceTemporary(self: *Checker, operand: Sexp, ty: TypeId) Error!void {
     if (hands(self, operand).hasStorage() or !(try needsCleanup(self, ty, self.startOf(operand), "leaves a temporary"))) return;
+    if (try writeEachLeaf(self, operand)) |fix| return self.errAt(operand, "this `{s}` may be {s}, which a write view reaches only through each leaf: write `{s}`", .{ try self.tyName(ty), fix.leaves, fix.join });
     try self.errAt(operand, "this `{s}` is a temporary that owns a resource, and nothing would drop it; bind it to a name first", .{try self.tyName(ty)});
+}
+
+/// For an inline join `operand` whose every leaf a name holds, the
+/// join with a `!` on each leaf, `(!a if c else !b)`, and the leaves
+/// named (`` `a` or `b` ``); null for any other value.
+fn writeEachLeaf(self: *Checker, operand: Sexp) Error!?struct { join: []const u8, leaves: []const u8 } {
+    if (!Projection.spreads(operand) and !operand.isKind(.@"??")) return null;
+    const a = self.ctx.arena.allocator();
+    const sp = self.ctx.span(operand);
+    const text = self.ctx.source[sp.start..sp.end];
+    if (std.mem.indexOfScalar(u8, text, '\n') != null) return null;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.yieldedLeaves(a, self.ctx.source, operand, &leaves);
+    var starts: std.ArrayList(u32) = .empty;
+    var named: std.ArrayList(u8) = .empty;
+    for (leaves.items) |leaf| {
+        const x = if (leaf.isKind(.read) and self.ctx.source[self.ctx.span(leaf).start] != '?') ir.Read.operand(leaf) else leaf;
+        switch (hands(self, x).kind) {
+            .jump, .none => continue,
+            .place => {},
+            else => return null,
+        }
+        try starts.append(a, self.ctx.span(x).start);
+        if (named.items.len > 0) try named.appendSlice(a, " or ");
+        try named.print(a, "`{s}`", .{CallCheck.sourceText(self, x)});
+    }
+    if (starts.items.len == 0) return null;
+    var out: std.ArrayList(u8) = .empty;
+    try out.append(a, '(');
+    var at = sp.start;
+    for (starts.items) |st| {
+        try out.appendSlice(a, self.ctx.source[at..st]);
+        try out.append(a, '!');
+        at = st;
+    }
+    try out.appendSlice(a, self.ctx.source[at..sp.end]);
+    try out.append(a, ')');
+    return .{ .join = out.items, .leaves = named.items };
 }
 
 pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
@@ -2590,6 +2708,21 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     // other leaves keep: the ownership checker reports that (M3), with
     // the fix that clones the whole value.
     for (leaves.items) |leaf| if (leaf.isKind(.read) and ir.Read.operand(leaf) == .list and hands(self, ir.Read.operand(leaf)).kind == .made) return;
+    // A leaf read in place with no `?` written (`Projection.meetJoin`):
+    // the view kept needs its one `?` (M1).
+    if (self.bare_parts.count() != 0) {
+        var bare: std.ArrayList(Sexp) = .empty;
+        defer bare.deinit(self.ctx.allocator);
+        for (leaves.items) |leaf| if (leaf.isKind(.read) and leaf.list.id != 0 and self.bare_parts.contains(leaf.list.id)) {
+            // A view leaf or a literal reads as it is: only an owner's
+            // leaf needs the `?`.
+            const x = ir.Read.operand(leaf);
+            if (x == .src and sema.isLiteralLeafText(self.text(x))) continue;
+            if (Projection.viewLeaf(self, x)) continue;
+            try bare.append(self.ctx.allocator, x);
+        };
+        if (bare.items.len > 0) return reportKeptJoin(self, value, bare.items);
+    }
     // The payload of `a ?? b` or `a catch b` that copies what it views
     // out keeps only what that value holds (`copiedPayloadLeaves`).
     var copied: std.ArrayList(Sexp) = .empty;
@@ -2605,16 +2738,36 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     for (names.items) |n| try reportKeptName(self, n, kept);
 }
 
+/// M1 for kept value `value`, which may give `owned`, leaves a name
+/// holds read in place with no `?` written (`sema.keptJoinText`).
+fn reportKeptJoin(self: *Checker, value: Sexp, owned: []const Sexp) Error!void {
+    const ty = self.ctx.typeOf(value) orelse self.t().invalid_id;
+    const clones = !self.isPoison(ty) and switch (sema.cloneable(self.ctx, ty)) {
+        .copy, .bump, .text, .deep => true,
+        .no, .depends => false,
+    };
+    const bound = if (self.stmt_root) |root| sema.bindsNewName(self.ctx, root.*, value) else false;
+    try self.errAt(value, "{s}", .{try sema.keptJoinText(self.ctx, self.ctx.arena.allocator(), value, owned, false, clones, bound, false, true)});
+}
+
 /// Reports `leaf`, a branch of kept value `value`, when it is the write
-/// view a `!` header binds (`if !o as v`, `match !xs`) and the branches
+/// view a `!` header binds (`if !o as v`, `match !xs`), or a name a
+/// branch binds to one (`w = !dp` / `w`), and the branches
 /// meet as a read view (`keep = if !o as v: v else ?d`): the read view
 /// kept is made there, so it is written `?v` (Core sentence 4), as where
 /// the binding's type is given. True when reported.
 fn keptWriteName(self: *Checker, value: Sexp, leaf: Sexp) Error!bool {
     if (leaf != .src or CompatCheck.sameSite(value, leaf)) return false;
     const id = self.ctx.symbolOf(leaf) orelse return false;
-    const h = self.header_names.get(id) orelse return false;
-    if (!h.subject.isKind(.write)) return false;
+    if (self.header_names.get(id)) |h| {
+        if (!h.subject.isKind(.write)) return false;
+    } else {
+        // A write view a branch binds (`w = !dp` / `w`) is the same:
+        // the join made it there (item 1's cause C).
+        const sym = self.ctx.symbols.items[id];
+        const sp = self.ctx.span(value);
+        if (sym.kind != .local or sym.decl_pos < sp.start or sym.decl_pos >= sp.end) return false;
+    }
     const ty = self.ctx.typeOf(leaf) orelse return false;
     const joined = self.ctx.typeOf(value) orelse return false;
     if (self.isPoison(ty) or self.isPoison(joined) or self.ctx.types.get(ty) != .write_view) return false;

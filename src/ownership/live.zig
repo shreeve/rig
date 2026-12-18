@@ -807,7 +807,7 @@ fn holding(self: *const Checker, sym: SymbolId) ?struct { fl: *Flow, p: ?u32, he
 
 /// Whether binding `sym` may be used again after the walk's point, or,
 /// at `at`, where a path goes on.
-fn usedAfter(self: *const Checker, sym: SymbolId, at: ?Loc) bool {
+pub fn usedAfter(self: *const Checker, sym: SymbolId, at: ?Loc) bool {
     const w = holding(self, sym) orelse return true;
     if (at) |x| if (w.here) if (resolve(w.fl, x)) |p| return w.fl.liveAt(sym, p) catch true;
     return w.fl.liveAfter(sym, w.p orelse return true) catch true;

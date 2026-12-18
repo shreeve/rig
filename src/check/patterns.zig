@@ -28,6 +28,7 @@ const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
+const Projection = @import("projection.zig");
 
 /// `ty`, or, where it is a set parameter `E` or a view of one,
 /// `error` in its place: what may be done with a value of `E` is
@@ -41,6 +42,7 @@ pub fn setParamAsError(self: *Checker, ty: TypeId) Error!TypeId {
 }
 
 pub fn checkMatch(self: *Checker, node: Sexp, position: Checker.Position, expected: ?TypeId) Error!TypeId {
+    if (position == .value and expected == null) try Projection.meetJoin(self, node);
     return checkMatchIn(self, node, position, expected, false);
 }
 

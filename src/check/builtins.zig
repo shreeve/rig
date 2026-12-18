@@ -513,11 +513,128 @@ pub fn unify(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error!?TypeId {
     const va = CompatCheck.readValue(self.ctx, a);
     const vb = CompatCheck.readValue(self.ctx, b);
     if (va != a or vb != b) return unify(self, va, vb, pos);
+    // Where no check can view the leaves (a quiet one learns a type
+    // and keeps nothing), a view and an owner of its value meet as the
+    // view (`Projection.meetJoin` makes it so).
+    if (self.ctx.quiet != 0) if (try viewMeet(self, a, b)) |m| {
+        self.view_meets +%= 1;
+        return m;
+    };
     // A literal takes a `String` type where its place has it, which a
     // branch beside a `String` does not give.
     const owned = (a == self.t().string_id and b == self.t().static_id) or (b == self.t().string_id and a == self.t().static_id);
-    try self.err(pos, "incompatible types `{s}` and `{s}`{s}", .{ try self.tyName(a), try self.tyName(b), if (owned) "; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`" else "" });
+    const hint = if (owned) "; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`" else try handleHint(self, a, b, pos);
+    try self.err(pos, "incompatible types `{s}` and `{s}`{s}", .{ try self.tyName(a), try self.tyName(b), hint });
     return null;
+}
+
+/// M4: where a leaf of a join at `pos` views a handle of what another
+/// views (`?P` and `?*P`) and a path follows the join, the fix that
+/// views the field on each branch: `; `?h` views the handle, not the `P`
+/// it holds: view the field on each branch, `?(a.name if c else
+/// h.name)``. "" for any other two, and where no path follows the join.
+fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
+    const va = viewedOf(self, a);
+    const vb = viewedOf(self, b);
+    if (va == a or vb == b) return "";
+    const shares = struct {
+        fn of(c: *Checker, h: TypeId, v: TypeId) bool {
+            return switch (c.ctx.types.get(h)) {
+                .shared => |inner| inner == v,
+                else => false,
+            };
+        }
+    };
+    if (!shares.of(self, va, vb) and !shares.of(self, vb, va)) return "";
+    const root = (self.stmt_root orelse return "").*;
+    var chain: std.ArrayList(Sexp) = .empty;
+    defer chain.deinit(self.ctx.allocator);
+    if (!try joinAt(self, root, pos, &chain)) return "";
+    // The join, then the fields and elements read of it.
+    const j = chain.items.len - 2;
+    const join = chain.items[j];
+    var top = j;
+    while (top > 0) {
+        const up = chain.items[top - 1];
+        if (!(up.isKind(.member) or up.isKind(.index)) or !std.meta.eql(ir.get(up, .object), chain.items[top])) break;
+        top -= 1;
+    }
+    if (top == j) return "";
+    const src = self.ctx.source;
+    const jsp = self.ctx.span(join);
+    var path = std.mem.trimStart(u8, src[jsp.end..self.ctx.span(chain.items[top]).end], " ");
+    if (std.mem.startsWith(u8, path, ")")) path = path[1..];
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, src, join, &leaves);
+    const al = self.ctx.arena.allocator();
+    var out: std.ArrayList(u8) = .empty;
+    var at = jsp.start;
+    for (leaves.items) |leaf| {
+        const end = self.ctx.span(leaf).end;
+        if (end < at or end > jsp.end) return "";
+        try out.appendSlice(al, src[at..end]);
+        try out.appendSlice(al, path);
+        at = end;
+    }
+    try out.appendSlice(al, src[at..jsp.end]);
+    // The leaf the handle is, as written with no `?`, and what it holds.
+    const held = if (shares.of(self, va, vb)) vb else va;
+    var handle: []const u8 = "";
+    for (leaves.items) |leaf| {
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        const ty = self.ctx.typeOf(x) orelse continue;
+        if (self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .shared) handle = CallCheck.sourceText(self, x);
+    }
+    if (handle.len == 0) return std.fmt.allocPrint(al, "; a view of a handle views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ try self.tyName(held), out.items });
+    return std.fmt.allocPrint(al, "; `?{s}` views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ handle, try self.tyName(held), out.items });
+}
+
+/// The nodes from `node` down to a join (`a if c else b`, `??`,
+/// `catch`) and its operand that starts at `pos`, appended to `chain`;
+/// false for none.
+fn joinAt(self: *Checker, node: Sexp, pos: u32, chain: *std.ArrayList(Sexp)) Error!bool {
+    if (node != .list) return false;
+    try chain.append(self.ctx.allocator, node);
+    const join = node.isKind(.@"??") or node.isKind(.@"catch") or (node.isKind(.@"if") and ir.If.@"else"(node) != .nil);
+    for (node.items()) |c| {
+        if (join and c != .nil and self.ctx.span(c).start == pos) {
+            try chain.append(self.ctx.allocator, c);
+            return true;
+        }
+        if (try joinAt(self, c, pos, chain)) return true;
+    }
+    _ = chain.pop();
+    return false;
+}
+
+/// The type two leaves of a join of types `a` and `b` meet at as a read
+/// view: `T`, `?T` and `!T` meet at `?T` when `T` does not copy (in a
+/// generic body, a `T` not bounded `Copy`), and `String`, `?String` and
+/// `Static` at `?String`. Null for any other two, and where they meet
+/// as a value (`CompatCheck.readValue`).
+pub fn viewMeet(self: *Checker, a: TypeId, b: TypeId) Error!?TypeId {
+    if (a == b) return null;
+    const t = self.t();
+    const text = struct {
+        fn of(c: *Checker, ty: TypeId) bool {
+            return ty == c.t().string_id or ty == c.t().string_view_id or ty == c.t().static_id;
+        }
+    };
+    if (text.of(self, a) and text.of(self, b)) return t.string_view_id;
+    const va = viewedOf(self, a);
+    const vb = viewedOf(self, b);
+    if (va != vb or (va == a and vb == b)) return null;
+    if (self.isPoison(va) or sema.copies(self.ctx, va) == .yes) return null;
+    return try self.ctx.intern(.{ .read_view = va });
+}
+
+/// What a read or write view of type `ty` views; `ty` for any other type.
+fn viewedOf(self: *Checker, ty: TypeId) TypeId {
+    return switch (self.ctx.types.get(ty)) {
+        .read_view, .write_view => |inner| inner,
+        else => ty,
+    };
 }
 
 /// `$sizeOf(I64)` as Rig writes it, `$size(I64)`: each of Zig's

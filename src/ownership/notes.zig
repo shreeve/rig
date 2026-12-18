@@ -732,6 +732,105 @@ fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
     return std.fmt.allocPrint(self.arena(), ": `t = {s}`, then `{s}{s}t{s}`", .{ temp, line, if (std.mem.endsWith(u8, source[start..pos], " ")) " " else "", after });
 }
 
+/// The join kept value `expr` is, or a field or element of one is
+/// read from: an `if` with an `else`, a `match`, a `??`, or a `catch`.
+pub fn keptJoinRoot(expr: Sexp) ?Sexp {
+    if (expr != .list) return null;
+    var join = expr;
+    while (join.isKind(.member) or join.isKind(.index)) join = ir.get(join, .object);
+    if (join.isKind(.match) or join.isKind(.@"??") or join.isKind(.@"catch")) return join;
+    if (join.isKind(.@"if") and ir.If.@"else"(join) != .nil) return join;
+    return null;
+}
+
+/// M1 for kept value `expr`, whose leaves' copies were reported from
+/// diagnostic `mark` on: those reports become one, naming each leaf a
+/// name holds that it may give (`sema.keptJoinText`). A join whose
+/// owner leaves are all views and values made there gives M3 instead,
+/// for its made leaf read in place; with neither, the reports stay.
+pub fn reportKeptJoin(self: *Checker, expr: Sexp, mark: usize) Error!void {
+    const join = keptJoinRoot(expr) orelse return;
+    const a = self.arena();
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.gpa);
+    try sema.yieldedLeaves(self.gpa, self.source, join, &leaves);
+    var owned: std.ArrayList(Sexp) = .empty;
+    var made = false;
+    var viewed_made: ?Sexp = null;
+    for (leaves.items) |leaf| {
+        const at = startOf(self, leaf);
+        // A `?` or `!` written on a leaf views it.
+        if ((leaf.isKind(.read) or leaf.isKind(.write)) and (self.source[at] == '?' or self.source[at] == '!')) continue;
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        // A literal is static data, not made, where a `String` is made of it too.
+        if (sema.isLiteralLeafText(spanText(self, x)) or std.mem.eql(u8, spanText(self, x), "none")) continue;
+        switch (types.hands(self, x).kind) {
+            .made => {
+                made = true;
+                if (leaf.isKind(.read) and viewed_made == null) viewed_made = x;
+            },
+            .place => {
+                const ty = types.exprType(self, x) orelse continue;
+                // A leaf reached through a write view takes its `?` as an owner's does.
+                const through_write = if (types.exprType(self, sema.pathRoot(x))) |rt| types.typeData(self, rt) == .write_view else false;
+                if (!through_write and (types.isView(self, ty) or ty == self.sema.types.string_view_id or ty == self.sema.types.static_id)) continue;
+                try owned.append(a, x);
+            },
+            // A part of a value made there keeps its own report: it is
+            // neither moved nor viewed past the statement.
+            .part_of_made => return,
+            .view, .branches, .jump, .none => {},
+        }
+    }
+    if (owned.items.len == 0 and viewed_made == null) return;
+    const ty = types.exprType(self, expr);
+    const clones = if (ty) |t| switch (sema.cloneable(self.sema, t)) {
+        .copy, .bump, .text, .deep => true,
+        .no, .depends => false,
+    } else false;
+    // With a made leaf, a part is neither moved nor viewed: with no
+    // clone either, nothing is offered for the join, and each leaf's
+    // report stays.
+    if (made and !clones) for (owned.items) |o| if (o != .src) return;
+    for (self.diagnostics.items[mark..]) |d| self.gpa.free(d.message);
+    self.diagnostics.shrinkRetainingCapacity(mark);
+    const pos = startOf(self, expr);
+    if (owned.items.len == 0) {
+        const m = viewed_made.?;
+        return reportMadeLeaf(self, pos, try std.fmt.allocPrint(a, "`{s}`", .{spanText(self, m)}), .{ .join = join, .shown = expr, .written = false });
+    }
+    const bound = sema.bindsNewName(self.sema, self.cur_stmt, expr);
+    // `<` is offered only for a name used no more after the statement.
+    const movable = for (owned.items) |o| {
+        if (o != .src) break false;
+        const id = self.find(o) orelse break false;
+        const sym = self.vars.items[id].sym orelse break false;
+        if (live.usedAfter(self, sym, self.stmt_out)) break false;
+    } else true;
+    try err(self, pos, "{s}", .{try sema.keptJoinText(self.sema, a, expr, owned.items, made, clones, bound, movable, viewKept(self))});
+}
+
+/// Whether the name the statement binds may hold a view: no later use
+/// moves from it (`<x.v`), writes through it (`!x`), or assigns it or a
+/// part of it (`x.n = 1`).
+fn viewKept(self: *Checker) bool {
+    const stmt = self.cur_stmt;
+    if (!stmt.isKind(.set)) return true;
+    const target = ir.Set.target(stmt);
+    if (target != .src) return true;
+    const sym = self.sema.symbolOf(target) orelse return true;
+    for (live.usesAhead(self, sym)) |u| {
+        if (u.pos == startOf(self, target)) continue;
+        if (u.pos > 0 and (self.source[u.pos - 1] == '<' or self.source[u.pos - 1] == '!')) return false;
+        // A path from the name, then `=`.
+        var i = u.pos;
+        while (i < self.source.len and (std.ascii.isAlphanumeric(self.source[i]) or self.source[i] == '_' or self.source[i] == '.')) i += 1;
+        while (i < self.source.len and self.source[i] == ' ') i += 1;
+        if (i + 1 < self.source.len and self.source[i] == '=' and self.source[i + 1] != '=') return false;
+    }
+    return true;
+}
+
 /// A view `l` of a statement's temporary that `holder` keeps past
 /// the statement.
 pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
@@ -755,7 +854,7 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     if (is_view) {
         try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first", .{ name, name, name });
     } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
-        try reportMadeLeaf(self, l, temp, m);
+        try reportMadeLeaf(self, l.pos, temp, m);
     } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first", .{temp});
     if (!self.last_err_kept) return;
     const h = holder orelse return;
@@ -842,7 +941,7 @@ fn writtenJoinAt(self: *Checker, node: Sexp, pos: u32) Sexp {
 fn joinPath(self: *Checker, node: Sexp, pos: u32, path: *std.ArrayList(Sexp)) Error!bool {
     if (node != .list) return false;
     try path.append(self.gpa, node);
-    if (node.isKind(.@"??") or node.isKind(.@"catch")) {
+    if (node.isKind(.@"??") or node.isKind(.@"catch") or node.isKind(.match) or (node.isKind(.@"if") and ir.If.@"else"(node) != .nil)) {
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.gpa);
         try sema.yieldedLeaves(self.gpa, self.source, node, &leaves);
@@ -857,28 +956,71 @@ fn joinPath(self: *Checker, node: Sexp, pos: u32, path: *std.ArrayList(Sexp)) Er
     return false;
 }
 
+/// Whether a leaf of `join` takes its type only from its context: a
+/// variant or object written with a leading `.`.
+fn contextTyped(self: *Checker, join: Sexp) Error!bool {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.gpa);
+    try sema.yieldedLeaves(self.gpa, self.source, join, &leaves);
+    for (leaves.items) |leaf| {
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        if (self.source[startOf(self, x)] == '.') return true;
+    }
+    return false;
+}
+
 /// M3: a view of `temp`, a value made in its statement as a leaf of the
 /// join `m` names, kept past the statement. Its fix is the clone of the
 /// whole join, which takes the made value and clones the rest, where the
 /// value has a clone; else the form that uses each where it is made.
-fn reportMadeLeaf(self: *Checker, l: Loan, temp: []const u8, m: MadeLeaf) Error!void {
+fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error!void {
     const a = self.arena();
     // A `?` written over the join is left out; a bare join is
     // parenthesized, as `+` takes it.
     const ext = span(self, m.shown);
     var shown = self.source[ext.start + @intFromBool(m.written) .. ext.end];
+    // `+` before a block does not parse: the made leaf stays, and each
+    // other leaf is cloned (errata 3), as M1 on a block clones it.
+    if (std.mem.indexOfScalar(u8, shown, '\n')) |nl| {
+        const first = std.mem.trimEnd(u8, shown[0..nl], " :");
+        var leaves: std.ArrayList(Sexp) = .empty;
+        defer leaves.deinit(self.gpa);
+        try sema.yieldedLeaves(self.gpa, self.source, m.join, &leaves);
+        var each: std.ArrayList(u8) = .empty;
+        for (leaves.items) |leaf| {
+            const x = if (leaf.isKind(.read) and self.source[startOf(self, leaf)] != '?') ir.Read.operand(leaf) else leaf;
+            switch (types.hands(self, x).kind) {
+                .made, .jump, .none => continue,
+                else => {},
+            }
+            if (each.items.len > 0) try each.appendSlice(a, " and ");
+            try each.print(a, "`+{s}`", .{spanText(self, x)});
+        }
+        const said = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ first, temp });
+        const clones = if (types.exprType(self, m.join)) |ty| sema.cloneable(self.sema, sema.unwrapViews(self.sema, ty)) != .no else false;
+        if (each.items.len == 0 or !clones) return err(self, pos, "{s}", .{said});
+        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ said, each.items, if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms" });
+    }
     if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
     const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
-    const ty = types.exprType(self, m.join) orelse return err(self, l.pos, "{s}", .{fix});
+    const ty = types.exprType(self, m.join) orelse return err(self, pos, "{s}", .{fix});
     const value = sema.unwrapViews(self.sema, ty);
-    if (sema.cloneable(self.sema, value) != .no) return err(self, l.pos, "{s}: write `+{s}` for a value of its own", .{ fix, shown });
+    // `+(…)` is a value of its own only bound to a new name: a call, an
+    // element, or a field that keeps it would view a temporary again.
+    if (sema.cloneable(self.sema, value) != .no) {
+        // A leaf whose type only its context gives (`.pt(x: 4)`) has
+        // none under `+`: no fix that compiles is offered.
+        if (try contextTyped(self, m.join)) return err(self, pos, "{s}", .{fix});
+        if (!sema.bindsNewName(self.sema, self.cur_stmt, m.shown)) return err(self, pos, "{s}: bind `+{s}` to a name first, and use a view of that name", .{ fix, shown });
+        return err(self, pos, "{s}: write `+{s}` for a value of its own", .{ fix, shown });
+    }
     const name = try sema.formatTypeIn(self.sema, self.arena(), value);
     if (m.join.isKind(.@"??")) {
         const left = ir.@"??".left(m.join);
         const lt = span(self, left);
-        return err(self, l.pos, "{s}, and {s} `{s}` has no clone: use each where it is made, with `if {s} as c` … `else` …", .{ fix, article(name), name, self.source[lt.start..lt.end] });
+        return err(self, pos, "{s}, and {s} `{s}` has no clone: use each where it is made, with `if {s} as c` … `else` …", .{ fix, article(name), name, self.source[lt.start..lt.end] });
     }
-    return err(self, l.pos, "{s}, and {s} `{s}` has no clone: use each where it is made", .{ fix, article(name), name });
+    return err(self, pos, "{s}, and {s} `{s}` has no clone: use each where it is made", .{ fix, article(name), name });
 }
 
 /// A statement's temporary, made since there were `depth` vars, that
@@ -1045,6 +1187,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
         } else try msg.print(a, "; if `{s}` only reads it, make its parameter {s} `?{s}`", .{ f.name, article(param), param });
     }
     const n = self.diagnostics.items.len;
+    self.alias_reports += 1;
     try err(self, pos, "{s}", .{msg.items});
     // An error of a set with fields moves since 0.7 (`json.Error`'s
     // `at` made it copy before): which of `<` and `+` keeps the meaning

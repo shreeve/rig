@@ -162,6 +162,17 @@ pub fn rejectGlobal(self: *Checker, id: VarId, pos: u32, op: []const u8) Error!b
 pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
     // Reported by the type checker.
     if (types.rejected(self, expr)) return;
+    // A kept join that would copy an owner leaf is reported once, for
+    // the join (M1), in place of each leaf's report.
+    if (sink == .binding and !top_return and !self.in_kept_join and notes.keptJoinRoot(expr) != null) {
+        self.in_kept_join = true;
+        defer self.in_kept_join = false;
+        const mark = self.diagnostics.items.len;
+        const before = self.alias_reports;
+        try checkNoImplicitCopy(self, expr, sink, top_return);
+        if (self.alias_reports != before and self.diagnostics.items.len - mark == self.alias_reports - before) try notes.reportKeptJoin(self, expr, mark);
+        return;
+    }
     // The value a view reaches is copied where its context reads
     // it, in the branches of what is read too.
     const saved_reads = self.copy_reads;

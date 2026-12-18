@@ -489,6 +489,14 @@ pub const Checker = struct {
     /// one per part (`Projection.distributeArgs`): viewed for the call,
     /// with no `?` written, so a result kept that views one asks for it.
     bare_parts: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// How many times a quiet check found two leaves of a join that meet
+    /// only as a read view (`BuiltinCheck.viewMeet`), which
+    /// `Projection.meetJoin` reads to view each leaf a name holds.
+    view_meets: u32 = 0,
+    /// Each `+v` of the statement being checked whose `v` is a value made
+    /// there, which `+` takes (`ViewCheck.synthClone`): the tree holds
+    /// `v` in its place once the statement is checked (`checkProjecting`).
+    clone_takes: std.ArrayList(parser.NodeId) = .empty,
     /// Each `??` and `e?` a written `?` reaches (`Projection.spread`):
     /// through a read view it unwraps to a view of the value inside, plain
     /// data too (`ExprCheck.unwrapThrough`), as `?(oi ?? 0)` views `oi`'s.
@@ -1018,6 +1026,7 @@ pub const Checker = struct {
         self.spreads.deinit(a);
         self.refused.deinit(a);
         self.arg_types.deinit(a);
+        self.clone_takes.deinit(a);
         self.arg_typed.deinit(a);
         self.closure_memo.entries.deinit(a);
         self.fallbacks.types.deinit(a);
@@ -2700,9 +2709,24 @@ pub const Checker = struct {
         defer self.stmt_root = saved;
         self.stmt_root = @constCast(slot);
         const from = self.projections.items.len;
+        const takes = self.clone_takes.items.len;
         const result = if (!self.mayRewrite(slot.*)) try @call(.auto, check, .{ self, slot.* } ++ args) else try self.checkUnderMark(slot, check, args);
+        if (self.clone_takes.items.len > takes) {
+            takeClones(@constCast(slot), self.clone_takes.items[takes..]);
+            self.clone_takes.shrinkRetainingCapacity(takes);
+        }
         if (sema.projection_verify) try Projection.verify(self, slot, from);
         return result;
+    }
+
+    /// Each `+v` in `slot`'s tree that `ids` names, written `v` in its
+    /// place: `+` of a value made there takes it, so the statement is the
+    /// one written without the `+`.
+    fn takeClones(slot: *Sexp, ids: []const parser.NodeId) void {
+        if (slot.* != .list) return;
+        while (slot.isKind(.clone) and std.mem.indexOfScalar(parser.NodeId, ids, slot.list.id) != null) slot.* = ir.Clone.operand(slot.*);
+        if (slot.* != .list) return;
+        for (@constCast(slot.list.items())) |*c| takeClones(c, ids);
     }
 
     /// How many rewrites of each kind the statements being checked have
