@@ -8392,7 +8392,7 @@ sub main()
 ```
 
 ```error
-cannot move `b` out of `s`: `match s` reads `s`; write `+b` to copy it, or `match <s` if `s` isn't used after
+cannot move `b` out of `s`: `match s` reads `s`; write `+b` to copy it, or `match <s` if nothing uses `s` after (no view, closure, task or `defer` of it)
 ```
 
 ```rig

@@ -486,7 +486,7 @@ pub fn payloadViewTaken(self: *Checker, e: Sexp, verb: []const u8) Error!bool {
     } else if (!p.for_use or std.mem.eql(u8, verb, "move")) {
         return false;
     } else if (p.takes) {
-        try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` if `{s}` isn't used after", .{ verb, name, p.shown, p.shown, p.shown, p.shown, p.root });
+        try self.errAt(e, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ verb, name, p.shown, p.shown, p.shown, p.shown, p.root });
     } else try self.errAt(e, "cannot {s} out of `{s}`: it is a view of `{s}`", .{ verb, name, p.viewOf(self) });
     return true;
 }
@@ -495,9 +495,9 @@ pub fn payloadViewTaken(self: *Checker, e: Sexp, verb: []const u8) Error!bool {
 /// view), where an owner is expected. The fix a hint names compiles:
 /// `+s` where the value clones; `match <e` where `e` is a place the
 /// function owns (a local, a field of one, a by-value parameter) with no
-/// `drop` body on the way, and only if `e` isn't used after. With
-/// neither, the binding is a view of what it matched. True when
-/// reported.
+/// `drop` body on the way, and only if nothing uses `e` after (a view,
+/// closure, task or `defer` of it would). With neither, the binding is
+/// a view of what it matched. True when reported.
 pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
     const operand = if (e.isKind(.move)) ir.Move.operand(e) else e;
     const p = (try payloadRead(self, operand)) orelse return false;
@@ -509,11 +509,11 @@ pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
     const fix = if (!p.owned)
         ""
     else if (p.copies and p.takes)
-        try a.print("write `+{s}` to copy it, or `match <{s}` if `{s}` isn't used after", .{ name, p.shown, p.root })
+        try a.print("write `+{s}` to copy it, or `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ name, p.shown, p.root })
     else if (p.copies)
         try a.print("write `+{s}` to copy it", .{name})
     else if (p.takes)
-        try a.print("write `match <{s}` if `{s}` isn't used after", .{ p.shown, p.root })
+        try a.print("write `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ p.shown, p.root })
     else
         "";
     if (fix.len == 0) {

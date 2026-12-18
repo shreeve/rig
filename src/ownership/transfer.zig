@@ -1283,9 +1283,10 @@ pub fn movePayload(self: *Checker, id: VarId, pos: u32, op: []const u8) Error!Va
         return .{};
     }
     // A bare match reads what it matches; `match <x` hands its
-    // fields to the arm, if `x` isn't used after (an enum, what a match
-    // takes, has no `drop` body).
-    try notes.err(self, pos, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` if `{s}` isn't used after", .{ op, v.name, r.name, r.name, r.name, r.name, r.name });
+    // fields to the arm, if nothing uses `x` after (no view, closure,
+    // task or `defer` of it; an enum, what a match takes, has no `drop`
+    // body).
+    try notes.err(self, pos, "cannot {s} `{s}` out of `{s}`: `match {s}` reads `{s}`; write `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ op, v.name, r.name, r.name, r.name, r.name, r.name });
     return .{};
 }
 
