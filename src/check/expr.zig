@@ -1695,6 +1695,7 @@ pub fn synthBlock(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     self.fallbacks.open += 1;
     defer self.fallbacks.close();
+    try viewMadeLeft(self, e);
     const left = ir.@"??".left(e);
     const right = ir.@"??".right(e);
     const opt = try PatternCheck.synthExpr(self, left);
@@ -1714,7 +1715,7 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     // where it is. Otherwise a read reads the value inside where
     // it is, and a take takes it, which the ownership checker requires
     // of each operand.
-    const inner = try unwrapThrough(self, left, opt, "copies out with `??` a value");
+    const inner = try unwrapThrough(self, e, left, opt, "copies out with `??` a value");
     if (self.isPoison(inner)) return inner;
     const view_result = try joinFallback(self, fallbackType(self, inner, expected), right);
     const result = if (try fallbackCopy(self, e, left, opt, view_result, right, expected)) |value| result: {
@@ -1724,10 +1725,38 @@ pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
         }
         break :result fallbackType(self, value, expected);
     } else view_result;
-    if (try errorAsFallback(self, right, result, "??")) return result;
-    try ViewCheck.checkExpr(self, right, result);
-    try recordFallbackLiterals(self, right);
+    // The fallback, viewed where it is made (`viewMadeFallback`).
+    const fallback = ir.@"??".right(e);
+    if (try errorAsFallback(self, fallback, result, "??")) return result;
+    try ViewCheck.checkExpr(self, fallback, result);
+    try recordFallbackLiterals(self, fallback);
     return result;
+}
+
+/// `mk() ?? r`, where `mk()` makes an optional of a value that does not
+/// copy and the fallback `r` gives a read view of one: the optional made
+/// in the statement is viewed for it, `?mk() ?? r`, so that the form gives a view of either, as
+/// `mk() catch r` does (`madeViewed`).
+fn viewMadeLeft(self: *Checker, e: Sexp) Error!void {
+    const items = @constCast(e.list.items());
+    const slot = &items[ir.slot(.@"??", .left)];
+    if (slot.* != .list or ViewCheck.hands(self, slot.*).kind != .made or self.ctx.quiet != 0 or self.tentative != 0) return;
+    const gives = try fallbackGives(self, ir.@"??".right(e));
+    const viewed = switch (self.ctx.types.get(gives)) {
+        .read_view => |inner| inner,
+        .string_view => self.t().string_id,
+        else => return,
+    };
+    if (sema.isReadOrWriteView(self.ctx, viewed) or sema.copies(self.ctx, viewed) == .yes) return;
+    // Only an optional of that value: one of a view gives the view.
+    const made = blk: {
+        self.tentative += 1;
+        defer self.tentative -= 1;
+        break :blk try FlowCheck.synthQuiet(self, slot.*);
+    };
+    if (made != try self.ctx.intern(.{ .optional = viewed })) return;
+    const p = self.ctx.parser orelse return;
+    slot.* = try p.base.newNode(.read, &.{slot.*}, p.span(slot.*));
 }
 
 /// The type a fallback, after `??` or `catch`, gives without its
@@ -1794,8 +1823,14 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
     if (!copies) return null;
     // Only a value that copies is copied out of a view; in a generic
     // body, a `T` that may not copy in every instance is not, as a
-    // view read where its `T` is expected is not (`checkActual`).
+    // view read where its `T` is expected is not (`checkActual`). A
+    // value made in the statement is viewed for it instead, as
+    // `cache.get(k) ?? ?load(k)` views it: the form gives the view.
     const answer = sema.copies(self.ctx, viewed);
+    if (answer != .yes and try viewMadeFallback(self, e, fallback)) {
+        if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
+        return null;
+    }
     if (answer != .yes) {
         const name = try self.tyName(viewed);
         const fix = try ViewCheck.spliced(self, e, &.{fallback}, &.{try viewedFallbackText(self, fallback, viewed)});
@@ -1806,6 +1841,21 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
         return self.t().invalid_id;
     }
     return viewed;
+}
+
+/// Where the fallback of `e`, an `a ?? b` or `a catch b` whose `a`
+/// gives a read view, is a value made in the statement (`b`, or the
+/// last line of a handler block): made a read view of it there, `?b`,
+/// checked as written, which its statement keeps until its end. True
+/// when it was.
+fn viewMadeFallback(self: *Checker, e: Sexp, fallback: Sexp) Error!bool {
+    if (ViewCheck.hands(self, fallback).kind != .made or self.ctx.quiet != 0 or self.tentative != 0) return false;
+    const p = self.ctx.parser orelse return false;
+    const items = @constCast(e.list.items());
+    const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return false;
+    if (slot.isKind(.read) or slot.* != .list) return false;
+    slot.* = try p.base.newNode(.read, &.{slot.*}, p.span(slot.*));
+    return true;
 }
 
 /// A read view of the fallback `b` of `a ?? b`, as a hint writes it: a
@@ -1918,7 +1968,7 @@ pub fn synthCatch(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
             return self.t().void_id;
         }
     }
-    const view_result = try joinFallback(self, fallbackType(self, inner, expected), handler);
+    const view_result = try joinFallback(self, fallbackType(self, try madeViewed(self, value, inner, handler), expected), handler);
     const result = if (try fallbackCopy(self, e, value, ty, view_result, handler, expected)) |copied| result: {
         if (self.isPoison(copied)) {
             _ = try PatternCheck.synthExpr(self, handler);
@@ -1930,6 +1980,18 @@ pub fn synthCatch(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     try ViewCheck.checkExpr(self, handler, result);
     try recordFallbackLiterals(self, handler);
     return result;
+}
+
+/// The value `e catch h` gives where `value`, a result made in the
+/// statement, gives an `inner` that does not copy and the handler `h`
+/// gives a read view of one: a read view of either, the made value
+/// viewed for its statement, as `?mk() ?? r` views an optional made
+/// there (`?(mk() catch r).name`). `inner` for any other.
+fn madeViewed(self: *Checker, value: Sexp, inner: TypeId, handler: Sexp) Error!TypeId {
+    if (ViewCheck.hands(self, value).kind != .made or sema.isReadOrWriteView(self.ctx, inner) or sema.copies(self.ctx, inner) == .yes) return inner;
+    const view = try self.ctx.intern(.{ .read_view = inner });
+    const gives = try fallbackGives(self, handler);
+    return if (gives == view) view else inner;
 }
 
 /// `e!`: the value of fallible `e`; its failure goes to `fail_to`.
@@ -2092,26 +2154,34 @@ pub fn synthPropagateNone(self: *Checker, e: Sexp) Error!TypeId {
             return self.t().invalid_id;
         },
     }
-    return unwrapThrough(self, operand, ty, "moves out of a view a value");
+    return unwrapThrough(self, e, operand, ty, "moves out of a view a value");
 }
 
-/// The value `??` or `e?` unwraps from `operand`, of optional type `ty`
-/// or a view of one: the value inside, read where it is. Unwrapping
-/// through a read view is a read: a value that does not copy, or may
-/// not in every instance of a generic body, gives a read view of it,
-/// one level per unwrap (`?(R?)` gives `?R`, `?((R?)?)` gives `?(R?)`),
-/// which loans the whole optional while it is used; plain data is
-/// copied out. A write view cannot give up the resource inside it.
-pub fn unwrapThrough(self: *Checker, operand: Sexp, ty: TypeId, op: []const u8) Error!TypeId {
+/// The value `form`, a `??` or `e?`, unwraps from `operand`, of optional
+/// type `ty` or a view of one: the value inside, read where it is.
+/// Unwrapping through a read view is a read: a value that does not copy,
+/// or may not in every instance of a generic body, gives a read view of
+/// it, one level per unwrap (`?(R?)` gives `?R`, `?((R?)?)` gives
+/// `?(R?)`), which loans the whole optional while it is used; plain data
+/// is copied out, but where a `?` is written over the form
+/// (`Checker.viewed_unwraps`), viewed too. A write view cannot give up
+/// the resource inside it.
+pub fn unwrapThrough(self: *Checker, form: Sexp, operand: Sexp, ty: TypeId, op: []const u8) Error!TypeId {
     const opt = sema.unwrapViews(self.ctx, ty);
     const inner = self.ctx.types.get(opt).optional;
     if (opt == ty) return inner;
     if (sema.unwrapViewed(self.ctx, ty)) |viewed| return self.ctx.intern(.{ .read_view = viewed });
+    if (self.ctx.types.get(ty) == .read_view and !sema.isReadOrWriteView(self.ctx, inner) and form.list.id != 0 and self.viewed_unwraps.contains(form.list.id)) {
+        // A view held by value is a copy of the value inside, which
+        // still loans what it views (`?(oi ?? 0)`).
+        return self.ctx.intern(.{ .read_view = inner });
+    }
     if (try ViewCheck.cannotCopy(self, inner, self.startOf(operand), op)) {
         try viewGivesUp(self, operand, ty);
         return self.t().invalid_id;
     }
-    return ViewCheck.readThrough(self, operand, ty, opt);
+    _ = try ViewCheck.readThrough(self, operand, ty, opt);
+    return inner;
 }
 
 /// `o ?? ...` or `o?` over a view `ty` of an optional that owns a

@@ -202,9 +202,10 @@ fn locate(slot: *Sexp, parent: Sexp, at: usize, grand: Sexp, gat: usize, target:
 
 /// What a place is read as where `a` says it stands: left as written
 /// where `?x` would mean something else (the object of a path, the
-/// operand of a sigil, an assignment's target, what `??` unwraps, what
-/// a closure captures), a `for`'s source read (`for v in ?x`), the self
-/// of a method, or `?x` anywhere else.
+/// operand of a sigil, an assignment's target, what a closure
+/// captures), a `for`'s source read (`for v in ?x`), the self of a
+/// method, or `?x` anywhere else: what `??` and `e?` unwrap among them,
+/// since unwrapping through a read view is a read (`?h.o ?? d`).
 fn contextOf(self: *Checker, a: At) Context {
     const kind = a.parent.kind() orelse return .value;
     switch (kind) {
@@ -213,9 +214,8 @@ fn contextOf(self: *Checker, a: At) Context {
             return .skip;
         },
         .index, .inst => if (a.at == ir.slot(.member, .object)) return .skip,
-        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .propagate_none, .paren, .spread, .destructure => return .skip,
+        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .paren, .spread, .destructure => return .skip,
         .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .captures => return .skip,
-        .@"??" => if (a.at == ir.slot(.@"??", .left)) return .skip,
         .set => if (a.at == ir.slot(.set, .target)) return .skip,
         .@"for" => if (a.at == ir.slot(.@"for", .source)) {
             const mode = a.parent.items()[ir.slot(.@"for", .mode)];
@@ -910,7 +910,11 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
     const Parts = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
+        unwraps: std.ArrayList(Sexp) = .empty,
         held: bool = false,
+        pub fn join(v: *@This(), node: Sexp) Error!void {
+            if (node.isKind(.@"??") or node.isKind(.propagate_none)) try v.unwraps.append(v.c.ctx.allocator, node);
+        }
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             // A result `catch` or `e!` takes is a call's value: no `?` goes on it.
             const kind = if (via == .result) .keep else partKind(v.c, s.*);
@@ -921,9 +925,11 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
     };
     var parts: Parts = .{ .c = self };
     defer parts.slots.deinit(self.ctx.allocator);
+    defer parts.unwraps.deinit(self.ctx.allocator);
     var at = root;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &parts);
     if (!parts.held) return;
+    if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
     for (parts.slots.items) |s| {
         const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));

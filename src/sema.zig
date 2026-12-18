@@ -18822,8 +18822,10 @@ pub fn yieldedLeafSlots(a: std.mem.Allocator, source: []const u8, slot: *Sexp, o
 /// Call `visitor.leaf(s, via)` for the slot `s` of each leaf of the
 /// value in `slot`, in source order, with how the walk reached it: `via`
 /// of its last step, or `.result` for any leaf of a result `catch` or
-/// `e!` takes; null for the value itself. The one walk `yieldedLeaves`,
-/// `yieldedLeafSlots`, and `Projection.spread` share.
+/// `e!` takes; null for the value itself. A visitor that has a `join`
+/// is called with each value the walk goes through to its parts, before
+/// them. The one walk `yieldedLeaves`, `yieldedLeafSlots`, and
+/// `Projection.spread` share.
 pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, via: ?ValuePart.Via, visitor: anytype) std.mem.Allocator.Error!void {
     const node = slot.*;
     switch (node.kind() orelse return visitor.leaf(slot, via)) {
@@ -18847,6 +18849,7 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
     var parts = valueParts(node);
     var any = false;
     while (parts.next()) |p| {
+        if (!any and @hasDecl(@TypeOf(visitor.*), "join")) try visitor.join(node);
         any = true;
         if (p.slot) |s| if (s.* != .nil) try eachYieldedLeaf(a, source, s, if (via == .result) .result else p.via, visitor);
     }

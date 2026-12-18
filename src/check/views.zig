@@ -81,11 +81,20 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     // A viewed temporary lives until its statement ends, which drops
     // it; the ownership checker keeps a view of it from outliving
     // the statement.
-    const inner = if (!hands(self, operand).hasStorage())
+    var inner = if (!hands(self, operand).hasStorage())
         try PatternCheck.synthExpr(self, operand)
     else
         try synthOperand(self, operand);
     if (self.isPoison(inner)) return inner;
+    // A literal is static data (`?0` views a constant): a view of one
+    // views a value of its own type, which a branch joins with others.
+    if (kind == .read and inner == self.t().int_literal_id) {
+        try defaultIntLiteral(self, operand);
+        inner = self.t().int_id;
+    } else if (kind == .read and inner == self.t().float_literal_id) {
+        try recordLiteralType(self, operand, self.t().float_id);
+        inner = self.t().float_id;
+    }
     if (try StdFormCheck.rejectLane(self, operand, if (kind == .write) .write_viewed else .read_viewed)) return self.t().invalid_id;
     // A branch is a value, never a place: viewed only where it is made.
     if (!try viewsBranch(self, operand, .nil, kind)) return self.t().invalid_id;
@@ -2549,6 +2558,10 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, value, &leaves);
+    // A view of a value made in the statement ends with it, whatever the
+    // other leaves keep: the ownership checker reports that (M3), with
+    // the fix that clones the whole value.
+    for (leaves.items) |leaf| if (leaf.isKind(.read) and ir.Read.operand(leaf) == .list and hands(self, ir.Read.operand(leaf)).kind == .made) return;
     // The payload of `a ?? b` or `a catch b` that copies what it views
     // out keeps only what that value holds (`copiedPayloadLeaves`).
     var copied: std.ArrayList(Sexp) = .empty;
