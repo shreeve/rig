@@ -10,6 +10,11 @@ error. A diagnostic that gives no rewrite is skipped. With --run, each
 rewritten program must also run sanitizer-clean, in debug and with
 --release, and print EXPECT. `test/rig.rip` runs it on every `fail` case
 that has such a diagnostic. Exits 1, listing each bad hint, if any is.
+
+The fixes of a join's messages (CORE §3, SPEC "A join's messages") are
+applied the same way: `` `J` may give … : write `?J` to view it or `+J`
+to clone it ``, and each fix on a leaf (`?a` and `?b`, `+a` in its arm,
+`?? <d`, `catch +d`), each alternative alone, on the statement's lines.
 """
 import os, re, shutil, subprocess, sys, tempfile
 
@@ -18,6 +23,12 @@ SLICE = re.compile(r'^(?P<f>.+?):(?P<l>\d+):(?P<c>\d+): error: `[^`]+` here is r
 BIND = re.compile(r'bind it to a name first: `(?P<name>\w+) = (?P<made>[^`]+)`, then `(?P<fix>[^`]+)`$')
 FIX = re.compile(r'^: `(?P<fix>.+)`$')
 ERROR = re.compile(r'^(?P<f>.+?):(?P<l>\d+):(?P<c>\d+): error: (?P<m>.*)$')
+
+
+GIVE = re.compile(r'^(?P<f>.+?):(?P<l>\d+):(?P<c>\d+): error: `(?P<shown>[^`]+)` may give .*?: write (?P<fixes>.*)$')
+ALT = re.compile(r'((?:`[^`]+`(?: and )?)+)(?: in (?:its|their) arms?)? (?:to view it|to clone it|to move it|for a value of its own)')
+LEAF_AT = r'(^|= |else |=> |(?<![\w.])\(|\?\? |catch )'
+LEAF_END = r'(?=$| if |\)|\s+else|\s+\?\?|\s+catch)'
 
 
 def check(rig, path):
@@ -42,6 +53,11 @@ def hints(rig, path):
         m = SLICE.match(line)
         if m and os.path.basename(m.group('f')) == base:
             yield int(m.group('l')), 'path', (m.group('path'), m.group('fix'))
+            continue
+        m = GIVE.match(line)
+        if m and os.path.basename(m.group('f')) == base:
+            for alt in ALT.finditer(m.group('fixes')):
+                yield int(m.group('l')), 'join', (m.group('shown'), re.findall(r'`([^`]+)`', alt.group(1)))
 
 
 def column_map(old, new):
@@ -65,11 +81,68 @@ def apply(lines, at, kind, fix):
         name, made, f = fix
         lines[at - 1:at] = [indent + f'{name} = {made}', indent + f]
         return lines, [at, at + 1]
+    if kind == 'join':
+        return apply_join(lines, at, fix)
     orig, f = fix
     if orig not in text:
         return None, []
     lines[at - 1] = text.replace(orig, f, 1)
     return lines, [at]
+
+
+def apply_join(lines, at, fix):
+    """A join message's alternative applied: the whole join prefixed, or
+    each leaf the alternative names rewritten where it stands as a leaf,
+    on the statement's lines (the one that holds the join, found up from
+    the error's line, and those indented below it)."""
+    shown, tokens = fix
+    head = shown.rstrip(' :')
+    # A bare join is quoted in parentheses it was not written with.
+    bare = shown[1:-1] if shown.startswith('(') and shown.endswith(')') else None
+    def holds(line):
+        return head in line or (bare is not None and bare in line)
+    start = at
+    while start > 1 and not holds(lines[start - 1]):
+        start -= 1
+    if not holds(lines[start - 1]):
+        return None, []
+    indent = len(lines[start - 1]) - len(lines[start - 1].lstrip())
+    end = start
+    def inside(line):
+        if not line.strip():
+            return True
+        deeper = len(line) - len(line.lstrip()) > indent
+        # An `else` at the statement's own indent goes on with it.
+        return deeper or (len(line) - len(line.lstrip()) == indent and line.lstrip().startswith('else'))
+    while end < len(lines) and inside(lines[end]):
+        end += 1
+    rows = list(range(start, end + 1))
+    if len(tokens) == 1 and tokens[0][1:] == shown and tokens[0][0] in '?+':
+        text = lines[start - 1]
+        if shown in text:
+            lines[start - 1] = text.replace(shown, tokens[0], 1)
+        elif shown.startswith('(') and shown.endswith(')') and shown[1:-1] in text:
+            lines[start - 1] = text.replace(shown[1:-1], tokens[0], 1)
+        else:
+            return None, []
+        return lines, [start]
+    for tok in tokens:
+        m = re.match(r'^((?:\?\? |catch )?)([?+<!])(.+)$', tok)
+        if not m:
+            return None, []
+        pre, sigil, leaf = m.groups()
+        pat = re.compile((re.escape(pre) if pre else LEAF_AT) + re.escape(leaf) + LEAF_END)
+        hit = False
+        for r in rows:
+            body = lines[r - 1]
+            lead = body[:len(body) - len(body.lstrip())]
+            new = pat.sub(lambda x: (x.group(0)[:len(x.group(0)) - len(leaf)] + sigil + leaf), body.lstrip())
+            if new != body.lstrip():
+                lines[r - 1] = lead + new
+                hit = True
+        if not hit:
+            return None, []
+    return lines, rows
 
 
 def main():
@@ -109,7 +182,7 @@ def main():
             # same text at the same place: a rewritten line's columns are
             # mapped through the rewrite. A sigil-on-base error on another line
             # is that line's own.
-            shift = len(rows) - 1
+            shift = len(rows) - 1 if kind == 'bind' else 0
             fixed = rows[-1]
             cols = column_map(src[at - 1], lines[fixed - 1])
             left = []
@@ -127,7 +200,7 @@ def main():
                 if (line - shift if line > at else line, col, msg) not in original:
                     left.append(f'{line}:{col}: {msg}')
             if left:
-                bad.append(f'{path}:{at}: the hint `{fix if kind != "bind" else fix[2]}` draws: {left[0]}')
+                bad.append(f'{path}:{at}: the hint `{" and ".join(fix[1]) if kind == "join" else fix if kind != "bind" else fix[2]}` draws: {left[0]}')
                 continue
             if expect is not None:
                 env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(work, 'out'))
