@@ -1059,9 +1059,10 @@ VLIT_PLACES = {
     "kept": ("fun keep(v: ?T) -> ?T\n  return v\n", ["x = keep(@L)", "show(x)"], False, True, ""),
     "default": ("sub dflt(v: ?T = @L)\n  show(v)\n", ["dflt()"], False, True, ""),
     # A fallback that is a value copies out what `o` views, which only a
-    # value that copies may (SPEC "The fallback of `??`"): a plain enum's
-    # is copied out, and the rest must be viewed.
-    "coalesce": ("", ["o: (?@T)? = none", "show(o ?? @L)"], False, True, ""),
+    # value that copies may: a plain enum's is copied out, and the rest,
+    # made in the statement, is viewed there and read in it (CORE §4,
+    # its `??`; SPEC "The fallback of `??`").
+    "coalesce": ("", ["o: (?@T)? = none", "show(o ?? @L)"], True, True, ""),
 }
 VLIT_DECLS = """enum S
   dot

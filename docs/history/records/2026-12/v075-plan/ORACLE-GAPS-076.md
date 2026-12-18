@@ -168,3 +168,18 @@ B8; each fixed row's `ostrict` line then comes out of known.txt.
     server adds the closure's body.
   - `ownership/M1: a block catch |e|…`, 13:7: "`find(rs, i) catch |e|…",
     where the server adds the block before "would copy out …".
+
+## Found during 0.7.6
+
+- **The oracle abstains on a view of a `??` over a scalar optional** (PR A,
+  #1567): CORE §4's QINT reject example, `k = ?(oi ?? 0)` then `oi = 5`
+  while `k` is used, is rejected by Rig but not decided by the oracle, so
+  nothing independent checks that loan. The oracle should model a read
+  view of an optional's value, or of a literal fallback, as a loan on the
+  whole optional, as the compiler does, and then list the example in
+  `test/oracle/rejections`.
+- **The oracle abstains on a kept `?o?`** (PR A, #1567): ownership-misc-1's
+  "a view of what an optional unwraps", accepted by Rig per CORE sentence 4
+  and §3, gets "a view of a branching value (planned)" from the oracle, so
+  nothing independent checks that loan. The oracle should model a read view
+  of an optional's value through `?`, as it should for QINT above.

@@ -9461,6 +9461,38 @@ sub main()
 cannot change `u` while a read view of it is still in use
 ```
 
+Unwrapping is a read. `??`, `e?`, `if … as`, and `match` unwrap a read
+view of an optional, `?o` of an `o: R?`, to a read view of its value,
+`?R`, one level per unwrap: with `o: (R?)?`, `?o` unwrapped once is a
+`?(R?)`, and again a `?R`. Plain data is copied out: `n = ?oi ?? 0`
+copies the `Int`, since the `?` binds to `oi`. The view loans the whole
+optional while it is used, so `o = none`, `<o`, `!o`, and the end of
+`o`'s scope wait for it. A `?` written over `??`, `catch`, or `e?` goes
+on each leaf, as over a branch: `?(o ?? d)` is `?o ?? ?d`, `?(o?)` is
+`(?o)?`, and `?(oi ?? 0)` keeps a view of `oi`'s value or of `0`, so
+`oi` cannot change while it is used. Every literal is static data: a view
+of one (`?0`, `?"none"`) is a constant, which never ends. Where an owned
+`String` is expected, a literal is still a `String`.
+
+```rig
+
+obj R
+  name: String
+
+sub main()
+  o: R? = R(name: String("oh"))
+  d = R(name: String("dee"))
+  k = ?(o ?? d).name
+  oi: Int? = 7
+  n = ?oi ?? 0
+  v = ?(oi ?? 0)
+  print(k, n, v)
+```
+
+```output
+oh 7 7
+```
+
 ### How long a view lasts
 
 > **Core 6:** A place stays read-only or unusable until the last use of every view of it.
@@ -13924,9 +13956,14 @@ an optional view is expected keeps the view instead, and a binding
 with no type then reads a view of a number as the number. `catch` does
 the same for a fallible view (`(?T)!`). A `T` that does not copy, such
 as a `String` or a `List`, is not copied out: make the fallback a view,
-which gives the view, and clone that for a value of its own. Nor is a type
-parameter `T` in a generic body, which may not copy in every instance,
-as a view read where its `T` is expected is not.
+which gives the view, and clone that for a value of its own. A fallback
+made in the statement is viewed there, so the value is a view of either:
+used in its statement it works, `print(m.get(k) ?? String("none"))`, and
+kept it is rejected, since the new value ends with the statement;
+`+(m.get(k) ?? String("none"))` clones the value found or takes the new
+one. Nor is a type parameter `T` in a generic body copied out, which may
+not copy in every instance: `o ?? d` of an `o: ?(T?)` and a `d: ?T` is a
+`?T`.
 
 ```rig
 
@@ -13966,7 +14003,7 @@ sub main()
 ```
 
 ```error
-only a value that copies is copied out of a view, and a `String` owns a resource: make the fallback a view, so the result is one, and clone that for a `String` of its own: `+(names.get("a") ?? ?String("nobody"))`
+`(names.get("a") ?? String("nobody"))` may give the new value `String("nobody")`, and a view of a value made here ends with the statement: write `+(names.get("a") ?? String("nobody"))` for a value of its own
 ```
 
 ---

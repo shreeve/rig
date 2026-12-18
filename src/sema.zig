@@ -16388,6 +16388,25 @@ pub fn payloadViewed(ctx: *const SemContext, holder: TypeId) ?TypeId {
     return viewed;
 }
 
+/// The value `??` or `e?` views where it unwraps `holder`, a read view
+/// of an optional whose value is no view and does not copy, or may not
+/// in every instance of a generic body: unwrapping through a read view
+/// is a read, which gives a read view of the value inside, one level
+/// per unwrap (the `R` of a `?(R?)`, the `R?` of a `?((R?)?)`). Null
+/// for any other holder, whose value is copied out or given up.
+pub fn unwrapViewed(ctx: *const SemContext, holder: TypeId) ?TypeId {
+    const opt = switch (ctx.types.get(holder)) {
+        .read_view => unwrapViews(ctx, holder),
+        else => return null,
+    };
+    const inner = switch (ctx.types.get(opt)) {
+        .optional => |inner| inner,
+        else => return null,
+    };
+    if (isReadOrWriteView(ctx, inner) or copies(ctx, inner) == .yes) return null;
+    return inner;
+}
+
 /// What `+x` does for an `x` of type `ty`.
 pub const Clone = enum {
     /// Copies the value.
@@ -18599,21 +18618,31 @@ pub fn yieldsValue(source: []const u8, s: Sexp) bool {
     };
 }
 
-/// One value a compound value may be (`valueParts`).
+/// One value a compound value may be (`valueParts`), and the slot that
+/// holds it, where a rewrite puts a `?` over it (`Projection.spread`);
+/// null for an empty block's.
 pub const ValuePart = struct {
     node: Sexp,
+    slot: ?*Sexp,
     via: Via,
 
     pub const Via = enum {
         /// The tail of an `if` branch, of a `match` arm, or of a block,
         /// which the value takes.
         tail,
-        /// An operand of `??` or `catch` (its value, or its handler's
-        /// tail), or the value of `e!`, which the value passes through.
+        /// An operand of `??`, or the tail of a `catch` handler, which
+        /// the value passes through.
         operand,
         /// The optional of `e?`: what the value gives is the value inside.
         unwrapped,
+        /// The result `catch` handles or `e!` passes on, which is never a
+        /// place: its value is a call's, made there or a view it gives.
+        result,
     };
+
+    fn at(slot: ?*Sexp, via: Via) ValuePart {
+        return .{ .node = if (slot) |s| s.* else .nil, .slot = slot, .via = via };
+    }
 };
 
 /// The values `node` may be, one level down (`ValuePart`): the tails of
@@ -18623,6 +18652,24 @@ pub const ValuePart = struct {
 /// parts.
 pub fn valueParts(node: Sexp) ValueParts {
     return .{ .node = node };
+}
+
+/// The slot of child `i` of list `node`; null past its end.
+fn childSlot(node: Sexp, i: usize) ?*Sexp {
+    const items = @constCast(node.list.items());
+    return if (i < items.len) &items[i] else null;
+}
+
+/// The slot of the expression whose value the branch or block in `slot`
+/// gives (`tailOf`); null for an empty block.
+pub fn tailSlot(slot: ?*Sexp) ?*Sexp {
+    var s = slot orelse return null;
+    while (s.isKind(.block)) {
+        const stmts = ir.Block.stmts(s.*);
+        if (stmts.len == 0) return null;
+        s = @constCast(&stmts[stmts.len - 1]);
+    }
+    return s;
 }
 
 pub const ValueParts = struct {
@@ -18635,27 +18682,27 @@ pub const ValueParts = struct {
         self.i += 1;
         return switch (e.kind() orelse return null) {
             .@"if" => if (ir.If.@"else"(e) == .nil) null else switch (i) {
-                0 => .{ .node = tailOf(ir.If.then(e)), .via = .tail },
-                1 => .{ .node = tailOf(ir.If.@"else"(e)), .via = .tail },
+                0 => .at(tailSlot(childSlot(e, ir.slot(.@"if", .then))), .tail),
+                1 => .at(tailSlot(childSlot(e, ir.slot(.@"if", .@"else"))), .tail),
                 else => null,
             },
             .match => {
                 const arms = ir.Match.arms(e);
-                return if (i < arms.len) .{ .node = tailOf(ir.Arm.body(arms[i])), .via = .tail } else null;
+                return if (i < arms.len) .at(tailSlot(childSlot(arms[i], ir.slot(.arm, .body))), .tail) else null;
             },
-            .block => if (i == 0 and ir.Block.stmts(e).len > 0) .{ .node = tailOf(e), .via = .tail } else null,
+            .block => if (i == 0 and ir.Block.stmts(e).len > 0) .at(tailSlot(childSlot(e, ir.restSlot(.block, .stmts) + ir.Block.stmts(e).len - 1)), .tail) else null,
             .@"??" => switch (i) {
-                0 => .{ .node = ir.@"??".left(e), .via = .operand },
-                1 => .{ .node = ir.@"??".right(e), .via = .operand },
+                0 => .at(childSlot(e, ir.slot(.@"??", .left)), .operand),
+                1 => .at(childSlot(e, ir.slot(.@"??", .right)), .operand),
                 else => null,
             },
             .@"catch" => switch (i) {
-                0 => .{ .node = ir.Catch.value(e), .via = .operand },
-                1 => .{ .node = tailOf(ir.Catch.handler(e)), .via = .operand },
+                0 => .at(childSlot(e, ir.slot(.@"catch", .value)), .result),
+                1 => .at(tailSlot(childSlot(e, ir.slot(.@"catch", .handler))), .operand),
                 else => null,
             },
-            .propagate => if (i == 0) .{ .node = ir.Propagate.value(e), .via = .operand } else null,
-            .propagate_none => if (i == 0) .{ .node = ir.PropagateNone.value(e), .via = .unwrapped } else null,
+            .propagate => if (i == 0) .at(childSlot(e, ir.slot(.propagate, .value)), .result) else null,
+            .propagate_none => if (i == 0) .at(childSlot(e, ir.slot(.propagate_none, .value)), .unwrapped) else null,
             else => null,
         };
     }
@@ -18737,34 +18784,56 @@ pub fn yieldsThroughParts(e: Sexp) bool {
     };
 }
 
-/// The values a `loop` used as a value gives, appended to `out`: the
-/// value of each `break` that leaves it (`eachJumpTo`).
-pub fn loopValues(a: std.mem.Allocator, source: []const u8, e: Sexp, out: *std.ArrayList(Sexp)) std.mem.Allocator.Error!void {
-    const l = loopOf(source, e) orelse return;
-    const Values = struct {
-        a: std.mem.Allocator,
-        out: *std.ArrayList(Sexp),
-        pub fn jump(v: *@This(), j: Sexp) std.mem.Allocator.Error!void {
-            if (j.isKind(.@"break") and ir.Break.value(j) != .nil) try v.out.append(v.a, ir.Break.value(j));
-        }
-    };
-    var values: Values = .{ .a = a, .out = out };
-    try eachJumpTo(source, l.loop, l.label, &values);
-}
-
 /// The leaves of the value `node` gives, appended to `out`, through
 /// every form that gives one of its parts: the tails of an `if`, a
 /// `match`, and a block, the operands of `??`, `catch`, `e!`, and `e?`
-/// (`valueParts`), and the values of a loop used as a value
-/// (`loopValues`). Any other node is its own leaf. The one walk of what
-/// a value may be, at its leaves: a branching value and a loop alike.
+/// (`valueParts`), and the value of each `break` that leaves a loop
+/// used as a value (`eachJumpTo`). Any other node is its own leaf. The one walk of what
+/// a value may be, at its leaves (`eachYieldedLeaf`): a branching value
+/// and a loop alike.
 pub fn yieldedLeaves(a: std.mem.Allocator, source: []const u8, node: Sexp, out: *std.ArrayList(Sexp)) std.mem.Allocator.Error!void {
-    switch (node.kind() orelse return out.append(a, node)) {
+    const Leaves = struct {
+        a: std.mem.Allocator,
+        out: *std.ArrayList(Sexp),
+        pub fn leaf(v: *@This(), slot: *Sexp, _: ?ValuePart.Via) std.mem.Allocator.Error!void {
+            try v.out.append(v.a, slot.*);
+        }
+    };
+    var root = node;
+    var leaves: Leaves = .{ .a = a, .out = out };
+    try eachYieldedLeaf(a, source, &root, null, &leaves);
+}
+
+/// Whether a `?` over a value goes on to its leaf reached `via`
+/// (`eachYieldedLeaf`): every leaf but a result `catch` or `e!` takes, a
+/// call's value, which no `?` spells (`Projection.spread`). The loan and
+/// keep checks see every leaf (`yieldedLeaves`).
+pub fn spreadsTo(via: ?ValuePart.Via) bool {
+    return via != .result;
+}
+
+/// Call `visitor.leaf(s, via)` for the slot `s` of each leaf of the
+/// value in `slot`, in source order, with how the walk reached it: `via`
+/// of its last step, or `.result` for any leaf of a result `catch` or
+/// `e!` takes; null for the value itself. A visitor that has a `join`
+/// is called with each value the walk goes through to its parts, before
+/// them. The one walk `yieldedLeaves` and `Projection.spread` share.
+pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, via: ?ValuePart.Via, visitor: anytype) std.mem.Allocator.Error!void {
+    const node = slot.*;
+    switch (node.kind() orelse return visitor.leaf(slot, via)) {
         .@"while", .@"for", .labeled => if (hasValueBreaks(source, node)) {
-            var values: std.ArrayList(Sexp) = .empty;
-            defer values.deinit(a);
-            try loopValues(a, source, node, &values);
-            for (values.items) |v| try yieldedLeaves(a, source, v, out);
+            const l = loopOf(source, node).?;
+            const Breaks = struct {
+                a: std.mem.Allocator,
+                out: std.ArrayList(*Sexp) = .empty,
+                pub fn jump(v: *@This(), j: Sexp) std.mem.Allocator.Error!void {
+                    if (j.isKind(.@"break") and ir.Break.value(j) != .nil) try v.out.append(v.a, childSlot(j, ir.slot(.@"break", .value)).?);
+                }
+            };
+            var breaks: Breaks = .{ .a = a };
+            defer breaks.out.deinit(a);
+            try eachJumpTo(source, l.loop, l.label, &breaks);
+            for (breaks.out.items) |s| try eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
             return;
         },
         else => {},
@@ -18772,10 +18841,11 @@ pub fn yieldedLeaves(a: std.mem.Allocator, source: []const u8, node: Sexp, out: 
     var parts = valueParts(node);
     var any = false;
     while (parts.next()) |p| {
+        if (!any and @hasDecl(@TypeOf(visitor.*), "join")) try visitor.join(node);
         any = true;
-        if (p.node != .nil) try yieldedLeaves(a, source, p.node, out);
+        if (p.slot) |s| if (s.* != .nil) try eachYieldedLeaf(a, source, s, if (via == .result) .result else p.via, visitor);
     }
-    if (!any) try out.append(a, node);
+    if (!any) try visitor.leaf(slot, via);
 }
 
 /// A loop used as a value: a `while` or `for`, labeled or not, that a
@@ -20949,6 +21019,136 @@ test "hands over: one kind per expression, by a positive list" {
     try std.testing.expectEqual(.none, h.kind(h.node(.@"if", 3)));
     try std.testing.expectEqual(.none, h.kind(h.node(.set, 0)));
     try std.testing.expectEqual(.none, h.kind(h.node(.@"struct", 0)));
+}
+
+test "one leaf walk: what a `?` spreads to against what the loan check sees" {
+    // Each join form as written in a binding. `@` takes a nested join and
+    // `#` a leaf a `?` over the value goes on to (`spreadsTo`); `&` and `$`
+    // the same where a `catch` or `e!` takes the result, a call's value,
+    // which keeps its spelling, as every leaf of a join nested there does.
+    // `W` is a leaf written `?(...)`, never walked into (`V` in a result
+    // slot). A slot alone on
+    // its line takes a block form too; any other only a one-line form.
+    const forms = [_][]const u8{
+        "(@ if c else #)",                          "(# if c else @)",
+        "(@ ?? #)",                                 "(# ?? @)",
+        "(& catch #)",                              "($ catch @)",
+        "(@?)",                                     "(&!)",
+        "(@ if c else W)",                          "(W ?? @)",
+        "if c\n  @\nelse\n  #",                     "if c\n  #\nelse\n  @",
+        "match n\n  0 => #\n  _ =>\n    @",         "match n\n  0 =>\n    @\n  _ => #",
+        "& catch |e|\n  #",                         "$ catch |e|\n  @",
+        "loop\n  if c\n    break @\n  break #",     "loop\n  if c\n    break #\n  break @",
+        // A label's `break` from a loop inside it; the inner loop's own
+        // `break`s give it no value.
+        "$a: loop\n  while c\n    break $a @\n  break #",
+        "loop\n  for i in n\n    break\n  while c\n    break\n  break @",
+        "$a: loop\n  $b: loop\n    break $b\n  break $a @",
+        "loop\n  raw\n    pass\n  break @",
+    };
+    const written = "?(w if c else w)";
+    const a = std.testing.allocator;
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(a);
+    // Per statement, the leaves in source order: `true` for a `?` spreads to.
+    var stmts: std.ArrayList(std.ArrayList(bool)) = .empty;
+    defer {
+        for (stmts.items) |*l| l.deinit(a);
+        stmts.deinit(a);
+    }
+    try src.appendSlice(a, "fun f(c: Bool, n: Int)\n");
+    for (forms) |outer| for (forms) |inner| {
+        const at = for (outer, 0..) |ch, i| {
+            if (ch == '@' or ch == '&') break i;
+        } else unreachable;
+        const result = outer[at] == '&';
+        const line_start = if (std.mem.findScalarLast(u8, outer[0..at], '\n')) |i| i + 1 else 0;
+        const alone = std.mem.trim(u8, outer[line_start..at], " ").len == 0 and (at + 1 == outer.len or outer[at + 1] == '\n');
+        if (std.mem.findScalar(u8, inner, '\n') != null and !alone) continue;
+        // The nested form, its lines indented as the slot's, its `@` a leaf;
+        // in a result slot every leaf of it a result's.
+        var stmt: std.ArrayList(u8) = .empty;
+        defer stmt.deinit(a);
+        try stmt.appendSlice(a, outer[0..at]);
+        for (inner) |ch| switch (ch) {
+            '@', '#' => try stmt.append(a, if (result) '$' else '#'),
+            '&', '$' => try stmt.append(a, '$'),
+            'W' => try stmt.append(a, if (result) 'V' else 'W'),
+            '\n' => {
+                try stmt.append(a, '\n');
+                try stmt.appendSlice(a, outer[line_start..at]);
+            },
+            else => try stmt.append(a, ch),
+        };
+        try stmt.appendSlice(a, outer[at + 1 ..]);
+        // Each leaf a `vN` of its own, numbered in source order; a label
+        // (`$a`) is not a leaf.
+        try src.appendSlice(a, "  x = ");
+        var leaves: std.ArrayList(bool) = .empty;
+        var i: usize = 0;
+        while (i < stmt.items.len) : (i += 1) switch (stmt.items[i]) {
+            '#', '$' => |ch| if (ch == '$' and i + 1 < stmt.items.len and std.ascii.isAlphabetic(stmt.items[i + 1])) {
+                try src.append(a, '$');
+            } else {
+                try leaves.append(a, ch == '#');
+                try src.print(a, "v{d}", .{leaves.items.len});
+            },
+            'W', 'V' => |ch| {
+                try leaves.append(a, ch == 'W');
+                try src.appendSlice(a, written);
+            },
+            '\n' => try src.appendSlice(a, "\n  "),
+            else => |ch| try src.append(a, ch),
+        };
+        try src.append(a, '\n');
+        try stmts.append(a, leaves);
+    };
+    var p = parser.Parser.init(a, src.items);
+    defer p.deinit();
+    const tree = try p.parseProgram();
+    const Seen = struct {
+        a: std.mem.Allocator,
+        source: []const u8,
+        spread: std.ArrayList(Sexp) = .empty,
+        kept: std.ArrayList(Sexp) = .empty,
+        pub fn leaf(v: *@This(), slot: *Sexp, via: ?ValuePart.Via) std.mem.Allocator.Error!void {
+            try (if (spreadsTo(via)) &v.spread else &v.kept).append(v.a, slot.*);
+        }
+    };
+    var loans: std.ArrayList(Sexp) = .empty;
+    defer loans.deinit(a);
+    for (stmts.items, 0..) |want, i| {
+        var n = i;
+        const set = nthNode(tree, .set, &n).?;
+        const value = @constCast(&set.list.items()[ir.slot(.set, .value)]);
+        loans.clearRetainingCapacity();
+        try yieldedLeaves(a, src.items, value.*, &loans);
+        var seen: Seen = .{ .a = a, .source = src.items };
+        defer seen.spread.deinit(a);
+        defer seen.kept.deinit(a);
+        try eachYieldedLeaf(a, src.items, value, null, &seen);
+        // The loan check sees exactly the leaves written, in source order;
+        // the `?` goes on to exactly those not a result's, and every leaf
+        // is one or the other, so no leaf the loan check sees is one the
+        // projection neither views nor leaves as written on purpose.
+        try std.testing.expectEqual(want.items.len, loans.items.len);
+        var s: usize = 0;
+        var k: usize = 0;
+        for (loans.items, want.items, 1..) |leaf, spreads, j| {
+            var buf: [8]u8 = undefined;
+            // A written `?(...)` is one leaf, not walked into.
+            if (leaf.isKind(.read)) {
+                try std.testing.expect(ir.Read.operand(leaf).isKind(.@"if"));
+            } else try std.testing.expectEqualStrings(try std.fmt.bufPrint(&buf, "v{d}", .{j}), leaf.getText(src.items));
+            const side = if (spreads) &seen.spread else &seen.kept;
+            const at = if (spreads) &s else &k;
+            try std.testing.expect(at.* < side.items.len and std.meta.eql(side.items[at.*], leaf));
+            at.* += 1;
+        }
+        try std.testing.expectEqual(seen.spread.items.len, s);
+        try std.testing.expectEqual(seen.kept.items.len, k);
+    }
+    try std.testing.expect(stmts.items.len > forms.len * forms.len / 2);
 }
 
 test "hands over: value parts, leaves, and value statements" {
