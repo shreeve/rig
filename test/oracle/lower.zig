@@ -2915,11 +2915,10 @@ const Lowerer = struct {
             .inst => return abstain("compile-time arguments"),
             .kwarg => return abstain("a keyword argument out of place"),
             .@"while", .@"for" => {
-                // A loop that `break` leaves with a value (SPEC §6); a
-                // write view's value is read through there.
-                var ty = try self.typeOf(e);
-                if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
-                const t = try self.temp(ty, pos);
+                // A loop that `break` leaves with a value (SPEC §6). A
+                // write view it leaves with stays one, with its loan,
+                // while what takes the loop's value lives (Core s1, s7).
+                const t = try self.temp(try self.typeOf(e), pos);
                 if (k == .@"while") try self.whileStmt(e, t) else try self.forStmt(e, t);
                 return t;
             },
@@ -2928,9 +2927,7 @@ const Lowerer = struct {
             .labeled => {
                 const inner = ir.Labeled.stmt(e);
                 if (!inner.isKind(.@"while") and !inner.isKind(.@"for")) return abstain("a labeled value that is no loop");
-                var ty = try self.typeOf(inner);
-                if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
-                const t = try self.temp(ty, pos);
+                const t = try self.temp(try self.typeOf(inner), pos);
                 self.label = leafText(ir.Labeled.label(e), self.src);
                 if (inner.isKind(.@"while")) try self.whileStmt(inner, t) else try self.forStmt(inner, t);
                 return t;
