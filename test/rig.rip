@@ -498,9 +498,12 @@ zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
 # Ripsaw counts a task's memory cap as its need unless it is told the need
 # (`--memory-need`, the expected peak): a loose cap would hold memory back.
 memoryArgs = (limit, need) -> if process.platform is 'linux' then [...(if need then ['--memory-need', need] else []), '--memory-max', limit] else []
+# A build also says what it writes (`--disk-need`, on every host): a cold
+# one wrote 351 MiB on the Mac (Zig's caches and bin/), and a start waits
+# until the disk holds that, with room kept for the running ones.
 buildLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--max-label', '2', '-t', '30m', '--']
+  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--disk-need', '512M', '--max-label', '2', '-t', '30m', '--']
 buildJobs = -> zigJobs()
 
 # This runner's hash: what it writes changes with it.
@@ -1550,15 +1553,18 @@ checkMatrixRun = (c) ->
 # pool keeps starting more (burst once reached load 520 with 190 shards
 # waiting on ZFS). With RIG_VIEWS_DIR set (burst-core puts it on /tmp, a
 # tmpfs), each shard's scratch and build output go there too, under tmp/.
+# A sample shard says what it writes (`--disk-need`): cold on the Mac, 458
+# MiB, the programs' rows (generated once for all shards) and its packs in
+# the store; a full shard's builds peaked near 30 MiB, so it says nothing.
 viewsShards = 2
 viewsFullShards = 256
 viewsMax = ->
   v = process.env.RIG_VIEWS_MAX ?? '32'
   throw Error.new("RIG_VIEWS_MAX must be a positive integer, got '#{v}'") unless /^[1-9][0-9]*$/.test(v)
   v
-viewsLauncher = ->
+viewsLauncher = (set) ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:views', '--max-label', viewsMax(), '--']
+  [launcher[0], 'run', '-l', 'rig:views', ...(if set is 'sample' then ['--disk-need', '640M'] else []), '--max-label', viewsMax(), '--']
 viewsEnv = (set) ->
   env = { RIG_BUILD_STORE: (if set is 'full' then '' else store) }
   if process.env.RIG_VIEWS_DIR
@@ -1566,7 +1572,7 @@ viewsEnv = (set) ->
     mkdirSync(env.TMPDIR, { recursive: true })
   env
 checkViews = (c) ->
-  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], viewsEnv(c.set), Number(c.opts.timeout), root, true, viewsLauncher(), { memory: '8G', need: '1G' })
+  r = run(['python3', join(root, 'test', 'views', 'views.py'), '--set', c.set, '--shard', c.shard, '--rig', rig, '--oracle', join(root, 'bin', 'rig-oracle'), '--cached'], viewsEnv(c.set), Number(c.opts.timeout), root, true, viewsLauncher(c.set), { memory: '8G', need: '1G' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
