@@ -4705,7 +4705,9 @@ const Lowerer = struct {
                         if (std.mem.findScalar(core.LoanId, out.items, l) == null) try out.append(self.a, l);
                         if (h and std.mem.findScalar(core.LoanId, held.items, l) == null) try held.append(self.a, l);
                     }
-                    if (loan.deref and op.reads.len == 1) try self.viewLoans(op.reads[0], depth - 1, h, out, held);
+                    // Through a view of a closure (`h = ?g`), a call
+                    // reaches what the closure captured (`.make` below).
+                    if (op.reads.len == 1 and (loan.deref or fnTypeIn(self.ctx, self.f.vars.items[op.reads[0]].ty) != null)) try self.viewLoans(op.reads[0], depth - 1, h, out, held);
                 },
                 .copy => if (op.reads.len == 1 and !op.carry) try self.viewLoans(op.reads[0], depth - 1, h, out, held),
                 .move => if (op.moves.len == 1) try self.viewLoans(op.moves[0], depth - 1, h, out, held),
