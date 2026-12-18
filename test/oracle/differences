@@ -5,6 +5,7 @@
 test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main prod-rejects prod-strict `w = !p[0..1]` of a `match !o` binding re-points `w` past the arm
 test/reject/probes/review-payload-view-3-f02_write_binding_break_out.rig main prod-rejects prod-strict a bare `break t` of a `match !e` binding, which must be written `<t`
 test/reject/probes/review-payload-view-3-f04_for_write_moved_out.rig main prod-rejects prod-strict a bare `break t` of a `for t in !v` binding, which must be written `<t`
+test/reject/ownership/a_nested_match_!s_binding_moved_into_an_outer_`y`_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <t` of a `match !s` binding nested in a `match !e` arm: the view stays held to `s` (CORE §2 sentence 2, planned)
 
 # A view of a write-view binding moved out of its construct keeps what
 # it views read-only (Core s6): `!v.clear()` while `r`, a write view of an
