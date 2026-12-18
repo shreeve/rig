@@ -3808,6 +3808,15 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
         // viewed type, as it would bare.
         .read => {
             const operand = ir.Read.operand(e);
+            // `?.red` where a `?C` is expected: the enum literal takes
+            // the viewed enum, a constant, as it would bare.
+            if (operand.isKind(.enum_lit)) switch (self.ctx.types.get(expected)) {
+                .read_view => |inner| {
+                    try checkExpr(self, operand, inner);
+                    return expected;
+                },
+                else => return null,
+            };
             const lit = if (operand.isKind(.neg)) ir.Neg.operand(operand) else operand;
             if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return null;
             const inner = switch (self.ctx.types.get(expected)) {
