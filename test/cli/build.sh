@@ -21,7 +21,7 @@ sub main()
 EOF
 
 rig build sum.rig || fail "rig build"
-[[ -x ./sum ]] || fail "rig build did not write ./sum"
+[[ -x ./sum ]] || fail $? "rig build did not write ./sum"
 out=$(./sum 2>&1); rc=$?
 expect_has "$out" "total 135" "debug build"
 expect_has "$out" "integer overflow" "debug build overflow check"

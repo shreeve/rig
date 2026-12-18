@@ -327,7 +327,7 @@ touch proj/rig/app-0123456789abcdef/rig/runtime.zig
 echo "$signature" >proj/rig/CACHEDIR.TAG
 out=$(cd proj && XDG_CACHE_HOME=. "$RIG" clean 2>&1); rc=$?
 expect_has "$out" "$HOME/.cache/rig" "clean with a relative XDG_CACHE_HOME names the cache under HOME"
-[[ -f proj/rig/src/main.zig && -d proj/rig/app-0123456789abcdef ]] || fail "clean with a relative XDG_CACHE_HOME removed ./rig"
+[[ -f proj/rig/src/main.zig && -d proj/rig/app-0123456789abcdef ]] || fail $? "clean with a relative XDG_CACHE_HOME removed ./rig"
 out=$(cd proj && XDG_CACHE_HOME= HOME=. "$RIG" clean 2>&1); rc=$?
 expect_rc "$rc" 1 "clean with a relative HOME"
 expect_has "$out" "to an absolute path" "clean with a relative HOME"

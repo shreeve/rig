@@ -53,11 +53,11 @@ end=$(( $(date +%s) + 25 ))
 run=0
 while (( run < 3 || $(date +%s) < end )); do
     run=$(( run + 1 ))
-    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail "stress run $run (status $?): $out $(tail -3 err.txt)"
+    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail $? "stress run $run (status $?): $out $(tail -3 err.txt)"
     expect_eq "$out" "$want" "stress run $run"
 done
 
 RIG_SANITIZE=1 "$RIG" build --release -o sanitized stress.rig >build-s.txt 2>&1 || fail "build stress.rig, sanitized: $(cat build-s.txt)"
-out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" 60 ./sanitized 2>err-s.txt) || fail "sanitized stress (status $?): $out $(tail -3 err-s.txt)"
+out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" 60 ./sanitized 2>err-s.txt) || fail $? "sanitized stress (status $?): $out $(tail -3 err-s.txt)"
 expect_eq "$out" "$want" "sanitized stress"
 echo ok

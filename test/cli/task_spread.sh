@@ -56,7 +56,7 @@ rig build --release -o pinned pinned.rig || fail "build pinned"
 ratio() {
     local TIMEFORMAT='%R %U' t best=0 r
     for _ in 1 2 3; do
-        t=$( { time RIG_WORKERS=4 "./$1" >/dev/null; } 2>&1 ) || fail "$1 failed"
+        t=$( { time RIG_WORKERS=4 "./$1" >/dev/null; } 2>&1 ) || fail $? "$1 failed"
         r=$(awk '{ printf "%d", ($1 > 0 ? $2 / $1 : 0) * 10 }' <<<"$t")
         (( r > best )) && best=$r
     done

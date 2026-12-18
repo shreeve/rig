@@ -23,9 +23,9 @@ sys.exit(0 if i >= 0 and int.from_bytes(d[i + 16:i + 24], "little") > 0 else 1)
 PY
     RIG_SANITIZE=1 "$RIG" build --release -o "$name-s" "$name.rig" >build-s.txt 2>&1 || fail "build sanitized $name: $(cat build-s.txt)"
     for run in 1 2 3 4 5; do
-        out=$("$TIMEOUT_CMD" 30 "./$name" 2>err.txt | tr '\n' '/') || fail "$name run $run: $(tail -3 err.txt)"
+        out=$("$TIMEOUT_CMD" 30 "./$name" 2>err.txt | tr '\n' '/') || fail $? "$name run $run: $(tail -3 err.txt)"
         expect_eq "$out" "$want/" "$name run $run"
-        out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" 30 "./$name-s" 2>err.txt | tr '\n' '/') || fail "sanitized $name run $run: $(tail -3 err.txt)"
+        out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" 30 "./$name-s" 2>err.txt | tr '\n' '/') || fail $? "sanitized $name run $run: $(tail -3 err.txt)"
         expect_eq "$out" "$want/" "sanitized $name run $run"
     done
 }

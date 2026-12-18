@@ -45,7 +45,7 @@ builds="plain"
 for b in $builds; do
     for w in 1 2 4 8; do
         for i in 1 2 3; do
-            out=$(RIG_WORKERS=$w "$TIMEOUT_CMD" 60 ./lost-$b 2>&1) || fail "lost.rig $b, $w workers, run $i (timeout 60 s): $out"
+            out=$(RIG_WORKERS=$w "$TIMEOUT_CMD" 60 ./lost-$b 2>&1) || fail $? "lost.rig $b, $w workers, run $i (timeout 60 s): $out"
             expect_eq "$out" "9331 42000" "lost.rig $b, $w workers, run $i: every task ran once"
         done
     done

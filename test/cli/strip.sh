@@ -67,7 +67,7 @@ debug_info() {
 out=$(rig build --release -o plain p.rig 2>&1); expect_rc $? 0 "build --release: $out"
 [[ $(compiles) -gt 0 ]] || fail "the build ran no Zig"
 expect_eq "$(stripped)" 0 "Zig commands with -fstrip in a plain build"
-want=$(./plain) || fail "the plain program: $want"
+want=$(./plain) || fail $? "the plain program: $want"
 expect_eq "$want" "2
 20" "the plain program"
 want_panic=$(quiet ./plain a b c 2>&1); expect_rc $? 134 "the plain program's panic"

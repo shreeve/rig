@@ -40,7 +40,7 @@ RIG
 pin=env
 if command -v taskset >/dev/null 2>&1; then pin="taskset -c $(taskset -pc $$ | sed 's/.*: //; s/[-,].*//')"; fi
 want=$("$RIG" run --release align.rig 2>&1) || fail "align.rig, release: $want"
-out=$(RIG_SCHED_STATS=1 RIG_PREEMPT_SLICE_US=200 "$TIMEOUT_CMD" 240 $pin ./align 2>err.txt) || fail "align.rig, debug, stopped every 200 µs: $out $(head -20 err.txt)"
+out=$(RIG_SCHED_STATS=1 RIG_PREEMPT_SLICE_US=200 "$TIMEOUT_CMD" 240 $pin ./align 2>err.txt) || fail $? "align.rig, debug, stopped every 200 µs: $out $(head -20 err.txt)"
 expect_eq "$out" "$want" "align.rig, debug, stopped every 200 µs"
 grep -q 'preempted [1-9]' err.txt || fail "align.rig: no task preempted: $(cat err.txt)"
 if [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]]; then

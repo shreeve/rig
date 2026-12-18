@@ -54,7 +54,7 @@ if [[ -n $entry ]]; then
     else
         echo "note: no objdump, so the signal frame is not checked"
     fi
-    out=$(RIG_PREEMPT_TRACE=1 "$TIMEOUT_CMD" 60 ./spin 2>trace.txt) || fail "spin.rig, debug, with the trace: $out $(cat trace.txt)"
+    out=$(RIG_PREEMPT_TRACE=1 "$TIMEOUT_CMD" 60 ./spin 2>trace.txt) || fail $? "spin.rig, debug, with the trace: $out $(cat trace.txt)"
     expect_eq "$out" "0 1" "spin.rig, debug, with the trace"
     grep -q " in $entry " trace.txt || fail "spin.rig: the trace has no trampoline: $(cat trace.txt)"
     n=$(grep -c " in $entry " trace.txt)

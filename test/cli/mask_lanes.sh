@@ -44,7 +44,7 @@ ZIG
 
 # asm <name> <target> <cpu>: the kernels' assembly, in $name.s.
 asm() {
-    (cd "$pkg" && zig_once "$PWD/../$1.s" -- . -- "${ZIG:-zig}" build-obj -O ReleaseFast -target "$2" -mcpu="$3" -femit-asm="$PWD/../$1.s" -fno-emit-bin ml_kernels.zig) >build.log 2>&1 || fail "$1: $(cat build.log)"
+    (cd "$pkg" && zig_once "$PWD/../$1.s" -- . -- "${ZIG:-zig}" build-obj -O ReleaseFast -target "$2" -mcpu="$3" -femit-asm="$PWD/../$1.s" -fno-emit-bin ml_kernels.zig) >build.log 2>&1 || fail $? "$1: $(cat build.log)"
 }
 asm m1 aarch64-macos apple_m1
 asm m5 aarch64-macos apple_m5

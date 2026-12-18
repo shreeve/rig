@@ -26,10 +26,10 @@ EOF2
 rig build --release -o many many.rig >build.log 2>&1 || fail "build many: $(cat build.log)"
 case $(uname) in
     Darwin)
-        out=$(/usr/bin/time -l ./many 2>time.log) || fail "run many: $(cat time.log)"
+        out=$(/usr/bin/time -l ./many 2>time.log) || fail $? "run many: $(cat time.log)"
         rss=$(awk '/maximum resident set size/ { print $1 }' time.log) ;;
     *)
-        out=$(/usr/bin/time -v ./many 2>time.log) || fail "run many: $(cat time.log)"
+        out=$(/usr/bin/time -v ./many 2>time.log) || fail $? "run many: $(cat time.log)"
         rss=$(( $(awk -F: '/Maximum resident set size/ { print $2 }' time.log) * 1024 )) ;;
 esac
 expect_eq "$out" "22 253" "22 tables of 2 GiB"

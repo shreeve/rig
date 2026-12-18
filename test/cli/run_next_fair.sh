@@ -48,7 +48,7 @@ builds="plain"
 for b in $builds; do
     for w in 1 2; do
         for i in 1 2 3; do
-            out=$(RIG_WORKERS=$w "$TIMEOUT_CMD" 60 ./fair-$b 2>&1) || fail "fair.rig $b, $w workers, run $i (timeout 60 s): $out"
+            out=$(RIG_WORKERS=$w "$TIMEOUT_CMD" 60 ./fair-$b 2>&1) || fail $? "fair.rig $b, $w workers, run $i (timeout 60 s): $out"
             expect_eq "$out" "marker ran true" "fair.rig $b, $w workers, run $i: the marker ran within 2 s"
         done
     done

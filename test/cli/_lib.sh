@@ -10,14 +10,16 @@ set -uo pipefail
 # cache.
 export RIG_RESULTS_CACHE=
 
-# fail <what>: the test fails. Called right after the command that failed
-# (`cmd || fail ...`), so with pipefail $? is that command's status: a
-# program a signal ended (128 + N) passes its status on, and a gate counts
-# the script as crashed, not as a wrong output (tools/gate-flaky).
+# fail [status] <what>: the test fails. A line that runs a built program
+# passes the program's status first, `out=$(./p 2>err.txt) || fail $? "..."`
+# ($? expands before the message's own $(...) run): when a signal ended
+# the program (128 + N; not SIGPIPE), the script exits with that status,
+# so a gate counts it as a crash, not as a wrong output (tools/gate-flaky).
 fail() {
-    local rc=$?
+    local rc=1
+    [[ $# -gt 1 && $1 =~ ^[0-9]+$ ]] && { rc=$1; shift; }
     echo "FAIL: $*"
-    ((rc > 128 && rc < 160)) && { echo "FAIL: ended by signal $((rc - 128)) (exit $rc)"; exit "$rc"; }
+    ((rc > 128 && rc < 160 && rc != 141)) && { echo "FAIL: ended by signal $((rc - 128)) (exit $rc)"; exit "$rc"; }
     exit 1
 }
 

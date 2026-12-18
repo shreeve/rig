@@ -105,7 +105,7 @@ sub main()
 EOF
 RIG_SANITIZE=1 rig build -o race race.rig >build.log 2>&1 || fail "build race.rig: $(tail -20 build.log)"
 for w in 1 4; do
-    out=$(RIG_WORKERS=$w quiet ./race 2>err.txt) || fail "race on $w workers: exit $?: $(grep -v '^panic\|^ \|^/\|^$' err.txt | head -5)"
+    out=$(RIG_WORKERS=$w quiet ./race 2>err.txt) || fail $? "race on $w workers: exit $?: $(grep -v '^panic\|^ \|^/\|^$' err.txt | head -5)"
     expect_eq "$out" "0 2147450880" "race on $w workers"
 done
 exit 0

@@ -29,7 +29,7 @@ build() {
         out=$(rig run "$f.rig" 2>&1) || fail "debug $2 $1: $out"
     else
         rig build --release -o "prog_$f" "$f.rig" >build.log 2>&1 || fail "release $2 $1: $(cat build.log)"
-        out=$(./"prog_$f" 2>&1) || fail "release $2 $1 ran: $out"
+        out=$(./"prog_$f" 2>&1) || fail $? "release $2 $1 ran: $out"
     fi
     expect_eq "$out" "$want" "$3 $2 $1"
 }

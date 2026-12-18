@@ -58,7 +58,7 @@ end=$(( $(date +%s) + 20 ))
 run=0
 while (( run < 3 || $(date +%s) < end )); do
     run=$(( run + 1 ))
-    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail "stress run $run (status $?): $out $(tail -3 err.txt)"
+    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail $? "stress run $run (status $?): $out $(tail -3 err.txt)"
     expect_eq "$out" "24000 true 32" "stress run $run"
 done
 
@@ -83,7 +83,7 @@ sub main()
   print(xs.len)
 RIG
 rig build --release -o spread spread.rig >build-s.txt 2>&1 || fail "build spread.rig: $(cat build-s.txt)"
-out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spread 2>stats.txt | tr '\n' ' ') || fail "spread: $out"
+out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spread 2>stats.txt | tr '\n' ' ') || fail $? "spread: $out"
 expect_eq "$out" "true 64 " "spread"
 ran=$(grep -cE 'rig: worker [1-3]: ran [1-9]' stats.txt) || true
 (( ran >= 2 )) || fail "spread: the raised workers ran no tasks: $(cat stats.txt)"

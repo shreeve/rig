@@ -134,6 +134,6 @@ RIG_SANITIZE=1 rig emit freed.rig >/dev/null 2>&1 || fail "emit freed.rig"
 pkg=$RIG_OUT_DIR/programs/freed+RIG_SANITIZE=1
 perl -0pi -e 's/(pub noinline fn freed\(i: i64\)[^\n]* i64 \{).*?\n\}/$1\n    const a = rig.defaultAllocator();\n    const b = a.alloc(i64, 4) catch unreachable;\n    a.free(b);\n    return \@as(*volatile i64, \&b[\@intCast(i)]).*;\n}/s' "$pkg/__rig_main.zig"
 grep -q 'a.free(b)' "$pkg/__rig_main.zig" || fail "the use of freed memory was not written into the package"
-(cd "$pkg" && zig_once "$PWD/../freed-debug" -- . -- "${ZIG:-zig}" build-exe -O Debug -femit-bin="$PWD/../freed-debug" __rig_main.zig) >build.log 2>&1 || fail "build freed: $(cat build.log)"
+(cd "$pkg" && zig_once "$PWD/../freed-debug" -- . -- "${ZIG:-zig}" build-exe -O Debug -femit-bin="$PWD/../freed-debug" __rig_main.zig) >build.log 2>&1 || fail $? "build freed: $(cat build.log)"
 report "a task's use of freed memory" "error: rig: use of freed memory" 1 1 "$RIG_OUT_DIR/programs/freed-debug"
 exit 0

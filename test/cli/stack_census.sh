@@ -61,7 +61,7 @@ sub main()
   print(>t, ys.len, zs.len, deep(5))
 EOF
 rig build --release tasks.rig >build.out 2>&1 || fail "rig build: $(cat build.out)"
-out=$(./tasks) || fail "the program: $out"
+out=$(./tasks) || fail $? "the program: $out"
 expect_eq "$out" "496491 64 64 5" "the program's output"
 
 row() { grep -F -e "| rig.sched.spawn" -e "| rig.sched.Record(" <<<"$1" | grep -F -- "$2"; }

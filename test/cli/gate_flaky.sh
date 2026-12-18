@@ -214,10 +214,13 @@ C=$HOME/gate-logs/flaky/0123456789-99
 out=$("$G" verdict "$C" 2>&1)
 expect_rc $? 0 "a queue deadline that passed on rerun"
 expect_has "$out" "FLAKY k: capacity: " "the capacity line"
-# 8. A script's program that a signal ends: `fail` passes the status on,
-# so the gate sees a crash, not a wrong output (as cli.dense_actors did).
-rc=0; ( out=$(sh -c 'kill -ABRT $$' | cat) || fail "run" ) >/dev/null || rc=$?
+# 8. A script's program that a signal ends: `fail $?` passes the status
+# on, also when the message runs commands of its own, so the gate sees a
+# crash, not a wrong output (as cli.dense_actors' aborts were).
+rc=0; ( out=$(sh -c 'kill -ABRT $$' | cat) || fail $? "run: $(echo detail)" ) >/dev/null || rc=$?
 expect_rc "$rc" 134 "fail after a program a signal ended"
-rc=0; ( false || fail "plain" ) >/dev/null || rc=$?
-expect_rc "$rc" 1 "fail after a plain failure"
+rc=0; ( false || fail $? "plain: $(sh -c 'kill -ABRT $$')" ) >/dev/null 2>&1 || rc=$?
+expect_rc "$rc" 1 "fail after a plain failure, a message that aborts"
+rc=0; ( yes | head -1 >/dev/null; (exit 141) || fail $? "a broken pipe" ) >/dev/null || rc=$?
+expect_rc "$rc" 1 "SIGPIPE is not a crash"
 exit 0

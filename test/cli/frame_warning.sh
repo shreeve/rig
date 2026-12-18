@@ -36,7 +36,7 @@ rig build --release -o warn warn.rig >out.txt 2>err.txt || fail "rig build --rel
 expect_has "$(cat err.txt)" "warn.rig:10:12: warning: \`step\` reserves" "the warning names the function and where it is"
 expect_has "$(cat err.txt)" "more than a page (4096 bytes), though its own values take 16: what is inlined into it holds the rest" "the warning says why"
 expect_has "$(cat err.txt)" "mark it \`called\`: \`report\`" "the warning names the callee to mark"
-[[ $(./warn) == 55 ]] || fail "the warned program runs"
+[[ $(./warn) == 55 ]] || fail $? "the warned program runs"
 
 # A program that makes tasks keeps its functions in a section of their
 # own where it is preempted by signal: the warning reads that one too.
@@ -45,7 +45,7 @@ expect_has "$(cat err.txt)" "mark it \`called\`: \`report\`" "the warning names 
 } >tasks.rig
 rig build --release -o tasks tasks.rig >out.txt 2>err.txt || fail "rig build --release of tasks.rig: $(cat err.txt)"
 expect_has "$(cat err.txt)" "\`step\` reserves" "the warning reads a preempted program's own section"
-[[ $(./tasks) == 55 ]] || fail "the warned program that makes tasks runs"
+[[ $(./tasks) == 55 ]] || fail $? "the warned program that makes tasks runs"
 
 program called.rig "called " called
 rig build --release -o called called.rig >out.txt 2>err.txt || fail "rig build --release of called.rig: $(cat err.txt)"

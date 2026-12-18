@@ -63,6 +63,6 @@ expect_eq "$(./none 2>&1)" "done" "a program that makes no task"
 
 # A program that ends while its workers start neither hangs nor crashes.
 for i in $(seq 1 200); do
-    out=$("$TIMEOUT_CMD" 20 ./ahead 2>err.txt) || fail "ahead run $i (status $?): $(tail -3 err.txt)"
+    out=$("$TIMEOUT_CMD" 20 ./ahead 2>err.txt) || fail $? "ahead run $i (status $?): $(tail -3 err.txt)"
     expect_eq "$out" "done" "ahead run $i"
 done

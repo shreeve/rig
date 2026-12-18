@@ -121,9 +121,10 @@ because the rerun passed.
   that catches a panic prints its report and goes on, so a caught
   report with exit 0 or 1 is a FLAKY, not a FLAKY-CRASH. A script's
   `FAIL:` line that quotes a panic is not one either; its abort shows
-  in the script's status: `fail` in `test/cli/_lib.sh`, called right
-  after the command that failed, exits with that command's status when a
-  signal ended it (128 + N), so a script whose program aborted exits 134. An exit 137 from a
+  in the script's status: a line that runs a built program fails with
+  `|| fail $? "..."` (`test/cli/_lib.sh`), and `fail` exits with that
+  status when a signal ended the program (128 + N, SIGPIPE aside), so a
+  script whose program aborted exits 134. An exit 137 from a
   memory cap is a crash; triage records a cap kill as "capacity".
 - **What is a hang.** A first-pass death by its own time limit (`timed
   out after`, a script's exit 124) that is not a crash. One that passes

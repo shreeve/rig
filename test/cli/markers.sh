@@ -25,7 +25,7 @@ gen=$ROOT/tools/markers.py
 # and `called`.
 python3 "$gen" kinds >kinds.rig || fail "write kinds.rig"
 rig build --release -o prog_kinds kinds.rig >build.log 2>&1 || fail "release kinds: $(cat build.log)"
-out=$(./prog_kinds 2>&1) || fail "release kinds ran: $out"
+out=$(./prog_kinds 2>&1) || fail $? "release kinds ran: $out"
 expect_eq "$out" $'583 40022273\n585 40022275\n587 40022277' "release kinds"
 if command -v nm >/dev/null; then
     syms() { nm prog_kinds | grep -oE "__rig_main\.(number|utf8_text)_$1\$" | sed "s/_$1\$//" | sort -u | tr '\n' ' '; }

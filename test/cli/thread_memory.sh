@@ -43,7 +43,7 @@ EOF2
 for mode in ReleaseSafe; do
     flag=--release
     rig build $flag -o "waits-$mode" waits.rig >build.log 2>&1 || fail "build $mode: $(cat build.log)"
-    out=$("./waits-$mode") || fail "run $mode: $out"
+    out=$("./waits-$mode") || fail $? "run $mode: $out"
     expect_eq "$out" 4000 "the program's answer, $mode"
     if [[ $how == asm ]]; then
         tls=$(otool -l "waits-$mode" | python3 -c '
@@ -62,7 +62,7 @@ if [[ $how == asm ]]; then
     rig emit waits.rig >/dev/null 2>&1 || fail "emit waits.rig"
     pkg=$RIG_OUT_DIR/programs/waits
     for mode in ReleaseSafe; do
-        (cd "$pkg" && zig_once "$PWD/../waits-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../waits-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail "$mode assembly: $(cat build.log)"
+        (cd "$pkg" && zig_once "$PWD/../waits-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../waits-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode assembly: $(cat build.log)"
         python3 "$ROOT/test/cli/_frames.py" --all "$RIG_OUT_DIR/programs/waits-$mode.s" >"frames-$mode.txt"
     done
 else

@@ -48,7 +48,7 @@ sub main()!
 RIG
 "$RIG" build --release -o reads reads.rig >build-reads.txt 2>&1 || fail "build reads.rig: $(cat build-reads.txt)"
 for i in 1 2 3 4 5; do
-    out=$("$TIMEOUT_CMD" 60 ./reads 2>&1) || fail "reads.rig run $i (timeout 60 s): $out"
+    out=$("$TIMEOUT_CMD" 60 ./reads 2>&1) || fail $? "reads.rig run $i (timeout 60 s): $out"
     expect_eq "$out" "woke true true" "reads.rig run $i: the sleeper woke within 2 s"
 done
 
@@ -92,7 +92,7 @@ sub main()!
 RIG
         "$RIG" build --release -o finds finds.rig >build-finds.txt 2>&1 || fail "build finds.rig: $(cat build-finds.txt)"
         for i in 1 2 3 4 5; do
-            out=$("$TIMEOUT_CMD" 60 ./finds 2>&1) || fail "finds.rig run $i (timeout 60 s): $out"
+            out=$("$TIMEOUT_CMD" 60 ./finds 2>&1) || fail $? "finds.rig run $i (timeout 60 s): $out"
             [[ ${out#* } == true ]] || fail "finds.rig run $i: $out"
             (( ${out%% *} <= 100 )) || fail "finds.rig run $i: the sleeper woke after ${out%% *} ms, past 100 ms"
         done ;;

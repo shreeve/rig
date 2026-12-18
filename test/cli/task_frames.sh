@@ -54,7 +54,7 @@ if [[ $how == asm ]]; then
     rig emit tasks.rig >/dev/null 2>&1 || fail "emit tasks.rig"
     pkg=$RIG_OUT_DIR/programs/tasks
     for mode in Debug ReleaseSafe; do
-        (cd "$pkg" && zig_once "$PWD/../tasks-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../tasks-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail "$mode assembly: $(cat build.log)"
+        (cd "$pkg" && zig_once "$PWD/../tasks-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../tasks-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode assembly: $(cat build.log)"
         python3 "$ROOT/test/cli/_frames.py" --all "$RIG_OUT_DIR/programs/tasks-$mode.s" >"real-$mode.txt"
     done
 else
