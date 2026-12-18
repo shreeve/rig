@@ -333,7 +333,7 @@ pub fn walkJump(self: *Checker, e: lowered.Expr, jump: Jump) Error!void {
     // after the jump, so one that owns is written `<x`.
     const moved = if (target) |t| try transfer.breakMovesName(self, value, t.point.vars) else null;
     const v: Value = if (value == .nil) .{} else if (moved) |id|
-        (if (self.vars.items[id].payload_view) try transfer.movePayload(self, id, value.src.pos, "move") else try transfer.moveVar(self, id, value.src.pos, .move))
+        (if (self.vars.items[id].payload_view and !transfer.payloadHoldsView(self, self.vars.items[id])) try transfer.movePayload(self, id, value.src.pos, "move") else try transfer.moveVar(self, id, value.src.pos, .move))
     else blk: {
         const value_e = lowered.stepValue(self, lowered.stepsIn(self, e), value);
         if (self_check) transfer.expectRole(self, value_e, .{ .sink = .brk });

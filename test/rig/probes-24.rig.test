@@ -638,7 +638,7 @@ fail "review-payload-view-1-q02 consume vec payload", "cannot change `xs` while 
       print(s)
     .b => pass
 
-fail "review-payload-view-1-q05 move binding", "cannot move out of `t`: it is a view of `e`"
+fail "review-payload-view-1-q05 move binding", "cannot move `t` while a read view of it is still in use"
   enum E
     a(t: String)
     b
@@ -1286,7 +1286,7 @@ fail "review-payload-view-3-f02 write binding break out", "bare use of write vie
   e = E.b
   print(r)
 
-fail "review-payload-view-3-f02b write binding break move", "cannot move out of `t`: it is a view of `e`"
+fail "review-payload-view-3-f02b write binding break move", "cannot reassign `e` while a write view of it is still in use"
   enum E
     a(t: String)
     b

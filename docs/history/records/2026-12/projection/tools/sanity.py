@@ -5,7 +5,7 @@ both rows are written with drop = the reason (and dropped from the builder's jud
 import sys, json, re, collections
 sys.path.insert(0, __import__('os').path.dirname(__file__))
 corpus, res, out = sys.argv[1:4]
-OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|while a (read|write) view')
+OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|ends with the statement|while a (read|write) view')
 def kind(e):
     if e is None: return 'GONE'
     if not e: return 'OK'

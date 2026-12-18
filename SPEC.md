@@ -8292,8 +8292,11 @@ source and `if … as` do:
 | `match !e` | write views of the fields: assigning one writes the field in place |
 | `match <e` | own the fields: `e` is consumed, and what an arm does not move on is dropped at the end of the arm |
 
-A bare `match e` of a place only reads it, so moving a payload out of
-it is rejected; that takes `match <e`. So does a match of a view a call
+A bare `match e` of a place only reads it, and its bindings are for use
+([Names a header binds](#names-a-header-binds)); under `match ?e` they
+are read views of it: `y = <s` moves that view (Core §2 sentence 2), and
+`e` stays read-only while `y` is in use. A payload taken where an owner
+goes takes `match <e`. So does a match of a view a call
 returns, of a branching value, or of a field or element of either. A call's result is taken, as
 `match <e` would take it ([§7](#temporaries)): `match make()` owns its
 payloads. A binding of `match <e`
@@ -8302,7 +8305,9 @@ write view. A `Bool` is not matched with `!`: `match !flag` reads as
 negation and is rejected, as `!flag` is anywhere a `!Bool` is not
 expected. `match !e` needs a place that may be
 written, as `!e` does, and while one of its bindings is in use `e` is
-unusable. `match <e` needs a value `e` owns, not a view. A
+unusable; `y = <s` moves the binding's view into `y`, which then limits
+`e` as the binding did, until `y`'s last use. `swap(!s, none)` takes the
+value out of an optional payload. `match <e` needs a value `e` owns, not a view. A
 boxed enum is matched where the box holds it, `match b` (as `match ?b`)
 or `match !b` ([§10](#boxes-t)), and so is the value a handle holds,
 `match h`, which reads it. A write view the subject makes, a call's
@@ -8391,7 +8396,7 @@ sub main()
 ```
 
 ```error
-cannot move `b` out of `s`: `match s` reads `s`; write `match <s` to take its fields
+cannot move `b` out of `s`: `match s` reads `s`; write `+b` to copy it, or `match <s` if nothing uses `s` after (no view, closure, task or `defer` of it)
 ```
 
 ```rig
