@@ -18934,6 +18934,16 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     return msg.items;
 }
 
+/// Whether `join` is a `match` whose subject is written as a view
+/// (`match ?r`): the names its patterns bind are views already.
+fn headerViews(ctx: *const SemContext, join: Sexp) bool {
+    if (!join.isKind(.match)) return false;
+    const subject = ir.Match.subject(join);
+    if (!(subject.isKind(.read) or subject.isKind(.write))) return false;
+    const c = ctx.source[ctx.span(subject).start];
+    return c == '?' or c == '!';
+}
+
 /// `` `?p` and `?dflt` to view it ``: a `?` on every leaf of block join
 /// `join` that a name holds and is no view, with no `?` written.
 fn viewEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, owned: []const Sexp, msg: *std.ArrayList(u8)) std.mem.Allocator.Error!void {
@@ -18945,7 +18955,7 @@ fn viewEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, owned:
         const l = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
         // A name the join binds (a `match`'s payload, read with no `?`)
         // takes one too, whatever its type.
-        const bound_here = l == .src and if (ctx.symbolOf(l)) |id| blk: {
+        const bound_here = l == .src and !headerViews(ctx, join) and if (ctx.symbolOf(l)) |id| blk: {
             const at = ctx.symbols.items[id].decl_pos;
             break :blk at >= ctx.span(join).start and at < ctx.span(join).end;
         } else false;
