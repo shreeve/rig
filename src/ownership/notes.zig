@@ -774,7 +774,12 @@ const MadeLeaf = struct { join: Sexp, shown: Sexp, written: bool };
 fn madeLeafOf(self: *Checker, pos: u32) Error!?MadeLeaf {
     var path: std.ArrayList(Sexp) = .empty;
     defer path.deinit(self.gpa);
-    if (!try joinPath(self, self.cur_stmt, pos, &path)) return null;
+    if (!try joinPath(self, self.cur_stmt, pos, &path)) {
+        // A `?` written over a join made whole, `?(mk() ?? "none")`.
+        const read = writtenJoinAt(self, self.cur_stmt, pos);
+        if (read == .nil) return null;
+        return .{ .join = ir.Read.operand(read), .shown = read, .written = true };
+    }
     const join = path.items[path.items.len - 1];
     var shown = join;
     var i = path.items.len - 1;
@@ -786,6 +791,21 @@ fn madeLeafOf(self: *Checker, pos: u32) Error!?MadeLeaf {
         shown = up;
     }
     return .{ .join = join, .shown = shown, .written = false };
+}
+
+/// The written `?` in `node` over a `??` or `catch` that starts at `pos`;
+/// `.nil` for none.
+fn writtenJoinAt(self: *Checker, node: Sexp, pos: u32) Sexp {
+    if (node != .list) return .nil;
+    if (node.isKind(.read)) {
+        const o = ir.Read.operand(node);
+        if ((o.isKind(.@"??") or o.isKind(.@"catch")) and startOf(self, o) == pos and self.source[startOf(self, node)] == '?') return node;
+    }
+    for (node.items()) |c| {
+        const r = writtenJoinAt(self, c, pos);
+        if (r != .nil) return r;
+    }
+    return .nil;
 }
 
 /// The nodes from `node` down to a `??` or `catch` in it a leaf of which
