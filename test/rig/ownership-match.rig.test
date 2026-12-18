@@ -3273,3 +3273,50 @@ fail "match !e payload `<s` of a header temporary", "this header binds a copy of
     .two => pass
   y += 1
   print(spare)
+
+test "match e payload `<s` moves the read view", '''
+  [3]
+  3
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  v: List[Int] = List()
+  !v.push(3)
+  e = E.one(<v)
+  n = 0
+  match e
+    .one(s) =>
+      y = <s
+      print(y)
+      n = y[0]
+    .two => print("two")
+  print(n)
+
+fail "match ?e payload `<s`: `e` stays read-only while the moved view lives", "cannot reassign `e` while a read view of it is still in use"
+  enum E
+    one(xs: List[Int])
+    two
+
+  v: List[Int] = List()
+  e = E.one(<v)
+  match ?e
+    .one(s) =>
+      y = <s
+      e = E.two
+      print(y)
+    .two => print("two")
+
+fail "match ?e payload `<s` where an owner is expected", "`s` is a view of `e`; write `match <e` to take its fields"
+  enum E
+    one(xs: List[Int])
+    two
+
+  v: List[Int] = List()
+  e = E.one(<v)
+  match ?e
+    .one(s) =>
+      y: List[Int] = <s
+      print(y)
+    .two => print("two")
