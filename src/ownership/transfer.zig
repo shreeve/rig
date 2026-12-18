@@ -3833,6 +3833,9 @@ pub const Scrutinee = struct {
     /// in a place: a slice of it, as `?a[1..]` is, though the array is
     /// plain data the match copies.
     rest: []const Loan = &.{},
+    /// A match whose bindings write (`match !w`, or a subject that is a
+    /// write view): a field is a place there, never copied out.
+    write: bool = false,
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -4009,6 +4012,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
         if (written) node = ir.get(scrut, .operand);
         info.via = .viewed;
     }
+    info.write = scrut.isKind(.write) or if (types.exprType(self, scrut)) |t| types.typeData(self, t) == .write_view else false;
     if (resolvePlace(self, node)) |p| {
         info.root = p.root;
         info.place = p.path;
@@ -4150,8 +4154,9 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
     // subject's type arguments applied (`?T` of a `w: G[?T]`, in a
     // generic body too), read by a read match: the binding is a copy of
     // that view (Core §2 sentences 1 and 4), which views what the
-    // matched value views, never the matched value.
-    const view_copy = !copied and !text_view and v.ref == .read and
+    // matched value views, never the matched value. Under a write match
+    // the field is a place, and its binding a view of it.
+    const view_copy = !copied and !text_view and !info.write and v.ref == .read and
         types.readsView(self, self.sema.payloadFieldOf(node) orelse sema.type_invalid);
     // A copy views what the matched value views.
     if (copied and !types.mayCarryLoan(self, ty)) generic.taintGeneric(self, ty, scrut_value);
