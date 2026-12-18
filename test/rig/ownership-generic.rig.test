@@ -2158,3 +2158,123 @@ test "generic value as a sort key that views", "al"
   !v.push(Person(name: String("al"), age: 4))
   !v.sort_by(|p| ?p.name)
   print(v[0].name)
+
+# A header whose values are read views by their type with the subject's
+# type arguments applied binds read views of what those values view
+# (Core §2 sentence 4): `.a(r)` of `match w` with `w: G[?T]`, or
+# `G[?List[Int]]`, copies the field's view, so `r` may outlive `w`, but
+# not what `w` views.
+test "a read match of a `G[?T]` binds a copy of the field's view", '''
+  hi
+  hi
+  hi
+  [8]
+  [8]
+  5
+'''
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun gwrap[T](x: ?T) -> G[?T] from x
+    .a(r: x)
+
+  fun whole[T](x: ?T, d: ?T) -> ?T from x, d
+    match gwrap(x)
+      .b(r) => r
+      w => match w
+        .a(r) => r
+        .b(r) => r
+
+  fun glocal[T](x: ?T, d: ?T) -> ?T from x, d
+    w = gwrap(x)
+    match w
+      .a(r) => r
+      .b(r) => r
+
+  fun gif[T](x: ?T, d: ?T) -> ?T from x, d
+    w = gwrap(x)
+    if w matches .a(r)
+      return r
+    d
+
+  fun nlist(x: ?List[Int], d: ?List[Int]) -> ?List[Int] from x, d
+    w = gwrap(x)
+    match ?w
+      .a(r) => r
+      .b(r) => r
+
+  fun nint(x: ?Int, d: ?Int) -> ?Int from x, d
+    match gwrap(x)
+      .b(r) => r
+      w => match w
+        .a(r) => r
+        .b(r) => r
+
+  sub main()
+    k = String("hi")
+    d = String("dd")
+    print(whole(?k, ?d))
+    print(glocal(?k, ?d))
+    print(gif(?k, ?d))
+    xs: List[Int] = List()
+    !xs.push(8)
+    ys: List[Int] = List()
+    print(glocal(?xs, ?ys))
+    print(nlist(?xs, ?ys))
+    n = 5
+    m = 6
+    print(nint(?n, ?m))
+
+fail "a read match's copy of a field's view still views what the subject views", "cannot return a view of `own`, which belongs to this function"
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun gwrap[T](x: ?T) -> G[?T] from x
+    .a(r: x)
+
+  fun bad[T](v: T) -> ?T
+    own: List[T] = List()
+    !own.push(<v)
+    match gwrap(?own[0])
+      .a(r) => r
+      .b(r) => r
+
+  sub main()
+    print(bad(1))
+
+fail "a read match's copy of a `?List[Int]` field's view of a local is not returned", "cannot return a view of `own`, which belongs to this function"
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun nbad(n: Int) -> ?List[Int]
+    own: List[Int] = List()
+    !own.push(n)
+    w: G[?List[Int]] = .a(r: ?own)
+    match w
+      .a(r) => r
+      .b(r) => r
+
+  sub main()
+    print(nbad(1))
+
+fail "a read match's copy of a field's view from a call keeps what the call views", "cannot reassign `a` while a read view of it is still in use"
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun mk_g(x: ?List[Int]) -> G[?List[Int]] from x
+    .a(r: x)
+
+  sub main()
+    a: List[Int] = List()
+    !a.push(1)
+    b: List[Int] = List()
+    y: ?List[Int] = ?b
+    match mk_g(?a)
+      .a(r) => y = r
+      .b(r) => y = r
+    a = List()
+    print(y)
