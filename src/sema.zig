@@ -18903,7 +18903,13 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
         }
         return msg.items;
     }
-    if (!viewable) {
+    // A leaf a branch declares ends with its branch: no view of it
+    // outlives the join, so only the clone is offered.
+    // So does one the join writes (a `defer a = …` in an arm).
+    const local = for (owned) |o| {
+        if (declaredIn(ctx, join, o) or writtenIn(ctx, join, o)) break true;
+    } else false;
+    if (!viewable or local) {
         // A view would be moved from or written: only the clone.
         if (!clones) {
             msg.shrinkRetainingCapacity(msg.items.len - ": write ".len);
@@ -18932,6 +18938,42 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     try viewEachLeaf(ctx, a, join, owned, &msg);
     if (clones) try cloneEachLeaf(ctx, a, join, &msg);
     return msg.items;
+}
+
+/// Whether the text of `join` assigns, moves from, or writes through
+/// name `o` (`a = …`, `<a`, `!a`), as a branch's `defer` may.
+fn writtenIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
+    if (o != .src) return false;
+    const name = diag.textOf(ctx.source, ctx.span(o));
+    const sp = ctx.span(join);
+    const text = ctx.source[sp.start..sp.end];
+    var from: usize = 0;
+    while (std.mem.indexOfPos(u8, text, from, name)) |i| {
+        from = i + name.len;
+        const before: u8 = if (i > 0) text[i - 1] else ' ';
+        if (std.ascii.isAlphanumeric(before) or before == '_' or before == '.') continue;
+        if (from < text.len and (std.ascii.isAlphanumeric(text[from]) or text[from] == '_')) continue;
+        if (before == '<' or before == '!') return true;
+        var j = from;
+        while (j < text.len and text[j] == ' ') j += 1;
+        if (j + 1 < text.len and text[j] == '=' and text[j + 1] != '=') return true;
+    }
+    return false;
+}
+
+/// Whether leaf `o` is a name a statement in a branch of `join`
+/// declares (`t = String("tee")`), not one a pattern or header binds.
+fn declaredIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
+    if (o != .src) return false;
+    const id = ctx.symbolOf(o) orelse return false;
+    const at = ctx.symbols.items[id].decl_pos;
+    const sp = ctx.span(join);
+    if (at < sp.start or at >= sp.end) return false;
+    var i: usize = at;
+    while (i < ctx.source.len and (std.ascii.isAlphanumeric(ctx.source[i]) or ctx.source[i] == '_')) i += 1;
+    while (i < ctx.source.len and ctx.source[i] == ' ') i += 1;
+    if (i < ctx.source.len and ctx.source[i] == ':') return true;
+    return i + 1 < ctx.source.len and ctx.source[i] == '=' and ctx.source[i + 1] != '=';
 }
 
 /// Whether `join` is a `match` whose subject is written as a view
@@ -19023,7 +19065,8 @@ fn cloneEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, msg: 
         if (givesView(ctx, ty)) return;
     }
     leaf: for (leaves.items) |leaf| {
-        const l = if (leaf.isKind(.read) and ctx.source[ctx.span(leaf).start] != '?') ir.Read.operand(leaf) else leaf;
+        // A written `?b` is cloned as `+b`.
+        const l = if (leaf.isKind(.read) or leaf.isKind(.write)) ir.get(leaf, .operand) else leaf;
         switch (handsOver(ctx, l).kind) {
             .made, .jump, .none => continue,
             else => {},
