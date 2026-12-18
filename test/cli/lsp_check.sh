@@ -39,6 +39,12 @@ for p in sorted(glob.glob(os.path.join(tests, "reject", "*", "*"))):
         roots.append(p)
     elif os.path.isfile(os.path.join(p, "main.rig")):
         roots.append(os.path.join(p, "main.rig"))
+# A `fail` case known to be accepted (`known: "accepted"`) has no diagnostics to compare.
+known = os.path.join(tests, "reject", "known-accepted.txt")
+if os.path.isfile(known):
+    with open(known, encoding="utf-8") as f:
+        skip = {os.path.join(tests, l.strip()) for l in f if l.strip()}
+    roots = [p for p in roots if p not in skip]
 if len(roots) < 1000:
     print(f"FAIL: only {len(roots)} rejection programs in {tests}")
     sys.exit(1)
