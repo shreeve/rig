@@ -1239,3 +1239,32 @@ test "T6: views of `0` and `true` through `??`, kept", "0 true 7", release: true
     b = ?(ob ?? true)
     c = ?(on ?? 0)
     print(a, b, c)
+
+# PR A, CORE sentence 7 (CORE-076-A): a read view of a number, `true`,
+# `false`, or enum literal lives for the whole program, so a function may
+# return one.
+test "a function returns a view of a literal: `?0`, `?true`, `?.red`", "0 true .red", release: true
+  enum C
+    red
+    green
+
+  fun z() -> ?Int
+    ?0
+
+  fun t() -> ?Bool
+    ?true
+
+  fun r() -> ?C
+    ?.red
+
+  sub main()
+    print(z(), t(), r())
+
+# PR A, CORE sentence 7: `[a, b]` is made in its statement, so a view of it
+# kept past the statement is rejected (as on rig 0.7.5).
+fail "a kept view of a made `[a, b]`", "4:8: a view of the temporary `[a, b]` outlives its statement, which drops it"
+  sub main()
+    a = 1
+    b = 2
+    k = ?[a, b]
+    print(k[0])
