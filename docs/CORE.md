@@ -395,7 +395,8 @@ value.** In a type: a `?T` parameter, field, or element, a name declared
 `?T`, or `@` of a `?@` method. On a value: `?x`, as in `?rr`,
 `for p in ?ps`, or `first(?rs)`. What is read from an established read view
 is one too, with no other `?`: a name bound to it; a field, element, or
-slice of it, through any handle or box on the way (sentence 8); a name a
+slice of it, or the value of an optional it views (`?o ?? d`, `?o?`),
+through any handle or box on the way (sentence 8); a name a
 header binds from it; a call's read-view result when every input the
 result may view (sentence 7) is established; and a value that is one of
 several, as an `if`, `match`, or `??` value is, when each of them is
@@ -672,7 +673,9 @@ cannot reassign `b` while a read view of it is still in use
 **7. A call passes on only the views its signature shows.** A function
 returns a view only of what was passed to it as a view, or of something
 that lives for the whole program: a `Static` (a text literal is one), a
-module constant, or `os.args()`. Its result counts as a view of each
+read view of a number literal (`?0`, `?-1`), `true`, `false`, or an enum
+literal, a module constant, or `os.args()`. A template, `[a, b]`, and
+`n + 1` are made in their statement (§3). Its result counts as a view of each
 argument whose type could hold what it views, or, when the result says
 `from a`, of `a` alone. A method's `from` may also name a path of
 self, as §5 defines one (`from @text`, `from @a.b`), whose type could
@@ -1327,8 +1330,9 @@ written. The exception: a branch whose leaves are all plain data, or a path from
 where a read view goes (`m.get(o ?? 2)`, `f(a if c else b)`,
 `f((p if c else q).x)`, `f(o?)`), is a value made there, and
 the call views a copy of the leaf it gives as a temporary of its
-statement, as it views a call's result. Write no sigil there: `?(o ??
-2)` is rejected. A write view keeps the sigil on each branch.
+statement, as it views a call's result. A `?` written there goes on each
+leaf: `g(?(o ?? 2))` is `g(?o ?? ?2)`, a view of `o`'s value or of `2`. A
+write view keeps the sigil on each branch.
 *(built)*
 
 ```rig
@@ -1627,8 +1631,14 @@ a `T`, the type the view sees, `v` is copied out to match it, as above:
 `m.get(k) ?? 0` is an `Int`, and `m` stays free to change. A fallback
 that is a view, a jump, or a call that never returns leaves the view, and
 so does `none` where an optional view is expected. When the viewed type does not copy, a `T`
-fallback is rejected: make the fallback a view and clone the result, as in
-`+(m.get(k) ?? ?String("none"))`. *(built)*
+leaf made in that statement, on either side of `??` and at any depth (a
+call's result, a constructor, `+d`, `<d`), is viewed there, so the
+result is a view of the value found or of the new one. Read in that
+statement it works: `print(m.get(k) ?? String("none"))`. Kept, it is
+rejected, because a value made in a statement ends with it: write
+`+(m.get(k) ?? String("none"))` for a value of its own. A fallback a
+name holds takes its `?`: `m.get(k) ?? ?d`. *(built*; `+` taking the new
+value without a clone is planned*)*
 
 ```rig
 
@@ -1652,7 +1662,7 @@ sub main()
 ```
 
 ```error
-only a value that copies is copied out of a view, and a `String` owns a resource: make the fallback a view, so the result is one, and clone that for a `String` of its own: `+(m.get("a") ?? ?String("none"))`
+`(m.get("a") ?? String("none"))` may give the new value `String("none")`, and a view of a value made here ends with the statement: write `+(m.get("a") ?? String("none"))` for a value of its own
 ```
 
 ```rig
@@ -1691,6 +1701,36 @@ sub main()
 
 ```error
 cannot change `v` while a read view of it is still in use
+```
+
+**A copy or a kept view.** With `oi: Int?`, `n = ?oi ?? 0` copies: `?oi`
+is a read view of `oi`, and `?? 0` copies the `Int` out of it. `k =
+?(oi ?? 0)` keeps a view of the `Int` in `oi` or of the literal `0` (§3),
+so `oi` stays read-only while `k` is used, whichever one it gives; over
+`?(oa ?? ob ?? 0)` that holds for `oa` and `ob`. *(built)*
+
+```rig
+sub main()
+  oi: Int? = 7
+  n = ?oi ?? 0
+  oi = 5
+  print(n, oi ?? 0)
+```
+
+```output
+7 5
+```
+
+```rig reject
+sub main()
+  oi: Int? = 7
+  k = ?(oi ?? 0)
+  oi = 5
+  print(k)
+```
+
+```error
+cannot reassign `oi` while a read view of it is still in use
 ```
 
 A slice `x[a..b]` is the same view, of

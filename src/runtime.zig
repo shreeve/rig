@@ -1916,6 +1916,17 @@ pub inline fn someViewed(comptime O: type, view: ReadView(O)) ?SomeViewed(O) {
     return somePtr(view);
 }
 
+/// A read view of the value inside the optional `O` that a read view of
+/// it reaches, or null: what `??` and `e?` give where they unwrap a
+/// generic view (`ReadView`) through, one level, as a `ReadView` of the
+/// value inside (a String's bytes for a `String`).
+pub inline fn someView(comptime O: type, view: ReadView(O)) ?ReadView(Payload(O)) {
+    const p = someViewed(O, view) orelse return null;
+    if (comptime Payload(O) == String) return p.bytes();
+    if (comptime ReadView(O) == O) return p;
+    return viewOf(Payload(O), p);
+}
+
 fn SomeViewed(comptime O: type) type {
     return if (ReadView(O) == O) Payload(O) else *const Payload(O);
 }

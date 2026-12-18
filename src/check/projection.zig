@@ -202,9 +202,10 @@ fn locate(slot: *Sexp, parent: Sexp, at: usize, grand: Sexp, gat: usize, target:
 
 /// What a place is read as where `a` says it stands: left as written
 /// where `?x` would mean something else (the object of a path, the
-/// operand of a sigil, an assignment's target, what `??` unwraps, what
-/// a closure captures), a `for`'s source read (`for v in ?x`), the self
-/// of a method, or `?x` anywhere else.
+/// operand of a sigil, an assignment's target, what a closure
+/// captures), a `for`'s source read (`for v in ?x`), the self of a
+/// method, or `?x` anywhere else: what `??` and `e?` unwrap among them,
+/// since unwrapping through a read view is a read (`?h.o ?? d`).
 fn contextOf(self: *Checker, a: At) Context {
     const kind = a.parent.kind() orelse return .value;
     switch (kind) {
@@ -213,9 +214,8 @@ fn contextOf(self: *Checker, a: At) Context {
             return .skip;
         },
         .index, .inst => if (a.at == ir.slot(.member, .object)) return .skip,
-        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .propagate_none, .paren, .spread, .destructure => return .skip,
+        .read, .write, .move, .share, .weak, .box, .drop, .propagate, .paren, .spread, .destructure => return .skip,
         .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .captures => return .skip,
-        .@"??" => if (a.at == ir.slot(.@"??", .left)) return .skip,
         .set => if (a.at == ir.slot(.set, .target)) return .skip,
         .@"for" => if (a.at == ir.slot(.@"for", .source)) {
             const mode = a.parent.items()[ir.slot(.@"for", .mode)];
@@ -866,10 +866,11 @@ fn redundant(self: *Checker, read: Sexp, operand: Sexp, ty: TypeId) Error!bool {
 /// part is held by a name or is a part of one: a branch of values made
 /// there is a temporary, viewed as it is. A part already a view, a jump,
 /// `none`, a type's or module's name, and a function are left as written;
-/// so is what `??`, `e?`, `e!`, and `catch` unwrap, an optional's or a
-/// result's value, which no `?` spells (one whose type is a read view
-/// needs none: `ViewCheck.viewsBranch`). `kind` is the view's: a write
-/// view takes its `!` on each branch as written.
+/// so is the result `catch` or `e!` takes, a call's value. The parts of
+/// `??` and `e?` are reached too: `?(o ?? d)` is `?o ?? ?d`, and `?(o?)`
+/// is `(?o)?`, since unwrapping through a read view is a read
+/// (`ExprCheck.unwrapThrough`). `kind` is the view's: a write view takes
+/// its `!` on each branch as written.
 pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!void {
     if (!sema.projection or kind != .read or operand != .list) return;
     const root = branchRoot(operand);
@@ -903,20 +904,34 @@ pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const Type
 }
 
 /// The `?` on each part of `root` (`distribute`): `written` when the
-/// program wrote it over the branch, so it counts as written there.
+/// program wrote it over the branch, so it counts as written there. The
+/// parts are the leaves the loan and keep checks see (`sema.eachYieldedLeaf`).
 fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
-    var slots: std.ArrayList(*Sexp) = .empty;
-    defer slots.deinit(self.ctx.allocator);
-    try partSlots(self, root, &slots);
-    var held = false;
-    for (slots.items) |s| switch (partKind(self, s.*)) {
-        .held => held = true,
-        .made, .keep => {},
+    const Parts = struct {
+        c: *Checker,
+        slots: std.ArrayList(*Sexp) = .empty,
+        unwraps: std.ArrayList(Sexp) = .empty,
+        held: bool = false,
+        pub fn join(v: *@This(), node: Sexp) Error!void {
+            if (node.isKind(.@"??") or node.isKind(.propagate_none)) try v.unwraps.append(v.c.ctx.allocator, node);
+        }
+        pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
+            // A result `catch` or `e!` takes is a call's value: no `?` goes on it.
+            const kind = if (!sema.spreadsTo(via)) .keep else partKind(v.c, s.*);
+            if (kind == .keep) return;
+            if (kind == .held) v.held = true;
+            try v.slots.append(v.c.ctx.allocator, s);
+        }
     };
-    if (!held) return;
+    var parts: Parts = .{ .c = self };
+    defer parts.slots.deinit(self.ctx.allocator);
+    defer parts.unwraps.deinit(self.ctx.allocator);
+    var at = root;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &parts);
+    if (!parts.held) return;
+    if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
-    for (slots.items) |s| {
-        if (partKind(self, s.*) == .keep) continue;
+    for (parts.slots.items) |s| {
         const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
         s.* = read;
         if (written) {
@@ -925,9 +940,10 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
     }
 }
 
-/// The value that is one of its parts (`a if c else b`, a `match`) a
-/// view of `operand` views, or a field, element, or method call of one
-/// does; `.nil` for none.
+/// The value that is one of its parts (`a if c else b`, a `match`, and
+/// where the `?` is written, `a ?? b`, `e catch h`, `e?`) a view of
+/// `operand` views, or a field, element, or method call of one does;
+/// `.nil` for none.
 fn branchRoot(operand: Sexp) Sexp {
     var e = operand;
     while (true) {
@@ -937,7 +953,7 @@ fn branchRoot(operand: Sexp) Sexp {
             e = ir.Member.object(ir.Call.callee(e));
         } else break;
     }
-    return if (spreads(e)) e else .nil;
+    return if (spreads(e) or e.isKind(.@"??") or e.isKind(.@"catch") or e.isKind(.propagate_none)) e else .nil;
 }
 
 /// Whether a `?` over `e` goes on to its parts: an `if` with an `else`,
@@ -945,33 +961,6 @@ fn branchRoot(operand: Sexp) Sexp {
 pub fn spreads(e: Sexp) bool {
     if (e.isKind(.match)) return true;
     return e.isKind(.@"if") and ir.If.@"else"(e) != .nil;
-}
-
-/// The slots of the values `node`, an `if` or a `match`, may give: each
-/// branch's or arm's tail, through blocks and through an `if` or a
-/// `match` there.
-fn partSlots(self: *Checker, node: Sexp, out: *std.ArrayList(*Sexp)) Error!void {
-    const items = @constCast(node.list.items());
-    if (node.isKind(.@"if")) {
-        try tailSlot(self, &items[ir.slot(.@"if", .then)], out);
-        try tailSlot(self, &items[ir.slot(.@"if", .@"else")], out);
-        return;
-    }
-    for (items[ir.restSlot(.match, .arms)..]) |arm| {
-        if (!arm.isKind(.arm)) continue;
-        try tailSlot(self, &@constCast(arm.list.items())[ir.slot(.arm, .body)], out);
-    }
-}
-
-fn tailSlot(self: *Checker, slot: *Sexp, out: *std.ArrayList(*Sexp)) Error!void {
-    var s = slot;
-    while (s.isKind(.block)) {
-        const items = @constCast(s.list.items());
-        if (items.len < 2) return;
-        s = &items[items.len - 1];
-    }
-    if (spreads(s.*)) return partSlots(self, s.*, out);
-    try out.append(self.ctx.allocator, s);
 }
 
 /// What a part a `?` goes on to is: a value a name holds, or a part of
@@ -983,7 +972,7 @@ fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
     switch (sema.handsOver(self.ctx, part).kind) {
         .jump, .none, .view => return .keep,
         .made => return .made,
-        // What `??`, `e?`, `e!`, and `catch` unwrap keeps its spelling.
+        // A branching value is walked to its leaves (`spread`).
         .branches => return .keep,
         .place, .part_of_made => {},
     }

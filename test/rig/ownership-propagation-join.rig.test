@@ -171,7 +171,7 @@ test "d1 bare: a join of a read view and a moved owner, used", ''', release: tru
 # PR B. Soundness review, required case: a made `catch` left that fails
 # and succeeds in one used join, bare, with a read-view fallback (g7's
 # program, a type error today).
-test "a bare made `catch` left that fails and succeeds, with a view fallback, used", ''', release: true, known: "expected `R`, got `?R`"
+test "a bare made `catch` left that fails and succeeds, with a view fallback, used", ''', release: true
   made
   drop made
   dee
@@ -202,7 +202,7 @@ test "a bare made `catch` left that fails and succeeds, with a view fallback, us
 
 # PR B. Soundness review, required case g8, bare: a made optional left of
 # `??` with a read-view fallback, used.
-test "g8: a bare made optional left of `??` with a view fallback, used", ''', release: true, known: "expected `R`, got `?R`"
+test "g8: a bare made optional left of `??` with a view fallback, used", ''', release: true
   made
   drop made
   dee
@@ -250,7 +250,7 @@ test "`+` of a made value of a type with no clone takes it", ''', release: true,
 # PR B. Decision 5 (c9): in a generic body, a `T` without `T: Copy`
 # unwraps through a view as `?T`, never a copy. An unwrap: if PR A turns it
 # green, PR A takes the mark off (the lead's decision 8).
-test "a generic `??` through a view of a `T?` gives a `?T`", ''', release: true, known: "`fun g[T]` copies a `T`"
+test "a generic `??` through a view of a `T?` gives a `?T`", ''', release: true
   3
   s
 '''

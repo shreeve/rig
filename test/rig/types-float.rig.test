@@ -113,6 +113,19 @@ code "float min emit", "@as(f64, @min(x, @as(f64, 2.0)))", "rig.totalOrder(x, @a
   x = 1.5
   print(min(x, 2.0), x.total_order(?2.0))
 
+test "total order of viewed float literals", release: true, '''
+  .greater .less .greater .greater .equal
+  1.5 0.0 .equal .equal
+'''
+  # A viewed float literal (`?2.0`, `?-0.0`) is a constant of its type,
+  # written as the bare literal is: NaN sorts above every number, and
+  # -0.0 below 0.0.
+  nan = Float.nan
+  z = -0.0
+  x = 1.5
+  print(nan.total_order(?2.0), z.total_order(?0.0), (0.0).total_order(?-0.0), x.total_order(?-2.5), x.total_order(?1.5))
+  print(min(x, 2.0), max(z, 0.0), nan.total_order(?Float.nan), z.total_order(?-0.0))
+
 test "num bound compares", "2.5 3 2.5 3 true"
   # A `T: Num` (or `Integer`, or `Signed`, which imply it) is compared
   # with `<`, `<=`, `>`, and `>=`, as a number is: IEEE 754's order for

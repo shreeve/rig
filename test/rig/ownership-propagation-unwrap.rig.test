@@ -21,7 +21,7 @@
 # ---- accepted: views of an owned optional's value
 
 # PR A. Design 2.3: `k = ?(o ?? d).name` loans `o` (whole) and `d`.
-test "a written `?` over `??` of an owned optional keeps a view of its value", ''', release: true, known: "cannot make a view of `o ?? d`"
+test "a written `?` over `??` of an owned optional keeps a view of its value", ''', release: true
   oh
   dee
 '''
@@ -38,7 +38,7 @@ test "a written `?` over `??` of an owned optional keeps a view of its value", '
     print(j)
 
 # PR A. Design 2.3: the per-leaf spelling is the same program.
-test "a `?` on each leaf of `??` of an owned optional", ''', release: true, known: "a view cannot give up the resource inside it"
+test "a `?` on each leaf of `??` of an owned optional", ''', release: true
   oh
   dee
 '''
@@ -56,7 +56,7 @@ test "a `?` on each leaf of `??` of an owned optional", ''', release: true, know
 
 # PR A. Design 2.3: `v = ?o` / `w = v ?? ?d`; a view of an optional,
 # unwrapped later, is a view of its value.
-test "a view of an owned optional held in a name, unwrapped later", ''', release: true, known: "a view cannot give up the resource inside it"
+test "a view of an owned optional held in a name, unwrapped later", ''', release: true
   oh
   dee
 '''
@@ -76,7 +76,7 @@ test "a view of an owned optional held in a name, unwrapped later", ''', release
 
 # PR A. Design 2.3 (o6, p3): an optional field read through a read view,
 # with a view fallback: every leaf is established, so no `?` is needed.
-test "an optional field through a read view, with a view fallback, kept bare", ''', release: true, known: "expected `R`, got `?R`"
+test "an optional field through a read view, with a view fallback, kept bare", ''', release: true
   oh
   arr
 '''
@@ -99,7 +99,7 @@ test "an optional field through a read view, with a view fallback, kept bare", '
 
 # PR A. Design 2.3 (o5): `e?` through a view of an optional; `none`
 # returns `none` before anything is kept.
-test "`e?` through a view of an optional gives an optional view result", ''', release: true, known: "a view cannot give up the resource inside it"
+test "`e?` through a view of an optional gives an optional view result", ''', release: true
   oh
   none
 '''
@@ -122,7 +122,7 @@ test "`e?` through a view of an optional gives an optional view result", ''', re
       print("none")
 
 # PR A. Owner page row (t08): `n = u.nick?` in a `-> Int?` function.
-test "`u.nick?` through a read view parameter", ''', release: true, known: "`u.nick` owns a `String?`"
+test "`u.nick?` through a read view parameter", ''', release: true
   3
   -1
 '''
@@ -141,7 +141,7 @@ test "`u.nick?` through a read view parameter", ''', release: true, known: "`u.n
     print(nick_len(?b) ?? -1)
 
 # PR A. Owner page row (t07b): `u.nick ?? u.name` is a `?String`, no mark.
-test "an optional field or a field, both through a read view", ''', release: true, known: "expected `String`, got `?String`"
+test "an optional field or a field, both through a read view", ''', release: true
   ada
   Bob
 '''
@@ -161,7 +161,7 @@ test "an optional field or a field, both through a read view", ''', release: tru
 
 # PR A. Design 2.3 (t07c): a literal is static data, so `u.nick ?? "friend"`
 # is a `?String`.
-test "an optional field through a read view, with a literal fallback", ''', release: true, known: "`u.nick` owns a `String?`"
+test "an optional field through a read view, with a literal fallback", ''', release: true
   ada
   friend
 '''
@@ -180,7 +180,7 @@ test "an optional field through a read view, with a literal fallback", ''', rele
     greet(?b)
 
 # PR A. Design 2.3: `k = ?(so ?? "none")` with an owned `so: String?`.
-test "a view of an owned optional String, or of a literal", ''', release: true, known: "cannot make a view of `so ??"
+test "a view of an owned optional String, or of a literal", ''', release: true
   some
   none
 '''
@@ -194,7 +194,7 @@ test "a view of an owned optional String, or of a literal", ''', release: true, 
 
 # PR A. Design 2.3, decision 3 (c3, e4): every literal is static data, so
 # `?(oi ?? 0)` keeps a `?Int` view of `oi`'s value or of the constant `0`.
-test "a view of an owned optional Int, or of the literal 0", "7 0", release: true, known: "cannot make a view of `oi ?? 0`"
+test "a view of an owned optional Int, or of the literal 0", "7 0", release: true
   sub main()
     oi: Int? = 7
     on: Int? = none
@@ -203,7 +203,7 @@ test "a view of an owned optional Int, or of the literal 0", "7 0", release: tru
     print(k, j)
 
 # PR A. Design 2.3 (e4): `?(x if c else 0)` views `x` or the constant `0`.
-test "a view of a local Int, or of the literal 0, through a branch", "3 0", release: true, known: "a view of the temporary `x if c else 0` outlives its statement"
+test "a view of a local Int, or of the literal 0, through a branch", "3 0", release: true
   sub main()
     x = 3
     c = x > 1
@@ -214,7 +214,7 @@ test "a view of a local Int, or of the literal 0, through a branch", "3 0", rele
 # PR A. Soundness review, required case (the made `catch` left both ways),
 # written spelling: a `?` over `catch` is a `?` on each leaf; the made
 # value is viewed for its statement and dropped at its end.
-test "a written `?` over a made `catch` left that fails and succeeds, with a view fallback", ''', release: true, known: "expected `R`, got `?R`"
+test "a written `?` over a made `catch` left that fails and succeeds, with a view fallback", ''', release: true
   made
   drop made
   dee
@@ -246,7 +246,7 @@ test "a written `?` over a made `catch` left that fails and succeeds, with a vie
 # PR A. Soundness review, required case g8, written spelling: a made
 # optional left of `??` with a view fallback; `mk` runs once per call and
 # its value drops at the statement's end, only on its path.
-test "a written `?` over a made optional left of `??` with a view fallback", ''', release: true, known: "expected `R`, got `?R`"
+test "a written `?` over a made optional left of `??` with a view fallback", ''', release: true
   made
   drop made
   dee
@@ -275,7 +275,7 @@ test "a written `?` over a made optional left of `??` with a view fallback", '''
 # PR A. Design 2.3, one level per unwrap: `o: (R?)?` unwrapped once is a
 # `?(R?)` (a view of the inner optional, whose fallback is a view of an
 # optional place), and again a `?R`.
-test "a nested optional unwrapped one level at a time", "oh", release: true, known: "a view cannot give up the resource inside it"
+test "a nested optional unwrapped one level at a time", "oh", release: true
   obj R
     name: String
 
@@ -289,7 +289,7 @@ test "a nested optional unwrapped one level at a time", "oh", release: true, kno
 
 # PR A. Design 2.3, the same with the outer level `none`: the first
 # fallback, a view of an optional place, is taken.
-test "a nested optional that is `none`, unwrapped through a view of an optional place", "dee", release: true, known: "a view cannot give up the resource inside it"
+test "a nested optional that is `none`, unwrapped through a view of an optional place", "dee", release: true
   obj R
     name: String
 
@@ -304,7 +304,7 @@ test "a nested optional that is `none`, unwrapped through a view of an optional 
 # PR A. Design section 4, the `e?` early-return row: `?(o?).name` of an
 # owned optional; on `none` the function returns before anything is kept,
 # and a `defer` still runs once on each path.
-test "`?(o?)` of an owned optional, with a defer, on both paths", ''', release: true, known: "cannot make a view of `o?`"
+test "`?(o?)` of an owned optional, with a defer, on both paths", ''', release: true
   defer
   2
   defer
@@ -327,7 +327,7 @@ test "`?(o?)` of an owned optional, with a defer, on both paths", ''', release: 
 
 # PR A. Design section 4, the handle row: `?(s.o ?? d)` through a shared
 # handle is read as `?s.name` is (no alias can assign through it).
-test "a view of an optional field through a shared handle", ''', release: true, known: "cannot make a view of `s.o ?? d`"
+test "a view of an optional field through a shared handle", ''', release: true
   oh
   dee
 '''
@@ -352,7 +352,7 @@ test "a view of an optional field through a shared handle", ''', release: true, 
 # no clone), so that each record drops once is checked by the sanitizer
 # alone. The "taken as made" half is PR B's decision 4 and cannot be
 # observed here.
-test "M3's fix: `+` over `??` clones a cached record and takes a loaded one", ''', release: true, known: "would copy out the `R` that `cache.get(1)` views"
+test "M3's fix: `+` over `??` clones a cached record and takes a loaded one", ''', release: true
   cached
   load
   fresh
@@ -376,7 +376,7 @@ test "M3's fix: `+` over `??` clones a cached record and takes a loaded one", ''
 
 # PR A. Trap: a made fallback viewed in its own statement only is
 # accepted, and dropped at the statement's end (statement-scoped view).
-test "a written `?` over a made String fallback, used in its statement", ''', release: true, known: "cannot make a view of `so ??"
+test "a written `?` over a made String fallback, used in its statement", ''', release: true
   some
   none
 '''
@@ -388,7 +388,7 @@ test "a written `?` over a made String fallback, used in its statement", ''', re
 
 # PR A. Usability task 4: a cached record or a loaded one, used in its
 # statement; `load` runs only on a miss.
-test "a `??` of a cached record or a loaded one, used", ''', release: true, known: "would copy out the `R` that `cache.get(1)` views"
+test "a `??` of a cached record or a loaded one, used", ''', release: true
   cached
   load
   fresh
@@ -408,7 +408,7 @@ test "a `??` of a cached record or a loaded one, used", ''', release: true, know
 
 # PR A. Usability task 2, M1's view fix (the M1 case is in the join file):
 # a view from a Map, or an owner fallback, kept with the `?` written.
-test "M1's fix: a written `?` over `??` of a Map's value view and an owner", ''', release: true, known: "would copy out the `P` that `people.get(1)` views"
+test "M1's fix: a written `?` over `??` of a Map's value view and an owner", ''', release: true
   ada
   guest
 '''
@@ -425,7 +425,7 @@ test "M1's fix: a written `?` over `??` of a Map's value view and an owner", '''
     print(q.name)
 
 # PR A. Decision 3: every literal is static data, `true` too.
-test "a view of an owned optional Bool, or of the literal `true`", "true false", release: true, known: "cannot make a view of `ob ?? true`"
+test "a view of an owned optional Bool, or of the literal `true`", "true false", release: true
   sub main()
     ob: Bool? = none
     oc: Bool? = false
@@ -434,7 +434,7 @@ test "a view of an owned optional Bool, or of the literal `true`", "true false",
     print(k, j)
 
 # PR A. Decision 3: an enum literal is static data.
-test "a view of an owned optional enum, or of an enum literal", "green red", release: true, known: "cannot make a view of `oe ?? Color.red`"
+test "a view of an owned optional enum, or of an enum literal", ".green .red", release: true
   enum Color
     red
     green
@@ -448,7 +448,7 @@ test "a view of an owned optional enum, or of an enum literal", "green red", rel
 
 # PR A. M3's fix for the kept g8 compiles: `+` over the join clones the
 # view leaf and takes the made one.
-test "M3's fix: `+` over a made optional left of `??` with a view fallback", ''', release: true, known: "expected `R`, got `?R`"
+test "M3's fix: `+` over a made optional left of `??` with a view fallback", ''', release: true
   made
   dee
 '''
@@ -587,7 +587,7 @@ test "M3's fix: `+` over `??` of an owned optional String and a made one", "none
 # ---- rejected: what the view loans, and made leaves kept
 
 # PR A. Design 2.3: moving `o` while a view of its value is used.
-fail "a view of an owned optional's value, then the optional moved", "cannot move `o` while a read view of it is still in use", known: "cannot make a view of `o ?? d`"
+fail "a view of an owned optional's value, then the optional moved", "cannot move `o` while a read view of it is still in use"
   obj R
     name: String
 
@@ -599,7 +599,7 @@ fail "a view of an owned optional's value, then the optional moved", "cannot mov
     print(k, (x ?? d).name)
 
 # PR A. Design 2.3: `o = none` while a view of its value is used (n3).
-fail "a view of an owned optional's value, then the optional set to none", "cannot reassign `o` while a read view of it is still in use", known: "cannot make a view of `o ?? d`"
+fail "a view of an owned optional's value, then the optional set to none", "cannot reassign `o` while a read view of it is still in use"
   obj R
     name: String
 
@@ -612,7 +612,7 @@ fail "a view of an owned optional's value, then the optional set to none", "cann
 
 # PR A. Design 2.3: a write view of the optional while a view of its value
 # is used.
-fail "a view of an owned optional's value, then a write view of the optional", "`o` while a read view of it is still in use", known: "cannot make a view of `o ?? d`"
+fail "a view of an owned optional's value, then a write view of the optional", "`o` while a read view of it is still in use"
   obj R
     name: String
 
@@ -628,7 +628,7 @@ fail "a view of an owned optional's value, then a write view of the optional", "
 
 # PR A. Design 2.3: the end of `o`'s scope while a view of its value is
 # used.
-fail "a view of an owned optional's value kept past the optional's scope", "`o` is dropped here, at the end of its scope, while a read view of it is still in use", known: "cannot make a view of `o ?? d`"
+fail "a view of an owned optional's value kept past the optional's scope", "`o` is dropped here, at the end of its scope, while a read view of it is still in use"
   obj R
     name: String
 
@@ -642,7 +642,7 @@ fail "a view of an owned optional's value kept past the optional's scope", "`o` 
     print(k)
 
 # PR A. Trap: the kept view loans every leaf, the fallback too.
-fail "a view through `??`, then its owner fallback reassigned", "cannot reassign `d` while a read view of it is still in use", known: "cannot make a view of `o ?? d`"
+fail "a view through `??`, then its owner fallback reassigned", "cannot reassign `d` while a read view of it is still in use"
   obj R
     name: String
 
@@ -655,7 +655,7 @@ fail "a view through `??`, then its owner fallback reassigned", "cannot reassign
 
 # PR A. Trap: `?(oi ?? 0)` is a view, not a copy (decision 3), so `oi` is
 # loaned while `k` is used.
-fail "a view of an owned optional Int, then the optional reassigned", "cannot reassign `oi` while a read view of it is still in use", known: "cannot make a view of `oi ?? 0`"
+fail "a view of an owned optional Int, then the optional reassigned", "cannot reassign `oi` while a read view of it is still in use"
   sub main()
     oi: Int? = 7
     k = ?(oi ?? 0)
@@ -663,7 +663,7 @@ fail "a view of an owned optional Int, then the optional reassigned", "cannot re
     print(k)
 
 # PR A. Trap: `?(x if c else 0)` views `x` on one path, so `x` is loaned.
-fail "a view of a local Int or a literal, then the Int reassigned", "cannot reassign `x` while a read view of it is still in use", known: "a view of the temporary `x if c else 0`"
+fail "a view of a local Int or a literal, then the Int reassigned", "cannot reassign `x` while a read view of it is still in use"
   sub main()
     x = 3
     c = x > 1
@@ -673,7 +673,7 @@ fail "a view of a local Int or a literal, then the Int reassigned", "cannot reas
 
 # PR A. Soundness review, required case c1, new spelling: a List that
 # grows under a view of its optional element's value.
-fail "a view through `??` of a List's optional element, then the List grows", "cannot change `xs` while a read view of it is still in use", known: "cannot make a view of `xs[0] ?? d`"
+fail "a view through `??` of a List's optional element, then the List grows", "cannot change `xs` while a read view of it is still in use"
   obj R
     name: String
 
@@ -688,8 +688,10 @@ fail "a view through `??` of a List's optional element, then the List grows", "c
     print(k)
 
 # PR A. Soundness review, required case c2, new spelling: a Map's optional
-# value unwrapped two levels, then the Map grows.
-fail "a view through two `??` of a Map's optional value, then the Map grows", "cannot change `m` while a read view of it is still in use", known: "a view cannot give up the resource inside it"
+# value unwrapped two levels, then the Map grows. A call's result given an
+# owner bare is not an established view (CORE §4, docs/CORE.md:399-402,
+# 416-418), so the `?` goes on `m.get`, as the review's probe c2.rig does.
+fail "a view through two `??` of a Map's optional value, then the Map grows", "cannot change `m` while a read view of it is still in use"
   obj R
     name: String
 
@@ -698,7 +700,7 @@ fail "a view through two `??` of a Map's optional value, then the Map grows", "c
     !m.put(String("a"), R(name: String("oh")))
     dd: R? = none
     d = R(name: String("dee"))
-    k = ((m.get("a") ?? ?dd) ?? ?d).name
+    k = ((?m.get("a") ?? ?dd) ?? ?d).name
     !m.put(String("b"), none)
     !m.put(String("c"), none)
     !m.put(String("d"), none)
@@ -706,7 +708,7 @@ fail "a view through two `??` of a Map's optional value, then the Map grows", "c
 
 # PR A. Soundness review, required case c4, new spelling: `reset(!w)`
 # while a view through `??` of `w.o` is used.
-fail "a view through `??` of a write view's optional field, then the write view used", "cannot change `w` while a read view of `w.o`", known: "expected `R`, got `?R`"
+fail "a view through `??` of a write view's optional field, then the write view used", "cannot change `w` while a read view of `w.o`"
   obj R
     name: String
 
@@ -728,7 +730,7 @@ fail "a view through `??` of a write view's optional field, then the write view 
 
 # PR A. Design 2.3, M3 with a `?` written: a kept view of a made fallback.
 # The design gives the text; the fix is pinned.
-fail "M3: a kept view of a made String fallback", "write `+(so ?? String(\"none\"))` for a value of its own", known: "cannot make a view of `so ??"
+fail "M3: a kept view of a made String fallback", "write `+(so ?? String(\"none\"))` for a value of its own"
   sub main()
     so: String? = none
     k = ?(so ?? String("none"))
@@ -736,7 +738,7 @@ fail "M3: a kept view of a made String fallback", "write `+(so ?? String(\"none\
 
 # PR A. Owner page and design 2.3, M3: `rec = cache.get(k) ?? load(k)`,
 # kept, offers the `+` over the whole join.
-fail "M3: a kept `??` of a cached record or a loaded one", "`(cache.get(1) ?? load(1))` may give the new value `load(1)`", "write `+(cache.get(1) ?? load(1))` for a value of its own", known: "would copy out the `R` that `cache.get(1)` views"
+fail "M3: a kept `??` of a cached record or a loaded one", "`(cache.get(1) ?? load(1))` may give the new value `load(1)`", "write `+(cache.get(1) ?? load(1))` for a value of its own"
   obj R
     name: String
 
@@ -752,7 +754,7 @@ fail "M3: a kept `??` of a cached record or a loaded one", "`(cache.get(1) ?? lo
 # PR A. Design 2.4, M3 for a type with no clone: no code to paste; the
 # message names the `if cache.get(k) as c` form. Only the stable parts are
 # pinned (the design elides the rest with "...").
-fail "M3: a kept `??` of a cached or loaded record that has no clone", "has no clone", "`if cache.get(1) as c`", known: "would copy out the `R` that `cache.get(1)` views"
+fail "M3: a kept `??` of a cached or loaded record that has no clone", "has no clone", "`if cache.get(1) as c`"
   obj R
     name: String
 
@@ -770,7 +772,7 @@ fail "M3: a kept `??` of a cached or loaded record that has no clone", "has no c
 
 # PR A. Trap: a made optional left kept through a view fallback (g8,
 # kept), with the `?` written: M3's with-`?` text, as its siblings pin.
-fail "M3: a made optional left of `??` with a view fallback, kept", "a view of the temporary `mk(some)` outlives its statement", "write `+(mk(some) ?? r).name` for a value of its own", known: "expected `R`, got `?R`"
+fail "M3: a made optional left of `??` with a view fallback, kept", "a view of the temporary `mk(some)` outlives its statement", "write `+(mk(some) ?? r).name` for a value of its own"
   obj R
     name: String
 
@@ -802,4 +804,667 @@ fail "a view through `??` of an optional element inside a cell", "cannot read or
     b = B(hc: *Cell(rs))
     d = R(name: String("dee"))
     k = ?(b.hc[0] ?? d).name
+    print(k)
+
+# ---- round 2: the tests CORE-076-A's text rests on (core076a/FINAL.md, T1-T8)
+
+# PR A, T1 (the lead's decision (a), round 2). A binding of a join that
+# no `?(...)` is written over reads a read view of a scalar through and
+# binds the scalar (src/check/stmt.zig:886, Core sentence 1), so
+# `k = ?oi ?? ?0` copies, as `k = ?a if c else ?b` does on main: it is
+# consistent with `if`; the general split is an open question for B/C.
+test "T1: a hand-spelled `?oi ?? ?0` bound copies, as a hand-spelled `if` does", "7", release: true
+  sub main()
+    oi: Int? = 7
+    k = ?oi ?? ?0
+    oi = 5
+    print(k)
+
+# PR A, T1. A `?` over `??` where a call's read view goes: a view of `o`'s
+# value or of `2` (CORE §3, as FINAL.md changes it).
+test "T1: `g(?(o ?? 2))` views `o`'s value or the literal", "8 3 8", release: true
+  fun g(x: ?Int) -> Int
+    x + 1
+
+  sub main()
+    o: Int? = 7
+    n: Int? = none
+    print(g(?(o ?? 2)), g(?(n ?? 2)), g(?o ?? ?2))
+
+# PR A, T3. A kept `??` whose fallback is moved in the statement: `<d` is a
+# value made there (the shape that would dangle), so M3.
+fail "T3: a kept `??` of a Map's value view and a moved owner", "`(m.get(\"a\") ?? <d)` may give the new value `<d`", "write `+(m.get(\"a\") ?? <d)` for a value of its own"
+  sub main()
+    m = Map[String, String]()
+    d = String("d")
+    k = m.get("a") ?? <d
+    print(k)
+
+# PR A, T3. The same with a clone made in the statement.
+fail "T3: a kept `??` of a Map's value view and a clone", "`(m.get(\"a\") ?? +d)` may give the new value `+d`"
+  sub main()
+    m = Map[String, String]()
+    d = String("d")
+    k = m.get("a") ?? +d
+    print(k)
+
+# PR A, T3. Nested: the inner `??`'s made fallback ends with the statement.
+fail "T3: a kept nested `??` with a made String last", "may give the new value `String(\"x\")`"
+  sub main()
+    m = Map[String, String]()
+    k = ?m.get("a") ?? ?m.get("b") ?? String("x")
+    print(k)
+
+# PR A, T3 (the soundness veteran's shape). A made optional left with a
+# view fallback, kept: M3.
+fail "T3: a kept `mk() ?? ?d`", "`(mk() ?? ?d)` may give the new value `mk()`"
+  obj R
+    name: String
+
+  fun mk() -> R?
+    none
+
+  sub main()
+    d = R(name: String("d"))
+    k = mk() ?? ?d
+    print(k.name)
+
+# PR A, T4. `?(oa ?? ob ?? 0)` views `oa`'s value, `ob`'s, or `0`: each
+# optional stays read-only while the view is used.
+test "T4: a view through two `??` of owned optional Ints", "4", release: true
+  sub main()
+    oa: Int? = none
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    print(k)
+
+fail "T4: a view through two `??`, then the first optional reassigned", "cannot reassign `oa` while a read view of it is still in use"
+  sub main()
+    oa: Int? = 3
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    oa = 9
+    print(k)
+
+fail "T4: a view through two `??`, then the second optional reassigned", "cannot reassign `ob` while a read view of it is still in use"
+  sub main()
+    oa: Int? = none
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    ob = 9
+    print(k)
+
+# PR A, T4. The loan is on the whole optional, `none` or not.
+fail "T4: a view of an owned optional Int that is none, then it is set", "cannot reassign `on` while a read view of it is still in use"
+  sub main()
+    on: Int? = none
+    j = ?(on ?? 0)
+    on = 5
+    print(j)
+
+# PR A, T5. Taking is not reading: a `??` that may view a Map's String is
+# no String to push or to pass where an owner goes.
+fail "T5: a `??` of a Map's value view and a made String pushed", "expected `String`, got `?String`"
+  sub main()
+    m = Map[String, String]()
+    v = List[String]()
+    !v.push(m.get("a") ?? String("none"))
+    print(v.len)
+
+fail "T5: a `??` of a Map's value view passed as an owner beside `!m`", "expected `String`, got `?String`"
+  sub f(s: String, m: !Map[String, String])
+    print(s)
+
+  sub main()
+    m = Map[String, String]()
+    f(m.get("a") ?? String("none"), !m)
+
+# PR A, T5 (the soundness veteran's shape). A view through `??` is no `R`
+# to push.
+fail "T5: a view through `??` of an owned optional pushed", "expected `R`, got `?R`"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = none
+    d = R(name: String("d"))
+    v = List[R]()
+    !v.push(?(o ?? d))
+    print(v.len)
+
+# PR A, T6. Every number, `true`/`false`, and enum literal is static data:
+# a view of one is a constant, kept past its statement.
+test "T6: views of literals kept: a negative Int, a Float, a negative Float", "-1 2.5 -2.5", release: true
+  sub main()
+    oi: Int? = none
+    of: Float? = none
+    a = ?(oi ?? -1)
+    b = ?(of ?? 2.5)
+    c = ?(of ?? -2.5)
+    print(a, b, c)
+
+test "T6: a view of an owned optional enum or a bare enum literal, kept", ".red .green", release: true
+  enum C
+    red
+    green
+
+  sub main()
+    o: C? = none
+    g: C? = C.green
+    k = ?(o ?? .red)
+    j = ?(g ?? .red)
+    print(k, j)
+
+test "T6: a bare enum literal viewed where a view of the enum is expected", ".red", release: true
+  enum C
+    red
+    green
+
+  sub main()
+    k: ?C = ?.red
+    print(k)
+
+# PR A, T6. A value computed in the statement is no literal: M3.
+fail "T6: a kept view of `n + 1` through `??`", "a view of the temporary `n + 1` outlives its statement", "write `+(o ?? n + 1)` for a value of its own"
+  sub main()
+    o: Int? = none
+    n = 3
+    k = ?(o ?? n + 1)
+    print(k)
+
+# PR A, T6 (the soundness veteran's shape). A template is made where it
+# stands, and stands only where text is written.
+fail "T6: a template as a kept `??` fallback", "a template stands where text is written"
+  sub main()
+    o: String? = none
+    x = 3
+    k = ?(o ?? `n{x}`)
+    print(k)
+
+# PR A, T7. A Map's value view or a made String, read in its statement,
+# where the Map finds and misses.
+test "T7: a `??` of a Map's value view and a made String, printed", "ay none", release: true
+  sub main()
+    m = Map[String, String]()
+    !m.put(String("a"), String("ay"))
+    print(m.get("a") ?? String("none"), m.get("b") ?? String("none"))
+
+# ---- the independent review (round 2): H1, a made `catch` left
+
+# PR A (design §4 (iii) and the §4 table's made-fallback row; §5.2). The
+# value a made `catch` left gives, viewed (this file's written case and
+# the join file's bare one, used), is its statement's temporary, as
+# `?mk() ?? r`'s is: kept, returned, or stored, its view outlives it. An
+# `R` has no clone, so M3 names no fix to paste.
+fail "H1: a kept bare `mk() catch r`", "15:7: `(mk(ok) catch r)` may give the new value `mk(ok)`, and a view of a value made here ends with the statement, and an `R` has no clone: use each where it is made"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub show(r: ?R, ok: Bool)
+    k = mk(ok) catch r
+    print("after")
+    print(k.name)
+
+  sub main()
+    d = R(name: String("dee"))
+    show(?d, true)
+    show(?d, false)
+
+fail "H1: a kept `?(mk() catch r).name`", "15:9: a view of the temporary `mk(ok)` outlives its statement, which drops it, and an `R` has no clone: use each where it is made"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub show(r: ?R, ok: Bool)
+    k = ?(mk(ok) catch r).name
+    print("after")
+    print(k)
+
+  sub main()
+    d = R(name: String("dee"))
+    show(?d, true)
+
+fail "H1: a returned bare `mk() catch r`", "15:3: cannot return a view of `mk(ok)`, which belongs to this function"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  fun pick(r: ?R, ok: Bool) -> ?R from r
+    mk(ok) catch r
+
+  sub main()
+    d = R(name: String("dee"))
+    print(pick(?d, true).name)
+
+fail "H1: a pushed bare `mk() catch r`", "15:3: cannot let this call store a view of `mk(true)` in `xs`: `xs` outlives it"
+  error E
+    bad
+
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mk(ok: Bool) -> R!
+    return E.bad if not ok
+    R(name: String("made"))
+
+  sub fill(r: ?R, xs: !List[?R])
+    !xs.push(mk(true) catch r)
+
+  sub main()
+    d = R(name: String("dee"))
+    xs = List[?R]()
+    fill(?d, !xs)
+    print(xs[0].name)
+
+# ---- the independent review (round 2): H2, accepted on main, unchanged
+
+# PR A, unchanged (ACCEPTANCE §5, "nothing accepted today is rejected";
+# design §1 sentence 1, §2.1: a used mixed join needs no mark). A `??`
+# whose left is reached through a read view and whose fallback a name
+# owns, used where it stands: each leaf viewed in place.
+test "H2: `(h.o ?? d).name` with `h: ?H` and a local owner `d`, used", "dee\noh", release: true
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub f(h: ?H)
+    d = R(name: String("dee"))
+    print((h.o ?? d).name)
+
+  sub main()
+    h = H(o: none)
+    f(?h)
+    g = H(o: R(name: String("oh")))
+    f(?g)
+
+test "H2: `(h.o ?? d).name` with an owner parameter `d`, used", "dee", release: true
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub f(h: ?H, d: R)
+    print((h.o ?? d).name)
+
+  sub main()
+    h = H(o: none)
+    f(?h, R(name: String("dee")))
+
+test "H2: `u.nick ?? fb` with `u: ?U` and an owned String `fb`, used", "ada\nfriend", release: true
+  obj U
+    name: String
+    nick: String?
+
+  sub greet(u: ?U)
+    fb = String("friend")
+    print(u.nick ?? fb)
+
+  sub main()
+    a = U(name: String("Ada"), nick: String("ada"))
+    b = U(name: String("Bob"), nick: none)
+    greet(?a)
+    greet(?b)
+
+# PR A (review L1, open): taking through a view stays rejected; main named
+# a fix (`+h.o`), which A's two bare type errors no longer do.
+fail "L1: `consume(h.o ?? <d)` through a read view stays rejected", "11:11: type mismatch: expected `R`, got `?R`"
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  sub consume(r: R)
+    print(r.name)
+
+  sub f(h: ?H, d: R)
+    consume(h.o ?? <d)
+
+  sub main()
+    h = H(o: R(name: String("oh")))
+    f(?h, R(name: String("d")))
+
+# PR A, unchanged (round 2): a bare kept `mk_opt() ?? "none"` holds no
+# view: the `??` takes the made optional's `String`, and the literal is
+# the `String` that goes there. Accepted on main (0.7.5) too, so it stays
+# accepted (ACCEPTANCE §5, "nothing accepted today is rejected").
+test "T3: a bare kept `mk_opt() ?? \"none\"` holds an owned String", "none", release: true
+  fun mk_opt() -> String?
+    none
+
+  sub main()
+    k = mk_opt() ?? "none"
+    print(k)
+
+# PR A, T3. Its kept view is a view of a value made in the statement: M3,
+# not the older "bind the value to a name first" (design §2.4).
+fail "T3: a kept `?(mk_opt() ?? \"none\")`", "a view of the temporary `mk_opt() ?? \"none\"` outlives its statement, which drops it: write `+(mk_opt() ?? \"none\")` for a value of its own"
+  fun mk_opt() -> String?
+    none
+
+  sub main()
+    k = ?(mk_opt() ?? "none")
+    print(k)
+
+# PR A (review M3; design §2.3's `cache.get(k) ?? load(k)` row and §2.4
+# M3: kept it is M3, so read in its statement it works). A made fallback
+# of a view of an owned optional's value, read in its statement, on the
+# path that makes it and the one that does not, dropped at its end.
+test "a made fallback through a read view of an owned optional, used", ''', release: true
+  have
+  next
+  load
+  fb
+  drop fb
+  next
+  drop have
+'''
+  obj R
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun load() -> R
+    print("load")
+    R(name: String("fb"))
+
+  sub show(o: ?(R?))
+    print((o ?? load()).name)
+    print("next")
+
+  sub main()
+    a: R? = R(name: String("have"))
+    b: R? = none
+    show(?a)
+    show(?b)
+
+# PR A, its twin kept: M3.
+fail "a made fallback through a read view of an owned optional, kept", "may give the new value `load()`"
+  obj R
+    name: String
+
+  fun load() -> R
+    R(name: String("fb"))
+
+  sub show(o: ?(R?))
+    k = o ?? load()
+    print(k.name)
+
+  sub main()
+    a: R? = none
+    show(?a)
+
+# PR A, T6. `?(o ?? 0)` and `?(o ?? true)` kept: views of constants.
+test "T6: views of `0` and `true` through `??`, kept", "0 true 7", release: true
+  sub main()
+    oi: Int? = none
+    ob: Bool? = none
+    on: Int? = 7
+    a = ?(oi ?? 0)
+    b = ?(ob ?? true)
+    c = ?(on ?? 0)
+    print(a, b, c)
+
+# PR A, CORE sentence 7 (CORE-076-A): a read view of a number, `true`,
+# `false`, or enum literal lives for the whole program, so a function may
+# return one.
+test "a function returns a view of a literal: `?0`, `?true`, `?.red`", "0 true .red", release: true
+  enum C
+    red
+    green
+
+  fun z() -> ?Int
+    ?0
+
+  fun t() -> ?Bool
+    ?true
+
+  fun r() -> ?C
+    ?.red
+
+  sub main()
+    print(z(), t(), r())
+
+# PR A, CORE sentence 7: `[a, b]` is made in its statement, so a view of it
+# kept past the statement is rejected (as on rig 0.7.5).
+fail "a kept view of a made `[a, b]`", "4:8: a view of the temporary `[a, b]` outlives its statement, which drops it"
+  sub main()
+    a = 1
+    b = 2
+    k = ?[a, b]
+    print(k[0])
+
+test "a view of a made String through catch or ??, given as an argument", release: true, '''
+  18
+  18
+'''
+  # `?(fail(c) catch b)` is `?fail(c) catch ?b` (Core §3): the String
+  # the call makes is viewed where its statement holds it, as its bytes,
+  # and so are the other forms, made or held, through `catch` or `??`.
+  error E
+    bad
+
+  fun mk(n: Int) -> String
+    String("t", n)
+
+  fun fail(c: Bool) -> String!
+    return E.bad if c
+    mk(7)
+
+  fun mko(c: Bool) -> String?
+    return none if c
+    mk(8)
+
+  fun look(x: ?String) -> Int
+    x.len
+
+  fun run(c: Bool) -> Int
+    b: String = mk(2)
+    o: String? = mko(c)
+    s = 0
+    s += look(?(fail(c) catch b))
+    s += look(fail(c) catch ?b)
+    s += look(?(mko(c) ?? b))
+    s += look(mko(c) ?? ?b)
+    s += look(?(o ?? b))
+    s += look(?o ?? ?b)
+    s += look(?o ?? mk(3))
+    s += look(?(o ?? mk(3)))
+    s += look(?(fail(c) catch mk(4)))
+    s
+
+  sub main()
+    for c in [true, false]
+      print(run(c))
+
+test "a view of a bare variant of an enum with payloads is a constant", release: true, '''
+  dot
+  dot
+  dot
+  dot
+  line 3
+  pt 4
+'''
+  # `?.dot` views a constant of `S` (Core sentence 7), kept or returned,
+  # as `?.red` does of a plain enum; `o ?? .dot` views it where `o` is
+  # `none`. A variant made with a payload is viewed where its statement
+  # holds it (Core §4, the fallback of `??`), and read there.
+  enum S
+    dot
+    pt(x: Int)
+    line(v: List[Int])
+
+  fun three() -> List[Int]
+    xs = List[Int]()
+    for i in 0..3
+      !xs.push(i)
+    return <xs
+
+  sub show(v: ?S)
+    match v
+      .dot => print("dot")
+      .pt(x) => print("pt", x)
+      .line(items) => print("line", items.len)
+
+  fun made() -> ?S
+    return ?.dot
+
+  fun pick(o: (?S)?) -> ?S
+    o ?? .dot
+
+  sub main()
+    k: ?S = ?.dot
+    o: (?S)? = none
+    x = o ?? .dot
+    show(k)
+    show(made())
+    show(pick(none))
+    show(x)
+    show(o ?? .line(v: three()))
+    show(?.pt(x: 4))
+
+fail "a kept view of a variant made with a payload", "10:12: a view of the temporary `.line(v: List())` outlives its statement", "12:12: `(o ?? .pt(x: 4))` may give the new value `.pt(x: 4)`", errors: 2
+  enum S
+    dot
+    pt(x: Int)
+    line(v: List[Int])
+
+  sub show(v: ?S)
+    print("s")
+
+  sub main()
+    x: ?S = ?.line(v: List())
+    o: (?S)? = none
+    y = o ?? .pt(x: 4)
+    show(x)
+    show(y)
+
+test "a kept view of a negated number literal is a constant", "-1 -2.5 2.5 -0.0 0 4", release: true
+  # `?-1` views a constant, as `?1` does (Core sentence 7): kept, it
+  # outlives no statement, and nor does a view of a branch of them.
+  fun g(c: Bool) -> Int
+    d = ?(1 if c else 2)
+    e = ?(-1 if c else 2)
+    d + e
+
+  b = ?-1
+  c = ?-2.5
+  a = ?2.5
+  e: ?Float = ?-0.0
+  print(b, c, a, e, g(true), g(false))
+
+# Round 3 review: a join each leaf of which is made there is one
+# temporary, as on 0.7.5, and its fix, binding it to a name first,
+# compiles; a join with a place leaf is M3, whose fix is the clone.
+fail "a kept view of a join whose leaves are all made", "18:9: a view of the temporary `tr() catch mkp()` outlives its statement, which drops it; bind the value to a name first", "21:9: a view of the temporary `mko() ?? mkp()` outlives its statement, which drops it; bind the value to a name first", errors: 2
+  obj P
+    name: String
+
+  error E
+    bad
+
+  fun mkp() -> P
+    P(name: String("mkp"))
+
+  fun tr() -> P!
+    P(name: String("tr"))
+
+  fun mko() -> P?
+    none
+
+  sub main()
+    k: ?String = "q"
+    match (tr() catch mkp()).name
+      "" => print("e")
+      v => k = ?v
+    match (mko() ?? mkp()).name
+      "" => print("e")
+      v => k = ?v
+    print(k)
+
+test "a join whose leaves are all made, bound to a name first", "mkp", release: true
+  obj P
+    name: String
+
+  error E
+    bad
+
+  fun mkp() -> P
+    P(name: String("mkp"))
+
+  fun tr() -> P!
+    P(name: String("tr"))
+
+  fun mko() -> P?
+    none
+
+  sub main()
+    k: ?String = "q"
+    t = tr() catch mkp()
+    match t.name
+      "" => print("e")
+      v => k = ?v
+    u = mko() ?? mkp()
+    match u.name
+      "" => print("e")
+      v => k = ?v
+    print(k)
+
+fail "a kept view of a join with a place leaf", "9:9: a view of the temporary `mko()` outlives its statement, which drops it: write `+(mko() ?? d).name` for a value of its own"
+  obj P
+    name: String
+
+  fun mko() -> P?
+    P(name: String("o"))
+
+  sub main()
+    d = P(name: String("d"))
+    k = ?(mko() ?? d).name
+    print(k)
+
+test "a join with a place leaf, cloned", "o", release: true
+  obj P
+    name: String
+
+  fun mko() -> P?
+    P(name: String("o"))
+
+  sub main()
+    d = P(name: String("d"))
+    k = +(mko() ?? d).name
     print(k)

@@ -81,11 +81,20 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     // A viewed temporary lives until its statement ends, which drops
     // it; the ownership checker keeps a view of it from outliving
     // the statement.
-    const inner = if (!hands(self, operand).hasStorage())
+    var inner = if (!hands(self, operand).hasStorage())
         try PatternCheck.synthExpr(self, operand)
     else
         try synthOperand(self, operand);
     if (self.isPoison(inner)) return inner;
+    // A literal is static data (`?0` views a constant): a view of one
+    // views a value of its own type, which a branch joins with others.
+    if (kind == .read and inner == self.t().int_literal_id) {
+        try defaultIntLiteral(self, operand);
+        inner = self.t().int_id;
+    } else if (kind == .read and inner == self.t().float_literal_id) {
+        try recordLiteralType(self, operand, self.t().float_id);
+        inner = self.t().float_id;
+    }
     if (try StdFormCheck.rejectLane(self, operand, if (kind == .write) .write_viewed else .read_viewed)) return self.t().invalid_id;
     // A branch is a value, never a place: viewed only where it is made.
     if (!try viewsBranch(self, operand, .nil, kind)) return self.t().invalid_id;
@@ -136,7 +145,10 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     // Where only the binding may not be written, the view keeps its
     // type, so what it is passed to is checked too.
     if (kind == .write and !try StmtCheck.requireAccess(self, place, .write_viewed, operand) and (place.blocked != null or place.root == .temporary)) return self.t().invalid_id;
-    if (kind == .read) try checkReadView(self, operand);
+    // A number literal, negated too (`?-1`), or a value each of whose
+    // leaves is one (`?(1 if c else -2)`), is a constant: no
+    // statement's temporary holds it (Core sentence 7).
+    if (kind == .read and !numberLiterals(self, operand)) try checkReadView(self, operand);
     if (kind == .write and !try checkWriteView(self, operand)) return self.t().invalid_id;
     // `!c` views the handle itself, which a callee may point elsewhere,
     // only where `c` may be written (`handleWritable`, the one fact
@@ -162,6 +174,31 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
         else => {},
     }
     return if (kind == .read) readViewOf(self, e, inner) else self.ctx.intern(.{ .write_view = inner });
+}
+
+/// Whether each leaf `e` may give is a number literal, negated or not
+/// (`-1`, `1 if c else -2.5`). Only a negated literal or a branch is
+/// asked: a bare literal makes no temporary anyway (`viewTempIn`), and
+/// any other form is no literal.
+fn numberLiterals(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.neg) and !sema.isBranchingForm(e)) return false;
+    const n = literalLeaves(self, e) orelse return false;
+    return n > 0;
+}
+
+/// `numberLiterals`'s walk of the leaves (`sema.valueLeaves`), with no
+/// list made: how many there are, all number literals; null when one
+/// is not.
+fn literalLeaves(self: *Checker, e: Sexp) ?usize {
+    if (sema.isBranchingForm(e)) {
+        var parts = sema.valueParts(e);
+        var n: usize = 0;
+        while (parts.next()) |p| n += literalLeaves(self, p.node) orelse return null;
+        return n;
+    }
+    const lit = if (e.isKind(.neg)) ir.Neg.operand(e) else e;
+    if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return null;
+    return 1;
 }
 
 /// The read view `?x` of a value of type `base`, made by the view
@@ -2549,6 +2586,10 @@ pub fn keptViews(self: *Checker, value: Sexp, kept: Checker.Kept) Error!void {
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, value, &leaves);
+    // A view of a value made in the statement ends with it, whatever the
+    // other leaves keep: the ownership checker reports that (M3), with
+    // the fix that clones the whole value.
+    for (leaves.items) |leaf| if (leaf.isKind(.read) and ir.Read.operand(leaf) == .list and hands(self, ir.Read.operand(leaf)).kind == .made) return;
     // The payload of `a ?? b` or `a catch b` that copies what it views
     // out keeps only what that value holds (`copiedPayloadLeaves`).
     var copied: std.ArrayList(Sexp) = .empty;
@@ -3795,6 +3836,18 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
         // viewed type, as it would bare.
         .read => {
             const operand = ir.Read.operand(e);
+            // `?.red` where a `?C` is expected: the enum literal takes
+            // the viewed enum, a constant, as it would bare; and so does
+            // a variant made there, `?.line(v: xs)`, as a temporary of its
+            // statement (`readLeaf`).
+            if (operand.isKind(.enum_lit) or (operand.isKind(.call) and ir.Call.callee(operand).isKind(.enum_lit))) switch (self.ctx.types.get(expected)) {
+                .read_view => |inner| {
+                    try checkExpr(self, operand, inner);
+                    if (operand.isKind(.call)) try readLeaf(self, operand);
+                    return expected;
+                },
+                else => return null,
+            };
             const lit = if (operand.isKind(.neg)) ir.Neg.operand(operand) else operand;
             if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return null;
             const inner = switch (self.ctx.types.get(expected)) {

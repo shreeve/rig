@@ -16,6 +16,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Added
+
+- **Unwrapping through a read view is a read** (0.7.6 item 4, design "propagation" §2.3): `??` and `e?` over a read view of an optional whose value does not copy give a read view of the value, one level per unwrap (`?o ?? ?d` of an `o: R?` is a `?R`; `(o?).name` returns `none` or a view), which loans the whole optional while it is used; plain data is still copied out (`n = ?oi ?? 0`). A `?` written over `??`, `catch`, or `e?` goes on each leaf, as over a branch: `?(o ?? d).name`, `?(oi ?? 0)`, `?(x if c else 0)`. A value made in the statement on either side (`mk() ?? r`, `mk() catch r`, `m.get(k) ?? String("none")`) is viewed for the statement, so the form is usable there, and kept it gets one message naming the `+(…)` fix that clones a found value and takes a new one (or, for a type with no clone, the `if … as` split). A generic `o ?? d` of an `o: ?(T?)` is a `?T`. Every literal is static data: `?0` views a constant. Programs 0.7.5 rejected (a view cannot give up the resource inside it; a view of the temporary outlives its statement) now build; none that built changes meaning.
+
 ## v0.7.5 (2026-12-18)
 
 ### Added

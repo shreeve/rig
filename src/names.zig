@@ -74,7 +74,7 @@ pub const Name = enum {
     rt, Select, selectInto, selectValue, selfArg, sendArm, Shared, shared, shimTakesSlot,
     shiftAmount, showSlot, simdRead, simdReadProven, simdWrite, simdWriteProven,
     SiteTable, slice, sliceMut, SlotOf, slotOf, some, someOut, somePtr,
-    someViewed, someViewedPtr, specSlot, split, start, std_options, String, stringBytes,
+    someView, someViewed, someViewedPtr, specSlot, split, start, std_options, String, stringBytes,
     sum, superviseInto, swap, swapPlaces, swapProven, swapValue, take, takeOut,
     takesSlot, Test, testFalse, TextBuf, textGreater, textIs, textLess, textSlice, textSliceProven, through,
     tick_turns, tickCall, totalOrder, turn, typeName, unlikely, upgradeErased,
