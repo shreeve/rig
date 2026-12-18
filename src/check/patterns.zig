@@ -503,10 +503,12 @@ pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
     const p = (try payloadRead(self, operand)) orelse return false;
     const name = self.text(operand);
     const a = self.ctx.arena.allocator();
-    // The copy first: it compiles wherever the binding's type clones.
-    // `match <e` only where nothing reads `e` after (a loop's next turn
-    // does).
-    const fix = if (p.copies and p.takes)
+    // Where `e` is the function's own: the copy first, which compiles
+    // wherever the binding's type clones; `match <e` only where nothing
+    // reads `e` after (a loop's next turn does).
+    const fix = if (!p.owned)
+        ""
+    else if (p.copies and p.takes)
         try a.print("write `+{s}` to copy it, or `match <{s}` if `{s}` isn't used after", .{ name, p.shown, p.root })
     else if (p.copies)
         try a.print("write `+{s}` to copy it", .{name})
