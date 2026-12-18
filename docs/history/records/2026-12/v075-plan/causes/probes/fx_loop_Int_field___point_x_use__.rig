@@ -1,0 +1,71 @@
+obj P
+  name: String
+  n: Int
+
+fun mk() -> String
+  String("alpha beta", " gamma delta epsilon")
+
+fun mkp() -> P
+  P(name: mk(), n: 7)
+
+fun mkl() -> List[Int]
+  l = List[Int]()
+  for _ in 0..5
+    !l.push(4)
+  <l
+
+obj B
+  l: List[Int]
+  m: List[Int]
+  n: Int
+
+obj VB
+  l: ?List[Int]
+  s: []Int
+
+fun mkb() -> B
+  B(l: mkl(), m: mkl(), n: 1)
+
+fun pass(x: ?List[Int]) -> ?List[Int]
+  x
+
+fun sl(x: ?List[Int]) -> []Int
+  ?x[0..]
+
+sub re(x: !List[Int])
+  x = mkl()
+
+sub show(x: ?Int)
+  print(x)
+
+fun mkz() -> List[Int]
+  l = List[Int]()
+  for _ in 0..5
+    !l.push(100)
+  <l
+
+fun clob(n: Int) -> Int
+  a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10, n + 11, n + 12, n + 13, n + 14, n + 15, n + 16, n + 17, n + 18, n + 19, n + 20, n + 21, n + 22, n + 23, n + 24, n + 25, n + 26, n + 27, n + 28, n + 29, n + 30, n + 31]
+  return a[1] if n == 0
+  clob(n - 1) + a[n % 32]
+
+sub smash()
+  print(clob(16))
+  l = List[String]()
+  for _ in 0..64
+    !l.push(String("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "yyyyyyyyyyyyyyyyyyyyyyyyyyyy"))
+  print(l.len)
+
+sub main()
+  b = mkb()
+  vw = ?b
+  z = mkz()
+  c = 0
+  b2 = B(l: mkz(), m: mkz(), n: 2)
+  for x in vw.l
+    c += 1
+    print(clob(16))
+    smash()
+    show(x)
+    vw = ?b2
+  print(c, z.len)

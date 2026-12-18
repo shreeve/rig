@@ -1,0 +1,79 @@
+fun mk() -> String
+  String("alpha beta", " gamma delta epsilon")
+
+fun mkxs() -> List[String]
+  x = List[String]()
+  !x.push(mk())
+  !x.push(mk())
+  !x.push(mk())
+  <x
+
+fun mkxss() -> List[List[String]]
+  x = List[List[String]]()
+  !x.push(mkxs())
+  !x.push(mkxs())
+  <x
+
+sub chg_xs(x: !List[String])
+  x = mkxs()
+
+sub chg_xss(x: !List[List[String]])
+  x = mkxss()
+
+fun pass_xs(x: ?List[String]) -> ?List[String]
+  x
+
+fun pass_xss(x: ?List[List[String]]) -> ?List[List[String]]
+  x
+
+fun pass_sl(x: []String) -> []String
+  x
+
+sub use_text(v: ?String)
+  print(v)
+
+sub use_sl(v: []String)
+  print(v.len)
+  for q in v
+    print(q)
+
+fun clob(n: Int) -> Int
+  a = [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9, n + 10, n + 11, n + 12, n + 13, n + 14, n + 15, n + 16, n + 17, n + 18, n + 19, n + 20, n + 21, n + 22, n + 23, n + 24, n + 25, n + 26, n + 27, n + 28, n + 29, n + 30, n + 31]
+  return a[1] if n == 0
+  clob(n - 1) + a[n % 32]
+
+sub smash()
+  print(clob(16))
+  l = List[String]()
+  for _ in 0..64
+    !l.push(String("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "yyyyyyyyyyyyyyyyyyyyyyyyyyyy"))
+  print(l.len)
+
+fun mkm() -> Map[Int, String]
+  x = Map[Int, String]()
+  !x.put(1, mk())
+  !x.put(2, mk())
+  <x
+
+sub chg_m(x: !Map[Int, String])
+  x = mkm()
+
+fun mkml() -> Map[Int, List[String]]
+  x = Map[Int, List[String]]()
+  !x.put(1, mkxs())
+  <x
+
+sub chg_ml(x: !Map[Int, List[String]])
+  x = mkml()
+
+sub main()
+  m = mkm()
+  keep: ?String = "none"
+  for e in m
+    match e.value
+      "" => print("e")
+      v1 =>
+        keep = ?v1
+  chg_m(!m)
+  smash()
+  use_text(keep)

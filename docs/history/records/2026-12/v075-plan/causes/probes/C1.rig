@@ -1,0 +1,27 @@
+fun mk() -> String
+  String("alpha beta", " gamma delta epsilon")
+
+fun mkxs() -> List[String]
+  x = List[String]()
+  !x.push(mk())
+  !x.push(mk())
+  <x
+
+sub chg_xs(x: !List[String])
+  x = mkxs()
+
+fun pass_xs(x: ?List[String]) -> ?List[String]
+  x
+
+sub use_text(v: ?String)
+  print(v)
+
+sub main()
+  xs = mkxs()
+  dx = mkxs()
+  keep: []String = ?dx[0..]
+  match ?xs[0..]
+    [_, ..r] =>
+      keep = r
+    _ => print("other")
+  print(keep.len)
