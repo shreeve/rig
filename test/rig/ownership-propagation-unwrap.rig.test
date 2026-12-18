@@ -1373,3 +1373,17 @@ fail "a kept view of a variant made with a payload", "10:12: a view of the tempo
     y = o ?? .pt(x: 4)
     show(x)
     show(y)
+
+test "a kept view of a negated number literal is a constant", "-1 -2.5 2.5 -0.0 0 4", release: true
+  # `?-1` views a constant, as `?1` does (Core sentence 7): kept, it
+  # outlives no statement, and nor does a view of a branch of them.
+  fun g(c: Bool) -> Int
+    d = ?(1 if c else 2)
+    e = ?(-1 if c else 2)
+    d + e
+
+  b = ?-1
+  c = ?-2.5
+  a = ?2.5
+  e: ?Float = ?-0.0
+  print(b, c, a, e, g(true), g(false))

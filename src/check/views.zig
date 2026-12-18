@@ -145,7 +145,10 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
     // Where only the binding may not be written, the view keeps its
     // type, so what it is passed to is checked too.
     if (kind == .write and !try StmtCheck.requireAccess(self, place, .write_viewed, operand) and (place.blocked != null or place.root == .temporary)) return self.t().invalid_id;
-    if (kind == .read) try checkReadView(self, operand);
+    // A number literal, negated too (`?-1`), or a value each of whose
+    // leaves is one (`?(1 if c else -2)`), is a constant: no
+    // statement's temporary holds it (Core sentence 7).
+    if (kind == .read and !try numberLiterals(self, operand)) try checkReadView(self, operand);
     if (kind == .write and !try checkWriteView(self, operand)) return self.t().invalid_id;
     // `!c` views the handle itself, which a callee may point elsewhere,
     // only where `c` may be written (`handleWritable`, the one fact
@@ -171,6 +174,20 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
         else => {},
     }
     return if (kind == .read) readViewOf(self, e, inner) else self.ctx.intern(.{ .write_view = inner });
+}
+
+/// Whether each leaf `e` may give is a number literal, negated or not
+/// (`-1`, `1 if c else -2.5`).
+fn numberLiterals(self: *Checker, e: Sexp) Error!bool {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.valueLeaves(self.ctx.allocator, e, &leaves);
+    if (leaves.items.len == 0) return false;
+    for (leaves.items) |leaf| {
+        const lit = if (leaf.isKind(.neg)) ir.Neg.operand(leaf) else leaf;
+        if (lit != .src or !(sema.isIntLiteralText(self.text(lit)) or sema.isFloatLiteralText(self.text(lit)))) return false;
+    }
+    return true;
 }
 
 /// The read view `?x` of a value of type `base`, made by the view
