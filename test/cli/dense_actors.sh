@@ -45,7 +45,10 @@ sub reader(s: ?[8]Int)
 obj S
   n: Int
 
-  sub slow(!@)
+  sub slow(!@, held: *Chan[Int])
+    # Running, it holds the actor: main, told so, calls it only now.
+    !held.send(1) catch |_|
+      return
     nap(20)
 
   fun work(!@) -> Int
@@ -55,8 +58,8 @@ obj S
     >t
     1
 
-sub first(a: *Actor[S])
-  !a.slow()
+sub first(a: *Actor[S], held: *Chan[Int])
+  !a.slow(+held)
 
 fun second(a: *Actor[S]) -> Int
   !a.work()
@@ -68,8 +71,9 @@ sub main()
   # local after its sleep is canceled, and before the caller learns of
   # the panic.
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| second(+a)) catch |e|
     print("caught", e)
     -1
@@ -93,7 +97,10 @@ sub reader(s: ?[8]Int)
 obj S
   n: Int
 
-  sub slow(!@)
+  sub slow(!@, held: *Chan[Int])
+    # Running, it holds the actor: main, told so, calls it only now.
+    !held.send(1) catch |_|
+      return
     nap(20)
 
   fun work(?@, v: ?[8]Int) -> Int
@@ -102,8 +109,8 @@ obj S
     >t
     1
 
-sub first(a: *Actor[S])
-  !a.slow()
+sub first(a: *Actor[S], held: *Chan[Int])
+  !a.slow(+held)
 
 fun second(a: *Actor[S]) -> Int
   local = [8 of 7]
@@ -114,8 +121,9 @@ sub main()
   # A task the method started may view its caller's frames too, so the
   # caller goes on only once the task has ended.
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| second(+a)) catch |e|
     print("caught", e)
     -1
@@ -138,7 +146,10 @@ sub boom()
 obj S
   n: Int
 
-  sub slow(!@)
+  sub slow(!@, held: *Chan[Int])
+    # Running, it holds the actor: main, told so, calls it only now.
+    !held.send(1) catch |_|
+      return
     nap(20)
 
   fun work(?@) -> Int
@@ -149,16 +160,17 @@ obj S
   fun get(?@) -> Int
     @n
 
-sub first(a: *Actor[S])
-  !a.slow()
+sub first(a: *Actor[S], held: *Chan[Int])
+  !a.slow(+held)
 
 
 sub main()
   # The task's panic passes to the method that waits for it, and the
   # actor's own task is the boundary it stops at.
   a = *Actor(S(n: 1))
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   u = task.isolate(|+a| a.work()) catch |e|
     print("caught", e)
     -1
@@ -186,7 +198,10 @@ sub reader(s: ?Int)
 obj S
   n: Int
 
-  sub slow(!@)
+  sub slow(!@, held: *Chan[Int])
+    # Running, it holds the actor: main, told so, calls it only now.
+    !held.send(1) catch |_|
+      return
     nap(20)
 
   fun work(?@) -> Int
@@ -202,8 +217,8 @@ fun mk() -> S
   print("made")
   S(n: 5)
 
-sub first(a: *Actor[S])
-  !a.slow()
+sub first(a: *Actor[S], held: *Chan[Int])
+  !a.slow(+held)
 
 fun later(a: *Actor[S]) -> Int
   nap(5)
@@ -216,8 +231,9 @@ sub main()
   # ended. The first call after the panic makes it, `later`'s or, when
   # `later` came first, the last `get`.
   a = *Actor.supervised(*|| mk())
-  t = first(+a)&
-  time.sleep(ms: 5)!
+  held = *Chan[Int](1)
+  t = first(+a, +held)&
+  (!held).recv()!
   v = later(+a)&
   time.sleep(ms: 2)!
   u = task.isolate(|+a| a.work()) catch -1
