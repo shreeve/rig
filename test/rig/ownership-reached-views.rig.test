@@ -843,3 +843,40 @@ test "a slice or a table walk through a read view leaves the view's loan a point
     e_keys()
     s_mixed()
     f_slice()
+
+test "a named rest of a field reached through a view leaves the view's loan a pointer at its holder", "alpha beta gamma delta epsilon\n1", whole: true
+  # The reference checker's own verdict: a named rest of `?hv.xs` gets its
+  # own loan, and `hv`'s stays a pointer at `h`, so `keep = hv.s`, a stored
+  # view copied out through the same view, is that view (Core s7).
+  # oracle: g_rest_mixed accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub use_text(v: ?String)
+    print(v)
+
+  obj HL
+    xs: List[String] = List()
+    s: ?String = "x"
+
+  fun mkl(t: ?String) -> HL
+    h = HL(s: t)
+    !h.xs.push(mk())
+    !h.xs.push(mk())
+    <h
+
+  sub g_rest_mixed()
+    t = mk()
+    h = mkl(?t)
+    hv = ?h
+    n = 0
+    match ?hv.xs
+      [_, ..rest] => n = rest.len
+      _ => n = 0
+    keep = hv.s
+    h = mkl(?t)
+    use_text(keep)
+    print(n)
+
+  sub main()
+    g_rest_mixed()
