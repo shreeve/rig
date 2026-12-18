@@ -489,9 +489,12 @@ the header (`for p in ?ps`, `for line in ?text.lines()`) or there
 `matches`, or an `if` or `while ... as`. Both places make the same program.
 A name for use is the owner's place under another name, not an established
 read view, so nothing read from it is one. A header that reads an
-established read view, or whose values are read views (`for v in vs` of a
-`vs: List[?P]`), binds established read views: after `for p in ?ps`,
-`k = p.name` keeps a view of `ps`. Plain data is copied, and needs no mark.
+established read view, or whose values are read views by their type with
+the subject's type arguments applied (`for v in vs` of a `vs: List[?P]`;
+`match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a
+generic body, whose payload is declared `T`), binds established read views
+of what those values view: after `for p in ?ps`, `k = p.name` keeps a view
+of `ps`. Plain data is copied, and needs no mark.
 No `?` keeps a value the header makes: a view of `mk().name` ends with the
 header that calls `mk`. *(built)*
 

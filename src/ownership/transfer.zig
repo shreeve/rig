@@ -4146,9 +4146,20 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
     // matched value, which stays whole. A view the match makes of a
     // field (`match ?e`) views the matched value instead.
     const copied = types.copies(self, ty) and v.ref == .none;
+    // A field that is itself a read view, by its type with the
+    // subject's type arguments applied (`?T` of a `w: G[?T]`, in a
+    // generic body too), read by a read match: the binding is a copy of
+    // that view (Core §2 sentences 1 and 4), which views what the
+    // matched value views, never the matched value.
+    const view_copy = !copied and !text_view and v.ref == .read and
+        types.readsView(self, self.sema.payloadFieldOf(node) orelse sema.type_invalid);
     // A copy views what the matched value views.
     if (copied and !types.mayCarryLoan(self, ty)) generic.taintGeneric(self, ty, scrut_value);
-    if (copied and types.mayCarryLoan(self, ty)) {
+    if (view_copy) {
+        // A place's value holds its views in its flow; a value no var
+        // holds carries them.
+        loans = if (info.root) |r| self.flows.items[r].loans else scrut_value.loans;
+    } else if (copied and types.mayCarryLoan(self, ty)) {
         const r_loans: []const Loan = if (info.root) |r| self.flows.items[r].loans else &.{};
         loans = (try origins.carry(self, ty, .{ .loans = try self.unionLoans(scrut_value.loans, r_loans) })).loans;
     } else if (!copied) {

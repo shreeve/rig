@@ -16,6 +16,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Added
+
+- **A read match copies a payload that is itself a read view** (CORE §2 sentence 4, decision 7b): under `match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a generic body, `.a(r)` binds a copy of the field's view, which views what `w` views, so `r` may be returned or kept past `w` (`w = gwrap(x)` / `match w` / `.a(r) => r`, `if w matches .a(r)` / `return r`, and `w => match w` of a catch-all). It still may not outlive what `w` views. `match !w` is unchanged. Non-breaking: 0.7.5 rejected every such program.
+
 ## v0.7.5 (2026-12-18)
 
 ### Added

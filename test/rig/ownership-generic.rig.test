@@ -2164,7 +2164,7 @@ test "generic value as a sort key that views", "al"
 # (Core §2 sentence 4): `.a(r)` of `match w` with `w: G[?T]`, or
 # `G[?List[Int]]`, copies the field's view, so `r` may outlive `w`, but
 # not what `w` views.
-test "a read match of a `G[?T]` binds a copy of the field's view", '''
+test "a read match of a `G[?T]` binds a copy of the field's view", release: true, '''
   hi
   hi
   hi
