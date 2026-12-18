@@ -15,7 +15,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 zig="$ROOT/src/tasks.zig"
 lean="$ROOT/formal/Models/FrameRecord.lean"
-[[ -f $zig && -f $lean ]] || fail "missing $zig or $lean"
+[[ -f $zig && -f $lean ]] || fail $? "missing $zig or $lean"
 
 # zbody <file> <start-regex>: the lines from the first match to the
 # closing brace at the same indent.
@@ -25,14 +25,14 @@ zbody() { awk -v re="$2" '
 
 need() {
     local what=$1 text=$2; shift 2
-    [[ -n $text ]] || fail "$what: not found"
+    [[ -n $text ]] || fail $? "$what: not found"
     local s
-    for s in "$@"; do grep -qF -- "$s" <<<"$text" || fail "$what: lacks [$s]"; done
+    for s in "$@"; do grep -qF -- "$s" <<<"$text" || fail $? "$what: lacks [$s]"; done
 }
 lacks() {
     local what=$1 text=$2; shift 2
     local s
-    for s in "$@"; do ! grep -qF -- "$s" <<<"$text" || fail "$what: has [$s]"; done
+    for s in "$@"; do ! grep -qF -- "$s" <<<"$text" || fail $? "$what: has [$s]"; done
 }
 
 # The model: the thief's accesses in the `fixed` order end with `ended`
@@ -103,9 +103,9 @@ sub main()
   whole = ?xs[..]
   print(bad, psum(whole))
 EOF
-RIG_SANITIZE=1 rig build -o race race.rig >build.log 2>&1 || fail "build race.rig: $(tail -20 build.log)"
+RIG_SANITIZE=1 rig build -o race race.rig >build.log 2>&1 || fail $? "build race.rig: $(tail -20 build.log)"
 for w in 1 4; do
-    out=$(RIG_WORKERS=$w quiet ./race 2>err.txt) || fail "race on $w workers: exit $?: $(grep -v '^panic\|^ \|^/\|^$' err.txt | head -5)"
+    out=$(RIG_WORKERS=$w quiet ./race 2>err.txt) || fail $? "race on $w workers: exit $?: $(grep -v '^panic\|^ \|^/\|^$' err.txt | head -5)"
     expect_eq "$out" "0 2147450880" "race on $w workers"
 done
 exit 0

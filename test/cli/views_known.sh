@@ -20,11 +20,11 @@ cp views/known.txt known.before
 v() { python3 views/views.py "$@"; }
 
 : >empty.txt
-out=$(v --apply empty.txt 2>&1) || fail "an empty --apply: $out"
-cmp -s known.before views/known.txt || fail "an empty --apply changed known.txt: $(diff known.before views/known.txt)"
+out=$(v --apply empty.txt 2>&1) || fail $? "an empty --apply: $out"
+cmp -s known.before views/known.txt || fail $? "an empty --apply changed known.txt: $(diff known.before views/known.txt)"
 
 printf '+ 2 c:--\n+ 4 d:--\n' >add.txt
-out=$(v --apply add.txt --reason projection 2>&1) || fail "--apply --reason: $out"
+out=$(v --apply add.txt --reason projection 2>&1) || fail $? "--apply --reason: $out"
 expect_eq "$(sed -n 1p views/known.txt)" "# A header. A line may end in \`  # REASON\`, which is kept." "the header line"
 expect_eq "$(grep '^2 c' views/known.txt)" "2 c:--  # projection" "a tagged line"
 expect_eq "$(grep '^4 d' views/known.txt)" "4 d:--  # projection" "a tagged class 4 line"
@@ -36,10 +36,10 @@ printf '+ 3 e:--\n' >odd.txt
 out=$(v --apply odd.txt --reason unlisted 2>&1)
 expect_rc $? 1 "a --reason the header does not name"
 expect_has "$out" "lines added need --reason REASON, one of known.txt's head" "why it refuses"
-cmp -s known.mid views/known.txt || fail "a refused --apply changed known.txt"
+cmp -s known.mid views/known.txt || fail $? "a refused --apply changed known.txt"
 out=$(v --apply odd.txt 2>&1)
 expect_rc $? 1 "a line added with no --reason"
-cmp -s known.mid views/known.txt || fail "a refused --apply changed known.txt"
+cmp -s known.mid views/known.txt || fail $? "a refused --apply changed known.txt"
 
 printf '5 f:--\n' >>views/known.txt
 out=$(v --apply empty.txt 2>&1)

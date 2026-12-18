@@ -69,13 +69,13 @@ if ! command -v "llvm-profdata-$llvm" >/dev/null && [[ ! -x /usr/lib/llvm-$llvm/
     exit 0
 fi
 fi
-want=$(rig run --release p.rig 2>&1) || fail "rig run: $want"
+want=$(rig run --release p.rig 2>&1) || fail $? "rig run: $want"
 out=$(rig build --release --pgo --pgo-profile=p.profdata -o prog p.rig -- ./prog 2>&1); expect_rc $? 0 "build --pgo: $out"
 expect_eq "$(./prog)" "$want" "the optimized program"
-[[ -s p.profdata ]] || fail "--pgo-profile kept no profile"
-[[ -z $(prf_sections prog) ]] || fail "the optimized program still counts: $(prf_sections prog)"
+[[ -s p.profdata ]] || fail $? "--pgo-profile kept no profile"
+[[ -z $(prf_sections prog) ]] || fail $? "the optimized program still counts: $(prf_sections prog)"
 left=$(find "$RIG_OUT_DIR/programs" -mindepth 2 -maxdepth 2 -type d -name pgo)
-[[ -z $left ]] || fail "--pgo left its working files: $left"
+[[ -z $left ]] || fail $? "--pgo left its working files: $left"
 # The build that trains has its dense guard sealed, or its dense paths
 # train as cold: the workload reads the guard from the executable it runs.
 cat >dense.rig <<'EOF2'
@@ -95,7 +95,7 @@ sys.exit(0 if i >= 0 and int.from_bytes(d[i + 16:i + 24], "little") > 0 else 1)
 PY
 exec ./dense
 EOF2
-"$RIG" emit dense.rig 2>&1 | grep -q 'spawnDense(one' || fail "dense.rig: one is not on a dense stack"
+"$RIG" emit dense.rig 2>&1 | grep -q 'spawnDense(one' || fail $? "dense.rig: one is not on a dense stack"
 out=$(rig build --release --pgo -o dense dense.rig -- sh train.sh 2>&1); expect_rc $? 0 "build with a sealed trained program: $out"
 expect_eq "$(./dense)" "1" "the program trained on a dense stack"
 # The saved profile, with no workload: it fits, so nothing is said.
@@ -118,7 +118,7 @@ sub main()
     s += step(i) % 7
   print(s)
 EOF2
-want2=$(rig run --release p2.rig 2>&1) || fail "rig run p2: $want2"
+want2=$(rig run --release p2.rig 2>&1) || fail $? "rig run p2: $want2"
 out=$(rig build --release --pgo --pgo-profile=p.profdata -o prog3 p2.rig 2>&1); expect_rc $? 0 "build by an older profile: $out"
 expect_has "$out" "out of date" "build by an older profile"
 expect_eq "$(./prog3)" "$want2" "the program built by an older profile"
@@ -151,7 +151,7 @@ case $(uname -s) in
 Linux) debug_info() { readelf -S "$1" | grep -c '\.debug_info'; } ;;
 Darwin) debug_info() { nm -ap "$1" | grep -c ' OSO '; } ;;
 esac
-[[ $(debug_info prog) -gt 0 ]] || fail "the optimized program has no debug information to tell a stripped one by"
+[[ $(debug_info prog) -gt 0 ]] || fail $? "the optimized program has no debug information to tell a stripped one by"
 expect_eq "$(debug_info lean)" 0 "debug information in the optimized program built with --strip"
 
 # The bitcode step runs no pass of LLVM's and shows none of their names.
@@ -197,13 +197,13 @@ sub main()
   b = work(300000)&
   print(>a + >b)
 EOF2
-    want=$(rig run --release tasks.rig 2>&1) || fail "rig run tasks: $want"
+    want=$(rig run --release tasks.rig 2>&1) || fail $? "rig run tasks: $want"
     out=$(rig build --release --pgo --pgo-profile=tasks.profdata -o tprog tasks.rig -- ./tprog 2>&1); expect_rc $? 0 "build --pgo of a program of tasks: $out"
     expect_eq "$(./tprog)" "$want" "the optimized program of tasks"
-    [[ -d tprog.dSYM ]] || fail "--pgo wrote no .dSYM for a program whose section is kept apart"
-    otool -l tprog | grep -q __rig_text || fail "the optimized program has no __rig_text"
+    [[ -d tprog.dSYM ]] || fail $? "--pgo wrote no .dSYM for a program whose section is kept apart"
+    otool -l tprog | grep -q __rig_text || fail $? "the optimized program has no __rig_text"
     used=$(xcrun llvm-objdump -d --section=__rig_text tprog | grep -cE '\b[xw]15\b')
-    [[ $used == 0 ]] || fail "the optimized program's own code uses x15 $used times"
-    xcrun llvm-profdata show tasks.profdata | grep -q "Total functions: [1-9]" || fail "the profile holds no functions"
+    [[ $used == 0 ]] || fail $? "the optimized program's own code uses x15 $used times"
+    xcrun llvm-profdata show tasks.profdata | grep -q "Total functions: [1-9]" || fail $? "the profile holds no functions"
 fi
 exit 0

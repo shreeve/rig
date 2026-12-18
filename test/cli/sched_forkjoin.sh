@@ -20,7 +20,7 @@ sub main()
         total += i * j * k
   print(total)
 EOF
-zig=$(rig emit nest.rig) || fail "rig emit nest.rig"
+zig=$(rig emit nest.rig) || fail $? "rig emit nest.rig"
 expect_eq "$(grep -o 'rig\.turn(&' <<<"$zig" | wc -l | tr -d ' ')" 3 "yield checks in three nested loops"
 expect_eq "$(grep -o 'rig\.tick_turns' <<<"$zig" | wc -l | tr -d ' ')" 1 "counts of turns in three nested loops"
 
@@ -38,19 +38,19 @@ sub main()
   d = >t
   print(c == d)
 EOF
-rig build --release -o forkjoin forkjoin.rig >build.log 2>&1 || fail "build forkjoin: $(cat build.log)"
+rig build --release -o forkjoin forkjoin.rig >build.log 2>&1 || fail $? "build forkjoin: $(cat build.log)"
 # Wall time against the same run on one worker, which holds while other
 # work keeps the cores busy, as the suite does: the two halves run at
 # once in about half the time, and in turn in about the same. The best
 # of three runs on four workers counts.
 TIMEFORMAT='%R'
-serial=$( { time RIG_WORKERS=1 ./forkjoin >out.txt; } 2>&1 ) || fail "forkjoin on one worker: exit $?"
+serial=$( { time RIG_WORKERS=1 ./forkjoin >out.txt; } 2>&1 ) || fail $? "forkjoin on one worker: exit $?"
 expect_eq "$(cat out.txt)" true "fork-join's result on one worker"
 best=
 for _ in 1 2 3; do
-    real=$( { time RIG_WORKERS=4 ./forkjoin >out.txt; } 2>&1 ) || fail "forkjoin: exit $?"
+    real=$( { time RIG_WORKERS=4 ./forkjoin >out.txt; } 2>&1 ) || fail $? "forkjoin: exit $?"
     expect_eq "$(cat out.txt)" true "fork-join's result"
     best=$(awk -v a="$best" -v b="$real" 'BEGIN { print (a == "" || b < a) ? b : a }')
 done
-awk -v p="$best" -v s="$serial" 'BEGIN { exit !(p < 0.8 * s) }' || fail "fork-join took $best s on four workers and $serial s on one: it ran serially"
+awk -v p="$best" -v s="$serial" 'BEGIN { exit !(p < 0.8 * s) }' || fail $? "fork-join took $best s on four workers and $serial s on one: it ran serially"
 exit 0

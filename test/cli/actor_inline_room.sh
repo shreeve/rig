@@ -60,11 +60,11 @@ sub main()
     t = deep(arg(2), ?a, arg(3))&
     print(>t)
 RIG
-rig build --release -o deep deep.rig >build.txt 2>&1 || fail "build deep.rig: $(cat build.txt)"
+rig build --release -o deep deep.rig >build.txt 2>&1 || fail $? "build deep.rig: $(cat build.txt)"
 
 # The deepest recursion a task's stack holds, to within 1%.
 lo=1000; hi=1000
-while (./deep alone $hi) >/dev/null 2>&1; do lo=$hi; hi=$(( hi * 2 )); (( hi < 100000000 )) || fail "no overflow found"; done
+while (./deep alone $hi) >/dev/null 2>&1; do lo=$hi; hi=$(( hi * 2 )); (( hi < 100000000 )) || fail $? "no overflow found"; done
 while (( hi - lo > lo / 100 )); do
     mid=$(( (lo + hi) / 2 ))
     if (./deep alone $mid) >/dev/null 2>&1; then lo=$mid; else hi=$mid; fi
@@ -72,20 +72,20 @@ done
 burn=$(( lo * 45 / 100 ))
 need=$(( lo * 70 / 100 ))
 for run in 1 2 3; do
-    out=$(./deep call $burn $need 2>err.txt) || fail "run $run: the method ran out of stack inline (burn $burn, need $need, deepest $lo): $(tail -2 err.txt)"
+    out=$(./deep call $burn $need 2>err.txt) || fail $? "run $run: the method ran out of stack inline (burn $burn, need $need, deepest $lo): $(tail -2 err.txt)"
     expect_eq "$out" "$need
 $(( burn + need ))" "run $run"
 done
-out=$(RIG_SEED=5 ./deep call $burn $need 2>err.txt) || fail "seeded: the method ran out of stack inline: $(tail -2 err.txt)"
+out=$(RIG_SEED=5 ./deep call $burn $need 2>err.txt) || fail $? "seeded: the method ran out of stack inline: $(tail -2 err.txt)"
 expect_eq "$out" "$need
 $(( burn + need ))" "seeded"
-out=$(./deep main $burn $need 2>err.txt) || fail "main: the method ran out of stack inline (burn $burn, need $need, deepest $lo): $(tail -2 err.txt)"
+out=$(./deep main $burn $need 2>err.txt) || fail $? "main: the method ran out of stack inline (burn $burn, need $need, deepest $lo): $(tail -2 err.txt)"
 expect_eq "$out" "$(( burn + need ))" "main"
 
 # Each call a message would run the actor's task once; run inline, none
 # does, and the fibers the workers ran are `main` and a few of the
 # runtime's.
-out=$(RIG_SCHED_STATS=1 ./deep calls 1000 2>stats.txt) || fail "calls: $(tail -2 stats.txt)"
+out=$(RIG_SCHED_STATS=1 ./deep calls 1000 2>stats.txt) || fail $? "calls: $(tail -2 stats.txt)"
 expect_eq "$out" "1000" "calls"
 ran=$(awk '/^rig: worker/ { for (i = 1; i <= NF; i++) if ($i == "ran") { n = $(i + 1); sub(",", "", n); s += n } } END { print s + 0 }' stats.txt)
-(( ran < 100 )) || fail "calls: the workers ran $ran fibers for 1000 calls from main, so the calls went as messages: $(cat stats.txt)"
+(( ran < 100 )) || fail $? "calls: the workers ran $ran fibers for 1000 calls from main, so the calls went as messages: $(cat stats.txt)"

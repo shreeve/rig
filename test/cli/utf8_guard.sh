@@ -119,16 +119,16 @@ EOF
 full=""
 [[ -n "${UTF8_GUARD_FULL:-}" ]] && full=full
 export RIG_STD="$PWD/lib"
-rig build -o prog main.rig >build.log 2>&1 || fail "debug build: $(cat build.log)"
-expected=$(./prog $full 2>&1) || fail "debug run: $expected"
-[[ $expected == *" 0" ]] || fail "debug: $expected"
-rig build --release -o prog_release main.rig >build.log 2>&1 || fail "release build: $(cat build.log)"
+rig build -o prog main.rig >build.log 2>&1 || fail $? "debug build: $(cat build.log)"
+expected=$(./prog $full 2>&1) || fail $? "debug run: $expected"
+[[ $expected == *" 0" ]] || fail $? "debug: $expected"
+rig build --release -o prog_release main.rig >build.log 2>&1 || fail $? "release build: $(cat build.log)"
 out=$(./prog_release $full 2>&1); expect_rc $? 0 "release run: $out"
 expect_eq "$out" "$expected" "release run"
 cp main.rig sanitized.rig
-RIG_SANITIZE=1 rig build -o prog_sanitized sanitized.rig >build.log 2>&1 || fail "sanitized build: $(cat build.log)"
+RIG_SANITIZE=1 rig build -o prog_sanitized sanitized.rig >build.log 2>&1 || fail $? "sanitized build: $(cat build.log)"
 if [[ -n $full ]]; then
-    ./prog_sanitized $full >sanitized.txt 2>&1 || fail "sanitized run: $(cat sanitized.txt)"
+    ./prog_sanitized $full >sanitized.txt 2>&1 || fail $? "sanitized run: $(cat sanitized.txt)"
     expect_eq "$(cat sanitized.txt)" "$expected" "sanitized run"
 fi
 

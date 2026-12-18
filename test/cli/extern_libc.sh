@@ -6,7 +6,7 @@
 # builds: shared
 source "$ROOT/test/cli/_lib.sh"
 
-real_zig=$(command -v "${ZIG:-zig}") || fail "no zig"
+real_zig=$(command -v "${ZIG:-zig}") || fail $? "no zig"
 cat >zigw <<EOF2
 #!/usr/bin/env bash
 echo "\$*" >>"$PWD/zig.log"
@@ -40,7 +40,7 @@ sub main()
 EOF2
 
 out=$(ZIG=$PWD/zigw rig run main.rig 2>&1); expect_eq "$out" "5" "run"
-ZIG=$PWD/zigs rig build -o prog main.rig || fail "build"
+ZIG=$PWD/zigs rig build -o prog main.rig || fail $? "build"
 ZIG=$PWD/zigs rig test main.rig >/dev/null 2>&1
 ZIG=$PWD/zigs rig run plain.rig >/dev/null 2>&1
 

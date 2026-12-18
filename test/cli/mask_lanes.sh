@@ -18,9 +18,9 @@ source "$ROOT/test/cli/_lib.sh"
 # test/rig/types-simd.rig.test, which checks what they compute; the
 # runner writes it out under $RIG_TESTS. `rig emit` writes its package,
 # which Zig builds here.
-[[ -n ${RIG_TESTS:-} ]] || fail "RIG_TESTS is not set: run this script with test/rig.rip"
-cp "$RIG_TESTS/behavior/types/mask_lanes_kernels.rig" ml.rig || fail "no program of the case \"mask lanes kernels\""
-out=$(rig emit ml.rig 2>&1) || fail "emit: $out"
+[[ -n ${RIG_TESTS:-} ]] || fail $? "RIG_TESTS is not set: run this script with test/rig.rip"
+cp "$RIG_TESTS/behavior/types/mask_lanes_kernels.rig" ml.rig || fail $? "no program of the case \"mask lanes kernels\""
+out=$(rig emit ml.rig 2>&1) || fail $? "emit: $out"
 pkg=$RIG_OUT_DIR/programs/ml
 [[ -d $pkg ]] || pkg=$RIG_OUT_DIR
 cat >"$pkg/ml_kernels.zig" <<'ZIG'
@@ -44,7 +44,7 @@ ZIG
 
 # asm <name> <target> <cpu>: the kernels' assembly, in $name.s.
 asm() {
-    (cd "$pkg" && zig_once "$PWD/../$1.s" -- . -- "${ZIG:-zig}" build-obj -O ReleaseFast -target "$2" -mcpu="$3" -femit-asm="$PWD/../$1.s" -fno-emit-bin ml_kernels.zig) >build.log 2>&1 || fail "$1: $(cat build.log)"
+    (cd "$pkg" && zig_once "$PWD/../$1.s" -- . -- "${ZIG:-zig}" build-obj -O ReleaseFast -target "$2" -mcpu="$3" -femit-asm="$PWD/../$1.s" -fno-emit-bin ml_kernels.zig) >build.log 2>&1 || fail $? "$1: $(cat build.log)"
 }
 asm m1 aarch64-macos apple_m1
 asm m5 aarch64-macos apple_m5

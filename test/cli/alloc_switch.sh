@@ -36,9 +36,9 @@ sub main()!
       total += l.len
   print(total)
 EOF
-rig build --release -o switch switch.rig >build.log 2>&1 || fail "build switch: $(cat build.log)"
+rig build --release -o switch switch.rig >build.log 2>&1 || fail $? "build switch: $(cat build.log)"
 for i in 1 2 3 4 5; do
-    out=$(RIG_WORKERS=8 quiet ./switch 2>&1) || fail "run $i: exit $?: $out"
+    out=$(RIG_WORKERS=8 quiet ./switch 2>&1) || fail $? "run $i: exit $?: $out"
     expect_eq "$out" "384000" "run $i"
 done
 exit 0

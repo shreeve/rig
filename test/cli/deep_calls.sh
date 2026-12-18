@@ -26,7 +26,7 @@ chain() {
 chain 20000 'fun f%d(x: Int) -> Int' 'f%d(x)' 'x' 'sub main()\n  print(f0(1))' >ints.rig
 out=$("$TIMEOUT_CMD" 120 "$RIG" check ints.rig 2>&1); expect_rc $? 0 "a chain of 20,000 Int calls: $out"
 out=$(rig emit ints.rig 2>&1 >/dev/null); expect_rc $? 0 "emit a chain of 20,000 Int calls: $out"
-grep -q 'fn f19999(' "$RIG_OUT_DIR/programs/ints/__rig_main.zig" || fail "the emitted chain of 20,000 Int calls has no last function"
+grep -q 'fn f19999(' "$RIG_OUT_DIR/programs/ints/__rig_main.zig" || fail $? "the emitted chain of 20,000 Int calls has no last function"
 
 # A chain whose result bounds a field: a constructor at its end.
 {

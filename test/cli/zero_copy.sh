@@ -13,7 +13,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 python3 -c "
 import struct
-open('recs.bin', 'wb').write(b''.join(struct.pack('<II', i, i * 3) for i in range(32768)))" || fail "write recs.bin"
+open('recs.bin', 'wb').write(b''.join(struct.pack('<II', i, i * 3) for i in range(32768)))" || fail $? "write recs.bin"
 cat >main.rig <<'R'
 obj Rec exact
   a: U32
@@ -33,7 +33,7 @@ sub main()
 R
 want="32769 99 7 5 18 32768 5 1"
 expect_eq "$(rig run main.rig 2>&1)" "$want" "a debug build, which copies"
-(rig build --release -o rel main.rig) || fail "a release build"
+(rig build --release -o rel main.rig) || fail $? "a release build"
 expect_eq "$(./rel)" "$want" "a release build"
 if [[ $(uname) == Linux ]] && command -v strace >/dev/null; then
     calls=$(strace -f -e trace=open,openat ./rel 2>&1 >/dev/null)
@@ -56,7 +56,7 @@ sub main()
     time.sleep(ms: 5) catch return
   print(xs.len, xs[5].b)
 R
-    (rig build --release -o waiter wait.rig) || fail "a release build that waits"
+    (rig build --release -o waiter wait.rig) || fail $? "a release build that waits"
     ./waiter >waited.out &
     pid=$!
     for _ in $(seq 1 400); do [[ -f ready ]] && break; sleep 0.05; done
@@ -97,9 +97,9 @@ mkdir -p other
 cp late.rig other/late.rig
 python3 -c "
 import struct
-open('other/recs.bin', 'wb').write(b''.join(struct.pack('<II', i, i * 5) for i in range(32768)))" || fail "write other/recs.bin"
-(rig build --release -o late late.rig) || fail "a release build that adds its run late"
-(cd other && rig build --release -o late late.rig) || fail "a second release build over other bytes"
+open('other/recs.bin', 'wb').write(b''.join(struct.pack('<II', i, i * 5) for i in range(32768)))" || fail $? "write other/recs.bin"
+(rig build --release -o late late.rig) || fail $? "a release build that adds its run late"
+(cd other && rig build --release -o late late.rig) || fail $? "a second release build over other bytes"
 # late DIR [then]: run DIR/late in DIR, run `then` once it waits, and
 # let it go on.
 late() {

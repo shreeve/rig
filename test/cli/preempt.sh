@@ -128,17 +128,17 @@ sub main()
 RIG
 
 for p in hold starve ring; do
-    rig build --release -o $p $p.rig >build-$p.txt 2>&1 || fail "build $p.rig: $(cat build-$p.txt)"
-    out=$("$TIMEOUT_CMD" 60 ./$p 2>err-$p.txt) || fail "$p (timeout 60 s): $out $(cat err-$p.txt)"
-    [ ! -s err-$p.txt ] || fail "$p wrote to stderr: $(cat err-$p.txt)"
-    rig emit $p.rig > $p.zig 2>&1 || fail "emit $p.rig: $(cat $p.zig)"
-    ! grep -q "linksection(rig.preempt_section)" $p.zig || fail "$p.rig makes local tasks, but its functions are placed for preemption"
+    rig build --release -o $p $p.rig >build-$p.txt 2>&1 || fail $? "build $p.rig: $(cat build-$p.txt)"
+    out=$("$TIMEOUT_CMD" 60 ./$p 2>err-$p.txt) || fail $? "$p (timeout 60 s): $out $(cat err-$p.txt)"
+    [ ! -s err-$p.txt ] || fail $? "$p wrote to stderr: $(cat err-$p.txt)"
+    rig emit $p.rig > $p.zig 2>&1 || fail $? "emit $p.rig: $(cat $p.zig)"
+    ! grep -q "linksection(rig.preempt_section)" $p.zig || fail $? "$p.rig makes local tasks, but its functions are placed for preemption"
 done
-rig build --release -o plain plain.rig >build-plain.txt 2>&1 || fail "build plain.rig: $(cat build-plain.txt)"
-out=$("$TIMEOUT_CMD" 60 ./plain 2>&1) || fail "plain: $out"
+rig build --release -o plain plain.rig >build-plain.txt 2>&1 || fail $? "build plain.rig: $(cat build-plain.txt)"
+out=$("$TIMEOUT_CMD" 60 ./plain 2>&1) || fail $? "plain: $out"
 expect_eq "$out" "498497" "plain"
-rig emit plain.rig > plain.zig 2>&1 || fail "emit plain.rig: $(cat plain.zig)"
+rig emit plain.rig > plain.zig 2>&1 || fail $? "emit plain.rig: $(cat plain.zig)"
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
-        grep -q "linksection(rig.preempt_section)" plain.zig || fail "plain.rig makes no local task, but its functions are not placed for preemption" ;;
+        grep -q "linksection(rig.preempt_section)" plain.zig || fail $? "plain.rig makes no local task, but its functions are not placed for preemption" ;;
 esac

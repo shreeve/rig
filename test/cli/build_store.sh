@@ -45,14 +45,14 @@ printf 'pub fun who() -> Int\n  3\n' >three/util.rig
 out=$(cd one && RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); expect_eq "$out" "1" "first program"
 expect_eq "$(entries)" 1 "entries after one build"
 entry=$(find "$store" -mindepth 1 -maxdepth 1 -type d ! -name '.*')
-[[ -f "$entry/used" ]] || fail "the entry records no use"
+[[ -f "$entry/used" ]] || fail $? "the entry records no use"
 [[ -f "$entry/package/__rig_main.zig" && -f "$entry/package/util.zig" && -f "$entry/package/rig/runtime.zig" ]] ||
-  fail "the entry lacks the package: $(cd "$entry" && find package)"
-(cd one && RIG_OUT_DIR=emitted "$RIG" emit main.rig >/dev/null 2>&1) || fail "emit"
+  fail $? "the entry lacks the package: $(cd "$entry" && find package)"
+(cd one && RIG_OUT_DIR=emitted "$RIG" emit main.rig >/dev/null 2>&1) || fail $? "emit"
 # What emit writes, but for the root's declaration of the file a program
 # `rig run` builds creates as it starts, which comes before the root's
 # list of modules and the table of its sites.
-diff -r -x __rig_main.zig one/emitted "$entry/package" >/dev/null || fail "the entry's package differs from what emit writes"
+diff -r -x __rig_main.zig one/emitted "$entry/package" >/dev/null || fail $? "the entry's package differs from what emit writes"
 root=$(<"$entry/package/__rig_main.zig")
 hook=$'\npub const __rig_config: rig.Config = .{ .run_started = "RIG_PROGRAM_STARTED" };\n'
 expect_eq "${root/"$hook"/}" "$(<one/emitted/__rig_main.zig)" "the entry's root module"
@@ -62,7 +62,7 @@ expect_eq "${root/"$hook"/}" "$(<one/emitted/__rig_main.zig)" "the entry's root 
 touch -t 200001010000 "$entry/used"
 out=$(cd two && RIG_BUILD_STORE=../store "$RIG" run main.rig 2>&1); expect_eq "$out" "1" "same package elsewhere"
 expect_eq "$(entries)" 1 "entries after the same package from another directory"
-[[ -n $(find "$entry/used" -newer one/main.rig) ]] || fail "a use does not touch the entry's \`used\`"
+[[ -n $(find "$entry/used" -newer one/main.rig) ]] || fail $? "a use does not touch the entry's \`used\`"
 
 # Another package, or the same one built another way, has its own entry,
 # which holds that package. With the stand-in Zig, whose path is part of
@@ -71,8 +71,8 @@ expect_eq "$(entries)" 1 "entries after the same package from another directory"
 # no run before it here built in.
 seen=""
 fresh() {
-    [[ $2 == "$store"/*/package ]] || fail "$1 ran outside the store: $2"
-    [[ -f "${2%/package}/used" ]] || fail "$1: the entry records no use"
+    [[ $2 == "$store"/*/package ]] || fail $? "$1 ran outside the store: $2"
+    [[ -f "${2%/package}/used" ]] || fail $? "$1: the entry records no use"
     grep -qxF -- "$2" <<<"$seen" && fail "$1 has no entry of its own: $2"
     seen=$seen$'\n'$2
 }
@@ -80,8 +80,8 @@ out=$(cd one && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); fres
 expect_eq "$(entries)" 2 "entries after a build with another Zig"
 out=$(cd three && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); fresh "a different module" "$out"
 expect_eq "$(entries)" 3 "entries after a different package"
-(cd three && RIG_OUT_DIR=emitted "$RIG" emit main.rig >/dev/null 2>&1) || fail "emit three"
-diff -r -x __rig_main.zig three/emitted "$out" >/dev/null || fail "the different module's entry differs from what emit writes"
+(cd three && RIG_OUT_DIR=emitted "$RIG" emit main.rig >/dev/null 2>&1) || fail $? "emit three"
+diff -r -x __rig_main.zig three/emitted "$out" >/dev/null || fail $? "the different module's entry differs from what emit writes"
 out=$(cd one && ZIG=$stub RIG_SANITIZE=1 RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); fresh "sanitized" "$out"
 expect_eq "$(entries)" 4 "entries after a sanitized build"
 out=$(cd one && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" run --release main.rig 2>&1); fresh "release" "$out"
@@ -89,7 +89,7 @@ expect_eq "$(entries)" 5 "entries after a release build"
 printf 'use util\n\ntest "who"\n  print(util.who())\n' >one/t.rig
 out=$(cd one && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" test t.rig 2>&1); fresh "tests" "$out"
 expect_eq "$(entries)" 6 "entries after rig test"
-(cd one && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" build -o prog main.rig >/dev/null 2>&1) || fail "build"
+(cd one && ZIG=$stub RIG_BUILD_STORE=$store "$RIG" build -o prog main.rig >/dev/null 2>&1) || fail $? "build"
 fresh "rig build" "$(one/prog)"
 expect_eq "$(entries)" 7 "entries after rig build"
 
@@ -109,5 +109,5 @@ expect_eq "$(entries)" 8 "entries after concurrent runs of one program"
 # A store that is a link to a directory elsewhere works as one.
 mkdir realstore && ln -s realstore linkstore
 out=$(cd one && RIG_BUILD_STORE=../linkstore "$RIG" run main.rig 2>&1); expect_eq "$out" "1" "a store behind a link"
-[[ -n $(find realstore -mindepth 1 -maxdepth 1 -type d ! -name '.*') ]] || fail "a linked store holds no entry"
+[[ -n $(find realstore -mindepth 1 -maxdepth 1 -type d ! -name '.*') ]] || fail $? "a linked store holds no entry"
 exit 0

@@ -34,9 +34,9 @@ EOF
 printf 'run it with Vec[Int] and Box[Node]\n' >tree/notes.txt
 cp -R tree before
 
-python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail $? "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "2 files: 1 rewritten, 0 already migrated, 1 already 0.3" "the summary"
-! grep -q MANUAL out.txt || fail "MANUAL: $(cat out.txt)"
+! grep -q MANUAL out.txt || fail $? "MANUAL: $(cat out.txt)"
 old=$(cat tree/old.rig)
 expect_has "$old" "obj Chain" "the program's List is renamed"
 expect_has "$old" "l = Chain(n: 1)" "its constructor too"
@@ -47,13 +47,13 @@ expect_has "$old" "v: List[Int] = List()" "a Vec becomes the built-in List"
 expect_has "$old" "fun label(s: ?String) -> ?String" "the read view"
 expect_has "$old" "# A struct Node in a comment stays." "a comment"
 expect_has "$old" '"struct Node")' "a string"
-cmp -s tree/new.rig before/new.rig || fail "the 0.3 file changed: $(cat tree/new.rig)"
-cmp -s tree/notes.txt before/notes.txt || fail "the text file changed"
+cmp -s tree/new.rig before/new.rig || fail $? "the 0.3 file changed: $(cat tree/new.rig)"
+cmp -s tree/notes.txt before/notes.txt || fail $? "the text file changed"
 
 cp -R tree once
-python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail "migrate again: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-0.3.py" apply tree >out.txt 2>&1 || fail $? "migrate again: $(cat out.txt)"
 expect_has "$(cat out.txt)" "0 rewritten, 1 already migrated" "idempotent"
-diff -r tree once >/dev/null || fail "the second run changed the tree: $(diff -r tree once)"
+diff -r tree once >/dev/null || fail $? "the second run changed the tree: $(diff -r tree once)"
 
-rig run tree/old.rig >out.txt 2>err.txt || fail "rig run: $(cat err.txt)"
+rig run tree/old.rig >out.txt 2>err.txt || fail $? "rig run: $(cat err.txt)"
 expect_eq "$(cat out.txt)" "a 0 1 x struct Node" "the migrated program runs"

@@ -33,10 +33,10 @@ expect_panic() {
     expect_has "$(cat err.txt)" "$msg" "the message of $what in $mode"
     [[ $msg == *"stack overflow"* ]] && return
     if [[ $mode == debug ]]; then
-        grep -qE '^  [a-z_]+\.rig:[0-9]+:[0-9]+ in main$' err.txt || fail "no place in main in the trace of $what in $mode: $(cat err.txt)"
-        ! grep -q '\.zig:' err.txt || fail "a Zig line in the trace of $what in $mode: $(cat err.txt)"
+        grep -qE '^  [a-z_]+\.rig:[0-9]+:[0-9]+ in main$' err.txt || fail $? "no place in main in the trace of $what in $mode: $(cat err.txt)"
+        ! grep -q '\.zig:' err.txt || fail $? "a Zig line in the trace of $what in $mode: $(cat err.txt)"
     else
-        ! grep -qE '\.(zig|rig):[0-9]+:[0-9]+:? (0x[0-9a-f]+ )?in ' err.txt || fail "a trace in $mode for $what: $(cat err.txt)"
+        ! grep -qE '\.(zig|rig):[0-9]+:[0-9]+:? (0x[0-9a-f]+ )?in ' err.txt || fail $? "a trace in $mode for $what: $(cat err.txt)"
     fi
 }
 
@@ -44,7 +44,7 @@ expect_panic() {
 build() {
     local flag=""
     [[ $2 == debug ]] || flag=--$2
-    rig build $flag -o "$1-${2//=/-}" "$1.rig" >build.log 2>&1 || fail "build $1 $2: $(cat build.log)"
+    rig build $flag -o "$1-${2//=/-}" "$1.rig" >build.log 2>&1 || fail $? "build $1 $2: $(cat build.log)"
 }
 
 cat >list_index.rig <<'EOF2'
@@ -161,7 +161,7 @@ for mode in $all; do
     expect_panic "$exe" filled "$mode" "panic: negative size" before filled
     expect_panic "$exe" status "$mode" "panic: exit status 301 is not in 0..255" before status
     # `main` has returned: the panic stands at `main` itself.
-    [[ $mode != debug ]] || grep -qx '  every\.rig:14:1 in main' err.txt || fail "no place at main for its status: $(cat err.txt)"
+    [[ $mode != debug ]] || grep -qx '  every\.rig:14:1 in main' err.txt || fail $? "no place at main for its status: $(cat err.txt)"
     expect_panic "$exe" oom "$mode" "panic: out of memory" before oom
     expect_panic "$exe" recurse "$mode" "error: rig: stack overflow" before recurse
     expect_panic "$exe" overflow "$mode" "panic: integer overflow" before overflow

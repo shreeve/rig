@@ -63,22 +63,22 @@ sub main()!
   time.sleep(5 * time.MS)!
 ```
 EOF
-python3 "$ROOT/tools/migrate-durations.py" old.rig doc.md >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-durations.py" old.rig doc.md >out.txt 2>&1 || fail $? "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "old.rig: 14" "every duration of old.rig rewritten"
 expect_has "$(cat out.txt)" "MANUAL old.rig:21: \`per: n\` is nanoseconds" "a per: it cannot count"
 expect_has "$(cat out.txt)" "CHECK old.rig:11: \`.add(40 * time.MS)\` taken as an Instant's" "an add it takes for an Instant's"
-diff old.rig new.rig >diff.txt || fail "old.rig migrated differs: $(cat diff.txt)"
+diff old.rig new.rig >diff.txt || fail $? "old.rig migrated differs: $(cat diff.txt)"
 expect_has "$(head -1 doc.md)" "time.sleep(5 * time.MS)" "prose left as it is"
-grep -q '^  time.sleep(ms: 5)!$' doc.md || fail "the rig block not rewritten: $(cat doc.md)"
-python3 "$ROOT/tools/migrate-datetime.py" old.rig >out.txt 2>&1 || fail "migrate-datetime: $(cat out.txt)"
+grep -q '^  time.sleep(ms: 5)!$' doc.md || fail $? "the rig block not rewritten: $(cat doc.md)"
+python3 "$ROOT/tools/migrate-datetime.py" old.rig >out.txt 2>&1 || fail $? "migrate-datetime: $(cat out.txt)"
 expect_has "$(cat out.txt)" "old.rig: 13" "every reading and Instant of old.rig rewritten"
-grep -q '^  z = time.Monotonic.at(0)$' old.rig || fail "Instant not rewritten: $(cat old.rig)"
+grep -q '^  z = time.Monotonic.at(0)$' old.rig || fail $? "Instant not rewritten: $(cat old.rig)"
 # Total or visible came after, and tools/migrate-tov.py, run next as
 # docs/MIGRATING-0.3.md says, gives each call that now fails its `!`.
 # tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`).
-python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
-python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"
-out=$("$RIG" run old.rig 2>&1) || fail "old.rig after: $out"
+python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail $? "migrate-0.6: $(cat m06.txt)"
+python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail $? "migrate-tov: $(cat tov.txt)"
+out=$("$RIG" run old.rig 2>&1) || fail $? "old.rig after: $out"
 expect_eq "$out" "40000000 5000 2000000000 1000000
 1000000 7 180000000000 3000
 7 8 -1 9 9" "old.rig means what it meant"

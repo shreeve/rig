@@ -7,7 +7,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 zig="$ROOT/src/sched.zig"
 lean="$ROOT/formal/LambdaRig/Wait.lean"
-[[ -f $zig && -f $lean ]] || fail "missing $zig or $lean"
+[[ -f $zig && -f $lean ]] || fail $? "missing $zig or $lean"
 
 # body <file> <start-regex>: the lines from the first match of <start-regex>
 # to the end of that definition: Zig's closing brace at the same indent,
@@ -26,9 +26,9 @@ lblock() { awk -v re="$2" '!on && $0 ~ re { on = 1 } on && /^$/ { exit } on { pr
 # need <what> <text> <substring>...: each substring is in text.
 need() {
     local what=$1 text=$2; shift 2
-    [[ -n $text ]] || fail "$what: not found"
+    [[ -n $text ]] || fail $? "$what: not found"
     local s
-    for s in "$@"; do grep -qF -- "$s" <<<"$text" || fail "$what: lacks [$s]"; done
+    for s in "$@"; do grep -qF -- "$s" <<<"$text" || fail $? "$what: lacks [$s]"; done
 }
 
 # The numbers: each of Lean's must be Zig's.
@@ -48,8 +48,8 @@ l_states=$(num "$lean" '^def stateMask : Nat := \([0-9][0-9]*\)$')
 l_shift=$(num "$lean" '^def epochShift : Nat := \([0-9][0-9]*\)$')
 for n in about asleep woken cancel states shift; do
     z="z_$n"; l="l_$n"
-    [[ -n ${!z} ]] || fail "src/sched.zig: no number for $n"
-    [[ -n ${!l} ]] || fail "Wait.lean: no number for $n"
+    [[ -n ${!z} ]] || fail $? "src/sched.zig: no number for $n"
+    [[ -n ${!l} ]] || fail $? "Wait.lean: no number for $n"
     expect_eq "${!z}" "${!l}" "$n in src/sched.zig and Wait.lean"
 done
 expect_eq "$z_unshift" "$z_shift" "epochOf shifts back as far as pack shifts up"
@@ -117,7 +117,7 @@ need "sched.zig Deadline.come" "$(zbody "$zig" 'fn come[(]')" \
 # `interrupt`.
 for f in 'fn interruptForCancelIn[(]' 'fn come[(]'; do
     writes=$(zbody "$zig" "$f" | grep -F 'wait.word.' | grep -vF 'wait.word.load(.seq_cst)')
-    [[ -z $writes ]] || fail "sched.zig $f: touches the word other than to read it: $writes"
+    [[ -z $writes ]] || fail $? "sched.zig $f: touches the word other than to read it: $writes"
 done
 
 # movePlain: fallAsleep, and claim, by a plain store, of a wait no cancel

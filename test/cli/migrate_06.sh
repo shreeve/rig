@@ -250,17 +250,17 @@ test "result", '''
   print("Arch")
 EOF
 
-out=$(python3 "$M" tree 2>&1) || fail "dry run: $out"
+out=$(python3 "$M" tree 2>&1) || fail $? "dry run: $out"
 expect_has "$out" "CHECK tree/shadow.rig:10: \`task.set_worker_count\` is std's only where no local or parameter \`task\` is in scope" "a parameter named as the module"
 expect_has "$out" "CHECK tree/shadow.rig:13: " "each rewrite in that program"
 expect_has "$out" "MANUAL tree/member.rig:1: \`use std.task.workers\` names no module" "a use of a member"
 expect_has "$out" "CHECK tree/cases.rig.test:9: the rules changed this case's body" "a fail case whose body changed"
 grep -q "CHECK tree/members.rig" <<<"$out" && fail "a program that binds no local jobs: $out"
-grep -q "http.ok" tree/members.rig || fail "the dry run changed a file"
+grep -q "http.ok" tree/members.rig || fail $? "the dry run changed a file"
 
-python3 "$M" --apply tree >/dev/null 2>&1 || fail "apply"
+python3 "$M" --apply tree >/dev/null 2>&1 || fail $? "apply"
 for f in members makers bigint target own; do
-    cmp -s tree/$f.rig want-$f.rig || fail "tree/$f.rig: $(diff tree/$f.rig want-$f.rig)"
+    cmp -s tree/$f.rig want-$f.rig || fail $? "tree/$f.rig: $(diff tree/$f.rig want-$f.rig)"
 done
 # Prose, a zig block, a case's result, and a string are left; a block,
 # an indented block, and a case each get their own `use`. A file of
@@ -314,10 +314,10 @@ test "result", '''
 '''
   print("Arch")
 EOF
-cmp -s tree/doc.md want-doc.md || fail "tree/doc.md: $(diff tree/doc.md want-doc.md)"
-cmp -s tree/cases.rig.test want-cases.rig.test || fail "tree/cases.rig.test: $(diff tree/cases.rig.test want-cases.rig.test)"
+cmp -s tree/doc.md want-doc.md || fail $? "tree/doc.md: $(diff tree/doc.md want-doc.md)"
+cmp -s tree/cases.rig.test want-cases.rig.test || fail $? "tree/cases.rig.test: $(diff tree/cases.rig.test want-cases.rig.test)"
 for f in members makers bigint target; do
-    (cd tree && "$RIG" run $f.rig) >run-$f.txt 2>&1 || fail "tree/$f.rig: $(cat run-$f.txt)"
+    (cd tree && "$RIG" run $f.rig) >run-$f.txt 2>&1 || fail $? "tree/$f.rig: $(cat run-$f.txt)"
 done
 expect_eq "$(cat run-bigint.txt)" "16 255 3" "the migrated bigint program reads prefixes as before"
 expect_eq "$(cat run-target.txt)" "16 .linux Os" "the migrated target program"
@@ -331,11 +331,11 @@ mkdir -p repo/docs/history repo/docs/releases repo/docs/learn
 for d in history releases learn; do
     printf '```rig\nuse std.task\n\nsub main()\n  print(task.workers(2))\n```\n' >repo/docs/$d/a.md
 done
-python3 "$M" --apply repo >/dev/null 2>&1 || fail "apply to repo"
-grep -q "set_worker_count" repo/docs/learn/a.md || fail "docs/learn was not migrated"
+python3 "$M" --apply repo >/dev/null 2>&1 || fail $? "apply to repo"
+grep -q "set_worker_count" repo/docs/learn/a.md || fail $? "docs/learn was not migrated"
 grep -q "set_worker_count" repo/docs/history/a.md repo/docs/releases/a.md && fail "docs/history or docs/releases was migrated"
-python3 "$M" --apply repo/docs/history >/dev/null 2>&1 || fail "apply to history"
-grep -q "set_worker_count" repo/docs/history/a.md || fail "a named docs/history was not migrated"
+python3 "$M" --apply repo/docs/history >/dev/null 2>&1 || fail $? "apply to history"
+grep -q "set_worker_count" repo/docs/history/a.md || fail $? "a named docs/history was not migrated"
 
 # The clean-up: a `use` the rules left unread goes, with the blank line
 # that set it apart; one nothing read before stays.
@@ -584,7 +584,7 @@ fun f(o: Os, e: FileError) -> Bool
 EOF
 cp r3/kept.rig want-r3-kept
 out3=$(python3 "$M" --apply r3 2>&1)
-cmp -s r3/errs.rig want-errs.rig || fail "r3/errs.rig: $(diff r3/errs.rig want-errs.rig)"
+cmp -s r3/errs.rig want-errs.rig || fail $? "r3/errs.rig: $(diff r3/errs.rig want-errs.rig)"
 expect_eq "$(cat r3/std/file.rig)" "$(printf 'use std.task\n\npub error Error\n  not_found\n\npub sub touch(n: Int)!(Error | task.Error)\n  return Error.not_found if n == 0')" "inside std.file, its set is Error"
 expect_eq "$(cat r3/std/task.rig)" "$(printf 'pub error Error\n  canceled\n\npub sub check()!Error\n  return Error.canceled')" "inside std.task, its set is Error"
 expect_has "$out3" "MANUAL r3/member.rig:1: \`use std.file.FileError\` names no module: write \`use std.file\`, then \`file.Error\`" "a use of a set"
@@ -594,7 +594,7 @@ expect_has "$(cat r3/own.rig)" "print(FileError.gone, Light.Stop)" "a program's 
 expect_eq "$(cat r3/kept.rig)" "$(cat want-r3-kept)" "a call whose last line is kept"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`Os\` is \`target.Os\` of \`use std.target\`, and this program gives \`target\` to a local, a constant, a parameter, a function, or a type of its own" "an error set named target"
 expect_has "$out3" "MANUAL r3/typed.rig:7: \`FileError\` is \`file.Error\` of \`use std.file\`, and this program gives \`file\` to a local, a constant, a parameter, a function, or a type of its own" "an object named file"
-(cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail "r3/errs.rig: $(cat run-errs.txt)"
+(cd r3 && "$RIG" run errs.rig) >run-errs.txt 2>&1 || fail $? "r3/errs.rig: $(cat run-errs.txt)"
 expect_eq "$(cat run-errs.txt)" "task.Error.canceled net.Error.refused(address: \"a\") none -1 true Job.late FileError" "the migrated error sets program"
 again3=$(python3 "$M" r3 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again3" "0 files would change" "a second run over round three changes nothing"
@@ -753,7 +753,7 @@ fail "an error set", "datetime"
   e: DateTimeError = .range
 EOF
 out5=$(python3 "$M" --apply r5 2>&1)
-cmp -s r5/clock.rig want-clock.rig || fail "r5/clock.rig: $(diff r5/clock.rig want-clock.rig)"
+cmp -s r5/clock.rig want-clock.rig || fail $? "r5/clock.rig: $(diff r5/clock.rig want-clock.rig)"
 expect_eq "$(cat r5/bare.rig)" "$(printf 'use std.datetime\nuse std.time\n\nfun f(e: time.Error, g: datetime.Error) -> Bool\n  true')" "bare sets get their modules"
 expect_eq "$(cat r5/std/time.rig)" "$(printf 'pub error Error\n  range\n\npub obj Monotonic\n  n: Int\n\npub fun at(n: Int) -> Int!Error\n  return Error.range if n < 0\n  n')" "inside std.time, its set is Error"
 expect_eq "$(cat r5/std/datetime/calendar.rig)" "$(printf 'use std.time\n\npub error Error\n  range\n\npub fun check(n: Int)!(Error | time.Error)\n  return Error.range if n < 0')" "inside std.datetime's files, its set is Error"
@@ -769,7 +769,7 @@ expect_has "$(cat r5/doc.md)" "\`time.monotonic()\` read the clock, as prose." "
 expect_has "$(cat r5/doc.md)" "  e: datetime.Error = .range" "a rig block"
 expect_has "$(cat r5/cases.rig.test)" "  s = time.Stopwatch.start()" "a case under a margin use"
 expect_has "$(cat r5/cases.rig.test)" $'fail "an error set", "datetime"\n  use std.datetime\n\n  e: datetime.Error = .range' "a case gets its own use std.datetime"
-(cd r5 && "$RIG" run clock.rig) >run-clock.txt 2>&1 || fail "r5/clock.rig: $(cat run-clock.txt)"
+(cd r5 && "$RIG" run clock.rig) >run-clock.txt 2>&1 || fail $? "r5/clock.rig: $(cat run-clock.txt)"
 expect_eq "$(cat run-clock.txt)" "true true true true datetime.Error.invalid none time.monotonic()
 true time.monotonic()" "the migrated clock program"
 again5=$(python3 "$M" r5 2>&1 | grep -v "^MANUAL\|^CHECK")
@@ -952,10 +952,10 @@ fail "an instant", "2:3: no"
 EOF
 out6=$(python3 "$M" --apply r6 2>&1)
 for f in when own variant modcall kept; do
-    cmp -s r6/$f.rig want-$f.rig || fail "r6/$f.rig: $(diff r6/$f.rig want-$f.rig)"
+    cmp -s r6/$f.rig want-$f.rig || fail $? "r6/$f.rig: $(diff r6/$f.rig want-$f.rig)"
 done
-cmp -s r6/doc.md want-doc.md || fail "r6/doc.md: $(diff r6/doc.md want-doc.md)"
-cmp -s r6/cases.rig.test want-cases.rig.test || fail "r6/cases.rig.test: $(diff r6/cases.rig.test want-cases.rig.test)"
+cmp -s r6/doc.md want-doc.md || fail $? "r6/doc.md: $(diff r6/doc.md want-doc.md)"
+cmp -s r6/cases.rig.test want-cases.rig.test || fail $? "r6/cases.rig.test: $(diff r6/cases.rig.test want-cases.rig.test)"
 expect_has "$out6" "MANUAL r6/own.rig:12: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a program's own instant"
 expect_eq "$(grep -c '^MANUAL r6/own.rig:12:' <<<"$out6")" "2" "MANUAL at each call"
 expect_has "$out6" "MANUAL r6/member.rig:1: \`use std.datetime.Instant\` names no module: write \`use std.datetime\`, then \`datetime.Timestamp\`" "a use of Instant"
@@ -964,7 +964,7 @@ expect_has "$(cat r6/local.rig)" "  t = datetime.Timestamp.now()" "rewritten und
 expect_has "$out6" "CHECK r6/cases.rig.test:7: the rules changed this case's body: check the positions its errors give" "a fail case whose body changed"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/variant' <<<"$out6")" "MANUAL r6/variant.rig:7: \`.instant()\` is \`.timestamp()\` on std's types, and this program declares an \`instant\` of its own: rename it where the call is std's" "a variant of its own: MANUAL where a receiver is written, none without"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r6/\(modcall\|when\|doc\|kept\)' <<<"$out6")" "" "no notes on the module's function or the migrated files"
-(cd r6 && "$RIG" run when.rig) >run-when.txt 2>&1 || fail "r6/when.rig: $(cat run-when.txt)"
+(cd r6 && "$RIG" run when.rig) >run-when.txt 2>&1 || fail $? "r6/when.rig: $(cat run-when.txt)"
 expect_eq "$(cat run-when.txt)" "true true true true true datetime.now()
 true z.instant()" "the migrated datetime program"
 again6=$(python3 "$M" r6 2>&1 | grep -v "^MANUAL\|^CHECK")
@@ -1066,14 +1066,14 @@ EOF
 cp r7/value.rig want-value.rig
 out7=$(python3 "$M" --apply r7 2>&1)
 for f in chain variants user value; do
-    cmp -s r7/$f.rig want-$f.rig || fail "r7/$f.rig: $(diff r7/$f.rig want-$f.rig)"
+    cmp -s r7/$f.rig want-$f.rig || fail $? "r7/$f.rig: $(diff r7/$f.rig want-$f.rig)"
 done
 expect_has "$(cat r7/far.rig.test)" "  print(z.timestamp() == datetime.Timestamp.min)" "a call beside a module the run does not hold"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/\(chain\|variants\|events\|clock\)' <<<"$out7")" "" "no notes on chains, variants, or a local"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/user' <<<"$out7")" "MANUAL r7/user.rig:5: \`.instant()\` is \`.timestamp()\` on std's types, and module \`clock\` (r7/clock.rig) declares an \`instant\` of its own: rename it where the call is std's" "a method of another module of the run"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/far' <<<"$out7")" "CHECK r7/far.rig.test:6: \`.timestamp()\` is std's \`.instant()\` renamed; module \`faraway\` is not among the files migrated, and if it declares an \`instant\` of its own, this call may be its" "a module the run does not hold"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r7/value' <<<"$out7")" "CHECK r7/value.rig:5: \`.instant\` with no call is \`.timestamp\` on std's types: write \`.timestamp\` if the value is std's" "a method value"
-(cd r7 && "$RIG" run chain.rig) >run-chain.txt 2>&1 || fail "r7/chain.rig: $(cat run-chain.txt)"
+(cd r7 && "$RIG" run chain.rig) >run-chain.txt 2>&1 || fail $? "r7/chain.rig: $(cat run-chain.txt)"
 expect_eq "$(cat run-chain.txt)" "true
 true true true" "the migrated chain program"
 again7=$(python3 "$M" r7 2>&1 | grep -v "^MANUAL\|^CHECK")
@@ -1173,14 +1173,14 @@ EOF
 cp r8/clock/b.rig want8-b.rig
 cp r8/clock/b_test.rig want8-b_test.rig
 out8=$(python3 "$M" --apply r8 2>&1)
-cmp -s r8/variant.rig want8-variant.rig || fail "r8/variant.rig: $(diff r8/variant.rig want8-variant.rig)"
-cmp -s r8/chain.rig want8-chain.rig || fail "r8/chain.rig: $(diff r8/chain.rig want8-chain.rig)"
-cmp -s r8/clock/b.rig want8-b.rig || fail "r8/clock/b.rig: $(diff r8/clock/b.rig want8-b.rig)"
-cmp -s r8/clock/b_test.rig want8-b_test.rig || fail "r8/clock/b_test.rig: $(diff r8/clock/b_test.rig want8-b_test.rig)"
+cmp -s r8/variant.rig want8-variant.rig || fail $? "r8/variant.rig: $(diff r8/variant.rig want8-variant.rig)"
+cmp -s r8/chain.rig want8-chain.rig || fail $? "r8/chain.rig: $(diff r8/chain.rig want8-chain.rig)"
+cmp -s r8/clock/b.rig want8-b.rig || fail $? "r8/clock/b.rig: $(diff r8/clock/b.rig want8-b.rig)"
+cmp -s r8/clock/b_test.rig want8-b_test.rig || fail $? "r8/clock/b_test.rig: $(diff r8/clock/b_test.rig want8-b_test.rig)"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/\(variant\|chain\|ev\)' <<<"$out8")" "" "no notes on a block's variant or the chains"
 expect_eq "$(grep '^\(MANUAL\|CHECK\) r8/clock' <<<"$out8")" "MANUAL r8/clock/b.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's
 MANUAL r8/clock/b_test.rig:2: \`.instant()\` is \`.timestamp()\` on std's types, and this file's directory module (r8/clock/a.rig) declares an \`instant\` of its own: rename it where the call is std's" "the other files of a directory module"
-(cd r8 && "$RIG" run variant.rig) >run-variant.txt 2>&1 || fail "r8/variant.rig: $(cat run-variant.txt)"
+(cd r8 && "$RIG" run variant.rig) >run-variant.txt 2>&1 || fail $? "r8/variant.rig: $(cat run-variant.txt)"
 expect_eq "$(cat run-variant.txt)" ".instant(n: 6)" "the variant program"
 again8=$(python3 "$M" r8 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again8" "0 files would change" "a second run over round eight changes nothing"
@@ -1410,10 +1410,10 @@ sys.stdout.write(m.migrate("u.rig", old, notes))
 sys.stdout.write("".join(n + "\n" for n in notes))
 EOF
 out9=$(python3 "$M" --apply r9 2>&1)
-cmp -s r9/words.rig want-words.rig || fail "r9/words.rig: $(diff r9/words.rig want-words.rig)"
-cmp -s r9/trig.rig want-trig.rig || fail "r9/trig.rig: $(diff r9/trig.rig want-trig.rig)"
-cmp -s r9/sigils.rig want-sigils.rig || fail "r9/sigils.rig: $(diff r9/sigils.rig want-sigils.rig)"
-cmp -s r9/chains.rig want-chains.rig || fail "r9/chains.rig: $(diff r9/chains.rig want-chains.rig)"
+cmp -s r9/words.rig want-words.rig || fail $? "r9/words.rig: $(diff r9/words.rig want-words.rig)"
+cmp -s r9/trig.rig want-trig.rig || fail $? "r9/trig.rig: $(diff r9/trig.rig want-trig.rig)"
+cmp -s r9/sigils.rig want-sigils.rig || fail $? "r9/sigils.rig: $(diff r9/sigils.rig want-sigils.rig)"
+cmp -s r9/chains.rig want-chains.rig || fail $? "r9/chains.rig: $(diff r9/chains.rig want-chains.rig)"
 expect_has "$out9" "CHECK r9/chains.rig:17: \`?at(?r).name.trim(...)\` keeps the \`?\` of a view of what the call gives: drop it if the call's result is a temporary" "a chain from a call keeps its ?"
 expect_has "$(cat r9/options.rig.test)" '  print(" a ".trim())' "a case whose header has options after its output"
 expect_eq "$(cat r9/both.rig)" "$(printf 'use std.text\n\nfun f(text: ?String) -> Bool\n  text.contains(",")\n\nsub main()\n  print(" a ".trim(), f("a,b"))')" "a local text's own call is left"
@@ -1428,7 +1428,7 @@ expect_has "$out9" "CHECK r9/cases.rig.test:4: the rules changed this case's bod
 expect_has "$(cat r9/doc.md)" "\`text.trim(s)\` trims, as prose." "prose left as it is"
 expect_has "$(cat r9/doc.md)" $'```rig\nsub main()\n  print("a,b".split(",").count())' "a rig block loses its use"
 expect_eq "$(python3 moves.py "$M")" "$(printf 'use std.sort\n\nsub main()\n  !xs.sort()\n  !@items.sort_with(less)\n  print((-3).abs(), (a - b).abs(), xs[0].abs(), sort.sort(!f()))\nMANUAL u.rig:7: `sort.sort` writes its first argument, which is its self now: write `!x.sort(...)` on a place')" "the table moves a write view and wraps what is not a chain"
-(cd r9 && "$RIG" run words.rig) >run-words.txt 2>&1 || fail "r9/words.rig: $(cat run-words.txt)"
+(cd r9 && "$RIG" run words.rig) >run-words.txt 2>&1 || fail $? "r9/words.rig: $(cat run-words.txt)"
 expect_eq "$(cat run-words.txt)" "a,b , c true true
 a 1 2
 b 2 1
@@ -1440,13 +1440,13 @@ y
 1
 a,b , c text.trim(s) true 5 text.trim(s)
 true true" "the migrated words program"
-(cd r9 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail "r9/trig.rig: $(cat run-trig.txt)"
+(cd r9 && "$RIG" run trig.rig) >run-trig.txt 2>&1 || fail $? "r9/trig.rig: $(cat run-trig.txt)"
 expect_eq "$(cat run-trig.txt)" "12" "the migrated Trig-like program"
-(cd r9 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail "r9/sigils.rig: $(cat run-sigils.txt)"
+(cd r9 && "$RIG" run sigils.rig) >run-sigils.txt 2>&1 || fail $? "r9/sigils.rig: $(cat run-sigils.txt)"
 expect_eq "$(cat run-sigils.txt)" "aa xy 2
 box
 0" "the migrated sigils program"
-(cd r9 && "$RIG" run chains.rig) >run-chains.txt 2>&1 || fail "r9/chains.rig: $(cat run-chains.txt)"
+(cd r9 && "$RIG" run chains.rig) >run-chains.txt 2>&1 || fail $? "r9/chains.rig: $(cat run-chains.txt)"
 expect_eq "$(cat run-chains.txt)" "x y abc abc true
 
 x
@@ -1537,19 +1537,19 @@ sub main()
   print(text.find("ab"))
 EOF
 out10=$(python3 "$M" --apply r10 2>&1)
-cmp -s r10/names.rig want-names.rig || fail "r10/names.rig: $(diff r10/names.rig want-names.rig)"
-cmp -s r10/drop.rig want-drop.rig || fail "r10/drop.rig: $(diff r10/drop.rig want-drop.rig)"
+cmp -s r10/names.rig want-names.rig || fail $? "r10/names.rig: $(diff r10/names.rig want-names.rig)"
+cmp -s r10/drop.rig want-drop.rig || fail $? "r10/drop.rig: $(diff r10/drop.rig want-drop.rig)"
 expect_has "$out10" "MANUAL r10/manual.rig:8: \`text.join\` is a method of its first argument now, \`x.join(...)\`: call it so" "a function value"
 expect_has "$out10" "MANUAL r10/manual.rig:9: \`utf8.push_rune\` writes its first argument, which is its self now: write \`!x.append_rune(...)\` on a place" "a write view of a temporary"
 expect_has "$out10" "MANUAL r10/manual.rig:10: \`text.find\` is given 1 argument, and std's takes 2: write \`x.index_of(...)\`" "a wrong count"
-(cd r10 && "$RIG" run names.rig) >run-names.txt 2>&1 || fail "r10/names.rig: $(cat run-names.txt)"
+(cd r10 && "$RIG" run names.rig) >run-names.txt 2>&1 || fail $? "r10/names.rig: $(cat run-names.txt)"
 expect_eq "$(cat run-names.txt)" "4 8 12
 HELLO, WORLD world x+y ab
 true true true 81 97 81
 9786 3
 233 2
 true" "the migrated names program"
-(cd r10 && "$RIG" run drop.rig) >run-drop.txt 2>&1 || fail "r10/drop.rig: $(cat run-drop.txt)"
+(cd r10 && "$RIG" run drop.rig) >run-drop.txt 2>&1 || fail $? "r10/drop.rig: $(cat run-drop.txt)"
 expect_eq "$(cat run-drop.txt)" "A true" "the migrated drop program"
 again10=$(python3 "$M" r10 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again10" "0 files would change" "a second run over round ten changes nothing"
@@ -1684,19 +1684,19 @@ sub main()
   print((!p).put_new(1, 2), (!m).put_new(1, 2))
 EOF
 out11=$(python3 "$M" --apply r11 2>&1)
-cmp -s r11/lists.rig want-lists.rig || fail "r11/lists.rig: $(diff r11/lists.rig want-lists.rig)"
-cmp -s r11/drop.rig want-drop11.rig || fail "r11/drop.rig: $(diff r11/drop.rig want-drop11.rig)"
+cmp -s r11/lists.rig want-lists.rig || fail $? "r11/lists.rig: $(diff r11/lists.rig want-lists.rig)"
+cmp -s r11/drop.rig want-drop11.rig || fail $? "r11/drop.rig: $(diff r11/drop.rig want-drop11.rig)"
 expect_has "$out11" "MANUAL r11/manual.rig:14: \`sort.sort\` is a method of its first argument now, \`x.sort(...)\`: call it so" "a function value"
 expect_has "$out11" "MANUAL r11/manual.rig:15: \`sort.sort\` writes its first argument, which is its self now: write \`!x.sort(...)\` on a place" "a write view of a temporary"
 expect_has "$out11" "MANUAL r11/manual.rig:18: \`.put_new()\` is \`.put_if_absent()\` on std's types, and this program declares a \`put_new\` of its own" "an own put_new"
 expect_eq "$(grep -c "MANUAL r11/manual.rig:18:" <<<"$out11")" "2" "both calls on the line of an own put_new"
-(cd r11 && "$RIG" run lists.rig) >run-lists.txt 2>&1 || fail "r11/lists.rig: $(cat run-lists.txt)"
+(cd r11 && "$RIG" run lists.rig) >run-lists.txt 2>&1 || fail $? "r11/lists.rig: $(cat run-lists.txt)"
 expect_eq "$(cat run-lists.txt)" "[2, 1, 3] true none 1 true
 [9, 1, 7, 8] 2
 1 3
 3 [1, 2] 1 [9, 7, 8] sort.sort(!xs)
 false true 2" "the migrated lists program"
-(cd r11 && "$RIG" run drop.rig) >run-drop11.txt 2>&1 || fail "r11/drop.rig: $(cat run-drop11.txt)"
+(cd r11 && "$RIG" run drop.rig) >run-drop11.txt 2>&1 || fail $? "r11/drop.rig: $(cat run-drop11.txt)"
 expect_eq "$(cat run-drop11.txt)" "[1, 2] true" "the migrated drop program"
 again11=$(python3 "$M" r11 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again11" "0 files would change" "a second run over round eleven changes nothing"
@@ -1745,15 +1745,15 @@ sub main()
 EOF
 cp r12/user.rig want-user12.rig
 out12=$(python3 "$M" --apply r12 2>&1)
-cmp -s r12/own.rig want-own12.rig || fail "r12/own.rig: $(diff r12/own.rig want-own12.rig)"
-cmp -s r12/pool/pool.rig want-pool12.rig || fail "r12/pool/pool.rig: $(diff r12/pool/pool.rig want-pool12.rig)"
-cmp -s r12/user.rig want-user12.rig || fail "r12/user.rig: $(diff r12/user.rig want-user12.rig)"
+cmp -s r12/own.rig want-own12.rig || fail $? "r12/own.rig: $(diff r12/own.rig want-own12.rig)"
+cmp -s r12/pool/pool.rig want-pool12.rig || fail $? "r12/pool/pool.rig: $(diff r12/pool/pool.rig want-pool12.rig)"
+cmp -s r12/user.rig want-user12.rig || fail $? "r12/user.rig: $(diff r12/user.rig want-user12.rig)"
 expect_has "$out12" "MANUAL r12/own.rig:16: \`.put_new()\` is \`.put_if_absent()\` on std's types, and this program declares a \`put_new\` of its own" "an own put_new written out"
 expect_has "$out12" "MANUAL r12/own.rig:17: \`.swap_remove()\` is \`.swap_remove_at()\` on std's types, and this program declares a \`swap_remove\` of its own" "an own swap_remove written out"
 expect_has "$out12" "MANUAL r12/own.rig:18: \`.instant()\`" "an own instant written out"
 expect_has "$out12" "MANUAL r12/user.rig:5: \`.put_new()\` is \`.put_if_absent()\` on std's types, and module \`pool\`" "a module of the run that declares put_new written out"
 expect_eq "$(grep -c "r12/own.rig:\(4\|8\|11\):" <<<"$out12")" "0" "no note at a declaration"
-(cd r12 && "$RIG" run own.rig) >run-own12.txt 2>&1 || fail "r12/own.rig: $(cat run-own12.txt)"
+(cd r12 && "$RIG" run own.rig) >run-own12.txt 2>&1 || fail $? "r12/own.rig: $(cat run-own12.txt)"
 expect_eq "$(cat run-own12.txt)" "true 3 4" "the own program runs as written"
 
 # Round thirteen: number and rune names. `math.abs(x)` is `x.abs()`, and
@@ -1865,16 +1865,16 @@ sub main()
   print(f(1) < utf8.RUNE_SELF)
 EOF
 out13=$(python3 "$M" --apply r13 2>&1)
-cmp -s r13/nums.rig want-nums.rig || fail "r13/nums.rig: $(diff r13/nums.rig want-nums.rig)"
-cmp -s r13/drop.rig want-drop13.rig || fail "r13/drop.rig: $(diff r13/drop.rig want-drop13.rig)"
-cmp -s r13/keep.rig want-keep13.rig || fail "r13/keep.rig: $(diff r13/keep.rig want-keep13.rig)"
-cmp -s r13/manual.rig want-manual13.rig || fail "r13/manual.rig: $(diff r13/manual.rig want-manual13.rig)"
+cmp -s r13/nums.rig want-nums.rig || fail $? "r13/nums.rig: $(diff r13/nums.rig want-nums.rig)"
+cmp -s r13/drop.rig want-drop13.rig || fail $? "r13/drop.rig: $(diff r13/drop.rig want-drop13.rig)"
+cmp -s r13/keep.rig want-keep13.rig || fail $? "r13/keep.rig: $(diff r13/keep.rig want-keep13.rig)"
+cmp -s r13/manual.rig want-manual13.rig || fail $? "r13/manual.rig: $(diff r13/manual.rig want-manual13.rig)"
 expect_has "$out13" "MANUAL r13/manual.rig:2: \`use std.utf8.RUNE_SELF\` names no module, and \`RUNE_SELF\` is gone: write \`0x80\`" "a use of RUNE_SELF"
 expect_has "$out13" "MANUAL r13/manual.rig:11: \`math.abs\` is a method of its first argument now, \`x.abs(...)\`: call it so" "a function value"
 expect_eq "$(grep -c "MANUAL r13/manual.rig:13: \`.to_bits()\` is \`.bits()\` on std's types, and this program declares a \`to_bits\` of its own" <<<"$out13")" "2" "both calls on the line of an own to_bits"
 expect_has "$out13" "CHECK r13/check.rig:7: \`0x80\` is std's \`utf8.RUNE_SELF\` only where no local or parameter \`utf8\` is in scope" "a parameter named utf8"
 expect_has "$(cat r13/check.rig)" "  print(f(1) < 0x80)" "RUNE_SELF written as its literal"
-(cd r13 && "$RIG" run nums.rig) >run-nums13.txt 2>&1 || fail "r13/nums.rig: $(cat run-nums13.txt)"
+(cd r13 && "$RIG" run nums.rig) >run-nums13.txt 2>&1 || fail $? "r13/nums.rig: $(cat run-nums13.txt)"
 expect_eq "$(cat run-nums13.txt)" "2 2.5 3 2.5 4 5.0 -2.5
 -3.0 3.0 -3.0 3.0 -5.0 3
 -3.0 2
@@ -1882,7 +1882,7 @@ true true 0.0
 13836183955189006336 13840687554816376832 13832806255468478464 math.abs(x)
 233 2 2 2 65533 true
 128512 17.0.0 15.1.0" "the migrated numbers program"
-(cd r13 && "$RIG" run drop.rig) >run-drop13.txt 2>&1 || fail "r13/drop.rig: $(cat run-drop13.txt)"
+(cd r13 && "$RIG" run drop.rig) >run-drop13.txt 2>&1 || fail $? "r13/drop.rig: $(cat run-drop13.txt)"
 expect_eq "$(cat run-drop13.txt)" "2.5 2.0" "the migrated drop program"
 again13=$(python3 "$M" r13 2>&1 | grep -v "^MANUAL\|^CHECK")
 expect_eq "$again13" "0 files would change" "a second run over round thirteen changes nothing"

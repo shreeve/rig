@@ -57,7 +57,7 @@ sub main()
   print(z, y)
 RIG
 python3 "$ROOT/tools/migrate-0.7.py" --rig "$RIG" --once-steps=off --apply clones >/dev/null 2>&1
-"$RIG" check clones/main.rig >check.txt 2>&1 || fail "the migrated clones check: $(cat check.txt)"
+"$RIG" check clones/main.rig >check.txt 2>&1 || fail $? "the migrated clones check: $(cat check.txt)"
 expect_eq "$(sed -n 5,7p clones/main.rig)" "  y = +a
   print(String(a.pow(3)), Float(y), a.sign(), String(y))
   z = +a" "each clone migrated"

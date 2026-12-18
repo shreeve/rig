@@ -38,12 +38,12 @@ printf 'one two\n' >prog/data/words.txt
 out=$(cd prog && RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); expect_eq "$out" "8 true one two" "the store"
 printf 'seven\n' >prog/data/words.txt
 out=$(cd prog && RIG_BUILD_STORE=$store "$RIG" run main.rig 2>&1); expect_eq "$out" "6 true seven" "the store after the bytes change"
-(cd prog && rig build -o ../kept main.rig) || fail "rig build"
+(cd prog && rig build -o ../kept main.rig) || fail $? "rig build"
 expect_eq "$(./kept)" "6 true seven" "a built executable"
 printf 'eight nine\n' >prog/data/words.txt
-(cd prog && rig build -o ../kept main.rig) || fail "rig build again"
+(cd prog && rig build -o ../kept main.rig) || fail $? "rig build again"
 expect_eq "$(./kept)" "11 true eight nine" "a built executable after the bytes change"
-(cd prog && rig build --units=2 -o ../split main.rig) || fail "a split build"
+(cd prog && rig build --units=2 -o ../split main.rig) || fail $? "a split build"
 expect_eq "$(./split)" "11 true eight nine" "a split build"
 
 # A batch places each embedded file once, by its bytes.
@@ -54,17 +54,17 @@ expect_eq "$("$RIG" batch run b 0)" "11 true eight nine" "the batch's first prog
 expect_eq "$("$RIG" batch run b 1)" "4 true ten" "the batch's second program"
 
 # The package holds a copy of the file at its place.
-(cd prog && RIG_OUT_DIR=$PWD/../emitted "$RIG" emit main.rig >emitted.zig 2>/dev/null) || fail "rig emit"
-cmp -s emitted/__rig_embed/data/words.txt prog/data/words.txt || fail "the package's copy of the file"
+(cd prog && RIG_OUT_DIR=$PWD/../emitted "$RIG" emit main.rig >emitted.zig 2>/dev/null) || fail $? "rig emit"
+cmp -s emitted/__rig_embed/data/words.txt prog/data/words.txt || fail $? "the package's copy of the file"
 expect_has "$(<prog/emitted.zig)" '@embedFile("__rig_embed/data/words.txt")' "the emitted root"
 
 # Checking a 20 MB file reads none of it; a file of 2 GiB is rejected.
 head -c 20000000 /dev/zero >prog/data/big.bin
 printf 'sub main()\n  print($embed("data/big.bin").len)\n' >prog/big.rig
 start=$SECONDS
-(cd prog && "$RIG" check big.rig) || fail "check of a 20 MB embed"
-(( SECONDS - start < 5 )) || fail "check of a 20 MB embed took $((SECONDS - start)) s"
-truncate -s 2147483648 prog/data/huge.bin 2>/dev/null || mkfile -n 2g prog/data/huge.bin || fail "a sparse file"
+(cd prog && "$RIG" check big.rig) || fail $? "check of a 20 MB embed"
+(( SECONDS - start < 5 )) || fail $? "check of a 20 MB embed took $((SECONDS - start)) s"
+truncate -s 2147483648 prog/data/huge.bin 2>/dev/null || mkfile -n 2g prog/data/huge.bin || fail $? "a sparse file"
 printf 'sub main()\n  print($embed("data/huge.bin").len)\n' >prog/huge.rig
 out=$(cd prog && "$RIG" check huge.rig 2>&1); expect_rc $? 1 "a 2 GiB file"
 expect_has "$out" 'huge.rig:2:16: error: $embed: cannot read "data/huge.bin" (the file is 2 GiB or larger), relative to huge.rig' "a 2 GiB file"
@@ -84,8 +84,8 @@ expect_has "$out" '$embed: "../../x.txt" leaves the program'"'"'s directory, pro
 # at every launch (9 million instructions a run for Trig's embeds).
 if [[ $(uname) == Darwin ]] && command -v otool >/dev/null; then
     printf 'sub main()\n  s = $embed("data/words.txt")\n  print(s.len, s[0..s.len - 1])\n' >prog/one.rig
-    (cd prog && rig build --release -o ../rel one.rig) || fail "a release build"
+    (cd prog && rig build --release -o ../rel one.rig) || fail $? "a release build"
     expect_eq "$(./rel)" "11 eight nine" "a release build's bytes"
     flags=$(otool -hv rel | tail -1)
-    [[ $flags != *WEAK* ]] || fail "the release build binds weak symbols: $flags"
+    [[ $flags != *WEAK* ]] || fail $? "the release build binds weak symbols: $flags"
 fi

@@ -21,7 +21,7 @@ if ! (cd "$dir" && { cargo fetch --locked --offline --quiet >/dev/null 2>&1 || c
     echo "the pinned crates cannot be fetched (offline, and not in Cargo's registry): skipped"
     exit 0
 fi
-(cd "$dir" && cargo build --release --locked --offline --quiet) || fail "the oracle does not build"
+(cd "$dir" && cargo build --release --locked --offline --quiet) || fail $? "the oracle does not build"
 bin=$CARGO_TARGET_DIR/release/jiff-oracle
 
 ver=$("$bin" --version)
@@ -96,8 +96,8 @@ for ((i = 0; i < ${#cases[@]}; i += 2)); do
     input+="${cases[i]}"$'\n'
     want+="${cases[i + 1]}"$'\n'
 done
-got=$(printf '%s' "$input" | "$bin") || fail "the oracle stopped"
-diff <(printf '%s' "$want") <(printf '%s\n' "$got") || fail "the oracle's answers differ from Jiff's tests"
+got=$(printf '%s' "$input" | "$bin") || fail $? "the oracle stopped"
+diff <(printf '%s' "$want") <(printf '%s\n' "$got") || fail $? "the oracle's answers differ from Jiff's tests"
 
 # A line it cannot read stops it with status 2, naming the line.
 out=$(printf 'date.add 2024-01-01 0 1 0 0\ndate.add 2024-01-01 1 -1 0 0\n' | "$bin" 2>&1)
@@ -109,26 +109,26 @@ if ! command -v python3 >/dev/null; then
     echo "python3 is not installed: the bundle check and the comparison are skipped"
     exit 0
 fi
-(cd "$dir" && python3 gen.py --bundle-check "$bin") || fail "the oracle does not answer from Jiff's bundled data"
+(cd "$dir" && python3 gen.py --bundle-check "$bin") || fail $? "the oracle does not answer from Jiff's bundled data"
 
 # std.datetime's and std.time's answers against Jiff's, on every case
 # gen.py writes.
 cases_dir=$RIG_OUT_DIR/jiff-cases
 mkdir -p "$cases_dir"
-(cd "$dir" && python3 gen.py "$cases_dir" >/dev/null) || fail "gen.py does not write the cases"
-rig build --release "$ROOT/tools/jiff-oracle/answer.rig" -o "$cases_dir/answer" || fail "answer.rig does not build"
+(cd "$dir" && python3 gen.py "$cases_dir" >/dev/null) || fail $? "gen.py does not write the cases"
+rig build --release "$ROOT/tools/jiff-oracle/answer.rig" -o "$cases_dir/answer" || fail $? "answer.rig does not build"
 answered=0
 for kind in calendar zones counts text round format; do
-    "$bin" < "$cases_dir/$kind.in" > "$cases_dir/$kind.jiff" || fail "the oracle stopped on $kind.in"
-    "$cases_dir/answer" "$cases_dir/$kind.in" > "$cases_dir/$kind.rig" || fail "answer.rig stopped on $kind.in"
+    "$bin" < "$cases_dir/$kind.in" > "$cases_dir/$kind.jiff" || fail $? "the oracle stopped on $kind.in"
+    "$cases_dir/answer" "$cases_dir/$kind.in" > "$cases_dir/$kind.rig" || fail $? "answer.rig stopped on $kind.in"
     expect_eq "$(wc -l < "$cases_dir/$kind.rig")" "$(wc -l < "$cases_dir/$kind.in")" "answers to $kind.in"
     tally=$(paste -d '\t' "$cases_dir/$kind.in" "$cases_dir/$kind.jiff" "$cases_dir/$kind.rig" | awk -f "$dir/compare.awk")
     echo "$kind: ${tally##*$'\n'}"
-    [[ $tally == *"differ 0 "* ]] || fail "std.datetime differs from Jiff on $kind.in: $tally"
-    [[ $tally == *" open 0" ]] || fail "std.datetime leaves cases of $kind.in unanswered: $tally"
+    [[ $tally == *"differ 0 "* ]] || fail $? "std.datetime differs from Jiff on $kind.in: $tally"
+    [[ $tally == *" open 0" ]] || fail $? "std.datetime leaves cases of $kind.in unanswered: $tally"
     read -r _ same _ <<<"${tally##*$'\n'}"
     answered=$((answered + same))
 done
 # Every case these phases answer: fewer means answer.rig stopped
 # answering some.
-(( answered >= 2345658 )) || fail "std.datetime answered $answered cases the same as Jiff, fewer than 2,345,658"
+(( answered >= 2345658 )) || fail $? "std.datetime answered $answered cases the same as Jiff, fewer than 2,345,658"

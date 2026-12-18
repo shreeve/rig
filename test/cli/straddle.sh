@@ -98,7 +98,7 @@ _start:
   xor %edi, %edi
   syscall
 EOF
-"$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o x86 x86.s >build.log 2>&1 || fail "assemble x86-64: $(cat build.log)"
+"$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o x86 x86.s >build.log 2>&1 || fail $? "assemble x86-64: $(cat build.log)"
 if [[ $(uname -s) != Darwin ]] && ! command -v objdump >/dev/null && ! compgen -c llvm-objdump | grep -q .; then
     echo "skip: no objdump here, so the x86-64 cases are not checked"
 else
@@ -106,7 +106,7 @@ else
 
     # A program with no section of its own (no tasks): all its code.
     sed 's/^\.section rig_text.*/.text/' x86.s >plain.s
-    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o plain plain.s >build.log 2>&1 || fail "assemble plain: $(cat build.log)"
+    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o plain plain.s >build.log 2>&1 || fail $? "assemble plain: $(cat build.log)"
     out=$("$STRADDLE" plain 2>&1); expect_rc $? 1 "plain: a crossing loop"
     expect_has "$out" "plain (no rig_text: all code): 5 loops, 1 of at most 128 bytes" "plain: the count"
 
@@ -174,21 +174,21 @@ _start:
   xor %edi, %edi
   syscall
 EOF
-    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o edge edge.s >build.log 2>&1 || fail "assemble edge: $(cat build.log)"
+    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o edge edge.s >build.log 2>&1 || fail $? "assemble edge: $(cat build.log)"
     out=$("$STRADDLE" --line --window edge 2>&1); expect_rc $? 1 "edge: crossing loops"
     expect_has "$out" "edge: 3 loops, 2 of at most 128 bytes cross 4 KiB, 0 a 64-byte line, 0 a 32-byte window" "edge: the counts"
     [[ $out == *ends_at* || $out == *tail_* ]] && fail "edge: lists a loop ending on 4 KiB or a tail call: $out"
     # Where each listed loop starts and ends within its page.
     for want in "over 4080 4097" "latches 4064 4098"; do
         set -- $want
-        line=$(grep " $1 " <<<"$out") || fail "edge: no $1 in: $out"
+        line=$(grep " $1 " <<<"$out") || fail $? "edge: no $1 in: $out"
         read -r top end <<<"$(sed -E 's/.* ([0-9a-f]+)\.\.([0-9a-f]+) .*/\1 \2/' <<<"$line")"
         expect_eq "$((16#$top % 4096)) $((16#$end - 16#$top + 16#$top % 4096))" "$2 $3" "edge: where $1 sits"
     done
 
     # Stripped: loops are listed by section, and the first line says so;
     # with none listed it exits 2 rather than report nothing.
-    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -s -o stripped edge.s >build.log 2>&1 || fail "assemble stripped: $(cat build.log)"
+    "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -s -o stripped edge.s >build.log 2>&1 || fail $? "assemble stripped: $(cat build.log)"
     out=$("$STRADDLE" stripped 2>&1); expect_rc $? 1 "stripped: crossing loops"
     expect_has "$out" "stripped (no symbols: each section reads as one function)" "stripped: the first line"
     out=$("$STRADDLE" --max 8 stripped 2>&1); expect_rc $? 2 "stripped, nothing listed"
@@ -261,7 +261,7 @@ _main:
 EOF
     # Zig's linker folds the section into __text; the system linker keeps it,
     # as it does for rig's own Mac builds.
-    cc -arch arm64 -o a64 a64.s >build.log 2>&1 || fail "assemble arm64: $(cat build.log)"
+    cc -arch arm64 -o a64 a64.s >build.log 2>&1 || fail $? "assemble arm64: $(cat build.log)"
     check a64 arm64
 fi
 

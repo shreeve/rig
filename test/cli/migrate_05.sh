@@ -67,13 +67,13 @@ sub main()
   f = math.max
 EOF
 
-out=$(python3 "$M" tree 2>&1) || fail "dry run: $out"
+out=$(python3 "$M" tree 2>&1) || fail $? "dry run: $out"
 expect_has "$out" "MANUAL tree/sub.rig:7: \`math.min(\` stays" "a module's own sub min keeps math.min"
 expect_has "$out" "MANUAL tree/value.rig:5: \`math.max\` as a value stays" "math.max as a value is flagged"
 grep -q "MANUAL tree/method.rig" <<<"$out" && fail "a type's own method max hid the built-in: $out"
-grep -q "math.max" tree/slot.rig || fail "the dry run changed a file"
+grep -q "math.max" tree/slot.rig || fail $? "the dry run changed a file"
 
-python3 "$M" --apply tree >/dev/null 2>&1 || fail "apply"
+python3 "$M" --apply tree >/dev/null 2>&1 || fail $? "apply"
 cat >want-slot.rig <<'EOF'
 sub main()
   a = 1
@@ -86,13 +86,13 @@ sub main()
     """
   print(doc, min(1, 2))
 EOF
-cmp -s tree/slot.rig want-slot.rig || fail "a template's slot is code, its text is not: $(cat tree/slot.rig)"
-cmp -s tree/block.rig want-block.rig || fail "text in triple quotes is not code: $(cat tree/block.rig)"
+cmp -s tree/slot.rig want-slot.rig || fail $? "a template's slot is code, its text is not: $(cat tree/slot.rig)"
+cmp -s tree/block.rig want-block.rig || fail $? "text in triple quotes is not code: $(cat tree/block.rig)"
 expect_eq "$(cat tree/blank.rig)" "$(printf 'use std.os\n\nsub main()\n  print(max(1, 2), os.args().len > 0)')" "the blank line after the uses stays"
 expect_eq "$(cat tree/method.rig | head -1)" "obj P: Ord" "a method max does not stop the rewrite"
-grep -q "use std.math" tree/value.rig || fail "a use still read was dropped: $(cat tree/value.rig)"
+grep -q "use std.math" tree/value.rig || fail $? "a use still read was dropped: $(cat tree/value.rig)"
 for f in slot block blank method; do
-    (cd tree && "$RIG" check $f.rig) >err.txt 2>&1 || fail "tree/$f.rig: $(cat err.txt)"
+    (cd tree && "$RIG" check $f.rig) >err.txt 2>&1 || fail $? "tree/$f.rig: $(cat err.txt)"
 done
 
 again=$(python3 "$M" tree 2>&1 | grep -v "^MANUAL")
@@ -207,12 +207,12 @@ fail "two", "unexpected"
     _
       $bad
 EOF
-out=$(python3 "$M" arms 2>&1) || fail "arms dry run: $out"
+out=$(python3 "$M" arms 2>&1) || fail $? "arms dry run: $out"
 expect_has "$out" "3 files would change" "the arms dry run"
 cmp -s arms/arms.rig want-arms.rig && fail "the arms dry run changed a file"
-python3 "$M" --apply arms >out.txt 2>&1 || fail "arms apply: $(cat out.txt)"
-cmp -s arms/arms.rig want-arms.rig || fail "the arms of a .rig file: $(diff arms/arms.rig want-arms.rig)"
-(cd arms && "$RIG" run arms.rig) >run.txt 2>&1 || fail "arms.rig: $(cat run.txt)"
+python3 "$M" --apply arms >out.txt 2>&1 || fail $? "arms apply: $(cat out.txt)"
+cmp -s arms/arms.rig want-arms.rig || fail $? "the arms of a .rig file: $(diff arms/arms.rig want-arms.rig)"
+(cd arms && "$RIG" run arms.rig) >run.txt 2>&1 || fail $? "arms.rig: $(cat run.txt)"
 expect_eq "$(cat run.txt)" "true match 21 x
   .y
 3 3 1" "the migrated program runs"
@@ -250,10 +250,10 @@ for l in 4 6 8 10; do
     expect_has "$out" "MANUAL bad/rejected.rig:$l: " "rejected line $l is named"
 done
 expect_has "$out" "MANUAL bad/dedent.rig:4: " "the line the lexer stops at is named"
-cmp -s bad/rejected.rig want-rejected.rig || fail "a rejected line was written into: $(diff bad/rejected.rig want-rejected.rig)"
-cmp -s bad/dedent.rig want-dedent.rig || fail "a file past a lexer stop changed: $(diff bad/dedent.rig want-dedent.rig)"
+cmp -s bad/rejected.rig want-rejected.rig || fail $? "a rejected line was written into: $(diff bad/rejected.rig want-rejected.rig)"
+cmp -s bad/dedent.rig want-dedent.rig || fail $? "a file past a lexer stop changed: $(diff bad/dedent.rig want-dedent.rig)"
 python3 "$M" --apply bad >/dev/null 2>&1
-cmp -s bad/rejected.rig want-rejected.rig || fail "a second run wrote into a rejected line: $(diff bad/rejected.rig want-rejected.rig)"
+cmp -s bad/rejected.rig want-rejected.rig || fail $? "a second run wrote into a rejected line: $(diff bad/rejected.rig want-rejected.rig)"
 
 # A closure laid out in a match's subject is not its arm list: the arms
 # are the block at the `match` line's own depth.
@@ -272,10 +272,10 @@ sub main()
       print("two")
     _ => pass
 EOF
-python3 "$M" --apply closure >out.txt 2>&1 || fail "closure: $(cat out.txt)"
+python3 "$M" --apply closure >out.txt 2>&1 || fail $? "closure: $(cat out.txt)"
 expect_has "$(cat closure/subject.rig)" $'    if x > 0\n' "the closure's if"
 expect_has "$(cat closure/subject.rig)" $'    2 =>\n      print("two")' "the arm after the subject"
-(cd closure && "$RIG" run subject.rig) >run.txt 2>&1 || fail "closure/subject.rig: $(cat run.txt)"
+(cd closure && "$RIG" run subject.rig) >run.txt 2>&1 || fail $? "closure/subject.rig: $(cat run.txt)"
 expect_eq "$(cat run.txt)" $'pos\ntwo' "the migrated subject runs"
 
 # A `match` in a closure in another match's subject opens its own arms.
@@ -295,10 +295,10 @@ sub main()
       print("two")
     _ => pass
 EOF
-python3 "$M" --apply closure >out.txt 2>&1 || fail "nested: $(cat out.txt)"
+python3 "$M" --apply closure >out.txt 2>&1 || fail $? "nested: $(cat out.txt)"
 expect_has "$(cat closure/nested.rig)" $'      1 =>\n        print("one")' "the inner match's arm"
 expect_has "$(cat closure/nested.rig)" $'    2 =>\n      print("two")' "the outer match's arm"
-(cd closure && "$RIG" run nested.rig) >run.txt 2>&1 || fail "closure/nested.rig: $(cat run.txt)"
+(cd closure && "$RIG" run nested.rig) >run.txt 2>&1 || fail $? "closure/nested.rig: $(cat run.txt)"
 expect_eq "$(cat run.txt)" $'one\ntwo' "the migrated nested match runs"
 
 # A `rig` with no `tokens` command stops the script, rather than reading

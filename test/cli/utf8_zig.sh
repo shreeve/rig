@@ -138,6 +138,6 @@ sub main()
   print(code_points(), sequences())
 EOF
 
-RIG_STD="$PWD/lib" rig build --release -o prog main.rig || fail "build"
+RIG_STD="$PWD/lib" rig build --release -o prog main.rig || fail $? "build"
 out=$(./prog 2>&1); expect_rc $? 0 "run: $out"
 expect_eq "$out" $'46268416\n0 0' "agreement with Zig's std.unicode"

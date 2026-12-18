@@ -53,12 +53,12 @@ sub main()
   sum = >a + >b
   print(sum, >r, task.worker_count())
 RIG
-rig build --release -o stress stress.rig >build.txt 2>&1 || fail "build stress.rig: $(cat build.txt)"
+rig build --release -o stress stress.rig >build.txt 2>&1 || fail $? "build stress.rig: $(cat build.txt)"
 end=$(( $(date +%s) + 20 ))
 run=0
 while (( run < 3 || $(date +%s) < end )); do
     run=$(( run + 1 ))
-    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail "stress run $run (status $?): $out $(tail -3 err.txt)"
+    out=$("$TIMEOUT_CMD" 60 ./stress 2>err.txt) || fail $? "stress run $run (status $?): $out $(tail -3 err.txt)"
     expect_eq "$out" "24000 true 32" "stress run $run"
 done
 
@@ -82,11 +82,11 @@ sub main()
   xs = >ts
   print(xs.len)
 RIG
-rig build --release -o spread spread.rig >build-s.txt 2>&1 || fail "build spread.rig: $(cat build-s.txt)"
-out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spread 2>stats.txt | tr '\n' ' ') || fail "spread: $out"
+rig build --release -o spread spread.rig >build-s.txt 2>&1 || fail $? "build spread.rig: $(cat build-s.txt)"
+out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spread 2>stats.txt | tr '\n' ' ') || fail $? "spread: $out"
 expect_eq "$out" "true 64 " "spread"
 ran=$(grep -cE 'rig: worker [1-3]: ran [1-9]' stats.txt) || true
-(( ran >= 2 )) || fail "spread: the raised workers ran no tasks: $(cat stats.txt)"
+(( ran >= 2 )) || fail $? "spread: the raised workers ran no tasks: $(cat stats.txt)"
 
 cat > exiting.rig <<'RIG'
 use std.os
@@ -113,11 +113,11 @@ sub main()
   print(xs.len)
   os.exit(3)
 RIG
-rig build --release -o exiting exiting.rig >build-e.txt 2>&1 || fail "build exiting.rig: $(cat build-e.txt)"
+rig build --release -o exiting exiting.rig >build-e.txt 2>&1 || fail $? "build exiting.rig: $(cat build-e.txt)"
 for run in $(seq 1 30); do
     status=0
     out=$("$TIMEOUT_CMD" 60 ./exiting 2>err.txt) || status=$?
-    [[ $status == 3 ]] || fail "exiting run $run: status $status: $(tail -3 err.txt)"
+    [[ $status == 3 ]] || fail $? "exiting run $run: status $status: $(tail -3 err.txt)"
     expect_eq "$out" "2000" "exiting run $run"
 done
 cat > seeded.rig <<'RIG'
@@ -134,5 +134,5 @@ test "a deterministic run keeps to one thread when asked for more"
   if task.worker_count() != 1
     panic("a deterministic run has more than one thread")
 RIG
-rig test --seeds=5 seeded.rig >seeded.txt 2>&1 || fail "seeded: $(cat seeded.txt)"
+rig test --seeds=5 seeded.rig >seeded.txt 2>&1 || fail $? "seeded: $(cat seeded.txt)"
 echo ok

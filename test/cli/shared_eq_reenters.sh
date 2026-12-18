@@ -35,7 +35,7 @@ sub main()
   print("done", m.len())
 EOF2
 
-rig build --release reenter.rig -o reenter >build.txt 2>&1 || fail "release build: $(cat build.txt)"
+rig build --release reenter.rig -o reenter >build.txt 2>&1 || fail $? "release build: $(cat build.txt)"
 "$TIMEOUT_CMD" -s KILL 20 ./reenter >out.txt 2>err.txt; expect_rc $? 0 "release run"
 expect_eq "$(cat out.txt)" "done 3" "release stdout"
 expect_eq "$(cat err.txt)" "first put" "release stderr"

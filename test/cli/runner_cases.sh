@@ -37,7 +37,7 @@ test "third", '''
 '''
   print("b")
 EOF2
-out=$(tree); [[ $? != 0 ]] || fail "options after a closing ''' were read as text: $out"
+out=$(tree); [[ $? != 0 ]] || fail $? "options after a closing ''' were read as text: $out"
 expect_has "$out" "open.rig.test:3: \`'''\` closes a result alone on its line; its case's options go before it" "where the text is left open"
 
 # A result no line closes, with a case after it, and with none.
@@ -48,10 +48,10 @@ test "first", '''
 fail "second", "no"
   x
 EOF2
-out=$(tree); [[ $? != 0 ]] || fail "a case in a result was read as text: $out"
+out=$(tree); [[ $? != 0 ]] || fail $? "a case in a result was read as text: $out"
 expect_has "$out" "open.rig.test:4: a case starts inside the result that \`'''\` opens at line 1" "the case in the text"
 printf "test \"first\", '''\n  a\n" >r/test/rig/open.rig.test
-out=$(tree); [[ $? != 0 ]] || fail "an unclosed result was read: $out"
+out=$(tree); [[ $? != 0 ]] || fail $? "an unclosed result was read: $out"
 expect_has "$out" "open.rig.test:1: no \`'''\` alone closes the result" "the unclosed result"
 
 # A case's file that changes while its pack builds: the pack may hold the
@@ -100,7 +100,7 @@ out=$(packs); expect_rc $? 1 "a file changed while its pack built: $out"
 expect_has "$out" "second.rig holds another program than this case's: the pack's build is not kept" "the pack's job"
 expect_has "$out" "second.rig holds another program than this case's: the case did not run" "the changed case"
 expect_has "$out" "2 died" "the other case ran alone and passed"
-[[ -z $(find r/.zig-cache/rig-tests/packs -name key) ]] || fail "a pack of another program was recorded as built"
+[[ -z $(find r/.zig-cache/rig-tests/packs -name key) ]] || fail $? "a pack of another program was recorded as built"
 rm r/tamper
 out=$(packs); expect_rc $? 0 "the next run: $out"
 expect_eq "$(wc -l <r/builds | tr -d ' ')" 2 "the next run builds the pack again"

@@ -26,19 +26,19 @@ keep=$RIG_OUT_DIR/lanes
 # --release, and takes minutes: every lane type and build mode of the
 # runtime's helpers, with more seeds, and the mask and SIMD round 2 grids.
 if [[ -z "${LANE_GRID_FULL:-}" ]]; then
-    python3 "$ROOT/test/lanes/lane_grid.py" --impl rig --modes ReleaseSafe --types u8,i8 --jobs "$jobs" --zig "${ZIG:-zig}" --keep "$keep/zig" || fail "the Zig lane grid"
-    python3 "$ROOT/test/lanes/rig_grid.py" "$RIG" --release --jobs "$jobs" --types U8,I8 --keep "$keep/rig" || fail "the Rig lane grid with --release"
-    python3 "$ROOT/test/lanes/place_grid.py" "$RIG" --release --jobs "$jobs" --keep "$keep/place" || fail "the place grid with --release"
+    python3 "$ROOT/test/lanes/lane_grid.py" --impl rig --modes ReleaseSafe --types u8,i8 --jobs "$jobs" --zig "${ZIG:-zig}" --keep "$keep/zig" || fail $? "the Zig lane grid"
+    python3 "$ROOT/test/lanes/rig_grid.py" "$RIG" --release --jobs "$jobs" --types U8,I8 --keep "$keep/rig" || fail $? "the Rig lane grid with --release"
+    python3 "$ROOT/test/lanes/place_grid.py" "$RIG" --release --jobs "$jobs" --keep "$keep/place" || fail $? "the place grid with --release"
     exit 0
 fi
 
-python3 "$ROOT/test/lanes/lane_grid.py" --impl rig --seeds 4 --jobs "$jobs" --zig "${ZIG:-zig}" --keep "$keep/zig" || fail "the Zig lane grid"
+python3 "$ROOT/test/lanes/lane_grid.py" --impl rig --seeds 4 --jobs "$jobs" --zig "${ZIG:-zig}" --keep "$keep/zig" || fail $? "the Zig lane grid"
 types=U8,I8,U16,I16,U32,I32,U64,I64
 for release in --release ""; do
     how=${release:+with --release}
     how=${how:-in debug}
-    python3 "$ROOT/test/lanes/rig_grid.py" "$RIG" $release --jobs "$jobs" --types "$types" --keep "$keep/rig" || fail "the Rig lane grid $how"
-    python3 "$ROOT/test/lanes/place_grid.py" "$RIG" $release --jobs "$jobs" --keep "$keep/place" || fail "the place grid $how"
-    python3 "$ROOT/test/lanes/mask_rig_grid.py" "$RIG" $release --jobs "$jobs" || fail "the mask grid $how"
-    python3 "$ROOT/test/lanes/simd2_rig_grid.py" "$RIG" $release --jobs "$jobs" || fail "the SIMD round 2 grid $how"
+    python3 "$ROOT/test/lanes/rig_grid.py" "$RIG" $release --jobs "$jobs" --types "$types" --keep "$keep/rig" || fail $? "the Rig lane grid $how"
+    python3 "$ROOT/test/lanes/place_grid.py" "$RIG" $release --jobs "$jobs" --keep "$keep/place" || fail $? "the place grid $how"
+    python3 "$ROOT/test/lanes/mask_rig_grid.py" "$RIG" $release --jobs "$jobs" || fail $? "the mask grid $how"
+    python3 "$ROOT/test/lanes/simd2_rig_grid.py" "$RIG" $release --jobs "$jobs" || fail $? "the SIMD round 2 grid $how"
 done

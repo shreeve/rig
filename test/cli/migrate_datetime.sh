@@ -85,31 +85,31 @@ sub main()
   print(start.elapsed() < 5 * time.SECOND)
 ```
 EOF
-python3 "$ROOT/tools/migrate-datetime.py" old.rig doc.md >out.txt 2>&1 || fail "migrate: $(cat out.txt)"
+python3 "$ROOT/tools/migrate-datetime.py" old.rig doc.md >out.txt 2>&1 || fail $? "migrate: $(cat out.txt)"
 expect_has "$(cat out.txt)" "old.rig: 26" "every form of old.rig rewritten"
 expect_has "$(cat out.txt)" "CHECK old.rig:20: \`later.since(start)\` taken as a reading of the monotonic clock" "a reading it takes for a clock's"
 expect_has "$(cat out.txt)" "CHECK old.rig:26: a constant of nanoseconds kept as a number" "a constant kept as a number"
 expect_has "$(cat out.txt)" "MANUAL old.rig:29: \`time.since_start\` as a value gives a \`time.Duration\` now" "a function value it leaves"
-diff old.rig new.rig >diff.txt || fail "old.rig migrated differs: $(cat diff.txt)"
+diff old.rig new.rig >diff.txt || fail $? "old.rig migrated differs: $(cat diff.txt)"
 # A second run changes nothing: what it migrated names no removed form.
 cp doc.md doc1.md
-python3 "$ROOT/tools/migrate-datetime.py" old.rig doc.md >out2.txt 2>&1 || fail "second run: $(cat out2.txt)"
+python3 "$ROOT/tools/migrate-datetime.py" old.rig doc.md >out2.txt 2>&1 || fail $? "second run: $(cat out2.txt)"
 expect_has "$(cat out2.txt)" "0 rewritten" "a second run rewrites nothing"
-diff old.rig new.rig >diff.txt || fail "a second run changed old.rig: $(cat diff.txt)"
-cmp -s doc.md doc1.md || fail "a second run changed doc.md"
+diff old.rig new.rig >diff.txt || fail $? "a second run changed old.rig: $(cat diff.txt)"
+cmp -s doc.md doc1.md || fail $? "a second run changed doc.md"
 expect_has "$(head -1 doc.md)" "time.now()" "prose left as it is"
-grep -q '^  print(start.elapsed() < time.duration(5))$' doc.md || fail "the rig block not rewritten: $(cat doc.md)"
+grep -q '^  print(start.elapsed() < time.duration(5))$' doc.md || fail $? "the rig block not rewritten: $(cat doc.md)"
 # The function value, left for a person, is the one line it does not fix.
 sed -i.bak 's/^  f: fun() -> Int = time.since_start$/  f = || time.since_start().ns()/' old.rig
 # Total or visible came after, and tools/migrate-tov.py, run next as
 # docs/MIGRATING-0.3.md says, gives each call that now fails its `!`.
 # tools/migrate-0.6.py first gives it 0.6's names (`time.Stopwatch`), so
 # the checker that drives migrate-tov.py reads it.
-python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail "migrate-0.6: $(cat m06.txt)"
-python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail "migrate-tov: $(cat tov.txt)"
+python3 "$ROOT/tools/migrate-0.6.py" --apply old.rig >m06.txt 2>&1 || fail $? "migrate-0.6: $(cat m06.txt)"
+python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" old.rig >tov.txt 2>&1 || fail $? "migrate-tov: $(cat tov.txt)"
 expect_has "$(cat tov.txt)" "MANUAL old.rig:22" "an Int compared with an I128, left for a person"
 sed -i.bak 's/waited(start) >= took)$/waited(start) >= Int(took))/' old.rig
-out=$("$RIG" run old.rig 2>&1) || fail "old.rig after: $out"
+out=$("$RIG" run old.rig 2>&1) || fail $? "old.rig after: $out"
 expect_eq "$out" "true true true
 true true true
 true true true
@@ -148,7 +148,7 @@ sub main()
   print(time.unix_ns() > 0, start.elapsed() >= time.duration(0))
 ```
 EOF
-python3 "$ROOT/tools/migrate-datetime.py" wall.rig wall.rig.test wall.md >out3.txt 2>&1 || fail "migrate: $(cat out3.txt)"
+python3 "$ROOT/tools/migrate-datetime.py" wall.rig wall.rig.test wall.md >out3.txt 2>&1 || fail $? "migrate: $(cat out3.txt)"
 expect_has "$(cat out3.txt)" "wall.rig:5: time.unix_ns() -> datetime.now().unix().ns()" "the reading rewritten"
 expect_has "$(cat out3.txt)" "MANUAL wall.rig:8: \`time.unix_ns\` as a value is gone" "the function value left for a person"
 expect_has "$(cat out3.txt)" "3 rewritten" "each reading rewritten"
@@ -158,12 +158,12 @@ use std.time" "use std.datetime added, use std.time kept for the value it names"
 expect_eq "$(head -3 wall.rig.test)" "use std.datetime
 use std.math
 use std.time" "the test file's header gains use std.datetime"
-grep -q '^  print(datetime.now().unix().ns() > 0)$' wall.rig.test || fail "the case not rewritten: $(cat wall.rig.test)"
+grep -q '^  print(datetime.now().unix().ns() > 0)$' wall.rig.test || fail $? "the case not rewritten: $(cat wall.rig.test)"
 expect_eq "$(sed -n 2,3p wall.md)" "use std.datetime
 use std.time" "the block keeps use std.time, which it times with"
 # The MANUAL site by hand, with the `use std.time` it leaves unused.
 sed -i.bak -e 's/^  f: fun() -> Int = time.unix_ns$/  f = || datetime.now().unix().ns()/' -e '/^use std.time$/d' wall.rig
-python3 "$ROOT/tools/migrate-datetime.py" wall.rig >out4.txt 2>&1 || fail "second run: $(cat out4.txt)"
+python3 "$ROOT/tools/migrate-datetime.py" wall.rig >out4.txt 2>&1 || fail $? "second run: $(cat out4.txt)"
 expect_has "$(cat out4.txt)" "0 rewritten" "a second run rewrites nothing"
 cat >only.rig <<'EOF'
 use std.os
@@ -172,16 +172,16 @@ use std.time
 sub main()
   print(time.unix_ns() > 0, os.args().len > 0)
 EOF
-python3 "$ROOT/tools/migrate-datetime.py" only.rig >out5.txt 2>&1 || fail "migrate only.rig: $(cat out5.txt)"
+python3 "$ROOT/tools/migrate-datetime.py" only.rig >out5.txt 2>&1 || fail $? "migrate only.rig: $(cat out5.txt)"
 expect_eq "$(head -2 only.rig)" "use std.datetime
 use std.os" "use std.time, naming nothing now, dropped"
 # tools/migrate-0.6.py gives each program 0.6's names
 # (`datetime.Timestamp.now()`) before it runs.
-python3 "$ROOT/tools/migrate-0.6.py" --apply only.rig wall.rig >m06-wall.txt 2>&1 || fail "migrate-0.6: $(cat m06-wall.txt)"
-out=$("$RIG" run only.rig 2>&1) || fail "only.rig after: $out"
+python3 "$ROOT/tools/migrate-0.6.py" --apply only.rig wall.rig >m06-wall.txt 2>&1 || fail $? "migrate-0.6: $(cat m06-wall.txt)"
+out=$("$RIG" run only.rig 2>&1) || fail $? "only.rig after: $out"
 expect_eq "$out" "true true" "only.rig prints what it printed"
-python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" wall.rig >tov-wall.rig.txt 2>&1 || fail "migrate-tov: $(cat tov-wall.rig.txt)"
-out=$("$RIG" run wall.rig 2>&1) || fail "wall.rig after: $out"
+python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" wall.rig >tov-wall.rig.txt 2>&1 || fail $? "migrate-tov: $(cat tov-wall.rig.txt)"
+out=$("$RIG" run wall.rig 2>&1) || fail $? "wall.rig after: $out"
 expect_eq "$out" "true true true" "wall.rig prints what it printed"
 # A file that names std.datetime by another name reads the wall clock
 # by it; a `use std.time as t` that names nothing any more goes too.
@@ -192,11 +192,11 @@ use std.time as t
 sub main()
   print(t.unix_ns() > 0, dt.Instant.from_unix(0))
 EOF
-python3 "$ROOT/tools/migrate-datetime.py" alias.rig >out6.txt 2>&1 || fail "migrate alias.rig: $(cat out6.txt)"
-grep -q '^  print(dt.now().unix().ns() > 0, dt.Instant.from_unix(0))$' alias.rig || fail "the alias not used: $(cat alias.rig)"
+python3 "$ROOT/tools/migrate-datetime.py" alias.rig >out6.txt 2>&1 || fail $? "migrate alias.rig: $(cat out6.txt)"
+grep -q '^  print(dt.now().unix().ns() > 0, dt.Instant.from_unix(0))$' alias.rig || fail $? "the alias not used: $(cat alias.rig)"
 expect_eq "$(head -1 alias.rig)" "use std.datetime as dt" "use std.datetime as dt kept"
 grep -q 'use std.time' alias.rig && fail "use std.time as t, naming nothing now, kept: $(cat alias.rig)"
-python3 "$ROOT/tools/migrate-0.6.py" --apply alias.rig >m06-alias.txt 2>&1 || fail "migrate-0.6: $(cat m06-alias.txt)"
-python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" alias.rig >tov-alias.rig.txt 2>&1 || fail "migrate-tov: $(cat tov-alias.rig.txt)"
-out=$("$RIG" run alias.rig 2>&1) || fail "alias.rig after: $out"
+python3 "$ROOT/tools/migrate-0.6.py" --apply alias.rig >m06-alias.txt 2>&1 || fail $? "migrate-0.6: $(cat m06-alias.txt)"
+python3 "$ROOT/tools/migrate-tov.py" --rig "$RIG" alias.rig >tov-alias.rig.txt 2>&1 || fail $? "migrate-tov: $(cat tov-alias.rig.txt)"
+out=$("$RIG" run alias.rig 2>&1) || fail $? "alias.rig after: $out"
 expect_eq "$out" "true 1970-01-01T00:00:00Z" "alias.rig prints what it printed"

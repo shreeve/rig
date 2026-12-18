@@ -192,7 +192,7 @@ for mode in debug release; do
     expect_eq "$out" 'file.Error.bad_descriptor(path: "/dev/stdin") Bad file descriptor' "$mode: a write to stdin"
     out=$(RIG_SANITIZE=1 rig run $flag fail.rig -- read 2>&1 >out.txt); expect_rc $? 0 "$mode stdout read: $out"
     expect_eq "$out" 'file.Error.bad_descriptor(path: "/dev/stdout") Bad file descriptor' "$mode: a read of stdout"
-    rig build $flag -o fail fail.rig >build.log 2>&1 || fail "$mode build fail: $(cat build.log)"
+    rig build $flag -o fail fail.rig >build.log 2>&1 || fail $? "$mode build fail: $(cat build.log)"
     if [[ -e /dev/full ]]; then
         out=$(./fail full 2>&1 >/dev/full); expect_rc $? 0 "$mode full: $out"
         expect_eq "$out" 'file.Error.no_space(path: "/dev/stdout") No space left on device' "$mode: a full disk"
@@ -201,7 +201,7 @@ for mode in debug release; do
     # failed write or ends by SIGPIPE is the runtime's choice: either way
     # it does not go on writing.
     err=$( { ./fail pipe | head -1 >/dev/null; echo "status ${PIPESTATUS[0]}" >&2; } 2>&1 )
-    [[ $err == $'file.Error.broken_pipe(path: "/dev/stdout") Broken pipe\nstatus 0' || $err == "status 141" ]] || fail "$mode: a closed pipe: $err"
+    [[ $err == $'file.Error.broken_pipe(path: "/dev/stdout") Broken pipe\nstatus 0' || $err == "status 141" ]] || fail $? "$mode: a closed pipe: $err"
 done
 
 # Whether stdin and stdout are terminals, and stdout synced: what
@@ -218,7 +218,7 @@ sub main()
     return
   warn("synced")
 EOF2
-rig build -o tty tty.rig >build.log 2>&1 || fail "build tty: $(cat build.log)"
+rig build -o tty tty.rig >build.log 2>&1 || fail $? "build tty: $(cat build.log)"
 # A terminal can be synced on macOS, not on Linux. macOS's script echoes
 # the end of its empty input, ^D and two backspaces, first.
 if [[ $(uname -s) == Darwin ]]; then

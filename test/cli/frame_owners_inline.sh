@@ -47,8 +47,8 @@ want=1690000
 accounts() {
     local file=$1 facts
     shift
-    facts=$(rig check "$@" --facts=frames "$file" 2>&1) || fail "facts $file: $facts"
-    awk '$NF > 65536 { bad = 1 } END { exit bad }' <<<"$facts" || fail "$file: an owner's account adds more than 64 KiB: $facts"
+    facts=$(rig check "$@" --facts=frames "$file" 2>&1) || fail $? "facts $file: $facts"
+    awk '$NF > 65536 { bad = 1 } END { exit bad }' <<<"$facts" || fail $? "$file: an owner's account adds more than 64 KiB: $facts"
     printf '%s' "$facts"
 }
 
@@ -58,14 +58,14 @@ accounts() {
 marked() {
     local got
     got=$(awk -v want="$2" '{ l = $2; for (i = 3; i <= NF - 5; i++) l = l " " $i; if (l == want) print $(NF - 1) }' <<<"$1" | sort -n | tail -1)
-    [[ -n $got ]] || fail "$4: no account of $2 in: $1"
-    ((got >= $3)) || fail "$4: $2's marked part is $got, less than $3"
+    [[ -n $got ]] || fail $? "$4: no account of $2 in: $1"
+    ((got >= $3)) || fail $? "$4: $2's marked part is $got, less than $3"
 }
 
 # runs <file> <expected output> <what>
 runs() {
     local out
-    out=$(rig run "$1" 2>&1) || fail "$3: $out"
+    out=$(rig run "$1" 2>&1) || fail $? "$3: $out"
     expect_eq "$out" "$2" "$3"
 }
 

@@ -5,12 +5,12 @@
 source "$ROOT/test/cli/_lib.sh"
 
 # expect_lacks <text> <substring> <what>
-expect_lacks() { ! grep -qF -- "$2" <<<"$1" || fail "$3: has [$2] in: $1"; }
+expect_lacks() { ! grep -qF -- "$2" <<<"$1" || fail $? "$3: has [$2] in: $1"; }
 
 # emit <file> [options]: the root module's Zig, by `rig emit [options]`.
 emit() {
     local out
-    out=$(rig emit "${@:2}" "$1" 2>/dev/null) || fail "rig emit ${*:2} $1"
+    out=$(rig emit "${@:2}" "$1" 2>/dev/null) || fail $? "rig emit ${*:2} $1"
     printf '%s' "$out"
 }
 
@@ -117,7 +117,7 @@ expect_has "$out" 'pub fn count(' "recursion through the type"
 expect_lacks "$out" 'inline fn hop(' "recursion through two types' methods"
 expect_has "$out" 'pub inline fn size(__rig_in_self: Ping)' "a method of a name another calls"
 expect_has "$out" 'pub inline fn size(__rig_in_self: Pong' "a method calling another type's method of its name"
-out=$(rig run methods.rig 2>&1) || fail "rig run methods.rig: $out"
+out=$(rig run methods.rig 2>&1) || fail $? "rig run methods.rig: $out"
 expect_eq "$out" "3 2 0 3" "methods.rig"
 
 # A wrapper reached through fields, as a binder's `kind` calls its file's
@@ -159,7 +159,7 @@ out=$(emit wrappers.rig)
 expect_has "$out" 'pub inline fn kind(__rig_in_self: *const Ast' "the method a wrapper calls"
 expect_has "$out" 'pub inline fn kind(__rig_in_self: *const Binder' "a wrapper of another type's method of its name"
 expect_has "$out" 'pub fn kind(self: *const Node' "a method that calls itself through a field"
-out=$(rig run wrappers.rig 2>&1) || fail "rig run wrappers.rig: $out"
+out=$(rig run wrappers.rig 2>&1) || fail $? "rig run wrappers.rig: $out"
 expect_eq "$out" "7 4" "wrappers.rig"
 
 # A small member of a generic type is inlined as any function is: Zig
@@ -185,7 +185,7 @@ RIG
 out=$(emit members.rig)
 expect_has "$out" 'pub inline fn get(__rig_in_self: *const __rig_Self)' "a small member of a generic type"
 expect_has "$out" 'pub fn keeps(self: *const __rig_Self' "a member whose frame at one instance is 72 KB"
-out=$(rig run members.rig 2>&1) || fail "rig run members.rig: $out"
+out=$(rig run members.rig 2>&1) || fail $? "rig run members.rig: $out"
 expect_eq "$out" "1 true 9001 9002" "members.rig"
 # Its parameters are bound through `rig.rt`, as any inlined function's:
 # the case `inline generic member overflow` of test/rig runs it.
@@ -212,11 +212,11 @@ sub main()
   print(m.get(1), m.get(2))
 RIG
 emit ensure.rig >/dev/null
-lib=$(cat "$RIG_OUT_DIR"/programs/ensure/__rig_std_prelude.zig) || fail "std's module is not in the package"
+lib=$(cat "$RIG_OUT_DIR"/programs/ensure/__rig_std_prelude.zig) || fail $? "std's module is not in the package"
 expect_has "$lib" 'pub inline fn ensure(' "Map.ensure"
 expect_has "$lib" 'pub inline fn ensure_with(' "Map.ensure_with"
 expect_has "$lib" 'pub inline fn edit(' "Map.edit"
-out=$(rig run ensure.rig 2>&1) || fail "rig run ensure.rig: $out"
+out=$(rig run ensure.rig 2>&1) || fail $? "rig run ensure.rig: $out"
 expect_eq "$out" "9 2" "ensure.rig"
 
 # HashMap's `ensure` and `ensure_added` take the value's view from the
@@ -242,8 +242,8 @@ sub main()
   print(m.get(1), m.get(2), added, m.len)
 RIG
 emit hensure.rig >/dev/null
-lib=$(cat "$RIG_OUT_DIR"/programs/hensure/__rig_std_prelude.zig) || fail "std's module is not in the package"
-python3 - "$lib" <<'PY' || fail "HashMap's ensure family reads a slot index back"
+lib=$(cat "$RIG_OUT_DIR"/programs/hensure/__rig_std_prelude.zig) || fail $? "std's module is not in the package"
+python3 - "$lib" <<'PY' || fail $? "HashMap's ensure family reads a slot index back"
 import re, sys
 src = sys.argv[1]
 start = src.index('pub fn HashMap(')
@@ -273,7 +273,7 @@ if bad:
     print('\n'.join(bad))
     sys.exit(1)
 PY
-out=$(rig run hensure.rig 2>&1) || fail "rig run hensure.rig: $out"
+out=$(rig run hensure.rig 2>&1) || fail $? "rig run hensure.rig: $out"
 expect_eq "$out" "7 5 false 2" "hensure.rig"
 
 # A Map's or Set's write method is inlined into its caller, a call of
@@ -303,9 +303,9 @@ sub main()
   print(old, added, gone, fresh, out, m.len, s.len)
 RIG
 emit writes.rig >/dev/null
-out=$(rig run writes.rig 2>&1) || fail "rig run writes.rig: $out"
+out=$(rig run writes.rig 2>&1) || fail $? "rig run writes.rig: $out"
 expect_eq "$out" "2 true 4 true true 3 0" "writes.rig"
-python3 - "$RIG_OUT_DIR"/programs/writes/__rig_std_prelude.zig "$RIG_OUT_DIR"/programs/writes/rig/ordered.zig <<'PY' || fail "an inlined write method holds a loop"
+python3 - "$RIG_OUT_DIR"/programs/writes/__rig_std_prelude.zig "$RIG_OUT_DIR"/programs/writes/rig/ordered.zig <<'PY' || fail $? "an inlined write method holds a loop"
 import re, sys
 src = open(sys.argv[1]).read().splitlines()
 fns, struct, i = {}, None, 0

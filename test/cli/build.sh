@@ -20,20 +20,20 @@ sub main()
   print(scale(4611686018427387904, total))
 EOF
 
-rig build sum.rig || fail "rig build"
-[[ -x ./sum ]] || fail "rig build did not write ./sum"
+rig build sum.rig || fail $? "rig build"
+[[ -x ./sum ]] || fail $? "rig build did not write ./sum"
 out=$(./sum 2>&1); rc=$?
 expect_has "$out" "total 135" "debug build"
 expect_has "$out" "integer overflow" "debug build overflow check"
-[[ $rc -ne 0 ]] || fail "debug build: overflow exited 0"
+[[ $rc -ne 0 ]] || fail $? "debug build: overflow exited 0"
 
 rig build --release -o bin/sum-safe sum.rig 2>/dev/null && fail "-o into a missing directory succeeded"
 mkdir bin
-rig build --release -o bin/sum-safe sum.rig || fail "rig build --release"
+rig build --release -o bin/sum-safe sum.rig || fail $? "rig build --release"
 out=$(bin/sum-safe 2>&1); rc=$?
 expect_has "$out" "total 135" "release build"
 expect_has "$out" "integer overflow" "release build keeps overflow checks"
-[[ $rc -ne 0 ]] || fail "release build: overflow exited 0"
+[[ $rc -ne 0 ]] || fail $? "release build: overflow exited 0"
 
 for verb in build run test; do
     out=$(rig $verb --release=fast sum.rig 2>&1); rc=$?
@@ -45,7 +45,7 @@ out=$(rig build --release=small sum.rig 2>&1); expect_rc $? 2 "rig build --relea
 expect_has "$out" "unknown option \`--release=small\`" "rig build --release=small"
 out=$(rig batch build --release=fast batch sum.rig 2>&1); expect_rc $? 2 "rig batch build --release=fast"
 expect_has "$out" "\`--release=fast\` is gone" "rig batch build --release=fast"
-[[ ! -e batch ]] || fail "rig batch build --release=fast made its directory"
+[[ ! -e batch ]] || fail $? "rig batch build --release=fast made its directory"
 
 cat >lib.rig <<'EOF'
 pub fun twice(n: Int) -> Int

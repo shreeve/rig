@@ -26,11 +26,11 @@ sub main()
   put(!xs, 1, k - 1)
   print(xs[0] != none, xs[1] != none)
 RIG
-rig build --release -o prog main.rig >out.txt 2>err.txt || fail "rig build --release: $(cat err.txt)"
+rig build --release -o prog main.rig >out.txt 2>err.txt || fail $? "rig build --release: $(cat err.txt)"
 expect_eq "$(./prog)" "true false" "the program"
 for f in as_node put; do
   body=$(objdump -d --no-show-raw-insn prog | awk "/[<]_*__rig_main\\.$f[>]:/ {f = 1; next} f && /^\$/ {exit} f" | sed -E 's/^ *[0-9a-f]+:[[:space:]]*//')
-  [[ -n $body ]] || fail "no __rig_main.$f in the program"
+  [[ -n $body ]] || fail $? "no __rig_main.$f in the program"
   grep -qE '^(movb[[:space:]]+[^,]+,[^%]*\(|strb[[:space:]])' <<<"$body" && fail "$f stores a single byte: $body"
 done
 exit 0

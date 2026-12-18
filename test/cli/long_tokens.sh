@@ -6,7 +6,7 @@
 source "$ROOT/test/cli/_lib.sh"
 export RIG_SANITIZE=1
 
-python3 -I - <<'EOF' || fail "generating the programs"
+python3 -I - <<'EOF' || fail $? "generating the programs"
 def h(bs):
     x = 0
     for b in bs:
@@ -81,34 +81,34 @@ EOF
 
 # The values, in debug and --release.
 want=$(cat long.want)
-out=$(rig run long.rig 2>&1) || fail "rig run long.rig: $(head -c 2000 <<<"$out")"
+out=$(rig run long.rig 2>&1) || fail $? "rig run long.rig: $(head -c 2000 <<<"$out")"
 expect_eq "$out" "$want" "long tokens (debug)"
-out=$(rig run --release long.rig 2>&1) || fail "rig run --release long.rig: $(head -c 2000 <<<"$out")"
+out=$(rig run --release long.rig 2>&1) || fail $? "rig run --release long.rig: $(head -c 2000 <<<"$out")"
 expect_eq "$out" "$want" "long tokens (--release)"
 
 # Every command reads them.
 for mode in "check" "check --facts" "check --facts=sema" "check --facts=storage" tokens parse normalize emit; do
     # shellcheck disable=SC2086
-    "$RIG" $mode long.rig >out.txt 2>err.txt || fail "rig $mode: $(head -c 2000 err.txt)"
+    "$RIG" $mode long.rig >out.txt 2>err.txt || fail $? "rig $mode: $(head -c 2000 err.txt)"
     grep -q "panic:" err.txt && fail "rig $mode panicked: $(head -c 2000 err.txt)"
 done
 # The emitted Zig holds the 1 MB literal on one line, and parses.
-"$RIG" emit long.rig >long.zig 2>emit.txt || fail "rig emit: $(head -c 2000 emit.txt)"
-[[ $(awk 'length > 1048576 { n++ } END { print n + 0 }' long.zig) -ge 1 ]] || fail "rig emit: no line holds the 1 MB literal"
-"${ZIG:-zig}" ast-check long.zig >/dev/null 2>ast.txt || fail "the emitted Zig does not parse: $(head -c 2000 ast.txt)"
+"$RIG" emit long.rig >long.zig 2>emit.txt || fail $? "rig emit: $(head -c 2000 emit.txt)"
+[[ $(awk 'length > 1048576 { n++ } END { print n + 0 }' long.zig) -ge 1 ]] || fail $? "rig emit: no line holds the 1 MB literal"
+"${ZIG:-zig}" ast-check long.zig >/dev/null 2>ast.txt || fail $? "the emitted Zig does not parse: $(head -c 2000 ast.txt)"
 # The trees show the whole literal.
-"$RIG" parse long.rig >tree.txt 2>&1 || fail "rig parse"
-[[ $(awk 'length > 1048576 { n++ } END { print n + 0 }' tree.txt) -ge 1 ]] || fail "rig parse: the tree lacks the 1 MB literal"
+"$RIG" parse long.rig >tree.txt 2>&1 || fail $? "rig parse"
+[[ $(awk 'length > 1048576 { n++ } END { print n + 0 }' tree.txt) -ge 1 ]] || fail $? "rig parse: the tree lacks the 1 MB literal"
 
 # A test named by a long string runs.
-out=$(rig test named.rig 2>&1) || fail "rig test named.rig: $(head -c 2000 <<<"$out")"
+out=$(rig test named.rig 2>&1) || fail $? "rig test named.rig: $(head -c 2000 <<<"$out")"
 expect_has "$out" "1 passed, 0 failed" "a test with a long name"
 
 # check <file> <line:col> <message>: rejected at that place, no panic.
 check() {
     local out rc
     out=$("$RIG" check "$1" 2>&1); rc=$?
-    [[ $rc -eq 1 ]] || fail "$1: exit status $rc, expected 1: $(head -c 2000 <<<"$out")"
+    [[ $rc -eq 1 ]] || fail $? "$1: exit status $rc, expected 1: $(head -c 2000 <<<"$out")"
     grep -q "panic:" <<<"$out" && fail "$1 panicked: $(head -c 2000 <<<"$out")"
     expect_has "$(head -c 300 <<<"$out")" "$1:$2: error: $3" "$1"
 }
@@ -125,5 +125,5 @@ check detached.rig 2:7 "a prefix \`-\` touches its operand: write \`-nxxx"
 check spacing.rig 2:70010 '`a +"b"`: an operator has the same spacing on both sides'
 check capture_over_limit.rig 6:9 "a captured field path is longer than 65533 bytes"
 
-out=$(rig run capture_at_limit.rig 2>&1) || fail "rig run capture_at_limit.rig: $(head -c 2000 <<<"$out")"
+out=$(rig run capture_at_limit.rig 2>&1) || fail $? "rig run capture_at_limit.rig: $(head -c 2000 <<<"$out")"
 expect_eq "$out" "2" "a captured path of 65533 bytes"

@@ -91,7 +91,7 @@ sub check()!
 EOF2
 
 for p in sleeps tasks accepts reads catches plain spins; do
-  rig build -o $p $p.rig >/dev/null 2>&1 || fail "build $p.rig"
+  rig build -o $p $p.rig >/dev/null 2>&1 || fail $? "build $p.rig"
 done
 
 pid=
@@ -160,7 +160,7 @@ expect_eq "$(cat out.txt)" "" "and runs nothing more"
 start ./spins
 kill -INT $pid
 sleep 0.3
-kill -0 $pid 2>/dev/null || fail "a cancel ended a main that reached no waiting point"
+kill -0 $pid 2>/dev/null || fail $? "a cancel ended a main that reached no waiting point"
 kill -INT $pid
 ends "a second interrupt ends the program at once" 130
 
@@ -168,7 +168,7 @@ ends "a second interrupt ends the program at once" 130
 start bash -c 'trap "" INT; exec ./sleeps'
 kill -INT $pid
 sleep 0.3
-kill -0 $pid 2>/dev/null || fail "an ignored SIGINT ended the program"
+kill -0 $pid 2>/dev/null || fail $? "an ignored SIGINT ended the program"
 kill -TERM $pid
 ends "SIGTERM still cancels it" 143
 

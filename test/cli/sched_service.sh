@@ -99,22 +99,22 @@ sub main()!
   _ = >e!
 EOF
 
-rig build --release -o timers timers.rig >build.log 2>&1 || fail "build timers: $(cat build.log)"
-rig build --release -o sockets sockets.rig >build.log 2>&1 || fail "build sockets: $(cat build.log)"
+rig build --release -o timers timers.rig >build.log 2>&1 || fail $? "build timers: $(cat build.log)"
+rig build --release -o sockets sockets.rig >build.log 2>&1 || fail $? "build sockets: $(cat build.log)"
 
 # done_before <what> <spin> <took>: what took `took` was done in under
 # half the time the spin took.
 done_before() {
-    (( $3 * 2 < $2 )) || fail "$1 took $3 while main spun $2: it waited for the spin"
+    (( $3 * 2 < $2 )) || fail $? "$1 took $3 while main spun $2: it waited for the spin"
 }
 
 for workers in 1 4; do
-    out=$(RIG_WORKERS=$workers ./timers) || fail "timers, $workers workers: exit $?"
+    out=$(RIG_WORKERS=$workers ./timers) || fail $? "timers, $workers workers: exit $?"
     read -r _ spin nap _ <<<"$(grep '^local' <<<"$out")"
     done_before "a local task's 10 ms sleep, $workers workers" "$spin" "$nap"
     read -r _ spin nap _ <<<"$(grep '^free' <<<"$out")"
     done_before "a free task's 10 ms sleep, $workers workers" "$spin" "$nap"
-    out=$(RIG_WORKERS=$workers ./sockets) || fail "sockets, $workers workers: exit $?"
+    out=$(RIG_WORKERS=$workers ./sockets) || fail $? "sockets, $workers workers: exit $?"
     read -r _ spin trip _ <<<"$out"
     done_before "a round trip on a socket (us), $workers workers" "$spin" "$trip"
 done

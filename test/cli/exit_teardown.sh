@@ -91,7 +91,7 @@ EOF
 td=0; [[ $(uname) == Darwin || $(uname) == Linux ]] && td=1
 for mode in "" --release; do
     for prog in parked running small; do
-        rig build $mode -o $prog $prog.rig >build.log 2>&1 || fail "build $prog $mode: $(cat build.log)"
+        rig build $mode -o $prog $prog.rig >build.log 2>&1 || fail $? "build $prog $mode: $(cat build.log)"
     done
     for round in 1 2 3; do
         RIG_SCHED_STATS=1 RIG_WORKERS=4 ./parked >out.txt 2>err.txt; expect_rc $? 4 "parked $mode"
@@ -119,7 +119,7 @@ for mode in "" --release; do
 done
 
 # One worker: nothing to stop, nothing to help.
-rig build --release -o parked parked.rig >build.log 2>&1 || fail "build parked: $(cat build.log)"
+rig build --release -o parked parked.rig >build.log 2>&1 || fail $? "build parked: $(cat build.log)"
 RIG_SCHED_STATS=1 RIG_WORKERS=1 ./parked >out.txt 2>err.txt; expect_rc $? 4 "parked on one worker"
 if [[ $td == 1 ]]; then
     expect_eq "$(grep '^rig: exit:' err.txt)" "rig: exit: plain, one worker" "one worker ends plainly"
@@ -144,7 +144,7 @@ fi
     echo "use std.task"
     awk '/ts = Tasks\[Int!\]\(\)/ { print "  _ = task.set_worker_count(task.worker_count())" } !/time.sleep\(ms: 5\)!/' parked.rig
 } >sudden.rig
-rig build --release -o sudden sudden.rig >build.log 2>&1 || fail "build sudden: $(cat build.log)"
+rig build --release -o sudden sudden.rig >build.log 2>&1 || fail $? "build sudden: $(cat build.log)"
 retried=0
 for workers in 8 10; do
     for round in 1 2 3 4 5; do
@@ -159,11 +159,11 @@ for workers in 8 10; do
         (( try > 1 )) && retried=$((retried + 1))
         if [[ $td == 1 ]]; then
             [[ $exits == "rig: exit: torn down on "* || $exits == "rig: exit: plain, a task runs" ]] ||
-                fail "sudden on $workers workers, $try tries: $exits"
+                fail $? "sudden on $workers workers, $try tries: $exits"
         fi
     done
 done
-(( retried <= 5 )) || fail "sudden: $retried of 10 rounds fell back plainly and needed a retry"
+(( retried <= 5 )) || fail $? "sudden: $retried of 10 rounds fell back plainly and needed a retry"
 
 # `os.exit` at once after the first tasks of a program whose workers
 # started as `main` did: every worker is awake, taking a task or going
@@ -171,7 +171,7 @@ done
 # its loop. On a busy machine one may not get there within the wait, and
 # the exit is then plain; it is never wrong.
 sed -e '/time.sleep(ms: 5)!/d' parked.rig >awake.rig
-rig build --release -o awake awake.rig >build.log 2>&1 || fail "build awake: $(cat build.log)"
+rig build --release -o awake awake.rig >build.log 2>&1 || fail $? "build awake: $(cat build.log)"
 for workers in 4 10; do
     for round in 1 2 3 4 5; do
         RIG_SCHED_STATS=1 RIG_WORKERS=$workers ./awake >out.txt 2>err.txt; expect_rc $? 4 "awake on $workers"
@@ -179,7 +179,7 @@ for workers in 4 10; do
         if [[ $td == 1 ]]; then
             exits=$(grep '^rig: exit:' err.txt)
             [[ $exits == "rig: exit: torn down on "* || $exits == "rig: exit: plain, a task runs" || $exits == "rig: exit: plain, the workers did not stop" ]] ||
-                fail "awake on $workers workers: $exits"
+                fail $? "awake on $workers workers: $exits"
         fi
     done
 done
@@ -236,7 +236,7 @@ sub main()!
   print("exiting", keep.len)
   os.exit(5)
 EOF
-rig build --release -o elsewhere elsewhere.rig >build.log 2>&1 || fail "build elsewhere: $(cat build.log)"
+rig build --release -o elsewhere elsewhere.rig >build.log 2>&1 || fail $? "build elsewhere: $(cat build.log)"
 for workers in 2 2 2 2 3; do
     for round in 1 2 3 4 5; do
         RIG_SCHED_STATS=1 RIG_WORKERS=$workers ./elsewhere >out.txt 2>err.txt; expect_rc $? 5 "elsewhere on $workers: $(cat err.txt)"
@@ -244,14 +244,14 @@ for workers in 2 2 2 2 3; do
         if [[ $td == 1 ]]; then
             exits=$(grep '^rig: exit:' err.txt)
             [[ $exits == "rig: exit: torn down on "* || $exits == "rig: exit: plain, a task runs" || $exits == "rig: exit: plain, the workers did not stop" ]] ||
-                fail "elsewhere on $workers workers: $exits"
+                fail $? "elsewhere on $workers workers: $exits"
         fi
     done
 done
 
 # Preempted by signal, the stopped workers and the exiting task are never
 # stopped by one mid-teardown.
-rig build --release -o parked_pre parked.rig >build.log 2>&1 || fail "build parked_pre: $(cat build.log)"
+rig build --release -o parked_pre parked.rig >build.log 2>&1 || fail $? "build parked_pre: $(cat build.log)"
 for round in 1 2 3; do
     RIG_SCHED_STATS=1 RIG_WORKERS=4 ./parked_pre >out.txt 2>err.txt; expect_rc $? 4 "parked, preempted"
     expect_eq "$(cat out.txt)" "exiting 64" "parked's output, preempted"
@@ -269,8 +269,8 @@ if [[ $td == 1 ]] && xcrun --find llvm-profdata >/dev/null 2>&1; then
 RIG_SCHED_STATS=1 RIG_WORKERS=4 ./parked_pgo >train.out 2>train.err
 exit 0
 EOF2
-    rig build --release --pgo --pgo-profile=p.profdata -o parked_pgo parked.rig -- sh train.sh >build.log 2>&1 || fail "build parked --pgo: $(cat build.log)"
-    [[ -s p.profdata ]] || fail "the build that trains wrote no profile"
+    rig build --release --pgo --pgo-profile=p.profdata -o parked_pgo parked.rig -- sh train.sh >build.log 2>&1 || fail $? "build parked --pgo: $(cat build.log)"
+    [[ -s p.profdata ]] || fail $? "the build that trains wrote no profile"
     expect_has "$(grep '^rig: exit:' train.err)" "rig: exit: torn down on 4 of 4 workers" "the build that trains tears down"
     RIG_SCHED_STATS=1 RIG_WORKERS=4 ./parked_pgo >out.txt 2>err.txt; expect_rc $? 4 "parked --pgo"
     expect_eq "$(cat out.txt)" "exiting 64" "parked's output --pgo"

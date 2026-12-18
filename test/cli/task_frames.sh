@@ -19,7 +19,7 @@ esac
 
 times=$(sed -n 's/^pub const min_task_guard: u64 = \([0-9]*\) \* noinline_reach;.*/\1/p' "$ROOT/src/sema.zig")
 shift=$(sed -n 's/^pub const noinline_reach: u64 = 1 << \([0-9]*\);.*/\1/p' "$ROOT/src/sema.zig")
-[[ -n $times && -n $shift ]] || fail "no min_task_guard or noinline_reach in src/sema.zig"
+[[ -n $times && -n $shift ]] || fail $? "no min_task_guard or noinline_reach in src/sema.zig"
 half=$(( times * (1 << shift) / 2 ))
 
 # A program that makes tasks, waits on them and on sets, cancels, sleeps,
@@ -51,16 +51,16 @@ sub main()!
 EOF2
 
 if [[ $how == asm ]]; then
-    rig emit tasks.rig >/dev/null 2>&1 || fail "emit tasks.rig"
+    rig emit tasks.rig >/dev/null 2>&1 || fail $? "emit tasks.rig"
     pkg=$RIG_OUT_DIR/programs/tasks
     for mode in Debug ReleaseSafe; do
-        (cd "$pkg" && zig_once "$PWD/../tasks-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../tasks-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail "$mode assembly: $(cat build.log)"
+        (cd "$pkg" && zig_once "$PWD/../tasks-$mode.s" -- . -- "${ZIG:-zig}" build-obj -O $mode -femit-asm="$PWD/../tasks-$mode.s" -fno-emit-bin __rig_main.zig) >build.log 2>&1 || fail $? "$mode assembly: $(cat build.log)"
         python3 "$ROOT/test/cli/_frames.py" --all "$RIG_OUT_DIR/programs/tasks-$mode.s" >"real-$mode.txt"
     done
 else
     for mode in Debug ReleaseSafe; do
         flag=; [[ $mode == ReleaseSafe ]] && flag=--release
-        rig build $flag -o "tasks-$mode" tasks.rig >build.log 2>&1 || fail "build $mode: $(cat build.log)"
+        rig build $flag -o "tasks-$mode" tasks.rig >build.log 2>&1 || fail $? "build $mode: $(cat build.log)"
         objdump -d -M intel --no-show-raw-insn "tasks-$mode" >"tasks-$mode.dis"
         python3 "$ROOT/test/cli/_frames.py" --all "tasks-$mode.dis" >"real-$mode.txt"
     done

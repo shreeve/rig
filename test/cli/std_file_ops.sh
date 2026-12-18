@@ -425,7 +425,7 @@ for mode in debug release; do
     expect_eq "$out" "$want_rm" "$mode: unlink and rmdir"
     out=$(RIG_SANITIZE=1 rig run $flag stop.rig 2>&1); expect_rc $? 0 "$mode stop: $out"
     expect_eq "$out" $'hello world\nsleep task.Error.timeout\n-1\n-2\ntrue\n-3\n-4\ntrue' "$mode: past a deadline, and canceled, before and on the pool"
-    rig build $flag -o nowait fifo.rig >build.log 2>&1 || fail "$mode build fifo: $(cat build.log)"
+    rig build $flag -o nowait fifo.rig >build.log 2>&1 || fail $? "$mode build fifo: $(cat build.log)"
     rm -f p opened ready; mkfifo p
     RIG_SANITIZE=1 "$TIMEOUT_CMD" 20 ./nowait >fifo.out 2>&1 &
     pid=$!
@@ -434,7 +434,7 @@ for mode in debug release; do
     wait $pid; rc=$?
     out=$(cat fifo.out); expect_rc $rc 0 "$mode fifo: $out"
     expect_eq "$out" $'0\n2 hi\n0\ntask.Error.timeout' "$mode: a FIFO opened without waiting, then read waiting"
-    rig build $flag -o fiforead fiforead.rig >build.log 2>&1 || fail "$mode build fiforead: $(cat build.log)"
+    rig build $flag -o fiforead fiforead.rig >build.log 2>&1 || fail $? "$mode build fiforead: $(cat build.log)"
     rm -rf q; mkdir q; mkfifo q/w q/w2 q/idle
     "$TIMEOUT_CMD" 10 sh -c 'printf hi >q/w' & w1=$!
     "$TIMEOUT_CMD" 10 sh -c 'printf yo >q/w2' & w2=$!
@@ -442,7 +442,7 @@ for mode in debug release; do
     out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" -s KILL 10 ./fiforead 2>&1); expect_rc $? 0 "$mode fiforead: $out"
     wait $w1 $w2
     expect_eq "$out" $'hi\nyo\ntrue true' "$mode: FIFOs read with their writers waiting, and one looked at"
-    rig build $flag -o fifomore fifomore.rig >build.log 2>&1 || fail "$mode build fifomore: $(cat build.log)"
+    rig build $flag -o fifomore fifomore.rig >build.log 2>&1 || fail $? "$mode build fifomore: $(cat build.log)"
     rm -rf r; mkdir r; mkfifo r/late r/empty r/big r/big2 r/pieces
     "$TIMEOUT_CMD" 10 sh -c 'sleep 0.3; printf late >r/late' & w1=$!
     "$TIMEOUT_CMD" 10 sh -c 'sleep 0.6; : >r/empty' & w2=$!
@@ -452,11 +452,11 @@ for mode in debug release; do
     out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" -s KILL 20 ./fifomore 2>&1); expect_rc $? 0 "$mode fifomore: $out"
     wait $w1 $w2 $w3 $w4 $w5
     expect_eq "$out" $'late\n0\n200000\n150000\nab' "$mode: FIFOs read whole, reader or writer first"
-    rig build $flag -o fifoleave fifoleave.rig >build.log 2>&1 || fail "$mode build fifoleave: $(cat build.log)"
+    rig build $flag -o fifoleave fifoleave.rig >build.log 2>&1 || fail $? "$mode build fifoleave: $(cat build.log)"
     rm -rf e; mkdir e; mkfifo e/f0 e/f1 e/f2 e/f3 e/f4 e/f5 e/f6 e/f7
     out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" -s KILL 20 ./fifoleave 2>&1); expect_rc $? 0 "$mode fifoleave: $out"
     expect_eq "$out" 4000 "$mode: FIFOs read to the end their writers leave, writing nothing"
-    rig build $flag -o nbstdin nbstdin.rig >build.log 2>&1 || fail "$mode build nbstdin: $(cat build.log)"
+    rig build $flag -o nbstdin nbstdin.rig >build.log 2>&1 || fail $? "$mode build nbstdin: $(cat build.log)"
     out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" -s KILL 20 python3 -I -c '
 import fcntl, os, subprocess, sys, time
 r, w = os.pipe()

@@ -19,7 +19,15 @@
 # burst, runs the suite (test/rig.rip builds rig and sends each job
 # through Ripsaw itself), reruns the areas whose jobs died with 8 workers,
 # prints the verdict, and deletes the folder. It exits 0 only when every
-# job ran and none died. Burst is for correctness: never time anything.
+# job ran and none died, or each that died passed on rerun and none of
+# those crashed or timed out; 1 when a job failed (died twice, or was not
+# rerun); 2 for a usage or setup refusal; 3, NEEDS TRIAGE, when a job
+# crashed (a signal, an unexpected panic, a sanitizer finding) or timed
+# out on the first run and passed on rerun (each a `FLAKY-CRASH` or
+# `FLAKY-HANG` line). Every first-pass death is
+# kept whole in ~/gate-logs/flaky/SHA10-PID/JOB/ on burst, which nothing
+# deletes; one that passed on rerun with a plain failure is listed
+# (`FLAKY JOB`). Burst is for correctness: never time anything.
 # A run that is stopped (its ssh dropped, ^C, a kill) leaves its folder,
 # marked `.stopped`. Ripsaw tasks of its suite may still be finishing in
 # it, and deleting it under them makes them fail on missing build files.
@@ -175,10 +183,26 @@ run_suite() {
   fi
   return 0
 }
-run_suite suite "${RIG_SUITE_W:-$((4 * $(nproc)))}" "$@" || return 1
+workers=${RIG_SUITE_W:-$((4 * $(nproc)))}
+((bisect)) && workers=8
+run_suite suite "$workers" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
+# Each first-pass death is kept whole before the rerun clears .swarm,
+# in a folder of this host's that nothing deletes, and classed: a crash
+# (a signal, an unexpected panic, a sanitizer finding) or a hang (a
+# timeout) that passes on rerun leaves the gate needing triage, status 3, never GREEN
+# (docs/internals/process/gates.md, "A crash that passes on rerun").
+# A revision without tools/gate-flaky, or a gate-flaky that fails,
+# cannot class the deaths: any that passes on rerun needs triage.
+kept=$HOME/gate-logs/flaky/$S10-$$ flaky=0 classed=0
 if [ -n "$dead" ]; then
   echo "burst-core: $(printf '%s\n' $dead | wc -l) died on the first run:"; sed 's/^/  /' .swarm/errors.log | cut -c1-240
+  if [ -x tools/gate-flaky ]; then
+    tools/gate-flaky keep .swarm "$kept" --workers "$workers" --root "$PWD" && classed=1
+  else
+    mkdir -p "$kept" && cp -a .swarm/errors.log "$kept/" && uptime > "$kept/uptime.txt"
+    echo "burst-core: revision $SHA lacks tools/gate-flaky; its errors.log is kept in $kept"
+  fi
   # Each death's area, as test/rig.rip names one; a pack's build and a
   # matrix shard have none of their own, so they are not rerun and count.
   # A shard of the generated ownership tests (views, views-full) is rerun
@@ -199,6 +223,12 @@ if [ -n "$dead" ]; then
     dead=$(ls .swarm/died 2>/dev/null)
   fi
   dead=$(printf '%s\n' $dead $stuck | grep .)
+  if ((classed)); then
+    tools/gate-flaky verdict "$kept" $dead
+    case $? in 0) ;; 3) flaky=1 ;; *) flaky=2 ;; esac
+  elif [ -z "$dead" ]; then
+    flaky=2
+  fi
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
 # Every generated ownership test against test/views/known.txt: `+ CLASS ID`
@@ -212,6 +242,13 @@ if [ -n "$dead" ]; then
   echo "burst-core: died twice, or not rerun:"; printf '  %s\n' $dead
   [ -f .swarm/errors.log ] && sed 's/^/  /' .swarm/errors.log | cut -c1-240
   return 1
+fi
+if ((flaky == 1)); then
+  echo "burst-core: NEEDS TRIAGE, not green: a crash or a hang on the first run passed on rerun (FLAKY-CRASH, FLAKY-HANG above; first failures in $kept)"
+  return 3
+elif ((flaky == 2)); then
+  echo "burst-core: NEEDS TRIAGE, not green: deaths that passed on rerun could not be classed (kept in $kept)"
+  return 3
 fi
 if ((bisect)); then
   echo "burst-core: BISECT passed (one Ripsaw job per Swarm run)"

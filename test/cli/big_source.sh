@@ -8,7 +8,7 @@
 # not kept in the repository.
 source "$ROOT/test/cli/_lib.sh"
 
-python3 -I - <<'EOF' || fail "generating the programs"
+python3 -I - <<'EOF' || fail $? "generating the programs"
 import os
 
 def h(bs):
@@ -45,9 +45,9 @@ open('want', 'w').write(f'{length} {sums}\n')
 EOF
 
 size=$(wc -c <one/main.rig)
-(( size > 24000000 )) || fail "one/main.rig is $size bytes, not over 24 MB"
+(( size > 24000000 )) || fail $? "one/main.rig is $size bytes, not over 24 MB"
 size=$(cat dir/data/*.rig | wc -c)
-(( size > 24000000 )) || fail "dir/data is $size bytes, not over 24 MB"
+(( size > 24000000 )) || fail $? "dir/data is $size bytes, not over 24 MB"
 want=$(cat want)
 
 # step <seconds> <what> <command>...: the command passes within the bound;
@@ -55,7 +55,7 @@ want=$(cat want)
 step() {
     local limit=$1 what=$2 start=$SECONDS out
     shift 2
-    out=$("$TIMEOUT_CMD" "$limit" "$@" 2>&1) || fail "$what: $(head -c 2000 <<<"$out")"
+    out=$("$TIMEOUT_CMD" "$limit" "$@" 2>&1) || fail $? "$what: $(head -c 2000 <<<"$out")"
     echo "$what: $((SECONDS - start)) s"
     last=$out
 }

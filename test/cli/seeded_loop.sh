@@ -64,7 +64,7 @@ expect_eq "$out" set "cell.rig with RIG_SEED=1"
 # empty cache, then in turns, when nothing is built again. In the cache
 # home and in RIG_OUT_DIR, in one unit and in two.
 export ZIG_GLOBAL_CACHE_DIR=$("$ZIG" env | sed -n 's/^ *\.global_cache_dir = "\(.*\)",$/\1/p')
-[[ -n "$ZIG_GLOBAL_CACHE_DIR" ]] || fail "cannot find Zig's global cache"
+[[ -n "$ZIG_GLOBAL_CACHE_DIR" ]] || fail $? "cannot find Zig's global cache"
 
 # both <out file> <rig run options>: one run of cell.rig in the cache
 # the case below sets up.
@@ -94,7 +94,7 @@ for where in home out; do
             while read -r exe; do
                 if [[ ${exe#"$cache"} == *seeded* ]]; then want=0; else want=1; fi
                 has=$(nm "$exe" | grep -c __rig_program_section_anchor)
-                [[ $((has > 0)) == "$want" ]] || fail "$what: the wrong build is in $exe"
+                [[ $((has > 0)) == "$want" ]] || fail $? "$what: the wrong build is in $exe"
             done < <(find "$cache" -name __rig_split -type f -not -path "*.dSYM/*")
         fi
         touch built; sleep 1
@@ -105,6 +105,6 @@ for where in home out; do
             expect_eq "$(cat seeded.txt)" set "$what: seeded, in turns"
         done
         again=$(find "$cache" \( -path '*/rig-build/*' -o -path '*/o/*' \) -type f -newer built)
-        [[ -z $again ]] || fail "$what: built again: $again"
+        [[ -z $again ]] || fail $? "$what: built again: $again"
     done
 done

@@ -11,7 +11,7 @@ source "$ROOT/test/cli/_lib.sh"
 # not the 8-byte guard's own `i + 8` or the reads' sign tests; and all of
 # the loop that starts at 0 but its guard's add.
 swar="$ROOT/test/cli/fixtures/swar.rig"
-"$RIG" check --facts=proofs "$swar" >facts.txt 2>err.txt || fail "rig check --facts=proofs: $(cat err.txt)"
+"$RIG" check --facts=proofs "$swar" >facts.txt 2>err.txt || fail $? "rig check --facts=proofs: $(cat err.txt)"
 expected='11:9 index upper
 11:9 ok index lower
 12:20 + no_overflow
@@ -29,10 +29,10 @@ expected='11:9 index upper
 39:5 += no_overflow
 46:9 read lower upper
 49:5 += no_overflow'
-diff <(echo "$expected") facts.txt >diff.txt || fail "the proofs of swar.rig differ (expected vs actual):
+diff <(echo "$expected") facts.txt >diff.txt || fail $? "the proofs of swar.rig differ (expected vs actual):
 $(cat diff.txt)"
 "$RIG" check --facts=proofs "$swar" >again.txt 2>/dev/null
-cmp -s facts.txt again.txt || fail "two dumps of one program differ"
+cmp -s facts.txt again.txt || fail $? "two dumps of one program differ"
 
 # Each program of the proofs tests (the `proofs` cases of test/rig, as
 # the runner writes them out under $RIG_TESTS/behavior/proofs) marks its use: `# proves: KIND
@@ -42,9 +42,9 @@ cmp -s facts.txt again.txt || fail "two dumps of one program differ"
 # fails, at least on one path the guard does not cover. A program of
 # several modules is a directory, whose root `main.rig` holds the marks.
 marked=0
-[[ -n ${RIG_TESTS:-} ]] || fail "RIG_TESTS is not set: run this script with test/rig.rip"
+[[ -n ${RIG_TESTS:-} ]] || fail $? "RIG_TESTS is not set: run this script with test/rig.rip"
 for f in "$RIG_TESTS"/behavior/proofs/*.rig "$RIG_TESTS"/behavior/proofs/*/main.rig; do
-    dump=$("$RIG" check --facts=proofs "$f" 2>err.txt) || fail "rig check --facts=proofs $f: $(cat err.txt)"
+    dump=$("$RIG" check --facts=proofs "$f" 2>err.txt) || fail $? "rig check --facts=proofs $f: $(cat err.txt)"
     while IFS= read -r m; do
         line=${m%%:*}
         rest=${m#*# }
@@ -53,14 +53,14 @@ for f in "$RIG_TESTS"/behavior/proofs/*.rig "$RIG_TESTS"/behavior/proofs/*/main.
         entries=$(grep -E "^$line:[0-9]+ $(printf '%s' "$kind" | sed 's/[+]/[+]/g') " <<<"$dump")
         for t in $tests; do
             case $verb in
-                proves) grep -qw -- "$t" <<<"$entries" || fail "$(basename "$f"):$line: $kind $t is not proven: [$entries]" ;;
-                keeps) ! grep -qw -- "$t" <<<"$entries" || fail "$(basename "$f"):$line: $kind $t is proven, but the program shows it can fail: [$entries]" ;;
+                proves) grep -qw -- "$t" <<<"$entries" || fail $? "$(basename "$f"):$line: $kind $t is not proven: [$entries]" ;;
+                keeps) ! grep -qw -- "$t" <<<"$entries" || fail $? "$(basename "$f"):$line: $kind $t is proven, but the program shows it can fail: [$entries]" ;;
             esac
         done
         marked=$((marked + 1))
     done < <(grep -nE '# (proves|keeps): ' "$f")
 done
-[[ $marked -ge 48 ]] || fail "only $marked marked uses in the proofs tests"
+[[ $marked -ge 48 ]] || fail $? "only $marked marked uses in the proofs tests"
 
 # A directory module's lines each name their file, with the line and
 # column in it: `FILE:L:C KIND TESTS`, in the order of the files' names.
@@ -76,7 +76,7 @@ fun first(xs: []Int) -> Int
     n = xs[i]
   n
 EOF2
-"$RIG" check --facts=proofs dir >dir.txt 2>err.txt || fail "rig check --facts=proofs dir: $(cat err.txt)"
+"$RIG" check --facts=proofs dir >dir.txt 2>err.txt || fail $? "rig check --facts=proofs dir: $(cat err.txt)"
 expect_eq "$(cat dir.txt)" "dir/b.rig:4:9 index lower upper" "a directory module's proofs"
 
 # A check of the program alone prints nothing more.
@@ -84,5 +84,5 @@ cat >plain.rig <<'EOF2'
 sub main()
   print(1 + 2)
 EOF2
-"$RIG" check --facts=proofs plain.rig >plain.txt 2>err.txt || fail "rig check --facts=proofs plain.rig: $(cat err.txt)"
+"$RIG" check --facts=proofs plain.rig >plain.txt 2>err.txt || fail $? "rig check --facts=proofs plain.rig: $(cat err.txt)"
 expect_eq "$(cat plain.txt)" "" "a program with nothing to prove"

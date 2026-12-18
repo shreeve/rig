@@ -85,7 +85,7 @@ for mode in debug release; do
     out=$(RIG_SANITIZE=1 rig run $flag big.rig 2>&1); expect_rc $? 0 "$mode big: $out"
     expect_eq "$out" $'8388608 0\n8388609' "$mode: an 8 MB file"
     out=$(RIG_NO_CRASH_REPORT=1 RIG_SANITIZE=1 rig run $flag past.rig 2>&1); rc=$?
-    [[ $rc -ne 0 ]] || fail "$mode: a read past the end ran on: $out"
+    [[ $rc -ne 0 ]] || fail $? "$mode: a read past the end ran on: $out"
     expect_has "$out" "index out of bounds" "$mode: a read past the end"
     expect_eq "$(head -1 <<<"$out")" "6" "$mode: past.rig's length"
 done
@@ -113,6 +113,6 @@ leaked() {
     sed -n 's/.*memory leak detected: [0-9]* allocations (\([0-9]*\) bytes).*/\1/p' <<<"$out"
 }
 small=$(leaked 1000); large=$(leaked 3001)
-[[ -n $small && -n $large ]] || fail "no leak report"
+[[ -n $small && -n $large ]] || fail $? "no leak report"
 expect_eq "$((large - small))" 2001 "the buffer is sized to the file"
 exit 0
