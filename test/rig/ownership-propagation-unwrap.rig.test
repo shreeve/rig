@@ -688,8 +688,10 @@ fail "a view through `??` of a List's optional element, then the List grows", "c
     print(k)
 
 # PR A. Soundness review, required case c2, new spelling: a Map's optional
-# value unwrapped two levels, then the Map grows.
-fail "a view through two `??` of a Map's optional value, then the Map grows", "cannot change `m` while a read view of it is still in use", known: "a view cannot give up the resource inside it"
+# value unwrapped two levels, then the Map grows. A call's result given an
+# owner bare is not an established view (CORE §4, docs/CORE.md:399-402,
+# 416-418), so the `?` goes on `m.get`, as the review's probe c2.rig does.
+fail "a view through two `??` of a Map's optional value, then the Map grows", "cannot change `m` while a read view of it is still in use"
   obj R
     name: String
 
@@ -698,7 +700,7 @@ fail "a view through two `??` of a Map's optional value, then the Map grows", "c
     !m.put(String("a"), R(name: String("oh")))
     dd: R? = none
     d = R(name: String("dee"))
-    k = ((m.get("a") ?? ?dd) ?? ?d).name
+    k = ((?m.get("a") ?? ?dd) ?? ?d).name
     !m.put(String("b"), none)
     !m.put(String("c"), none)
     !m.put(String("d"), none)
