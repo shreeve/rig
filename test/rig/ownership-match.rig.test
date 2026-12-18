@@ -66,7 +66,7 @@ test "match arm statement liveness", '''
     .point => pass
   print(v.len)
 
-fail "match bare payload move", "23:17: cannot move `v` out of `o`: `match o` reads `o`; write `match <o` to take its fields", "28:25: cannot move `box` out of `s`: `match s` reads `s`; write `match <s` to take its fields", "32:21: cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` to take its fields"
+fail "match bare payload move", "23:17: cannot move `v` out of `o`: `match o` reads `o`; write `+v` to copy it, or `match <o` if `o` isn't used after", "28:25: cannot move `box` out of `s`: `match s` reads `s`; write `+box` to copy it, or `match <s` if `s` isn't used after", "32:21: cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if `t` isn't used after"
   # A bare `match e` on a value that owns a resource reads it: moving a
   # payload out takes `match <e`, which consumes `e`.
 
@@ -3305,7 +3305,7 @@ fail "match ?e payload `<s`: `e` stays read-only while the moved view lives", "c
       print(y)
     .two => print("two")
 
-fail "match ?e payload `<s` where an owner is expected", "`s` is a view of `e`; write `match <e` to take its fields"
+fail "match ?e payload `<s` where an owner is expected", "`s` is a view of `e`; write `+s` to copy it, or `match <e` if `e` isn't used after"
   enum E
     one(xs: List[Int])
     two
@@ -3337,7 +3337,7 @@ test "a statement `<s` of a match ?e payload ends the read view", release: true,
       print("ok")
     .two => print("two")
 
-fail "a statement `<box` under a bare match stays rejected", "cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` to take its fields"
+fail "a statement `<box` under a bare match stays rejected", "cannot drop `box` out of `t`: `match t` reads `t`; write `match <t` if `t` isn't used after"
   # A bare `match t` binds for use (the owner's place), so a statement
   # `<box` would drop what `t` owns; it is never a no-op view drop.
   obj B
@@ -3623,7 +3623,7 @@ test "the copy hint applied: `return String(t)`", release: true, '''
   sub main()
     print(first(E.a(String("hello"))))
 
-fail "a bare match of an owned local: `<t` into an owner gets the `match <e` hint", "cannot move `t` out of `e`: `match e` reads `e`; write `match <e` to take its fields"
+fail "a bare match of an owned local: `<t` into an owner gets the copy and `match <e` hints", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
   enum E
     one(xs: List[Int])
     two
@@ -3710,3 +3710,481 @@ test "the bare-match drop hint applied: `match <t` with `<box`", release: true, 
       .tagged(:box) => <box
       .empty => print(0)
     print("end")
+
+fail "the copy hint where `e` is used after the match", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match e
+      .one(t) => take(<t)
+      .two => pass
+    print(e)
+
+test "the copy hint applied where `e` is used after: `take(+t)`", release: true, '''
+  [4]
+  .one(xs: [4])
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match e
+      .one(t) => take(+t)
+      .two => pass
+    print(e)
+
+test "the `match ?e` copy hint applied where `e` is used after: `y: List[Int] = +s`", release: true, '''
+  [4]
+  .one(xs: [4])
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match ?e
+      .one(s) =>
+        y: List[Int] = +s
+        print(y)
+      .two => pass
+    print(e)
+
+fail "the copy hint in a loop", "cannot move `t` out of `e`: `match e` reads `e`; write `+t` to copy it, or `match <e` if `e` isn't used after"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    for _ in 0..2
+      match e
+        .one(t) => take(<t)
+        .two => pass
+
+test "the copy hint applied in a loop: `take(+t)`", release: true, '''
+  [4]
+  [4]
+  .one(xs: [4])
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    for _ in 0..2
+      match e
+        .one(t) => take(+t)
+        .two => pass
+    print(e)
+
+test "the `match ?e` copy hint applied in a loop: `y: List[Int] = +s`", release: true, '''
+  [4]
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    for _ in 0..2
+      match ?e
+        .one(s) =>
+          y: List[Int] = +s
+          print(y)
+        .two => pass
+
+fail "the hints of a field: `match <h.e` if `h` isn't used after", "cannot move `t` out of `h.e`: `match h.e` reads `h.e`; write `+t` to copy it, or `match <h.e` if `h` isn't used after"
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match h.e
+      .one(t) => take(<t)
+      .two => pass
+    print(h.n)
+
+test "the copy hint of a field applied where `h` is used after", release: true, '''
+  [4]
+  1
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match h.e
+      .one(t) => take(+t)
+      .two => pass
+    print(h.n)
+
+test "the `match <h.e` hint applied where `h` is not used after", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match <h.e
+      .one(t) => take(<t)
+      .two => pass
+
+fail "the `match ?h.e` hints of a field", "`s` is a view of `h.e`; write `+s` to copy it, or `match <h.e` if `h` isn't used after"
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match ?h.e
+      .one(s) =>
+        y: List[Int] = <s
+        print(y)
+      .two => pass
+
+test "the `match ?h.e` copy hint applied where `h` is used after", release: true, '''
+  [4]
+  1
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match ?h.e
+      .one(s) =>
+        y: List[Int] = +s
+        print(y)
+      .two => pass
+    print(h.n)
+
+test "the `match ?h.e` take hint applied: `match <h.e`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj H
+    e: E
+    n: Int
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    h = H(e: E.one(<v), n: 1)
+    match <h.e
+      .one(s) =>
+        y: List[Int] = <s
+        print(y)
+      .two => pass
+
+fail "a field of a type with a `drop` body gets only the copy hint", "cannot move `t` out of `d.e`: `match d.e` reads `d.e`; write `+t` to copy it"
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj D
+    e: E
+
+    drop(!@)
+      print("drop d")
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    d = D(e: E.one(<v))
+    match d.e
+      .one(t) => take(<t)
+      .two => pass
+
+test "the copy hint applied under a `drop` body, in a loop", release: true, '''
+  [4]
+  [4]
+  .one(xs: [4])
+  drop d
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj D
+    e: E
+
+    drop(!@)
+      print("drop d")
+
+  sub take(xs: List[Int])
+    print(xs)
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    d = D(e: E.one(<v))
+    for _ in 0..2
+      match d.e
+        .one(t) => take(+t)
+        .two => pass
+    print(d.e)
+
+fail "a statement `<t` of a field under a `drop` body gets no take hint", "cannot drop out of `t`: it is a view of `d.e`"
+  enum E
+    one(xs: List[Int])
+    two
+
+  obj D
+    e: E
+
+    drop(!@)
+      print("drop d")
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    d = D(e: E.one(<v))
+    match d.e
+      .one(t) => <t
+      .two => pass
+
+fail "a statement `<t` under a bare match gets the conditioned take hint", "cannot drop `t` out of `e`: `match e` reads `e`; write `match <e` if `e` isn't used after"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match e
+      .one(t) => <t
+      .two => pass
+
+test "the drop hint applied: `match <e` with `<t`", release: true, '''
+  done
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    e = E.one(<v)
+    match <e
+      .one(t) => <t
+      .two => pass
+    print("done")
+
+fail "a payload that has no clone gets only the take hint", "cannot move `t` out of `f`: `match f` reads `f`; write `match <f` if `f` isn't used after"
+  obj U
+    n: Int
+
+    drop(!@)
+      print("drop u", @n)
+
+  enum F
+    one(u: U)
+    two
+
+  sub keep(u: U)
+    print(u.n)
+
+  sub main()
+    f = F.one(U(n: 2))
+    match f
+      .one(t) => keep(<t)
+      .two => pass
+    print("end")
+
+test "the take hint applied to a payload with no clone", release: true, '''
+  2
+  drop u 2
+  end
+'''
+  obj U
+    n: Int
+
+    drop(!@)
+      print("drop u", @n)
+
+  enum F
+    one(u: U)
+    two
+
+  sub keep(u: U)
+    print(u.n)
+
+  sub main()
+    f = F.one(U(n: 2))
+    match <f
+      .one(t) => keep(<t)
+      .two => pass
+    print("end")
+
+fail "a bare match of an `as` binding: the for-use hint marks the match", "`s` is for use: the `match` that binds it reads `x` with no `?`; to keep it in `y`, write `?s`, or `match ?x`"
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    o: E? = E.one(<v)
+    if o as x
+      match x
+        .one(s) =>
+          y = <s
+          print(y)
+        .two => pass
+
+test "the for-use hint of an `as` binding applied: `y = ?s`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    o: E? = E.one(<v)
+    if o as x
+      match x
+        .one(s) =>
+          y = ?s
+          print(y)
+        .two => pass
+
+test "the for-use hint of an `as` binding applied: `match ?x`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    o: E? = E.one(<v)
+    if o as x
+      match ?x
+        .one(s) =>
+          y = <s
+          print(y)
+        .two => pass
+
+test "the for-use hint of an `as` binding applied: `if ?o as x` and `match ?x`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    o: E? = E.one(<v)
+    if ?o as x
+      match ?x
+        .one(s) =>
+          y = <s
+          print(y)
+        .two => pass
+
+test "the for-use hint of an `as` binding applied with `y` declared before: `match ?x`", release: true, '''
+  [4]
+'''
+  enum E
+    one(xs: List[Int])
+    two
+
+  sub main()
+    v: List[Int] = List()
+    !v.push(4)
+    w: List[Int] = List()
+    o: E? = E.one(<v)
+    y = ?w
+    if o as x
+      match ?x
+        .one(s) => y = <s
+        .two => pass
+    print(y)

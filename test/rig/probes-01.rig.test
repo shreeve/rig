@@ -2019,7 +2019,7 @@ fail "R11b-perf-p1-u12", "method `get` of `lib.Wrap` is private to module `lib`;
     pub fun g199[T](x: T) -> Wrap[T]
       Wrap(v: x)
 
-fail "R13-s-m-lib", "cannot move `v` out of `@`: `match @` reads `@`; write `match <@` to take its fields"
+fail "R13-s-m-lib", "cannot move `v` out of `@`: `match @` reads `@`; write `match <@` if `@` isn't used after"
   pub obj Bag
     items: List[Int]
 
