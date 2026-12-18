@@ -917,7 +917,7 @@ fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
         }
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             // A result `catch` or `e!` takes is a call's value: no `?` goes on it.
-            const kind = if (via == .result) .keep else partKind(v.c, s.*);
+            const kind = if (!sema.spreadsTo(via)) .keep else partKind(v.c, s.*);
             if (kind == .keep) return;
             if (kind == .held) v.held = true;
             try v.slots.append(v.c.ctx.allocator, s);
