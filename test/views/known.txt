@@ -9865,14 +9865,6 @@ ostrict lp:sview:sub:val:none:-- main  # rig-known-limit
 ostrict lp:sview:sub:val:none:-? main  # rig-known-limit
 ostrict lp:sview:sub:val:none:?- main  # rig-known-limit
 ostrict lp:sview:sub:val:none:?? main  # rig-known-limit
-ostrict mi/mw.val:view:sl:psh:mv:--- main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:--? main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:-?- main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:-?? main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:?-- main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:?-? main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:??- main  # ostrict-oracle-open
-ostrict mi/mw.val:view:sl:psh:mv:??? main  # ostrict-oracle-open
 ostrict pp/ic.fld:slc:call:ctr:none:--? main  # rig-known-limit
 ostrict pp/ic.fld:slc:call:ctr:none:-?- main  # rig-known-limit
 ostrict pp/ic.fld:slc:call:ctr:none:-?? main  # rig-known-limit

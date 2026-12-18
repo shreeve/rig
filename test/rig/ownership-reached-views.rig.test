@@ -670,3 +670,76 @@ fail "reached view rejected where a slice of a read-view field outlives its sour
 
   sub main()
     print(1)
+
+test "a slice or a table walk through a read view leaves the view's loan a pointer at its holder", "alpha beta gamma delta epsilon\n1\nalpha beta gamma delta epsilon\n1\nalpha beta gamma delta epsilon\n1", whole: true
+  # The reference checker's own verdicts: a slice or a table walk through
+  # a read view gives the slice or walker a loan of its own; the view's
+  # loan stays a pointer at its holder, so a stored view copied out
+  # through the same view (`hv.s`) is that view, not a view of `h`
+  # (Core s7).
+  # oracle: e_keys accept
+  # oracle: s_mixed accept
+  # oracle: f_slice accept
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  sub use_text(v: ?String)
+    print(v)
+
+  obj HV
+    m: Map[Int, String] = Map()
+    s: ?String = "x"
+
+  obj HL
+    xs: List[String] = List()
+    s: ?String = "x"
+
+  fun mkh(t: ?String) -> HV
+    h = HV(s: t)
+    !h.m.put(1, mk())
+    <h
+
+  fun mkl(t: ?String) -> HL
+    h = HL(s: t)
+    !h.xs.push(mk())
+    <h
+
+  sub e_keys()
+    t = mk()
+    h = mkh(?t)
+    hv = ?h
+    n = 0
+    for k in ?hv.m.keys()
+      n += k
+    keep = hv.s
+    h = mkh(?t)
+    use_text(keep)
+    print(n)
+
+  sub s_mixed()
+    t = mk()
+    h = mkh(?t)
+    hv = ?h
+    n = 0
+    for e in ?hv.m
+      n += e.key
+    keep = hv.s
+    h = mkh(?t)
+    use_text(keep)
+    print(n)
+
+  sub f_slice()
+    t = mk()
+    h = mkl(?t)
+    hv = ?h
+    y = ?hv.xs[0..1]
+    n = y.len
+    keep = hv.s
+    h = mkl(?t)
+    use_text(keep)
+    print(n)
+
+  sub main()
+    e_keys()
+    s_mixed()
+    f_slice()
