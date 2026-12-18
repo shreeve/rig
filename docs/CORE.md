@@ -673,9 +673,9 @@ cannot reassign `b` while a read view of it is still in use
 **7. A call passes on only the views its signature shows.** A function
 returns a view only of what was passed to it as a view, or of something
 that lives for the whole program: a `Static` (a text literal is one), a
-read view of a number, `true`, `false`, or enum literal (`?0`), a module
-constant, or `os.args()`. A template, `[a, b]`, and `n + 1` are made in
-their statement (§3). Its result counts as a view of each
+read view of a number literal (`?0`, `?-1`), `true`, `false`, or an enum
+literal, a module constant, or `os.args()`. A template, `[a, b]`, and
+`n + 1` are made in their statement (§3). Its result counts as a view of each
 argument whose type could hold what it views, or, when the result says
 `from a`, of `a` alone. A method's `from` may also name a path of
 self, as §5 defines one (`from @text`, `from @a.b`), whose type could
