@@ -20,10 +20,11 @@
 # through Ripsaw itself), reruns the areas whose jobs died with 8 workers,
 # prints the verdict, and deletes the folder. It exits 0 only when every
 # job ran and none died, or each that died passed on rerun and none of
-# those crashed; 1 when a job failed (died twice, or was not rerun); 2 for
-# a usage or setup refusal; 3, NEEDS TRIAGE, when a job crashed (a
-# signal, an unexpected panic, a sanitizer finding) on the first run and
-# passed on rerun (each a `FLAKY-CRASH` line). Every first-pass death is
+# those crashed or timed out; 1 when a job failed (died twice, or was not
+# rerun); 2 for a usage or setup refusal; 3, NEEDS TRIAGE, when a job
+# crashed (a signal, an unexpected panic, a sanitizer finding) or timed
+# out on the first run and passed on rerun (each a `FLAKY-CRASH` or
+# `FLAKY-HANG` line). Every first-pass death is
 # kept whole in ~/gate-logs/flaky/SHA10-PID/JOB/ on burst, which nothing
 # deletes; one that passed on rerun with a plain failure is listed
 # (`FLAKY JOB`). Burst is for correctness: never time anything.
@@ -188,8 +189,8 @@ run_suite suite "$workers" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
 # Each first-pass death is kept whole before the rerun clears .swarm,
 # in a folder of this host's that nothing deletes, and classed: a crash
-# (a signal, an unexpected panic, a sanitizer finding) that passes on
-# rerun leaves the gate needing triage, status 3, never GREEN
+# (a signal, an unexpected panic, a sanitizer finding) or a hang (a
+# timeout) that passes on rerun leaves the gate needing triage, status 3, never GREEN
 # (docs/internals/process/gates.md, "A crash that passes on rerun").
 # A revision without tools/gate-flaky cannot class its deaths: any that
 # passes on rerun needs triage.
@@ -242,7 +243,7 @@ if [ -n "$dead" ]; then
   return 1
 fi
 if ((flaky == 1)); then
-  echo "burst-core: NEEDS TRIAGE, not green: a crash on the first run passed on rerun (FLAKY-CRASH above; first failures in $kept)"
+  echo "burst-core: NEEDS TRIAGE, not green: a crash or a hang on the first run passed on rerun (FLAKY-CRASH, FLAKY-HANG above; first failures in $kept)"
   return 3
 elif ((flaky == 2)); then
   echo "burst-core: NEEDS TRIAGE, not green: deaths this revision cannot class passed on rerun (kept in $kept)"

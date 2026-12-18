@@ -40,7 +40,7 @@ in `.swarm/times`.
 
 | Gate | Command | Where, how long | Pass bar |
 |---|---|---|---|
-| **Core suite** | `swarm test/rig.rip -q` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty; on burst exit 0, never 3 (a FLAKY-CRASH: "A crash that passes on rerun") |
+| **Core suite** | `swarm test/rig.rip -q` (Mac); on burst `ssh burst bash -s FULL_SHA < tools/burst-core` | Mac 2-3 min warm; burst about 2 min | every job passes, `.swarm/died` empty; on burst exit 0, never 3 (a FLAKY-CRASH or FLAKY-HANG: "A crash that passes on rerun") |
 | **Doc examples** | `swarm test/rig.rip doc` (all docs) or `doc-NAME` (`doc-SPEC`, `doc-learn-02-ownership`) | in the core; seconds per doc | every block as its fence says ([tests.md](../tests.md), "Doc examples"); `docs/releases/` and `docs/history/` are not tested |
 | **views** (sample) | `swarm test/rig.rip views` | in the core, about 30 CPU s | no finding outside `test/views/known.txt`, no listed finding gone |
 | **views-full** | `ssh burst bash -s FULL_SHA views-full < tools/burst-core`, then `python3 test/views/views.py --set full --apply REPORT` locally if lines changed | burst, about 3.5 CPU hours (minutes on burst's 96 CPUs) | `0 new, 0 gone` against known.txt; a safety finding (`0`, `1`, `1b`, `run`, `out`) is never listed |
@@ -116,11 +116,20 @@ because the rerun passed.
   `exit: N`; a panic a task caught (exit 0, its report on stderr) is no
   crash, and neither is a `bomb` whose panic is another one. A
   sanitizer finding counts unless the case's expected text names it.
-  A timeout is not a crash. When unsure it says crash: a person decides.
+  When unsure it says crash: a person decides. An exit 137 from a
+  memory cap is a crash here too; triage records a cap kill as
+  "capacity".
+- **What is a hang.** A first-pass death by its time limit (`timed out
+  after`, Ripsaw's deadline, a script's exit 124) that is not a crash.
+  One that passes on rerun is what a lost wakeup or a scheduler deadlock
+  looks like, so it is kept as a crash is and needs triage too. Since
+  #1548 a compile does not count against a run's limit: the timeout is
+  the run's own.
 - **The verdict.** After the rerun, `tools/gate-flaky verdict` lists
   each first-pass death that passed: `FLAKY-CRASH JOB: WHY` for a crash,
-  `FLAKY JOB: WHY` for any other failure, with their counts. A
-  FLAKY-CRASH makes burst-core exit **3, NEEDS TRIAGE**, never GREEN; a
+  `FLAKY-HANG JOB: WHY` for a hang, `FLAKY JOB: WHY` for any other
+  failure, with their counts. A FLAKY-CRASH or a FLAKY-HANG makes
+  burst-core exit **3, NEEDS TRIAGE**, never GREEN; a
   FLAKY alone lets it pass, listed. burst-core exits 0 for green, 1 for
   a failure (a job died twice, or was not rerun), 2 for a refusal, and 3
   for triage. A revision older than `tools/gate-flaky` cannot class its
@@ -131,7 +140,8 @@ because the rerun passed.
 
 `test/cli/gate_flaky.sh` checks the rule with fixture jobs, no gate
 needed: a job that aborts (134) once and then passes leaves the verdict
-at 3 with FLAKY-CRASH; a wrong output once gives 0 with a FLAKY line; a
+at 3 with FLAKY-CRASH; one that times out once and then passes, at 3
+with FLAKY-HANG; a wrong output once gives 0 with a FLAKY line; a
 clean run keeps nothing and prints nothing.
 
 Rules for reading a gate:
@@ -142,9 +152,9 @@ Rules for reading a gate:
   bug, not that the machine is flaky. Never pass a PR on a red gate.
 - **burst-core reruns** the areas whose jobs died with 8 workers. It
   exits 0 when none died again and none of its first-pass deaths was a
-  crash; a FLAKY line names a plain failure that passed on rerun, kept
+  crash or a hang; a FLAKY line names a plain failure that passed on rerun, kept
   in `~/gate-logs/flaky/` for a look. **Exit 3 (NEEDS TRIAGE) is not
-  green:** each FLAKY-CRASH is an open bug until a person reads its kept
+  green:** each FLAKY-CRASH or FLAKY-HANG is an open bug until a person reads its kept
   folder and files or fixes it ("A crash that passes on rerun").
 - **The tree merged is the tree tested:** after a merge, check that
   main's tree equals the gated commit's (`git rev-parse M^{tree}`).

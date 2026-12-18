@@ -10,14 +10,15 @@ test/cli/gate_flaky.sh.
       (SWARM/kept/JOB/: its runs' stdout, stderr, command, variables and
       seed, whole) or, from an older runner, its lines of errors.log;
       gate.txt (host, time, uptime, workers, HEAD, bin/rig's path and
-      sha256, the gate's variables); and class.txt, `crash: WHY` or
-      `fail: WHY`. A job already in DEST is never written over (exit 2).
+      sha256, the gate's variables); and class.txt, `crash: WHY`,
+      `hang: WHY`, or `fail: WHY`. A job already in DEST is never written over (exit 2).
       Prints each job's class and the folder with its size.
   gate-flaky verdict DEST [JOB...]
       After the rerun, JOBs being those that died again: each other job
       in DEST passed on rerun, and is listed: `FLAKY-CRASH JOB: WHY` for a
-      crash, `FLAKY JOB: WHY` for any other failure. Exits 3 when there
-      is a FLAKY-CRASH: the gate needs triage, and is not green.
+      crash, `FLAKY-HANG JOB: WHY` for a timeout, `FLAKY JOB: WHY` for any
+      other failure. Exits 3 when there is a FLAKY-CRASH or a FLAKY-HANG:
+      the gate needs triage, and is not green.
   gate-flaky classify
       The class of each errors.log line on stdin, for a replay.
 
@@ -29,7 +30,10 @@ or more, or `killed by signal`), an unexpected panic, an assertion, a
 fault, or a sanitizer finding. Only a death the job's own case expects is
 not: a `bomb` that aborts (134) as asked, a test's `exit: N`, a panic a
 task caught (exit 0, its report on stderr). Unsure, it says crash: a
-person decides.
+person decides. A hang is a death by its time limit (`timed out after`,
+a deadline, exit 124): one that passes on rerun is what a lost wakeup or
+a scheduler deadlock looks like. Since #1548 a compile does not count
+against a run's limit, so the timeout is the run's own.
 """
 
 import hashlib
@@ -66,6 +70,9 @@ SANITIZER = re.compile(
     r"|rig: a large block freed twice|AddressSanitizer|ThreadSanitizer|LeakSanitizer"
     r"|UndefinedBehaviorSanitizer|: runtime error: "
 )
+# A death by its time limit: rig.rip's `timed out after Ns`, Ripsaw's
+# deadline, and `timeout`'s status 124 (a script's own limit).
+HANG = re.compile(r"timed out after|deadline exceeded|ripsaw: timeout|(?<!expected )\bexit 124\b")
 # `JOB: FILE:LINE VERB "NAME": MESSAGE`, test/rig.rip's line of errors.log.
 LINE = re.compile(r'^(\S+): \S+:\d+ ([\w-]+) "(?:[^"\\]|\\.)*": (.*)$', re.S)
 
@@ -93,6 +100,21 @@ def by_reason(text):
     # output that differs quotes what the program printed.
     if not re.match(r"expected panic |output differs", msg) and (hit := first(PANIC, msg)):
         return f"an unexpected panic ({hit.strip()})"
+    return None
+
+
+def hang_of(text, job_dir=None):
+    """A hang's why from a job's reason or its kept runs, or None."""
+    if hit := first(HANG, text):
+        return f"its time limit ended it ({hit})"
+    if job_dir and os.path.isdir(job_dir):
+        for name in sorted(f for f in os.listdir(job_dir) if re.fullmatch(r"run-\d+\.json", f)):
+            try:
+                run = json.loads(read(os.path.join(job_dir, name)))
+            except ValueError:
+                continue
+            if run.get("code") is None and (hit := first(HANG, run.get("ended") or "")):
+                return f"{name[:-5]}: {run.get('ended')}"
     return None
 
 
@@ -227,7 +249,9 @@ def keep(swarm, dest, workers, root):
         with open(os.path.join(to, "gate.txt"), "w") as f:
             f.write(gate)
         crash = (by_runs(to) if os.path.isdir(src) else None) or by_reason(reason)
-        cls = f"crash: {crash}" if crash else f"fail: {reason.splitlines()[0][len(j) + 2:][:300]}"
+        hang = None if crash else hang_of(reason, to if os.path.isdir(src) else None)
+        cls = (f"crash: {crash}" if crash else f"hang: {hang}" if hang
+               else f"fail: {reason.splitlines()[0][len(j) + 2:][:300]}")
         with open(os.path.join(to, "class.txt"), "w") as f:
             f.write(cls + "\n")
         print(f"gate-flaky: {cls.split(':', 1)[0]} {j}: {cls.split(': ', 1)[1][:200]}")
@@ -238,21 +262,23 @@ def keep(swarm, dest, workers, root):
 def verdict(dest, dead):
     if not os.path.isdir(dest):
         return 0
-    crashes, flakes = [], []
+    crashes, hangs, flakes = [], [], []
     for j in sorted(os.listdir(dest)):
         cls = read(os.path.join(dest, j, "class.txt")).strip()
         if not cls or j in dead:
             continue
         kind, why = cls.split(": ", 1) if ": " in cls else (cls, "")
-        (crashes if kind == "crash" else flakes).append((j, why))
+        {"crash": crashes, "hang": hangs}.get(kind, flakes).append((j, why))
     for j, why in crashes:
         print(f"FLAKY-CRASH {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
+    for j, why in hangs:
+        print(f"FLAKY-HANG {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
     for j, why in flakes:
         print(f"FLAKY {j}: {why[:200]} (kept: {os.path.join(dest, j)})")
-    if crashes or flakes:
-        print(f"gate-flaky: {len(crashes)} FLAKY-CRASH, {len(flakes)} FLAKY (passed on rerun); "
+    if crashes or hangs or flakes:
+        print(f"gate-flaky: {len(crashes)} FLAKY-CRASH, {len(hangs)} FLAKY-HANG, {len(flakes)} FLAKY (passed on rerun); "
               f"first failures kept in {dest} ({human(size_of(dest))})")
-    return NEEDS_TRIAGE if crashes else 0
+    return NEEDS_TRIAGE if crashes or hangs else 0
 
 
 def classify():
@@ -260,8 +286,9 @@ def classify():
         line = line.rstrip("\n")
         if not line.strip():
             continue
-        crash = by_reason(line)
-        print(f"crash {line.split(': ', 1)[0]}: {crash}" if crash else f"fail {line.split(': ', 1)[0]}")
+        job, crash = line.split(": ", 1)[0], by_reason(line)
+        hang = None if crash else hang_of(line)
+        print(f"crash {job}: {crash}" if crash else f"hang {job}: {hang}" if hang else f"fail {job}")
     return 0
 
 

@@ -2,7 +2,8 @@
 # crash that passes on rerun"): a gate keeps each first-pass death whole
 # in a folder of its own that nothing deletes, and a crash (a signal, an
 # unexpected panic, a sanitizer finding) whose job passes on rerun leaves
-# the gate unresolved (FLAKY-CRASH, exit 3), never GREEN; a wrong output
+# the gate unresolved (FLAKY-CRASH, exit 3), never GREEN, and so does a
+# timeout (FLAKY-HANG, exit 3); a wrong output
 # that passes on rerun lets it pass, listed (FLAKY). The jobs here are
 # fixtures, each a script that fails its first run and passes its second,
 # and the first pass writes .swarm as test/rig.rip does (died/JOB, its
@@ -26,13 +27,22 @@ cat >fixtures/wrong.sh <<'SH'
 n=$(cat "$1" 2>/dev/null || echo 0); echo $((n + 1)) >"$1"
 if [ "$n" = 0 ]; then echo 2; else echo 1; fi
 SH
+# A job that hangs past its time limit once, then passes, as a lost
+# wakeup would.
+cat >fixtures/hang.sh <<'SH'
+n=$(cat "$1" 2>/dev/null || echo 0); echo $((n + 1)) >"$1"
+if [ "$n" = 0 ]; then exec sleep 30; fi
+echo done
+SH
+T=${TIMEOUT_CMD:-$(command -v timeout || command -v gtimeout)}
 
 # One job's run as test/rig.rip's `test` verb checks it (exit 0 and the
 # output wanted); a death goes into .swarm as rig.rip writes it.
 job() {  # job ID FIXTURE WANT
-    local id=$1 fx=$2 want=$3 out err code msg k=.swarm/kept/$1
-    out=$(bash "fixtures/$fx.sh" "state.$id" 2>err.txt); code=$?; err=$(cat err.txt)
-    if [[ $code -ne 0 ]]; then msg="expected exit 0, got $code: $(head -1 err.txt)"
+    local id=$1 fx=$2 want=$3 out err code msg ended=null k=.swarm/kept/$1
+    out=$("$T" 2 bash "fixtures/$fx.sh" "state.$id" 2>err.txt); code=$?; err=$(cat err.txt)
+    if [[ $code -eq 124 ]]; then msg="timed out after 2s"; code=null ended='"timed out after 2s"'
+    elif [[ $code -ne 0 ]]; then msg="expected exit 0, got $code: $(head -1 err.txt)"
     elif [[ $out != "$want" ]]; then msg="output differs at line 1: expected \"$want\", got \"$out\""
     else return 0; fi
     msg="t.rig.test:1 test \"$id\": $msg"
@@ -41,7 +51,7 @@ job() {  # job ID FIXTURE WANT
     mkdir -p "$k"
     echo "$id: $msg" >"$k/reason.txt"
     printf '{"verb": "test", "name": "%s", "opts": {"seeds": "20"}, "args": [], "out": "%s\\n"}\n' "$id" "$want" >"$k/case.json"
-    printf '{"cmd": ["bash", "fixtures/%s.sh"], "env": {"RIG_SANITIZE": "1", "RIG_SEED": "7"}, "expect": null, "code": %s, "ended": null}\n' "$fx" "$code" >"$k/run-1.json"
+    printf '{"cmd": ["bash", "fixtures/%s.sh"], "env": {"RIG_SANITIZE": "1", "RIG_SEED": "7"}, "expect": null, "code": %s, "ended": %s}\n' "$fx" "$code" "$ended" >"$k/run-1.json"
     printf '%s\n' "$out" >"$k/run-1.stdout"; printf '%s\n' "$err" >"$k/run-1.stderr"
     printf '{"job": "%s", "rig": "%s/bin/rig", "rig_sha256": "0123", "loadavg": ["9.00"]}\n' "$id" "$ROOT" >"$k/job.json"
 }
@@ -106,6 +116,22 @@ expect_has "$out" "FLAKY concurrency-sets.019: " "the FLAKY line"
 grep -q "^FLAKY-CRASH" <<<"$out" && fail "a wrong output called a crash: $out"
 expect_has "$(cat "$E/concurrency-sets.019/run-1.stdout")" "2" "its first output, kept"
 
+# 2b. A hang once, then a pass: not green either (FLAKY-HANG).
+rm -f state.*
+H=$HOME/gate-logs/flaky/0123456789-4
+dead=$(pass std-net.006:hang:done)
+expect_eq "$dead" "std-net.006" "the hang died on the first run"
+out=$("$G" keep .swarm "$H" --workers 8 --root "$ROOT" 2>&1) || fail "keep: $out"
+expect_has "$out" "gate-flaky: hang std-net.006" "keep classifies the hang"
+expect_has "$(cat "$H/std-net.006/run-1.json")" '"ended": "timed out after 2s"' "the hang's run, kept"
+dead=$(pass std-net.006:hang:done)
+expect_eq "$dead" "" "the rerun passed"
+out=$("$G" verdict "$H" $dead 2>&1)
+expect_rc $? 3 "a hang that passed on rerun leaves the gate needing triage"
+expect_has "$out" "FLAKY-HANG std-net.006: " "the FLAKY-HANG line"
+expect_has "$out" "1 FLAKY-HANG" "the count"
+grep -q GREEN <<<"$out" && fail "a FLAKY-HANG verdict says GREEN: $out"
+
 # 3. A job that dies twice is the gate's failure, not a flake.
 out=$("$G" verdict "$D" concurrency-actor.056 2>&1)
 expect_rc $? 0 "a job that died again"
@@ -129,7 +155,9 @@ while IFS='|' read -r want line; do
 done <<'LINES'
 crash|concurrency-actor.056: concurrency-actor.rig.test:1226 test "a panic on an actor's task stops what its method started": expected exit 0, got 134: a_panic_on_an_actor_s_task_stops_what_its_method_started.rig:21:5: panic: mid
 crash|cli.dense_actors: test/cli/dense_actors.sh:1 script "dense_actors": FAIL: sanitized stops run 2: stops.rig:21:5: panic: mid
-fail|cli.blocking_cancel: test/cli/blocking_cancel.sh:1 script "blocking_cancel": timed out after 120s
+hang|cli.blocking_cancel: test/cli/blocking_cancel.sh:1 script "blocking_cancel": timed out after 120s
+hang|std-net.012: std-net.rig.test:348 test "net tasks share a listener": timed out after 10s
+hang|cli.y: test/cli/y.sh:1 script "y": exit 124: ripsaw: timeout
 fail|cli.task_spread: test/cli/task_spread.sh:1 script "task_spread": FAIL: free tasks did not spread: CPU time over wall time was 10/10 (local tasks: 7/10), expected at least 1.5
 fail|concurrency-sets.019: concurrency-sets.rig.test:399 test "sets all generic fun": output differs at line 1: expected "1", got "2"
 crash|std-x.001: std-x.rig.test:1 test "x": killed by signal SIGSEGV (11) after 0.3s
