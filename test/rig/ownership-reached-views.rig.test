@@ -1010,3 +1010,108 @@ fail "what is reached through a held write view keeps its write loan live; reads
     j_slice_read_hw()
     g_walk_read_w()
     two_reads()
+
+fail "a call's result reached through a held write view keeps its write loan live; one made for the call is a read view", "43:9: cannot use `xs` while a write view of it is still in use", "50:9: cannot use `b.xs` while a write view of `b` is still in use", "57:9: cannot use `xs` while a write view of it is still in use", errors: 3, whole: true
+  # The reference checker's own verdicts: a call's result reached through a
+  # held write view `hw` counts as a view of `hw` (Core s7), so it keeps
+  # `hw`'s write loan live; a write view made for the call gives a read
+  # result.
+  # oracle: c_first_read reject C4
+  # oracle: c_method_read reject C4
+  # oracle: c_pass_read reject C4
+  # oracle: c_first_read_hw accept
+  # oracle: c_made_write accept
+  # oracle: c_two_reads accept
+  # oracle: c_task_copy accept
+  obj Box
+    xs: List[String]
+
+    fun top(?@) -> ?String
+      ?@xs[0]
+
+  fun mk() -> String
+    String("alpha beta", " gamma delta epsilon")
+
+  fun mkxs() -> List[String]
+    xs: List[String] = List()
+    !xs.push(mk())
+    !xs.push(mk())
+    <xs
+
+  fun first(x: ?List[String]) -> ?String
+    ?x[0]
+
+  fun firstw(x: !List[String]) -> ?String
+    ?x[0]
+
+  fun pass_s(s: ?String) -> ?String
+    s
+
+  sub use_text(v: ?String)
+    print(v)
+
+  sub c_first_read()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    print(xs.len)
+    use_text(keep)
+
+  sub c_method_read()
+    b = Box(xs: mkxs())
+    hw = !b
+    keep = ?hw.top()
+    print(b.xs.len)
+    use_text(keep)
+
+  sub c_pass_read()
+    xs = mkxs()
+    hw = !xs
+    keep = pass_s(?hw[0])
+    print(xs.len)
+    use_text(keep)
+
+  sub c_first_read_hw()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    print(hw.len)
+    use_text(keep)
+
+  sub c_made_write()
+    xs = mkxs()
+    keep = firstw(!xs)
+    print(xs.len)
+    use_text(keep)
+
+  sub c_two_reads()
+    xs = mkxs()
+    hw = !xs
+    keep = first(?hw)
+    k2 = ?hw[1]
+    use_text(keep)
+    use_text(k2)
+
+  fun mkno() -> Int?
+    7
+
+  sub chg_no(x: !Int?)
+    x = mkno()
+
+  fun work_int(v: Int) -> Int
+    print(v)
+    1
+
+  sub c_task_copy()
+    no = mkno()
+    hw = !no
+    if ?hw as v0
+      j = work_int(v0)&
+      chg_no(!no)
+      print(>j)
+
+  sub main()
+    c_first_read_hw()
+    c_made_write()
+    c_two_reads()
+    c_task_copy()
