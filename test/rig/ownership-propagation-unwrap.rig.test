@@ -805,3 +805,183 @@ fail "a view through `??` of an optional element inside a cell", "cannot read or
     d = R(name: String("dee"))
     k = ?(b.hc[0] ?? d).name
     print(k)
+
+# ---- round 2: the tests CORE-076-A's text rests on (core076a/FINAL.md, T1-T8)
+
+# PR A, T1. A `?` written on each leaf by hand is the same program as one
+# `?` over the `??`: `?oi ?? ?0` keeps a view of `oi`'s value or of `0`.
+fail "T1: a hand-spelled `?oi ?? ?0` keeps a view, then `oi` reassigned", "cannot reassign `oi` while a read view of it is still in use"
+  sub main()
+    oi: Int? = 7
+    k = ?oi ?? ?0
+    oi = 5
+    print(k)
+
+# PR A, T1. A `?` over `??` where a call's read view goes: a view of `o`'s
+# value or of `2` (CORE §3, as FINAL.md changes it).
+test "T1: `g(?(o ?? 2))` views `o`'s value or the literal", "8 3 8", release: true
+  fun g(x: ?Int) -> Int
+    x + 1
+
+  sub main()
+    o: Int? = 7
+    n: Int? = none
+    print(g(?(o ?? 2)), g(?(n ?? 2)), g(?o ?? ?2))
+
+# PR A, T3. A kept `??` whose fallback is moved in the statement: `<d` is a
+# value made there (the shape that would dangle), so M3.
+fail "T3: a kept `??` of a Map's value view and a moved owner", "`(m.get(\"a\") ?? <d)` may give the new value `<d`", "write `+(m.get(\"a\") ?? <d)` for a value of its own"
+  sub main()
+    m = Map[String, String]()
+    d = String("d")
+    k = m.get("a") ?? <d
+    print(k)
+
+# PR A, T3. The same with a clone made in the statement.
+fail "T3: a kept `??` of a Map's value view and a clone", "`(m.get(\"a\") ?? +d)` may give the new value `+d`"
+  sub main()
+    m = Map[String, String]()
+    d = String("d")
+    k = m.get("a") ?? +d
+    print(k)
+
+# PR A, T3. Nested: the inner `??`'s made fallback ends with the statement.
+fail "T3: a kept nested `??` with a made String last", "may give the new value `String(\"x\")`"
+  sub main()
+    m = Map[String, String]()
+    k = ?m.get("a") ?? ?m.get("b") ?? String("x")
+    print(k)
+
+# PR A, T3 (the soundness veteran's shape). A made optional left with a
+# view fallback, kept: M3.
+fail "T3: a kept `mk() ?? ?d`", "`(mk() ?? ?d)` may give the new value `mk()`"
+  obj R
+    name: String
+
+  fun mk() -> R?
+    none
+
+  sub main()
+    d = R(name: String("d"))
+    k = mk() ?? ?d
+    print(k.name)
+
+# PR A, T4. `?(oa ?? ob ?? 0)` views `oa`'s value, `ob`'s, or `0`: each
+# optional stays read-only while the view is used.
+test "T4: a view through two `??` of owned optional Ints", "4", release: true
+  sub main()
+    oa: Int? = none
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    print(k)
+
+fail "T4: a view through two `??`, then the first optional reassigned", "cannot reassign `oa` while a read view of it is still in use"
+  sub main()
+    oa: Int? = 3
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    oa = 9
+    print(k)
+
+fail "T4: a view through two `??`, then the second optional reassigned", "cannot reassign `ob` while a read view of it is still in use"
+  sub main()
+    oa: Int? = none
+    ob: Int? = 4
+    k = ?(oa ?? ob ?? 0)
+    ob = 9
+    print(k)
+
+# PR A, T4. The loan is on the whole optional, `none` or not.
+fail "T4: a view of an owned optional Int that is none, then it is set", "cannot reassign `on` while a read view of it is still in use"
+  sub main()
+    on: Int? = none
+    j = ?(on ?? 0)
+    on = 5
+    print(j)
+
+# PR A, T5. Taking is not reading: a `??` that may view a Map's String is
+# no String to push or to pass where an owner goes.
+fail "T5: a `??` of a Map's value view and a made String pushed", "expected `String`, got `?String`"
+  sub main()
+    m = Map[String, String]()
+    v = List[String]()
+    !v.push(m.get("a") ?? String("none"))
+    print(v.len)
+
+fail "T5: a `??` of a Map's value view passed as an owner beside `!m`", "expected `String`, got `?String`"
+  sub f(s: String, m: !Map[String, String])
+    print(s)
+
+  sub main()
+    m = Map[String, String]()
+    f(m.get("a") ?? String("none"), !m)
+
+# PR A, T5 (the soundness veteran's shape). A view through `??` is no `R`
+# to push.
+fail "T5: a view through `??` of an owned optional pushed", "expected `R`, got `?R`"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = none
+    d = R(name: String("d"))
+    v = List[R]()
+    !v.push(?(o ?? d))
+    print(v.len)
+
+# PR A, T6. Every number, `true`/`false`, and enum literal is static data:
+# a view of one is a constant, kept past its statement.
+test "T6: views of literals kept: a negative Int, a Float, a negative Float", "-1 2.5 -2.5", release: true
+  sub main()
+    oi: Int? = none
+    of: Float? = none
+    a = ?(oi ?? -1)
+    b = ?(of ?? 2.5)
+    c = ?(of ?? -2.5)
+    print(a, b, c)
+
+test "T6: a view of an owned optional enum or a bare enum literal, kept", ".red .green", release: true
+  enum C
+    red
+    green
+
+  sub main()
+    o: C? = none
+    g: C? = C.green
+    k = ?(o ?? .red)
+    j = ?(g ?? .red)
+    print(k, j)
+
+test "T6: a bare enum literal viewed where a view of the enum is expected", ".red", release: true
+  enum C
+    red
+    green
+
+  sub main()
+    k: ?C = ?.red
+    print(k)
+
+# PR A, T6. A value computed in the statement is no literal: M3.
+fail "T6: a kept view of `n + 1` through `??`", "a view of the temporary `n + 1` outlives its statement", "write `+(o ?? n + 1)` for a value of its own"
+  sub main()
+    o: Int? = none
+    n = 3
+    k = ?(o ?? n + 1)
+    print(k)
+
+# PR A, T6 (the soundness veteran's shape). A template is made where it
+# stands, and stands only where text is written.
+fail "T6: a template as a kept `??` fallback", "a template stands where text is written"
+  sub main()
+    o: String? = none
+    x = 3
+    k = ?(o ?? `n{x}`)
+    print(k)
+
+# PR A, T7. A Map's value view or a made String, read in its statement,
+# where the Map finds and misses.
+test "T7: a `??` of a Map's value view and a made String, printed", "ay none", release: true
+  sub main()
+    m = Map[String, String]()
+    !m.put(String("a"), String("ay"))
+    print(m.get("a") ?? String("none"), m.get("b") ?? String("none"))
