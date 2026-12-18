@@ -1,4 +1,5 @@
 # timeout: 300
+# disk: 512M
 # The Jiff oracle, tools/jiff-oracle (its README): built against Jiff
 # 1.0.0 as Cargo.lock pins it, it answers a fixed set of cases with the
 # values Jiff's own tests and examples assert, and it answers from the
