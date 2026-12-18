@@ -288,8 +288,10 @@ sub main()
 1
 ```
 
-**2. `<x` moves, `+x` makes a new owner.** A statement `<x` moves `x`
-nowhere, so it drops now. `+x` is a copy, a count bump, or a deep
+**2. `<x` moves, `+x` makes a new owner.** `<x` moves what `x` holds: of
+a name that holds a view, the view, never what it sees, and the new holder
+counts as that view of the same place until its last use. A statement
+`<x` moves `x` nowhere, so it drops now; a view it drops ends. *(built; a `match !` whose subject is itself a write-view binding (`match !`, `if !o as`, `for t in !v`) is planned)* `+x` is a copy, a count bump, or a deep
 copy, as the type says; a `unique` type or one with a `drop` body
 has none; `+s` of a `?String` is a new `String`. A `Signal` lives
 behind a `*Signal` handle, so a copy of a type holding one counts the
@@ -312,6 +314,25 @@ sub main()
 ```output
 closing a.txt
 end
+```
+
+```rig
+enum E
+  one(n: Int)
+  two
+
+sub main()
+  e = E.one(n: 1)
+  match !e
+    .one(s) =>
+      y = <s
+      y += 4
+    .two => pass
+  print(e)
+```
+
+```output
+.one(n: 5)
 ```
 
 ```rig

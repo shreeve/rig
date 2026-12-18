@@ -241,6 +241,10 @@ pub const Var = struct {
     /// than taking it, and the binding is no copy. It views the var
     /// `alias_of`, or a value no var holds (`matched`).
     payload_view: bool = false,
+    /// A payload binding of a match whose subject carries no `?` or `!`
+    /// (`match e`): for use, the owner's place under another name (or a
+    /// view the subject already is), which `<` does not move.
+    bare_match: bool = false,
     /// Match payload binding: the var the scrutinee is, or is a field
     /// of, and the field's path (empty for the whole var).
     alias_of: ?VarId = null,

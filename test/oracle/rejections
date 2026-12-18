@@ -3508,6 +3508,11 @@ test/reject/ownership/loop_move_shared.rig main
 test/reject/ownership/loop_move_then_continue.rig main
 test/reject/ownership/loop_value_owning_without_move.rig main
 test/reject/ownership/loop_value_views_loop_local.rig main
+test/reject/ownership/match_!e_payload_`<s`:_`e`_stays_unusable_while_the_view_lives.rig main
+test/reject/ownership/match_!e_payload_`<s`_into_an_outer_`y`:_`e`_stays_unusable_while_`y`_lives.rig main
+test/reject/ownership/match_?e_payload_`<s`:_`e`_stays_read-only_while_the_moved_view_lives.rig main
+test/reject/ownership/match_?e_payload_`<t`_of_a_String:_`e`_stays_read-only_while_`y`_lives.rig main
+test/reject/ownership/a_generic_payload_gets_only_the_conditioned_take_hint.rig first
 test/reject/ownership/match_field_overwrite_while_payload_live.rig clear
 test/reject/ownership/match_field_overwrite_while_payload_live.rig main
 test/reject/ownership/match_guard_stores.rig outer
