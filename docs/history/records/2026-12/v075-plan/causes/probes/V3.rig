@@ -1,0 +1,36 @@
+fun mk() -> String
+  String("alpha beta", " gamma delta epsilon")
+
+fun mkxs() -> List[String]
+  x = List[String]()
+  !x.push(mk())
+  !x.push(mk())
+  <x
+
+sub chg_xs(x: !List[String])
+  x = mkxs()
+
+fun pass_xs(x: ?List[String]) -> ?List[String]
+  x
+
+sub use_text(v: ?String)
+  print(v)
+
+fun mkm() -> Map[Int, String]
+  x = Map[Int, String]()
+  !x.put(1, mk())
+  <x
+
+sub chg_m(x: !Map[Int, String])
+  x = mkm()
+
+sub main()
+  m = mkm()
+  keep: ?String = "none"
+  for e in m
+    match e.value
+      "" => print("e")
+      v1 =>
+        keep = ?v1
+  chg_m(!m)
+  use_text(keep)
