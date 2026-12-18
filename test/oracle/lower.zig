@@ -3734,6 +3734,12 @@ const Lowerer = struct {
             // `?r.hv` of a field declared as a read view is the copy
             // `r.hv` is (Core sentence 4).
             const stored = self.declaresReadView(p.ty) and storedCopy(p);
+            // A slice through a read view of a List or an array
+            // (`?vw[0..]`) views that place's elements, not the place
+            // (Core §4, s7): the loans it copies are on those elements, not
+            // pointers at their holder that the step into an element
+            // leaves out (`unpointViews`, as for a slice a call returns).
+            if (p.slice and p.via == .read and (self.isList(p.slice_of) or self.ctx.types.get(sema.unwrapViews(self.ctx, p.slice_of)) == .array)) self.unpointViews(p.root, 8);
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(p.root), .def = t, .access = readAccess(p), .carry = p.carry, .unpoint = stored });
             return t;
         }
