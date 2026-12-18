@@ -3413,7 +3413,10 @@ fn portAsInt(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error!bo
 pub fn ownerHint(self: *Checker, e: Sexp, expected: TypeId, actual: TypeId) Error![]const u8 {
     if (expected != self.t().string_id) return "";
     if (actual != self.t().string_view_id and actual != self.t().static_id) return "";
-    return self.ctx.arena.allocator().print("; a `String` owns its text: write `String({s})` to copy it, or declare the place `?String` to only read it", .{try plainText(self, e)});
+    // A bare match's binding is the owner's place, which `<` does not
+    // move: the copy reads it bare.
+    const shown = if (e.isKind(.move) and try PatternCheck.forUsePayload(self, ir.Move.operand(e))) ir.Move.operand(e) else e;
+    return self.ctx.arena.allocator().print("; a `String` owns its text: write `String({s})` to copy it, or declare the place `?String` to only read it", .{try plainText(self, shown)});
 }
 
 /// Why a `?String` is not a `Static`, and the way out, when `actual`

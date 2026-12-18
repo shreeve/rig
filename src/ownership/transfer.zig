@@ -1249,11 +1249,12 @@ pub fn holdMoved(self: *Checker, value: Value) Error!void {
 
 /// A match payload binding that holds a view by its type (a `?T`,
 /// `!T`, or the text view a `String` field binds), of the value a match
-/// views (`match !e`, `match ?e`): `<s` moves that view, never what it
-/// sees, and the new holder carries the loan `s` holds on the matched
-/// place (Core §2 sentence 2); a statement `<s` ends it.
+/// views with its mark (`match !e`, `match ?e`): `<s` moves that view,
+/// never what it sees, and the new holder carries the loan `s` holds on
+/// the matched place (Core §2 sentence 2); a statement `<s` ends it. A
+/// bare match's binding is for use, and is not moved.
 pub fn payloadHoldsView(self: *const Checker, v: Var) bool {
-    return v.payload_view and v.via == .viewed and v.ref != .none and types.isView(self, v.ty);
+    return v.payload_view and !v.bare_match and v.via == .viewed and v.ref != .none and types.isView(self, v.ty);
 }
 
 /// Move (or drop, `op`) a match payload binding out of its
@@ -3843,6 +3844,8 @@ pub const Scrutinee = struct {
     /// in a place: a slice of it, as `?a[1..]` is, though the array is
     /// plain data the match copies.
     rest: []const Loan = &.{},
+    /// The subject carries `?` or `!` (`match ?e`, `match !e`).
+    marked: bool = false,
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -4015,6 +4018,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
     var node = scrut;
     const written = scrut.isKind(.read) or scrut.isKind(.write);
     const viewed = written or header == .viewed or header == .held or bareView(self, scrut) != null;
+    info.marked = written;
     if (viewed) {
         if (written) node = ir.get(scrut, .operand);
         info.via = .viewed;
@@ -4150,7 +4154,7 @@ pub fn bindPayload(self: *Checker, node: Sexp, info: Scrutinee, scrut_value: Val
     // The bytes of a String field are a view of it, as any read view of
     // a field is, though a `?String` copies.
     const text_view = if (self.sema.payloadFieldOf(node)) |field| sema.viewsStringBytes(self.sema, field, ty orelse sema.type_invalid) else false;
-    var v: Var = .{ .name = types.text(self, node), .decl = pos, .sym = self.bindingOf(node), .ty = ty, .kind = .pattern, .ref = if (text_view) .read else types.refOfType(self, ty), .read_subject = info.read_place };
+    var v: Var = .{ .name = types.text(self, node), .decl = pos, .sym = self.bindingOf(node), .ty = ty, .kind = .pattern, .ref = if (text_view) .read else types.refOfType(self, ty), .read_subject = info.read_place, .bare_match = !info.marked };
     var loans: []const Loan = &.{};
     // A payload that copies (`sema.copies`) is copied out of the
     // matched value, which stays whole. A view the match makes of a

@@ -3450,7 +3450,7 @@ fail "a nested match !t of a `for t in !v` binding, moved into an outer `y`, sta
     y += 1
     print(v, spare)
 
-fail "a bare match of an element: `<t` into an owner is a view of the element", "cannot move out of `t`: it is a view of `v[0]`"
+fail "a bare match of an element: `<t` into an owner is a view of the element", "cannot move out of `t`: it is a view of `v`"
   # `match <v[0]` would be rejected (an element cannot be moved out of its
   # container), so no `match <` hint is given.
   enum E
