@@ -287,10 +287,6 @@ gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its sig
 gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.plain.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.list.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in

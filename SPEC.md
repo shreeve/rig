@@ -9318,7 +9318,7 @@ name, inside the block too, a field, a `return`, the value of the `match` or
 |---|---|---|
 | an owner: `for x in xs`, `match t`, `match t[1..]`, `if o as v`, `for line in t.lines()` | is for use | `?x` |
 | an owner by `?`: `for x in ?xs`, `match ?t`, `for line in ?t.lines()` | is a view | `x` |
-| a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items, a part of a `p: ?P` | is a view | `x` |
+| a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items, a payload declared `T` of a `G[?List[Int]]`, or of a `G[?T]` in a generic body, a part of a `p: ?P` | is a view | `x` |
 | a value it makes or takes: `match mk()`, `match mk().name`, `for x in <xs` | owns what it binds, or views a part of it until the header ends | `?x`, within the header |
 | plain data | is a copy for use; over a read view, `?x` views the slot, as `?xs[i]` does | `x`, or `?x` over a read view |
 
