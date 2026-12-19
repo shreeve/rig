@@ -50,6 +50,9 @@ obj P
   fun label(?@) -> ?String
     ?@name
 
+  fun tag(?@, x: ?String) -> String
+    +x
+
 obj W
   p: P
 
@@ -144,6 +147,7 @@ pair "a string literal leaf in a field" P 'x = P(name: +(s if c else "lit"))' 'x
 pair "a string literal leaf beside a \`Static\`" Static '+(k if c else "lit")' '+k if c else "lit"' ''
 pair "a string literal leaf as the last value" String '+(s if c else "lit")' '+s if c else "lit"' ''
 pair "a string literal leaf beside an owned local" P 'u = String("u")'$'\n  ''t = +(u if c else "lit")' 'u = String("u")'$'\n  ''t = +u if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf first" String '+("lit" if c else s)' '"lit" if c else +s' ''
 pair "string literal leaves nested" P 't = +((s if d else "m") if c else "lit")' 't = (+s if d else "m") if c else "lit"' 'P(name: <t)'
 # A path from a join goes on each leaf: `+(a if c else b).name` is
 # `+a.name if c else +b.name`.
@@ -152,6 +156,7 @@ pair "a field path in a field" P 'x = P(name: +(a if c else b).name)' 'x = P(nam
 pair "a nested path" P 'n = +(v if c else w).p.name' 'n = +v.p.name if c else +w.p.name' 'P(name: <n)'
 pair "a path to an object" P 'x = +(v if c else w).p' 'x = +v.p if c else +w.p'
 pair "a method call on the path" P 'n = +(a if c else b).label()' 'n = +a.label() if c else +b.label()' 'P(name: <n)'
+pair "a method call on the path whose argument makes a temporary" String '+(a if c else b).tag(mk("m").name)' '+a.tag(mk("m").name) if c else +b.tag(mk("m").name)' ''
 pair "a path from an \`else if\`" P 'n = +(a if c else b if d else mk("n")).name' 'n = +a.name if c else +b.name if d else +mk("n").name' 'P(name: <n)'
 pair "a path as the last value" String '+(a if c else b).name' '+a.name if c else +b.name' ''
 echo "$n pairs"
