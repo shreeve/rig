@@ -53,8 +53,8 @@ Until then, either:
 The reference ownership checker (`bin/rig-oracle`) rejected the programs
 that the compiler accepted. A sweep then ran 170 programs: every loop and
 match header, with eight ways a view can leave. It found 19 unsafe programs
-the compiler accepted, and 12 of them printed wrong values. All 19 are now
-permanent tests, and the compiler and the reference checker agree on each.
+the compiler accepted, and 12 of them printed wrong values. The fix makes all 19
+permanent tests, on which the compiler and the reference checker must agree.
 
 A clean sanitizer run is evidence of successful execution under the
 conditions tested. It is never proof of memory safety.
