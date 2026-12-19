@@ -1776,9 +1776,9 @@ fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+x` 
 
 # h18c: `+` over made values that hold views clones a temporary that
 # holds the views, rejected as on main (an open Low: accepting it is
-# additive, later). The `+` is on each leaf, so each temporary is
-# reported, as the per-leaf spelling's are.
-fail "`+` over made values that hold views is a temporary's view (h18c)", "12:9: a view of the temporary `mkq(?t)` outlives its statement, which drops it; bind the value to a name first", "12:27: a view of the temporary `mkq(?u)` outlives its statement, which drops it; bind the value to a name first", errors: 2
+# additive, later). A statement rejected as written keeps its `+` whole,
+# so the message is main's.
+fail "`+` over made values that hold views is a temporary's view (h18c)", "a view of the temporary `mkq(?t) if c else mkq(?u)` outlives its statement, which drops it; bind the value to a name first"
   obj Q
     s: ?String
     name: String
@@ -1792,6 +1792,55 @@ fail "`+` over made values that hold views is a temporary's view (h18c)", "12:9:
     c = t.len < 5
     k = +(mkq(?t) if c else mkq(?u))
     print(k.s)
+
+# A statement rejected as written keeps its `+J` whole: its messages
+# are the whole form's, and quote the `+` (review M1).
+fail "rejected `+J`: a header's temporary quotes the `+`", "bind `+(a if c else mk(\"q\"))` to a name first"
+  obj P
+    name: String
+
+  fun mk(t: ?String) -> P
+    P(name: +t)
+
+  sub main()
+    a = P(name: String("a"))
+    c = a.name.len > 5
+    match (+(a if c else mk("q"))).name.len
+      1 => print("one")
+      _ => print("other")
+
+fail "rejected `+J`: a view of it quotes the `+`", "a view of the temporary `+(a if c else b)` outlives its statement, which drops it; bind the value to a name first"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    k = ?(+(a if c else b)).name
+    print(k)
+
+fail "rejected `+J`: a view of the whole `+J` quotes the `+`", "a view of the temporary `+(a if c else b)` outlives its statement, which drops it; bind the value to a name first"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    k = ?(+(a if c else b))
+    print(k.name)
+
+fail "rejected `+J`: a method on a temporary is one error, with the `+`", "a view of the temporary `+(?s if c else ?a.name)` outlives its statement, which drops it; bind the value to a name first", errors: 1
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    c = a.name.len > 5
+    s = String("s")
+    x = (+(?s if c else ?a.name)).trim()
+    print(x)
 
 # h18c's fix compiles: each temporary bound to a name first, or the
 # join, before the `+`.
