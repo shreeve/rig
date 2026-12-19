@@ -33,6 +33,11 @@ the `rig` to check with).
 - **A join of `?`-written views keeps the view** (0.7.6, join split rule 2): `k = ?oi ?? ?0`, and a block `if` or `match` whose every leaf is written `?`, now keep the view as `k = ?(oi ?? 0)` does, so the viewed place is loaned while `k` is used; 0.7.5 copied plain data out. Two test cases pinned the copy; nothing in std, the docs, examples, bench, Trig, loco, or test/views changes. A program that reassigns the place while `k` lives drops the `?`s to copy ([MIGRATING-0.7](docs/MIGRATING-0.7.md#joins-076)).
 - **A write view a branch binds, kept through a join that meets as a read view, is written `?w`** (0.7.6 item 1, cause C, owner-approved): `keep = if c` / `w = !dp` / `w` / `else ?dp` was accepted with no mark; it is now an error with the `?w` fix, and the marked program emits the same Zig. None in std, the docs, examples, bench, Trig, loco, or test/views.
 
+### Tools
+
+- `swarm test/rig.rip --grep REGEX` runs every area that has a case whose source matches the regex (test files, `examples/`, `test/torture`, the docs, the scripts of `test/cli`), and those alone; `--list` prints the areas and their matching cases without building; a regex that matches no area is an error. The gates rule: before a completion stop, run every area that tests a changed construct, plus `errors-*` (`docs/internals/process/gates.md`).
+
+
 ## v0.7.5 (2026-12-18)
 
 ### Key points

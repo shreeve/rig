@@ -279,6 +279,7 @@ swarm test/rig.rip views        # the sample of the generated ownership tests
 swarm test/rig.rip all          # core, matrix, and views-full: the full suite
 swarm test/rig.rip std-text     # test/rig/std-text.rig.test alone
 swarm test/rig.rip doc-SPEC     # SPEC.md's examples alone (doc: every doc's)
+swarm test/rig.rip --grep RE    # every area with a case matching RE (--list: only print them; not unit, oracle, matrix, views-full, proofs)
 swarm test/rig.rip tree         # only write the cases out as programs (below)
 swarm test/rig.rip proofs       # by hand (proofs-all: every program)
 ```
