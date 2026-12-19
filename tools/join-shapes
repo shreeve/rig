@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""tools/join-shapes [-j N] [--run] OUT BASE HEAD: the nested-join census,
+BASE's and HEAD's `rig check` over generated join shapes.
+
+It writes 1,512 programs to OUT/shapes: each pair of 7 leaves (a value
+made there, a moved name, a string literal, `String(...)`, a name, `?name`,
+`+name`) joined by a ternary, standing as the fallback of `??`, of `catch`,
+or of a `??` chain, or as a leaf of another ternary, in 9 places (a
+binding, a typed binding, a `?String` binding, `print`, an owned and a
+viewed argument, a field, `+(...)`, a `return`). PR B's review found its
+H1 class here (a fallback joining a made `String` and a literal), which
+no test case wrote: the census over test/rig finds only the shapes tests
+already have. Each program is checked with BASE and HEAD (N at a time,
+default 4); OUT/base.tsv and OUT/head.tsv hold file, exit code, errors.
+
+Prints the counts and each program BASE accepts and HEAD rejects. With
+--run, each program HEAD accepts and BASE rejects is also run with HEAD
+under RIG_SANITIZE=1 (RIG_OUT_DIR is OUT/run), and each that fails is
+printed. Exits 0 when nothing BASE accepts is rejected (and, with --run,
+every run passes), 1 when not, 2 on a usage error. Run it under Ripsaw:
+`ripsaw run -l rig:census -t 30m -- tools/join-shapes OUT BASE HEAD`.
+"""
+
+import argparse
+import concurrent.futures
+import itertools
+import os
+import subprocess
+import sys
+
+PRELUDE = '''error E
+  bad
+
+obj H
+  s: String
+
+fun mko(s: Bool) -> String?
+  return none if not s
+  String("mo")
+
+fun mkr(s: Bool) -> String!
+  return E.bad if not s
+  String("mr")
+
+fun mk() -> String
+  String("mk")
+
+fun eat(s: String) -> Int
+  s.len
+
+fun look(s: ?String) -> Int
+  s.len
+'''
+
+LEAVES = ['mk()', '<d', '"lit"', 'String("x")', 'd', '?d', '+d']
+
+OUTERS = {
+    'coalesce': lambda j: f'mko(c) ?? {j}',
+    'catch': lambda j: f'mkr(c) catch {j}',
+    'if-outer': lambda j: f'{j} if not c else mk()',
+    'coalesce2': lambda j: f'mko(c) ?? mko(not c) ?? {j}',
+}
+
+PLACES = {
+    'bind': lambda v: f'  x = {v}\n  print(x)\n',
+    'typed': lambda v: f'  x: String = {v}\n  print(x)\n',
+    'view': lambda v: f'  x: ?String = {v}\n  print(x)\n',
+    'print': lambda v: f'  print({v})\n',
+    'owned-arg': lambda v: f'  print(eat({v}))\n',
+    'view-arg': lambda v: f'  print(look({v}))\n',
+    'field': lambda v: f'  h = H(s: {v})\n  print(h.s)\n',
+    'clone': lambda v: f'  x = +({v})\n  print(x)\n',
+    'return': None,
+}
+
+
+def generate(out):
+    os.makedirs(out, exist_ok=True)
+    n = 0
+    for (a, b), (outer, wrap), (place, put) in itertools.product(itertools.permutations(LEAVES, 2), OUTERS.items(), PLACES.items()):
+        value = wrap(f'({a} if c else {b})')
+        body = 'sub main()\n  d = String("dee")\n  c = d.len > 10\n'
+        if put is None:
+            prog = PRELUDE + f'\nfun f(c: Bool, d: String) -> String\n  return {value}\n\n' + body + '  print(f(c, <d))\n'
+        else:
+            prog = PRELUDE + '\n' + body + put(value)
+        n += 1
+        with open(os.path.join(out, f'{n:04d}-{outer}-{place}.rig'), 'w') as f:
+            f.write(f'# leaves {a} | {b}\n' + prog)
+
+
+def check(rig, path):
+    try:
+        r = subprocess.run([rig, 'check', path], capture_output=True, text=True, timeout=120, errors='replace')
+    except subprocess.TimeoutExpired:
+        return 'TIMEOUT', ''
+    errs = [line.split(':', 1)[1] if line.startswith(path) else line for line in (r.stdout + r.stderr).splitlines() if 'error:' in line]
+    return str(r.returncode), ' | '.join(errs)[:600]
+
+
+def run(rig, path, env):
+    try:
+        r = subprocess.run([rig, 'run', path], capture_output=True, text=True, timeout=300, env=env, errors='replace')
+    except subprocess.TimeoutExpired:
+        return 'TIMEOUT'
+    return '' if r.returncode == 0 else ' / '.join((r.stdout + r.stderr).strip().splitlines()[-2:])[:300]
+
+
+def main():
+    ap = argparse.ArgumentParser(usage=__doc__.splitlines()[0])
+    ap.add_argument('-j', type=int, default=4)
+    ap.add_argument('--run', action='store_true')
+    ap.add_argument('out')
+    ap.add_argument('base')
+    ap.add_argument('head')
+    try:
+        args = ap.parse_args()
+    except SystemExit:
+        sys.exit(2)
+    shapes = os.path.join(args.out, 'shapes')
+    generate(shapes)
+    files = sorted(f for f in os.listdir(shapes) if f.endswith('.rig'))
+    verdicts = {}
+    with concurrent.futures.ThreadPoolExecutor(args.j) as ex:
+        for side, rig in (('base', args.base), ('head', args.head)):
+            got = list(ex.map(lambda f: check(rig, os.path.join(shapes, f)), files))
+            verdicts[side] = dict(zip(files, got))
+            with open(os.path.join(args.out, side + '.tsv'), 'w') as f:
+                f.writelines(f'{name}\t{code}\t{errs}\n' for name, (code, errs) in zip(files, got))
+    base, head = verdicts['base'], verdicts['head']
+    lost = [f for f in files if base[f][0] == '0' and head[f][0] != '0']
+    gained = [f for f in files if base[f][0] != '0' and head[f][0] == '0']
+    print(f'{len(files)} shapes: accepted->rejected {len(lost)}, rejected->accepted {len(gained)}')
+    for f in lost:
+        print(f'LOST {f}: {head[f][1][:300]}')
+    failed = []
+    if args.run and gained:
+        env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(args.out, 'run'))
+        with concurrent.futures.ThreadPoolExecutor(args.j) as ex:
+            ran = list(ex.map(lambda f: run(args.head, os.path.join(shapes, f), env), gained))
+        failed = [(f, why) for f, why in zip(gained, ran) if why]
+        print(f'ran {len(gained)} newly accepted under the sanitizer: {len(failed)} failed')
+        for f, why in failed:
+            print(f'FAILED {f}: {why}')
+    sys.exit(1 if lost or failed else 0)
+
+
+if __name__ == '__main__':
+    main()
