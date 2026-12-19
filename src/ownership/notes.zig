@@ -763,9 +763,7 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
     // which holds the temporary.
     const site = bindSite(self, l, at, len) orelse return "";
     const found = site.found;
-    // Where the view is made, on that line, is in the same place.
     if (!hoistable(self, found.stmt, site.at, site.at + site.len)) return "";
-    if (lineStart(self.source, l.pos) == lineStart(self.source, site.at) and !hoistable(self, found.stmt, l.pos, l.pos)) return "";
     // A statement whose value is taken may give the view past a name
     // bound in its block.
     if (found.taken) return "";
@@ -773,7 +771,7 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
     const blk = span(self, found.block);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root != l.root or id == l.root) continue;
-        const sym = self.vars.items[id].sym orelse continue;
+        const sym = ownName(self, self.vars.items[id]) orelse continue;
         const d = self.sema.symbols.items[sym].decl_pos;
         if (d < blk.start or d >= blk.end) return "";
     };
@@ -805,7 +803,7 @@ fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
     var holders: std.ArrayList(SymbolId) = .empty;
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root) {
-            if (self.vars.items[id].sym) |sym| try add(self, sym, &holders);
+            if (ownName(self, self.vars.items[id])) |sym| try add(self, sym, &holders);
             break;
         }
     };
@@ -916,6 +914,15 @@ fn mentions(self: *const Checker, node: Sexp, names: []const SymbolId) bool {
     };
 }
 
+/// The name var `v` binds, when the function being walked declares it
+/// (not a parameter of a function a call walks into).
+fn ownName(self: *const Checker, v: Var) ?SymbolId {
+    const sym = v.sym orelse return null;
+    if (sym >= self.sema.symbols.items.len) return null;
+    const at = self.sema.symbols.items[sym].decl_pos;
+    return if (at >= self.fn_start and at < span(self, self.fn_body).end) sym else null;
+}
+
 /// Where a temporary is written (`at`, `len` bytes), and the statement
 /// a binding of it goes before.
 const Site = struct { at: u32, len: u32, found: Found };
@@ -953,7 +960,8 @@ fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: 
         if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
         const lo = sp.start;
         const line = lineStart(self.source, lo);
-        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..lo], " \t").len == 0;
+        // A mark before it (`!w.push(x)`) is of it.
+        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..lo], " \t!?<+*").len == 0;
         // A block's last statement gives its value; a loop's body gives
         // none, and a branch gives the value of what it is a branch of.
         const branch = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.arm);

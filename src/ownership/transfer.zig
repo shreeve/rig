@@ -158,11 +158,13 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
     const saved_func = self.func;
     const saved_body = self.fn_body;
+    const saved_start = self.fn_start;
     const saved_loop = self.loop;
     const saved_reachable = self.reachable;
     defer {
         self.func = saved_func;
         self.fn_body = saved_body;
+        self.fn_start = saved_start;
         self.loop = saved_loop;
         self.reachable = saved_reachable;
     }
@@ -170,6 +172,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     const returns_value = returns != .nil and !types.isVoid(self, ret_ty);
     self.func = .{ .ret_may_view = returns_value and types.returnMayView(self, ret_ty, returns), .ret_ty = if (returns_value) ret_ty else null, .origins = origins.declOrigins(self, name) };
     self.fn_body = body;
+    self.fn_start = notes.startOf(self, root);
     self.loop = null;
     // The body runs when called, not here: its effects on anything
     // outside it are undone afterwards.

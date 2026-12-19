@@ -690,6 +690,9 @@ pub const Checker = struct {
     /// ends: where a conflict's note says a var of that scope is dropped
     /// (`scopeEnd`).
     fn_body: Sexp = .nil,
+    /// Where the function being walked is declared: its names (its
+    /// parameters' too) are declared from here to the end of `fn_body`.
+    fn_start: u32 = 0,
     loop: ?*LoopCtx = null,
     /// Set immediately before walking a lambda literal that sits in an
     /// allowed position (binding RHS, call callee, view argument, `*|...|`).
