@@ -68,12 +68,12 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
 }
 
 /// The entries of the sets of what the type checker reported once
-/// (`SemContext.branch_views` to `uncaptured_reported`, `stated_errors`,
+/// (`SemContext.branch_views` to `m1_kept`, `stated_errors`,
 /// `owner_stated_errors`, `oversized`), which only grow but where a
 /// check is taken back.
 fn reportedOnce(ctx: *const SemContext) usize {
     var n: usize = 0;
-    inline for (.{ &ctx.branch_views, &ctx.kept_reported, &ctx.closures_reported, &ctx.closures_in_error, &ctx.uncaptured_reported, &ctx.stated_errors, &ctx.owner_stated_errors, &ctx.oversized }) |set| n += set.count();
+    inline for (.{ &ctx.branch_views, &ctx.kept_reported, &ctx.m1_kept, &ctx.closures_reported, &ctx.closures_in_error, &ctx.uncaptured_reported, &ctx.stated_errors, &ctx.owner_stated_errors, &ctx.oversized }) |set| n += set.count();
     return n;
 }
 
