@@ -2658,17 +2658,19 @@ test "an element and a rest of a List a made value holds are kept within the hea
         v = ?r
         print(v[0], b)
 
-fail "header loop over a temporary the header makes keeps no element past the loop", "46:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", "59:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", "67:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 4, whole: true
+fail "header loop over a temporary the header makes keeps no element past the loop", "48:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", "61:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", "69:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", "77:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", "84:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 5, whole: true
   # A loop over a part of a value its header makes (`for x in ?mk(v).arr`)
   # walks the header's temporary in place: a view of an element is a view
   # of that temporary, which the loop drops at its end, so it is not kept
   # past the loop (Core §3, "Headers are their own statements"), whatever
   # the element's type, concrete or generic, `?` or bare. 0.7.5 accepted
-  # these and kept a pointer into the temporary.
+  # these and kept a pointer into the temporary; `return ?x` gave the
+  # caller one into a frame that had ended.
   # oracle: c_q_kept reject C5
   # oracle: c_q_nested reject C5
   # oracle: g_q_kept reject C5
   # oracle: g_b_kept reject C5
+  # oracle: c_return reject C5
   obj Large
     a: Int
     b: Int
@@ -2739,9 +2741,15 @@ fail "header loop over a temporary the header makes keeps no element past the lo
     print(c)
     +k
 
+  called fun c_return(v: Int, z: ?Large) -> ?Large
+    for x in ?mk(v).arr
+      if x.a == v + 1
+        return ?x
+    z
+
   sub main()
     a = mkL(5)
-    print(c_q_kept(1) + c_q_nested(1), g_q_kept(?a, ?a).h, g_b_kept(?a, ?a).h)
+    print(c_q_kept(1) + c_q_nested(1), g_q_kept(?a, ?a).h, g_b_kept(?a, ?a).h, c_return(5, ?a).h)
 
 test "header loop over a temporary the header makes views its elements within the loop", "336\n7 107 7\n1760\n3 1760\n3520 105 99", release: true, whole: true
   # Its neighbours stay accepted: a view of the element used within the
