@@ -557,3 +557,36 @@ code "`+` of a Map's `get` of a String makes a String", "s = rig.cloneThrough("
     s = +m.get(1)
     if s as t
       print(t)
+
+# The clone of an optional of a view changes its type, so a read view
+# parameter of the new type takes it: `o` itself does not fit there, and
+# the clone is not a wasted one (review M1).
+test "`+o` of a `(?Rec)?` into a `?(Rec?)` parameter", "3 3"
+  obj Rec
+    name: String
+
+  fun peek(o: ?(Rec?)) -> Int
+    if o as v
+      return v.name.len
+    0
+
+  sub main()
+    r = Rec(name: String("abc"))
+    o: (?Rec)? = ?r
+    m = Map[Int, Rec]()
+    !m.put(1, Rec(name: String("xyz")))
+    print(peek(+o), peek(+m.get(1)))
+
+# `+m.get(1)` of a type with no clone says why: what it views has no
+# clone; the view is no value of its own (review L1).
+fail "`+` of a Map's `get` of a type with no clone gives the reason", "`+x` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it"
+  obj U
+    n: Int
+    drop(!@)
+      print("drop")
+
+  sub main()
+    m = Map[Int, U]()
+    !m.put(1, U(n: 1))
+    c = +m.get(1)
+    print(c == none)
