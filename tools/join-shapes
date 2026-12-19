@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""tools/join-shapes [-j N] [--run] OUT BASE HEAD: the nested-join census,
-BASE's and HEAD's `rig check` over generated join shapes.
+"""tools/join-shapes [-j N] [--run] OUT BASE HEAD | tools/join-shapes --join OUT:
+the nested-join census, BASE's and HEAD's `rig check` over generated join
+shapes.
 
 It writes 1,512 programs to OUT/shapes: each pair of 7 leaves (a value
 made there, a moved name, a string literal, `String(...)`, a name, `?name`,
@@ -10,15 +11,24 @@ binding, a typed binding, a `?String` binding, `print`, an owned and a
 viewed argument, a field, `+(...)`, a `return`). PR B's review found its
 H1 class here (a fallback joining a made `String` and a literal), which
 no test case wrote: the census over test/rig finds only the shapes tests
-already have. Each program is checked with BASE and HEAD (N at a time,
-default 4); OUT/base.tsv and OUT/head.tsv hold file, exit code, errors.
+already have. Each program is checked with BASE and HEAD (N at a time);
+with --run, each program HEAD accepts and BASE rejects is also run with
+HEAD under RIG_SANITIZE=1 (RIG_OUT_DIR OUT/run/NAME).
 
-Prints the counts and each program BASE accepts and HEAD rejects. With
---run, each program HEAD accepts and BASE rejects is also run with HEAD
-under RIG_SANITIZE=1 (RIG_OUT_DIR is OUT/run), and each that fails is
-printed. Exits 0 when nothing BASE accepts is rejected (and, with --run,
-every run passes), 1 when not, 2 on a usage error. Run it under Ripsaw:
-`ripsaw run -l rig:census -t 30m -- tools/join-shapes OUT BASE HEAD`.
+Under Ripsaw with -n, each task takes the shapes of its slice
+(RIPSAW_INDEX of RIPSAW_COUNT, one at a time unless -j says) and writes
+OUT/slice.III-of-NNN.tsv; then `--join OUT` merges the slices (start
+from an empty OUT: a slice already there is joined as it is):
+
+  ripsaw run -l rig:census -n 32 -t 30m --memory-max 1G -- tools/join-shapes --run OUT BASE HEAD
+  tools/join-shapes --join OUT
+
+Run alone, or as Ripsaw's only task, it checks every shape itself (4 at
+a time by default) and joins at once. The join writes OUT/base.tsv and
+OUT/head.tsv (file, exit code, errors), prints the counts, each program
+BASE accepts and HEAD rejects, and each newly accepted one that failed
+its run. Exits 0 when nothing BASE accepts is rejected (and every run
+passed), 1 when not or when a slice is missing, 2 on a usage error.
 """
 
 import argparse
@@ -85,8 +95,15 @@ def generate(out):
         else:
             prog = PRELUDE + '\n' + body + put(value)
         n += 1
-        with open(os.path.join(out, f'{n:04d}-{outer}-{place}.rig'), 'w') as f:
-            f.write(f'# leaves {a} | {b}\n' + prog)
+        # Every slice writes the same files: each one whole, never half.
+        path = os.path.join(out, f'{n:04d}-{outer}-{place}.rig')
+        text = f'# leaves {a} | {b}\n' + prog
+        if os.path.exists(path) and open(path).read() == text:
+            continue
+        tmp = f'{path}.{os.getpid()}'
+        with open(tmp, 'w') as f:
+            f.write(text)
+        os.replace(tmp, path)
 
 
 def check(rig, path):
@@ -106,9 +123,61 @@ def run(rig, path, env):
     return '' if r.returncode == 0 else ' / '.join((r.stdout + r.stderr).strip().splitlines()[-2:])[:300]
 
 
+def check_slice(args, index, count):
+    """Checks slice `index` of `count` (1-based) and writes its rows."""
+    shapes = os.path.join(args.out, 'shapes')
+    generate(shapes)
+    files = sorted(f for f in os.listdir(shapes) if f.endswith('.rig'))[index - 1::count]
+
+    def one(f):
+        path = os.path.join(shapes, f)
+        base, head = check(args.base, path), check(args.head, path)
+        env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(args.out, 'run', f[:-4]))
+        ran = run(args.head, path, env) if args.run and base[0] != '0' and head[0] == '0' else '-'
+        return '\t'.join(x.replace('\t', ' ') for x in (f, *base, *head, ran)) + '\n'
+
+    with concurrent.futures.ThreadPoolExecutor(args.j) as ex:
+        rows = list(ex.map(one, files))
+    out = os.path.join(args.out, f'slice.{index:03d}-of-{count:03d}.tsv')
+    with open(out + '.part', 'w') as f:
+        f.writelines(rows)
+    os.replace(out + '.part', out)
+
+
+def join(out):
+    """Merges the slices in `out` and prints the verdict: the exit code."""
+    slices = sorted(f for f in os.listdir(out) if f.startswith('slice.') and f.endswith('.tsv'))
+    counts = {f.split('-of-')[1][:-4] for f in slices}
+    if len(counts) != 1:
+        print(f'join-shapes: {out} holds slices of {len(counts)} runs; clear it and run again' if counts else f'join-shapes: no slices in {out}')
+        return 1
+    count = int(counts.pop())
+    if len(slices) != count:
+        print(f'join-shapes: {len(slices)} of {count} slices written; run the missing ones again')
+        return 1
+    rows = sorted(line.rstrip('\n').split('\t') for f in slices for line in open(os.path.join(out, f)))
+    for side, at in (('base', 1), ('head', 3)):
+        with open(os.path.join(out, side + '.tsv'), 'w') as f:
+            f.writelines(f'{r[0]}\t{r[at]}\t{r[at + 1]}\n' for r in rows)
+    lost = [r for r in rows if r[1] == '0' and r[3] != '0']
+    gained = [r for r in rows if r[1] != '0' and r[3] == '0']
+    print(f'{len(rows)} shapes: accepted->rejected {len(lost)}, rejected->accepted {len(gained)}')
+    for r in lost:
+        print(f'LOST {r[0]}: {r[4][:300]}')
+    ran = [r for r in gained if r[5] != '-']
+    failed = [r for r in ran if r[5]]
+    if ran:
+        print(f'ran {len(ran)} newly accepted under the sanitizer: {len(failed)} failed')
+    for r in failed:
+        print(f'FAILED {r[0]}: {r[5]}')
+    return 1 if lost or failed else 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--join':
+        sys.exit(join(sys.argv[2]))
     ap = argparse.ArgumentParser(usage=__doc__.splitlines()[0])
-    ap.add_argument('-j', type=int, default=4)
+    ap.add_argument('-j', type=int, default=None)
     ap.add_argument('--run', action='store_true')
     ap.add_argument('out')
     ap.add_argument('base')
@@ -117,32 +186,19 @@ def main():
         args = ap.parse_args()
     except SystemExit:
         sys.exit(2)
-    shapes = os.path.join(args.out, 'shapes')
-    generate(shapes)
-    files = sorted(f for f in os.listdir(shapes) if f.endswith('.rig'))
-    verdicts = {}
-    with concurrent.futures.ThreadPoolExecutor(args.j) as ex:
-        for side, rig in (('base', args.base), ('head', args.head)):
-            got = list(ex.map(lambda f: check(rig, os.path.join(shapes, f)), files))
-            verdicts[side] = dict(zip(files, got))
-            with open(os.path.join(args.out, side + '.tsv'), 'w') as f:
-                f.writelines(f'{name}\t{code}\t{errs}\n' for name, (code, errs) in zip(files, got))
-    base, head = verdicts['base'], verdicts['head']
-    lost = [f for f in files if base[f][0] == '0' and head[f][0] != '0']
-    gained = [f for f in files if base[f][0] != '0' and head[f][0] == '0']
-    print(f'{len(files)} shapes: accepted->rejected {len(lost)}, rejected->accepted {len(gained)}')
-    for f in lost:
-        print(f'LOST {f}: {head[f][1][:300]}')
-    failed = []
-    if args.run and gained:
-        env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(args.out, 'run'))
-        with concurrent.futures.ThreadPoolExecutor(args.j) as ex:
-            ran = list(ex.map(lambda f: run(args.head, os.path.join(shapes, f), env), gained))
-        failed = [(f, why) for f, why in zip(gained, ran) if why]
-        print(f'ran {len(gained)} newly accepted under the sanitizer: {len(failed)} failed')
-        for f, why in failed:
-            print(f'FAILED {f}: {why}')
-    sys.exit(1 if lost or failed else 0)
+    index, count = os.environ.get('RIPSAW_INDEX'), os.environ.get('RIPSAW_COUNT')
+    # Ripsaw sets these for every task; one task of one runs it all.
+    if index and count and int(count) > 1:
+        args.j = args.j or 1
+        check_slice(args, int(index), int(count))
+        sys.exit(0)
+    args.j = args.j or 4
+    os.makedirs(args.out, exist_ok=True)
+    for f in os.listdir(args.out):
+        if f.startswith('slice.'):
+            os.remove(os.path.join(args.out, f))
+    check_slice(args, 1, 1)
+    sys.exit(join(args.out))
 
 
 if __name__ == '__main__':
