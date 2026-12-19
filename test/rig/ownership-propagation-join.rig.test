@@ -3670,6 +3670,98 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
       print("path", n)
     !m.put(1, Q(name: String("new")))
 
+# `+` over a join with a string literal leaf, and over a path from a
+# join, clones only the leaf chosen, once: the literal takes no `+`, and
+# the path goes on each leaf (`+(a if c else b).name` is `+a.name if c
+# else +b.name`). Made leaves are made once, the others never.
+test "exactly once: `+` over a join with a string literal leaf, and over a path from a join", ''', release: true
+  c true
+  eval sa
+  lit sa
+  eval sa
+  nest sa
+  eval sa
+  field sa
+  eval qa
+  path qa
+  eval ha
+  deep ia
+  eval qa
+  call qa
+  eval qa
+  made qa
+  c false
+  lit lit
+  nest m
+  field lit
+  eval qb
+  path qb
+  eval hb
+  deep ib
+  eval qb
+  call qb
+  make n
+  made n
+  kept sa qa qb ia ib
+'''
+  obj In
+    name: String
+
+  obj Q
+    name: String
+    in: In
+
+    fun label(?@) -> ?String
+      ?@name
+
+  obj H
+    q: Q
+
+  obj Box
+    s: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun seeh(h: ?H) -> ?H
+    print("eval", h.q.name)
+    h
+
+  fun sees(s: ?String) -> ?String
+    print("eval", s)
+    s
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t, in: In(name: +t))
+
+  fun lastlit(c: Bool, a: ?String) -> String
+    +(sees(a) if c else "lit")
+
+  sub main()
+    qa = Q(name: String("qa"), in: In(name: String("ia")))
+    qb = Q(name: String("qb"), in: In(name: String("ib")))
+    ha = H(q: Q(name: String("ha"), in: In(name: String("ia"))))
+    hb = H(q: Q(name: String("hb"), in: In(name: String("ib"))))
+    a = String("sa")
+    for c in [true, false]
+      print("c", c)
+      print("lit", lastlit(c, ?a))
+      s = +((sees(?a) if c else "m") if not c or a.len > 0 else "lit")
+      print("nest", s)
+      b = Box(s: +(sees(?a) if c else "lit"))
+      print("field", b.s)
+      n = +(seeq(?qa) if c else seeq(?qb)).name
+      print("path", n)
+      d = +(seeh(?ha) if c else seeh(?hb)).q.in.name
+      print("deep", d)
+      l = +(seeq(?qa) if c else seeq(?qb)).label()
+      print("call", l)
+      m = +(seeq(?qa) if c else mkq("n")).name
+      print("made", m)
+    print("kept", a, qa.name, qb.name, qa.in.name, qb.in.name)
+
 # The clone is made once, of the value chosen, inside each branch: the
 # whole spelling is `+` on each leaf (and "`+` over a mixed join clones the
 # value it gives", above), so it emits as the per-branch one does

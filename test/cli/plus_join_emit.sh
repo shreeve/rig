@@ -31,10 +31,13 @@ chmod +x "$fake"
 # gives USE.
 program() {
     local ret=$1 stmt=$2 use=$3 call
+    local args='true, false, ?a, ?b, ?o, ?q, ?s, 1, 2, ?v, ?w, k'
     if [[ $ret == "P?" ]]; then
-        call=$'  if f(true, false, ?a, ?b, ?o, ?q, ?s, 1, 2) as r\n    print(r.name)'
+        call=$'  if f('"$args"$') as r\n    print(r.name)'
+    elif [[ $ret == String || $ret == Static ]]; then
+        call="  print(f($args))"
     else
-        call='  print(f(true, false, ?a, ?b, ?o, ?q, ?s, 1, 2).name)'
+        call="  print(f($args).name)"
     fi
     cat <<EOF
 error E
@@ -42,6 +45,12 @@ error E
 
 obj P
   name: String
+
+  fun label(?@) -> ?String
+    ?@name
+
+obj W
+  p: P
 
 fun mk(t: ?String) -> P
   P(name: +t)
@@ -56,7 +65,7 @@ fun id(p: P) -> P
 fun die() -> Never
   panic("die")
 
-fun f(c: Bool, d: Bool, a: ?P, b: ?P, o: ?(P?), q: ?(P?), s: ?String, i: Int, j: Int) -> $ret
+fun f(c: Bool, d: Bool, a: ?P, b: ?P, o: ?(P?), q: ?(P?), s: ?String, i: Int, j: Int, v: ?W, w: ?W, k: Static) -> $ret
   $stmt${use:+
   $use}
 
@@ -66,6 +75,9 @@ sub main()
   o: P? = P(name: String("o"))
   q: P? = none
   s = String("s")
+  v = W(p: P(name: String("v")))
+  w = W(p: P(name: String("w")))
+  k: Static = "k"
 $call
 EOF
 }
@@ -79,7 +91,7 @@ emitted() {
     out=$RIG_OUT_DIR/plus-join/$dir-$mode
     rm -rf -- "$out"; mkdir -p "$out"
     [[ $mode == release ]] && rel=(--release)
-    (cd "$dir" && ZIG=$fake RIG_OUT_DIR=$out "$RIG" build "${rel[@]}" -o "$out/bin" p.rig >/dev/null 2>"$out.err")
+    (cd "$dir" && ZIG=$fake RIG_OUT_DIR=$out "$RIG" build ${rel[@]+"${rel[@]}"} -o "$out/bin" p.rig >/dev/null 2>"$out.err")
     [[ -f $out/__rig_main.zig ]] || fail "$dir ($mode): no package written: $(cat "$out.err")"
     sed "s#$out#OUT#g; s#$PWD/$dir#SRC#g" "$out/__rig_main.zig" |
         perl -pe 'if (/^pub const __rig_sites/) { s/ (\d+):\d+\\n/ $1\\n/g }'
@@ -122,5 +134,22 @@ pair "an optional result with \`none\`" "P?" 'x = +(mko(c) if d else none)' 'x =
 pair "a field's join" P 'x = P(name: +(s if c else a.name))' 'x = P(name: +s if c else +a.name)'
 pair "a call's argument" P 'x = id(+(a if c else b))' 'x = id(+a if c else +b)'
 pair "a function's last value" P '+(a if c else b)' '+a if c else +b' ''
-pair "plain data" P 'k = +(i if c else j)' 'k = +i if c else +j' 'mk("n") if k > 1 else +a'
+pair "plain data" P 'n = +(i if c else j)' 'n = +i if c else +j' 'mk("n") if n > 1 else +a'
+# A string literal leaf takes no `+` (`+"lit"` is a Static), and beside
+# `+` on the others it is a `String` where they are.
+pair "a string literal leaf beside a \`?String\`" P 't = +(s if c else "lit")' 't = +s if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf beside a field" P 't = +(a.name if c else "lit")' 't = +a.name if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf in a field" P 'x = P(name: +(s if c else "lit"))' 'x = P(name: +s if c else "lit")'
+pair "a string literal leaf beside a \`Static\`" Static '+(k if c else "lit")' '+k if c else "lit"' ''
+pair "a string literal leaf as the last value" String '+(s if c else "lit")' '+s if c else "lit"' ''
+pair "string literal leaves nested" P 't = +((s if d else "m") if c else "lit")' 't = (+s if d else "m") if c else "lit"' 'P(name: <t)'
+# A path from a join goes on each leaf: `+(a if c else b).name` is
+# `+a.name if c else +b.name`.
+pair "a field path" P 'n = +(a if c else b).name' 'n = +a.name if c else +b.name' 'P(name: <n)'
+pair "a field path in a field" P 'x = P(name: +(a if c else b).name)' 'x = P(name: +a.name if c else +b.name)'
+pair "a nested path" P 'n = +(v if c else w).p.name' 'n = +v.p.name if c else +w.p.name' 'P(name: <n)'
+pair "a path to an object" P 'x = +(v if c else w).p' 'x = +v.p if c else +w.p'
+pair "a method call on the path" P 'n = +(a if c else b).label()' 'n = +a.label() if c else +b.label()' 'P(name: <n)'
+pair "a path from an \`else if\`" P 'n = +(a if c else b if d else mk("n")).name' 'n = +a.name if c else +b.name if d else +mk("n").name' 'P(name: <n)'
+pair "a path as the last value" String '+(a if c else b).name' '+a.name if c else +b.name' ''
 echo "$n pairs"
