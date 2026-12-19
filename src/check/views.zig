@@ -940,7 +940,7 @@ fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
 /// result `catch` or `e!` takes, which no `+` is written on, and an
 /// optional or result that gives a view (`m.get(k) ?? d`), whose clone
 /// is a copy of the view.
-fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, ty: TypeId) Error!void {
+fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, cloned: TypeId) Error!void {
     const Leaves = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
@@ -992,7 +992,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, ty: TypeId) Error!void 
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self, .string = sema.unwrapViews(self.ctx, ty) == self.ctx.types.string_id };
+    var leaves: Leaves = .{ .c = self, .string = sema.unwrapViews(self.ctx, cloned) == self.ctx.types.string_id };
     defer leaves.slots.deinit(self.ctx.allocator);
     var at = operand;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
