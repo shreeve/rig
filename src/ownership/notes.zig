@@ -810,25 +810,17 @@ pub fn reportKeptJoin(self: *Checker, expr: Sexp, mark: usize) Error!void {
     try err(self, pos, "{s}", .{try sema.keptJoinText(self.sema, a, expr, owned.items, made, clones, bound, movable, viewKept(self))});
 }
 
-/// Whether the name the statement binds may hold a view: no later use
-/// moves from it (`<x.v`), writes through it (`!x`), or assigns it or a
-/// part of it (`x.n = 1`).
+/// Whether the name the statement binds may hold a view: nothing else
+/// in the function moves from it (`<x.v`), writes through it (`!x`), or
+/// assigns it or a part of it (`x.n = 1`, `x.n += 1`, `x[i] = v`), as
+/// the type checker's M1 decides (`sema.writtenElsewhere`).
 fn viewKept(self: *Checker) bool {
     const stmt = self.cur_stmt;
     if (!stmt.isKind(.set)) return true;
     const target = ir.Set.target(stmt);
     if (target != .src) return true;
     const sym = self.sema.symbolOf(target) orelse return true;
-    for (live.usesAhead(self, sym)) |u| {
-        if (u.pos == startOf(self, target)) continue;
-        if (u.pos > 0 and (self.source[u.pos - 1] == '<' or self.source[u.pos - 1] == '!')) return false;
-        // A path from the name, then `=`.
-        var i = u.pos;
-        while (i < self.source.len and (std.ascii.isAlphanumeric(self.source[i]) or self.source[i] == '_' or self.source[i] == '.')) i += 1;
-        while (i < self.source.len and self.source[i] == ' ') i += 1;
-        if (i + 1 < self.source.len and self.source[i] == '=' and self.source[i + 1] != '=') return false;
-    }
-    return true;
+    return !sema.writtenElsewhere(self.sema, self.fn_body, sym, target);
 }
 
 /// A view `l` of a statement's temporary that `holder` keeps past

@@ -1973,6 +1973,124 @@ fail "rule 2 in an argument keeps the view: reassigning its owner is rejected", 
     b = 5
     print(h.n)
 
+# M1 offers `?` only where a view of the join compiles: the name bound
+# is never written or moved from (panel round 2, v1/v2). Written later
+# (`k.n += 1`, `k.n = k.n + 1`, `k.name = …`, `k[i] = …`, `!k.push(…)`)
+# or moved (`<k`), only the clone is offered, and it compiles.
+fail "M1 offers no `?` for a name written later: `k.n += 1` (v1)", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.n += 1
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name written later: `k.n = k.n + 1` (v2)", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.n = k.n + 1
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name whose field is assigned later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.name = String("x")
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name moved from later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub eat(p: P)
+    print(p.n)
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    eat(<k)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name whose element is assigned later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  sub show(a: ?List[Int], c: Bool)
+    b = List[Int]([1, 2])
+    k = a if c else b
+    k[0] = 5
+    print(k[0])
+
+  sub main()
+    p = List[Int]([3, 4])
+    show(?p, true)
+
+fail "M1 offers no `?` for a name written through later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  sub show(a: ?List[Int], c: Bool)
+    b = List[Int]([1, 2])
+    k = a if c else b
+    !k.push(5)
+    print(k.len)
+
+  sub main()
+    p = List[Int]([3, 4])
+    show(?p, true)
+
+fail "M1 offers `?` for a name only read later", "`(a if c else b)` may give `b`: write `?(a if c else b)` to view it or `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+test "M1's clone fix compiles where the name is written later (v2's fix)", "2 3\n2 2"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = +(a if c else b)
+    k.n += 1
+    print(a.n, k.n)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+    show(?p, false)
+
 fail "rule 2 in a typed binding keeps the view: reassigning its owner is rejected", "cannot reassign `oi` while a read view of it is still in use"
   sub main()
     b = 2

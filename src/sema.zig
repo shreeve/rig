@@ -19020,6 +19020,35 @@ pub fn bindsNewName(ctx: *const SemContext, stmt: Sexp, value: Sexp) bool {
     return ctx.symbols.items[sym].decl_pos == ctx.span(target).start;
 }
 
+/// Whether `tree` writes name `sym` or a part of it anywhere but at
+/// `except`, the binding being reported: assigns it (`k = …`, `k.n += 1`,
+/// `k[i] = …`), writes through it (`!k`, `!k.bump()`), or moves from it
+/// (`<k`, `<k.v`). A view bound there would be written or moved from, so
+/// M1 offers no `?` for it.
+pub fn writtenElsewhere(ctx: *const SemContext, tree: Sexp, sym: SymbolId, except: Sexp) bool {
+    if (tree != .list) return false;
+    const at: Sexp = switch (tree.kind() orelse return false) {
+        .set => ir.Set.target(tree),
+        .write => ir.Write.operand(tree),
+        .move => ir.Move.operand(tree),
+        else => .nil,
+    };
+    const here = at == .src and except == .src and at.src.pos == except.src.pos;
+    if (at != .nil and !here) {
+        var p = at;
+        while (true) {
+            if (p.isKind(.member) or p.isKind(.index)) {
+                p = ir.get(p, .object);
+            } else if (p.isKind(.call) and ir.Call.callee(p).isKind(.member)) {
+                p = ir.Member.object(ir.Call.callee(p));
+            } else break;
+        }
+        if (p == .src and ctx.symbolOf(p) == sym) return true;
+    }
+    for (tree.items()) |child| if (writtenElsewhere(ctx, child, sym, except)) return true;
+    return false;
+}
+
 /// `, or `+p` and `+dflt` to clone it`: a clone on every leaf of block
 /// join `join` that is not made there, which `+` before a block cannot
 /// spell.
