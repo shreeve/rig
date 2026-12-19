@@ -357,7 +357,8 @@ def run_shard(name, entries, ripsaw_args, results_dir):
         f.write(text)
     if os.path.exists(out):
         os.remove(out)
-    env = dict(os.environ, RIG_UNIT_LAUNCHER="", RIG_FAST_SHARD=shard, RIG_FAST_RESULTS=out)
+    env = dict(os.environ, RIG_FAST_SHARD=shard, RIG_FAST_RESULTS=out)
+    env.pop("RIG_UNIT_LAUNCHER", None)
     t0 = time.time()
     r = subprocess.run(ripsaw_args + ["rip", os.path.join(ROOT, "test", "rig.rip")], cwd=ROOT, env=env, capture_output=True, text=True)
     took = time.time() - t0

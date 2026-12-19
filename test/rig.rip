@@ -1849,7 +1849,7 @@ workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
 # tools/fast-core's shard (RIG_FAST_SHARD=FILE, RIG_FAST_RESULTS=OUT):
 # the jobs of FILE, `{ id, job }` a line, one after another in this
 # process, each checked by `perform` as Swarm's worker checks it, with
-# RIG_UNIT_LAUNCHER empty (the shard is one Ripsaw task). Each job's
+# no Ripsaw task per command (the shard is one Ripsaw task). Each job's
 # result goes to OUT as a line: `{ id, ok, reason, ms, digest }`, where
 # digest is a hash of what its runs gave (each exit status, stdout, and
 # stderr, the checkout's path written ROOT), which a canary compares.
@@ -1878,7 +1878,15 @@ runShard = (file, results) ->
     appendFileSync(results, JSON.stringify({ id, ok, reason, ms: Date.now() - t0, digest: digestOf(jobRuns), runs: jobRuns.length }) + '\n')
 
 if process.env.RIG_FAST_SHARD?
-  await runShard(process.env.RIG_FAST_SHARD, process.env.RIG_FAST_RESULTS)
+  # The shard is the Ripsaw task: its jobs run their commands directly.
+  # What a job runs (a script that runs this runner) sees none of the
+  # shard's own variables, and RIG_UNIT_LAUNCHER as the core leaves it.
+  [shardFile, shardResults] = [process.env.RIG_FAST_SHARD, process.env.RIG_FAST_RESULTS]
+  for k in ['RIG_FAST_SHARD', 'RIG_FAST_RESULTS', 'RIG_FAST_PLAN']
+    delete process.env[k]
+    delete baseEnv[k]
+  launcher = []
+  await runShard(shardFile, shardResults)
   process.exit(0)
 else if planFile?
   await setup()
