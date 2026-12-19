@@ -14038,8 +14038,10 @@ which gives the view, and clone that for a value of its own. A fallback
 made in the statement is viewed there, so the value is a view of either:
 used in its statement it works, `print(m.get(k) ?? String("none"))`, and
 kept it is rejected, since the new value ends with the statement;
-`s = +(m.get(k) ?? String("none"))` clones the value found or takes the
-new one. Nor is a type parameter `T` in a generic body copied out, which may
+`s = +(m.get(k) ?? String("none"))` clones the value found or the new
+one, since a `+` on `m.get(k)` would copy only the view. Over an owned
+optional, a binding takes the new value: `s = +(o ?? mk())` is
+`s = +o ?? mk()`. Nor is a type parameter `T` in a generic body copied out, which may
 not copy in every instance: `o ?? d` of an `o: ?(T?)` and a `d: ?T` is a
 `?T`.
 

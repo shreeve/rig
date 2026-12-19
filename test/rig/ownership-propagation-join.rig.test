@@ -1692,7 +1692,7 @@ test "`+` over a mixed join, both branches", "made ay\nay ay", release: true
     show(false)
     show(true)
 
-code "`+` of a part of a made value clones the part", "rig.cloneValue(&((rig.some((__rig_tmp_1).o) orelse d)))"
+code "`+` of a part of a made value clones the part", "rig.some(rig.cloneValue(&((__rig_tmp_1).o))) orelse rig.cloneValue(&(d))"
   obj R
     name: String
 
@@ -2428,6 +2428,62 @@ test "`+` of a made value as a `for` source drops it once", "7", release: true
   sub main()
     for x in +mkl()
       print(x)
+
+# `+` over `??` and `catch` is `+` on each leaf too where a binding takes
+# it whole (review M1): an owned optional or result is cloned, a value
+# made there taken (`+o ?? mk()`), each dropped once.
+test "`+` over `??` and `catch` takes the made leaf and clones the owned one", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
+  error E
+    bad
+
+  obj P
+    name: String
+
+  fun mk(s: String) -> P
+    P(name: <s)
+
+  fun mko(n: Int) -> P?
+    return none if n == 0
+    P(name: String("mo"))
+
+  fun mkr(ok: Bool) -> String!
+    return E.bad if not ok
+    String("mr")
+
+  fun ms() -> String
+    String("mk")
+
+  sub main()
+    o: P? = none
+    x = +(o ?? mk(String("one")))
+    print(x.name)
+    q: P? = mko(1)
+    y = +(q ?? mk(String("two")))
+    print(y.name)
+    z = +(mko(0) ?? mk(String("thr")))
+    print(z.name)
+    if q as v
+      print(v.name)
+    a = String("aa")
+    c = a.len > 5
+    u = +(mkr(c) catch a)
+    w = +(mkr(not c) catch ms())
+    t = +(mkr(c) catch ms())
+    print(u)
+    print(w)
+    print(t)
+
+# `+` over a `??` whose optional gives a view (`m.get(k)`) clones the
+# value found whole: no `+` on that leaf clones what it views.
+test "`+` over a `??` of a Map's view and a made value clones it", "none\none", release: true
+  sub main()
+    m: Map[Int, String] = Map()
+    !m.put(1, String("one"))
+    x = +(m.get(2) ?? String("none"))
+    y = +(m.get(1) ?? String("none"))
+    !m.put(1, String("new"))
+    print(x)
+    print(y)
 
 test "`+` of a made value as a join with a made leaf, both branches drops it once", "ay\nay\nabc\nabc", release: true
   error E

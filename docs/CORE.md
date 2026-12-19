@@ -1726,7 +1726,9 @@ result is a view of the value found or of the new one. Read in that
 statement it works: `print(m.get(k) ?? String("none"))`. Kept, it is
 rejected, because a value made in a statement ends with it: write
 `+(m.get(k) ?? String("none"))` for a value of its own. A fallback a
-name holds takes its `?`: `m.get(k) ?? ?d`. *(built)*
+name holds takes its `?`: `m.get(k) ?? ?d`. *(built*; that `+` clones
+the new value too, as `m.get(k)` gives a view; over an owned optional,
+`x = +(o ?? mk())` takes it*)*
 
 ```rig
 
