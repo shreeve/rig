@@ -2999,3 +2999,80 @@ test "loop view kept through a match binding of a bare owner's element", release
   sub main()
     t = m_bare() + m_view()
     print(t)
+
+test "loop view kept through an inner loop's element of a matrix", release: true, whole: true, '''
+  5
+  5
+  5 50
+  60
+  3520
+'''
+  # A view of a name an inner loop binds of the element views the slot:
+  # `for row in grid` / `for x in row` / `k = ?x` reads `row` where it
+  # stands, over `grid` and `row` bare or `?`, as `?row[1]` would.
+  # oracle: nb_bare accept
+  # oracle: nb_view accept
+  # oracle: nb_big accept
+  # oracle: nb_part accept
+  obj Big
+    a: Int
+    h: Int
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun nb_bare() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun nb_view() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in ?grid
+      for x in ?row
+        if x == 5
+          k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun nb_big() -> Int
+    z = Big(a: 0, h: 0)
+    k: ?Big = ?z
+    grid = [[Big(a: 1, h: 10), Big(a: 2, h: 20)], [Big(a: 5, h: 50), Big(a: 6, h: 60)]]
+    for row in grid
+      for x in ?row
+        if x.a == 5
+          k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun nb_part() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[Big(a: 1, h: 10), Big(a: 2, h: 20)], [Big(a: 5, h: 50), Big(a: 6, h: 60)]]
+    for row in ?grid
+      for x in row
+        if x.a == 6
+          k = ?x.h
+    c = clobber(10)
+    print(k)
+    c
+
+  sub main()
+    t = nb_bare() + nb_view() + nb_big() + nb_part()
+    print(t)
