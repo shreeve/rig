@@ -577,6 +577,14 @@ Out of scope: changes to the compiler.
       misc/agents/builder/076/item6/own/oracle-wip.patch. 0.7.6 does not
       tag with more `differences` lines than it started with. Blocks the
       tag.
+- [ ] Generic bare loop views over a header's made value
+      (check/flow.zig ~820): prod accepts, safe because emit keeps the
+      temporary alive, but CORE and the oracle reject. The cases are
+      g_q_body, g_q_plain, g_q_copy (noted in test/oracle/differences by
+      #1594), hg05 and g_for_kept_b (#1594's REVIEW-2 and the workaround
+      probe; evidence in misc/agents/builder/076/item6/held/). Owner
+      rule: the compiler and the oracle must agree. After the fork
+      releases check/flow.zig. Blocks the tag.
 
 **Bars:** none. The oracle is not the compiler; no record sets a bar
 for its run time.
