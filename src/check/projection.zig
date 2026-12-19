@@ -945,21 +945,26 @@ pub fn textOfItsOwn(self: *Checker, node: Sexp, lits: *std.ArrayList(Sexp)) Erro
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, node, &leaves);
     if (leaves.items.len < 2) return false;
+    // The literals and the leaves' kinds first, by their spelling: only
+    // a join with a literal and no place has its made leaves checked.
     for (leaves.items) |leaf| {
-        if (leaf == .src and sema.isStringLiteralText(self.text(leaf))) {
-            try lits.append(self.ctx.allocator, leaf);
-            continue;
-        }
-        if (leaf == .src and std.mem.eql(u8, self.text(leaf), "none")) continue;
+        if (leaf == .src and sema.isStringLiteralText(self.text(leaf))) try lits.append(self.ctx.allocator, leaf);
+    }
+    if (lits.items.len == 0) return false;
+    var owned: std.ArrayList(Sexp) = .empty;
+    defer owned.deinit(self.ctx.allocator);
+    for (leaves.items) |leaf| {
+        if (leaf == .src and (sema.isStringLiteralText(self.text(leaf)) or std.mem.eql(u8, self.text(leaf), "none"))) continue;
         if (NeverCheck.callsNever(self, leaf)) continue;
         switch (sema.handsOver(self.ctx, leaf).kind) {
             .jump => continue,
             .made => if (leaf == .src) return false,
             else => return false,
         }
-        if (try FlowCheck.synthQuiet(self, leaf) != self.t().string_id) return false;
+        try owned.append(self.ctx.allocator, leaf);
     }
-    return lits.items.len > 0;
+    for (owned.items) |leaf| if (try FlowCheck.synthQuiet(self, leaf) != self.t().string_id) return false;
+    return true;
 }
 
 /// Whether the leaves of join `node` meet only as a read view
