@@ -767,6 +767,11 @@ setup = ->
     area = src.area
     all = src.read()
     place(area, c, i) for c, i in all when not c.given
+    # A `fail` case's fixed twin, `test "NAME fixed"`: what its fixes,
+    # applied, must print (test/hints.py --run).
+    for c in all when c.verb is 'fail'
+      twin = all.find((t) -> t.verb is 'test' and t.name is "#{c.name} fixed" and t.args.length > 0)
+      c.twinOut = printed(twin.args[0]) + '\n' if twin?
     runs = all.filter((c) -> c.verb is 'test' or c.verb is 'bomb')
     addPack(area.split('-')[0], 'debug', runs)
     addPack(area.split('-')[0], 'release', runs.filter((c) -> c.opts.release is 'true'))
@@ -1098,7 +1103,8 @@ checkFail = (c) ->
   # test/hints-allow lists it (test/hints.py); the test below only skips
   # the cases whose messages offer none.
   if hintOffer.test(all)
-    h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path, '--case', "#{c.file.replace(/\.rig\.test$/, '')}: #{c.name}"], { ...(c.env ?? {}) }, 300)
+    twin = if c.twinOut? then ['--run', JSON.stringify(c.twinOut).slice(1, -1)] else []
+    h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path, '--case', "#{c.file.replace(/\.rig\.test$/, '')}: #{c.name}", ...twin], { ...(c.env ?? {}) }, 600)
     throw Error.new("a hint does not compile: #{firstLine(h.out + h.err)}") unless h.code is 0
   checkFixesApply(c) if exactTexts().some((t) -> all.includes(t))
 

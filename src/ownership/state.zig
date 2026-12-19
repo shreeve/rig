@@ -308,6 +308,21 @@ pub const Scope = struct {
 /// runs. An `errdefer` runs only at an exit that fails.
 pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool };
 
+/// An error whose last part, from `cut` on, binds temporary `root` to a
+/// name first, in the block whose vars start at `block`: it stands while
+/// every var that takes a loan on `root` (`holders`) is of that block,
+/// none leaves the function, and no `defer` of `defers` reads one.
+pub const BindPending = struct {
+    message: [*]const u8,
+    len: usize,
+    cut: usize,
+    root: VarId,
+    block: u32,
+    defers: []const Sexp,
+    holders: std.ArrayList(VarId) = .empty,
+    dead: bool = false,
+};
+
 /// One change to a var's flow, kept so it can be undone.
 pub const Change = struct { id: VarId, old: Flow };
 
@@ -719,6 +734,11 @@ pub const Checker = struct {
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,
+    /// Errors that end by binding a temporary to a name first, each kept
+    /// only if no view of it reaches past the name's block or a `defer`
+    /// before it, which the rest of the function decides
+    /// (`notes.finishBinds`).
+    binds: std.ArrayList(BindPending) = .empty,
     /// How many copies of an owner `notes.reportAlias` has reported: a
     /// kept join's leaves' reports become one (M1, `rules.checkBindingCopy`).
     alias_reports: u32 = 0,
@@ -790,6 +810,7 @@ pub const Checker = struct {
     pub fn deinit(self: *Checker) void {
         for (self.diagnostics.items) |d| self.gpa.free(d.message);
         self.diagnostics.deinit(self.gpa);
+        self.binds.deinit(self.gpa);
         self.vars.deinit(self.gpa);
         self.syms.deinit(self.gpa);
         self.plain_reqs.deinit(self.gpa);
@@ -1037,6 +1058,7 @@ pub const Checker = struct {
     }
 
     pub fn replaceFlow(self: *Checker, id: VarId, flow: Flow) void {
+        if (self.binds.items.len > 0) self.bindSees(id, flow.loans);
         self.countLoans(self.flows.items[id].loans, false);
         self.countLoans(flow.loans, true);
         self.flows.items[id] = flow;
@@ -1048,6 +1070,32 @@ pub const Checker = struct {
 
     pub fn flowLive(self: *Checker, id: VarId) bool {
         return self.flows.items[id].status == .live;
+    }
+
+    /// Var `id` takes `loans`: a pending binding of a temporary one of
+    /// them views stands only if `id` is of the binding's block.
+    pub fn bindSees(self: *Checker, id: VarId, loans: []const Loan) void {
+        for (self.binds.items) |*b| {
+            if (b.dead or id == b.root) continue;
+            for (loans) |l| if (l.root == b.root) {
+                if (id < b.block) {
+                    b.dead = true;
+                } else if (std.mem.findScalar(VarId, b.holders.items, id) == null) {
+                    b.holders.append(self.arena(), id) catch {
+                        b.dead = true;
+                    };
+                }
+                break;
+            };
+        }
+    }
+
+    /// `loans` leave the function: no binding of a temporary they view
+    /// outlives them.
+    pub fn bindLeaves(self: *Checker, loans: []const Loan) void {
+        for (self.binds.items) |*b| for (loans) |l| {
+            if (l.root == b.root) b.dead = true;
+        };
     }
 
     /// Add (or remove) `loans` to (from) `loan_counts`.

@@ -583,7 +583,9 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
-        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, l.kind, text, self.vars.items[l.root].ty) });
+        const tail = try bindTail(self, l, holder, text, "; bind it to a name first");
+        try err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it{s}", .{ text, tail });
+        return pendBind(self, l, tail);
     };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
@@ -739,191 +741,130 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
     return diag.boundEach(self.arena(), self.source, binds[0..n]);
 }
 
-/// The fix that binds temporary `l.root`, written as `temp`, to a name
-/// first (`boundFirst`), found where it is made or where `l` is ("" when
-/// it cannot be written so); null when no name bound before its
-/// statement lives as long as the view: one its statement gives as the
-/// value of its block (no `holder`: an arm's, a `break`'s, a block's
-/// tail) or of the function, or one a var declared before that block
-/// holds (`p` in `for` / `p = after`), or one a `defer` before the
-/// statement reads, which runs after the bound name is dropped.
-fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]const u8 {
-    if (self.vars.items[l.root].loop_temp) {
-        // A loop's temporary: the holder is a name of the loop's block.
-        const h = holder orelse return null;
-        if (self.scopes.items.len > 0 and h < self.scopes.items[self.scopes.items.len - 1].start) return null;
-    }
-    if (holder == null and givesValue(self.source, self.vars.items[l.root].decl)) return null;
-    if (self.func.ret_may_view and self.fn_body == .list) {
-        const stmts = self.fn_body.items();
-        if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, self.cur_stmt)) return null;
-    }
-    // The block the temporary's statement is in, where the name is bound.
-    const block = blockStart(self.source, self.vars.items[l.root].decl);
+/// The end of a bind-first error: `clause`, then the binding of
+/// temporary `l.root`, written as `temp`, and its statement
+/// (`boundFirst`), found where it is made or where `l` is (`clause`
+/// alone when it cannot be written so). Nothing where binding it first
+/// is no fix: where the binding would run what the statement may not
+/// (`hoistable`), or a var outside its block holds a view of it, or the
+/// loop's temporary has no holder. What the rest of the function does
+/// with the view decides the rest (`pendBind`).
+fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: []const u8) Error![]const u8 {
+    const root = self.vars.items[l.root];
+    if (root.loop_temp and holder == null) return "";
+    const at = root.decl;
+    // The binding goes on a line of its own above the statement's, which
+    // the statement starts (no `else if`).
+    const stmt = startOf(self, self.cur_stmt);
+    const line = lineStart(self.source, stmt);
+    if (!hoistable(self, self.cur_stmt, at) or lineStart(self.source, at) != line or
+        std.mem.trim(u8, self.source[line..stmt], " \t").len > 0) return "";
+    const block = stmtBlock(self);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
-        if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
+        if (x.root == l.root and id != l.root and id < block) return "";
     };
-    if (holder) |h| if (keptOutside(self, block, self.vars.items[h].name) or deferReads(self, block, self.vars.items[l.root].decl, self.vars.items[h].name)) return null;
-    const ty = self.vars.items[l.root].ty;
-    const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp, ty);
-    return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, ty);
+    const made = try boundFirst(self, at, l.kind, temp, root.ty);
+    const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
+    return std.fmt.allocPrint(self.arena(), "{s}{s}", .{ clause, fix });
 }
 
-/// Whether a line of the block that starts at `block` assigns a var
-/// declared before the block from `name` (`p = after`), or `break`s with
-/// it, which keeps a view `name` holds past the block.
-fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
-    if (name.len == 0) return false;
-    const source = self.source;
-    const own = indentOf(source[block .. std.mem.findScalarPos(u8, source, block, '\n') orelse source.len]) orelse return false;
-    var start: usize = block;
-    while (start < source.len) : (start = (std.mem.findScalarPos(u8, source, start, '\n') orelse source.len) + 1) {
-        const line = source[start .. std.mem.findScalarPos(u8, source, start, '\n') orelse source.len];
-        const n = indentOf(line) orelse continue;
-        if (n < own) break;
-        // A `break` gives its value to what holds the loop it leaves.
-        if (std.mem.startsWith(u8, line[n..], "break ") and diag.usesWord(line[n + 6 ..], name)) return true;
-        const eq = std.mem.find(u8, line[n..], " = ") orelse continue;
-        const target = line[n..][0..eq];
-        const root = target[0 .. std.mem.findAny(u8, target, ".[") orelse target.len];
-        if (!diag.usesWord(line[n + eq + 3 ..], name)) continue;
-        for (self.vars.items) |v| if (v.decl < block and std.mem.eql(u8, v.name, root)) return true;
+/// After an error that ends with `tail` (`bindTail`): its binding
+/// stands only while what the rest of the function does with the view
+/// keeps it in the name's block (`finishBinds`).
+fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
+    if (tail.len == 0 or !self.last_err_kept) return;
+    const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
+    const block = stmtBlock(self);
+    var defers: std.ArrayList(Sexp) = .empty;
+    for (self.scopes.items) |sc| {
+        if (sc.start > block) break;
+        for (sc.defers.items) |d| try defers.append(self.arena(), d.body);
     }
-    return false;
-}
-
-/// Whether the statement on the line at `pos` gives its value to what
-/// holds its block: an arm's (`0 => mk()`), a `break`'s or `return`'s, or
-/// the last of a block whose value is taken; never a loop.
-fn givesValue(source: []const u8, pos: u32) bool {
-    const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
-    var end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
-    const line = source[start..end];
-    var own = indentOf(line) orelse return false;
-    const text = line[own..];
-    if (std.mem.startsWith(u8, text, "break ") or std.mem.startsWith(u8, text, "return ")) return true;
-    if (std.mem.find(u8, source[start..pos], "=> ") != null) return true;
-    if (std.mem.startsWith(u8, text, "for ") or std.mem.startsWith(u8, text, "while ")) return breaksWithValue(source, end, own);
-    while (end < source.len) {
-        const next = end + 1;
-        end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
-        const n = indentOf(source[next..end]) orelse continue;
-        if (n == own) return false;
-        if (n < own) break;
-    }
-    // The block's last statement: a value where the line that opens the
-    // block takes one (`x = if c`, an arm, a `break` or `return`).
-    var at = start;
-    while (at > 0) {
-        const from = if (std.mem.findScalarLast(u8, source[0 .. at - 1], '\n')) |i| i + 1 else 0;
-        const opener = source[from .. at - 1];
-        at = from;
-        const n = indentOf(opener) orelse continue;
-        if (n >= own) continue;
-        const o = opener[n..];
-        // An `else` takes the value its `if` does.
-        if (std.mem.startsWith(u8, o, "else")) {
-            own = n + 1;
-            continue;
+    var b: state.BindPending = .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .root = l.root, .block = block, .defers = defers.items };
+    for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
+        if (x.root == l.root and id != l.root) {
+            try b.holders.append(self.arena(), @intCast(id));
+            break;
         }
-        return std.mem.find(u8, o, "=>") != null or std.mem.find(u8, o, " = ") != null or
-            std.mem.startsWith(u8, o, "break ") or std.mem.startsWith(u8, o, "return ");
-    }
-    return false;
+    };
+    try self.binds.append(self.gpa, b);
 }
 
-/// Whether a `defer` or `errdefer` in scope before the line at `pos`
-/// reads `name`, or a name the block that starts at `block` assigns from
-/// it (`k = ?p` for a `defer print(k.y)`): it runs after a name bound
-/// before the statement is dropped.
-fn deferReads(self: *Checker, block: u32, pos: u32, name: []const u8) bool {
-    if (name.len == 0) return false;
-    const source = self.source;
-    // The names that may hold the view: `name`, and what the block
-    // assigns from it.
-    var names: [8][]const u8 = undefined;
-    names[0] = name;
-    var count: usize = 1;
-    const own = indentOf(source[block .. std.mem.findScalarPos(u8, source, block, '\n') orelse source.len]) orelse return false;
-    var start: usize = block;
-    while (start < source.len and count < names.len) : (start = (std.mem.findScalarPos(u8, source, start, '\n') orelse source.len) + 1) {
-        const line = source[start .. std.mem.findScalarPos(u8, source, start, '\n') orelse source.len];
-        const n = indentOf(line) orelse continue;
-        if (n < own) break;
-        const eq = std.mem.find(u8, line[n..], " = ") orelse continue;
-        const target = line[n..][0..eq];
-        if (!diag.usesWord(line[n + eq + 3 ..], name)) continue;
-        names[count] = target[0 .. std.mem.findAny(u8, target, ".[") orelse target.len];
-        count += 1;
-    }
-    // Each line above `pos` in a scope around it, back to the function's
-    // header: a `defer` there, and the lines of its body.
-    var limit = own;
-    var end: usize = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i else return false;
-    while (end > 0) {
-        const at = if (std.mem.findScalarLast(u8, source[0..end], '\n')) |i| i + 1 else 0;
-        const line = source[at..end];
-        end = if (at > 0) at - 1 else 0;
-        const n = indentOf(line) orelse continue;
-        if (n == 0) break;
-        if (n > limit) continue;
-        limit = n;
-        const text = line[n..];
-        if (!std.mem.startsWith(u8, text, "defer") and !std.mem.startsWith(u8, text, "errdefer")) continue;
-        // The `defer`'s line and the lines indented under it.
-        var stop = at + line.len;
-        while (stop < pos) {
-            const next = stop + 1;
-            const e = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
-            const m = indentOf(source[next..e]) orelse {
-                stop = e;
-                continue;
+/// At the end of a function: each pending binding a var outside its
+/// block took a view through, or that left the function, or whose
+/// holder a `defer` before it reads (the `defer` runs after the bound
+/// name is dropped), is taken off its error, which ends before it.
+pub fn finishBinds(self: *Checker) Error!void {
+    defer self.binds.clearRetainingCapacity();
+    for (self.binds.items) |*b| {
+        if (!b.dead) for (b.holders.items) |h| {
+            const name = self.vars.items[h].name;
+            if (name.len == 0) continue;
+            for (b.defers) |d| if (namesWord(self, d, name)) {
+                b.dead = true;
             };
-            if (m <= n) break;
-            stop = e;
-        }
-        for (names[0..count]) |w| if (diag.usesWord(source[at..stop], w)) return true;
+        };
+        if (!b.dead) continue;
+        for (self.diagnostics.items) |*d| if (d.message.ptr == b.message and d.message.len == b.len) {
+            const cut = try self.gpa.dupe(u8, d.message[0..b.cut]);
+            self.gpa.free(d.message);
+            d.message = cut;
+            break;
+        };
     }
-    return false;
 }
 
-/// Whether a line of the body that starts after `from`, indented past
-/// `own`, `break`s with a value, which leaves the loop with its view.
-fn breaksWithValue(source: []const u8, from: usize, own: usize) bool {
-    var end = from;
-    while (end < source.len) {
-        const next = end + 1;
-        end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
-        const line = source[next..end];
-        const n = indentOf(line) orelse continue;
-        if (n <= own) return false;
-        if (!std.mem.startsWith(u8, line[n..], "break ")) continue;
-        var rest = std.mem.trim(u8, line[n + 6 ..], " ");
-        if (rest.len > 0 and rest[0] == '$') rest = std.mem.trimStart(u8, rest[(std.mem.findScalar(u8, rest, ' ') orelse rest.len)..], " ");
-        if (rest.len > 0 and !std.mem.startsWith(u8, rest, "if ")) return true;
+/// Whether `node` names `name` (a leaf written so).
+fn namesWord(self: *const Checker, node: Sexp, name: []const u8) bool {
+    switch (node) {
+        .src => |leaf| return leaf.pos < self.source.len and std.mem.eql(u8, spanText(self, node), name),
+        .list => {
+            for (node.items()) |c| if (namesWord(self, c, name)) return true;
+            return false;
+        },
+        else => return false,
     }
-    return false;
 }
 
-/// A line's indent; null for a blank line or a comment.
-fn indentOf(line: []const u8) ?usize {
-    const n = line.len - std.mem.trimStart(u8, line, " ").len;
-    return if (n == line.len or line[n] == '#') null else n;
-}
-
-/// Where the block that holds the line at `pos` starts: the line after
-/// the nearest one above it that is indented less.
-fn blockStart(source: []const u8, pos: u32) u32 {
-    const indent = indentOf;
-    var start: usize = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
-    const end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
-    const own = indent(source[start..end]) orelse return @intCast(start);
-    while (start > 0) {
-        const prev = if (std.mem.findScalarLast(u8, source[0 .. start - 1], '\n')) |i| i + 1 else 0;
-        if (indent(source[prev .. start - 1])) |n| if (n < own) return @intCast(start);
-        start = prev;
+/// The first var of the block a binding before the current statement
+/// goes in: the innermost scope the statement does not open.
+fn stmtBlock(self: *const Checker) u32 {
+    const at = startOf(self, self.cur_stmt);
+    var i = self.scopes.items.len;
+    while (i > 0) {
+        i -= 1;
+        const sc = self.scopes.items[i];
+        if (sc.node != .nil and startOf(self, sc.node) >= at) continue;
+        return sc.start;
     }
     return 0;
+}
+
+/// Whether the value made at `pos` in `node` is made each time `node`
+/// runs, once, before anything else may stop it: not in a `while`'s
+/// header (made each pass), a loop's or branch's body, a `match`'s arm,
+/// the right side of `and`, `or`, `??` or `catch`, or a closure, where
+/// a binding before the statement would run it when the statement does
+/// not, or once where it runs it again.
+fn hoistable(self: *const Checker, node: Sexp, pos: u32) bool {
+    if (node != .list) return true;
+    const items = node.items();
+    for (items, 0..) |c, i| {
+        const ext = extent(self, c);
+        if (ext.hi < ext.lo or pos < ext.lo or pos > ext.hi) continue;
+        if (node.isKind(.@"while") or node.isKind(.loop) or node.isKind(.lambda)) return false;
+        const first: usize = if (node.isKind(.@"for")) 4 else 1;
+        const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") or
+            node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
+        if (guards and i != first) return false;
+        return hoistable(self, c, pos);
+    }
+    return true;
+}
+
+/// Where the line holding `pos` starts.
+fn lineStart(source: []const u8, pos: u32) usize {
+    return if (std.mem.findScalarLast(u8, source[0..@min(pos, source.len)], '\n')) |i| i + 1 else 0;
 }
 
 /// The value made in its statement that call `call` views through an
@@ -1040,7 +981,9 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it, so holds the view past the temporary's drop.
     if (holder) |h| if (self.isStmtTemp(h) and self.vars.items[h].name.len > 0) {
         const hv = self.vars.items[h];
-        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first{s}", .{ temp, hv.name, (try bindTemp(self, l, holder, name)) orelse "" });
+        const tail = try bindTail(self, l, holder, name, "; bind the value to a name first");
+        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it{s}", .{ temp, hv.name, tail });
+        try pendBind(self, l, tail);
         if (self.last_err_kept) try note(self, hv.decl, "`{s}` is made before `{s}`, so dropped after it", .{ hv.name, name });
         return;
     };
@@ -1049,9 +992,10 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (self.vars.items[l.root].loop_temp) {
         // A name bound before the loop lives in the loop's block: binding
-        // one is offered only where that outlives the holder (`bindTemp`).
-        const fix = try bindTemp(self, l, holder, name);
-        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}{s}", .{ temp, if (fix != null) "; bind it to a name first" else "", fix orelse "" });
+        // one is offered only where that outlives the holder (`bindTail`).
+        const tail = try bindTail(self, l, holder, name, "; bind it to a name first");
+        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}", .{ temp, tail });
+        try pendBind(self, l, tail);
         if (!self.last_err_kept) return;
         const h = holder orelse return;
         const hv = self.vars.items[h];
@@ -1059,20 +1003,25 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
         return;
     }
     if (!is_view) if (walkerOf(self, holder)) |walker| {
-        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, (try bindTemp(self, l, holder, name)) orelse "" });
+        const tail = try bindTail(self, l, holder, name, "; bind it to a name first");
+        try err(self, l.pos, "the {s} would view {s} after it is dropped{s}", .{ walker, temp, tail });
+        return pendBind(self, l, tail);
     };
     if (is_view) {
         // A value made in it that it views is bound before it
         // (`t1 = mk()`, `t = wid(!t1)`).
-        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first{s}", .{ name, name, name, (try bindTemp(self, l, holder, name)) orelse "" });
+        const clause = try std.fmt.allocPrint(self.arena(), "; bind `{s}` to a name first", .{name});
+        const tail = try bindTail(self, l, holder, name, clause);
+        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs{s}", .{ name, name, tail });
+        try pendBind(self, l, tail);
     } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
         try reportMadeLeaf(self, l.pos, temp, m);
     } else {
         // Where no name bound before the statement would outlive the
         // view, binding it is no fix, and none is offered.
-        const fix = try bindTemp(self, l, holder, name);
-        const bind = if (fix != null) "; bind the value to a name first" else "";
-        try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it{s}{s}", .{ temp, bind, fix orelse "" });
+        const tail = try bindTail(self, l, holder, name, "; bind the value to a name first");
+        try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it{s}", .{ temp, tail });
+        try pendBind(self, l, tail);
     }
     if (!self.last_err_kept) return;
     const h = holder orelse return;

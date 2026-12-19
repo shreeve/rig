@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """test/hints.py RIG FILE [--case NAME] [--allow FILE] [--run EXPECT]
-[--list] [--show], or RIG --count TREE[,TREE] [--allow FILE]: every fix
-an error's message offers compiles.
+[--list] [--show], or RIG --count TREE[,TREE] [--allow FILE]: a hint
+never suggests code that is rejected or that behaves differently. Every
+fix an error's message offers compiles, and a binding that compiles
+runs and ends.
 
 A message offers a fix as backticked code after a word that offers it
 (`write`, `use`, `declare the place`, `bind`, ...), after a clause that
@@ -35,7 +37,9 @@ the fix-it table are applied by test/rig.rip's `checkFixesApply`, and
 only counted here.
 
 With --run, each fix that compiles must also run sanitizer-clean, in
-debug and with --release, and print EXPECT; --show prints each fix's
+debug and with --release, and print EXPECT (test/rig.rip passes the
+output of a case's fixed twin, `test "NAME fixed"`); a binding that
+compiles must end within RUN_LIMIT seconds, or it is wrong; --show prints each fix's
 rewritten lines. `test/rig.rip` runs this on every `fail` case whose
 message offers a fix; with RIG_HINTS_LOG set, each run appends its
 counts and items to that file as a JSON line. Exits 1, listing each
@@ -79,6 +83,11 @@ def offered(msg):
 # Code that is no fix of its own: a template (`...`), a lone sigil or
 # keyword; or code that names a placeholder the program does not have
 # (`?T`, `!c.set(v)`, `Type.x`, `value`, a name of a letter or two).
+# How long a fixed program may run (--run, and each binding): one that
+# runs longer never ends, as a `while` whose header's value is bound
+# before it may not.
+RUN_LIMIT = 60
+
 TEMPLATE = re.compile(r'\.\.\.|…|^[?!*^~<+>&%-]+$|^(catch|not|and|or|raw|pub|else)$')
 PLACEHOLDER = re.compile(r'[A-Z]|[a-z]{1,2}|Type|value|key')
 KEYWORDS = set('if else for in as match matches and or not fun sub obj enum error api type use pub return break '
@@ -329,8 +338,10 @@ def apply(lines, at, col, how, g, msg=''):
                 return None
             text = lines[at - 1]
             lead = text[:indent(text)]
-        if re.match(r'\s*(else|elif)\b', text) or '=>' in text:
+        if 'bind' not in g and (re.match(r'\s*(else|elif)\b', text) or '=>' in text):
             return None  # a branch or an arm, which nothing goes before
+        # A binding the message wrote goes before the line as written,
+        # an `else` or an arm's too, where the check finds it wrong.
         # Each binding on a line of its own, the innermost first.
         binds = g['bind'].split(', then ') if 'bind' in g else ['hint_tmp = ' + g['temp']]
         for k, b in enumerate(binds):
@@ -732,13 +743,20 @@ def main():
                     then = attempt(lines, after, int(l), int(c), *nxt, t.strip())
                     if then is not None and then[2][0] == 'ok':
                         why += f' (it compiles with `{shown(*nxt)}` too)'
-            if verdict == 'ok' and expect is not None:
+            # A fix that compiles runs as the program would: where the case
+            # says what that prints (--run), it prints it; a binding, which
+            # moves where a value is made, at least ends.
+            if verdict == 'ok' and (expect is not None or (how == 'bind' and not after)):
                 env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(work, 'out'))
                 with open(target, 'w') as out:
                     out.write('\n'.join(lines))
-                for mode in ([], ['--release']):
-                    r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
-                    if r.returncode != 0 or r.stdout != expect:
+                for mode in ([], ['--release']) if expect is not None else ([],):
+                    try:
+                        r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=RUN_LIMIT)
+                    except subprocess.TimeoutExpired:
+                        verdict, why = 'wrong', f'runs {mode or "debug"}: still running after {RUN_LIMIT} s'
+                        break
+                    if expect is not None and (r.returncode != 0 or r.stdout != expect):
                         verdict, why = 'wrong', f'runs {mode or "debug"}: status {r.returncode}, {r.stdout!r}, want {expect!r}: {r.stderr[-300:]}'
                         break
             if verdict == 'wrong' and shown(how, g) in allow:
