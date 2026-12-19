@@ -842,9 +842,10 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (self.vars.items[l.root].loop_temp) {
         // A name bound before the loop lives in the loop's block: the
-        // line is offered only where that outlives the holder.
+        // line is offered only where that outlives the holder, a name
+        // of the same block.
         const block = if (self.scopes.items.len > 0) self.scopes.items[self.scopes.items.len - 1].start else 0;
-        const line = if (holder == null or holder.? >= block) try boundFirst(self, l.pos, name) else "";
+        const line = if (holder != null and holder.? >= block) try boundFirst(self, l.pos, name) else "";
         try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end; bind it to a name first{s}", .{ temp, line });
         if (!self.last_err_kept) return;
         const h = holder orelse return;

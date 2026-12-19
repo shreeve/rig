@@ -649,9 +649,11 @@ sub main()
 a view of the temporary `mk()` outlives the loop, which drops it at its end
 ```
 
-Bind the value to a name first, `path = mk()`, then `for p in
-?path.pts`, or keep a copy, `last = +p` of a `last: Pt`. 0.7.5 accepted
-the program and kept a pointer into the header's temporary. Nothing in
+The same holds for a view returned, stored in a field or a List,
+given to a `keeps` call, or left with by `break`. Bind the value to a
+name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
+`last = +p` of a `last: Pt`. 0.7.5 (and, in a generic body, 0.7.2 on)
+accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
 
 ## `os.exit` never returns
