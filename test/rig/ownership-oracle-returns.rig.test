@@ -862,7 +862,10 @@ fail "oracle return of a match binding kept in a local, then as one of several r
     print(p, q)
 
 fail "oracle return of a bare local in an object", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   obj Holder[T]
     x: ?T
 
@@ -875,7 +878,10 @@ fail "oracle return of a bare local in an object", "a view of `s` is kept here, 
     print(pick(?z, String("a")).x)
 
 fail "oracle return of a bare local as a view", "cannot return a view of `s`, which belongs to this function", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   fun pick[T](d: ?T, mk: T) -> ?T from d
     s = <mk
     return s
@@ -1019,7 +1025,10 @@ test "oracle return of a match binding of a parameter's view put into a Map", "a
 # one, is viewed there too (Core s4).
 
 fail "oracle return of a bare local stored in a field", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   obj Holder[T]
     x: ?T
 
@@ -1034,7 +1043,10 @@ fail "oracle return of a bare local stored in a field", "a view of `s` is kept h
     print(pick(?z, String("a")).x)
 
 fail "oracle return of a bare local kept in a name declared a view", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   fun pick[T](d: ?T, mk: T) -> ?T from d
     s = <mk
     k: ?T = s

@@ -2878,7 +2878,7 @@ const Lowerer = struct {
             .clone => {
                 const operand = ir.Clone.operand(e);
                 const t = try self.temp(try self.typeOf(e), pos);
-                self.f.vars.items[t].clone_t = true;
+                self.f.vars.items[t].made_t = true;
                 const p = try self.place(operand) orelse {
                     // `+mk()`: a new owner of what the temporary holds.
                     const m = try self.eval(operand, .read, null) orelse return abstain("a clone of a constant");
@@ -4621,6 +4621,7 @@ const Lowerer = struct {
             if (!isArgVar(v, recv_vars.items, spans.items, reads.items, moves.items)) continue;
             if (std.mem.findScalar(VarId, kept.items, v) == null and std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
         };
+        if (sig == null and typed_gains and gains.items.len > 0) try untypedArgs(self, &no_store, recv_vars.items, spans.items, reads.items, moves.items);
         const rt = try self.typeOf(e);
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
@@ -4632,6 +4633,9 @@ const Lowerer = struct {
         };
         if (task_wait) if (result) |rv| {
             self.f.vars.items[rv].waited = true;
+        };
+        if (elem_from == null and taken == null) if (result) |rv| {
+            self.f.vars.items[rv].made_t = true;
         };
         // What the result carries, or each of several results (Core s7,
         // per result). A task keeps every loan its call was given, until
@@ -5772,16 +5776,20 @@ fn sameErased(a: Sexp, b: Sexp) bool {
     };
 }
 
-/// Whether `v` is a `+x` of a value of a type parameter's type: a new
-/// owner of what `x` sees, or for a `T` that is a view the same view, so
-/// like a `T` bounded `Copy` (`finish`) it carries what the `T`s it was
-/// made of carry and no loan on the place `x` stands in, since a generic
-/// body makes a `T` only of a `T` (Core s7). Only a clone: a copy of a
-/// binding that sees a payload where it stands (`return v` of a `match
-/// lv.o` binding) still points into that payload (g25,
+/// Whether `v` is a value of a type parameter's type the body made, a
+/// `+x` or a call's result: a new owner of what it was made of, or for
+/// a `T` that is a view the same view, so like a `T` bounded `Copy`
+/// (`finish`) it carries what the `T`s it was made of carry and no loan
+/// on the place it was made from, since a generic body makes a `T` only
+/// of a `T` (Core s7). A callee given a view of a place here makes a `T`
+/// that views that place only at an instance whose `T` holds such a
+/// view, which the compiler rejects and the oracle abstains on
+/// (`plainInstance`). Not a copy: a binding that sees a payload where it
+/// stands (`return v` of a `match lv.o` binding), and a copy of it,
+/// still point into that payload (g25,
 /// docs/history/records/2026-12/g25-generic-view-param.md).
 fn ownedTypeVarValue(v: core.Var) bool {
-    return v.clone_t and v.kind == .owning;
+    return v.made_t and v.kind == .owning;
 }
 
 /// Whether a call's store into place `p` is one a generic body leaves to
@@ -5833,4 +5841,20 @@ fn closureCallerOnly(self: *Lowerer, parts: []const VarId) Error!bool {
         if (pv.kind == .write_view and !try typeVarHolds(self, pv.ty)) return false;
     }
     return true;
+}
+
+/// Into `no_store`, a built-in's arguments whose type holds no type
+/// parameter, for a call that stores only where views come through type
+/// parameters (`typeVarStores`): such a place holds only `T`s, and a
+/// built-in stores there only what its signature gives as a `T`, so an
+/// argument of a view type of its own (`extend_from_bytes(s)` with
+/// `s: ?String`) is copied, not kept. A declared function, an API's
+/// method or a function value says what it keeps (`no_store`'s own
+/// list), and keeps that (`put[T: Sets](x: !T, t: ?String)`).
+fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const VarId, spans: []const Lowerer.ArgSpan, reads: []const VarId, moves: []const VarId) Error!void {
+    for ([_][]const VarId{ reads, moves }) |g| for (g) |v| {
+        if (!Lowerer.isArgVar(v, recv, spans, reads, moves)) continue;
+        if (self.ctx.typeInfo(self.f.vars.items[v].ty).has_type_var) continue;
+        if (std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
+    };
 }

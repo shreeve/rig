@@ -92,10 +92,11 @@ pub const Var = struct {
     drop_reads: bool,
     hidden: bool = false,
     param: bool = false,
-    /// A `+x` of a value of a type parameter's type: a new owner, or for
-    /// a view `T` the same view, never one of the place `x` stands in
-    /// (lower.zig `ownedTypeVarValue`).
-    clone_t: bool = false,
+    /// A value the body made, a `+x` or a call's result, that may be of
+    /// a type parameter's type: a new owner of what it was made of, never
+    /// a view of the place it was made from (lower.zig
+    /// `ownedTypeVarValue`).
+    made_t: bool = false,
     /// In a closure's body: what the closure captured, which its
     /// environment holds for the closure's life.
     capture: bool = false,

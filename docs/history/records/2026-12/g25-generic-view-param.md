@@ -83,17 +83,36 @@ many locals, calls or holders the view passes through (CORE sentence 7).
   - So the payload, the binding and a by-value parameter carry the caller's
     loan, and C6 rejects the clause.
 - **Oracle** (`test/oracle/lower.zig`, `ownedTypeVarValue`).
-  - A `+x` of a `T` carries what its `T`s carried, and no loan on a local
-    holder, as a `T: Copy` value already did.
-  - A generic body makes a `T` only from a `T`.
-  - This keeps `+x` with `from a, mk` accepted.
-  - It applies to the clone only. A copy of a binding that sees a payload
-    where it stands still points into that payload. An example is
-    `return v` of a `match lv.o` binding with `lv = ?l`, which C5 rejects
-    (test/rig/ownership-oracle-returns.rig.test).
-  - A first draft applied the rule to every owning `T` value. The suite's
-    stated C5 verdicts caught that, and the case was added to the
-    sweep's notes.
+  - A `T` the body makes, a `+x` or a call's result, carries what its
+    `T`s carried, and no loan on the place it was made from, as a
+    `T: Copy` value already did. A generic body makes a `T` only from a
+    `T`.
+  - This keeps `+x` with `from a, mk` accepted, and a call's `T` result
+    (`f(x)` of an owned closure `f: *fun(T) -> R`, `id(?item)`) carries
+    no loan on the callee or the place it was given a view of.
+  - It does not apply to a copy. A binding that sees a payload where it
+    stands still points into that payload, and so does a copy of it. An
+    example is `return v` of a `match lv.o` binding with `lv = ?l`,
+    which C5 rejects (test/rig/ownership-oracle-returns.rig.test).
+  - The suite caught both ways to get this wrong:
+    - applied to every owning `T`, the stated C5 verdicts of those
+      returns failed;
+    - applied to the clone only, 5 programs the compiler accepts were
+      rejected (an owned closure's `R`, a `K` from `id(?item)`).
+  - A callee given a view of a place here makes a `T` that views that
+    place only at an instance whose `T` holds such a view. The compiler
+    rejects that instance, and the oracle abstains on it, as with the
+    carve-out below.
+- **Oracle, built-ins** (`untypedArgs`). A built-in called on a place
+  whose views come only through type parameters stores there only what
+  its signature gives as a `T`. So an argument of a view type of its own
+  (`!xs.extend_from_bytes(s)` with `s: ?String`) is copied, not kept.
+  A declared function, an API's method or a function value says what it
+  keeps, and keeps that (`put[T: Sets](x: !T, t: ?String)` stays
+  rejected).
+- **Stated verdicts.** The 4 "oracle return of a bare local" tests
+  (`s = <mk; return s` with `from d`) now state C6 instead of C5. Both
+  hold, and the oracle meets C6 first, at the return.
 
 - **Oracle** (`test/oracle/lower.zig` `typeVarStores`, `flow.zig`
   `callerLoans`).
@@ -186,7 +205,7 @@ rather than at what the local holds. A `+x` of a `T` cannot do that:
 - A binding that sees a payload where it stands (`.some(x)` under
   `match w.o`), and any copy of it, is a view of that payload and points
   into it. It keeps the rule it had, and `ownedTypeVarValue` leaves it out
-  (`core.Var.clone_t` marks only a clone).
+  (`core.Var.made_t` marks only a clone or a call's result).
 
 The rule is about where a `T` points, not about whether it holds views.
 - **An owned wrapper with view contents.** In
@@ -264,6 +283,12 @@ and their 4 `Int` instances) and 188 `test` (the 75 safe neighbours, the
 58 named owned `T`s, the 45 safe extra, the 6 safe instances, the 4
 named `Int` copies). The oracle's rejections of them are in
 test/oracle/rejections.
+
+**The allowlists.** The oracle now rejects 42 bodies the compiler
+rejected alone, so they leave test/oracle/differences (all `ref-gap`,
+most of them "a generic body tracks no view in a value of a type
+parameter's type") and join test/oracle/rejections, with the new file's
+178. No difference was added.
 
 ## Lessons
 

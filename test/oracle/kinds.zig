@@ -222,7 +222,7 @@ pub const Kinds = struct {
         // In a generic body a value reaching a type parameter that may
         // be a view holds what that parameter's instance views: a `T`
         // read through any view of it carries that view's loans (Core
-        // s7; g25 in docs/history/records/2026-12/held-header-loan.md).
+        // s7; docs/history/records/2026-12/g25-generic-view-param.md).
         const typed_views = self.generic and !narrowed and kind != .plain and try self.reachesViewVar(ty);
         const info: Info = .{
             .kind = kind,

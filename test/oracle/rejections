@@ -6349,3 +6349,11 @@ test/reject/ownership/generic_held_g25_vpstr_store_nestmoved17.rig pick
 test/reject/ownership/generic_held_g25_vpstr_store_nestmoved20.rig pick
 test/reject/ownership/generic_held_g25_vpstr_store_nestmoved3.rig pick
 test/reject/ownership/generic_held_g25_vpstr_store_objcall2.rig pick
+test/reject/probes/rev215-a04_closure_local.rig pick
+test/reject/probes/rev255-f11_generic_mk_store.rig fill
+test/reject/probes/rev255-q07_generic_swap_self.rig Bag.take_all
+test/reject/probes/seam3-review1-d02_gen_closure_box.rig mk
+test/reject/probes/seam3-review1-d04_gen_struct_closure.rig mk
+test/reject/probes/seam3-review1-d08_gen_opt_closure.rig mk
+test/reject/probes/seam3-review1-e12_gen_vec_cell_string_base.rig keep
+test/reject/probes/seam3-review1-j02_gen_cell_set_vec.rig stash
