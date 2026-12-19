@@ -744,7 +744,8 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
 /// statement lives as long as the view: one its statement gives as the
 /// value of its block (no `holder`: an arm's, a `break`'s, a block's
 /// tail) or of the function, or one a var declared before that block
-/// holds (`p` in `for` / `p = after`).
+/// holds (`p` in `for` / `p = after`), or one a `defer` before the
+/// statement reads, which runs after the bound name is dropped.
 fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]const u8 {
     if (holder == null and givesValue(self.source, self.vars.items[l.root].decl)) return null;
     if (self.func.ret_may_view and self.fn_body == .list) {
@@ -756,7 +757,7 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
-    if (holder) |h| if (keptOutside(self, block, self.vars.items[h].name)) return null;
+    if (holder) |h| if (keptOutside(self, block, self.vars.items[h].name) or deferReads(self, block, self.vars.items[l.root].decl, self.vars.items[h].name)) return null;
     const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
     return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp);
 }
@@ -800,6 +801,61 @@ fn givesValue(source: []const u8, pos: u32) bool {
         if (n <= own) return n < own;
     }
     return true;
+}
+
+/// Whether a `defer` or `errdefer` in scope before the line at `pos`
+/// reads `name`, or a name the block that starts at `block` assigns from
+/// it (`k = ?p` for a `defer print(k.y)`): it runs after a name bound
+/// before the statement is dropped.
+fn deferReads(self: *Checker, block: u32, pos: u32, name: []const u8) bool {
+    if (name.len == 0) return false;
+    const source = self.source;
+    // The names that may hold the view: `name`, and what the block
+    // assigns from it.
+    var names: [8][]const u8 = undefined;
+    names[0] = name;
+    var count: usize = 1;
+    const own = indentOf(source[block .. std.mem.findScalarPos(u8, source, block, '\n') orelse source.len]) orelse return false;
+    var start: usize = block;
+    while (start < source.len and count < names.len) : (start = (std.mem.findScalarPos(u8, source, start, '\n') orelse source.len) + 1) {
+        const line = source[start .. std.mem.findScalarPos(u8, source, start, '\n') orelse source.len];
+        const n = indentOf(line) orelse continue;
+        if (n < own) break;
+        const eq = std.mem.find(u8, line[n..], " = ") orelse continue;
+        const target = line[n..][0..eq];
+        if (!diag.usesWord(line[n + eq + 3 ..], name)) continue;
+        names[count] = target[0 .. std.mem.findAny(u8, target, ".[") orelse target.len];
+        count += 1;
+    }
+    // Each line above `pos` in a scope around it, back to the function's
+    // header: a `defer` there, and the lines of its body.
+    var limit = own;
+    var end: usize = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i else return false;
+    while (end > 0) {
+        const at = if (std.mem.findScalarLast(u8, source[0..end], '\n')) |i| i + 1 else 0;
+        const line = source[at..end];
+        end = if (at > 0) at - 1 else 0;
+        const n = indentOf(line) orelse continue;
+        if (n == 0) break;
+        if (n > limit) continue;
+        limit = n;
+        const text = line[n..];
+        if (!std.mem.startsWith(u8, text, "defer") and !std.mem.startsWith(u8, text, "errdefer")) continue;
+        // The `defer`'s line and the lines indented under it.
+        var stop = at + line.len;
+        while (stop < pos) {
+            const next = stop + 1;
+            const e = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
+            const m = indentOf(source[next..e]) orelse {
+                stop = e;
+                continue;
+            };
+            if (m <= n) break;
+            stop = e;
+        }
+        for (names[0..count]) |w| if (diag.usesWord(source[at..stop], w)) return true;
+    }
+    return false;
 }
 
 /// A line's indent; null for a blank line or a comment.
