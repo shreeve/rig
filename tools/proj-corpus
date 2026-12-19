@@ -35,6 +35,11 @@
 # was written for both sides, 1 when some are missing; reading the changes
 # against the gate's bar is the reader's.
 set -u
+# The corpus has about 100k rows (100,247) and a slice about 100, so a run
+# under these is wrong: a fetch or a join that lost its input. Decision 2:
+# every comparison a gate defines runs, or the gate fails.
+MIN_ROWS=${PROJ_CORPUS_MIN_ROWS:-100000}
+MIN_SLICE_ROWS=${PROJ_CORPUS_MIN_ROWS:+1}; MIN_SLICE_ROWS=${MIN_SLICE_ROWS:-50}
 CORPUS_SHA=c03dd70fffaf3327accde8dc1d58a47c141a86e8aee04eb78cebe23c8f09b883
 CORPUS_URL=https://github.com/shreeve/rig/releases/download/v0.7.4/projection-corpus-v0.7.4.jsonl.gz
 N=1000 T=10m K= L=rig:proj GZ=
@@ -55,7 +60,7 @@ K=${K:-$N}
 abs() { (cd "$(dirname "$1")" && echo "$PWD/$(basename "$1")"); }
 OUT=$1 BASE=$(abs "$2") HEAD=$(abs "$3")
 TOOLS=$(cd "$(dirname "$0")/../docs/history/records/2026-12/projection/tools" && pwd) || exit 2
-for b in "$BASE" "$HEAD"; do [[ -x $b ]] || { echo "proj-corpus: $b is not an executable" >&2; exit 2; }; done
+for b in "$BASE" "$HEAD"; do [[ -f $b && -x $b ]] || { echo "proj-corpus: $b is not an executable" >&2; exit 2; }; done
 command -v ripsaw >/dev/null || { echo "proj-corpus: ripsaw is not on PATH" >&2; exit 2; }
 mkdir -p "$OUT/corpus" "$OUT/base" "$OUT/head" && OUT=$(cd "$OUT" && pwd) || exit 2
 sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
@@ -74,7 +79,9 @@ if [[ ! -s $C ]]; then
   [[ $got == "$CORPUS_SHA" ]] || { echo "proj-corpus: $GZ has SHA-256 $got, not $CORPUS_SHA" >&2; exit 1; }
   gzip -dc "$GZ" > "$C.part" && mv "$C.part" "$C" || exit 1
 fi
-echo "corpus: $(wc -l < "$C" | tr -d ' ') rows, SHA-256 $CORPUS_SHA"
+rows=$(wc -l < "$C" | tr -d ' ')
+((rows >= MIN_ROWS)) || { echo "proj-corpus: $C has $rows rows, under $MIN_ROWS" >&2; exit 1; }
+echo "corpus: $rows rows, SHA-256 $CORPUS_SHA"
 echo "base: $BASE ($("$BASE" --version 2>&1 | head -1))"
 echo "head: $HEAD ($("$HEAD" --version 2>&1 | head -1))"
 
@@ -90,9 +97,9 @@ ripsaw run -l "$L" -n "$K" -t "$T" -- sh -c '
 echo "ripsaw: exit $?"
 
 # Join and compare.
-python3 - "$OUT" "$TOOLS" "$K" <<'EOF'
+python3 - "$OUT" "$TOOLS" "$K" "$MIN_SLICE_ROWS" "$N" <<'EOF'
 import sys, os, re, json, glob, collections, subprocess
-out, tools, K = sys.argv[1], sys.argv[2], int(sys.argv[3])
+out, tools, K, MIN_SLICE_ROWS, N = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
 C = f'{out}/corpus/all.jsonl'
 def join(arm):
     V, have = {}, set()
@@ -121,6 +128,7 @@ for l in open(C):
 corr = {x['id']: x['corrected'] for x in json.load(open(f'{tools}/corrections.json'))['rows']}
 ids = [i for i in order if i in B and i in H]
 print(f'rows checked by both: {len(ids)}' + (f' (base only {len(set(B) - set(H))}, head only {len(set(H) - set(B))})' if set(B) != set(H) else ''))
+if len(ids) < MIN_SLICE_ROWS * K: print(f'proj-corpus: compared {len(ids)} rows, under {MIN_SLICE_ROWS * K} for {K} slices'); sys.exit(1)
 for a, V in (('base', B), ('head', H)):
     c = collections.Counter(kind(V[i]) for i in ids)
     print(f'{a}: accepted {c["OK"]}, rejected {len(ids) - c["OK"]} (OWN {c["OWN"]}, MARK {c["MARK"]}, CRASH {c["CRASH"]})')
@@ -141,12 +149,13 @@ for (a, b), n in sorted(tr.items()): print(f'  {a} -> {b}: {n}')
 for x in ch:
     e = x['head_errs'] or x['base_errs']
     print(f"  {x['id']}  {x['base']} -> {x['head']}  want {x['want_proj']}  {e[0][0] if e else ''}: {e[0][1][:160] if e else ''}")
-J = {}
+J = {}; jfail = []
 for a in ('base', 'head'):
-    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json'], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json', '--share', str(0.99 if K == N else MIN_SLICE_ROWS * K / len(R))], capture_output=True, text=True)  # a dry run's share is its slices' minimum
     open(f'{out}/judge-{a}.txt', 'w').write(p.stdout + p.stderr); J[a] = p.stdout.splitlines()
+    if p.returncode: jfail.append(a); print(f'proj-corpus: judge.py failed for {a}: {(p.stdout + p.stderr).strip().splitlines()[-1]}')
 d = [f'  - {l}' for l in J['base'] if l not in J['head']] + [f'  + {l}' for l in J['head'] if l not in J['base']]
 print(f'judge.py --proj --corrections: {"the same" if not d else f"{len(d)} lines differ (- base, + head)"}')
 print('\n'.join(d))
-sys.exit(1 if any(miss.values()) else 0)
+sys.exit(1 if any(miss.values()) or jfail else 0)
 EOF
