@@ -336,8 +336,8 @@ ON_RESULTS = None
 
 def run_shard(name, entries, ripsaw_args, results_dir):
     """Run jobs `entries` ([(id, job)]) as one Ripsaw task; their results.
-    With --resume, a shard whose every job has a result from an earlier
-    run of the same jobs is not run again."""
+    With --resume, a shard whose every job passed in an earlier run of
+    the same jobs is not run again."""
     shard = os.path.join(results_dir, name + ".jsonl")
     out = os.path.join(results_dir, name + ".results")
     text = "".join(json.dumps({"id": jid, "job": job}) + "\n" for jid, job in entries)
@@ -349,7 +349,7 @@ def run_shard(name, entries, ripsaw_args, results_dir):
             for line in f:
                 d = json.loads(line)
                 got[d["id"]] = d
-        if same and all(jid in got for jid, _ in entries):
+        if same and all(jid in got and got[jid]["ok"] for jid, _ in entries):
             if ON_RESULTS:
                 ON_RESULTS(got)
             return got, 0.0
