@@ -669,7 +669,9 @@ fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b
 # that is not made; the owner leaf is named, never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
 # Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
 # `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
-# forms); PR C restores the short form.
+# forms); PR C restores the short form. Open Low L2 (PR B's review, m20):
+# "may give `dflt`" leaves out `p`, though the fix puts `?p` on it; both
+# fixes compile.
 fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?p` and `?dflt` to view it, or `+p` and `+dflt` to clone it"
   enum Lookup
     found(p: String)

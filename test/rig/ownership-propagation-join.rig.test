@@ -305,7 +305,7 @@ fail "`+` over a join of two made values of a type with no clone: drop the `+`",
     print("x", x.n)
 
 # PR B. M3's fix for a kept join of a view and a made value compiles: `+`
-# clones the view leaf and takes the made one.
+# clones the value chosen, and a made one's temporary drops.
 test "M3's fix: `+` over a join of a read view and a made value", ''', release: true
   ay
   made
@@ -1727,7 +1727,7 @@ test "`+` of a path from a mixed join clones the field", "made ay", release: tru
     x = +(a if c else mk()).name
     print(x, a.name)
 
-test "`+(mk_opt() ?? d)` takes the found value or clones `d`", "hit dee\ndee dee", release: true
+test "`+(mk_opt() ?? d)` clones the found value or `d`", "hit dee\ndee dee", release: true
   obj R
     name: String
 
@@ -2360,10 +2360,10 @@ fail "b7b bare: a header-bound name kept beside a view", "`x` is for use: the `a
     o = none
     print(k.name)
 
-# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+` of
-# a value made in its statement is taken only where a binding takes it
-# whole (`x = +mk()`); in every temporary position the value is cloned and
-# both are dropped at the statement's end, as before B. Each row runs
+# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+`
+# of a value made in its statement clones it, and both are dropped at the
+# statement's end, as before B, in every temporary position (`+` always
+# clones: the owner, 2026-12-18). Each row runs
 # under sanitize (a leak or a double drop fails it) and --release.
 test "`+` of a made value as an argument drops it once", "E.bad(msg: "t")\nabc", release: true
   error E
@@ -2684,10 +2684,10 @@ test "`+` of a made value as a `for` source drops it once", "7", release: true
     for x in +mkl()
       print(x)
 
-# `+` over `??` and `catch` is `+` on each leaf too where a binding takes
-# it whole (review M1): an owned optional or result is cloned, a value
-# made there taken (`+o ?? mk()`), each dropped once.
-test "`+` over `??` and `catch` takes the made leaf and clones the owned one", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
+# `+` over `??` and `catch` clones the value chosen, as `+` on each leaf
+# does (review M1): an owned optional's value, a result, or a value made
+# there (`+(o ?? mk())`), each dropped once.
+test "`+` over `??` and `catch` clones the value chosen, made or owned", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
   error E
     bad
 
@@ -2781,3 +2781,822 @@ test "`+` of a made value as a join with a made leaf, both branches drops it onc
     show(true)
     show(false)
 
+# ---- exactly once (the owner's merge condition 1, 2026-12-19)
+#
+# A `?` or `+` over a whole join and one on each branch are the same
+# program, and only the branch chosen runs, once: nothing of a branch not
+# chosen is evaluated, cloned or dropped. Each leaf is a call that prints
+# when it runs (`see`, `mk`), and `P`'s `drop` prints, so the output
+# counts every evaluation and every drop. Rig has no mutable globals and
+# no clone hook (a type with a `drop` body has no clone), so a clone is
+# shown by its owner outliving the original's reassignment (`qa = ...`
+# after `j = +...`), by the sanitizer (a clone dropped twice, or never,
+# fails the case), and by the `code` cases below: one clone, around the
+# value chosen. Each case runs under the sanitizer and with --release.
+#
+# The whole spelling and the per-branch one run in one program and print
+# the same lines. Block forms (`if`, `match`, a loop's `break` values)
+# have only the per-branch spelling until `?if`, `?match` and `?loop`
+# parse (PR C, ownership-propagation-blocks); `e?` has one value leaf, so
+# its two spellings are one.
+
+# An `if` value. On main the mixed joins (`mk("m") if c else see(b)`) are
+# type errors ("incompatible types `P` and `?P`").
+test "exactly once: an `if` value, bare, `?` and `+`, used and kept, whole and per branch", ''', release: true
+  whole true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  eval qa
+  copy qa
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  each true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  eval qa
+  copy qa
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  whole false
+  eval b
+  bare b
+  eval b
+  view b
+  make n
+  copy n
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  each false
+  eval b
+  bare b
+  eval b
+  view b
+  make n
+  copy n
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  sub whole(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    print("bare", (mk("m") if c else see(b)).name)
+    print("view", ?(mk("m") if c else see(b)).name)
+    print("copy", (+(seeq(qa) if c else mkq("n"))).name)
+    k = ?(see(a) if c else b)
+    j = +(seeq(qa) if c else mkq("n"))
+    qa = Q(name: String("qa2"))
+    o = mk("m") if c else mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub each(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    print("bare", (mk("m") if c else see(b)).name)
+    print("view", (?mk("m") if c else ?see(b)).name)
+    print("copy", (+seeq(qa) if c else +mkq("n")).name)
+    k = ?see(a) if c else ?b
+    j = +seeq(qa) if c else +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = mk("m") if c else mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub main()
+    a = P(name: String("a"))
+    for c in [true, false]
+      print("whole", c)
+      whole(?a, c)
+      print("each", c)
+      each(?a, c)
+
+# Block forms: a block `if`, a `match` and a loop's `break` values, with
+# `?`, `+` or nothing on each leaf. The loop turns twice before it breaks;
+# its `break` value runs once. Accepted on main too: a guard.
+test "exactly once: a block `if`, a `match` and a loop's `break` values", ''', release: true
+  block if true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  match true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  loop true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  block if false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  match false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  loop false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  sub blockif(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    k = if c
+      ?see(a)
+    else
+      ?b
+    j = if c
+      +seeq(qa)
+    else
+      +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = if c
+      mk("m")
+    else
+      mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub matches(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    n = 0 if c else 1
+    k = match n
+      0 => ?see(a)
+      _ => ?b
+    j = match n
+      0 => +seeq(qa)
+      _ => +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = match n
+      0 => mk("m")
+      _ => mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub loops(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    i = 0
+    k = loop
+      i += 1
+      if i < 3
+        continue
+      if c
+        break ?see(a)
+      break ?b
+    j = loop
+      if c
+        break +seeq(qa)
+      break +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = loop
+      if c
+        break mk("m")
+      break mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub main()
+    a = P(name: String("a"))
+    for c in [true, false]
+      print("block if", c)
+      blockif(?a, c)
+      print("match", c)
+      matches(?a, c)
+      print("loop", c)
+      loops(?a, c)
+
+# `??` (its left always runs, once; its right only when the left is
+# `none`) and `catch` (its handler only on an error), whole and per
+# branch. `catch`'s left is a fallible call, which takes no `?`, so its
+# per-branch spelling puts the `?` on the handler alone. Accepted on main
+# too (PR A): a guard.
+test "exactly once: `??` and `catch`, bare, `?` and `+`, used and kept, whole and per branch", ''', release: true
+  whole true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  copy m
+  look
+  make m
+  make m
+  kept a m m qb2
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  kept m
+  drop m
+  drop m
+  drop b
+  each true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  copy m
+  look
+  make m
+  make m
+  kept a m m qb2
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  kept m
+  drop m
+  drop m
+  drop b
+  whole false
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  eval qb
+  copy qb
+  look
+  eval b
+  make m
+  eval qb
+  make m
+  make n
+  kept b qb n qb2
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  make n
+  kept n
+  drop n
+  drop n
+  drop b
+  each false
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  eval qb
+  copy qb
+  look
+  eval b
+  make m
+  eval qb
+  make m
+  make n
+  kept b qb n qb2
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  make n
+  kept n
+  drop n
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  error E
+    bad
+
+  fun mko(s: Bool, t: ?String) -> P?
+    print("make", t)
+    return none if not s
+    P(name: +t)
+
+  fun mke(s: Bool, t: ?String) -> P!
+    print("make", t)
+    return E.bad if not s
+    P(name: +t)
+
+  fun look(o: ?(P?)) -> (?P)? from o
+    print("look")
+    o?
+
+  fun mkqo(s: Bool, t: ?String) -> Q?
+    print("make", t)
+    return none if not s
+    Q(name: +t)
+
+  sub whole(oa: ?(P?), s: Bool)
+    b = P(name: String("b"))
+    qb = Q(name: String("qb"))
+    print("bare", (mko(s, "m") ?? see(b)).name)
+    print("view", ?(mko(s, "m") ?? see(b)).name)
+    print("copy", (+(mkqo(s, "m") ?? seeq(qb))).name)
+    k = ?(look(oa) ?? see(b))
+    j = +(mkqo(s, "m") ?? seeq(qb))
+    qb = Q(name: String("qb2"))
+    o = mko(s, "m") ?? mk("n")
+    print("kept", k.name, j.name, o.name, qb.name)
+    print("bare", (mke(s, "m") catch see(b)).name)
+    print("view", ?(mke(s, "m") catch see(b)).name)
+    o2 = mke(s, "m") catch mk("n")
+    print("kept", o2.name)
+
+  sub each(oa: ?(P?), s: Bool)
+    b = P(name: String("b"))
+    qb = Q(name: String("qb"))
+    print("bare", (mko(s, "m") ?? see(b)).name)
+    print("view", (?mko(s, "m") ?? ?see(b)).name)
+    print("copy", (+mkqo(s, "m") ?? +seeq(qb)).name)
+    k = ?look(oa) ?? ?see(b)
+    j = +mkqo(s, "m") ?? +seeq(qb)
+    qb = Q(name: String("qb2"))
+    o = mko(s, "m") ?? mk("n")
+    print("kept", k.name, j.name, o.name, qb.name)
+    print("bare", (mke(s, "m") catch see(b)).name)
+    print("view", (mke(s, "m") catch ?see(b)).name)
+    o2 = mke(s, "m") catch mk("n")
+    print("kept", o2.name)
+
+  sub main()
+    some: P? = P(name: String("a"))
+    nothing: P? = none
+    for s in [true, false]
+      print("whole", s)
+      whole(?some if s else ?nothing, s)
+      print("each", s)
+      each(?some if s else ?nothing, s)
+
+# `e?`: on `none` the function returns before anything after it runs; the
+# value leaf runs once. `+(lookq(oq)?)` on `none` never makes `i`.
+test "exactly once: `e?`, bare, `?` and `+`, used and kept", ''', release: true
+  e? true
+  make m
+  drop m
+  used 1
+  make o
+  drop o
+  bare 1
+  look
+  view 1
+  look
+  make i
+  copy 3
+  e? false
+  make m
+  used -1
+  make o
+  bare -1
+  look
+  view -1
+  look
+  copy -1
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  error E
+    bad
+
+  fun mko(s: Bool, t: ?String) -> P?
+    print("make", t)
+    return none if not s
+    P(name: +t)
+
+  fun mke(s: Bool, t: ?String) -> P!
+    print("make", t)
+    return E.bad if not s
+    P(name: +t)
+
+  fun look(o: ?(P?)) -> (?P)? from o
+    print("look")
+    o?
+
+  fun mkqo(s: Bool, t: ?String) -> Q?
+    print("make", t)
+    return none if not s
+    Q(name: +t)
+
+  fun lookq(o: ?(Q?)) -> (?Q)? from o
+    print("look")
+    o?
+
+  fun used(s: Bool) -> Int?
+    (mko(s, "m")?).name.len
+
+  fun bare(s: Bool) -> Int?
+    o = mko(s, "o")?
+    o.name.len
+
+  fun viewed(oa: ?(P?)) -> Int?
+    k = ?(look(oa)?)
+    k.name.len
+
+  fun cloned(oq: ?(Q?), s: Bool) -> Int?
+    j = +(lookq(oq)?)
+    i = +(mkqo(s, "i")?)
+    j.name.len + i.name.len
+
+  sub main()
+    some: P? = P(name: String("a"))
+    nothing: P? = none
+    somq: Q? = Q(name: String("qa"))
+    noq: Q? = none
+    for s in [true, false]
+      print("e?", s)
+      print("used", used(s) ?? -1)
+      print("bare", bare(s) ?? -1)
+      print("view", viewed(?some if s else ?nothing) ?? -1)
+      print("copy", cloned(?somq if s else ?noq, s) ?? -1)
+
+# The clone is made once, of the value chosen: around the `if` for the
+# whole spelling (and "`+` over a mixed join clones the value it gives",
+# above), inside each branch for the per-branch one.
+code "exactly once: `+` over a whole `if` value clones the value chosen", "var j = rig.cloneValue(&((if (c) a else b)));"
+  obj Q
+    name: String
+
+  sub main()
+    a = Q(name: String("a"))
+    b = Q(name: String("b"))
+    c = a.name.len > 5
+    j = +(a if c else b)
+    print(j.name)
+
+code "exactly once: `+` on each branch clones inside the branch chosen", "var j = if (c) rig.cloneValue(&(a)) else rig.cloneValue(&(b));"
+  obj Q
+    name: String
+
+  sub main()
+    a = Q(name: String("a"))
+    b = Q(name: String("b"))
+    c = a.name.len > 5
+    j = +a if c else +b
+    print(j.name)
+
+# ---- `!` and `<` stay on each branch (the owner's merge condition 2)
+#
+# Over a whole join, `!` and `<` are rejected, as on main: a write view
+# or a move reaches a place only through each leaf. Also here: "a move
+# over a join of a read view and an owner", "a write view over a join",
+# "a join of `!` leaves stays a write view", "the `!` on each leaf,
+# applied (h17d)", and "the fixes that drop the `+` compile" (`<a if c
+# else <b`).
+
+# The hint names one leaf (`<a`), as on main; the per-branch fix is
+# below.
+fail "a move over a join of two owners", "`<` here would copy `a` out without moving it; move it inside the branch: `<a`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    x = <(a if c else b)
+    print(x.name)
+
+fail "a move over `??` of an optional and an owner", "`<` here would copy `o` out without moving it; move it inside the branch: `<o`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    o: P? = P(name: String("o"))
+    b = P(name: String("b"))
+    x = <(o ?? b)
+    print(x.name)
+
+fail "a write view over a join, bound", "cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    w = !(a if c else b)
+    bump(w)
+    print(a.name, b.name)
+
+fail "a write view over `??` of an optional and an owner", "cannot make a write view of `o ?? b`: it may be `o`, a value a name holds, which a view of the branching value would copy; view each branch: `!b`, and what it unwraps in a header, `if !o as x`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    o: P? = P(name: String("o"))
+    b = P(name: String("b"))
+    bump(!(o ?? b))
+    print(b.name)
+
+# Pre-existing, as on main: the hint's fix, `mke(true) catch !b`, does
+# not compile (a made value beside a write view); only the verdict is
+# pinned here.
+fail "a write view over `catch` with an owner handler", "cannot make a write view of `mke(true) catch b`: it may be `b`, a value a name holds"
+  error E
+    bad
+
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub main()
+    b = P(name: String("b"))
+    bump(!(mke(true) catch b))
+    print(b.name)
+
+fail "a move over `catch` with an owner handler", "`<` here would copy `b` out without moving it; move it inside the branch: `<b`"
+  error E
+    bad
+
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub main()
+    b = P(name: String("b"))
+    x = <(mke(true) catch b)
+    print(x.name)
+
+# The sigil on each branch compiles, and each value drops once: `!a if c
+# else !b`, `<a if c else <b`, `<o ?? <d` (`d` moves only when `o` is
+# `none`) and `catch <f` (`f` moves only on an error).
+test "`!` and `<` on each branch of an `if`, `??` and `catch`, each value dropped once", ''', release: true
+  x z
+  y o
+  v m
+  drop m
+  drop f
+  drop o
+  drop d
+  drop z
+  drop b
+  --
+  x z
+  y d
+  v f
+  drop f
+  drop d
+  drop z
+  drop a
+'''
+  error E
+    bad
+
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub run(c: Bool)
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    bump(!a if c else !b)
+    x = <a if c else <b
+    print("x", x.name)
+    o: P? = P(name: String("o")) if c else none
+    d = P(name: String("d"))
+    y = <o ?? <d
+    print("y", y.name)
+    f = P(name: String("f"))
+    v = mke(c) catch <f
+    print("v", v.name)
+
+  sub main()
+    run(true)
+    print("--")
+    run(false)
+
+# ---- open Lows at merge, today's verdicts pinned (the owner's merge
+# condition 3; listed in ACCEPTANCE.md, PR B). h18c is pinned above ("`+`
+# over made values that hold views is a temporary's view (h18c)"), L2 in
+# ownership-propagation-blocks ("M1: a kept bare match of an enum's
+# payload and an owner": "may give `dflt`" leaves out `p`).
+
+# L6 (pre-existing, as on main; review s13): "keeps a view of `a`" names
+# the view leaf, not the owner `b` whose reassignment it guards.
+fail "L6: a bare join a call keeps names the view leaf (s13)", "`id(a if c else b)` keeps a view of `a` while `k` lives; write `id(?a if c else ?b)`"
+  fun id(s: ?String) -> ?String from s
+    s
+
+  sub show(a: ?String, c: Bool)
+    b = String("bee")
+    k = id(a if c else b)
+    b = String("x")
+    print(k)
+
+  sub main()
+    x = String("ay")
+    show(?x, false)
+
+# L6 (s15): the same through a push.
+fail "L6: a bare join a push keeps names the view leaf (s15)", "`vs.push(a if c else b)` keeps a view of `a` in what `push` stores; write `!vs.push(?a if c else ?b)`"
+  sub show(a: ?String, c: Bool)
+    b = String("bee")
+    vs: List[?String] = List()
+    !vs.push(a if c else b)
+    b = String("x")
+    print(vs.len)
+
+  sub main()
+    x = String("ay")
+    show(?x, false)
+
+# v13 (for the cleanup PR): after M1's right fix comes a second error for
+# the same statement pair, "cannot assign through a read view".
+fail "v13: M1 on a join written later, then a redundant second error", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it", "cannot assign through a read view (`?T`); take a write view (`!T`) to mutate", errors: 2
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 2)
+    k = a if c else b
+    k.n += 1
+    print(k.n)
+
+  sub main()
+    x = P(name: String("ay"), n: 1)
+    show(?x, false)
+    show(?x, true)
