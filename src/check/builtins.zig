@@ -617,12 +617,9 @@ fn joinAt(self: *Checker, node: Sexp, pos: u32, chain: *std.ArrayList(Sexp)) Err
 pub fn viewMeet(self: *Checker, a: TypeId, b: TypeId) Error!?TypeId {
     if (a == b) return null;
     const t = self.t();
-    const text = struct {
-        fn of(c: *Checker, ty: TypeId) bool {
-            return ty == c.t().string_id or ty == c.t().string_view_id or ty == c.t().static_id;
-        }
-    };
-    if (text.of(self, a) and text.of(self, b)) return t.string_view_id;
+    const a_text = a == t.string_id or a == t.string_view_id or a == t.static_id;
+    const b_text = b == t.string_id or b == t.string_view_id or b == t.static_id;
+    if (a_text and b_text) return t.string_view_id;
     const va = viewedOf(self, a);
     const vb = viewedOf(self, b);
     if (va != vb or (va == a and vb == b)) return null;
