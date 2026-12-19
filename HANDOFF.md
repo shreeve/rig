@@ -192,8 +192,11 @@ one section per item below.
    fix over a Map chain quotes the file from line 1, as on 0.7.4): the
    list, with reproductions and what can wait, is
    [DIAGNOSTICS.md](docs/history/records/2026-12/v075-plan/DIAGNOSTICS.md);
-   **item 9,** the earlier handoffs' open rows
-   ([SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md)).
+   **item 9,** the earlier handoffs' open rows, each disposed with
+   evidence in [SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md),
+   section C: rows 6, 11, 26, 27, and 29 done; 30's constants done and its
+   nested patterns 0.8; row 28 (the emit.zig cleanup) joins 0.7.7's debt
+   items, after the fork's plus-lower lands, since both touch emit.
 9. **Remove `RIG_PROJECTION=0`,** then rerun
    `tools/drop-redundant-views`: the 47 marks 0.7.4 kept exist only so
    the rule-off build still checks.

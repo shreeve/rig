@@ -613,20 +613,23 @@ runs only on rejected programs.
 **Scope:** close SCOUT's 7 open rows, each done, still open, or
 obsolete, with evidence (PLAN item 9):
 
-| SCOUT row | State on 2026-12-16 (to confirm) | Goes to |
-|---|---|---|
-| 6, buildLauncher `-c 4` | looks done by #1516: test/rig.rip's `buildLauncher` runs `ripsaw run -l rig:build ... --max-label 1` | confirm, close |
-| 11, `?Int` payload literal | open | item 6 |
-| 26, 45 GB case: name | half: the 4 GiB cap is there; the label is still `rig:unit` with no case name | small tools fix |
-| 27, tools/baseline outside the pool | looks done by #1520/#1523: `ripsaw run -l rig:baseline` | confirm, close |
-| 28, emit.zig cleanup (~450 lines) | open, optional | lead decides |
-| 29, nested closures | open | item 3 |
-| 30, payload constants, nested patterns | open | item 4 (constants); 0.8 (nested patterns) |
+| SCOUT row | State on 2026-12-16 (to confirm) | Goes to | Result 2026-12-19 ([SCOUT.md](SCOUT.md) §C) |
+|---|---|---|---|
+| 6, buildLauncher `-c 4` | looks done by #1516: test/rig.rip's `buildLauncher` runs `ripsaw run -l rig:build ... --max-label 1` | confirm, close | done: #1516 dropped `-c`; `rig:build --max-label 2` since #1529 (test/rig.rip:512); closed |
+| 11, `?Int` payload literal | open | item 6 | done: #1537, test "view value matched by literal, range, and payload patterns"; probes `item9/probes/r11_*`; closed |
+| 26, 45 GB case: name | half: the 4 GiB cap is there; the label is still `rig:unit` with no case name | small tools fix | done: #1590, each case runs as `rig:unit/<JOB>` (`test/cli/runner_labels.sh`); closed |
+| 27, tools/baseline outside the pool | looks done by #1520/#1523: `ripsaw run -l rig:baseline` | confirm, close | done: #1516 (into the pool), #1520 (16 GiB on Linux), #1529 (`rig:build --max-label 2`); closed |
+| 28, emit.zig cleanup (~450 lines) | open, optional | lead decides | still open: 0.7.7, with the debt items, after the fork's plus-lower lands (both touch emit; lead, 2026-12-19) |
+| 29, nested closures | open | item 3 | done, fix (a): #1533, test/rig/types-closure-depth.rig.test (11 cases); probe `r29_depth24_argg`; the record's leftovers 0.8 |
+| 30, payload constants, nested patterns | open | item 4 (constants); 0.8 (nested patterns) | constants done: #1531, test/rig/types-payload-values.rig.test, probe `r30_const`; nested patterns still "come later" (probe `r30_h03_nested`), 0.8 |
 
 Also from PLAN's scout results: the generator's `break` after `return`
 in `test/views` part.while (the rows tagged `gen-break-after-return` in
 known.txt, 25 lines today), and the use-after-free traps of 0.7.4 not
-yet in `test/views/traps.py` (SCOUT, "Already on PLAN").
+yet in `test/views/traps.py` (SCOUT, "Already on PLAN"). Result
+2026-12-19 (SCOUT §C): #1591 fixed the generator, taking out the 104
+rows of that cause (the 24 tagged ones and 80 tagged `baseline-0.7.4`)
+and the tag's comment line; #1589 added the traps.
 
 **Done means:** [SCOUT.md](SCOUT.md) (or its successor in the closing
 audit) gives each row a disposition and evidence (a commit, a test, or

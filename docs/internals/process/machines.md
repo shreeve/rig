@@ -64,6 +64,13 @@ Pass `-w` only with another launcher.
 - Leave `RIG_UNIT_LAUNCHER` unset. The driver submits each build and
   case separately. A cold pool starts on demand. A missing Ripsaw
   executable stops the suite. Start Swarm outside the pool.
+- The suite's cases run as `rig:unit/<JOB>` (`rig:unit/std-text.042r`,
+  `rig:unit/cli.lsp`), so `ripsaw status` and `ripsaw history` name the
+  case; builds, views shards, and the Trig oracle keep their shared
+  labels (`rig:build`, `rig:views`, `rig:oracle-trig`). `ripsaw set
+  --label` matches one exact label, never a prefix, so a `rig:unit`
+  label cap limits nothing: cap the pool's live tasks with `ripsaw set
+  --max` instead.
 
 - Check `uptime` before a suite; wait while the load is over 12. When
   the load is high, group `ps` by project before blaming Rig's jobs.
@@ -76,7 +83,8 @@ ssh burst bash -s FULL_SHA [areas] < tools/burst-core      # the core gate
 ripsaw run -l rig:timing --on 6 --solo --why 'instruction count' -t 15m -- perf stat -e instructions:u -- CMD   # pup, P-core 6
 ```
 
-- Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs.
+- Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs. The
+  suite's cases run as `rig:unit/<JOB>` here too (the Mac's note above).
 - For [timing on pup](#timing-on-pup), prebuild the binary. Use short
   solo intervals with gaps between them. Check the host outside the pool
   before and after each interval.

@@ -1,0 +1,12 @@
+enum Tok
+  at(s: ?Int)
+  off
+
+fun mk(n: ?Int) -> Tok
+  Tok.at(s: n)
+
+sub main()
+  k = 3
+  match mk(?k)
+    .at(3) => print("three")
+    _ => print("other")

@@ -1,0 +1,20 @@
+== CHECK
+r11_b08_match_keep.rig:11:3: error: cannot change `xs` while a read view of it is still in use
+  !xs.clear()
+  ^
+r11_b08_match_keep.rig:8:13:   note: a read view of `xs` is made here
+  match at(?xs)
+            ^
+r11_b08_match_keep.rig:14:9:   note: still used here
+  print(keep)
+        ^
+r11_b08_match_keep.rig:13:5: error: cannot change `xs` while a read view of it is still in use
+    !xs.push(900)
+    ^
+r11_b08_match_keep.rig:8:13:   note: a read view of `xs` is made here
+  match at(?xs)
+            ^
+r11_b08_match_keep.rig:14:9:   note: still used here
+  print(keep)
+        ^
+exit=1 (.019876000 s)

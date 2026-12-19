@@ -46,6 +46,7 @@ The last column is **a recommendation, not a decision**: "0.7.5" (item
 | D33 | Another module's constant in a payload is a bare parse error, with no word that only a bare name tests a field there. | `.circle(m.K)`: "unexpected `.`; expected `,`, `)` or `?`" (#1531 review, I2, probe p18) | [reviews of #1531](https://github.com/shreeve/rig/pull/1531) (I2) | can wait (with `m.K` in a payload, a grammar change, 0.8) |
 | D34 | An untyped character constant is a `Static`, and the constant-pattern message does not say how to make it a byte. | `CH = 'a'` / `.c(CH)` on a `U8` field: "`CH` is a constant of type `Static`; a pattern may name a constant that is an integer, a `Bool`, or an enum value"; `CH: U8 = 'a'` works (#1531 review, I3, probe p02) | [reviews of #1531](https://github.com/shreeve/rig/pull/1531) (I3) | can wait (offer `CH: U8 = 'a'`) |
 | D35 | A written `?` on literal arithmetic is refused with a mismatch that names the same type twice. `f(4 + 1)` is accepted since #1537, so the bare form is the fix to offer. The same on main. | `fun id(x: ?Int) -> ?Int` / `!l.push(id(?(4 + 1)))`: "type mismatch: expected `?Int`, got `?Int`" (probe a18 of #1537's review, `v1/r075/reviews/1537-probes/`) | #1537 review (L6) | 0.7.5 (the message) |
+| D36 | A nested variant pattern with fields gets a second error for each name it binds: after "nested variant patterns come later", which already names the fix, the arm's use of the name is "use of unbound name". | `.at(.circle(r)) => print("r", r)`: "`.circle(r)` matches the field `s` by a variant with fields, and nested variant patterns come later: bind the field, `s: v`, and match `v`", then "use of unbound name `r`" (probe `item9/probes/r30_h03_nested.rig`, main 7b5a5fd0c) | [SCOUT.md](SCOUT.md) §C, row 30 | can wait (item 5 candidate: bind the pattern's names after the "come later" error; gone when nested patterns land, 0.8) |
 
 ## Added by items 2-4 and item 4 (each lands with its PR)
 
@@ -80,7 +81,7 @@ The design's messages, exact text in [DESIGN-propagation.md](DESIGN-propagation.
 
 ## Count
 
-35 rows: 23 outstanding (D1-D20, D33-D35), 12 that items 2-4 and item 4
-add or fix (D21-D32). Of the 23, the recommendation puts 12 in 0.7.5
+36 rows: 24 outstanding (D1-D20, D33-D36), 12 that items 2-4 and item 4
+add or fix (D21-D32). Of the 24, the recommendation puts 12 in 0.7.5
 (D1-D9, D12, D14 and D35, the last three for the message only), 2 with
-item 6 (D11, D13), and 9 can wait (D10, D15-D20, D33, D34).
+item 6 (D11, D13), and 10 can wait (D10, D15-D20, D33, D34, D36).
