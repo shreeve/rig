@@ -1039,8 +1039,9 @@ fn cloneOf(self: *Checker, operand: Sexp, inner: TypeId) Error!TypeId {
             // An optional of a view clones what the view reaches.
             const what = sema.viewedThroughOptional(self.ctx, value) orelse value;
             const shown = try self.tyName(what);
-            // A value made or moved there is one of its own already.
-            if (try ownValue(self, operand)) {
+            // A value made or moved there is one of its own already; an
+            // optional of a view a call gives is not.
+            if (what == value and try ownValue(self, operand)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ shown, CallCheck.sourceText(self, operand) });
             } else if (sema.tableElem(self.ctx, sema.unwrapViews(self.ctx, what)) != null) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: a table has no clone, since a copy would make every slot; move it with `<x`, or pass a view of it", .{shown});
