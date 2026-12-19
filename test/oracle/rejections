@@ -3521,6 +3521,7 @@ test/reject/ownership/kept_self_view_outlives_statement.rig main
 test/reject/ownership/labeled_break_carries_move.rig main
 test/reject/ownership/rule_2_in_a_field_keeps_the_view:_reassigning_its_owner.rig main
 test/reject/ownership/rule_2_in_a_typed_binding_keeps_the_view:_reassigning_its_owner.rig main
+test/reject/ownership/rule_2_in_an_argument_keeps_the_view:_reassigning_its_owner.rig main
 test/reject/ownership/string_view_untracked.rig main
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_array
 test/reject/ownership/view_of_a_table_keeps_it_viewed.rig boxed_struct
