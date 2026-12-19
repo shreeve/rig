@@ -808,12 +808,13 @@ fail "a view through `??` of an optional element inside a cell", "cannot read or
 
 # ---- round 2: the tests CORE-076-A's text rests on (core076a/FINAL.md, T1-T8)
 
-# PR A, T1 (the lead's decision (a), round 2). A binding of a join that
-# no `?(...)` is written over reads a read view of a scalar through and
-# binds the scalar (src/check/stmt.zig:886, Core sentence 1), so
-# `k = ?oi ?? ?0` copies, as `k = ?a if c else ?b` does on main: it is
-# consistent with `if`; the general split is an open question for B/C.
-test "T1: a hand-spelled `?oi ?? ?0` bound copies, as a hand-spelled `if` does", "7", release: true
+# PR A, T1 (the lead's decision (a), round 2), flipped by PR B: the join
+# split's rule 2 (lead-approved 2026-12-18). A binding of a join every
+# leaf of which is a read view written `?` keeps the view, as
+# `k = ?(oi ?? 0)` does, so `k = ?oi ?? ?0` views `oi`'s value, as
+# `k = ?a if c else ?b` views `a` or `b`: reassigning `oi` while `k` is
+# used is rejected. On main (and 0.7.5) it copied the Int.
+fail "T1: a hand-spelled `?oi ?? ?0` bound keeps the view, as `?(oi ?? 0)` does", "cannot reassign `oi` while a read view of it is still in use"
   sub main()
     oi: Int? = 7
     k = ?oi ?? ?0

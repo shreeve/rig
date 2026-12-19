@@ -157,6 +157,19 @@ pub fn rejectGlobal(self: *Checker, id: VarId, pos: u32, op: []const u8) Error!b
 // Sentence 2: an owning value is not copied implicitly
 // -----------------------------------------------------------------------------
 
+/// `checkNoImplicitCopy` of `expr`, which a binding takes: a kept join
+/// that would copy an owner leaf is reported once, for the join (M1,
+/// `notes.reportKeptJoin`), in place of its leaves' reports. Asked once
+/// a copy is reported, here where the binding is made, outside the
+/// walk's recursion.
+pub fn checkBindingCopy(self: *Checker, expr: Sexp) Error!void {
+    const mark = self.diagnostics.items.len;
+    const before = self.alias_reports;
+    try checkNoImplicitCopy(self, expr, .binding, false);
+    if (self.alias_reports == before or expr != .list or notes.keptJoinRoot(expr) == null) return;
+    if (self.diagnostics.items.len - mark == self.alias_reports - before) try notes.reportKeptJoin(self, expr, mark);
+}
+
 /// Reject an implicit copy of an owning value in a consuming position.
 /// `top_return`: a bare name directly in return position is a move.
 pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {

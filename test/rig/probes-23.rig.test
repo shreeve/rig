@@ -2887,7 +2887,9 @@ test "review-move-done-2-v01 branch of view bindings", '''
   # oracle: d accept
   # oracle: main accept
 
-fail "review-move-done-p02 ifblock part owner", "`a` owns an `S`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it"
+# `x.v` is moved from later, which a view of `a` or `b` cannot give:
+# only the clone is offered (CORE-076-B FINAL.md: every offered fix compiles).
+fail "review-move-done-p02 ifblock part owner", "`if c` may give `a` or `b`: write `+a` and `+b` to clone it"
   # multi-line if-expression used as base of a part move
   obj S
     n: Int

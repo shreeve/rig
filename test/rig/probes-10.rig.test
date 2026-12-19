@@ -1071136,7 +1071136,7 @@ test "p-co", '''
   e = maybe(5) ?? N(id: 50)
   print(e.id)
 
-fail "p-e4b", "`e` owns a `String`, which can't be copied by `=`: write `<e` to move it, `+e` to clone it, or `?e` to view it"
+fail "p-e4b", "`(mko(0) ?? (e if c else f))` may give `e` or `f`: write `<e` and `<f` to move it or `+e` and `+f` to clone it"
   fun mko(k: Int) -> String?
     String("o") if k > 0 else none
 

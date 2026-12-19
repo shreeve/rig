@@ -6779,6 +6779,83 @@ sub main()
 negative 11
 ```
 
+A value that may come from several places (an `if` or `match` value, a
+`loop`'s `break` values, `a ?? b`, `e catch b`) is a *join*, and the
+values that may reach it are its *leaves*. Where nothing gives the
+join a type, its leaves' types meet: `T`, `?T`, and `!T` meet at `?T`
+when `T` does not copy (in a generic body, a `T` not bound `Copy`) and
+at `T` when it does, and `String`, `?String`, and `Static` meet at
+`?String`. The join is then a read view, and a leaf a name holds is
+read where it stands, as a bare argument is: with `a: ?P` and `b: P`,
+`print((a if c else b).name)` needs no mark. Kept in a name, it needs
+its one `?`, `k = ?(a if c else b).name`, or `+` for a value of its own
+([§7](#views)); a binding whose every leaf is a read view written `?`
+(`k = ?oi ?? ?0`) keeps the view as `k = ?(oi ?? 0)` does. Where the
+place has a type, a literal leaf takes it: `x: String = s if c else
+"lit"` makes the literal a `String`.
+
+```rig
+obj P
+  name: String
+
+sub show(a: ?P, c: Bool)
+  b = P(name: String("bee"))
+  print((a if c else b).name)
+  k = ?(a if c else b).name
+  print(k)
+
+sub main()
+  x = P(name: String("ay"))
+  show(?x, true)
+  show(?x, false)
+```
+
+```output
+ay
+ay
+bee
+bee
+```
+
+A join kept where it cannot be gets one message, which names the
+leaves an owner holds and offers only fixes that compile (test/hints.py
+applies each one):
+
+- A leaf an owner holds, kept with no `?`: `` `(a if c else b).name`
+  may give `b.name`, which `b` owns: write `?(a if c else b).name` to
+  view it or `+(a if c else b).name` to clone it ``. A leaf that is its
+  own owner takes no clause (`` `(o ?? d)` may give `d` ``), a leaf
+  reached through a write view is named so (`` may give `w.name`,
+  through the write view `w` ``), and a type with no clone gets no
+  clone half. A block form is named by its first line, and the `?` and
+  `+` go on each leaf: `` `match n` may give `a` or `b`: write `?a` and
+  `?b` to view it, or `+a` and `+b` to clone it ``.
+- Beside a value made there, no `?` is offered, since it would view a
+  temporary: `` `(load(p) catch dflt)` may give `dflt`: write `catch
+  <dflt` to move it or `catch +dflt` to clone it ``.
+- A value made there kept as a view: `` `(cache.get(k) ?? load(k))` may
+  give the new value `load(k)`, and a view of a value made here ends
+  with the statement: write `+(cache.get(k) ?? load(k))` for a value of
+  its own ``. On a block form the made arm stays and each other leaf is
+  cloned (`` write `+a` in its arm ``); with no clone, `` …, and an `R`
+  has no clone: use each where it is made, with `if cache.get(1) as c` …
+  `else` … ``. The clone is offered only where the join is bound to a
+  new name; where a call, an element, or a field keeps the view, the
+  message says to bind `+(…)` to a name first and use a view of that
+  name.
+- A handle beside a view of what it holds is a type error,
+  `` incompatible types `?P` and `?*P` ``. Where a field follows the
+  join, the message goes on: `` `?h` views the handle, not the `P` it
+  holds: view the field on each branch, `?(a.name if c else h.name)` ``;
+  with no field (`?(a if c else h)`) it says no more.
+- A name bound to a write view inside a branch (`w = !dp`) and given as
+  that branch's value is written `?w` when the join is kept, since the
+  join keeps a read view of it: `` a view of `w` is kept here, so it is
+  written `?w` ``.
+- A method that writes its self, called on a join of places:
+  `` this `P` may be `a` or `b`, which a write view reaches only through
+  each leaf: write `(!a if c else !b)` ``.
+
 A ternary's condition binds names as an `if` condition does, with
 `as` ([§12](#12-optionals)) and `matches`
 ([§12](#testing-a-pattern-matches)), joined by `and`, and they are
@@ -8866,6 +8943,8 @@ clone. `+p.a` clones
 the value in a field, and `+v[i]` an element.
 `+e` only reads `e`: a value made there (`+make()`) is a temporary its
 statement drops, and `+(a if c else b)` reads `a` or `b` where it is.
+`+` of a value made there of a type with no clone is rejected: it is a
+value of its own already, so drop the `+`.
 
 A clone that makes a new owner (a String's bytes or a value's parts
 copied, not a bit copy or a handle's count), given to a read view,
@@ -13964,8 +14043,8 @@ which gives the view, and clone that for a value of its own. A fallback
 made in the statement is viewed there, so the value is a view of either:
 used in its statement it works, `print(m.get(k) ?? String("none"))`, and
 kept it is rejected, since the new value ends with the statement;
-`+(m.get(k) ?? String("none"))` clones the value found or takes the new
-one. Nor is a type parameter `T` in a generic body copied out, which may
+`s = +(m.get(k) ?? String("none"))` clones the value found or the new
+one, since a `+` on `m.get(k)` would copy only the view. Nor is a type parameter `T` in a generic body copied out, which may
 not copy in every instance: `o ?? d` of an `o: ?(T?)` and a `d: ?T` is a
 `?T`.
 

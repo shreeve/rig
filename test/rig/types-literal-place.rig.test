@@ -186,11 +186,17 @@ fail "string literal keeps its type where a type parameter is inferred", "5:13: 
   t: String = id("a")
   print(t)
 
-fail "string literal in a branch beside a String", "3:18: incompatible types `String` and `Static`; give the place its type, `x: String = ...`, which makes a literal there a `String`, or copy the `Static`, `String(...)`"
-  s = String("z")
-  c = s.len > 0
-  u = <s if c else "lit"
-  print(u)
+# A `Static` leaf beside only values made there is text of its own, a
+# `String` (CORE-076-B FINAL.md, decision 3): `s` is moved on one path,
+# and `u` owns and drops what it holds once on each.
+test "string literal in a branch beside a String", "z\nlit", release: true
+  sub show(c: Bool)
+    s = String("z")
+    u = <s if c else "lit"
+    print(u)
+
+  show(true)
+  show(false)
 
 fail "local fixed at its first binding", "5:5: type mismatch: expected `Static`, got `String`; `x` is a `Static`, bound to a literal's text: declare it `x: String = ...` to own its text"
   # A local bound to a literal is a `Static`; a later `String` does
