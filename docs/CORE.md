@@ -423,9 +423,10 @@ slice of it, or the value of an optional it views (`?o ?? d`, `?o?`),
 through any handle or box on the way (sentence 8); a name a
 header binds from it; a call's read-view result when every input the
 result may view (sentence 7) is established; and a value that is one of
-several, a join (§3), when each of its leaves is established. So a kept read view has one `?` between it and its owner. A
-place `x` reached this way means exactly `?x`: the same checks, the same
-loans, the same code. With `p: ?P`, `k = p.name` keeps a view and
+several, a join (§3), when each of its leaves is established. So a kept
+read view has one `?` between it and its owner. A place `x` reached this
+way means exactly `?x`: the same checks, the same loans, the same code.
+With `p: ?P`, `k = p.name` keeps a view and
 `return p.name` returns one; with `rs: ?List[P]`, so does
 `k = first(rs).name`; with `a, b: ?P`, so does `k = (a if c else b).name`,
 a view of what `a` and `b` view. In a generic body this holds at every
