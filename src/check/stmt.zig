@@ -1007,6 +1007,18 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
     };
 }
 
+/// Whether `sp` of `source` has a run of `?` other than exactly two.
+fn hasSigilRun(source: []const u8, sp: anytype) bool {
+    var i: usize = sp.start;
+    while (std.mem.findScalarPos(u8, source[0..sp.end], i, '?')) |at| {
+        var end = at;
+        while (end < sp.end and source[end] == '?') end += 1;
+        if (end - at != 2) return true;
+        i = end;
+    }
+    return false;
+}
+
 /// Whether `rhs` is a join every leaf of which (`sema.yieldedLeaves`) is
 /// a read view written `?` there, `?a if c else ?b`, `?oi ?? ?0`: bound,
 /// it keeps the view, as `?(a if c else b)` does (the join split's rule
@@ -1017,10 +1029,10 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
 pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     const loop = (rhs.isKind(.@"while") or rhs.isKind(.@"for") or rhs.isKind(.labeled)) and sema.hasValueBreaks(self.ctx.source, rhs);
     if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
-    // A leaf counts only where its text starts with `?`: with none in
-    // the join's text, none does.
-    const sp = self.ctx.span(rhs);
-    if (std.mem.findScalar(u8, self.ctx.source[sp.start..sp.end], '?') == null) return false;
+    // A leaf counts only where its text starts with a `?` sigil, which
+    // stands alone or beside `??` in a run of 3 or more: a join whose
+    // text has only runs of exactly 2, `??` itself, has none.
+    if (!hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
     const Leaves = struct {
         c: *Checker,
         views: usize = 0,
