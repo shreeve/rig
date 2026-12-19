@@ -1034,12 +1034,9 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
                 .place, .part_of_made => {
                     const root = sema.pathRoot(e);
                     // Not checked yet, a name is looked up as its check would.
-                    const sym = v.c.ctx.symbolOf(root) orelse (if (root == .src) CallCheck.lookupQuiet(v.c, root) else null) orelse {
-                        v.view = true;
-                        v.owner = true;
-                        return;
-                    };
-                    const ty = v.c.ctx.symbols.items[sym].ty;
+                    const sym = v.c.ctx.symbolOf(root) orelse (if (root == .src) CallCheck.lookupQuiet(v.c, root) else null);
+                    // One of no type known yet may be either.
+                    const ty = if (sym) |id| v.c.ctx.symbols.items[id].ty else v.c.t().unknown_id;
                     if (ty == v.c.t().unknown_id or v.c.isPoison(ty)) {
                         v.view = true;
                         v.owner = true;
