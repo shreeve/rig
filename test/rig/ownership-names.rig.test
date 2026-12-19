@@ -14991,7 +14991,7 @@ fail "names h98 g_for_of_use", "106:12: a loop over a List of `P` walks a List t
     smash()
     print(k)
 
-fail "names h98 g_for_vals", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t = mkm()`, then `for s in t.values()`"
+fail "names h98 g_for_vals", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t1 = mkm()`, then `for s in ?t1.values()`"
   # bad
   obj P
     name: String
@@ -15102,7 +15102,7 @@ fail "names h98 g_for_vals", "106:12: the loop would view `mkm()` after it is dr
     smash()
     print(k)
 
-fail "names h98 g_for_vals_bare", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t = mkm()`, then `for s in t.values()`"
+fail "names h98 g_for_vals_bare", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t1 = mkm()`, then `for s in ?t1.values()`"
   # bad
   obj P
     name: String
@@ -15214,7 +15214,7 @@ fail "names h98 g_for_vals_bare", "106:12: the loop would view `mkm()` after it 
     print(k)
 
 # known: 3 hand:h98/g_for_vals_use: marked `# ok`, and main rejects it
-fail "names h98 g_for_vals_use", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t = mkm()`, then `for s in t.values()`"
+fail "names h98 g_for_vals_use", "106:12: the loop would view `mkm()` after it is dropped; bind it to a name first: `t1 = mkm()`, then `for s in ?t1.values()`"
   # ok
   obj P
     name: String
@@ -16718,7 +16718,7 @@ fail "names h98 g_keep_elem", "84:9: a view of the temporary `<h` outlives its s
     smash()
     print(k)
 
-fail "names h98 g_lines", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for a in t.split(\" \").map(|w| w.trim())`"
+fail "names h98 g_lines", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t1 = mk()`, then `for a in ?t1.split(\" \").map(|w| w.trim())`"
   # bad
   obj P
     name: String
@@ -16829,7 +16829,7 @@ fail "names h98 g_lines", "106:12: the chain would view `mk()` after it is dropp
     smash()
     print(k)
 
-fail "names h98 g_lines_bare", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for a in t.split(\" \").map(|w| w.trim())`"
+fail "names h98 g_lines_bare", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t1 = mk()`, then `for a in ?t1.split(\" \").map(|w| w.trim())`"
   # bad
   obj P
     name: String
@@ -16941,7 +16941,7 @@ fail "names h98 g_lines_bare", "106:12: the chain would view `mk()` after it is 
     print(k)
 
 # known: 3 hand:h98/g_lines_use: marked `# ok`, and main rejects it
-fail "names h98 g_lines_use", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for a in t.split(\" \").map(|w| w.trim())`"
+fail "names h98 g_lines_use", "106:12: the chain would view `mk()` after it is dropped; bind it to a name first: `t1 = mk()`, then `for a in ?t1.split(\" \").map(|w| w.trim())`"
   # ok
   obj P
     name: String

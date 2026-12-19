@@ -482,15 +482,38 @@ fn quoted(a: std.mem.Allocator, code: []const u8) ![]const u8 {
     return std.fmt.allocPrint(a, "`{s}`", .{code});
 }
 
-/// The first of `t`, `t1` ... `t9` that `source` does not use as a word
-/// and is not one of `taken`.
+/// The first of `t`, `t1` ... `t9` that `source` does not use as a name
+/// (outside its strings and comments) and is not one of `taken`.
 fn freshName(source: []const u8, taken: []const []const u8) ?[]const u8 {
     const names = [_][]const u8{ "t", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9" };
     next: for (names) |n| {
         for (taken) |t| if (std.mem.eql(u8, t, n)) continue :next;
-        if (!usesWord(source, n)) return n;
+        if (!namesWord(source, n)) return n;
     }
     return null;
+}
+
+/// Whether `source` holds `w` as a word outside its strings and comments.
+fn namesWord(source: []const u8, w: []const u8) bool {
+    var i: usize = 0;
+    while (i < source.len) {
+        switch (source[i]) {
+            '"' => {
+                i += 1;
+                while (i < source.len and source[i] != '"' and source[i] != '\n') : (i += 1) {
+                    if (source[i] == '\\') i += 1;
+                }
+                i += 1;
+            },
+            '#' => i = std.mem.findScalarPos(u8, source, i, '\n') orelse source.len,
+            else => {
+                if (std.mem.startsWith(u8, source[i..], w) and (i == 0 or !isWordByte(source[i - 1])) and
+                    (i + w.len >= source.len or !isWordByte(source[i + w.len]))) return true;
+                i += 1;
+            },
+        }
+    }
+    return false;
 }
 
 /// Whether `source` holds `w` as a word.
