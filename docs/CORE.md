@@ -293,11 +293,8 @@ a name that holds a view, the view, never what it sees, and the new holder
 counts as that view of the same place until its last use. A statement
 `<x` moves `x` nowhere, so it drops now; a view it drops ends. *(built; a `match !` whose subject is itself a write-view binding (`match !`, `if !o as`, `for t in !v`) is planned)* `+x` is a copy, a count bump, or a deep
 copy, as the type says; a `unique` type or one with a `drop` body
-has none; `+s` of a `?String` is a new `String`.
-`+` of a whole value made in its statement takes it where a binding
-takes it whole: `x = +mk()` is `x = mk()`, and `x = +(a if c else mk())`
-clones `a` or takes the new value. `+mk().name` clones the field. A
-`Signal` lives behind a `*Signal` handle, so a copy of a type holding one counts the
+has none; `+s` of a `?String` is a new `String`. A `Signal` lives
+behind a `*Signal` handle, so a copy of a type holding one counts the
 handle. *(built)*
 
 ```rig
@@ -1729,9 +1726,7 @@ result is a view of the value found or of the new one. Read in that
 statement it works: `print(m.get(k) ?? String("none"))`. Kept, it is
 rejected, because a value made in a statement ends with it: write
 `+(m.get(k) ?? String("none"))` for a value of its own. A fallback a
-name holds takes its `?`: `m.get(k) ?? ?d`. *(built*; that `+` clones
-the new value too, as `m.get(k)` gives a view; over an owned optional,
-`x = +(o ?? mk())` takes it*)*
+name holds takes its `?`: `m.get(k) ?? ?d`. *(built)*
 
 ```rig
 

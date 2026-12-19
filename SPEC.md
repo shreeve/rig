@@ -8938,8 +8938,9 @@ counted again (a deep copy). A type with a `drop` body, a unique type
 clone. `+p.a` clones
 the value in a field, and `+v[i]` an element.
 `+e` only reads `e`: a value made there (`+make()`) is a temporary its
-statement drops, unless a binding takes it whole (`x = +make()` is
-`x = make()`), and `+(a if c else b)` reads `a` or `b` where it is.
+statement drops, and `+(a if c else b)` reads `a` or `b` where it is.
+`+` of a value made there of a type with no clone is rejected: it is a
+value of its own already, so drop the `+`.
 
 A clone that makes a new owner (a String's bytes or a value's parts
 copied, not a bit copy or a handle's count), given to a read view,
@@ -14039,9 +14040,7 @@ made in the statement is viewed there, so the value is a view of either:
 used in its statement it works, `print(m.get(k) ?? String("none"))`, and
 kept it is rejected, since the new value ends with the statement;
 `s = +(m.get(k) ?? String("none"))` clones the value found or the new
-one, since a `+` on `m.get(k)` would copy only the view. Over an owned
-optional, a binding takes the new value: `s = +(o ?? mk())` is
-`s = +o ?? mk()`. Nor is a type parameter `T` in a generic body copied out, which may
+one, since a `+` on `m.get(k)` would copy only the view. Nor is a type parameter `T` in a generic body copied out, which may
 not copy in every instance: `o ?? d` of an `o: ?(T?)` and a `d: ?T` is a
 `?T`.
 

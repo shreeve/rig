@@ -18991,7 +18991,7 @@ fn viewEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, owned:
 }
 
 /// Whether a value of type `ty` is a view, or an optional or fallible
-/// one: what `+` clones, never takes.
+/// one: its clone is a copy of the view.
 pub fn givesView(ctx: *const SemContext, ty: TypeId) bool {
     var t = ty;
     while (true) t = switch (ctx.types.get(t)) {

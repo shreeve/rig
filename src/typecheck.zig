@@ -501,10 +501,6 @@ pub const Checker = struct {
     /// a read view meet so, `seen`, where "incompatible types" would be
     /// reported, and the join is checked again with its leaves viewed.
     join_meets: struct { open: bool = false, seen: bool = false } = .{},
-    /// Each `+v` of the statement being checked whose `v` is a value made
-    /// there, which `+` takes (`ViewCheck.synthClone`): the tree holds
-    /// `v` in its place once the statement is checked (`checkProjecting`).
-    clone_takes: std.ArrayList(parser.NodeId) = .empty,
     /// Each `??` and `e?` a written `?` reaches (`Projection.spread`):
     /// through a read view it unwraps to a view of the value inside, plain
     /// data too (`ExprCheck.unwrapThrough`), as `?(oi ?? 0)` views `oi`'s.
@@ -1034,7 +1030,6 @@ pub const Checker = struct {
         self.spreads.deinit(a);
         self.refused.deinit(a);
         self.arg_types.deinit(a);
-        self.clone_takes.deinit(a);
         self.arg_typed.deinit(a);
         self.closure_memo.entries.deinit(a);
         self.fallbacks.types.deinit(a);
@@ -2712,34 +2707,14 @@ pub const Checker = struct {
 
     /// `checkRewritten` with the projection on: the statement is the one
     /// a place's slot is found in (`Projection.place`).
-    inline fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
+    fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         const saved = self.stmt_root;
         defer self.stmt_root = saved;
         self.stmt_root = @constCast(slot);
         const from = self.projections.items.len;
-        const takes = self.clone_takes.items.len;
         const result = if (!self.mayRewrite(slot.*)) try @call(.auto, check, .{ self, slot.* } ++ args) else try self.checkUnderMark(slot, check, args);
-        if (self.clone_takes.items.len > takes) self.takeClonesSince(slot, takes);
         if (sema.projection_verify) try Projection.verify(self, slot, from);
         return result;
-    }
-
-    /// The `+v`s found since `takes`, written `v` in `slot`'s tree
-    /// (`takeClones`): rare, so out of every statement's path.
-    fn takeClonesSince(self: *Checker, slot: *const Sexp, takes: usize) void {
-        @branchHint(.cold);
-        takeClones(@constCast(slot), self.clone_takes.items[takes..]);
-        self.clone_takes.shrinkRetainingCapacity(takes);
-    }
-
-    /// Each `+v` in `slot`'s tree that `ids` names, written `v` in its
-    /// place: `+` of a value made there takes it, so the statement is the
-    /// one written without the `+`.
-    fn takeClones(slot: *Sexp, ids: []const parser.NodeId) void {
-        if (slot.* != .list) return;
-        while (slot.isKind(.clone) and std.mem.indexOfScalar(parser.NodeId, ids, slot.list.id) != null) slot.* = ir.Clone.operand(slot.*);
-        if (slot.* != .list) return;
-        for (@constCast(slot.list.items())) |*c| takeClones(c, ids);
     }
 
     /// How many rewrites of each kind the statements being checked have
@@ -2760,19 +2735,18 @@ pub const Checker = struct {
     }
 
     /// What a check has recorded so far, to take back whole
-    /// (`takeBack`, `Projection.checkJoin`): the trail, the rewrites
-    /// found, and the `+`s taken. A record a check adds belongs here.
-    pub const Recorded = struct { mark: sema.Mark, rewrites: Rewrites, takes: usize };
+    /// (`takeBack`, `Projection.checkJoin`): the trail and the rewrites
+    /// found. A record a check adds belongs here.
+    pub const Recorded = struct { mark: sema.Mark, rewrites: Rewrites };
 
     pub fn recorded(self: *Checker) Recorded {
-        return .{ .mark = self.ctx.mark(), .rewrites = self.rewritesFound(), .takes = self.clone_takes.items.len };
+        return .{ .mark = self.ctx.mark(), .rewrites = self.rewritesFound() };
     }
 
     /// Takes back what was recorded since `r`.
     pub fn takeBack(self: *Checker, r: Recorded) Error!void {
         try self.ctx.rollback(r.mark);
         self.dropRewrites(r.rewrites);
-        self.clone_takes.shrinkRetainingCapacity(r.takes);
     }
 
     /// `checkRewritten` of a statement that may be rewritten: under a
