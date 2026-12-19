@@ -402,7 +402,7 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
     // A temporary is taken into its statement's slot: a block or
     // `match` value's tail leaves its scope as it would for a binding.
     if (ctx.dropsTemp(sexp)) {
-        try rules.checkNoImplicitCopy(self, sexp, .binding, false);
+        try rules.checkBindingCopy(self, sexp);
         setTail(self, sexp, .binding);
         return holdTemp(self, sexp, try walkList(self, e, kind));
     }
@@ -608,7 +608,7 @@ pub fn walkConsumedE(self: *Checker, e: lowered.Expr, sink: Sink) Error!Value {
     }
     self.copy_reads = self.value_reads;
     self.value_reads = false;
-    try rules.checkNoImplicitCopy(self, expr, sink, false);
+    if (sink == .binding) try rules.checkBindingCopy(self, expr) else try rules.checkNoImplicitCopy(self, expr, sink, false);
     self.copy_reads = false;
     // Passing a held write view (`w`, `e.t`) passes it on: like `!w`,
     // it is a write view of its holder for as long as the result may

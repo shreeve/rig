@@ -157,16 +157,17 @@ pub fn rejectGlobal(self: *Checker, id: VarId, pos: u32, op: []const u8) Error!b
 // Sentence 2: an owning value is not copied implicitly
 // -----------------------------------------------------------------------------
 
-/// `checkNoImplicitCopy` of a kept join `expr`: its leaves' reports
-/// become one (M1, `notes.reportKeptJoin`). Out of line, as only a join
-/// gets here.
-noinline fn checkKeptJoin(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
-    self.in_kept_join = true;
-    defer self.in_kept_join = false;
+/// `checkNoImplicitCopy` of `expr`, which a binding takes: a kept join
+/// that would copy an owner leaf is reported once, for the join (M1,
+/// `notes.reportKeptJoin`), in place of its leaves' reports. Asked once
+/// a copy is reported, here where the binding is made, outside the
+/// walk's recursion.
+pub fn checkBindingCopy(self: *Checker, expr: Sexp) Error!void {
     const mark = self.diagnostics.items.len;
     const before = self.alias_reports;
-    try checkNoImplicitCopy(self, expr, sink, top_return);
-    if (self.alias_reports != before and self.diagnostics.items.len - mark == self.alias_reports - before) try notes.reportKeptJoin(self, expr, mark);
+    try checkNoImplicitCopy(self, expr, .binding, false);
+    if (self.alias_reports == before or expr != .list or notes.keptJoinRoot(expr) == null) return;
+    if (self.diagnostics.items.len - mark == self.alias_reports - before) try notes.reportKeptJoin(self, expr, mark);
 }
 
 /// Reject an implicit copy of an owning value in a consuming position.
@@ -174,20 +175,6 @@ noinline fn checkKeptJoin(self: *Checker, expr: Sexp, sink: Sink, top_return: bo
 pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
     // Reported by the type checker.
     if (types.rejected(self, expr)) return;
-    if (sink != .binding or top_return or self.in_kept_join or expr != .list) return copyWalk(self, expr, sink, top_return);
-    // A kept join that would copy an owner leaf is reported once, for
-    // the join (M1), in place of each leaf's report. Most values copy
-    // nothing, so the join is asked for only once a copy is reported:
-    // then what the walk said is taken back, and the join walked as one.
-    const before = self.reported();
-    try copyWalk(self, expr, sink, top_return);
-    if (self.alias_reports == before.alias_reports or notes.keptJoinRoot(expr) == null) return;
-    self.unreport(before);
-    return checkKeptJoin(self, expr, sink, top_return);
-}
-
-/// `checkNoImplicitCopy` of `expr`, a kept join's own reports aside.
-fn copyWalk(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
     // The value a view reaches is copied where its context reads
     // it, in the branches of what is read too.
     const saved_reads = self.copy_reads;

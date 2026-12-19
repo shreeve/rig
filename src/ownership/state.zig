@@ -712,11 +712,9 @@ pub const Checker = struct {
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,
-    /// How many copies of an owner `notes.reportAlias` has reported, and
-    /// whether a kept join's value is being walked (`rules.checkNoImplicitCopy`),
-    /// whose leaves' reports become one (M1).
+    /// How many copies of an owner `notes.reportAlias` has reported: a
+    /// kept join's leaves' reports become one (M1, `rules.checkBindingCopy`).
     alias_reports: u32 = 0,
-    in_kept_join: bool = false,
     /// Errors found so far, reported or not (quiet walks count too), so a
     /// step can tell whether an earlier one already reported a mistake.
     errors_found: u32 = 0,
@@ -780,37 +778,6 @@ pub const Checker = struct {
         var it = self.old_nones.valueIterator();
         while (it.next()) |o| if (o.none) try out.append(gpa, o.set);
         return out.toOwnedSlice(gpa);
-    }
-
-    /// What a walk has reported so far, to take back whole (`unreport`):
-    /// its diagnostics, the counts and flag they set, and the plain
-    /// requirements it added. A field a report sets belongs here.
-    pub const Reported = struct {
-        diagnostics: usize,
-        alias_reports: u32,
-        errors_found: u32,
-        last_err_kept: bool,
-        plain_reqs: usize,
-    };
-
-    pub fn reported(self: *const Checker) Reported {
-        return .{
-            .diagnostics = self.diagnostics.items.len,
-            .alias_reports = self.alias_reports,
-            .errors_found = self.errors_found,
-            .last_err_kept = self.last_err_kept,
-            .plain_reqs = self.plain_reqs.items.len,
-        };
-    }
-
-    /// Takes back what was reported since `r`.
-    pub fn unreport(self: *Checker, r: Reported) void {
-        for (self.diagnostics.items[r.diagnostics..]) |d| self.gpa.free(d.message);
-        self.diagnostics.shrinkRetainingCapacity(r.diagnostics);
-        self.alias_reports = r.alias_reports;
-        self.errors_found = r.errors_found;
-        self.last_err_kept = r.last_err_kept;
-        self.plain_reqs.shrinkRetainingCapacity(r.plain_reqs);
     }
 
     pub fn deinit(self: *Checker) void {
