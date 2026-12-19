@@ -18804,11 +18804,8 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     const src = ctx.source;
     // A leaf two branches give is named once.
     var kept: std.ArrayList(Sexp) = .empty;
-    for (all_owned) |o| {
-        for (kept.items) |k| {
-            if (std.mem.eql(u8, diag.textOf(src, ctx.span(k)), diag.textOf(src, ctx.span(o)))) break;
-        } else try kept.append(a, o);
-    }
+    var seen: std.ArrayList([]const u8) = .empty;
+    for (all_owned) |o| if (try appendNew(a, &seen, diag.textOf(src, ctx.span(o)))) try kept.append(a, o);
     const owned = kept.items;
     var join = value;
     while (true) {
@@ -18823,12 +18820,10 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     const nl = std.mem.indexOfScalar(u8, jtext, '\n');
     // The path after the join, as written: `.name` of `(a if c else b).name`.
     var rest: []const u8 = "";
-    if (!std.meta.eql(join, value)) {
-        const vsp = ctx.span(value);
-        if (vsp.end > jsp.end) {
-            rest = std.mem.trimStart(u8, src[jsp.end..vsp.end], " ");
-            if (std.mem.startsWith(u8, rest, ")")) rest = rest[1..];
-        }
+    const end = ctx.span(value).end;
+    if (end > jsp.end) {
+        rest = std.mem.trimStart(u8, src[jsp.end..end], " ");
+        if (std.mem.startsWith(u8, rest, ")")) rest = rest[1..];
     }
     const shown = if (nl) |n| std.mem.trimEnd(u8, jtext[0..n], " :") else try std.fmt.allocPrint(a, "({s}){s}", .{ jtext, rest });
     // `may give `b.name` or `e.name`, which `b` and `e` own`.
@@ -18836,14 +18831,10 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     try msg.print(a, "`{s}` may give ", .{shown});
     var owners: std.ArrayList([]const u8) = .empty;
     for (owned, 0..) |o, i| {
-        if (i > 0) try msg.appendSlice(a, " or ");
         const leaf = try std.fmt.allocPrint(a, "{s}{s}", .{ diag.textOf(src, ctx.span(o)), rest });
-        try msg.print(a, "`{s}`", .{leaf});
+        try msg.print(a, "{s}`{s}`", .{ if (i > 0) " or " else "", leaf });
         const owner = diag.textOf(src, ctx.span(pathRoot(o)));
-        if (std.mem.eql(u8, owner, leaf)) continue;
-        for (owners.items) |w| {
-            if (std.mem.eql(u8, w, owner)) break;
-        } else try owners.append(a, owner);
+        if (!std.mem.eql(u8, owner, leaf)) _ = try appendNew(a, &owners, owner);
     }
     // A root that is a write view owns nothing: the leaf is reached
     // through it (`w.name`, through the write view `w`).
@@ -18852,92 +18843,69 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     for (owned) |o| {
         const root = pathRoot(o);
         const name = diag.textOf(src, ctx.span(root));
-        for (owners.items) |w| {
-            if (std.mem.eql(u8, w, name)) break;
-        } else continue;
+        if (!holdsText(owners.items, name)) continue;
         const is_writer = if (ctx.typeOf(root)) |rt| ctx.types.get(rt) == .write_view else false;
-        const list = if (is_writer) &writers else &holders;
-        for (list.items) |w| {
-            if (std.mem.eql(u8, w, name)) break;
-        } else try list.append(a, name);
+        _ = try appendNew(a, if (is_writer) &writers else &holders, name);
     }
-    for (holders.items, 0..) |w, i| {
-        try msg.appendSlice(a, if (i == 0) ", which " else " and ");
-        try msg.print(a, "`{s}`", .{w});
-    }
+    for (holders.items, 0..) |w, i| try msg.print(a, "{s}`{s}`", .{ if (i == 0) ", which " else " and ", w });
     if (holders.items.len > 0) try msg.appendSlice(a, if (holders.items.len == 1) " owns" else " own");
-    for (writers.items, 0..) |w, i| {
-        try msg.appendSlice(a, if (i == 0) ", through the write view " else " and ");
-        try msg.print(a, "`{s}`", .{w});
-    }
+    for (writers.items, 0..) |w, i| try msg.print(a, "{s}`{s}`", .{ if (i == 0) ", through the write view " else " and ", w });
     if (made and !bound) {
         try msg.appendSlice(a, ": bind it to a name first");
         return msg.items;
     }
-    try msg.appendSlice(a, ": write ");
+    // The fix offered; with none that compiles, the leaves are named alone.
+    var fix: std.ArrayList(u8) = .empty;
+    // A leaf a branch declares ends with its branch: no view of it
+    // outlives the join, so only the clone is offered.
+    // So does one the join writes (a `defer a = …` in an arm).
+    const local = !made and for (owned) |o| {
+        if (declaredIn(ctx, join, o) or writtenIn(ctx, join, o)) break true;
+    } else false;
     if (made) {
         // Each owner leaf moved (a name; a part moves out only from an
         // optional) or cloned where it stands.
         const by_name = movable and for (owned) |o| {
             if (o != .src) break false;
         } else true;
-        // Nothing that compiles to offer: the leaves named alone.
-        if (!by_name and !clones) {
-            msg.shrinkRetainingCapacity(msg.items.len - ": write ".len);
-            return msg.items;
+        for ([_]bool{ by_name, clones }, "<+", [_][]const u8{ "move", "clone" }) |offered, sigil, verb| {
+            if (!offered) continue;
+            if (fix.items.len > 0) try fix.appendSlice(a, " or ");
+            for (owned, 0..) |o, i| try fix.print(a, "{s}`{s}{c}{s}`", .{ if (i > 0) " and " else "", fallbackSpelling(join, o), sigil, diag.textOf(src, ctx.span(o)) });
+            try fix.print(a, " to {s} it", .{verb});
         }
-        if (by_name) {
-            for (owned, 0..) |o, i| {
-                if (i > 0) try msg.appendSlice(a, " and ");
-                try msg.print(a, "`{s}<{s}`", .{ fallbackSpelling(join, o), diag.textOf(src, ctx.span(o)) });
-            }
-            try msg.appendSlice(a, " to move it");
-        }
-        if (clones) {
-            if (by_name) try msg.appendSlice(a, " or ");
-            for (owned, 0..) |o, i| {
-                if (i > 0) try msg.appendSlice(a, " and ");
-                try msg.print(a, "`{s}+{s}`", .{ fallbackSpelling(join, o), diag.textOf(src, ctx.span(o)) });
-            }
-            try msg.appendSlice(a, " to clone it");
-        }
-        return msg.items;
-    }
-    // A leaf a branch declares ends with its branch: no view of it
-    // outlives the join, so only the clone is offered.
-    // So does one the join writes (a `defer a = …` in an arm).
-    const local = for (owned) |o| {
-        if (declaredIn(ctx, join, o) or writtenIn(ctx, join, o)) break true;
-    } else false;
-    if (!viewable or local) {
+    } else if (!viewable or local) {
         // A view would be moved from or written: only the clone.
-        if (!clones) {
-            msg.shrinkRetainingCapacity(msg.items.len - ": write ".len);
-            return msg.items;
+        if (clones and nl == null) {
+            try fix.print(a, "`+{s}` to clone it", .{shown});
+        } else if (clones) {
+            try cloneEachLeaf(ctx, a, join, &fix);
+            if (fix.items.len > 0) try fix.replaceRange(a, 0, ", or ".len, "");
         }
-        if (nl == null) {
-            try msg.print(a, "`+{s}` to clone it", .{shown});
-            return msg.items;
-        }
-        const at = msg.items.len;
-        try cloneEachLeaf(ctx, a, join, &msg);
-        if (msg.items.len == at) {
-            msg.shrinkRetainingCapacity(at - ": write ".len);
-            return msg.items;
-        }
-        try msg.replaceRange(a, at, ", or ".len, "");
-        return msg.items;
+    } else if (nl == null) {
+        try fix.print(a, "`?{s}` to view it", .{shown});
+        if (clones) try fix.print(a, " or `+{s}` to clone it", .{shown});
+    } else {
+        // A block form takes the `?` on each leaf a name holds that is no
+        // view already: no `?` goes before `if` or `match` (PR C's).
+        try viewEachLeaf(ctx, a, join, owned, &fix);
+        if (clones) try cloneEachLeaf(ctx, a, join, &fix);
     }
-    if (nl == null) {
-        try msg.print(a, "`?{s}` to view it", .{shown});
-        if (clones) try msg.print(a, " or `+{s}` to clone it", .{shown});
-        return msg.items;
-    }
-    // A block form takes the `?` on each leaf a name holds that is no
-    // view already: no `?` goes before `if` or `match` (PR C's).
-    try viewEachLeaf(ctx, a, join, owned, &msg);
-    if (clones) try cloneEachLeaf(ctx, a, join, &msg);
+    if (fix.items.len > 0) try msg.print(a, ": write {s}", .{fix.items});
     return msg.items;
+}
+
+/// Whether `list` holds `text`.
+fn holdsText(list: []const []const u8, text: []const u8) bool {
+    for (list) |t| if (std.mem.eql(u8, t, text)) return true;
+    return false;
+}
+
+/// Appends `text` to `list` unless it holds it already: whether it did.
+fn appendNew(a: std.mem.Allocator, list: *std.ArrayList([]const u8), text: []const u8) std.mem.Allocator.Error!bool {
+    if (holdsText(list.items, text)) return false;
+    try list.append(a, text);
+    return true;
 }
 
 /// Whether the text of `join` assigns, moves from, or writes through
@@ -18964,16 +18932,19 @@ fn writtenIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
 /// Whether leaf `o` is a name a statement in a branch of `join`
 /// declares (`t = String("tee")`), not one a pattern or header binds.
 fn declaredIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
-    if (o != .src) return false;
-    const id = ctx.symbolOf(o) orelse return false;
-    const at = ctx.symbols.items[id].decl_pos;
-    const sp = ctx.span(join);
-    if (at < sp.start or at >= sp.end) return false;
-    var i: usize = at;
+    var i: usize = declaredWithin(ctx, join, o) orelse return false;
     while (i < ctx.source.len and (std.ascii.isAlphanumeric(ctx.source[i]) or ctx.source[i] == '_')) i += 1;
     while (i < ctx.source.len and ctx.source[i] == ' ') i += 1;
     if (i < ctx.source.len and ctx.source[i] == ':') return true;
     return i + 1 < ctx.source.len and ctx.source[i] == '=' and ctx.source[i + 1] != '=';
+}
+
+/// Where name `o` is declared, when that is inside `join`'s text.
+pub fn declaredWithin(ctx: *const SemContext, join: Sexp, o: Sexp) ?u32 {
+    if (o != .src) return null;
+    const at = ctx.symbols.items[ctx.symbolOf(o) orelse return null].decl_pos;
+    const sp = ctx.span(join);
+    return if (at >= sp.start and at < sp.end) at else null;
 }
 
 /// Whether `join` is a `match` whose subject is written as a view
@@ -18992,31 +18963,22 @@ fn viewEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, owned:
     var leaves: std.ArrayList(Sexp) = .empty;
     try yieldedLeaves(a, ctx.source, join, &leaves);
     var shown: std.ArrayList([]const u8) = .empty;
-    leaf: for (leaves.items) |leaf| {
+    for (leaves.items) |leaf| {
         if ((leaf.isKind(.read) or leaf.isKind(.write)) and std.mem.indexOfScalar(u8, "?!", ctx.source[ctx.span(leaf).start]) != null) continue;
         const l = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
         // A name the join binds (a `match`'s payload, read with no `?`)
         // takes one too, whatever its type.
-        const bound_here = l == .src and !headerViews(ctx, join) and if (ctx.symbolOf(l)) |id| blk: {
-            const at = ctx.symbols.items[id].decl_pos;
-            break :blk at >= ctx.span(join).start and at < ctx.span(join).end;
-        } else false;
+        const bound_here = !headerViews(ctx, join) and declaredWithin(ctx, join, l) != null;
         if (!bound_here) switch (handsOver(ctx, l).kind) {
             .place, .part_of_made, .branches => {},
             else => continue,
         };
         if (!bound_here) if (ctx.typeOf(l)) |ty| if (isReadOrWriteView(ctx, ty) or ty == ctx.types.string_view_id or ty == ctx.types.static_id) continue;
         const text = diag.textOf(ctx.source, ctx.span(l));
-        for (shown.items) |t| if (std.mem.eql(u8, t, text)) continue :leaf;
-        if (shown.items.len > 0) try msg.appendSlice(a, " and ");
-        try msg.print(a, "`?{s}`", .{text});
-        try shown.append(a, text);
+        if (try appendNew(a, &shown, text)) try msg.print(a, "{s}`?{s}`", .{ if (shown.items.len > 1) " and " else "", text });
     }
     // A leaf reached through a write view: its owner leaf named as given.
-    if (shown.items.len == 0) for (owned, 0..) |o, i| {
-        if (i > 0) try msg.appendSlice(a, " and ");
-        try msg.print(a, "`?{s}`", .{diag.textOf(ctx.source, ctx.span(o))});
-    };
+    if (shown.items.len == 0) for (owned, 0..) |o, i| try msg.print(a, "{s}`?{s}`", .{ if (i > 0) " and " else "", diag.textOf(ctx.source, ctx.span(o)) });
     try msg.appendSlice(a, " to view it");
 }
 
@@ -19064,7 +19026,7 @@ fn cloneEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, msg: 
         const ty = ctx.typeOf(leaf) orelse continue;
         if (givesView(ctx, ty)) return;
     }
-    leaf: for (leaves.items) |leaf| {
+    for (leaves.items) |leaf| {
         // A written `?b` is cloned as `+b`.
         const l = if (leaf.isKind(.read) or leaf.isKind(.write)) ir.get(leaf, .operand) else leaf;
         switch (handsOver(ctx, l).kind) {
@@ -19072,13 +19034,9 @@ fn cloneEachLeaf(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, msg: 
             else => {},
         }
         const text = diag.textOf(ctx.source, ctx.span(l));
-        for (shown.items) |t| if (std.mem.eql(u8, t, text)) continue :leaf;
-        try msg.appendSlice(a, if (shown.items.len == 0) ", or " else " and ");
-        try msg.print(a, "`+{s}`", .{text});
-        try shown.append(a, text);
+        if (try appendNew(a, &shown, text)) try msg.print(a, "{s}`+{s}`", .{ if (shown.items.len > 1) " and " else ", or ", text });
     }
-    const n = shown.items.len;
-    if (n > 0) try msg.appendSlice(a, " to clone it");
+    if (shown.items.len > 0) try msg.appendSlice(a, " to clone it");
 }
 
 /// `catch ` or `?? ` where `leaf` is the fallback of a `catch` or `??`

@@ -2775,9 +2775,7 @@ fn keptWriteName(self: *Checker, value: Sexp, leaf: Sexp) Error!bool {
     } else {
         // A write view a branch binds (`w = !dp` / `w`) is the same:
         // the join made it there (item 1's cause C).
-        const sym = self.ctx.symbols.items[id];
-        const sp = self.ctx.span(value);
-        if (sym.kind != .local or sym.decl_pos < sp.start or sym.decl_pos >= sp.end) return false;
+        if (self.ctx.symbols.items[id].kind != .local or sema.declaredWithin(self.ctx, value, leaf) == null) return false;
     }
     const ty = self.ctx.typeOf(leaf) orelse return false;
     const joined = self.ctx.typeOf(value) orelse return false;
