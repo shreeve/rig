@@ -953,10 +953,7 @@ pub fn checkJoin(self: *Checker, node: Sexp, comptime check: anytype, args: anyt
     try self.ctx.rollback(m);
     self.dropRewrites(found);
     self.clone_takes.shrinkRetainingCapacity(takes);
-    if (!try literalsOwned(self, node)) {
-        var at = node;
-        try spreadAt(self, &at, false, true);
-    }
+    if (!try literalsOwned(self, node)) try spread(self, node, false, true);
     // Checked again as it is now: a meet left is the error it was.
     const again = self.join_meets;
     self.join_meets = .{};
