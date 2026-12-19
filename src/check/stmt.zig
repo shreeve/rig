@@ -1007,7 +1007,6 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
     };
 }
 
-/// The type an unannotated binding gets from its initializer.
 /// Whether `rhs` is a join every leaf of which (`sema.yieldedLeaves`) is
 /// a read view written `?` there, `?a if c else ?b`, `?oi ?? ?0`: bound,
 /// it keeps the view, as `?(a if c else b)` does (the join split's rule
@@ -1054,6 +1053,7 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     return true;
 }
 
+/// The type an unannotated binding gets from its initializer.
 pub fn defaultBindingType(self: *Checker, rhs: Sexp, ty: TypeId, name: []const u8) Error!TypeId {
     const pos = self.startOf(rhs);
     switch (self.ctx.types.get(ty)) {

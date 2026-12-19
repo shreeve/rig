@@ -1542,7 +1542,8 @@ fn writeEachLeaf(self: *Checker, operand: Sexp) Error!?struct { join: []const u8
     if (unwraps.found) return null;
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.yieldedLeaves(a, self.ctx.source, operand, &leaves);
-    var starts: std.ArrayList(u32) = .empty;
+    var places: std.ArrayList(Sexp) = .empty;
+    var written: std.ArrayList([]const u8) = .empty;
     var named: std.ArrayList(u8) = .empty;
     for (leaves.items) |leaf| {
         const x = if (leaf.isKind(.read) and self.ctx.source[self.ctx.span(leaf).start] != '?') ir.Read.operand(leaf) else leaf;
@@ -1551,22 +1552,13 @@ fn writeEachLeaf(self: *Checker, operand: Sexp) Error!?struct { join: []const u8
             .place => {},
             else => return null,
         }
-        try starts.append(a, self.ctx.span(x).start);
-        if (named.items.len > 0) try named.appendSlice(a, " or ");
-        try named.print(a, "`{s}`", .{CallCheck.sourceText(self, x)});
+        const shown = CallCheck.sourceText(self, x);
+        try places.append(a, x);
+        try written.append(a, try std.fmt.allocPrint(a, "!{s}", .{shown}));
+        try named.print(a, "{s}`{s}`", .{ if (named.items.len > 0) " or " else "", shown });
     }
-    if (starts.items.len == 0) return null;
-    var out: std.ArrayList(u8) = .empty;
-    try out.append(a, '(');
-    var at = sp.start;
-    for (starts.items) |st| {
-        try out.appendSlice(a, self.ctx.source[at..st]);
-        try out.append(a, '!');
-        at = st;
-    }
-    try out.appendSlice(a, self.ctx.source[at..sp.end]);
-    try out.append(a, ')');
-    return .{ .join = out.items, .leaves = named.items };
+    if (places.items.len == 0) return null;
+    return .{ .join = try std.fmt.allocPrint(a, "({s})", .{try spliced(self, operand, places.items, written.items)}), .leaves = named.items };
 }
 
 pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
@@ -2803,9 +2795,7 @@ fn keptWriteName(self: *Checker, value: Sexp, leaf: Sexp) Error!bool {
     } else {
         // A write view a branch binds (`w = !dp` / `w`) is the same:
         // the join made it there (item 1's cause C).
-        const sym = self.ctx.symbols.items[id];
-        const sp = self.ctx.span(value);
-        if (sym.kind != .local or sym.decl_pos < sp.start or sym.decl_pos >= sp.end) return false;
+        if (self.ctx.symbols.items[id].kind != .local or sema.declaredWithin(self.ctx, value, leaf) == null) return false;
     }
     const ty = self.ctx.typeOf(leaf) orelse return false;
     const joined = self.ctx.typeOf(value) orelse return false;

@@ -876,7 +876,7 @@ pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!v
     if (!sema.projection or kind != .read or operand != .list) return;
     const root = branchRoot(operand);
     if (root == .nil or made(self, operand)) return;
-    try spread(self, root, true);
+    try spread(self, root, true, false);
 }
 
 /// A branch given bare where a read view goes, `ln(a if c else b)` with
@@ -902,7 +902,7 @@ pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const Type
         // unless its leaves met as a view (`BuiltinCheck.viewMeet`).
         if (self.ctx.typeOf(v) != null) continue;
         if (self.arg_types.get(v.list.id)) |found| if (!isViewType(self, found.ty)) continue;
-        try spread(self, v, false);
+        try spread(self, v, false, false);
     }
 }
 
@@ -921,8 +921,7 @@ pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
     if (self.ctx.quiet != 0 or self.tentative != 0) return;
     if (!try meetsAsView(self, node)) return;
     if (try literalsOwned(self, node)) return;
-    var at = node;
-    try spreadAt(self, &at, false, true);
+    try spread(self, node, false, true);
 }
 
 /// `check(args)` of join `node`, used as a value where its context gives
@@ -1091,12 +1090,9 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
                 .place, .part_of_made => {
                     const root = sema.pathRoot(e);
                     // Not checked yet, a name is looked up as its check would.
-                    const sym = v.c.ctx.symbolOf(root) orelse (if (root == .src) CallCheck.lookupQuiet(v.c, root) else null) orelse {
-                        v.view = true;
-                        v.owner = true;
-                        return;
-                    };
-                    const ty = v.c.ctx.symbols.items[sym].ty;
+                    const sym = v.c.ctx.symbolOf(root) orelse (if (root == .src) CallCheck.lookupQuiet(v.c, root) else null);
+                    // One of no type known yet may be either.
+                    const ty = if (sym) |id| v.c.ctx.symbols.items[id].ty else v.c.t().unknown_id;
                     if (ty == v.c.t().unknown_id or v.c.isPoison(ty)) {
                         v.view = true;
                         v.owner = true;
@@ -1125,14 +1121,9 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
 /// The `?` on each part of `root` (`distribute`): `written` when the
 /// program wrote it over the branch, so it counts as written there. The
 /// parts are the leaves the loan and keep checks see (`sema.eachYieldedLeaf`).
-fn spread(self: *Checker, root: Sexp, written: bool) Error!void {
-    var at = root;
-    return spreadAt(self, &at, written, false);
-}
-
-/// `spread` of the join in `slot`; with `made_alone`, its parts are
-/// viewed where only made ones are (`meetJoin`), too.
-fn spreadAt(self: *Checker, slot: *Sexp, written: bool, made_alone: bool) Error!void {
+/// With `made_alone`, they are viewed where only made ones are
+/// (`meetJoin`), too.
+fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!void {
     const Parts = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
@@ -1152,7 +1143,8 @@ fn spreadAt(self: *Checker, slot: *Sexp, written: bool, made_alone: bool) Error!
     var parts: Parts = .{ .c = self };
     defer parts.slots.deinit(self.ctx.allocator);
     defer parts.unwraps.deinit(self.ctx.allocator);
-    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, slot, null, &parts);
+    var at = root;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &parts);
     if (!parts.held and !(made_alone and parts.slots.items.len > 0)) return;
     if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
