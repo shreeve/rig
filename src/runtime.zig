@@ -3160,6 +3160,19 @@ pub fn cloneAs(comptime T: type, value: anytype) T {
     return cloneValue(&value);
 }
 
+/// `+o` of an optional of a read view (`(?R)?`, `((?R)?)?`,
+/// `(?String)?`): the owned optional `T` of a clone of what the view
+/// reaches, or `none` (`sema.clonedThrough`).
+pub fn cloneThrough(comptime T: type, value: anytype) T {
+    const V = @TypeOf(value);
+    if (comptime T == V) return cloneValue(&value);
+    if (comptime T == String) return String.of(.{value});
+    if (comptime isOptional(T)) return pack(T, if (some(value)) |inner| cloneThrough(Payload(T), inner) else null);
+    // A view held as a pointer to what it reaches.
+    if (comptime @typeInfo(V) == .pointer and @typeInfo(V).pointer.child == T) return cloneValue(value);
+    @compileError("rig: cannot clone a " ++ @typeName(V) ++ " into a " ++ @typeName(T));
+}
+
 /// `+x` for an optional handle: another handle to the same box, or null.
 /// A counted API object's is strong, as a `*T`'s is.
 pub fn cloneOptional(value: anytype) @TypeOf(value) {

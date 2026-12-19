@@ -16444,7 +16444,13 @@ pub fn cloneable(ctx: *const SemContext, ty: TypeId) Clone {
         .string, .string_view => return .text,
         .optional => |o| switch (ctx.types.get(o)) {
             .shared, .weak => return .bump,
-            else => {},
+            else => if (viewedThroughOptional(ctx, value)) |viewed| return switch (cloneable(ctx, viewed)) {
+                // `+o` of a `(?R)?` clones what the view reaches into an
+                // `R?` (`clonedThrough`).
+                .no => .no,
+                .depends => .depends,
+                .copy, .bump, .text, .deep => .deep,
+            },
         },
         else => {},
     }
@@ -16455,6 +16461,41 @@ pub fn cloneable(ctx: *const SemContext, ty: TypeId) Clone {
         .yes => if (deepCloneable(ctx, value, null, null)) .deep else .no,
         .depends => .depends,
     };
+}
+
+/// What the view inside an optional `ty` reaches (`R` of a `(?R)?`, a
+/// `((?R)?)?`, or a `(?String)?`'s String view), or null for an optional
+/// with no view inside. `+` of such an optional clones what the view
+/// reaches, into an owned optional (`clonedThrough`).
+pub fn viewedThroughOptional(ctx: *const SemContext, ty: TypeId) ?TypeId {
+    var id = ty;
+    var through = false;
+    while (true) switch (ctx.types.get(id)) {
+        .optional => |o| id = o,
+        .read_view, .write_view => |inner| {
+            id = inner;
+            through = true;
+        },
+        .string_view => return if (id != ty) id else null,
+        // A view of a function is a callable, copied as it is.
+        .function, .callable => return null,
+        else => return if (through) id else null,
+    };
+}
+
+/// The type the views inside optional `ty` are cloned into: `R?` of a
+/// `(?R)?`, `(R?)?` of a `((?R)?)?`, a `String?` of a `(?String)?`, and
+/// `ty` itself for an optional with no view inside.
+pub fn clonedThrough(ctx: *SemContext, ty: TypeId) error{OutOfMemory}!TypeId {
+    switch (ctx.types.get(ty)) {
+        .optional => |o| {
+            const inner = try clonedThrough(ctx, o);
+            return if (inner == o) ty else try ctx.intern(.{ .optional = inner });
+        },
+        .read_view, .write_view => |inner| return clonedThrough(ctx, inner),
+        .string_view => return ctx.types.string_id,
+        else => return ty,
+    }
 }
 
 /// The type arguments a generic type's field types are read with, the

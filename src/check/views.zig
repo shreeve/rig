@@ -1036,26 +1036,39 @@ fn cloneOf(self: *Checker, operand: Sexp, inner: TypeId) Error!TypeId {
         .copy, .bump, .text, .deep => {},
         .depends => try requireOf(self, value, .clones, self.startOf(operand), "clones a value"),
         .no => {
-            const shown = try self.tyName(value);
+            // An optional of a view clones what the view reaches.
+            const what = sema.viewedThroughOptional(self.ctx, value) orelse value;
+            const shown = try self.tyName(what);
             // A value made or moved there is one of its own already.
             if (try ownValue(self, operand)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ shown, CallCheck.sourceText(self, operand) });
-            } else if (sema.tableElem(self.ctx, sema.unwrapViews(self.ctx, value)) != null) {
+            } else if (sema.tableElem(self.ctx, sema.unwrapViews(self.ctx, what)) != null) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: a table has no clone, since a copy would make every slot; move it with `<x`, or pass a view of it", .{shown});
-            } else if (!sema.typeHasDropGlue(self.ctx, value) and sema.holdsWriteView(self.ctx, value)) {
+            } else if (!sema.typeHasDropGlue(self.ctx, what) and sema.holdsWriteView(self.ctx, what)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: it holds a write view, which has one holder; move it with `<x`", .{shown});
-            } else if (!sema.typeHasDropGlue(self.ctx, value)) {
+            } else if (!sema.typeHasDropGlue(self.ctx, what)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: it is unique, and a copy would duplicate it; move it with `<x`", .{shown});
-            } else if (sema.isUnique(self.ctx, value)) {
+            } else if (sema.isUnique(self.ctx, what)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: it holds a unique value, which a copy would duplicate; move it with `<x`, or pass a view of it", .{shown});
-            } else if (sema.containsTypeVar(self.ctx, value)) {
+            } else if (sema.containsTypeVar(self.ctx, what)) {
                 try self.errAt(operand, "`+x` cannot clone a `{s}`: a type parameter has no deep clone in a generic body; move it with `<x`, or pass a view of it", .{shown});
             } else try self.errAt(operand, "`+x` cannot clone a `{s}`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it", .{shown});
             return self.t().invalid_id;
         },
     }
-    // A `?String` view clones into the `String` that owns a copy of its bytes.
-    return if (value == self.t().string_view_id) self.t().string_id else value;
+    // A `?String` view clones into the `String` that owns a copy of its
+    // bytes, and an optional of a view into an optional of a clone of what
+    // the view reaches (`R?` of a `(?R)?`).
+    if (value == self.t().string_view_id) return self.t().string_id;
+    return clonedType(self, value);
+}
+
+/// The type `+x` gives of a `value` read through the views around it: an
+/// optional of a view gives an optional of what the view reaches
+/// (`sema.clonedThrough`), and any other `value` itself.
+pub fn clonedType(self: *Checker, value: TypeId) Error!TypeId {
+    if (sema.viewedThroughOptional(self.ctx, value) == null) return value;
+    return sema.clonedThrough(self.ctx, value);
 }
 
 /// Whether `operand` is a value of its own: made there (`mk()`), moved
