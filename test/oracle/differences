@@ -286,4 +286,3 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 #   g_q_plain  `for x in ?mkb(v).arr` / `_ = x`
 #   g_q_copy   `for x in ?mkb(v).arr` / `k = +x` kept past the loop
 #   (probes: misc/agents/builder/076/item6/held, matrix.rig)
-test/reject/ownership/names_h98_d_grid.rig main prod-rejects prod-strict `k = ?r` of a `match row` slice binding in `for row in g` over plain data stays held to `row`, as in `for row in ?g` (the twins agree; bindsInPlace sees no `?row`)
