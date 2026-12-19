@@ -36,6 +36,7 @@ the `rig` to check with).
 
 ### Tools
 
+- test/views: a `part.while` row that returns no longer writes `while`'s `break` after the `return`, which made each of its 132 programs unreachable code (the `twins.py` generator; `gen.py` already dropped it); the 104 lines of `known.txt` that cause gave (52 class 3, 52 class 9) are gone, and their programs take the verdicts of `part.if`'s.
 - `swarm test/rig.rip --grep REGEX` runs every area that has a case whose source matches the regex (test files, `examples/`, `test/torture`, the docs, the scripts of `test/cli`), and those alone; `--list` prints the areas and their matching cases without building; a regex that matches no area is an error. The gates rule: before a completion stop, run every area that tests a changed construct, plus `errors-*` (`docs/internals/process/gates.md`).
 
 
