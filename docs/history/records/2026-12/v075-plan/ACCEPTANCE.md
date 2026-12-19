@@ -370,6 +370,14 @@ test pinning today's verdict and message (ownership-propagation-join, its
 - [ ] v13: after `k = a if c else b`, `k.n += 1` gets M1's right fix,
       then a redundant "cannot assign through a read view". For the
       cleanup PR.
+- [ ] F1 (pre-existing, as on main): `bump(!(mke(true) catch b))`
+      offers `mke(true) catch !b`, which does not compile. Pinned
+      (verdict only) by "a write view over `catch` with an owner
+      handler". For the cleanup PR or the diagnostics item.
+- [ ] F2 (pre-existing, as on main): `<(a if c else b)` says "move it
+      inside the branch: `<a`", naming one leaf; the fix that compiles
+      is `<a if c else <b`. Pinned by "a move over a join of two
+      owners". For the cleanup PR.
 
 ### PR C: grammar (item 3)
 
