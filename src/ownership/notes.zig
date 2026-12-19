@@ -747,6 +747,11 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
 /// holds (`p` in `for` / `p = after`), or one a `defer` before the
 /// statement reads, which runs after the bound name is dropped.
 fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]const u8 {
+    if (self.vars.items[l.root].loop_temp) {
+        // A loop's temporary: the holder is a name of the loop's block.
+        const h = holder orelse return null;
+        if (self.scopes.items.len > 0 and h < self.scopes.items[self.scopes.items.len - 1].start) return null;
+    }
     if (holder == null and givesValue(self.source, self.vars.items[l.root].decl)) return null;
     if (self.func.ret_may_view and self.fn_body == .list) {
         const stmts = self.fn_body.items();
@@ -763,8 +768,8 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
 }
 
 /// Whether a line of the block that starts at `block` assigns a var
-/// declared before the block from `name` (`p = after`), which keeps a
-/// view `name` holds past the block.
+/// declared before the block from `name` (`p = after`), or `break`s with
+/// it, which keeps a view `name` holds past the block.
 fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
     if (name.len == 0) return false;
     const source = self.source;
@@ -774,6 +779,8 @@ fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
         const line = source[start .. std.mem.findScalarPos(u8, source, start, '\n') orelse source.len];
         const n = indentOf(line) orelse continue;
         if (n < own) break;
+        // A `break` gives its value to what holds the loop it leaves.
+        if (std.mem.startsWith(u8, line[n..], "break ") and diag.usesWord(line[n + 6 ..], name)) return true;
         const eq = std.mem.find(u8, line[n..], " = ") orelse continue;
         const target = line[n..][0..eq];
         const root = target[0 .. std.mem.findAny(u8, target, ".[") orelse target.len];
@@ -1038,6 +1045,17 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // A view the statement holds owns nothing it could drop: what
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
+    if (self.vars.items[l.root].loop_temp) {
+        // A name bound before the loop lives in the loop's block: binding
+        // one is offered only where that outlives the holder (`bindTemp`).
+        const fix = try bindTemp(self, l, holder, name);
+        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}{s}", .{ temp, if (fix != null) "; bind it to a name first" else "", fix orelse "" });
+        if (!self.last_err_kept) return;
+        const h = holder orelse return;
+        const hv = self.vars.items[h];
+        if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it where the loop goes on", .{hv.name});
+        return;
+    }
     if (!is_view) if (walkerOf(self, holder)) |walker| {
         return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, (try bindTemp(self, l, holder, name)) orelse "" });
     };

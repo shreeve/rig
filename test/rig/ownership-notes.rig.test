@@ -363,3 +363,121 @@ test "notes bind first nested temporary fixed", "a text long enough to live on t
   match pickf(?t)
     .a(s) => print(s)
     .b => print("b")
+
+fail "notes bind first loop temporary a name the program uses", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mk()`, then `for p in ?t1.pts`"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    t = 0
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    for p in ?mk().pts
+      k = ?p
+      t += 1
+    k.y + t
+
+  print(f())
+
+test "notes bind first loop temporary a name the program uses fixed", "6"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    t = 0
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    t1 = mk()
+    for p in ?t1.pts
+      k = ?p
+      t += 1
+    k.y + t
+
+  print(f())
+
+fail "notes bind first loop temporary a defer reads", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    defer print(k.y)
+    for p in ?mk().pts
+      k = ?p
+    0
+
+  print(f())
+
+fail "notes bind first chain over a reversed temporary", "43:12: the chain would view `mk(v)` after it is dropped; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr.reverse()`", "44:11: `x` is dropped here", errors: 2
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in mk(v).arr.reverse()
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
