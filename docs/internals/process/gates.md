@@ -34,11 +34,14 @@ per CPU, bounds only how many cases are submitted at once; Ripsaw's live
 limit caps how many run ([tests.md](../tests.md)).
 
 `swarm test/rig.rip --grep REGEX` runs every area with a case whose
-source matches the regex (test files, `examples/`, the docs, the scripts
-of `test/cli`), and those alone; with `--list` it only prints them and
-their matching cases. A regex that matches nothing is an error. **Before
+source matches the regex (test files, `examples/`, `torture`, the docs,
+the scripts of `test/cli`), and those alone; it does not search `unit`,
+`oracle`, `matrix`, `views-full`, or `proofs`. With `--list` it only
+prints the areas and their matching cases. An empty regex, one that
+starts with `--` or does not compile, or one that matches nothing is an
+error. **Before
 a completion stop, run every area that tests a changed construct
-(`test/rig.rip --grep`), plus `errors-*`.**
+(`test/rig.rip --grep`, which does not reach unit, oracle, matrix, views-full, or proofs), plus `errors-*`.**
 
 Failures land in `.swarm/died`, reasons in `.swarm/errors.log`, times
 in `.swarm/times`.

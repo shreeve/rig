@@ -22,8 +22,11 @@
 #   swarm test/rig.rip --grep RE   every area with a case whose source matches the
 #                                  regex RE (any line of it), and those alone; with
 #                                  names, those too; `--list` only prints the areas
-#                                  and their matching cases; a regex that matches
-#                                  nothing is an error
+#                                  and their matching cases; a regex that is empty,
+#                                  starts with `--`, does not compile, or matches
+#                                  nothing is an error; it searches the test files,
+#                                  examples/, torture, the docs, and the scripts of
+#                                  test/cli, not unit, oracle, matrix, views-full, proofs
 #   swarm test/rig.rip tree        only write each case out as a program (the mirror)
 #
 # A run with a job that died lists each with its reason and exits 1.
@@ -582,9 +585,14 @@ setup = ->
   listOnly = names.includes('--list')
   if g >= 0
     source = if names[g] is '--grep' then names[g + 1] else names[g].slice(7)
-    throw Error.new("--grep needs a regex") unless source?
+    throw Error.new("--grep needs a regex") if not source? or source is '' or source.startsWith('--')
     names = names.filter((n, i) -> not (i is g or (i is g + 1 and names[g] is '--grep') or n is '--list'))
-    found = grepAreas(RegExp.new(source, 'm'), parsed)
+    problem = null
+    pattern = try RegExp.new(source, 'm') catch e then (problem = e.message; null)
+    if problem?
+      process.stderr.write("rig.rip: bad regex /#{source}/: #{problem}\n")
+      process.exit(2)
+    found = grepAreas(pattern, parsed)
     throw Error.new("no area tests /#{source}/") if found.length is 0
     process.stdout.write("rig.rip: --grep /#{source}/ chose #{found.length} area(s):\n" + found.map(([a, n]) -> "  #{a} (#{n} #{if n is 1 then 'case' else 'cases'})\n").join(''))
     process.stdout.write("  and as named: #{names.join(' ')}\n") if names.length > 0
