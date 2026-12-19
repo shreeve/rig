@@ -3595,6 +3595,82 @@ test "exactly once: `+` over nested joins, `else if`, early returns, optional re
         print("chained", chained(?nothing if c else ?some, ?some if d else ?nothing, ?qb).name)
         print("never", never(?qa, true).name)
 
+# The forms whose `+` stays over the whole join, or is spread as far as
+# a String is wanted (`catch`, `e!`, `??` over an optional that gives a
+# view, a string literal leaf, a path from a join): each leaf chosen runs
+# once, the others never.
+test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a literal leaf, a path from a join", ''', release: true
+  c true
+  make! r
+  catch r
+  make! p
+  kept p
+  prop p
+  view one
+  eval sa
+  lit sa
+  eval qa
+  path qa
+  c false
+  make! r
+  eval qb
+  catch qb
+  make! p
+  make e
+  prop e
+  make d
+  view d
+  lit lit
+  eval qb
+  path qb
+'''
+  error E
+    bad
+
+  obj Q
+    name: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun sees(s: ?String) -> ?String
+    print("eval", s)
+    s
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  fun mkr(t: ?String, ok: Bool) -> Q!
+    print("make!", t)
+    return E.bad if not ok
+    Q(name: +t)
+
+  fun prop(ok: Bool) -> Q!
+    x = +(mkr("p", ok)!)
+    print("kept", x.name)
+    x
+
+  sub main()
+    qa = Q(name: String("qa"))
+    qb = Q(name: String("qb"))
+    a = String("sa")
+    m: Map[Int, Q] = Map()
+    !m.put(1, Q(name: String("one")))
+    for c in [true, false]
+      print("c", c)
+      x = +(mkr("r", c) catch seeq(?qb))
+      print("catch", x.name)
+      print("prop", (prop(c) catch mkq("e")).name)
+      z = +(m.get(1 if c else 2) ?? mkq("d"))
+      print("view", z.name)
+      s = +(sees(?a) if c else "lit")
+      print("lit", s)
+      n = +(seeq(?qa) if c else seeq(?qb)).name
+      print("path", n)
+    !m.put(1, Q(name: String("new")))
+
 # The clone is made once, of the value chosen, inside each branch: the
 # whole spelling is `+` on each leaf (and "`+` over a mixed join clones the
 # value it gives", above), so it emits as the per-branch one does
