@@ -722,6 +722,33 @@ fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
 /// `: `t = mk()`, then `for l in t.lines()``: the line at `pos`, where
 /// temporary `temp` is written, with a name in its place. Nothing for
 /// a statement of several lines.
+/// Whether a scope open now has a `defer` or `errdefer`, which a name
+/// bound later could not be read by.
+fn anyDefer(self: *const Checker) bool {
+    for (self.scopes.items) |sc| if (sc.defers.items.len > 0) return true;
+    return false;
+}
+
+/// Whether the function walked names `t` anywhere, where `boundFirst`'s
+/// `t = …` would not be a new name.
+fn namesT(self: *const Checker) bool {
+    const b = self.lir_body orelse return true;
+    const ext = extent(self, b.f.root);
+    if (ext.hi < ext.lo) return true;
+    const text = self.source[ext.lo..@min(ext.hi + 1, self.source.len)];
+    var i: usize = 0;
+    while (std.mem.findScalarPos(u8, text, i, 't')) |at| : (i = at + 1) {
+        const before = at == 0 or !isWordByte(text[at - 1]);
+        const after = at + 1 >= text.len or !isWordByte(text[at + 1]);
+        if (before and after) return true;
+    }
+    return false;
+}
+
+fn isWordByte(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
+
 fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
     const source = self.source;
     if (pos >= source.len or !std.mem.startsWith(u8, source[pos..], temp) or std.mem.findScalar(u8, temp, '\n') != null) return "";
@@ -841,16 +868,16 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (self.vars.items[l.root].loop_temp) {
-        // A name bound before the loop lives in the loop's block: the
-        // line is offered only where that outlives the holder, a name
-        // of the same block.
+        // A name bound before the loop lives in the loop's block: binding
+        // one is offered only where that outlives the holder, a name of
+        // the same block no `defer` reads; the line, where `t` is free.
         const block = if (self.scopes.items.len > 0) self.scopes.items[self.scopes.items.len - 1].start else 0;
-        const line = if (holder != null and holder.? >= block) try boundFirst(self, l.pos, name) else "";
-        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end; bind it to a name first{s}", .{ temp, line });
+        const fix: []const u8 = if (holder == null or holder.? < block or anyDefer(self)) "" else if (namesT(self)) "; bind it to a name first" else try std.fmt.allocPrint(self.arena(), "; bind it to a name first{s}", .{try boundFirst(self, l.pos, name)});
+        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}", .{ temp, fix });
         if (!self.last_err_kept) return;
         const h = holder orelse return;
         const hv = self.vars.items[h];
-        if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it after the loop", .{hv.name});
+        if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it where the loop goes on", .{hv.name});
         return;
     }
     if (!is_view) if (walkerOf(self, holder)) |walker| {

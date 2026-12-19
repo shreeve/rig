@@ -4451,6 +4451,9 @@ fn holdLoopTemp(self: *Checker, node: Sexp, header: ?sema.Header, spec: *LoopSpe
     const source = ir.For.source(node);
     const made = sema.madeIn(self.sema, source) orelse return false;
     try self.pushScopeFor(.block, node);
+    // A view of it is in use where a holder is read past the pass that
+    // made it: from the loop's head, on a next pass or after the loop.
+    self.scopes.items[self.scopes.items.len - 1].exit = live.ctlOf(node).head;
     const id = try self.addVar(.{ .name = notes.spanText(self, made), .decl = notes.startOf(self, made), .ty = types.exprType(self, made), .kind = .hidden, .loop_temp = true }, .{ .loans = spec.moved });
     spec.source_root = id;
     spec.source_path = whole_path;
