@@ -21,7 +21,9 @@ if OUTF: args = [a for a in args if a != OUTF]
 # `corrected`; a row whose `corrected` is DROP is left out.
 CORR = sys.argv[sys.argv.index('--corrections') + 1] if '--corrections' in sys.argv else None
 if CORR: args = [a for a in args if a != CORR]
-MIN_ROWS = 1  # rows compared: 0 means CORPUS or RESULTS is empty or does not match
+if '--share' in sys.argv: args = [a for a in args if a != sys.argv[sys.argv.index('--share') + 1]]
+MIN_SHARE = 0.99  # a run compares at least this share of the corpus rows: less means results are missing or do not match
+if '--share' in sys.argv: MIN_SHARE = float(sys.argv[sys.argv.index('--share') + 1])  # a dry run of K slices of N: 0.99 * K / N
 corpus, res = args[:2]
 OWN = re.compile(r'still in use|long enough|belongs to this function|outlives|does not outlive|is dropped here|would view|would walk|outlives its statement|ends with the statement|while a (read|write) view')
 def kind(e):
@@ -70,7 +72,7 @@ for r in R:
         tw = ix[t][key]
         ok = kt == w or (w == 'ANY' and kt != 'OK') or w == 'REF'
         if not ok: bad[f'T twin wants {w}, today {kt}'].append((ix[t], V[t])); twin_bad.append(r['id'])
-if sum(c.values()) < MIN_ROWS: sys.exit(f'judge.py: compared {sum(c.values())} rows of {len(R)} in {corpus} against {len(V)} results, under {MIN_ROWS}')
+if not R or sum(c.values()) < MIN_SHARE * len(R): sys.exit(f'judge.py: compared {sum(c.values())} of {len(R)} rows in {corpus} against {len(V)} results, under {MIN_SHARE:.0%}')
 print('verdicts (want, got):'); print(*sorted(f'  {a}->{b}: {n}' for (a, b), n in c.items()), sep='\n')
 lines = []
 for k in sorted(bad):

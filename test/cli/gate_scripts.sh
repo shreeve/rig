@@ -36,9 +36,27 @@ expect_dies "zig.py missing binary" "is not an executable" python3 "$T/zig.py" o
 expect_dies "run.py empty ids" "0 rows" python3 "$T/run.py" one.jsonl ids.txt out/r bin/rig
 expect_dies "run.py missing binary" "is not an executable" python3 "$T/run.py" one.jsonl ids.txt out/r bin/none
 
+# A small corpus cut into more slices than it has rows: the slices past
+# its end are empty and fine (Traps, 172 rows, with a big -n), and the
+# run still compares every row.
+printf '%s\n%s\n%s\n' "$(cat one.jsonl)" "$(cat one.jsonl)" "$(cat one.jsonl)" >three.jsonl
+for k in 1 4 5; do
+    RIPSAW_INDEX=$k RIPSAW_COUNT=5 python3 "$T/chk.py" three.jsonl out/t bin/rig || fail $? "chk.py slice $k of 5 of 3 rows"
+    RIPSAW_INDEX=$k RIPSAW_COUNT=5 python3 "$T/vchk.py" three.jsonl out/tv bin/rig || fail $? "vchk.py slice $k of 5 of 3 rows"
+done
+[[ -e out/t.004 ]] || fail "chk.py wrote no file for an empty slice"
+expect_eq "$(cat out/t.001)" '["a", []]' "chk.py slice 1 of 3 rows"
+expect_eq "$(wc -c <out/t.004 | tr -d ' ')" 0 "chk.py empty slice"
+
+# judge.py: a short run (1 of 2 rows) fails; 0.5 of the corpus passes with --share.
+printf '%s\n%s\n' "$(cat one.jsonl)" "$(sed 's/"a"/"b"/' one.jsonl)" >two.jsonl
+echo '["a", []]' >res1.jsonl
+expect_dies "judge.py short run" "compared 1 of 2 rows" python3 "$T/judge.py" two.jsonl res1.jsonl
+python3 "$T/judge.py" two.jsonl res1.jsonl --share 0.5 >/dev/null || fail $? "judge.py --share 0.5"
+
 # judge.py, zsum.py: nothing to compare.
-expect_dies "judge.py empty corpus" "0 rows" python3 "$T/judge.py" empty.jsonl empty.jsonl
-expect_dies "judge.py empty results" "0 rows" python3 "$T/judge.py" one.jsonl empty.jsonl
+expect_dies "judge.py empty corpus" "compared 0 of" python3 "$T/judge.py" empty.jsonl empty.jsonl
+expect_dies "judge.py empty results" "compared 0 of" python3 "$T/judge.py" one.jsonl empty.jsonl
 expect_dies "zsum.py empty results" "0 pairs" python3 "$T/zsum.py" empty.jsonl
 
 # proj-corpus: a missing or non-executable binary, a short corpus, and a

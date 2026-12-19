@@ -97,9 +97,9 @@ ripsaw run -l "$L" -n "$K" -t "$T" -- sh -c '
 echo "ripsaw: exit $?"
 
 # Join and compare.
-python3 - "$OUT" "$TOOLS" "$K" "$MIN_SLICE_ROWS" <<'EOF'
+python3 - "$OUT" "$TOOLS" "$K" "$MIN_SLICE_ROWS" "$N" <<'EOF'
 import sys, os, re, json, glob, collections, subprocess
-out, tools, K, MIN_SLICE_ROWS = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+out, tools, K, MIN_SLICE_ROWS, N = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5])
 C = f'{out}/corpus/all.jsonl'
 def join(arm):
     V, have = {}, set()
@@ -151,7 +151,7 @@ for x in ch:
     print(f"  {x['id']}  {x['base']} -> {x['head']}  want {x['want_proj']}  {e[0][0] if e else ''}: {e[0][1][:160] if e else ''}")
 J = {}
 for a in ('base', 'head'):
-    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json'], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json', '--share', str(0.99 * K / N)], capture_output=True, text=True)
     open(f'{out}/judge-{a}.txt', 'w').write(p.stdout + p.stderr); J[a] = p.stdout.splitlines()
 d = [f'  - {l}' for l in J['base'] if l not in J['head']] + [f'  + {l}' for l in J['head'] if l not in J['base']]
 print(f'judge.py --proj --corrections: {"the same" if not d else f"{len(d)} lines differ (- base, + head)"}')
