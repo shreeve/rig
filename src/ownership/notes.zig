@@ -854,7 +854,8 @@ fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *
         if (mentions(self, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
     } else if (node.isKind(.call) or node.isKind(.write)) {
         if (mentions(self, node, names.items)) try written(self, node, names);
-    } else if (node.isKind(.@"break") or node.isKind(.@"return")) {
+    } else if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return")) {
+        // A lowering's own `break` (a chain's) gives nothing out.
         if (mentions(self, node, names.items)) leaves.* = true;
     } else if (headerOf(node) != .nil) {
         if (mentions(self, headerOf(node), names.items)) try declared(self, node, names);
@@ -933,7 +934,7 @@ const Site = struct { at: u32, len: u32, found: Found };
 /// the first that a statement starts the line of; null for neither.
 fn bindSite(self: *const Checker, l: Loan, at: u32, len: u32) ?Site {
     for ([_]u32{ at, l.pos }) |pos| {
-        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_ty != null, .{});
+        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_ty != null, false, .{});
         if (found.stmt != .nil and lineStart(self.source, pos) == lineStart(self.source, startOf(self, found.stmt)))
             return .{ .at = pos, .len = if (pos == at) len else @intCast(self.vars.items[l.root].name.len), .found = found };
     }
@@ -949,10 +950,13 @@ const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil, taken: bool = fals
 /// written on lines of its own (not a postfix `if`'s, nor one after
 /// `else`), and its block; `best` for none. `owner` is the start of the
 /// line of the statement a block of `node` belongs to; `taken`, whether
-/// `node`'s value is (a function body's is when it returns one).
-fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: bool, best: Found) Found {
+/// `node`'s value is (a function body's is when it returns one);
+/// `nested`, whether `node` is an item of a block.
+fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: bool, nested: bool, best: Found) Found {
     if (node != .list) return best;
-    const block = node.isKind(.block);
+    // A block in a block is a lowering's (a `for` over a chain), of the
+    // statement it stands for.
+    const block = node.isKind(.block) and !nested;
     const items = node.items();
     for (items, 0..) |c, i| {
         // Its source: a statement's keyword (`if`, `match`) and a
@@ -975,7 +979,7 @@ fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: 
             taken
         else
             true;
-        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, startOf(self, node)), takes, if (starts) .{ .stmt = c, .block = node, .taken = takes } else best);
+        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, startOf(self, node)), takes, node.isKind(.block), if (starts) .{ .stmt = c, .block = node, .taken = takes } else best);
     }
     return best;
 }
@@ -1018,7 +1022,7 @@ fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
         // runs the value it walks once.
         if (node.isKind(.@"while") and keyword(self, node, "while") or node.isKind(.loop) and keyword(self, node, "loop") or node.isKind(.lambda)) return false;
         // A value a `break` or `return` gives leaves the block.
-        if (node.isKind(.@"break") or node.isKind(.@"return")) return false;
+        if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return")) return false;
         const first: usize = if (node.isKind(.@"for")) 4 else 1;
         const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") and keyword(self, node, "for") or
             node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
