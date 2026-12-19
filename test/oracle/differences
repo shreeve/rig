@@ -260,14 +260,6 @@ test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
-gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.nullish.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in

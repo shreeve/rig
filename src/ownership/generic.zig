@@ -633,11 +633,85 @@ pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
 
 /// The parameters `loans` are on, but for var `into`'s own, may be
 /// returned or stored wherever a value of a type parameter's type is
-/// (`taintGeneric`).
+/// (`taintGeneric`); so may a parameter a local a loan is on views,
+/// through any chain of locals (`taintHeld`).
 fn taintLoans(self: *Checker, loans: []const Loan, into: ?VarId) void {
-    for (loans) |l| if (l.root != into) if (origins.paramOf(self, l)) |i| {
+    for (loans) |l| if (l.root != into) {
+        if (origins.paramOf(self, l)) |i| taintParam(self, l, i) else taintHeld(self, l.root);
+    };
+}
+
+/// Parameter `i`, which loan `l` is on, may be returned or stored
+/// wherever a value of a type parameter's type is; for self, where the
+/// loan is past the paths a method's `from @a.b` names, it is noted.
+fn taintParam(self: *Checker, l: Loan, i: u8) void {
+    self.func.generic |= sema.paramBit(i);
+    if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
+}
+
+/// A value of a type parameter's type read through a view of local
+/// `root` is read out of what `root` holds: each parameter that `root`
+/// views, itself or through the locals its loans are on, any number of
+/// them (`o = R(r: ?mk)`, then `deep(?o)`), may be returned or stored
+/// wherever such a value is (Core sentence 7). Each local is walked once;
+/// where the walk cannot be made, every parameter is.
+fn taintHeld(self: *Checker, root: VarId) void {
+    const n = self.vars.items.len;
+    const a = self.arena();
+    var seen = std.DynamicBitSetUnmanaged.initEmpty(a, n) catch return taintEveryParam(self);
+    var work: std.ArrayList(VarId) = .empty;
+    work.append(a, root) catch return taintEveryParam(self);
+    seen.set(root);
+    while (work.pop()) |id| {
+        if (id >= self.flows.items.len) continue;
+        for (self.flows.items[id].loans) |h| {
+            if (h.root >= n or seen.isSet(h.root)) continue;
+            if (origins.paramOf(self, h)) |i| {
+                taintParam(self, h, i);
+                continue;
+            }
+            seen.set(h.root);
+            work.append(a, h.root) catch return taintEveryParam(self);
+        }
+    }
+}
+
+/// The second fix for a clause that leaves out parameter `param`,
+/// whose views reach a returned or stored value only through a type
+/// parameter its type holds (`taintHeld`): bounding that parameter
+/// `Owned`, which holds only where no instance is a view, so the hint
+/// says so (SPEC "Generic bodies": with `T: Owned` neither counts).
+/// Null when the parameter's type reaches no such type parameter.
+pub fn ownedAlternative(self: *Checker, param: Sexp) Error!?[]const u8 {
+    const ctx = self.sema;
+    const pn = sema.paramNameNode(param) orelse return null;
+    const sym = unownedParamOf(ctx, types.symType(self, pn) orelse return null) orelse return null;
+    const bounds = try sema.formatBounds(ctx, self.arena(), sym, .Owned);
+    return try std.fmt.allocPrint(self.arena(), "; or, if `{s}` never holds a view, add `Owned` to its bounds: `[{s}: {s}]`", .{ sym.name, sym.name, bounds });
+}
+
+/// The first type parameter `ty` holds that may hold a view in an
+/// instance (`sema.holdsUnownedParam`).
+fn unownedParamOf(ctx: *const sema.SemContext, ty: TypeId) ?sema.Symbol {
+    if (!ctx.typeInfo(ty).has_type_var) return null;
+    const t = ctx.types.get(ty);
+    switch (t) {
+        .type_var => |id| {
+            const sym = sema.symbolAt(ctx, id).*;
+            return if (!sym.flags.set_param and !sema.boundOwned(ctx, sym)) sym else null;
+        },
+        .function, .ct_param => return null,
+        else => {},
+    }
+    var it: sema.TypeChildren = .{ .ty = t };
+    while (it.next()) |c| if (unownedParamOf(ctx, c)) |sym| return sym;
+    return null;
+}
+
+/// `taintHeld` with no walk: every parameter.
+fn taintEveryParam(self: *Checker) void {
+    for (self.vars.items, 0..) |v, id| if (v.kind == .param and !(self.func.in_closure and id < self.func.closure_base)) if (v.param_index) |i| {
         self.func.generic |= sema.paramBit(i);
-        if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
     };
 }
 

@@ -134,6 +134,23 @@ pub const Kinds = struct {
         return info;
     }
 
+    /// Whether `ty` reaches a type parameter, not narrowed, whose bounds
+    /// let an instance be or hold a view: one without `Owned` that is no
+    /// associated type.
+    fn reachesViewVar(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!bool {
+        if (!self.ctx.typeInfo(ty).has_type_var) return false;
+        var reached: std.ArrayList(sema.SymbolId) = .empty;
+        defer reached.deinit(self.a);
+        try sema.reachedTypeVars(self.ctx, ty, &reached, self.a);
+        for (reached.items) |p| {
+            if (std.mem.findScalar(sema.SymbolId, self.narrowed.items, p) != null) continue;
+            const sym = sema.symbolAt(self.ctx, self.ctx.ref(p));
+            if (sym.assoc_of != null or sema.boundOwned(self.ctx, sym.*)) continue;
+            return true;
+        }
+        return false;
+    }
+
     fn ofType(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!Info {
         const ctx = self.ctx;
         if (callableInfo(ctx, ty)) |info| return info;
@@ -202,10 +219,15 @@ pub const Kinds = struct {
             else
                 .plain,
         };
+        // In a generic body a value reaching a type parameter that may
+        // be a view holds what that parameter's instance views: a `T`
+        // read through any view of it carries that view's loans (Core
+        // s7; g25 in docs/history/records/2026-12/held-header-loan.md).
+        const typed_views = self.generic and !narrowed and kind != .plain and try self.reachesViewVar(ty);
         const info: Info = .{
             .kind = kind,
-            .holds_views = ti.views.marked or ti.views.string_view,
-            .holds_pointers = ti.views.marked,
+            .holds_views = ti.views.marked or ti.views.string_view or typed_views,
+            .holds_pointers = ti.views.marked or typed_views,
             .holds_writes = ti.views.write,
             .drop_reads = scan.drop_body and kind == .owning,
             .unsupported = if (ti.poison) "a type with an error" else scan.unsupported,

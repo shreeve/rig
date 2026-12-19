@@ -713,9 +713,11 @@ pub fn recordStore(self: *Checker, into: VarId, loans: []const Loan, pos: u32) v
     // `w: !Int` copies a number), unless an instance's may.
     const held = types.pointee(self, self.vars.items[into].ty);
     if (generic.holdsGeneric(self, held)) generic.noteGenericStore(self, into, pos);
-    if (!types.mayCarryLoan(self, held) and !generic.genericType(self, held)) return;
+    const viewing = types.mayCarryLoan(self, held);
+    if (!viewing and !generic.genericType(self, held)) return;
     for (loans) |l| if (l.root != into) if (paramOf(self, l)) |i| {
         const bit = sema.paramBit(i);
+        if (viewing) self.func.stored_viewing |= bit;
         if (self.func.stored & bit == 0) {
             const at = self.paramSites() catch return;
             at.stored_at[i] = pos;
@@ -757,12 +759,15 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     const o = self.func.origins;
     const items = params.items();
     // What reached a value of a type parameter's type is returned and
-    // stored wherever such a value is (`taintGeneric`).
+    // stored wherever such a value is (`taintGeneric`); a result only
+    // so may be bounded `Owned` instead (`via_generic`).
+    var via_generic: sema.ParamMask = 0;
     for (0..@min(items.len, @bitSizeOf(sema.ParamMask))) |i| {
         const bit = sema.paramBit(i);
         if (self.func.generic & bit == 0) continue;
         if (self.func.generic_returned_at) |at| if (self.func.returned & bit == 0) {
             self.func.returned |= bit;
+            via_generic |= bit;
             (try self.paramSites()).returned_at[i] = at;
         };
         if (self.func.stored & bit != 0) continue;
@@ -790,7 +795,12 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                     const all = try paramList(self, items, self.func.returned, false, name);
                     if (namesStatic(self, items, self.func.returned)) {
                         try notes.note(self, notes.startOf(self, d.returns), "`from static` means what lives for the whole program, not the parameter `static`; rename the parameter to name it in `from`", .{});
-                    } else try notes.note(self, notes.startOf(self, d.returns), "say so: `-> {s} from {s}`, or return a view of what it names only", .{ notes.spanText(self, d.returns), all });
+                    } else {
+                        // A result whose only views come through a type
+                        // parameter holds none once its bounds give `Owned`.
+                        const owned = if (via_generic & bit != 0 or generic.genericType(self, self.func.ret_ty)) try generic.ownedAlternative(self, items[i]) else null;
+                        try notes.note(self, notes.startOf(self, d.returns), "say so: `-> {s} from {s}`, or return a view of what it names only{s}", .{ notes.spanText(self, d.returns), all, owned orelse "" });
+                    }
                 }
                 return;
             }
@@ -801,7 +811,8 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                 // A view parameter is kept only where `keeps` names it.
                 const into = (try self.paramSites()).stored_in[i];
                 const kept = try paramList(self, items, (o.stores & o.viewed) | (self.func.stored & o.viewed), false, .nil);
-                try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` in `{s}`, which its caller reaches, but its signature does not keep `{s}`; say so: `keeps {s}`", .{ what, pname, into, named.clause, kept });
+                const owned = if (self.func.stored_viewing & bit == 0) try generic.ownedAlternative(self, items[i]) else null;
+                try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` in `{s}`, which its caller reaches, but its signature does not keep `{s}`; say so: `keeps {s}`{s}", .{ what, pname, into, named.clause, kept, owned orelse "" });
             } else try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` where its caller can reach it, but a call of it keeps no view of `{s}`: its type cannot hold what the write parameters hold", .{ what, pname, pname });
         }
     }

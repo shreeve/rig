@@ -6133,3 +6133,41 @@ test/reject/ownership/header_temporary_escape_g_for_ret_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_ret_q.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_q.rig probe
+
+# g25 (docs/history/records/2026-12/g25-generic-view-param.md): a `T` read
+# through any view of a generic parameter carries that parameter's loans,
+# as CORE gives them; these the oracle now rejects with the compiler.
+gen.as.unsaid.drop g
+gen.as.unsaid.read g
+gen.call.unsaid.drop g
+gen.call.unsaid.read g
+gen.closure.unsaid.drop g
+gen.closure.unsaid.read g
+gen.nullish.unsaid.drop g
+gen.nullish.unsaid.read g
+test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mka
+test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped
+test/reject/ownership/closure_stores_an_enclosing_view_through_a_loop_or_a_List.rig held
+test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig field
+test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig hop
+test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig index
+test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig nested
+test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig push
+test/reject/ownership/generic_value_from.rig get
+test/reject/ownership/generic_value_from.rig pick
+test/reject/ownership/generic_value_from.rig unwrap
+test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd
+test/reject/ownership/keeps_generic_body_values.rig copy_all
+test/reject/ownership/keeps_generic_body_values.rig run
+test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wcp
+test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wfl
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig two
+test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig values
+test/reject/ownership/keeps_generic_unbounded_body_values.rig move
+test/reject/ownership/type_param_method_stores_argument.rig put
+test/reject/ownership/type_param_method_stores_through_an_owned_value.rig stash

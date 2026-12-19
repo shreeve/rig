@@ -373,6 +373,10 @@ pub const FnCtx = struct {
     /// `recordStore`).
     returned: sema.ParamMask = 0,
     stored: sema.ParamMask = 0,
+    /// Those of `stored` kept somewhere whose own type may hold a view,
+    /// not only through a type parameter: bounding that parameter
+    /// `Owned` would not stop the store (`checkOrigins`'s hint).
+    stored_viewing: sema.ParamMask = 0,
     /// Where each was first returned or stored, for the diagnostic,
     /// made at the first (`Checker.paramSites`).
     sites: ?*ParamSites = null,
