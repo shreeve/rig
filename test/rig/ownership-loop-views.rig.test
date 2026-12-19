@@ -2956,3 +2956,46 @@ fail "loop view over a bare owner rejected where the element is reassigned or ke
 
   sub main()
     print(1)
+
+test "loop view kept through a match binding of a bare owner's element", release: true, whole: true, '''
+  [5, 6]
+  [5, 6]
+  3520
+'''
+  # A view of a name a header binds of the element, `match row` then
+  # `[_, ..r] => k = ?r`, views the element's slot as `?row[1..]` does:
+  # the loop reads it where it stands, over `g` bare or `?g`.
+  # oracle: m_bare accept
+  # oracle: m_view accept
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun m_bare() -> Int
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in g
+      match row
+        [_, ..r] => k = ?r
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun m_view() -> Int
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in ?g
+      match row
+        [_, ..r] => k = ?r
+    c = clobber(10)
+    print(k)
+    c
+
+  sub main()
+    t = m_bare() + m_view()
+    print(t)
