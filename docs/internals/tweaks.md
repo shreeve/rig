@@ -32,6 +32,7 @@ each part.
 
 | What it does | Gain | Code | PR |
 |---|---|---|---|
+| `+` over a join clones the leaf chosen in its branch, as `+` written on each leaf does, not the join's value after it, so the leaves it reads in place need no drop flags | not measured (`+(a if c else b)`: two drop flags fewer) | `src/check/views.zig` `cloneEachLeaf`, `src/typecheck.zig` `spreadClones` | plus-lower |
 | A counter of a `for` over a List's or a slice's elements, 0 as the loop starts, added to once an iteration at most and read nowhere else in it, adds without an overflow test, so LLVM vectorizes the loop | 50M-Int `filter(...).count()` 98 ms down to 7 ms on Mac, release | `src/proofs.zig` `countFacts` | [#1434](https://github.com/shreeve/rig/pull/1434) |
 | A signed integer narrowed to an unsigned type is bit-cast and tested once instead of twice | not measured | `src/emit.zig` `openUnsignedCast` | [#1350](https://github.com/shreeve/rig/pull/1350) |
 | On the Mac the program's code starts on a 16 KiB page, so runtime changes leave its loops put | not measured | `src/runtime.zig` `programSectionAnchor` | [#1180](https://github.com/shreeve/rig/pull/1180) |
