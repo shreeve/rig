@@ -722,3 +722,246 @@ test "oracle return of a match binding of a parameter's view in an object, not g
   x = W(o: .some(v: P(s: String("a"))))
   z = P(s: String("z"))
   print(pick(?x, ?z).x.s)
+
+# The same binding given by position (`Holder(v)`, `Ret.got(v)`), to a
+# field a type parameter declares (`Box[?T]`'s `x: U`), or first kept
+# in a local, `k = v`, then given bare; and a bare local of the body:
+# a bare place where a read view goes is viewed there (Core s4), so
+# each returns a view of `l`, `k`, or `s` (the review of #1587).
+
+fail "oracle return of a match binding in an object by position", "cannot return a view of `v`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Holder[T]
+    x: ?T
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> Holder[T] from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return Holder(v)
+      .nothing => return Holder(d)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y).x)
+
+fail "oracle return of a match binding in a payload by position", "cannot return a view of `v`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  enum Ret[T]
+    got(v: ?T)
+    empty
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> Ret[T] from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return Ret.got(v)
+      .nothing => return Ret.got(d)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    match pick(?x, ?z, <y)
+      .got(v) => print(v)
+      .empty => print("none")
+
+fail "oracle return of a match binding in a field a type parameter declares", "cannot return a view of `v`, which belongs to this function", errors: 1
+  # `Box[?T]`'s field `x: U` is a `?T`.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Box[U]
+    x: U
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> Box[?T] from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return Box(x: v)
+      .nothing => return Box(x: d)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y).x)
+
+fail "oracle return of a match binding kept in a local, then in an object", "a view of `k` is kept here, so it is written `?k`", errors: 1
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Holder[T]
+    x: ?T
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> Holder[T] from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) =>
+        k = v
+        return Holder(x: k)
+      .nothing => return Holder(x: d)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y).x)
+
+fail "oracle return of a match binding kept in a local, then as one of several results", "cannot return a view of `k`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> (?T, ?T) from a, d
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) =>
+        k = v
+        return k, d
+      .nothing => return d, d
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    p, q = pick(?x, ?z, <y)
+    print(p, q)
+
+fail "oracle return of a bare local in an object", "a view of `s` is kept here, so it is written `?s`", errors: 1
+  # oracle: pick reject C5
+  obj Holder[T]
+    x: ?T
+
+  fun pick[T](d: ?T, mk: T) -> Holder[T] from d
+    s = <mk
+    return Holder(x: s)
+
+  sub main()
+    z = String("z")
+    print(pick(?z, String("a")).x)
+
+fail "oracle return of a bare local as a view", "cannot return a view of `s`, which belongs to this function", errors: 1
+  # oracle: pick reject C5
+  fun pick[T](d: ?T, mk: T) -> ?T from d
+    s = <mk
+    return s
+
+  sub main()
+    z = String("z")
+    print(pick(?z, String("a")))
+
+# What views only what a parameter views stays accepted.
+
+test "oracle return of a match binding of a parameter's view in an object by position", "a z"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Holder[T]
+    x: ?T
+
+  fun pick[T](a: ?W[T], d: ?T) -> Holder[T] from a, d
+    lv = a
+    match lv.o
+      .some(v) => return Holder(?v)
+      .nothing => return Holder(d)
+
+  x: W[String] = W(o: .some(v: String("a")))
+  y: W[String] = W(o: .nothing)
+  z = String("z")
+  print(pick(?x, ?z).x, pick(?y, ?z).x)
+
+test "oracle return of a match binding of a parameter's view in a field a type parameter declares", "a z"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Box[U]
+    x: U
+
+  fun pick[T](a: ?W[T], d: ?T) -> Box[?T] from a, d
+    lv = a
+    match lv.o
+      .some(v) => return Box(x: ?v)
+      .nothing => return Box(x: d)
+
+  x: W[String] = W(o: .some(v: String("a")))
+  y: W[String] = W(o: .nothing)
+  z = String("z")
+  print(pick(?x, ?z).x, pick(?y, ?z).x)
+
+fail "oracle return of a bare match binding of a parameter's view in a field a type parameter declares", "cannot return a view of `v`, which belongs to this function", errors: 1
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Box[U]
+    x: U
+
+  fun pick[T](a: ?W[T], d: ?T) -> Box[?T] from a, d
+    lv = a
+    match lv.o
+      .some(v) => return Box(x: v)
+      .nothing => return Box(x: d)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    z = String("z")
+    print(pick(?x, ?z).x)
+
+test "oracle return of a parameter's view kept in a local, as one of several results", "a z"
+  # oracle: pick accept
+  fun pick[T](a: ?T, d: ?T) -> (?T, ?T) from a, d
+    k = a
+    return k, d
+
+  x = String("a")
+  z = String("z")
+  p, q = pick(?x, ?z)
+  print(p, q)
