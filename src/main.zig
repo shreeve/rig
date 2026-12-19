@@ -50,7 +50,7 @@ const usage =
     \\       rig build --release --bolt [options] <file.rig> -- <workload>
     \\       rig build --bolt --bolt-profile=<file> -o <out> <executable>
     \\       rig build --release --pgo [options] <file.rig> -- <workload>
-    \\       rig batch build [--release] [--preempt] <dir> <file.rig>...
+    \\       rig batch build [--release] [--preempt] [--keys] <dir> <file.rig>...
     \\       rig batch run <dir> <n>
     \\       rig clean
     \\       rig lsp
@@ -71,7 +71,10 @@ const usage =
     \\            as `run` runs a program (run): test/rig.rip's packs. Its
     \\            internal `--preempt`, for the test runner alone, builds a
     \\            batch preempted by signal, as a program is built (a
-    \\            program with local tasks is then built alone)
+    \\            program with local tasks is then built alone). With
+    \\            `--keys` it builds nothing and writes nothing: it prints
+    \\            each program's build key, `N<TAB>KEY<TAB>FILE` (KEY `-`
+    \\            for one built alone), for tools/fast-core
     \\  clean     Remove the programs rig built in its cache (see RIG_OUT_DIR)
     \\  lsp       Serve the language server protocol on stdin and stdout, for
     \\            an editor (editors/README.md)
@@ -1778,6 +1781,9 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
     if (!eql(what, "build")) usageError("`rig batch` is `rig batch build` or `rig batch run`", .{});
     var mode: Mode = .debug;
     var preempt = false;
+    // `--keys`: print each program's build key and build nothing
+    // (`programKey`).
+    var keys_only = false;
     var i: usize = 1;
     while (i < args.len and args[i].len > 1 and args[i][0] == '-') : (i += 1) {
         if (eql(args[i], "--release") or eql(args[i], "--release=safe")) {
@@ -1786,6 +1792,8 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             releaseError(args[i]);
         } else if (eql(args[i], "--preempt")) {
             preempt = preempt_host;
+        } else if (eql(args[i], "--keys")) {
+            keys_only = true;
         } else usageError("unknown option `{s}`", .{args[i]});
     }
     if (args.len < i + 2) usageError("`rig batch build` takes a directory and at least one .rig file", .{});
@@ -1817,6 +1825,10 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
     // (`placeBatchFiles`).
     var placed: std.ArrayList(PackageFile) = .empty;
     var seen: std.StringHashMapUnmanaged(void) = .empty;
+    // With `--keys`, each program's own part of its key, or null for one
+    // the batch leaves out.
+    const own_keys = try allocator.alloc(?[32]u8, files.len);
+    @memset(own_keys, null);
     for (files, 0..) |file, n| {
         var graph = (loadChecked(allocator, io, env, file, .path, false, false, null) catch |err| {
             std.debug.print("error: cannot load `{s}`: {s}\n", .{ file, @errorName(err) });
@@ -1842,6 +1854,20 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
             std.debug.print("{s}:1:1: note: local tasks: built alone, not in a preempted batch\n", .{graph.root().display});
             continue;
         }
+        if (keys_only) {
+            var h = std.crypto.hash.sha2.Sha256.init(.{});
+            hashPart(&h, "rig batch program 1");
+            hashPart(&h, if (pkg.preempting) "preempting" else "");
+            hashPart(&h, if (pkg.links_libc) "libc" else "");
+            for (pkg.files.items) |f| {
+                hashPart(&h, f.path);
+                hashPart(&h, f.contents);
+                hashPart(&h, if (f.module) "module" else "");
+            }
+            var d: [32]u8 = undefined;
+            h.final(&d);
+            own_keys[n] = d;
+        }
         links_libc = links_libc or pkg.links_libc;
         makes_tasks = makes_tasks or makesTasks(&graph);
         makes_actors = makes_actors or makesActors(&graph);
@@ -1854,7 +1880,7 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
         try site_programs.writer.print(" @import(\"{s}/{s}\"),", .{ sub, graph.root().out_basename });
         built += 1;
     }
-    if (built == 0) {
+    if (built == 0 and !keys_only) {
         std.debug.print("error: rig batch: no program to build\n", .{});
         return 1;
     }
@@ -1899,6 +1925,7 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
         \\}}
         \\
     , .{});
+    if (keys_only) return programKeys(allocator, io, env, files, own_keys, config, mode, preempt, links_libc);
     const package = try std.mem.concat(allocator, PackageFile, &.{ placed.items, &runtime_files, &.{.{ .path = "main.zig", .contents = root.written() }} });
     try writePackage(allocator, io, dir, &.{.{ .path = "programs", .contents = list.written() }});
 
@@ -1989,6 +2016,51 @@ fn batchCommand(allocator: std.mem.Allocator, io: std.Io, env: Env, args: []cons
         if (zig_identity != null) try writeFile(io, inputs_path, &hex);
     }
     if (store != null) std.Io.Dir.cwd().symLinkAtomic(io, entry_bin, bin, .{}) catch |err| fatal("error: cannot link `{s}` to `{s}`: {s}", .{ bin, entry_bin, @errorName(err) });
+    return 0;
+}
+
+/// `rig batch build --keys`: each program's build key, printed as
+/// `N<TAB>KEY<TAB>FILE`, `-` for KEY when the batch leaves the program out
+/// (it is built alone, or not at all). A key is a hash of everything the
+/// batch's build reads for that program: its own emitted files (every
+/// module, shim, and embedded file `emitPackage` gives it), the runtime's
+/// files, the batch's runtime configuration (which the batch's other
+/// programs choose too: tasks, actors, preemption), the build mode and its
+/// flags, whether libc is linked, and the Zig that builds it
+/// (`zigIdentity`, which names the host). Two keys alike mean the program
+/// is compiled from the same input by the same Zig; what is not in the
+/// key, how `rig batch run` runs a program, is src/main.zig's, which
+/// tools/fast-core hashes beside it.
+fn programKeys(allocator: std.mem.Allocator, io: std.Io, env: Env, files: []const []const u8, own_keys: []const ?[32]u8, config: RootConfig, mode: Mode, preempt: bool, links_libc: bool) !u8 {
+    var shared = std.crypto.hash.sha2.Sha256.init(.{});
+    hashPart(&shared, "rig batch keys 1");
+    hashPart(&shared, if (preempt) "preempt" else "checks");
+    for (runtime_files) |f| {
+        hashPart(&shared, f.path);
+        hashPart(&shared, f.contents);
+    }
+    var conf: std.Io.Writer.Allocating = .init(allocator);
+    try config.write(&conf.writer);
+    hashPart(&shared, conf.written());
+    hashPart(&shared, zigIdentity(allocator, io, env) orelse "no zig identity");
+    hashPart(&shared, env.zig());
+    hashPart(&shared, mode.zigFlag());
+    for (mode.releaseFlags(env)) |part| hashPart(&shared, part);
+    hashPart(&shared, if (links_libc) "-lc" else "");
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    for (files, own_keys, 0..) |file, own, n| {
+        if (own) |k| {
+            var h = shared;
+            hashPart(&h, &k);
+            var d: [32]u8 = undefined;
+            h.final(&d);
+            try out.writer.print("{d}\t{s}\t{s}\n", .{ n, &std.fmt.bytesToHex(d, .lower), file });
+        } else try out.writer.print("{d}\t-\t{s}\n", .{ n, file });
+    }
+    var buffer: [4096]u8 = undefined;
+    var writer = std.Io.File.stdout().writerStreaming(io, &buffer);
+    try writer.interface.writeAll(out.written());
+    try writer.interface.flush();
     return 0;
 }
 

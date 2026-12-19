@@ -1,0 +1,639 @@
+#!/usr/bin/env python3
+"""tools/fast-core: the core suite, rerunning only what a change can affect.
+
+    tools/fast-core [--cache DIR] [--record] [--canary RATE] [--seed N]
+                    [--base REV] [--no-build] [--dry-run] [--report FILE]
+
+Every job `swarm test/rig.rip` (the core) would queue is listed by the
+runner itself (RIG_FAST_PLAN), so the two never disagree on what the
+core is or how a job is checked: a job that runs here is checked by the
+runner's own `perform`, in shards of jobs, each shard one Ripsaw task
+(RIG_FAST_SHARD), with no Ripsaw task per case.
+
+Stage A, every job, every run: its key (below). For a `test` or `bomb`
+case the key starts from `rig batch build --keys`, which checks and
+emits every program of each pack as the pack's build would and prints a
+hash of everything that build reads for the program: its every module,
+shim and embedded file, the runtime, the batch's runtime configuration,
+the mode and its flags, libc, and the Zig (`zigIdentity`, which names
+the host). Packs build nothing in Stage A.
+
+Stage B, the jobs to run: each job whose key the cache does not hold as
+a pass; each job on the always-run list; a canary, a seeded random
+RATE (default 2%) of the hits, whose results must equal the cached ones;
+and the packs the chosen cases are in, built whole, as the core builds
+them, in the build store. A job that fails is run once more; one that
+passes then is a flake (a crash or a hang among them needs triage).
+
+The keys (each also names the runner, test/rig.rip, by its hash, and
+rig's settings, the RIG_ variables the runner counts):
+
+  test, bomb     the program's build key (above), src/main.zig (how `rig
+                 batch run` runs a program), and the job: its expected
+                 output, errors, options, seeds, environment, and its
+                 program's files; a program the pack leaves out (one rig
+                 rejects, or that is built alone) has none, and runs
+  fail, fix, warn, code, accept, parse, facts, torture
+                 bin/rig's hash, test/hints.py, test/hints-allow, and the
+                 job, so they run for every compiler change
+  script         bin/rig's and bin/rig-oracle's hashes, Zig, the script,
+                 and every tracked file of the checkout but those of the
+                 trees the script never names (`TREES`)
+  unit           every tracked file but those under the trees `zig build
+                 test` does not read (`UNIT_SKIPS`), and Zig
+  pack           none: it builds when one of its cases runs
+
+Always run, whatever the cache holds (`ALWAYS`): the oracle's jobs, the
+views sample, the generated files' checks, the oracle's lint; every case
+of a `concurrency-*` file; every case with `seeds:` or `timeout:`; every
+case whose program names a std module that reads the clock, the
+environment, the file system, the network, randomness, or schedules
+tasks (`ALWAYS_STD`); and the scripts in `ALWAYS_SCRIPTS`, whose checks
+read time or load.
+
+The ownership path rule: when the change since BASE (--base, default the
+merge base with origin/main) touches src/ownership/, src/ownership.zig,
+src/check/, or test/oracle/, the run also runs every generated ownership
+test (`views-full`) and the oracle's jobs, whatever the keys say.
+
+The cache (--cache, default RIG_FAST_CACHE, else `rig-fast-cache` in the
+git directory, tools/gitdir) holds one file per key that passed: the
+job, its result's digest (each run's exit status, stdout and stderr),
+and where it came from: the rig commit, the last commit that changed
+the runtime's files, Zig's version, the host, the time. Only `--record`
+writes it (a run on a main commit); a PR's run only reads it. A canary
+whose result differs fails the run: "cache unsound: fall back to full
+core", with the entry's provenance.
+
+Exit status: 0 green; 1 a job failed (on both tries); 2 usage or setup;
+3 needs triage (a crash or a hang that passed on its second try); 4
+cache unsound.
+"""
+
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import math
+import os
+import random
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+RIG = os.path.join(ROOT, "bin", "rig")
+ORACLE = os.path.join(ROOT, "bin", "rig-oracle")
+WORK = os.path.join(ROOT, ".zig-cache", "rig-tests")
+LINUX = sys.platform.startswith("linux")
+KEY_VERSION = "fast-core 1"
+
+CHECK_VERBS = {"fail", "fix", "warn", "code", "accept", "parse", "facts", "torture", "convention"}
+RUN_VERBS = {"test", "bomb"}
+# Jobs that always run: cheap, or with caches of their own (the oracle's
+# `.passed`, views.py --cached), or reading what no key here names.
+ALWAYS_VERBS = {"oracle", "oracle-trig", "matrix", "views", "generated", "lint", "matrix-run", "proofs"}
+# A program that names one of these reads the clock, the environment, the
+# file system, the network, or randomness, or schedules tasks.
+ALWAYS_STD = re.compile(r"\bstd\.(task|time|datetime|os|file|random|net|http|io|terminal|par|shared)\b")
+# Scripts whose checks read the clock, load, or timing (FLAKES.md, 12-18/19).
+ALWAYS_SCRIPTS = {
+    "cli.preempt_align", "cli.task_spread", "cli.start_early", "cli.check_time", "cli.datetime_local",
+    "cli.deadlock_seeded", "cli.dense_stress", "cli.virtual_clock_far", "cli.blocking_cancel",
+    "cli.actor_restart_window", "cli.prefetch",
+}
+# Trees a script's key leaves out unless its text (or a helper's) names
+# them: (tree prefix, the words that name it).
+TREES = [
+    ("docs/", r"docs/|\.md\b|doc-"),
+    ("examples/", r"examples"),
+    ("bench/", r"bench"),
+    ("editors/", r"editors"),
+    ("formal/", r"formal"),
+    ("test/views/", r"views"),
+    ("test/torture/", r"torture"),
+    ("test/rig/", r"RIG_TESTS|test/rig\b|test/rig/|rig\.test|tree"),
+]
+# What `zig build test` never reads.
+UNIT_SKIPS = ("docs/", "examples/", "bench/", "editors/", "formal/", "test/rig/", "test/cli/", "test/views/", "test/torture/", "tools/", "misc/")
+# The ownership path rule (lead, 2026-12-19).
+OWNERSHIP_PATHS = ("src/ownership/", "src/ownership.zig", "src/check/", "test/oracle/")
+# The runtime's sources (`runtime_files` in src/main.zig), for provenance.
+RUNTIME_SOURCES = ["src/runtime.zig", "src/tasks.zig", "src/sched.zig", "src/net.zig", "src/alloc.zig", "src/table.zig",
+                   "src/ordered.zig", "src/unordered.zig", "src/arith.zig", "src/names.zig", "src/split.zig",
+                   "src/code_word.zig", "src/fp"]
+# rig's settings the runner leaves out of its own hash (test/rig.rip).
+SETTINGS_SKIP = re.compile(r"^RIG_(OUT_DIR|BUILD_STORE|RESULTS_CACHE|RUN_STARTED|PROGRAM_STARTED|CACHE_MAX_GB|UCD|TESTS|PACK_PREEMPT|FAST_.*)$")
+
+
+def log(msg):
+    print("fast-core: " + msg, flush=True)
+
+
+def sha(*parts):
+    h = hashlib.sha256()
+    for p in parts:
+        b = p if isinstance(p, bytes) else str(p).encode()
+        h.update(b"%d:" % len(b))
+        h.update(b)
+    return h.hexdigest()
+
+
+def file_sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=True).stdout
+
+
+def ripsaw(label, seconds, memory=None, need=None, disk=None):
+    """The prefix that runs a command as one Ripsaw task."""
+    cmd = ["ripsaw", "run", "-l", "rig:fastgate/" + label]
+    if LINUX:
+        if need:
+            cmd += ["--memory-need", need]
+        if memory:
+            cmd += ["--memory-max", memory]
+    if disk:
+        cmd += ["--disk-need", disk]
+    cmd += ["-t", "%ds" % int(seconds), "--"]
+    if LINUX:
+        cmd.append(os.path.join(ROOT, "tools", "no-swap"))
+    return cmd
+
+
+class Ident:
+    """What every key names: the binaries, the runner, Zig, the host."""
+
+    def __init__(self):
+        self.head = git("rev-parse", "HEAD").strip()
+        self.runtime_commit = git("log", "-1", "--format=%H", "--", *RUNTIME_SOURCES).strip()
+        self.rig = file_sha(RIG)
+        self.oracle = file_sha(ORACLE) if os.path.exists(ORACLE) else "none"
+        self.runner = file_sha(os.path.join(ROOT, "test", "rig.rip"))
+        self.main_zig = file_sha(os.path.join(ROOT, "src", "main.zig"))
+        self.hints = sha(*(file_sha(os.path.join(ROOT, "test", f)) for f in ("hints.py", "hints-allow")))
+        zig = os.environ.get("ZIG", "zig")
+        self.zig_version = subprocess.run([zig, "version"], capture_output=True, text=True).stdout.strip()
+        self.host = "%s %s %s" % (sys.platform, os.uname().machine, socket.gethostname())
+        self.settings = "\n".join(sorted("%s=%s" % (k, v) for k, v in os.environ.items() if k.startswith("RIG_") and not SETTINGS_SKIP.match(k)))
+        self.base = sha(KEY_VERSION, self.runner, self.settings, self.zig_version, sys.platform, os.uname().machine)
+        # Every tracked file's blob, by path.
+        self.blobs = {}
+        for line in git("ls-files", "-s").splitlines():
+            meta, path = line.split("\t", 1)
+            self.blobs[path] = meta.split()[1]
+
+    def tree(self, skip=()):
+        return sha(*("%s %s" % (p, b) for p, b in sorted(self.blobs.items()) if not p.startswith(skip)))
+
+
+def norm_job(job):
+    """The job as its key reads it: the checkout's path written ROOT, and
+    without the pack it was queued for (the program's build key says what
+    the pack builds for it)."""
+    j = {k: v for k, v in job.items() if k not in ("pack", "packKey")}
+    return json.dumps(j, sort_keys=True).replace(ROOT, "ROOT")
+
+
+def program_text(job):
+    """A case's program and its other files, as one text, to look for
+    the std modules on the always-run list."""
+    out = []
+    path = job.get("path")
+    if path and os.path.exists(path):
+        with open(path, "rb") as f:
+            out.append(f.read().decode("utf8", "replace"))
+        home = os.path.dirname(path)
+        for f in job.get("files") or []:
+            p = os.path.join(home, f)
+            if os.path.exists(p):
+                with open(p, "rb") as fh:
+                    out.append(fh.read().decode("utf8", "replace"))
+    return "\n".join(out)
+
+
+def area_of(jid):
+    return jid.split(".")[0]
+
+
+def always_reason(jid, job):
+    verb = job["verb"]
+    if verb in ALWAYS_VERBS:
+        return verb
+    if verb == "script":
+        return "timing script" if jid in ALWAYS_SCRIPTS else None
+    if verb in RUN_VERBS:
+        if area_of(jid).startswith("concurrency"):
+            return "concurrency"
+        opts = job.get("opts") or {}
+        if "seeds" in opts:
+            return "seeds"
+        if "timeout" in opts:
+            return "timeout"
+        m = ALWAYS_STD.search(program_text(job))
+        if m:
+            return "std." + m.group(1)
+    return None
+
+
+def plan(names=()):
+    out = os.path.join(WORK, "fast", "plan.jsonl")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    env = dict(os.environ, RIG_FAST_PLAN=out)
+    r = subprocess.run(["rip", os.path.join(ROOT, "test", "rig.rip"), *names], cwd=ROOT, env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.stderr.write(r.stdout + r.stderr)
+        raise SystemExit("fast-core: the runner's plan failed")
+    jobs = []
+    with open(out) as f:
+        for line in f:
+            d = json.loads(line)
+            jobs.append((d["id"], d["job"]))
+    return jobs
+
+
+def pack_keys(packs, workers):
+    """Each program's build key, by (pack directory, program path), from
+    `rig batch build --keys`, each pack one Ripsaw task."""
+    keys = {}
+    lock = threading.Lock()
+
+    def one(job):
+        argf = os.path.join(WORK, "fast", "keys-%s.args" % hashlib.sha256(job["dir"].encode()).hexdigest()[:12])
+        with open(argf, "w") as f:
+            f.write("\0".join(job["flags"] + ["--keys", job["dir"]] + job["cases"]))
+        env = dict(os.environ, **job["env"])
+        cmd = ripsaw("keys", 1200, memory="8G", need="2G") + ["sh", "-c", 'xargs -0 "$0" batch build < "$1"', RIG, argf]
+        r = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise SystemExit("fast-core: rig batch build --keys failed for %s:\n%s" % (job["dir"], r.stderr[-2000:]))
+        got = {}
+        for line in r.stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 3:
+                got[parts[2]] = None if parts[1] == "-" else parts[1]
+        missing = [c for c in job["cases"] if c not in got]
+        if missing:
+            raise SystemExit("fast-core: --keys gave no line for %s" % missing[0])
+        with lock:
+            for c, k in got.items():
+                keys[(job["dir"], c)] = k
+
+    with concurrent.futures.ThreadPoolExecutor(workers) as ex:
+        list(ex.map(one, packs))
+    return keys
+
+
+class Cache:
+    def __init__(self, path):
+        self.path = path
+
+    def _file(self, key):
+        return os.path.join(self.path, "entries", key[:2], key + ".json")
+
+    def get(self, key):
+        try:
+            with open(self._file(key)) as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return None
+
+    def put(self, key, entry):
+        p = self._file(key)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        tmp = p + ".%d.tmp" % os.getpid()
+        with open(tmp, "w") as f:
+            json.dump(entry, f, sort_keys=True)
+        os.replace(tmp, p)
+
+
+def job_seconds(job):
+    opts = job.get("opts") or {}
+    t = float(opts.get("timeout") or 120)
+    return t * (1 + int(opts.get("seeds") or 0))
+
+
+def run_shard(name, entries, ripsaw_args, results_dir):
+    """Run jobs `entries` ([(id, job)]) as one Ripsaw task; their results."""
+    shard = os.path.join(results_dir, name + ".jsonl")
+    out = os.path.join(results_dir, name + ".results")
+    with open(shard, "w") as f:
+        for jid, job in entries:
+            f.write(json.dumps({"id": jid, "job": job}) + "\n")
+    if os.path.exists(out):
+        os.remove(out)
+    env = dict(os.environ, RIG_UNIT_LAUNCHER="", RIG_FAST_SHARD=shard, RIG_FAST_RESULTS=out)
+    t0 = time.time()
+    r = subprocess.run(ripsaw_args + ["rip", os.path.join(ROOT, "test", "rig.rip")], cwd=ROOT, env=env, capture_output=True, text=True)
+    took = time.time() - t0
+    got = {}
+    if os.path.exists(out):
+        with open(out) as f:
+            for line in f:
+                d = json.loads(line)
+                got[d["id"]] = d
+    for jid, _ in entries:
+        if jid not in got:
+            tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
+            got[jid] = {"id": jid, "ok": False, "reason": "the shard ended before the job ran (exit %s): %s" % (r.returncode, " / ".join(tail)), "ms": 0, "digest": None, "lost": True}
+    return got, took
+
+
+def main():
+    ap = argparse.ArgumentParser(description="the core suite, rerunning only what a change can affect")
+    ap.add_argument("--cache", default=None)
+    ap.add_argument("--record", action="store_true", help="write each passing job's result to the cache (main commits)")
+    ap.add_argument("--canary", type=float, default=0.02)
+    ap.add_argument("--seed", type=int, default=None)
+    ap.add_argument("--base", default=None, help="the revision the change is measured from, for the ownership path rule")
+    ap.add_argument("--no-build", action="store_true", help="use bin/rig and bin/rig-oracle as built")
+    ap.add_argument("--dry-run", action="store_true", help="Stage A only: print what would run")
+    ap.add_argument("--full", action="store_true", help="run every job, as the core does (no cache read)")
+    ap.add_argument("--chunk", type=int, default=60, help="case jobs per shard")
+    ap.add_argument("--workers", type=int, default=None, help="shards submitted at once (default 4 per CPU)")
+    ap.add_argument("--report", default=None)
+    a = ap.parse_args()
+    if os.environ.get("RIPSAW_ACTIVE") == "1":
+        print("fast-core: run this outside Ripsaw: each shard is a Ripsaw task", file=sys.stderr)
+        return 2
+    if git("status", "--porcelain", "--untracked-files=no").strip():
+        print("fast-core: the checkout has changes; commit them (keys read the commit's files)", file=sys.stderr)
+        return 2
+    workers = a.workers or 4 * os.cpu_count()
+    cache_dir = a.cache or os.environ.get("RIG_FAST_CACHE")
+    if not cache_dir:
+        gd = subprocess.run([os.path.join(ROOT, "tools", "gitdir"), "tools/fast-core"], capture_output=True, text=True)
+        if gd.returncode != 0:
+            sys.stderr.write(gd.stderr)
+            return 2
+        cache_dir = os.path.join(gd.stdout.strip(), "rig-fast-cache")
+    cache = Cache(cache_dir)
+    seed = a.seed if a.seed is not None else int(time.time())
+    t_start = time.time()
+    times = {}
+
+    if not a.no_build:
+        t0 = time.time()
+        cmd = ripsaw("build", 1800, memory="16G", disk="512M") + ["zig", "build", "-Dself-check=true", "install", "oracle"]
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.stderr.write(r.stderr[-4000:])
+            print("fast-core: zig build failed", file=sys.stderr)
+            return 2
+        times["build"] = time.time() - t0
+
+    # ---- Stage A ----
+    t_a = time.time()
+    ident = Ident()
+    jobs = plan()
+    base = a.base
+    if base is None:
+        try:
+            base = git("merge-base", "HEAD", "origin/main").strip()
+        except subprocess.CalledProcessError:
+            base = None
+    changed = git("diff", "--name-only", base, "HEAD").split() if base else []
+    ownership = sorted({p for p in changed if p.startswith(OWNERSHIP_PATHS)})
+    if ownership:
+        extra = plan(["views-full"])
+        have = {j for j, _ in jobs}
+        jobs += [(j, job) for j, job in extra if j not in have and job["verb"] == "views"]
+        log("ownership path rule: %s changed, so views-full (%d shards) and the oracle run" % (", ".join(ownership[:4]) + (" ..." if len(ownership) > 4 else ""), sum(1 for j, job in extra if job["verb"] == "views" and job.get("set") == "full")))
+    packs = {job["dir"]: (jid, job) for jid, job in jobs if job["verb"] == "pack"}
+    t_k = time.time()
+    keys = pack_keys([job for _, job in packs.values()], workers)
+    times["keys"] = time.time() - t_k
+
+    script_trees = {}
+    helpers = ""
+    cli = os.path.join(ROOT, "test", "cli")
+    for f in sorted(os.listdir(cli)):
+        if f.startswith("_") and os.path.isfile(os.path.join(cli, f)):
+            with open(os.path.join(cli, f), errors="replace") as fh:
+                helpers += fh.read()
+    unit_tree = ident.tree(UNIT_SKIPS)
+
+    def key_of(jid, job):
+        v = job["verb"]
+        if v in RUN_VERBS:
+            if not job.get("pack"):
+                return None
+            pk = keys.get((job["pack"], job["path"]))
+            if pk is None:
+                return None
+            return sha(ident.base, "run", pk, ident.main_zig, norm_job(job))
+        if v in CHECK_VERBS:
+            return sha(ident.base, "check", ident.rig, ident.hints, norm_job(job))
+        if v == "script":
+            with open(job["path"], errors="replace") as fh:
+                text = fh.read() + helpers
+            skip = tuple(t for t, words in TREES if not re.search(words, text))
+            if skip not in script_trees:
+                script_trees[skip] = ident.tree(skip)
+            return sha(ident.base, "script", ident.rig, ident.oracle, script_trees[skip], norm_job(job))
+        if v == "unit":
+            return sha(ident.base, "unit", unit_tree)
+        return None
+
+    rows = []  # (id, job, key, entry, why)
+    for jid, job in jobs:
+        if job["verb"] == "pack":
+            continue
+        key = key_of(jid, job)
+        why = always_reason(jid, job)
+        if ownership and job["verb"] in ("oracle", "oracle-trig", "matrix", "views"):
+            why = "ownership path rule"
+        entry = cache.get(key) if (key and not a.full) else None
+        rows.append((jid, job, key, entry, why))
+    hits = [r for r in rows if r[3] is not None and r[4] is None]
+    rng = random.Random(seed)
+    n_canary = math.ceil(a.canary * len(hits)) if hits else 0
+    canary = set(r[0] for r in rng.sample(hits, n_canary)) if n_canary else set()
+    chosen = [r for r in rows if r[3] is None or r[4] is not None or r[0] in canary]
+    need_packs = sorted({r[1]["pack"] for r in chosen if r[1]["verb"] in RUN_VERBS and r[1].get("pack")})
+    times["stage_a"] = time.time() - t_a
+    cacheable = [r for r in rows if r[2] is not None and r[4] is None]
+    counts = {
+        "jobs": len(rows), "packs": len(packs), "cacheable": len(cacheable), "hits": len(hits),
+        "misses": sum(1 for r in cacheable if r[3] is None), "no_key": sum(1 for r in rows if r[2] is None and r[4] is None),
+        "always": sum(1 for r in rows if r[4] is not None), "canary": len(canary), "packs_to_build": len(need_packs),
+        "to_run": len(chosen),
+    }
+    log("Stage A: %d jobs (%d packs) in %.0f s (keys %.0f s); %d cacheable, %d hits (%.1f%%), %d misses, %d without a key, %d always run; canary %d (seed %d)" % (
+        counts["jobs"], counts["packs"], times["stage_a"], times["keys"], counts["cacheable"], counts["hits"],
+        100.0 * counts["hits"] / max(1, counts["cacheable"]), counts["misses"], counts["no_key"], counts["always"], counts["canary"], seed))
+    reasons = {}
+    for r in rows:
+        if r[4] is not None:
+            k = r[4] if not r[4].startswith("std.") else "std module"
+            reasons[k] = reasons.get(k, 0) + 1
+    log("always run: " + ", ".join("%s %d" % kv for kv in sorted(reasons.items(), key=lambda kv: -kv[1])))
+    report = {"head": ident.head, "base": base, "seed": seed, "counts": counts, "times": times, "canary": sorted(canary),
+              "always": reasons, "ownership_paths": ownership}
+    if a.dry_run:
+        for r in chosen:
+            print("  run %s (%s)" % (r[0], "canary" if r[0] in canary else r[4] or ("miss" if r[2] else "no key")))
+        report["times"]["total"] = time.time() - t_start
+        if a.report:
+            with open(a.report, "w") as f:
+                json.dump(report, f, indent=1)
+        return 0
+
+    # ---- Stage B ----
+    t_b = time.time()
+    results_dir = os.path.join(WORK, "fast", "shards")
+    shutil.rmtree(results_dir, ignore_errors=True)
+    os.makedirs(results_dir)
+    results = {}
+    lock = threading.Lock()
+    pack_done = {d: threading.Event() for d in need_packs}
+    pack_ok = {}
+
+    def submit_pack(d):
+        jid, job = packs[d]
+        got, _ = run_shard("pack-" + jid, [(jid, job)], ripsaw("pack", 1800, memory="8G", need="2G", disk="512M"), results_dir)
+        with lock:
+            results.update(got)
+        pack_ok[d] = got[jid]["ok"]
+        pack_done[d].set()
+
+    def submit(name, entries, args, after=None):
+        if after:
+            pack_done[after].wait()
+        got, _ = run_shard(name, entries, args, results_dir)
+        with lock:
+            results.update(got)
+
+    tasks = []
+    runs_by_pack = {}
+    singles = []
+    rest = []
+    for r in chosen:
+        jid, job = r[0], r[1]
+        v = job["verb"]
+        if v in RUN_VERBS and job.get("pack"):
+            runs_by_pack.setdefault(job["pack"], []).append((jid, job))
+        elif v in ("script", "unit", "oracle", "oracle-trig", "matrix", "views", "matrix-run"):
+            singles.append((jid, job))
+        else:
+            rest.append((jid, job))
+    order = sorted(singles, key=lambda e: -job_seconds(e[1]))
+    with concurrent.futures.ThreadPoolExecutor(workers) as ex:
+        for d in need_packs:
+            tasks.append(ex.submit(submit_pack, d))
+        for jid, job in order:
+            v = job["verb"]
+            opts = job.get("opts") or {}
+            secs = float(opts.get("timeout") or 600) + 60
+            if v == "unit":
+                args = ripsaw("unit", secs, memory="16G", disk="512M")
+            elif v == "oracle-trig":
+                args = ripsaw("oracle-trig", secs, memory="48G", need="46G")
+            elif v in ("oracle", "matrix", "views"):
+                args = ripsaw(v, secs, memory="8G", need="1G")
+            else:
+                args = ripsaw("script", secs, memory=opts.get("memory") or "4G", need=None if opts.get("memory") else "2560M", disk=opts.get("disk"))
+            tasks.append(ex.submit(submit, jid, [(jid, job)], args))
+        for i in range(0, len(rest), a.chunk):
+            part = rest[i:i + a.chunk]
+            tasks.append(ex.submit(submit, "check-%03d" % (i // a.chunk), part, ripsaw("check", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M")))
+        for d, entries in sorted(runs_by_pack.items()):
+            # Slow cases (seeds, long timeouts) in smaller shards.
+            entries.sort(key=lambda e: job_seconds(e[1]))
+            k = 0
+            i = 0
+            while i < len(entries):
+                size = a.chunk if job_seconds(entries[i][1]) <= 120 else max(1, a.chunk // 10)
+                part = entries[i:i + size]
+                i += size
+                name = "run-%s-%02d" % (os.path.relpath(d, os.path.join(WORK, "packs")).replace("/", "."), k)
+                k += 1
+                tasks.append(ex.submit(submit, name, part, ripsaw("run", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M"), after=d if d in pack_done else None))
+        for t in tasks:
+            t.result()
+    times["stage_b_first"] = time.time() - t_b
+
+    # A job that failed runs once more, alone in its shard.
+    failed = sorted(j for j, res in results.items() if not res["ok"])
+    flaky = []
+    t_r = time.time()
+    if failed:
+        log("%d failed on the first try; running each once more" % len(failed))
+        byid = {r[0]: r[1] for r in chosen}
+        byid.update({jid: job for jid, job in packs.values()})
+        again = {}
+        with concurrent.futures.ThreadPoolExecutor(workers) as ex:
+            futs = {ex.submit(run_shard, "rerun-" + j, [(j, byid[j])], ripsaw("rerun", job_seconds(byid[j]) + 60, memory="8G", need="2560M"), results_dir): j for j in failed}
+            for fut in futs:
+                got, _ = fut.result()
+                again.update(got)
+        for j in failed:
+            if again[j]["ok"]:
+                first = results[j]["reason"] or ""
+                kind = "FLAKY-HANG" if "timed out" in first else "FLAKY-CRASH" if re.search(r"killed by signal|crashed|panic|sanitiz|lost", first) else "FLAKY"
+                flaky.append((j, kind, first))
+                results[j] = dict(again[j], flaky=kind, first=first)
+            else:
+                results[j] = again[j]
+    times["rerun"] = time.time() - t_r
+    times["stage_b"] = time.time() - t_b
+
+    # ---- Verdict ----
+    status = 0
+    dead = sorted(j for j, res in results.items() if not res["ok"])
+    unsound = []
+    for r in chosen:
+        jid, key, entry = r[0], r[2], r[3]
+        if jid in canary:
+            res = results.get(jid)
+            if not res or not res["ok"] or res.get("flaky") or res.get("digest") != entry.get("digest"):
+                unsound.append((jid, entry, res))
+    if a.record:
+        n = 0
+        for r in chosen:
+            jid, job, key = r[0], r[1], r[2]
+            res = results.get(jid)
+            if key and res and res["ok"] and not res.get("flaky"):
+                cache.put(key, {"id": jid, "verb": job["verb"], "digest": res["digest"], "rig_commit": ident.head,
+                                "runtime_commit": ident.runtime_commit, "zig": ident.zig_version, "host": ident.host,
+                                "rig_sha256": ident.rig, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ms": res["ms"]})
+                n += 1
+        log("recorded %d results in %s" % (n, cache.path))
+    times["total"] = time.time() - t_start
+    ran = len(results)
+    log("Stage B: %d jobs and %d packs run in %.0f s (reruns %.0f s); total %.0f s" % (ran - len(need_packs), len(need_packs), times["stage_b"], times["rerun"], times["total"]))
+    for j, kind, first in flaky:
+        print("  %s %s (first: %s)" % (kind, j, first[:200]))
+    if unsound:
+        print("fast-core: cache unsound: fall back to full core")
+        for jid, entry, res in unsound:
+            print("  %s: cached pass (rig %s, runtime %s, zig %s, host %s, %s); now %s" % (
+                jid, entry.get("rig_commit"), entry.get("runtime_commit"), entry.get("zig"), entry.get("host"), entry.get("when"),
+                "pass, digest differs" if res and res["ok"] else ("failed: %s" % (res or {}).get("reason"))))
+        status = 4
+    if dead:
+        print("fast-core: %d died:" % len(dead))
+        for j in dead[:60]:
+            print("  %s: %s" % (j, (results[j]["reason"] or "")[:300]))
+        status = status or 1
+    if not status and any(k != "FLAKY" for _, k, _ in flaky):
+        print("fast-core: NEEDS TRIAGE, not green: a crash or a hang on the first try passed on the second")
+        status = 3
+    if not status:
+        print("fast-core: GREEN")
+    report.update(times=times, dead=dead, flaky=flaky, unsound=[u[0] for u in unsound], status=status,
+                  results={j: {k: v for k, v in res.items() if k in ("ok", "ms", "reason", "digest", "flaky")} for j, res in results.items()})
+    with open(a.report or os.path.join(WORK, "fast", "report.json"), "w") as f:
+        json.dump(report, f, indent=1)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
