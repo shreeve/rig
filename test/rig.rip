@@ -558,13 +558,13 @@ mirror = (parsed) ->
 # (test/cli/hints_count.sh) and sweeps.
 mirrorDocs = ->
   out = join(work, 'doc-reject')
-  cases = []
+  caseRows = []
   for doc in docFiles()
     key = Bun.CryptoHasher.new('sha256').update(runner + '\0').update(readFileSync(doc.file)).digest('hex')
     record = join(work, doc.area, 'doc-tree.json')
     last = if existsSync(record) then JSON.parse(readFileSync(record, 'utf8')) else null
     if last?.key is key and last.list.every((d) -> existsSync(join(out, d, 'main.rig')))
-      cases.push(...last.list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
+      caseRows.push(...last.list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
       continue
     rmSync(join(out, d), { recursive: true, force: true }) for d in (last?.list ?? [])
     list = []
@@ -575,8 +575,8 @@ mirrorDocs = ->
       list.push(d)
     mkdirSync(join(work, doc.area), { recursive: true })
     writeFileSync(record, JSON.stringify({ key, list }))
-    cases.push(...list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
-  put(join(out, 'cases.tsv'), cases.sort().join(''))
+    caseRows.push(...list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
+  put(join(out, 'cases.tsv'), caseRows.sort().join(''))
 
 setup = ->
   names = args()
