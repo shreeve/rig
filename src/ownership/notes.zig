@@ -829,9 +829,10 @@ pub fn finishBinds(self: *Checker) Error!void {
             try spread(self, b.body, &names, &leaves);
             if (names.items.len == n) break;
         }
+        // A name a lowering declares (a chain's) is past the source.
         const outside = leaves or for (names.items) |sym| {
             const at = self.sema.symbols.items[sym].decl_pos;
-            if (at < b.lo or at >= b.hi) break true;
+            if (at < self.source.len and (at < b.lo or at >= b.hi)) break true;
         } else for (b.defers) |d| {
             if (mentions(self, d, names.items)) break true;
         } else false;
@@ -920,7 +921,7 @@ fn ownName(self: *const Checker, v: Var) ?SymbolId {
     const sym = v.sym orelse return null;
     if (sym >= self.sema.symbols.items.len) return null;
     const at = self.sema.symbols.items[sym].decl_pos;
-    return if (at >= self.fn_start and at < span(self, self.fn_body).end) sym else null;
+    return if (at >= self.fn_start and at < span(self, self.fn_body).end and at < self.source.len) sym else null;
 }
 
 /// Where a temporary is written (`at`, `len` bytes), and the statement
@@ -1000,17 +1001,26 @@ fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
 /// closure, where a binding before the statement would run it when the
 /// statement does not, or once where it runs it again; nor in a value a
 /// `break` or `return` gives, which leaves the binding's block.
+/// Whether `node` is written with keyword `word` (after a `?` or `+`).
+fn keyword(self: *const Checker, node: Sexp, word: []const u8) bool {
+    const at = startOf(self, node);
+    if (at >= self.source.len) return false;
+    return std.mem.startsWith(u8, std.mem.trimStart(u8, self.source[at..], "?+"), word);
+}
+
 fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
     if (node != .list) return true;
     const items = node.items();
     for (items, 0..) |c, i| {
         const sp = span(self, c);
         if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
-        if (node.isKind(.@"while") or node.isKind(.loop) or node.isKind(.lambda)) return false;
+        // A chain's walk is lowered to a `while` no source writes: it
+        // runs the value it walks once.
+        if (node.isKind(.@"while") and keyword(self, node, "while") or node.isKind(.loop) and keyword(self, node, "loop") or node.isKind(.lambda)) return false;
         // A value a `break` or `return` gives leaves the block.
         if (node.isKind(.@"break") or node.isKind(.@"return")) return false;
         const first: usize = if (node.isKind(.@"for")) 4 else 1;
-        const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") or
+        const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") and keyword(self, node, "for") or
             node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
         if (guards and i != first) return false;
         // The temporary itself (`a if c else b`) is bound whole.

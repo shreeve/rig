@@ -2551,7 +2551,7 @@ test "review-while-step-w33-shared-view-binding-clone-ok", "12"
 
   # expect: 12
 
-fail "review-while-step-w34-cond-temp-view", "a view of the temporary `mkv(i)` outlives its statement, which drops it; bind the value to a name first"
+fail "review-while-step-w34-cond-temp-view", "a view of the temporary `mkv(i)` outlives its statement, which drops it"
   # The condition binds a view of a temporary List made in the condition;
   # the step reads it.
   #
