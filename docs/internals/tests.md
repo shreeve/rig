@@ -596,7 +596,10 @@ decides (also where the compiler's semantic checks stop first):
 The word after the function is `accept`, or `reject` with the rule
 the oracle names (C1–C10, B1–B4, T1, an API object given to a task
 without the crossing bound its form needs, and T2, a task holding a write view
-moved from where it is bound). A different verdict, or none, fails
+moved from where it is bound), or `unknown`, which pins an abstention
+the oracle is known to make (a generic instance at an owner or a view,
+whose instance check it does not model), so that one turning into a
+verdict shows. A different verdict, or none, fails
 the set. These lines are
 the oracle's own tests: each of the oracle's header rules (a subject
 that is a place, a made value, a part of one, a view of one, or a

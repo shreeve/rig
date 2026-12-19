@@ -1,0 +1,268 @@
+# A `T` read through a view of a generic parameter (g25), 2026-12-19
+
+**The hole.** In a generic function, a `from` or `keeps` clause that left
+out a parameter was not checked against a `T` read through a view of that
+parameter, when the view reached the `T` through a local, a call or nested
+holders.
+
+The parameter could be by value (`mk: W[T]`) or a view (`mk: ?W[T]`). For
+example:
+
+```
+fun pick[T: Copy](a: ?W[T], mk: W[T]) -> T? from a   # the T comes from mk
+  o = R(r: ?mk)
+  w = deep(?o)
+  match w.o
+    .some(x) => x
+    .nothing => none
+```
+
+When `T` is a view type (`?String`, a slice), the `T` views what the
+caller's argument views. The caller trusts the clause, so it can free that
+argument while it still uses the result.
+
+**How bad it was.**
+- Every accepted program read freed memory, and the sanitizer stopped each
+  debug run.
+- In `--release`, a `?String` printed the bytes of a string allocated after
+  the free (`XXX-…` where `two-…` was right). A slice printed stale values.
+
+**Where.**
+- Affected: 0.3.0 through 0.7.5. Older releases cannot compile the grid's
+  programs (no `obj`).
+- The public advisory is
+  [docs/advisories/2026-12-19-generic-view-source.md](../../../advisories/2026-12-19-generic-view-source.md)
+  (#1602).
+- Its workaround holds on main: name every parameter the `T` can come from
+  (`from a, mk`, `keeps a, mk`).
+- `+x` is no workaround, because `+x` of a view `T` is still that view.
+
+**Found by** the independent review of #1596, as its finding 2
+(misc/agents/builder/076/item6/own/review/g25_view_param_indirect.rig).
+
+## Cause
+
+**The compiler.** In a generic body, the checker learns which parameters a
+`T` may come from by marking each parameter whose loan the read value
+carries (`generic.taintLoans`).
+- A `T` read through `?mk` carries a loan on `mk`, so `mk` was marked.
+- A `T` read through `w = deep(?o)`, with `o = R(r: ?mk)`, carries a loan
+  on the local `o`, not on `mk`, so nothing was marked.
+- The clause check then saw no `T` from `mk` and accepted the function.
+- A plain field chain (`h3.r.r.r`) went through the same path until
+  0.7.5, which is why 0.3.0–0.7.4 have 10 more hits than 0.7.5.
+
+**The oracle.** `kinds.of` gave a generic type that holds a `T`, such as
+`Opt[T]` or `W[T]`, no views, since the type itself is marked as holding
+none.
+- So the payload a match bound, and a by-value `mk: W[T]`, carried no loan.
+- A `T` returned through them looked like it views nothing.
+- The oracle accepted 44 of main's 58 hits. It rejected only the 14 stores
+  through a view parameter (C6), and for a different reason.
+
+The two checkers agreed on almost every hit. The difference report, which
+lists only disagreements, never showed them.
+
+## The fix
+
+One rule: a `T` read through any view of a generic parameter carries that
+parameter's loans, whether the parameter is by value or a view, and however
+many locals, calls or holders the view passes through (CORE sentence 7).
+
+- **Compiler** (`src/ownership/generic.zig`).
+  - `taintLoans` sends a loan on a local to `taintHeld`.
+  - `taintHeld` walks the locals that local's loans are on, each once, and
+    marks every parameter the walk reaches.
+  - Where the walk cannot be made (out of memory), it marks every
+    parameter.
+  - There is no depth limit, so depths 16, 17 and 20 are rejected as
+    depth 1 is.
+- **Oracle** (`test/oracle/kinds.zig`).
+  - In a generic body, a type reaching a type parameter that may be a view
+    holds views: not one bounded `Owned`, and not an associated type.
+  - So the payload, the binding and a by-value parameter carry the caller's
+    loan, and C6 rejects the clause.
+- **Oracle** (`test/oracle/lower.zig`, `ownedTypeVarValue`).
+  - A `+x` of a `T` carries what its `T`s carried, and no loan on a local
+    holder, as a `T: Copy` value already did.
+  - A generic body makes a `T` only from a `T`.
+  - This keeps `+x` with `from a, mk` accepted.
+  - It applies to the clone only. A copy of a binding that sees a payload
+    where it stands still points into that payload. An example is
+    `return v` of a `match lv.o` binding with `lv = ?l`, which C5 rejects
+    (test/rig/ownership-oracle-returns.rig.test).
+  - A first draft applied the rule to every owning `T` value. The suite's
+    stated C5 verdicts caught that, and the case was added to the
+    sweep's notes.
+
+- **Oracle** (`test/oracle/lower.zig` `typeVarStores`, `flow.zig`
+  `callerLoans`).
+  - A generic body's call whose every write place holds views only
+    through type parameters (`!@vs[0]` of a `List[V]`) is flagged
+    (`core.Op.caller_only`).
+  - What such a call stores there carries only the caller's loans. Each
+    loan on a place here stands for what that place holds.
+  - This keeps the compiler's design for self's and locals' storage
+    reached through a function value, which it checks at each instance
+    and not in the body. Examples: `f(?s, !@vs[0])` with
+    `f: ?sub(?String, !V)`, and `!@vs.push(f(?@ks[0]))`.
+  - The compiler's error for that is "`Pairs[String, List[?String]]`
+    cannot use `V = List[?String]`: the generic body passes …", and
+    test/rig/ownership-generic.rig.test pins it.
+  - Without the carve-out, the oracle's new views in `V` values rejected
+    7 such bodies the compiler accepts: Pairs.upd ×4, Pair.upd,
+    Pairs.mk, and poke. Those are the same 7 as #1596's oracle WIP.
+
+**The compiler's hint** offers two fixes, the general one first: name
+`mk` (`from a, mk`, `keeps a, mk`), or "if `T` never holds a view, add
+`Owned` to its bounds: `[T: Clone + Owned]`".
+- The second is offered only where it fixes the error: a result whose
+  type holds views only through a type parameter (`T?`), or a store into
+  a place whose type does (`List[T]`, `FnCtx.stored_viewing`).
+- Both compile where offered. On the 58 owned-`T` cases, naming `mk`
+  builds all 58 and runs them right. Adding `Owned` builds every body;
+  the callers whose `T` is `String` or `[]Int` run right, and those whose
+  `T` is `?String` are rejected at the instance, as SPEC says.
+- This follows SPEC "Generic bodies" (SPEC.md:4029–4042) and the Bounds
+  table (SPEC.md:4253): in an instance a `T` may hold a view "unless its
+  bounds give `Owned`", and with `Owned` neither counts.
+- So the fix brings the compiler in line with SPEC's existing rule. It
+  is not a new restriction.
+- The two fixes are not interchangeable, and both are pinned:
+  - a caller with `T = ?String` that keeps its strings alive builds with
+    `from a, mk`;
+  - with `T: Clone + Owned`, that caller is rejected.
+
+### Why the carve-out is sound, and what the oracle does not check
+
+What a place holds, when its views come only through type parameters, is
+`T`s. A `T` views only what the caller's `T`s viewed, so the caller's loans
+are all such a store can carry.
+
+The one way around that is a callee that puts a view of a place here into
+a `V`, such as a closure `|k, v| !v.push(k)` given `?s`. That can happen
+only at an instance whose `V` holds such a view:
+- the compiler rejects every such instance ("cannot use `V = …`");
+- the oracle abstains on it, since it abstains on every generic instance
+  at an owner or a view (`plainInstance`, "a generic instance at an owner
+  or a view"), as it did before this change.
+
+So the carve-out never makes the oracle accept an unsafe instance.
+- **The unsafe instances are pinned.** test/rig/ownership-generic.rig.test
+  (6) and test/rig/emit-generic.rig.test (`poke`) pin each of the 7 with
+  the compiler's error and two oracle lines: `# oracle: <body> accept`
+  and `# oracle: main unknown`. An `unknown` that turns into a verdict
+  fails the run (`checkStated`, which now takes `unknown`).
+- **The safe instances are pinned too.** The same bodies at a `V` that
+  holds no view (`List[Int]`, `Int`) are in
+  test/rig/ownership-generic-held.rig.test. Both checkers accept them,
+  and each prints the right value in debug and `--release`.
+
+**Stated limitation:** the oracle does not model instance checks
+(`plainInstance` abstains), so the oracle does not verify the compiler's
+instance rejections. Per-instance checking through summaries is logged as
+a project after 0.7.6.
+
+### Why the oracle's owned-`T` rule is sound for a view `T`
+
+The rule does not drop a loan; it substitutes one. `finish` marks a loan on
+a local as not kept by such a var. The flow's `take` then replaces that loan
+with what the local holds, and repeats until every loan is kept or the
+caller's (core.Func.keeps, flow.zig `take`).
+
+So a `+x` read through `w = deep(?o)` carries, in place of the loan on `o`,
+what `o` holds: the loan on `mk` (`o = R(r: ?mk)`), and in turn the
+caller's loan on `mk`. That is what CORE says a view `T` carries. C6 then
+rejects a clause without `mk` and accepts one with it.
+
+The substitution is wrong only for a value that points into the local itself
+rather than at what the local holds. A `+x` of a `T` cannot do that:
+- The body cannot write a view of its own places as a `T`. `?o` is an
+  `?R[U]`, never a `T`, since the body does not know what `T` is.
+- Every `T` it has came from a `T`: a parameter, a `T` read out of one, a
+  call's `T` result, or `+` of a `T`. Each of those views only what the
+  first `T` viewed, which is the caller's.
+- A binding that sees a payload where it stands (`.some(x)` under
+  `match w.o`), and any copy of it, is a view of that payload and points
+  into it. It keeps the rule it had, and `ownedTypeVarValue` leaves it out
+  (`core.Var.clone_t` marks only a clone).
+
+The rule is about where a `T` points, not about whether it holds views.
+- **An owned wrapper with view contents.** In
+  `obj Hold` / `s: ?String`, passed as an owned `T: Clone`, the contents
+  are views. A clone's `s` still views the caller's string, and the
+  caller's loan stays on the value.
+- **Tests.** The review's cases (cases-extra/ in the sweep folder) pin this:
+  - a `Hold` returned, pushed or stored through `mk` with `mk` left out is
+    rejected;
+  - the return with `from a, mk` runs right (a by-value `mk` cannot be
+    named in `keeps`, so push and store have no named form);
+  - `T: Clone + Owned`, whose instances hold no view, is accepted with
+    `mk` left out and `+x` returned, and runs right;
+  - that bound at a caller whose `T` is `?String` is rejected
+    ("`pick[?String]` cannot use `T = ?String`").
+
+## The sweep
+
+**The grid.** misc/agents/builder/076/item6/g25/ has gen.py, sweep.sh,
+one.sh and the dated results-2026-12-19/. It holds 360 programs:
+
+- **Routes:** a direct `?mk`, `idv(?mk)`, a holder's field, a holder
+  through a call, two calls, nested holders at depths 1, 3, 15, 16, 17 and
+  20 (also through a moved local), and field chains and `idv` chains at
+  depths 3 and 16.
+- **Exits:** return, push to a `keeps` List, store into a `keeps` holder,
+  and a view return of an owned `T`.
+- **Types of `T`:** `?String`, `[]Int` and `String`.
+- **Parameters:** by value and a view.
+- **Shapes:** 210 unsafe ones, and 150 safe neighbours that read the same
+  route through `a`.
+- **Runs:** each accepted program ran under `RIG_SANITIZE=1` and in
+  `--release`, after a call that reuses the stack and a fresh
+  allocation.
+
+| version | unsafe accepted | misrun |
+|---|---|---|
+| main (a3415225f), 0.7.5 | 58 | 58 |
+| 0.7.4, 0.7.3, 0.7.2, 0.7.1, 0.7.0, 0.6.0, 0.4.0, 0.3.0 | 68 | 68 |
+| the fix | 0 | - |
+
+- **Main's 58:**
+  - by value: `?String` return 8, slice return 8;
+  - view parameter: return, push and store, 14 each.
+- **The owned `T`:** no hit.
+- **The fix:**
+  - the compiler and the oracle reject all 68, plus the 58 `+x` spellings
+    (workaround-20261219/clone/);
+  - the 75 safe neighbours main accepted are still accepted, and print the
+    same output;
+  - the 75 main rejected are rejected with the same messages.
+
+**The review's extra checks** (gen_extra.py, cases-extra/, 158 programs):
+- chains of 16, 17 and 32 locals for `from` and `keeps`. Nested holder
+  types stop at 24 levels, so depth 32 goes through a recursive
+  `obj N[U]` instead;
+- the `Hold` wrapper, the `Owned` control and the `?String` caller above.
+- The fix rejects all 93 unsafe ones and accepts 45 safe ones, each run
+  right. The other 20 safe ones (push and store at depths 16, 17 and 32)
+  are rejected on main too, for a reason of their own ("cannot drop
+  `s2`").
+
+**Pinned:** test/rig/ownership-generic-held.rig.test, 403 cases: 219
+`fail` (the 68 hits, the 58 `+x` spellings, the 93 extra) and 184 `test`
+(the 75 safe neighbours, the 58 named owned `T`s, the 45 safe extra,
+the 6 safe instances). The oracle's rejections of them are in
+test/oracle/rejections.
+
+## Lessons
+
+1. **Agreement with the oracle can't catch a gap both share.** The oracle
+   is a second checker written from CORE. Its difference report shows only
+   where the two disagree. Here both accepted the same 44 programs, so the
+   report was empty while the hole was open.
+2. **Generic view routes need a sweep against CORE's own rules.** Each
+   generic route by which a view can carry a `T` out (holders, calls,
+   depth, by-value and view parameters, return, push and store) needs a
+   program whose verdict comes from CORE, run in debug and `--release`
+   with a caller that reuses the stack. Checking a route against the
+   oracle's verdict is not enough.
