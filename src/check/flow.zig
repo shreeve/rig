@@ -1213,7 +1213,14 @@ pub fn yieldsNoValue(self: *Checker, e: Sexp) bool {
 /// A `loop` used as a value: its `break` values meet in one type
 /// (`expected`, when the context gives one). It ends only by a jump,
 /// so every `break` that leaves it gives its value.
-pub fn checkLoopValue(self: *Checker, node: Sexp, expected: ?TypeId, used: bool) Error!TypeId {
+pub fn checkLoopValue(self: *Checker, node: Sexp, expected_in: ?TypeId, used: bool) Error!TypeId {
+    // Made `String`s and literals are text of its own (decision 3), as
+    // a `String` expected makes them: each literal a `String`.
+    const expected = expected_in orelse own: {
+        var lits: std.ArrayList(Sexp) = .empty;
+        defer lits.deinit(self.ctx.allocator);
+        break :own if (try Projection.textOfItsOwn(self, node, &lits)) self.t().string_id else null;
+    };
     if (expected == null) try Projection.meetJoin(self, node);
     const loop = if (node.isKind(.labeled)) ir.Labeled.stmt(node) else node;
     var lv: Checker.LoopValue = .{ .expected = expected };

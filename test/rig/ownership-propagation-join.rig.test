@@ -1899,6 +1899,23 @@ test "a `??` or `catch` fallback joining a name and a literal, used", "lit\nlit\
     d = String("new")
     print(d)
 
+# FINAL decision 3 in a `loop`'s `break` values (review L1): text of its
+# own, as an `if` or `match` is.
+test "a `loop` of a made `String` and a literal is a `String` (L1)", "lp#\nmk#", release: true
+  fun mk() -> String
+    String("mk")
+
+  sub keep(c: Bool)
+    z = loop
+      break mk() if c
+      break "lp"
+    !z.append("#")
+    print(z)
+
+  sub main()
+    keep(false)
+    keep(true)
+
 # The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
 # case is applied and compiled by test/hints.py.
 fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"
