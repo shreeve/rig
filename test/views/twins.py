@@ -105,7 +105,9 @@ def rows():
                     if k == 'ret' and nxt != 'none' and not mark and kind != 'plain': want = 'OWN' if kind == 'own' or nxt == 'chgt' else 'REF'
                     return want
                 want, wtw = wf(mark), wf(False)
-                hd = lambda s: text.replace('S', ('?' if hm == '?' else '') + s, 1)
+                # A `return` leaves the loop, so `while`'s `break` after it would be unreachable code (gen.py drops it too).
+                ht = text.replace('  BODY\n  break\n', '  BODY\n') if k == 'ret' else text
+                hd = lambda s: ht.replace('S', ('?' if hm == '?' else '') + s, 1)
                 act = {'none': '', 'chgo': f's = {mk}(?t)\n', 'chgt': 'clr(!t)\n'}[nxt]; pre = R + (MKE if mk == 'mke' else '')
                 if k == 'ret':
                     T, d = dec, use; d = {'"none"': '"none"', '0': '0'}[d]
