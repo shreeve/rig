@@ -750,7 +750,8 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
         const stmts = self.fn_body.items();
         if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, self.cur_stmt)) return null;
     }
-    const block = blockStart(self.source, l.pos);
+    // The block the temporary's statement is in, where the name is bound.
+    const block = blockStart(self.source, self.vars.items[l.root].decl);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
