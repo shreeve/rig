@@ -28,7 +28,6 @@ test/reject/probes/review-step45-g09_repoint_closure.rig main prod-rejects prod-
 test/behavior/ownership/last_use_of_a_write_view_re-pointed_while_a_closure_holds_what_it_saw.rig main prod-rejects prod-strict `w = !n` while `f = |!w| ...` holds a write view of `m`, what `w` saw
 
 # A header subject of plain data, which copies (Core s1).
-test/reject/probes/r3-s36-reads-f06_for_array_write_in_body.rig main prod-rejects prod-strict `for x in a` of a `[3]Int` copies it (Core s1), so `a[0] = 9` in the body is free
 
 # A generic body that reads `if o as v` of a `T?` where it stands copies
 # no `T` (Core s1), so an instance at an owner is sound; the compiler's
@@ -287,3 +286,4 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 #   g_q_plain  `for x in ?mkb(v).arr` / `_ = x`
 #   g_q_copy   `for x in ?mkb(v).arr` / `k = +x` kept past the loop
 #   (probes: misc/agents/builder/076/item6/held, matrix.rig)
+test/reject/ownership/names_h98_d_grid.rig main prod-rejects prod-strict `k = ?r` of a `match row` slice binding in `for row in g` over plain data stays held to `row`, as in `for row in ?g` (the twins agree; bindsInPlace sees no `?row`)

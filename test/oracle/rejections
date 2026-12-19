@@ -3808,7 +3808,6 @@ test/reject/ownership/slice_copy_same_root.rig reslices
 test/reject/ownership/slice_diagnostics_ownership.rig captured
 test/reject/ownership/slice_diagnostics_ownership.rig looped
 test/reject/ownership/slice_diagnostics_ownership.rig stored
-test/reject/ownership/slice_of_copy_escapes.rig main
 test/reject/ownership/slice_of_write_view_text.rig box_add
 test/reject/ownership/slice_of_write_view_text.rig box_assign
 test/reject/ownership/slice_of_write_view_text.rig field_add
@@ -5580,7 +5579,6 @@ test/reject/ownership/names_h98_c_slice_slot.rig main
 test/reject/ownership/names_h98_d_choice.rig main
 test/reject/ownership/names_h98_d_fld.rig main
 test/reject/ownership/names_h98_d_fld2.rig main
-test/reject/ownership/names_h98_d_grid.rig main
 test/reject/ownership/names_h98_d_grid3.rig main
 test/reject/ownership/names_h98_d_guard.rig main
 test/reject/ownership/names_h98_d_list_arr.rig main
@@ -6133,3 +6131,16 @@ test/reject/ownership/header_temporary_escape_g_for_ret_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_ret_q.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_q.rig probe
+test/reject/probes/r3-s36-reads-f06_for_array_write_in_body.rig main
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_local_array_scope
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_array
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_list
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_part
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_move_after_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_move_in_body
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_return_local_field
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_array_in_body
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_array_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_field_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_field_list_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_loop_kept
