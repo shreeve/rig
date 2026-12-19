@@ -2348,8 +2348,8 @@ pub const Lexer = struct {
         // `r = $found: loop`.
         const value_loop = switch (self.last_cat) {
             .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
-            // After a sigil it parses only to be rejected
-            // (`Parser.sigilLabeled`): `k = ?$out: loop`.
+            // After a sigil: `k = ?$out: loop`, `k = +$out: loop`
+            // (`<` and `!` are rejected, `Parser.sigilLabeled`).
             .question, .plus, .lt, .not_sym => (self.last2_cat == .assign or self.last2_cat == .@"return") and
                 after.cat == .colon and touches and probe.next().cat == .loop,
             else => false,
@@ -5361,7 +5361,6 @@ pub const Parser = struct {
                 self.sigilLabeled(out);
                 return self.selfSigil(out);
             },
-            .clone => self.sigilLabeled(out),
             .wait => {
                 self.touchesOperand(out);
                 return self.waitCall(out);
@@ -7051,17 +7050,17 @@ pub const Parser = struct {
         };
     }
 
-    /// A sigil before a labeled loop, `k = ?$out: loop`, which parses only
-    /// to be rejected: the loop's values are its `break $out v`, which an
-    /// inner loop may give, so the sigil goes on each of them.
+    /// `<` or `!` before a labeled loop, `k = <$out: loop`, rejected as
+    /// before any block form: it goes on each `break $out` value. (`?` and
+    /// `+` go on each of them, an inner loop's included, as on a `loop`'s
+    /// own `break` values: `sema.eachYieldedLeaf`.)
     fn sigilLabeled(self: *Parser, node: Sexp) void {
         const operand = ir.get(node, .operand);
         if (!operand.isKind(.labeled)) return;
         const sigil: []const u8 = switch (node.kind().?) {
-            .read => "?",
-            .clone => "+",
             .move => "<",
-            else => "!",
+            .write => "!",
+            else => return,
         };
         const label = leafText(self.base.source, ir.Labeled.label(operand).src);
         self.reject(node, self.format("`{s}` before a labeled loop: put the `{s}` on each `break ${s}` value", .{ sigil, sigil, label }));

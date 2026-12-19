@@ -2643,8 +2643,9 @@ const Lowerer = struct {
 
     /// The `break`s with a value in `e` that leave the loop whose body
     /// `e` is (labeled `label`), in source order: an unlabeled one not
-    /// inside an inner loop (`top`), and one naming `label`. A closure's
-    /// body is its own.
+    /// inside an inner loop (`top`), and one naming `label` from any
+    /// depth (`$out: loop`'s, an inner loop's included), unless an inner
+    /// loop is labeled `label` too. A closure's or `defer`'s body is its own.
     fn loopBreaks(self: *const Lowerer, e: Sexp, label: ?[]const u8, top: bool, out: *std.ArrayList(Sexp)) error{OutOfMemory}!void {
         const k = e.kind() orelse return;
         switch (k) {
@@ -2655,10 +2656,18 @@ const Lowerer = struct {
                 if (ours) try out.append(self.a, e);
                 return;
             },
-            .lambda => return,
+            .lambda, .@"defer", .@"errdefer" => return,
+            // A loop inside labeled `label` too: every jump inside names it.
+            .labeled => if (label != null and std.mem.eql(u8, leafText(ir.Labeled.label(e), self.src), label.?)) return,
+            // An inner `for`'s source is outside it.
+            .@"for" => {
+                try self.loopBreaks(ir.For.source(e), label, top, out);
+                return self.loopBreaks(ir.For.body(e), label, false, out);
+            },
             else => {},
         }
-        const inner = top and k != .@"while" and k != .@"for";
+        // Inside an inner loop, an unlabeled jump is that loop's.
+        const inner = top and k != .@"while";
         for (e.items()[1..]) |c| try self.loopBreaks(c, label, inner, out);
     }
 

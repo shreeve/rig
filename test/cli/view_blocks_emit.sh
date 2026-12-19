@@ -708,6 +708,64 @@ sub main()
 RIG
 same p_loop
 
+# A labeled loop: each `break $out` value, an inner loop's included, is a
+# leaf; the inner loop's unlabeled `break` is its own.
+cat >blk/q_labeled.rig <<'RIG'
+sub main()
+  a = String("ay")
+  b = String("bee")
+  i = 0
+  k = ?$out: loop
+    i += 1
+    loop
+      break $out a if i > 2
+      break
+    break $out b if i > 5
+  print(k)
+RIG
+cat >twin/q_labeled.rig <<'RIG'
+sub main()
+  a = String("ay")
+  b = String("bee")
+  i = 0
+  k = $out: loop
+    i += 1
+    loop
+      break $out ?a if i > 2
+      break
+    break $out ?b if i > 5
+  print(k)
+RIG
+same q_labeled
+
+cat >blk/p_labeled.rig <<'RIG'
+sub main()
+  a = String("ay")
+  b = String("bee")
+  i = 0
+  k = +$out: loop
+    i += 1
+    for x in [1, 2]
+      break $out a if i > x
+    break $out b if i > 5
+  a = String("zz")
+  print(k, a, b)
+RIG
+cat >twin/p_labeled.rig <<'RIG'
+sub main()
+  a = String("ay")
+  b = String("bee")
+  i = 0
+  k = $out: loop
+    i += 1
+    for x in [1, 2]
+      break $out +a if i > x
+    break $out +b if i > 5
+  a = String("zz")
+  print(k, a, b)
+RIG
+same p_labeled
+
 cat >blk/p_once.rig <<'RIG'
 fun seen(hits: !Int, s: ?String) -> ?String
   hits += 1

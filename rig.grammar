@@ -1133,8 +1133,8 @@ expr     = value
 # (`Projection.distribute`, `Checker.spreadClones`); `<` and `!` parse so
 # that the checker can name the fix, the sigil on each leaf. Not inside
 # parentheses, where lines are joined, as for any block form. A labeled
-# loop parses after a sigil only to be rejected (`Parser.sigilLabeled`):
-# its `break $out v` values take the sigil.
+# loop's leaves are its `break $out v` values, an inner loop's included;
+# an inner loop's unlabeled `break` is that loop's.
 bform    = if
          | match
          | loop

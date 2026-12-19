@@ -1269,13 +1269,79 @@ fail "an unused `?match` statement", "5:3: `?match` keeps nothing: write `match`
       1 => a
       _ => b
 
-# PR C. SUMMARY's checklist: `?` before a labeled loop gets a targeted
-# message (design 3: its `break $out ?v` takes the `?`).
-fail "`?` before a labeled loop", "put the `?` on each `break $out` value", errors: 1, known: "is a builtin call"
+# PR C (the lead's ruling, 12-19: a label is a name and changes nothing
+# accepted). `?$out: loop` is `?` on each `break $out` value, an inner
+# loop's included, as `?loop` is on its own `break` values; the inner
+# loop's unlabeled `break` is its own.
+test "`?` before a labeled loop: each `break $out` value, an inner loop's too", "ay", release: true, known: "can't be copied out by `break`"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    i = 0
+    k = ?$out: loop
+      i += 1
+      loop
+        break $out a if i > 2
+        break
+      break $out b if i > 5
+    print(k)
+
+# PR C, the twin: `?` on each `break $out` value.
+test "twin: `?` on each `break $out` value of a labeled loop", "ay"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    i = 0
+    k = $out: loop
+      i += 1
+      loop
+        break $out ?a if i > 2
+        break
+      break $out ?b if i > 5
+    print(k)
+
+# PR C (the lead's ruling): `+$out: loop` clones each `break $out` value,
+# an inner `for`'s included; the owners may change after it. No `known`
+# mark: plus-lower's spread already accepts it (`sema.eachYieldedLeaf`
+# takes labels), and it runs clean, debug and --release: a guard.
+test "`+` before a labeled loop: each `break $out` value cloned, then the owner changed", "ay zz bee", release: true
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    i = 0
+    k = +$out: loop
+      i += 1
+      for x in [1, 2]
+        break $out a if i > x
+      break $out b if i > 5
+    a = String("zz")
+    print(k, a, b)
+
+# PR C (the lead's ruling): an inner loop's unlabeled `break` is that
+# loop's, never a leaf of `?$out: loop`: viewed, `u` would be a view of a
+# temporary kept past its statement.
+test "`?` before a labeled loop leaves an inner loop's unlabeled `break` alone", "made\nmade\nay", release: true, known: "can't be copied out by `break`"
+  fun mk() -> String
+    String("made")
+
   sub main()
     a = String("ay")
     i = 0
     k = ?$out: loop
+      i += 1
+      u = loop
+        break mk()
+      print(u)
+      break $out a if i > 1
+    print(k)
+
+# PR C: `<` before a labeled loop is rejected, as before any block form,
+# with the fix on each `break $out` value.
+fail "`<` before a labeled loop", "`<` before a labeled loop: put the `<` on each `break $out` value", errors: 1
+  sub main()
+    a = String("ay")
+    i = 0
+    k = <$out: loop
       i += 1
       break $out a if i > 2
     print(k)
