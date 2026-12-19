@@ -495,6 +495,32 @@ fail "oracle return of a match binding as one of several results", "cannot retur
     p, q = pick(?x, ?z, <y)
     print(p, q)
 
+fail "oracle return of a match binding in an optional view field", "cannot return a view of `v`, which belongs to this function", errors: 1
+  # A field declared `(?T)?` takes the view as `?T` does.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj Holder[T]
+    x: (?T)?
+
+  fun pick[T](a: ?W[T], mk: W[T]) -> Holder[T] from a
+    l = <mk
+    lv = ?l
+    match lv.o
+      .some(v) => return Holder(x: v)
+      .nothing => return Holder(x: none)
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    print(pick(?x, <y).x ?? "none")
+
 # Their controls, which the oracle rejected before: the binding marked
 # `?v`, a push, and a body that is no generic.
 
@@ -671,3 +697,28 @@ fail "oracle return of a bare match binding of a parameter's view in an object",
     x: W[String] = W(o: .some(v: String("a")))
     z = String("z")
     print(pick(?x, ?z).x)
+
+test "oracle return of a match binding of a parameter's view in an object, not generic", "a"
+  # oracle: pick accept
+  obj P
+    s: String
+
+  enum Opt
+    some(v: P)
+    nothing
+
+  obj W
+    o: Opt
+
+  obj Holder
+    x: ?P
+
+  fun pick(a: ?W, d: ?P) -> Holder from a, d
+    lv = a
+    match lv.o
+      .some(v) => return Holder(x: v)
+      .nothing => return Holder(x: d)
+
+  x = W(o: .some(v: P(s: String("a"))))
+  z = P(s: String("z"))
+  print(pick(?x, ?z).x.s)
