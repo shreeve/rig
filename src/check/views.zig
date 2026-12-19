@@ -913,8 +913,12 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     // `+` over a join is `+` on each leaf: a whole value made there is
     // taken and every other leaf cloned, as written leaf by leaf.
     if (try cloneEachLeaf(self, e, operand)) |ty| return ty;
-    // Taking it writes the statement without the `+` (`checkProjecting`).
-    if (sema.projection and operand == .list and e.list.id != 0 and self.ctx.parser != null and self.stmt_root != null and hands(self, operand).kind == .made) {
+    // Taking it writes the statement without the `+` (`checkProjecting`):
+    // only where a binding takes the value whole (`x = +mk()`). Anywhere
+    // else the value is a temporary of its statement, which the `+`
+    // clones and both drop there, as without B (a taken temporary that
+    // nothing binds would never be dropped).
+    if (sema.projection and operand == .list and e.list.id != 0 and self.ctx.parser != null and bindsWhole(self, e) and hands(self, operand).kind == .made) {
         const ty = try PatternCheck.synthExpr(self, operand);
         if (!self.isPoison(ty) and !sema.mayHoldView(self.ctx, ty)) {
             if (self.ctx.quiet == 0 and self.tentative == 0) try self.clone_takes.append(self.ctx.allocator, e.list.id);
@@ -924,6 +928,13 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
         return cloneOf(self, e, operand, ty);
     }
     return cloneOf(self, e, operand, try synthReadTemp(self, operand));
+}
+
+/// Whether the statement being checked is a binding whose value is `e`,
+/// whole (`x = +mk()`, `x: T = +mk()`).
+fn bindsWhole(self: *Checker, e: Sexp) bool {
+    const stmt = (self.stmt_root orelse return false).*;
+    return stmt.isKind(.set) and std.meta.eql(ir.Set.value(stmt), e);
 }
 
 /// `+J` of a branching join `J` (an `if` with an `else`, or a `match`):
@@ -941,8 +952,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!?TypeId {
     if (!Projection.spreads(operand)) return null;
     // Only the value a binding takes, whole: kept by a call, an element,
     // or a field, the join's value is a temporary there, checked whole.
-    const stmt = (self.stmt_root orelse return null).*;
-    if (!stmt.isKind(.set) or !std.meta.eql(ir.Set.value(stmt), e)) return null;
+    if (!bindsWhole(self, e)) return null;
     const Leaves = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
