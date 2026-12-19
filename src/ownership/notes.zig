@@ -1170,9 +1170,7 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
                 } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text }),
                 // A name moved there is used later: no move is a fix.
                 .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; remove the `<` to copy it", .{shown}),
-                .clone => if (fix.leaves > 1) {
-                    try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; clone each branch: `{s}`", .{ shown, fix.text });
-                } else try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; clone it inside the branch: `{s}`", .{ shown, fix.text }),
+                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; write `{s}` to clone {s}", .{ shown, fix.text, if (fix.leaves > 1) "each branch" else "it" }),
                 .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later", .{shown}),
             } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown });
         } else if (ty != null and (types.copies(self, ty) or types.refOfType(self, ty) == .read)) {

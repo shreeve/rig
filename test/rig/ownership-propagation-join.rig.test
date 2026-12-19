@@ -2174,7 +2174,7 @@ fail "M1 offers no `?` for a name whose element is assigned later", "`(a if c el
     p = List[Int]([3, 4])
     show(?p, true)
 
-fail "M1 offers no `?` for a name written through later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+fail "M1 offers no `?` for a name written through later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it", errors: 1
   sub show(a: ?List[Int], c: Bool)
     b = List[Int]([1, 2])
     k = a if c else b
@@ -3838,7 +3838,7 @@ fail "a move over `catch` with an owner handler", "`<` here would copy `b` out w
 # next turn of a loop), moving each branch is no fix: a value with a
 # clone is cloned on each branch, one that copies is copied (the `<`
 # removed), and one with neither gets no fix.
-fail "a move over a join whose name is used later: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; clone each branch: `+a if c else +b`"
+fail "a move over a join whose name is used later: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
   obj P
     name: String
 
@@ -3849,7 +3849,7 @@ fail "a move over a join whose name is used later: clone each branch", "`<` here
     x = <(a if c else b)
     print(x.name, a.name)
 
-fail "a move over a join in a loop, whose name the next turn uses: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; clone each branch: `+a if i == 0 else +b`"
+fail "a move over a join in a loop, whose name the next turn uses: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if i == 0 else +b` to clone each branch"
   obj P
     name: String
 
