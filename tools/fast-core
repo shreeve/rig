@@ -152,9 +152,18 @@ def git(*args):
     return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, check=True).stdout
 
 
+# Every task of a run shares one label, `rig:fastgate`; --max-label caps
+# how many of them are live at once, so the gate leaves the rest of a
+# shared pool to others.
+MAX_LABEL = None
+
+
 def ripsaw(label, seconds, memory=None, need=None, disk=None):
-    """The prefix that runs a command as one Ripsaw task."""
-    cmd = ["ripsaw", "run", "-l", "rig:fastgate/" + label]
+    """The prefix that runs a command as one Ripsaw task (`label` names
+    what it is, for this tool's logs)."""
+    cmd = ["ripsaw", "run", "-l", "rig:fastgate"]
+    if MAX_LABEL:
+        cmd += ["--max-label", str(MAX_LABEL)]
     if LINUX:
         if need:
             cmd += ["--memory-need", need]
@@ -320,13 +329,29 @@ def job_seconds(job):
     return t * (1 + int(opts.get("seeds") or 0))
 
 
+RESUME = False
+ON_RESULTS = None
+
+
 def run_shard(name, entries, ripsaw_args, results_dir):
-    """Run jobs `entries` ([(id, job)]) as one Ripsaw task; their results."""
+    """Run jobs `entries` ([(id, job)]) as one Ripsaw task; their results.
+    With --resume, a shard whose every job has a result from an earlier
+    run of the same jobs is not run again."""
     shard = os.path.join(results_dir, name + ".jsonl")
     out = os.path.join(results_dir, name + ".results")
+    text = "".join(json.dumps({"id": jid, "job": job}) + "\n" for jid, job in entries)
+    if RESUME and os.path.exists(out) and os.path.exists(shard):
+        with open(shard) as f:
+            same = f.read() == text
+        got = {}
+        with open(out) as f:
+            for line in f:
+                d = json.loads(line)
+                got[d["id"]] = d
+        if same and all(jid in got for jid, _ in entries):
+            return got, 0.0
     with open(shard, "w") as f:
-        for jid, job in entries:
-            f.write(json.dumps({"id": jid, "job": job}) + "\n")
+        f.write(text)
     if os.path.exists(out):
         os.remove(out)
     env = dict(os.environ, RIG_UNIT_LAUNCHER="", RIG_FAST_SHARD=shard, RIG_FAST_RESULTS=out)
@@ -343,6 +368,8 @@ def run_shard(name, entries, ripsaw_args, results_dir):
         if jid not in got:
             tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
             got[jid] = {"id": jid, "ok": False, "reason": "the shard ended before the job ran (exit %s): %s" % (r.returncode, " / ".join(tail)), "ms": 0, "digest": None, "lost": True}
+    if ON_RESULTS:
+        ON_RESULTS(got)
     return got, took
 
 
@@ -358,9 +385,14 @@ def main():
     ap.add_argument("--full", action="store_true", help="run every job, as the core does (no cache read)")
     ap.add_argument("--chunk", type=int, default=60, help="case jobs per shard")
     ap.add_argument("--workers", type=int, default=None, help="shards submitted at once (default 4 per CPU)")
+    ap.add_argument("--max-label", type=int, default=None, help="at most this many of the run's Ripsaw tasks live at once")
+    ap.add_argument("--resume", action="store_true", help="keep the shard results of an earlier run of the same jobs")
     ap.add_argument("--only", default=None, help="only the jobs whose id matches this regex (and their packs)")
     ap.add_argument("--report", default=None)
     a = ap.parse_args()
+    global MAX_LABEL, RESUME, ON_RESULTS
+    MAX_LABEL = a.max_label
+    RESUME = a.resume
     if os.environ.get("RIPSAW_ACTIVE") == "1":
         print("fast-core: run this outside Ripsaw: each shard is a Ripsaw task", file=sys.stderr)
         return 2
@@ -495,8 +527,26 @@ def main():
     # ---- Stage B ----
     t_b = time.time()
     results_dir = os.path.join(WORK, "fast", "shards")
-    shutil.rmtree(results_dir, ignore_errors=True)
-    os.makedirs(results_dir)
+    if not a.resume:
+        shutil.rmtree(results_dir, ignore_errors=True)
+    os.makedirs(results_dir, exist_ok=True)
+    keyed = {r[0]: r for r in chosen}
+    record_lock = threading.Lock()
+
+    def record(got):
+        """With --record, each job that passed on its first try, as its
+        shard ends (a stopped run keeps what it finished)."""
+        with record_lock:
+            for jid, res in got.items():
+                r = keyed.get(jid)
+                if r and r[2] and res["ok"]:
+                    cache.put(r[2], {"id": jid, "verb": r[1]["verb"], "digest": res["digest"], "rig_commit": ident.head,
+                                     "runtime_commit": ident.runtime_commit, "zig": ident.zig_version, "host": ident.host,
+                                     "rig_sha256": ident.rig, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ms": res["ms"]})
+
+    if a.record:
+        ON_RESULTS = record
+
     results = {}
     lock = threading.Lock()
     pack_done = {d: threading.Event() for d in need_packs}
@@ -569,6 +619,7 @@ def main():
     # A job that failed runs once more, alone in its shard.
     failed = sorted(j for j, res in results.items() if not res["ok"])
     flaky = []
+    ON_RESULTS = None  # a job that passes only on its second try is not recorded
     t_r = time.time()
     if failed:
         log("%d failed on the first try; running each once more" % len(failed))
@@ -602,15 +653,7 @@ def main():
             if not res or not res["ok"] or res.get("flaky") or res.get("digest") != entry.get("digest"):
                 unsound.append((jid, entry, res))
     if a.record:
-        n = 0
-        for r in chosen:
-            jid, job, key = r[0], r[1], r[2]
-            res = results.get(jid)
-            if key and res and res["ok"] and not res.get("flaky"):
-                cache.put(key, {"id": jid, "verb": job["verb"], "digest": res["digest"], "rig_commit": ident.head,
-                                "runtime_commit": ident.runtime_commit, "zig": ident.zig_version, "host": ident.host,
-                                "rig_sha256": ident.rig, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ms": res["ms"]})
-                n += 1
+        n = sum(1 for r in chosen if r[2] and results.get(r[0], {}).get("ok") and not results[r[0]].get("flaky"))
         log("recorded %d results in %s" % (n, cache.path))
     times["total"] = time.time() - t_start
     ran = len(results)
