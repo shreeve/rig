@@ -1018,6 +1018,10 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
 pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     const loop = (rhs.isKind(.@"while") or rhs.isKind(.@"for") or rhs.isKind(.labeled)) and sema.hasValueBreaks(self.ctx.source, rhs);
     if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
+    // A leaf counts only where its text starts with `?`: with none in
+    // the join's text, none does.
+    const sp = self.ctx.span(rhs);
+    if (std.mem.findScalar(u8, self.ctx.source[sp.start..sp.end], '?') == null) return false;
     const Leaves = struct {
         c: *Checker,
         views: usize = 0,
@@ -1028,15 +1032,17 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
         }
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             _ = via;
+            // One other leaf decides it.
+            if (v.other) return;
             const e = s.*;
-            if (e == .src and std.mem.eql(u8, v.c.text(e), "none")) return;
-            if (ViewCheck.hands(v.c, e).kind == .jump or NeverCheck.callsNever(v.c, e)) return;
             const method = e.isKind(.read) and ir.Read.operand(e).isKind(.call) and ir.Call.callee(ir.Read.operand(e)).isKind(.member);
-            if (!e.isKind(.read) or method or v.c.ctx.source[v.c.ctx.span(e).start] != '?') {
-                v.other = true;
+            if (e.isKind(.read) and !method and v.c.ctx.source[v.c.ctx.span(e).start] == '?') {
+                v.views += 1;
                 return;
             }
-            v.views += 1;
+            if (e == .src and std.mem.eql(u8, v.c.text(e), "none")) return;
+            if (ViewCheck.hands(v.c, e).kind == .jump or NeverCheck.callsNever(v.c, e)) return;
+            v.other = true;
         }
     };
     var leaves: Leaves = .{ .c = self };
