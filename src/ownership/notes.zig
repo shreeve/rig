@@ -1068,14 +1068,51 @@ pub fn reportMoveLeaves(self: *Checker, top: Sexp) Error!bool {
         // The type checker reported it.
         .made_part => {},
         else => {
-            try reportMoveLeaf(self, leaf, top);
+            try reportMoveLeaf(self, leaf, top, try movedEachLeaf(self, top, leaves.items));
             return true;
         },
     };
     return false;
 }
 
-pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp) Error!void {
+/// Whether `<` written on `leaf` itself moves it: a binding, an optional
+/// part taken, or an optional field that moves like a name.
+fn movesWhereItIs(self: *Checker, leaf: sema.MoveLeaf) bool {
+    return switch (leaf.source) {
+        .binding, .optional_part => true,
+        .part => if (types.exprType(self, leaf.node)) |ty| types.typeData(self, ty) == .optional else false,
+        else => false,
+    };
+}
+
+/// `top`, the branching value `<` is written over, with the `<` on each
+/// leaf in `leaves` instead (`<a if c else <b`), where `<` there moves
+/// each; null where one does not (a capture, a part that cannot move).
+fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error!?MovedEach {
+    const sp = span(self, top);
+    var out: std.ArrayList(u8) = .empty;
+    var at = sp.start;
+    var n: usize = 0;
+    for (leaves) |leaf| {
+        if (leaf.source == .made_part) continue;
+        if (!movesWhereItIs(self, leaf)) return null;
+        const start = span(self, leaf.node).start;
+        if (start < at or start > sp.end) return null;
+        try out.appendSlice(self.arena(), self.source[at..start]);
+        try out.append(self.arena(), '<');
+        n += 1;
+        at = start;
+    }
+    try out.appendSlice(self.arena(), self.source[at..sp.end]);
+    return .{ .text = out.items, .leaves = n };
+}
+
+/// A branching value with the `<` on each leaf it moves, and how many.
+const MovedEach = struct { text: []const u8, leaves: usize };
+
+/// `each` is `top` with the `<` on each leaf (`movedEachLeaf`), shown as
+/// the fix where it moves them all.
+pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?MovedEach) Error!void {
     const place = leaf.node;
     // A part of a branching value is shown as written.
     const shown = if (leaf.source == .branch_part) spanText(self, place) else try placeText(self, place);
@@ -1091,6 +1128,12 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp) Error!void
             const verb = if (leaf.source == .optional_part) "take" else "move";
             if (at_exit) {
                 try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it before the `?` or `!`: `(<{s}){s}`", .{ shown, verb, shown, if (top.isKind(.propagate)) "!" else "?" });
+            } else if (each) |fix| {
+                // Every leaf `<` would leave moves where it is: the fix
+                // moves each, and more than one is "each branch".
+                if (fix.leaves > 1) {
+                    try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} each branch: `{s}`", .{ shown, verb, fix.text });
+                } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text });
             } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown });
         } else if (ty != null and (types.copies(self, ty) or types.refOfType(self, ty) == .read)) {
             try errAt(self, place, "`<` here would leave `{s}` as it was: it copies; remove the `<` to copy it", .{shown});
