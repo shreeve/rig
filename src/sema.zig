@@ -18135,7 +18135,7 @@ pub fn isLane(ctx: *const SemContext, node: Sexp) bool {
 fn leafHands(source: []const u8, ctx: ?*const SemContext, leaf: Sexp) Hands.Kind {
     const text = identAt(source, leaf) orelse return .none;
     const sym = (if (ctx) |c| c.symbolOf(leaf) else null) orelse {
-        if (isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return .made;
+        if (literalLeafText(text) or std.mem.eql(u8, text, "none")) return .made;
         // A name sema could not resolve was reported; it stands for a
         // binding.
         return .place;
@@ -18555,6 +18555,12 @@ fn namesTypeOrModule(ctx: *const SemContext, e: Sexp) bool {
 
 /// A number, string, character, or Bool literal's text.
 pub fn isLiteralLeafText(text: []const u8) bool {
+    return literalLeafText(text);
+}
+
+/// `isLiteralLeafText`, inlined where every view and place use asks it
+/// (`handsOverKind`).
+inline fn literalLeafText(text: []const u8) bool {
     if (text.len == 0) return false;
     if (isStringLiteralText(text)) return true;
     if (std.mem.eql(u8, text, "true") or std.mem.eql(u8, text, "false")) return true;

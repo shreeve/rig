@@ -2704,19 +2704,24 @@ pub const Checker = struct {
 
     /// `checkRewritten` with the projection on: the statement is the one
     /// a place's slot is found in (`Projection.place`).
-    fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
+    inline fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         const saved = self.stmt_root;
         defer self.stmt_root = saved;
         self.stmt_root = @constCast(slot);
         const from = self.projections.items.len;
         const takes = self.clone_takes.items.len;
         const result = if (!self.mayRewrite(slot.*)) try @call(.auto, check, .{ self, slot.* } ++ args) else try self.checkUnderMark(slot, check, args);
-        if (self.clone_takes.items.len > takes) {
-            takeClones(@constCast(slot), self.clone_takes.items[takes..]);
-            self.clone_takes.shrinkRetainingCapacity(takes);
-        }
+        if (self.clone_takes.items.len > takes) self.takeClonesSince(slot, takes);
         if (sema.projection_verify) try Projection.verify(self, slot, from);
         return result;
+    }
+
+    /// The `+v`s found since `takes`, written `v` in `slot`'s tree
+    /// (`takeClones`): rare, so out of every statement's path.
+    fn takeClonesSince(self: *Checker, slot: *const Sexp, takes: usize) void {
+        @branchHint(.cold);
+        takeClones(@constCast(slot), self.clone_takes.items[takes..]);
+        self.clone_takes.shrinkRetainingCapacity(takes);
     }
 
     /// Each `+v` in `slot`'s tree that `ids` names, written `v` in its
