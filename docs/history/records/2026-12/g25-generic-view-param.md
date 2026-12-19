@@ -120,9 +120,10 @@ many locals, calls or holders the view passes through (CORE sentence 7).
   type holds views only through a type parameter (`T?`), or a store into
   a place whose type does (`List[T]`, `FnCtx.stored_viewing`).
 - Both compile where offered. On the 58 owned-`T` cases, naming `mk`
-  builds all 58 and runs them right. Adding `Owned` builds every body;
-  the callers whose `T` is `String` or `[]Int` run right, and those whose
-  `T` is `?String` are rejected at the instance, as SPEC says.
+  builds all 58 and runs them right, and so does adding `Owned`, under
+  the sanitizer and in `--release`. A caller whose `T` is `?String` is
+  then rejected at the instance, as SPEC says (the extra `ownedview`
+  cases).
 - This follows SPEC "Generic bodies" (SPEC.md:4029–4042) and the Bounds
   table (SPEC.md:4253): in an instance a `T` may hold a view "unless its
   bounds give `Owned`", and with `Owned` neither counts.
@@ -248,10 +249,20 @@ one.sh and the dated results-2026-12-19/. It holds 360 programs:
   are rejected on main too, for a reason of their own ("cannot drop
   `s2`").
 
-**Pinned:** test/rig/ownership-generic-held.rig.test, 403 cases: 219
-`fail` (the 68 hits, the 58 `+x` spellings, the 93 extra) and 184 `test`
-(the 75 safe neighbours, the 58 named owned `T`s, the 45 safe extra,
-the 6 safe instances). The oracle's rejections of them are in
+**The view-route audit's deep copies** (076/audit/gen.py, F1): `fun
+f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a` copies its result out of `p`
+through a local holder and a generic call chain (`deep(?h1).v`) at
+depths 1, 3, 16 and 17. Main accepted all 8 with a view `T` (`?String`,
+or a holder of one), and both builds printed freed bytes; main's oracle
+rejected them (C6), a DIFF no test held. The fix rejects all 8 in both
+checkers, and the `Int` instance too; naming `p` builds it and runs it
+right.
+
+**Pinned:** test/rig/ownership-generic-held.rig.test, 419 cases: 231
+`fail` (the 68 hits, the 58 `+x` spellings, the 93 extra, the audit's 8
+and their 4 `Int` instances) and 188 `test` (the 75 safe neighbours, the
+58 named owned `T`s, the 45 safe extra, the 6 safe instances, the 4
+named `Int` copies). The oracle's rejections of them are in
 test/oracle/rejections.
 
 ## Lessons

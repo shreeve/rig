@@ -27166,3 +27166,715 @@ test "generic held g25 instance result kept", "6", release: true, whole: true
     print(p.vs[0])
   # oracle: Pairs.mk accept
   # oracle: main accept
+
+# The view-route audit's deep copies (2026-12-19, 076/audit/gen.py, F1):
+# `fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a` copies its result out
+# of `p` through a local holder and a generic call chain, `deep(?h1).v`,
+# at depths 1, 3, 16 and 17. Main accepted them under `from a`; with a
+# `?String` (vs) or a holder of one (hv) as `T`, both builds printed
+# freed bytes. Each is rejected; so is the `Int` instance, since the body
+# is checked once for every `T`, and naming `p` builds and runs it.
+
+fail "generic held g25 audit deep1 copy partial vs", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    deep(?h1).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep1 copy partial hv", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    deep(?h1).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r.s)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep1 copy partial int", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    deep(?h1).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+  # oracle: f reject C6
+
+test "generic held g25 audit deep1 copy named int", "7\n0", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    deep(?h1).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+
+fail "generic held g25 audit deep3 copy partial vs", "26:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    deep(deep(deep(?h3))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep3 copy partial hv", "26:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    deep(deep(deep(?h3))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r.s)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep3 copy partial int", "26:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    deep(deep(deep(?h3))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+  # oracle: f reject C6
+
+test "generic held g25 audit deep3 copy named int", "7\n0", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    deep(deep(deep(?h3))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+
+fail "generic held g25 audit deep16 copy partial vs", "39:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16)))))))))))))))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep16 copy partial hv", "39:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16)))))))))))))))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r.s)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep16 copy partial int", "39:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16)))))))))))))))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+  # oracle: f reject C6
+
+test "generic held g25 audit deep16 copy named int", "7\n0", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16)))))))))))))))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+
+fail "generic held g25 audit deep17 copy partial vs", "40:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep17 copy partial hv", "40:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))).v
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r.s)
+    print(s.len)
+  # oracle: f reject C6
+
+fail "generic held g25 audit deep17 copy partial int", "40:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
+  # oracle: f reject C6
+
+test "generic held g25 audit deep17 copy named int", "7\n0", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))).v
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)
+    w = W(v: 99, n: 0)
+    print(r)
+    print(w.n)
