@@ -335,6 +335,15 @@ sl('out', 'OWN', 'd = mkxs()\nk: []String = ?d[0..]\nmatch !xs\n  [_, ..r] => k 
 sl('ok', 'OK', 'r = !xs[0..]\nk = ?r\nusev(k)\nclx(!xs)'); sl('rest_ok', 'OK', 'match !xs\n  [_, ..r] =>\n    k = ?r\n    usev(k)\n  _ => print("o")\nclx(!xs)')
 t('wslice_ret', 'OWN', 'fun f() -> []String\n  xs = mkxs()\n  r = !xs[0..]\n  ?r\n\nsub main()\n  print(f().len)')
 t('wslice_param', 'OWN', 'fun f(r: ![]String) -> []String\n  k = ?r\n  k\n\nsub main()\n  xs = mkxs()\n  k = f(!xs[0..])\n  clx(!xs)\n  print(k[0])')
+# 18. 0.7.6 PR C, `?match` (the soundness panel's traps): the leaf walk (a `break` in a `?match` arm is a jump for
+# it and a leaf of the loop around it, never viewed) and a double view (a leaf already `?t`, a nested `?match`, and
+# `?match ?r`: no leaf viewed twice); with each, the owner changed while the kept view is used
+L = 't = mk()\nu = mk()\nn = 1\n'
+t('pc_leaf', 'OK', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break +u\n  print(k)\n  n += 1\nclr(!u)\nprint(x)')
+t('pc_leaf_own', 'OWN', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break ?u\n  print(k)\n  n += 1\nclr(!u)\nprint(x)', 'clr(!u)')
+t('pc_double', 'OK', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nprint(k)')
+t('pc_double_own', 'OWN', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nclr(!t)\nprint(k)', 'clr(!t)')
+t('pc_double_sub', 'OK', L + 'tok = Tok.name(s: mk())\nk = ?match ?tok\n  .name(s) => s\n  _ => t\nprint(k)')
 def rows():
     """Every trap, in gen.py's row shape."""
     return list(T)

@@ -1,12 +1,17 @@
-# Read-view propagation, PR C (0.7.5 item 3): `?if`, `?match` and `?loop`.
-# A `?` before a block `if`, `match` or `loop` is a `?` on each of its
-# leaves (each branch's or arm's value, each `break` value of that loop),
-# replaced by them before the checker, so it emits the per-leaf Zig byte
-# for byte. A jump is no leaf. "A `?` views what follows it": `match ?r`
-# views `r`, `?match r` views what the match gives. Spec:
-# docs/history/records/2026-12/v075-plan/DESIGN-propagation.md, sections
-# 2.2, 2.4 (M1's block forms, M3) and 3; ACCEPTANCE.md section 5, PR C;
-# the soundness review's required cases b1/h1, b11/q8 and b7b/q5.
+# Read-view propagation, PR C (0.7.6): `?if`, `?match` and `?loop`, and
+# `+if`, `+match` and `+loop`. A `?` or `+` before a block `if`, `match`
+# or `loop` is that sigil on each of its leaves (each branch's or arm's
+# value, each `break` value of that loop), so it emits the per-leaf Zig
+# byte for byte (test/cli/view_blocks_emit.sh). A jump is no leaf. A
+# prefix sigil marks the one operand it touches: `match ?r` views `r`,
+# `?match r` views what the match gives. `<` and `!` before a block parse
+# and are rejected with the per-leaf fix. Spec, in order:
+# misc/agents/builder/076/prop-c/panel/FINAL.md (items 1, 3, 4, 5 and the
+# builder's checklist in SUMMARY.md; `+` before a block is the owner's
+# change of 12-19); DESIGN-propagation.md sections 2.2, 2.4 (M1's block
+# forms, M3), 3 and 10; ACCEPTANCE.md, PR C; the soundness review's
+# required cases b1/h1, b11/q8 and b7b/q5. The cases' sources are listed
+# in misc/agents/builder/076/prop-c/TESTS.md.
 #
 # Written from the approved spec before the code (spec first, for safety).
 # A case marked `known: "TEXT"` is the contract PR C must meet: TEXT is
@@ -17,6 +22,8 @@
 # runs, in PR C, under RIG_SANITIZE=1 (as the suite always does) and with
 # --release (its `release: true`), and its emit is diffed against its
 # per-leaf twin (the `code` cases below pin the twin's Zig).
+
+use std.os
 
 # ---- accepted
 
@@ -261,6 +268,379 @@ code "`?loop` emits the per-`break` spelling's Zig", "var k: []const u8 = @as([]
       break a if i > 2
     print(k)
 
+# PR C. Builder's checklist (compiler R1): an `else if` chain is one join;
+# each branch's value is a leaf.
+test "`?if` with an `else if` chain", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+  eee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    e = String("eee")
+    k = ?if n == 1
+      a
+    else if n == 2
+      b
+    else
+      e
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+    pick(3)
+
+# PR C. Builder's checklist: a bare `match` ending an arm's block is a
+# nested join, and its arms are leaves of the `?match`.
+test "`?match` whose arm ends in a bare `match`", ''', release: true, known: "unexpected keyword"
+  one
+  bee
+  eee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    e = String("eee")
+    k = ?match n
+      1 =>
+        print("one")
+        match n + 1
+          3 => a
+          _ => b
+      _ => e
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+
+# PR C. Builder's checklist: guard arms are leaves like any arm.
+test "`?match` with guard arms", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+  eee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    e = String("eee")
+    k = ?match n
+      x if x > 5 => a
+      x if x > 2 => b
+      _ => e
+    print(k)
+
+  sub main()
+    pick(9)
+    pick(3)
+    pick(1)
+
+# PR C. Builder's checklist (idempotence, soundness R1): a leaf already
+# written `?a` is not viewed twice.
+test "`?match` with a leaf already written `?a`", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    k = ?match n
+      1 => ?a
+      _ => b
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+
+# PR C. Builder's checklist: a `?` leaf over plain data, a literal: static
+# data, so its view never ends.
+test "`?match` with a string literal leaf", ''', release: true, known: "unexpected keyword"
+  ay
+  none
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    k = ?match n
+      1 => a
+      _ => "none"
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+
+# PR C. Builder's checklist: a `?` leaf over plain data, `_ => 0`: a
+# `?Int` view of `x` or of the constant `0`.
+test "`?match` with an Int leaf and the constant `0`", ''', release: true, known: "unexpected keyword"
+  7
+  0
+'''
+  sub pick(n: Int)
+    x = 7
+    k = ?match n
+      1 => x
+      _ => 0
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+
+# PR C. FINAL item 4: `?match ?r` is redundant, not wrong; it is accepted
+# and means `?match r` (M1 never offers it).
+test "`?match ?r`: the redundant `?` changes nothing", ''', release: true, known: "unexpected keyword"
+  ada
+  nobody
+'''
+  enum Lookup
+    found(p: String)
+    missing
+
+  sub main()
+    dflt = String("nobody")
+    r = Lookup.found(p: String("ada"))
+    who = ?match ?r
+      .found(p) => p
+      .missing => dflt
+    print(who)
+    s = Lookup.missing
+    who2 = ?match ?s
+      .found(p) => p
+      .missing => dflt
+    print(who2)
+
+# PR C. Builder's checklist: the `break` values of a loop inside a `?loop`
+# are that loop's, not leaves of the `?loop`.
+test "`?loop` with an inner loop's `break` values", ''', release: true, known: "unexpected keyword"
+  ay
+'''
+  sub main()
+    a = String("ay")
+    i = 0
+    k = ?loop
+      i += 1
+      m = loop
+        break i * 2
+      j = 0
+      while true
+        j += 1
+        break if j > m
+      break a if i > 2
+    print(k)
+
+# PR C. Soundness R1, the leaf-walk trap: `break +b` in an arm of a
+# `?match` is a jump for the match and a leaf of the loop around it, so
+# no `?` goes on it and `x` is an owned String.
+test "trap: a `break` in a `?match` arm is a leaf of the outer loop", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+'''
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    x = loop
+      k = ?match n
+        1 => a
+        _ => break +b
+      print(k)
+      n += 1
+    b = String("zz")
+    print(x)
+
+# PR C (the owner's change, 12-19): `+match` is `+` on each arm's value.
+# The owners may change after it: `k` is a value of its own.
+test "`+match` over two owners, kept, then the owners changed", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    k = +match n
+      1 => a
+      _ => b
+    a = String("zz")
+    b = String("zz")
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+
+# PR C (owner 12-19): `+if`, used and kept.
+test "`+if` over two owners, used and kept", ''', release: true, known: "unexpected keyword"
+  3
+  bee
+'''
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 2
+    k = +if n == 1
+      a
+    else
+      b
+    b = String("zz")
+    print(k.len, k)
+
+# PR C (owner 12-19): `+loop` clones its `break` value.
+test "`+loop` breaking with an owner, then the owner moved", ''', release: true, known: "unexpected keyword"
+  ay
+  ay
+'''
+  sub main()
+    a = String("ay")
+    i = 0
+    k = +loop
+      i += 1
+      break a if i > 2
+    m = <a
+    print(k)
+    print(m)
+
+# PR C (owner 12-19), exactly once: only the arm `+match` selects is
+# evaluated, and it is cloned once (one allocation, a long String); the
+# clones are dropped at their scope's end (no live memory left).
+test "`+match` evaluates and clones only the selected arm, once", ''', release: true, known: "unexpected keyword"
+  1 1 46
+  1 1 47
+  2 1 46
+  0
+'''
+  fun seen(hits: !Int, s: ?String) -> ?String
+    hits += 1
+    s
+
+  sub pick(n: Int, a: ?String, b: ?String, hits: !Int)
+    before = os.memory().allocs
+    k = +match n
+      1 => seen(!hits, a)
+      _ => seen(!hits, b)
+    made = os.memory().allocs - before
+    print(hits, made, k.len)
+
+  sub main()
+    a = String("ay-0123456789-0123456789-0123456789-0123456789")
+    b = String("bee-0123456789-0123456789-0123456789-0123456789")
+    hits = 0
+    pick(1, ?a, ?b, !hits)
+    hits = 0
+    pick(2, ?a, ?b, !hits)
+    live = os.memory().live
+    pick(1, ?a, ?b, !hits)
+    print(os.memory().live - live)
+
+# PR C (owner 12-19), exactly once for `+if`: the branch not taken is
+# never evaluated.
+test "`+if` evaluates and clones only the taken branch, once", ''', release: true, known: "unexpected keyword"
+  1 1 47
+'''
+  fun seen(hits: !Int, s: ?String) -> ?String
+    hits += 1
+    s
+
+  sub main()
+    a = String("ay-0123456789-0123456789-0123456789-0123456789")
+    b = String("bee-0123456789-0123456789-0123456789-0123456789")
+    hits = 0
+    n = 2
+    before = os.memory().allocs
+    k = +if n == 1
+      seen(!hits, ?a)
+    else
+      seen(!hits, ?b)
+    made = os.memory().allocs - before
+    print(hits, made, k.len)
+
+# PR C (owner 12-19): a `?match` nested in an arm of a `+match`: the `+`
+# clones the inner join's leaves, which the inner `?` views.
+test "a `?match` nested in an arm of a `+match`", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+  eee
+'''
+  sub pick(n: Int)
+    a = String("ay")
+    b = String("bee")
+    e = String("eee")
+    k = +match n
+      1 => ?match n + 1
+        2 => a
+        _ => b
+      2 => b
+      _ => e
+    a = String("zz")
+    b = String("zz")
+    e = String("zz")
+    print(k)
+
+  sub main()
+    pick(1)
+    pick(2)
+    pick(3)
+
+# PR C (owner 12-19): jumps as arms of a `+match`, and an optional
+# result: `return none`, `panic` (never taken), and `continue` are no
+# leaves.
+test "`+match` with jump arms and an optional result", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+  none
+  ay
+'''
+  fun pick(n: Int, a: ?String, b: ?String) -> String?
+    k = +match n
+      1 => a
+      2 => b
+      9 => panic("never")
+      _ => return none
+    k
+
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    print(pick(1, ?a, ?b) ?? "none")
+    print(pick(2, ?a, ?b) ?? "none")
+    print(pick(3, ?a, ?b) ?? "none")
+    for i in 0..3
+      k = +match i
+        0 => continue
+        1 => a
+        _ => break
+      print(k)
+
+# PR C (owner 12-19): `?match` with a never-returning arm.
+test "`?match` with a `panic` arm, never taken", "bee", release: true, known: "unexpected keyword"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 2
+    k = ?match n
+      1 => a
+      2 => b
+      _ => panic("never")
+    print(k)
+
+# PR C (owner 12-19): the result of a function, `+match` as its tail.
+test "`+match` as a function's tail value", ''', release: true, known: "unexpected keyword"
+  ay
+  bee
+'''
+  fun pick(n: Int, a: ?String, b: ?String) -> String
+    +match n
+      1 => a
+      _ => b
+
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    print(pick(1, ?a, ?b))
+    print(pick(2, ?a, ?b))
+
 # ---- the per-leaf twins: these pass on main today and must keep passing
 
 # PR C, twin of `?match` (m2).
@@ -475,6 +855,89 @@ fail "twin b6: a payload of a made subject viewed per arm and kept", "`s` does n
       _ => ?a
     print(k)
 
+# PR C, twin of `<match` (FINAL item 1): the fix its message offers, `<`
+# on each arm, compiles.
+test "twin: `<` on each arm of a match", "bee"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 2
+    k = match n
+      1 => <a
+      _ => <b
+    print(k)
+
+# PR C, twin of `!match`: `!` on each arm compiles, and writes the owner
+# the arm selects.
+test "twin: `!` on each arm of a match", "1 9"
+  obj P
+    n: Int
+
+  sub main()
+    a = P(n: 1)
+    b = P(n: 2)
+    m = 2
+    k = match m
+      1 => !a
+      _ => !b
+    k.n = 9
+    print(a.n, b.n)
+
+# PR C, twin of `+match` (owner 12-19): `+` on each arm. Only the arm
+# selected is evaluated and cloned, once; its clone is dropped at its
+# scope's end (the counts `+match`'s case pins).
+test "twin: `+` on each arm evaluates and clones only the selected arm, once", '''
+  1 1 46
+  1 1 47
+  2 1 46
+  0
+'''
+  fun seen(hits: !Int, s: ?String) -> ?String
+    hits += 1
+    s
+
+  sub pick(n: Int, a: ?String, b: ?String, hits: !Int)
+    before = os.memory().allocs
+    k = match n
+      1 => +seen(!hits, a)
+      _ => +seen(!hits, b)
+    made = os.memory().allocs - before
+    print(hits, made, k.len)
+
+  sub main()
+    a = String("ay-0123456789-0123456789-0123456789-0123456789")
+    b = String("bee-0123456789-0123456789-0123456789-0123456789")
+    hits = 0
+    pick(1, ?a, ?b, !hits)
+    hits = 0
+    pick(2, ?a, ?b, !hits)
+    live = os.memory().live
+    pick(1, ?a, ?b, !hits)
+    print(os.memory().live - live)
+
+# PR C, twin of the one-line `+(a if c else b)`: `+` on each branch.
+test "twin: `+` on each branch of a one-line join, the owner changed after", "bee"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    c = a.len > 5
+    k = +a if c else +b
+    b = String("zz")
+    print(k)
+
+# PR C, unchanged: the fix M3 offers for a ternary with a made leaf
+# (SUMMARY's checklist) compiles: the made leaf stays, `+` on the other.
+test "M3's fix for a ternary: the made leaf taken, `+` on the other leaf", "ay"
+  fun mk() -> String
+    print("mk")
+    String("made")
+
+  sub main()
+    a = String("ay")
+    c = a.len > 5
+    k = mk() if c else +a
+    print(k)
+
 # ---- rejected
 
 # PR C. Soundness review, required case b1, new spelling: an arm-local
@@ -636,7 +1099,7 @@ fail "`?if` with no `else`", "`if` used as a value requires an `else` branch", k
 # the made arm stays, `+` goes on every other leaf, `1 => mk()` /
 # `_ => +a` (the lead's decision 4, revised 2026-12-16; DESIGN-propagation.md,
 # "Errata").
-fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", "`+a`", known: "unexpected keyword"
+fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outlives its statement", "`+a`", errors: 1, known: "unexpected keyword"
   fun mk() -> String
     String("made")
 
@@ -649,11 +1112,11 @@ fail "M3: a made arm of a kept `?match`", "a view of the temporary `mk()` outliv
     print(k)
 
 # PR C. Design 2.2 (m3), M1's block form: bare arms of a view and an owner,
-# kept; the fix is `?match n`.
-# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
-# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
-# forms); PR C restores the short form.
-fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b`", "write `?b` to view it"
+# kept; the fix is `?match n`, and with `+` before a block (owner 12-19)
+# the clone is `+match n`, as the one-line M1's `?J` / `+J`. PR B's text,
+# the `?` on each owner leaf at the header, is the `known` mark; PR C
+# replaces it.
+fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b`: write `?match n` to view it or `+match n` to clone it", errors: 1, known: "write `?b` to view it"
   sub pick(n: Int, s: ?String)
     b = String("bee")
     k = match n
@@ -667,12 +1130,10 @@ fail "M1: a kept bare match of a read view and an owner", "`match n` may give `b
 
 # PR C. Design 2.4 (t06), M1's block form: the clone goes on every leaf
 # that is not made; the owner leaf is named, never "you" (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
-# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
-# forms); PR C restores the short form. Open Low L2 (PR B's review, m20):
-# "may give `dflt`" leaves out `p`, though the fix puts `?p` on it; both
-# fixes compile.
-fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?p` and `?dflt` to view it, or `+p` and `+dflt` to clone it"
+# PR B's text, the `?` on each leaf, is the `known` mark; PR C offers
+# `?match r` and `+match r`. Open Low L2 (PR B's review, m20): "may give
+# `dflt`" leaves out `p`.
+fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may give `dflt`: write `?match r` to view it or `+match r` to clone it", errors: 1, known: "write `?p` and `?dflt` to view it"
   enum Lookup
     found(p: String)
     missing
@@ -686,10 +1147,8 @@ fail "M1: a kept bare match of an enum's payload and an owner", "`match r` may g
     print(who)
 
 # PR C. Design 2.4, M1's block form with two owner leaves, each named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-# Until PR C makes `?match` and `?if` parse, M1 on a block form puts the
-# `?` on each owner leaf (CORE-076-B FINAL.md, "The messages": M1, block
-# forms); PR C restores the short form.
-fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+# PR B's text is the `known` mark; PR C offers `?if …` and `+if …`.
+fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may give `a` or `b`: write `?if a.score >= b.score` to view it or `+if a.score >= b.score` to clone it", errors: 1, known: "write `?a` and `?b` to view it"
   obj P
     name: String
     score: Int
@@ -703,9 +1162,10 @@ fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may gi
       b
     print(w.name)
 
-# PR C. Design 2.2 and 2.4 (u06): with `match ?r`, M1 puts the `?` on the
-# owner leaf, never `?match ?r`.
-fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to view it"
+# PR C. Design 2.2 and 2.4 (u06), FINAL item 4: with `match ?r`, M1 puts
+# the `?` on the owner leaf and never offers `?match ?r` (accepted, but
+# redundant); the regex holds the whole view half.
+fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to view it", /^`match \?r` may give `dflt`: write `\?dflt` to view it(?![\s\S]*\?match)/, errors: 1
   enum Lookup
     found(p: String)
     missing
@@ -718,12 +1178,169 @@ fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to vi
       .missing => dflt
     print(who)
 
-# PR C. Design 3: no `?` before a labeled loop (its `break $l ?v` takes it).
-fail "`?` before a labeled loop does not parse"
+# PR C (owner 12-19): a `+match` in an arm of a kept `?match` gives a new
+# value there, so the `?` over it views a temporary: M3, with the made arm
+# left as it is and `+` on the other leaf (errata 3).
+fail "M3: a `+match` in an arm of a kept `?match`", "outlives its statement", "`_ => +e`", errors: 1, known: "unexpected keyword"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    e = String("eee")
+    n = 1
+    k = ?match n
+      1 => +match n + 1
+        2 => a
+        _ => b
+      _ => e
+    print(k)
+
+# PR C. SUMMARY's checklist: M3 for a parenthesized join with a made leaf
+# offers the per-leaf fix, `mk() if c else +a`, never `+(J)` (`+` always
+# clones, so `+(J)` would clone the made value for nothing).
+fail "M3: a made leaf of a kept `?(…)` ternary offers `+` on the other leaf", "write `mk() if c else +a` for a value of its own", errors: 1, known: "write `+(mk() if c else a)`"
+  fun mk() -> String
+    String("made")
+
+  sub main()
+    a = String("ay")
+    c = a.len > 5
+    k = ?(mk() if c else a)
+    print(k)
+
+# PR C. FINAL item 1 (with the owner's 12-19 change): `<` before a block
+# parses and is rejected with the per-leaf fix, which compiles (its twin
+# below): `<` moves its source, so it goes on each leaf.
+fail "`<match` is rejected with the per-leaf fix", "5:7: `<` before `match n` moves each arm's value: write it on each arm, `<a` and `<b`", errors: 1, known: "unexpected keyword `match`"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 2
+    k = <match n
+      1 => a
+      _ => b
+    print(k)
+
+# PR C. FINAL item 1: `!` before a block, the same; `!` changes its source.
+fail "`!match` is rejected with the per-leaf fix", "8:7: `!` before `match m` changes each arm's source: write it on each arm, `!a` and `!b`", errors: 1, known: "unexpected keyword `match`"
+  obj P
+    n: Int
+
+  sub main()
+    a = P(n: 1)
+    b = P(n: 2)
+    m = 2
+    k = !match m
+      1 => a
+      _ => b
+    k.n = 9
+    print(a.n, b.n)
+
+# PR C. `<` before a block `if`: the branch's word.
+fail "`<if` is rejected with the per-branch fix", "`<` before `if n == 1` moves each branch's value: write it on each branch, `<a` and `<b`", errors: 1, known: "unexpected keyword `if`"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 2
+    k = <if n == 1
+      a
+    else
+      b
+    print(k)
+
+# PR C. FINAL item 5: an unused `?if` statement keeps nothing; one error,
+# at its `?`.
+fail "an unused `?if` statement", "4:3: `?if` keeps nothing: write `if`", errors: 1, known: "unexpected keyword `if`"
+  sub main()
+    a = String("ay")
+    c = a.len > 0
+    ?if c
+      print(a)
+    else
+      print("no")
+
+# PR C. FINAL item 5: an unused `?match` statement whose arms are values:
+# one error at the `?`, not one "does nothing" for each arm.
+fail "an unused `?match` statement", "5:3: `?match` keeps nothing: write `match`", errors: 1, known: "unexpected keyword `match`"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    ?match n
+      1 => a
+      _ => b
+
+# PR C. SUMMARY's checklist: `?` before a labeled loop gets a targeted
+# message (design 3: its `break $out ?v` takes the `?`).
+fail "`?` before a labeled loop", "put the `?` on each `break $out` value", errors: 1, known: "is a builtin call"
   sub main()
     a = String("ay")
     i = 0
     k = ?$out: loop
       i += 1
       break $out a if i > 2
+    print(k)
+
+# PR C (owner 12-19): `+` before a block over a type with no clone. A made
+# arm is a value of its own already: each gets "drop the `+`".
+fail "`+match` over made values of a type with no clone", "13:10: `mkf(1)` is a value of its own already: drop the `+`", "14:10: `mkf(2)` is a value of its own already: drop the `+`", errors: 2, known: "unexpected keyword"
+  obj F
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  fun mkf(n: Int) -> F
+    F(name: String("made"))
+
+  sub main()
+    n = 1
+    k = +match n
+      1 => mkf(1)
+      _ => mkf(2)
+    print(k.name)
+
+# PR C (owner 12-19): an owned leaf of a type with no clone under `+match`
+# gets today's no-clone error, on that leaf.
+fail "`+match` over owners of a type with no clone", "12:10: cannot clone a `F`: a value with a `drop` body, or holding a Signal or a write view, has no clone", "13:10: cannot clone a `F`: a value with a `drop` body", errors: 2, known: "unexpected keyword"
+  obj F
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  sub main()
+    a = F(name: String("ay"))
+    b = F(name: String("bee"))
+    n = 1
+    k = +match n
+      1 => a
+      _ => b
+    print(k.name)
+
+# PR C. FINAL, "the two message bugs" (designer R1, probe b4): a fix
+# offered on each leaf quotes the leaf's written `?`, `+?a`; it should
+# be `+a`. Pinned at today's text (the `known` mark); fixed in PR C or
+# the cleanup PR, which takes the mark off.
+fail "message bug: M3's per-arm fix quotes a leaf's `?`", "`match n` may give the new value `mk()`, and a view of a value made here ends with the statement: write `+a` in its arm for a value of its own", errors: 1, known: "write `+?a` in its arm"
+  fun mk() -> String
+    String("made")
+
+  sub main()
+    a = String("ay")
+    n = 2
+    k = match n
+      1 => ?a
+      _ => mk()
+    print(k)
+
+# PR C. FINAL, "the two message bugs" (designer R1, probe q3): `?a if c
+# else b` views only `a`; M1's fix puts the `?` over the join and keeps
+# the one on `a` (`?(?a if c else b)`); it should be `?(a if c else b)`.
+# Pinned at today's text; fixed in PR C or the cleanup PR.
+fail "message bug: M1's fix over a join keeps a leaf's `?`", "`(?a if c else b)` may give `b`: write `?(a if c else b)` to view it or `+(a if c else b)` to clone it", errors: 1, known: "write `?(?a if c else b)` to view it"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    c = a.len > 5
+    k = ?a if c else b
     print(k)
