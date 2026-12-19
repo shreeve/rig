@@ -1040,7 +1040,7 @@ fail "names h hole3", "15:19: `v` is dropped here, at the end of its scope, whil
       v => keep = ?v
     print(keep)
 
-fail "names h hole4", "7:9: a view of the temporary `mkl()` outlives its statement, which drops it; bind the value to a name first"
+fail "names h hole4", "7:9: a view of the temporary `mkl()` outlives its statement, which drops it"
   fun mkl() -> List[String]
     x = List[String]()
     !x.push(String("alpha beta", " gamma delta epsilon"))
