@@ -3596,9 +3596,8 @@ test "exactly once: `+` over nested joins, `else if`, early returns, optional re
         print("never", never(?qa, true).name)
 
 # The forms whose `+` stays over the whole join (`catch`, `e!`, `??` over
-# an optional that gives a view, a string literal leaf that stays a
-# Static, a path from a join): each leaf chosen runs once, the others
-# never.
+# an optional that gives a view, a string literal leaf, a path from a
+# join): each leaf chosen runs once, the others never.
 test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a literal leaf, a path from a join", ''', release: true
   c true
   make! r
