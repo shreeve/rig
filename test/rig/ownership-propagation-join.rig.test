@@ -2017,3 +2017,369 @@ fail "b7b bare: a header-bound name kept beside a view", "`x` is for use: the `a
       ?d
     o = none
     print(k.name)
+
+# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+` of
+# a value made in its statement is taken only where a binding takes it
+# whole (`x = +mk()`); in every temporary position the value is cloned and
+# both are dropped at the statement's end, as before B. Each row runs
+# under sanitize (a leak or a double drop fails it) and --release.
+test "`+` of a made value as an argument drops it once", "E.bad(msg: "t")\nabc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(+mk(1))
+    print(+ms())
+
+test "`+` of a made value as a receiver drops it once", "3\n3", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print((+ms()).len)
+    n = (+ms()).len
+    print(n)
+
+test "`+` of a made value as a field read drops it once", "pea", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print((+mp()).name)
+
+test "`+` of a made value as `?(…)` drops it once", "3", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(rd(?(+ms())))
+
+test "`+` of a made value as a `return` and a tail value drops it once", "abc abc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  fun ret() -> String
+    return +ms()
+
+  fun tail() -> String
+    +ms()
+
+  sub main()
+    print(ret(), tail())
+
+test "`+` of a made value as a part of a String (Rig has no interpolation) drops it once", "<abc>", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(String("<", +ms(), ">"))
+
+test "`+` of a made value as a condition drops it once", "long", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    if (+ms()).len > 2
+      print("long")
+
+test "`+` of a made value as a `match` subject drops it once", "kay", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    match +mke()
+      .a(s) => print(s)
+      .b => pass
+
+test "`+` of a made value as a `for` source drops it once", "7", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    for x in +mkl()
+      print(x)
+
+test "`+` of a made value as a join with a made leaf, both branches drops it once", "ay\nay\nabc\nabc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub show(c: Bool)
+    a = String("ay")
+    print(+(a if c else ms()))
+    x = +(a if c else ms())
+    print(x)
+
+  sub main()
+    show(true)
+    show(false)
+
