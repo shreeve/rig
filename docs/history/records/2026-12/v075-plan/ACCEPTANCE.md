@@ -571,6 +571,12 @@ Out of scope: changes to the compiler.
 - [ ] Docs: the oracle's notes in INTERNALS or tests.md if a rule
       changes; CHANGELOG under Tools.
 - [ ] Independent review.
+- [ ] Oracle entry loan for by-value generic values: clears #1596's 8
+      ref-gap `differences` lines (and the 4 `gen.*`), plus the closure
+      neighbours `|<mk|` and `|?x|`. Right after C; start from
+      misc/agents/builder/076/item6/own/oracle-wip.patch. 0.7.6 does not
+      tag with more `differences` lines than it started with. Blocks the
+      tag.
 
 **Bars:** none. The oracle is not the compiler; no record sets a bar
 for its run time.
