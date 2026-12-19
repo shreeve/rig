@@ -957,14 +957,17 @@ fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
 /// header (made each pass), a loop's or branch's body, a `match`'s arm,
 /// the right side of `and`, `or`, `??` or `catch`, or a closure, where
 /// a binding before the statement would run it when the statement does
-/// not, or once where it runs it again.
+/// not, or once where it runs it again; nor in a value a `break` or
+/// `return` gives, which leaves the binding's block.
 fn hoistable(self: *const Checker, node: Sexp, pos: u32) bool {
     if (node != .list) return true;
     const items = node.items();
     for (items, 0..) |c, i| {
-        const ext = extent(self, c);
-        if (ext.hi < ext.lo or pos < ext.lo or pos > ext.hi) continue;
+        const sp = span(self, c);
+        if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
         if (node.isKind(.@"while") or node.isKind(.loop) or node.isKind(.lambda)) return false;
+        // A value a `break` or `return` gives leaves the block.
+        if (node.isKind(.@"break") or node.isKind(.@"return")) return false;
         const first: usize = if (node.isKind(.@"for")) 4 else 1;
         const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") or
             node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
