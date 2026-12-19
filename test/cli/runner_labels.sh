@@ -38,6 +38,8 @@ log=$(cat one.log)
 expect_has "$log" "-l rig:t/notice.000 " "a test file's case names its job in its label"
 expect_has "$log" "-l rig:t/cli.small " "a script names its job in its label"
 grep -q -- "-l rig:t " <<<"$log" && fail "a case kept the bare label: $log"
+# On Linux a unit job needs 2560M and is capped at 4G (the cap stays the limit).
+[[ $(uname) = Linux ]] && expect_has "$log" "--memory-need 2560M --memory-max 4G" "a unit job states its need and keeps its cap"
 
 out=$(run two "-l rig:t --max-label 3"); expect_rc $? 0 "the cases pass under a label limit: $out"
 log=$(cat two.log)

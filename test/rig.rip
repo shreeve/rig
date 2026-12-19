@@ -506,6 +506,13 @@ zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
 # Ripsaw counts a task's memory cap as its need unless it is told the need
 # (`--memory-need`, the expected peak): a loose cap would hold memory back.
 memoryArgs = (limit, need) -> if process.platform is 'linux' then [...(if need then ['--memory-need', need] else []), '--memory-max', limit] else []
+# A unit job that sets no `# memory:` needs 2560M, not its 4G cap: on burst
+# 30 jobs reserved 110 GiB while none used over 1.65 GiB, so memory held
+# the pool to about 50 busy CPUs, and 2.5 GiB needs took it to 89. Ripsaw
+# keeps no per-job peaks (`ripsaw history` has none), so no area has a
+# measured peak over 1.7 GiB. `--memory-max` stays the limit. A script
+# that marks `# memory:` keeps its cap as its need.
+unitNeed = '2560M'
 # A build also says what it writes (`--disk-need`, on every host): a cold
 # one wrote 351 MiB on the Mac (Zig's caches and bin/), and a start waits
 # until the disk holds that, with room kept for the running ones.
@@ -1005,7 +1012,7 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}
   managed = pooled and isRipsaw(via)
   if managed
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
-    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need)
+    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need ?? (if limits.memory then undefined else unitNeed))
     cap.push('--disk-need', limits.disk) if limits.disk and not via.includes('--disk-need') and not via.some((a) -> a.startsWith('--disk-need='))
     via = [...caseLabel(via).slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
     cmd = [join(root, 'tools', 'no-swap'), ...cmd] if process.platform is 'linux'
