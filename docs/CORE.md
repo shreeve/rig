@@ -207,6 +207,10 @@ is expected (`size(v)` for a `?List[Int]` parameter), and a header's
 subject (a `for` over a `List`, `if o as x`, a `match` on a `^T`). Write
 `<x` when `x` stays in scope after the move: a name declared outside
 the block or loop always takes `<x`.*)*
+`_ = w` of a write view reads as `x = w` does and keeps nothing: of a
+value that copies, it copies what `w` sees and discards the copy, and `w`
+stays a write view; of one that does not, it is rejected as `x = w` is,
+and `_ = <w` ends the view. *(built)*
 
 ```rig
 fun make() -> List[Int]

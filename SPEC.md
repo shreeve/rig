@@ -2294,7 +2294,7 @@ names a type parameter that is not `Copy` may own a value, and is
 named. A result that owns a
 value is named: a header's temporaries end before its body runs, and a
 result discarded there would be dropped after them; one the body does
-not need is discarded there with `_ = name`. A `while` step cannot read
+not need is discarded there with `_ = <name`. A `while` step cannot read
 the names its condition binds this way, which live only in the body.
 
 ```rig
@@ -2343,7 +2343,7 @@ sub main()
 ```
 
 ```error
-`as` binds a result that owns its value to a name, and this one is a `String`: name it, and where the body does not use it, discard it there with `_ = name`
+`as` binds a result that owns its value to a name, and this one is a `String`: name it, and where the body does not use it, discard it there with `_ = <name`
 ```
 
 **Giving them.** `return a, b` gives each part as `return x` gives `x`,
@@ -5890,7 +5890,11 @@ The forms are in [SYNTAX §9](docs/SYNTAX.md#9-bindings-and-assignment). `x =
 e` binds a new local `x` when no `x` is visible, and otherwise assigns
 the visible one: through it, when `x` holds a write view
 ([View places](#view-places)). `_ = e` evaluates `e` and discards it, and an
-owning value discarded so is dropped at once. A binding's type comes
+owning value discarded so is dropped at once. `_ = w` of a write view
+reads as `x = w` does and keeps nothing: of a value that copies, it
+copies what `w` sees and discards the copy, and `w` stays a write view;
+of one that does not, it is rejected as `x = w` is, and `_ = <w` ends
+the view. A binding's type comes
 from its annotation or its value. A local that is never reassigned and
 never written through a view, whose value is known at compile time, is
 a compile-time constant: it works as an array length and a compile-time

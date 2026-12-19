@@ -736,8 +736,14 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         const saved_ok = self.expect.results_ok;
         defer self.expect.results_ok = saved_ok;
         self.expect.results_ok = CompatCheck.resultCall(rhs) orelse .nil;
-        _ = try PatternCheck.synthExpr(self, rhs);
+        const ty = try PatternCheck.synthExpr(self, rhs);
         if (rhs.isKind(.lambda)) try self.errAt(rhs, Checker.never_called, .{});
+        // `_ = w` of a write view reads as `x = w` does (Core sentence
+        // 1): a bare name, place, or branching value of type `!T` reads
+        // the value it sees when that copies, and the copy is
+        // discarded; one written `!x`, or a call's, is the view itself.
+        if (self.ctx.types.get(ty) == .write_view and !rhs.isKind(.read) and !try ViewCheck.yieldsWriteView(self, rhs))
+            _ = try ViewCheck.readThrough(self, rhs, ty, CompatCheck.bindingValue(self.ctx, ty));
         return;
     }
     // A compound assignment names an existing binding.
