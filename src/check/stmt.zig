@@ -1465,6 +1465,9 @@ pub fn requireAccess(self: *Checker, place_in: Checker.Place, access: Checker.Ac
             .shared, .read_view => if (access == .write_viewed and (self.expect.handle_exempt or !viewsHandle(self, place)) and viewsMarked(self, place)) {
                 return true;
             } else if (b.why == .read_view) {
+                // The name was bound to a kept join M1 reported: the
+                // write is that one mistake, and its fix is M1's.
+                if (place.sym) |sym| if (self.ctx.m1_kept.contains(sym)) return false;
                 const hint = try PatternCheck.readMatchHint(self, place.sym);
                 if (hint.len > 0) {
                     try self.err(b.pos, "cannot {s}{s} through a read view (`?T`){s}", .{ through.head, through.tail, hint });
