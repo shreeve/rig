@@ -926,8 +926,33 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
 /// a `+` on each leaf (`cloneEachLeaf`): a statement's, checked under a
 /// mark that takes back its check, not a quiet one.
 fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
-    if (!sema.projection or operand != .list or e.list.id == 0 or !sema.yieldsPart(operand)) return false;
+    if (!sema.projection or operand != .list or e.list.id == 0 or cloneJoin(self, operand) == null) return false;
     return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null and !self.clone_whole.contains(e.list.id);
+}
+
+/// The join a `+` over `operand` goes on to the leaves of: `operand`
+/// itself, or the `if` with an `else` or the `match` a path from it
+/// starts at (`(a if c else b).name`, `.p.name`, `.label()`, `[i]`),
+/// which goes on each leaf with the `+` (`Checker.spreadClones`). A `?`
+/// the check put on the path is no step (`Checker.madeRead`).
+pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
+    if (sema.yieldsPart(operand)) return operand;
+    var e = operand;
+    var steps: u32 = 0;
+    while (true) : (steps += 1) {
+        if (self.madeRead(e)) {
+            e = ir.Read.operand(e);
+            if (steps == 0 and sema.yieldsPart(e)) return null;
+        } else if (e.isKind(.member) or e.isKind(.index)) {
+            e = e.items()[1];
+        } else if (e.isKind(.call) and ir.Call.task(e) == .nil and ir.Call.callee(e).isKind(.member)) {
+            e = ir.Member.object(ir.Call.callee(e));
+        } else if (e.isKind(.paren) and steps > 0) {
+            e = ir.Paren.value(e);
+        } else break;
+    }
+    if (steps == 0) return null;
+    return if (e.isKind(.match) or (e.isKind(.@"if") and ir.If.@"else"(e) != .nil)) e else null;
 }
 
 /// `+J` of a join `J` is `J` with a `+` on each leaf (CORE §3):
@@ -942,13 +967,18 @@ fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
 /// optional or result that gives a view (`m.get(k) ?? d`), whose clone
 /// is a copy of the view.
 fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
+    const join = cloneJoin(self, operand) orelse return;
     const Leaves = struct {
         c: *Checker,
+        /// The leaves take a path from the join (`(a if c else b).name`).
+        path: bool,
         slots: std.ArrayList(*Sexp) = .empty,
         whole: bool = false,
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             if (v.whole) return;
-            if (!sema.spreadsTo(via)) {
+            // A path goes only on a branch's own value, not on an operand
+            // `??` unwraps or a result `catch` takes.
+            if (!sema.spreadsTo(via) or (v.path and via != .tail)) {
                 v.whole = true;
                 return;
             }
@@ -962,7 +992,11 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 // its own already, and a string literal (`+"lit"` is a
                 // Static) is a `String` beside the `+`s on the others
                 // where they are (`Projection.textOfItsOwn`).
-                if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
+                if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) {
+                    // A path from a literal stays on the whole join.
+                    if (v.path) v.whole = true;
+                    return;
+                }
             }
             if (NeverCheck.callsNever(v.c, at)) return;
             const kind = hands(v.c, at).kind;
@@ -988,9 +1022,9 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self };
+    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr };
     defer leaves.slots.deinit(self.ctx.allocator);
-    var at = operand;
+    var at = join;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
     if (leaves.whole or leaves.slots.items.len == 0) return;
     // A form that gives no part of itself (a loop with no `break` value).

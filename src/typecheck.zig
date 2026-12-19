@@ -2906,19 +2906,46 @@ pub const Checker = struct {
                 try self.clone_whole.put(a, f.clone, {});
                 continue;
             };
+            const operand = ir.Clone.operand(at.*);
+            const join = ViewCheck.cloneJoin(self, operand) orelse {
+                try self.clone_whole.put(a, f.clone, {});
+                continue;
+            };
             try self.spread_undo.append(a, .{ .clone = f.clone, .slot = at, .was = at.* });
             for (f.leaves) |s| {
                 try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
                 const leaf = if (self.madeRead(s.*)) ir.Read.operand(s.*) else s.*;
-                s.* = try p.base.newNode(.clone, &.{leaf}, p.span(leaf));
+                // A path from the join goes on each leaf: `+(a if c else
+                // b).name` is `+a.name if c else +b.name`.
+                const value = try self.onPath(operand, join, leaf);
+                s.* = try p.base.newNode(.clone, &.{value}, p.span(value));
             }
             // The join takes the `+J`'s place and its span, so a message
             // about the value quotes and points at it as written.
-            const join = ir.Clone.operand(at.*);
             const spanned = try p.base.newList(join.list.items(), p.span(at.*));
             inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, join)) try p.mark(mk, spanned);
             at.* = spanned;
         }
+    }
+
+    /// `path`, a path from `join` (or `join` itself), written from `leaf`
+    /// instead: each step copied with the leaf where the join stood, its
+    /// span from the leaf to the step's end.
+    fn onPath(self: *Checker, path: Sexp, join: Sexp, leaf: Sexp) Error!Sexp {
+        if (path.list.ptr == join.list.ptr) return leaf;
+        if (path.isKind(.paren)) return self.onPath(ir.Paren.value(path), join, leaf);
+        // A `?` the check put on the path views the join, not a leaf.
+        if (self.madeRead(path)) return self.onPath(ir.Read.operand(path), join, leaf);
+        const p = self.ctx.parser.?;
+        const span: parser.Span = .{ .start = p.span(leaf).start, .end = p.span(path).end };
+        const items = try self.ctx.arena.allocator().dupe(Sexp, path.items());
+        if (path.isKind(.call)) {
+            const callee = items[2];
+            const steps = try self.ctx.arena.allocator().dupe(Sexp, callee.items());
+            steps[1] = try self.onPath(steps[1], join, leaf);
+            items[2] = try p.base.newList(steps, .{ .start = span.start, .end = p.span(callee).end });
+        } else items[1] = try self.onPath(items[1], join, leaf);
+        return p.base.newList(items, span);
     }
 
     /// Puts back the slots `spreadClones` wrote since `from`, last first,

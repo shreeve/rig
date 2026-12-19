@@ -3596,9 +3596,9 @@ test "exactly once: `+` over nested joins, `else if`, early returns, optional re
         print("never", never(?qa, true).name)
 
 # The forms whose `+` stays over the whole join (`catch`, `e!`, `??` over
-# an optional that gives a view, a string literal leaf, a path from a
-# join): each leaf chosen runs once, the others never.
-test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a literal leaf, a path from a join", ''', release: true
+# an optional that gives a view): each leaf chosen runs once, the others
+# never.
+test "exactly once: `+` kept whole over `catch`, `e!`, a view optional", ''', release: true
   c true
   make! r
   catch r
@@ -3606,10 +3606,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   kept p
   prop p
   view one
-  eval sa
-  lit sa
-  eval qa
-  path qa
   c false
   make! r
   eval qb
@@ -3619,9 +3615,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   prop e
   make d
   view d
-  lit lit
-  eval qb
-  path qb
 '''
   error E
     bad
@@ -3632,10 +3625,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   fun seeq(q: ?Q) -> ?Q
     print("eval", q.name)
     q
-
-  fun sees(s: ?String) -> ?String
-    print("eval", s)
-    s
 
   fun mkq(t: ?String) -> Q
     print("make", t)
@@ -3652,9 +3641,7 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
     x
 
   sub main()
-    qa = Q(name: String("qa"))
     qb = Q(name: String("qb"))
-    a = String("sa")
     m: Map[Int, Q] = Map()
     !m.put(1, Q(name: String("one")))
     for c in [true, false]
@@ -3664,10 +3651,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
       print("prop", (prop(c) catch mkq("e")).name)
       z = +(m.get(1 if c else 2) ?? mkq("d"))
       print("view", z.name)
-      s = +(sees(?a) if c else "lit")
-      print("lit", s)
-      n = +(seeq(?qa) if c else seeq(?qb)).name
-      print("path", n)
     !m.put(1, Q(name: String("new")))
 
 # `+` over a join with a string literal leaf, and over a path from a
