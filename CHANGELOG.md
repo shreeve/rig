@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased
 
+> **Safety advisory (2026-12-19):** 0.7.2 through 0.7.5 accept a view of a
+> `for` loop's element that outlives a temporary the loop's header made
+> ([advisory](docs/advisories/2026-12-19-loop-temporary.md)). 0.7.6 fixes it.
+
 ### Added
 
 - **A read match copies a payload that is itself a read view** (CORE §2 sentence 4, decision 7b): under `match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a generic body, `.a(r)` binds a copy of the field's view, which views what `w` views, so `r` may be returned or kept past `w` (`w = gwrap(x)` / `match w` / `.a(r) => r`, `if w matches .a(r)` / `return r`, and `w => match w` of a catch-all). It still may not outlive what `w` views. `match !w` is unchanged. Non-breaking: 0.7.5 rejected every such program.
@@ -33,6 +37,11 @@ the `rig` to check with).
 
 - **A join of `?`-written views keeps the view** (0.7.6, join split rule 2): `k = ?oi ?? ?0`, and a block `if` or `match` whose every leaf is written `?`, now keep the view as `k = ?(oi ?? 0)` does, so the viewed place is loaned while `k` is used; 0.7.5 copied plain data out. Two test cases pinned the copy; nothing in std, the docs, examples, bench, Trig, loco, or test/views changes. A program that reassigns the place while `k` lives drops the `?`s to copy ([MIGRATING-0.7](docs/MIGRATING-0.7.md#joins-076)).
 - **A write view a branch binds, kept through a join that meets as a read view, is written `?w`** (0.7.6 item 1, cause C, owner-approved): `keep = if c` / `w = !dp` / `w` / `else ?dp` was accepted with no mark; it is now an error with the `?w` fix, and the marked program emits the same Zig. None in std, the docs, examples, bench, Trig, loco, or test/views.
+- **A view of a loop's element in a temporary its header makes is not kept past the loop** (0.7.6, Core §3): `for x in ?mk(v).arr` of plain data, and in a generic body `for x in ?mkb(v).arr` or `for x in mkb(v).arr`, then `k = ?x` read after the loop, or `?x` returned, stored, pushed, or left with by `break`, is rejected with "a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first". 0.7.5 accepted it and kept a pointer into the header's temporary. Bind the made value to a name first (`m = mk(v)`, then `for x in ?m.arr`), or keep a copy (`k = +x`). None in std, the docs, examples, bench, or Trig ([MIGRATING-0.7](docs/MIGRATING-0.7.md#a-loops-header-temporary-076)).
+
+### Fixed
+
+- **Soundness: a view of a loop's element in a temporary its header makes no longer leaves the loop** (affects v0.7.5 for plain data, `for x in ?mk(v).arr`, and v0.7.2 to v0.7.5 in a generic body, `for x in mkb(v).arr`): such a loop binds its elements in place in the header's temporary, and a view of one could be kept past the loop, returned (`return ?x`, `return ?x.l`), stored in a field or a List the caller reaches, given to a `keeps` call, or left with as a `break` value, each pointing into a temporary that had ended; a returned or stored one read another frame's memory (wrong values in debug and `--release`; the sanitizer sees only the heap). The elements now carry a loan on that temporary, which the loop's end drops, as a part of a held value's already did; a view used within the loop (by a holder declared before it too, which is not read after the loop or on its next pass), and a copy kept past it, are unchanged, and so is the emitted Zig. Found by the reference checker (C5, C6); the 19 cases of the escape grid that 0.7.5 accepted are tests now (test/rig/ownership-header-temp.rig.test). See the [advisory](docs/advisories/2026-12-19-loop-temporary.md).
 
 ### Tools
 

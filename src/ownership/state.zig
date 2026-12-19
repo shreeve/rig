@@ -263,6 +263,9 @@ pub const Var = struct {
     /// while the call runs (a hidden var of life `call`,
     /// `holdForCall`).
     call_held: bool = false,
+    /// The value a loop's header makes and the loop walks in place
+    /// (`transfer.holdLoopTemp`): it lives until the loop ends.
+    loop_temp: bool = false,
     /// An owning temporary its statement holds (`holdTemp`): in use while
     /// a value in flight views it, or its drop runs a `drop` body.
     temp_value: bool = false,
@@ -294,6 +297,10 @@ pub const Scope = struct {
     /// The code the scope covers, whose end is where its vars go out of
     /// scope; `.nil` when not known.
     node: Sexp = .nil,
+    /// Where its vars' holders are asked whether they are live, when
+    /// that is not past `node`'s end: a loop's head, for the temporary
+    /// the loop's header makes.
+    exit: ?live.Loc = null,
 };
 
 /// A `defer` or `errdefer` body, the region LIR made for it, and the
@@ -886,7 +893,9 @@ pub const Checker = struct {
         var scope = self.scopes.pop().?;
         defer scope.defers.deinit(self.gpa);
         // Its vars are dropped once its defers have run.
-        live.atScopeEnd(self, if (scope.kind == .function or scope.kind == .closure) .nil else scope.node);
+        if (scope.exit) |x| {
+            self.point = x;
+        } else live.atScopeEnd(self, if (scope.kind == .function or scope.kind == .closure) .nil else scope.node);
         const start = scope.start;
         const ext = notes.extent(self, scope.node);
         try self.releaseVarsFrom(start, self.reachable, if (ext.hi >= ext.lo) ext.hi +| 1 else null, scope.node);

@@ -4433,10 +4433,33 @@ pub fn walkFor(self: *Checker, e: lowered.Expr) Error!Value {
         };
     }
     try endTemps(self, ends orelse try lowered.endsAt(self, source_e, vars_mark, .header));
+    const in_temp = try holdLoopTemp(self, node, header, &spec);
     var v = try walkLoop(self, spec);
     // The value the loop held ends with it.
-    if (header == .held) v = try self.leaveScope(v);
+    if (header == .held or in_temp) v = try self.leaveScope(v);
     return v;
+}
+
+/// A loop that binds its elements in place (`lir.Step.each.in_place`) in
+/// a value its header makes, no place (`for x in ?mk().arr`), walks that
+/// temporary, which lives until the loop ends: its elements' slots are
+/// a hidden var's, in a scope the caller leaves after the loop, so a view
+/// of one is not kept past the loop (Core §3), at any element type.
+/// Whether it made one.
+fn holdLoopTemp(self: *Checker, node: Sexp, header: ?sema.Header, spec: *LoopSpec) Error!bool {
+    if (!spec.in_place or spec.source_root != null or header == .held) return false;
+    const source = ir.For.source(node);
+    const made = sema.madeIn(self.sema, source) orelse return false;
+    try self.pushScopeFor(.block, node);
+    // A view of it is in use where a holder is read past the pass that
+    // made it: from the loop's head, on a next pass or after the loop.
+    self.scopes.items[self.scopes.items.len - 1].exit = live.ctlOf(node).head;
+    const id = try self.addVar(.{ .name = notes.spanText(self, made), .decl = notes.startOf(self, made), .ty = types.exprType(self, made), .kind = .hidden, .loop_temp = true }, .{ .loans = spec.moved });
+    spec.source_root = id;
+    spec.source_path = whole_path;
+    spec.source_loan = .read;
+    spec.source_pos = notes.startOf(self, source);
+    return true;
 }
 
 /// `(labeled name stmt)`: a labeled loop, or a labeled `match`, `raw`
