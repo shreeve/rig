@@ -4007,8 +4007,9 @@ const Subject = struct {
 fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
     const word = if (rig.isMatchesTest(match)) "matches" else "match";
     const v = self.vars.items[l.root];
-    const fix = try notes.boundFirst(self, v.decl, .read, v.name, v.ty);
+    const fix = try notes.bindTail(self, l, null, v.name, "");
     try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first{s}", .{ word, v.name, v.name, fix });
+    try notes.pendBind(self, l, fix);
 }
 
 /// Walk `scrut_e`, the subject of `match`: a bare place is matched as

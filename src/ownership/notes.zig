@@ -749,7 +749,7 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
 /// (`hoistable`), or a var outside its block holds a view of it, or the
 /// loop's temporary has no holder. What the rest of the function does
 /// with the view decides the rest (`pendBind`).
-fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: []const u8) Error![]const u8 {
+pub fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: []const u8) Error![]const u8 {
     const root = self.vars.items[l.root];
     if (root.loop_temp and holder == null) return "";
     const at = root.decl;
@@ -757,13 +757,16 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
     // which holds the temporary.
     const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
     const stmt = found.stmt;
-    if (stmt == .nil or !hoistable(self, stmt, at) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
+    if (stmt == .nil or !hoistable(self, stmt, at, at + @as(u32, @intCast(root.name.len))) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
     // A statement whose value is taken may give the view past a name
     // bound in its block.
     if (found.taken) return "";
-    const block = stmtBlock(self, stmt);
+    // Each var that holds the view now is of the statement's block.
+    const blk = span(self, found.block);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
-        if (x.root == l.root and id != l.root and id < block) return "";
+        if (x.root != l.root or id == l.root) continue;
+        const d = self.vars.items[id].decl;
+        if (d < blk.start or d >= blk.end) return "";
     };
     const made = try boundFirst(self, at, l.kind, temp, root.ty);
     const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
@@ -775,7 +778,7 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
 /// keeps it in the statement's block (`finishBinds`). What may hold the
 /// view: the vars that hold it now, and the names the statement
 /// declares.
-fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
+pub fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
     if (tail.len == 0 or !self.last_err_kept) return;
     const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
     const found = stmtAround(self, self.fn_body, self.vars.items[l.root].decl, null, self.func.ret_ty != null, .{});
@@ -952,14 +955,14 @@ fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
     return 0;
 }
 
-/// Whether the value made at `pos` in `node` is made each time `node`
-/// runs, once, before anything else may stop it: not in a `while`'s
-/// header (made each pass), a loop's or branch's body, a `match`'s arm,
-/// the right side of `and`, `or`, `??` or `catch`, or a closure, where
-/// a binding before the statement would run it when the statement does
-/// not, or once where it runs it again; nor in a value a `break` or
-/// `return` gives, which leaves the binding's block.
-fn hoistable(self: *const Checker, node: Sexp, pos: u32) bool {
+/// Whether the value made at `pos` (to `end`) in `node` is made each
+/// time `node` runs, once, before anything else may stop it: not in a
+/// `while`'s header (made each pass), a loop's or branch's body, a
+/// `match`'s arm, the right side of `and`, `or`, `??` or `catch`, or a
+/// closure, where a binding before the statement would run it when the
+/// statement does not, or once where it runs it again; nor in a value a
+/// `break` or `return` gives, which leaves the binding's block.
+fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
     if (node != .list) return true;
     const items = node.items();
     for (items, 0..) |c, i| {
@@ -972,7 +975,9 @@ fn hoistable(self: *const Checker, node: Sexp, pos: u32) bool {
         const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") or
             node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
         if (guards and i != first) return false;
-        return hoistable(self, c, pos);
+        // The temporary itself (`a if c else b`) is bound whole.
+        if (sp.start == pos and sp.end <= end) return true;
+        return hoistable(self, c, pos, end);
     }
     return true;
 }
