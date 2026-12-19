@@ -530,10 +530,11 @@ pub fn unify(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error!?TypeId {
 }
 
 /// M4: where a leaf of a join at `pos` views a handle of what another
-/// views (`?P` and `?*P`) and a path follows the join, the fix that
-/// views the field on each branch: `; `?h` views the handle, not the `P`
-/// it holds: view the field on each branch, `?(a.name if c else
-/// h.name)``. "" for any other two, and where no path follows the join.
+/// views (`?P` and `?*P`), the fix: with a path after the join, view the
+/// field on each branch (`; `?h` views the handle, not the `P` it holds:
+/// view the field on each branch, `?(a.name if c else h.name)``); with
+/// none, bind a view of the value first (`v: ?P = ?h`). "" for any
+/// other two.
 fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
     const va = viewedOf(self, a);
     const vb = viewedOf(self, b);
@@ -553,15 +554,22 @@ fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
         if (!(up.isKind(.member) or up.isKind(.index)) or !std.meta.eql(ir.get(up, .object), chain.items[top])) break;
         top -= 1;
     }
-    if (top == j) return "";
     const src = self.ctx.source;
+    const al = self.ctx.arena.allocator();
+    if (top == j) {
+        // No path follows: a view of the value the handle holds, bound
+        // first, joins as the other leaves do.
+        const handle = try handleLeaf(self, join);
+        if (handle.len == 0) return "";
+        const held_name = try self.tyName(held);
+        return std.fmt.allocPrint(al, "; `?{s}` views the handle, not the `{s}` it holds: bind a view of the `{s}` first, `v: ?{s} = ?{s}`, and give `v` in place of `{s}`", .{ handle, held_name, held_name, held_name, handle, handle });
+    }
     const jsp = self.ctx.span(join);
     var path = std.mem.trimStart(u8, src[jsp.end..self.ctx.span(chain.items[top]).end], " ");
     if (std.mem.startsWith(u8, path, ")")) path = path[1..];
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, src, join, &leaves);
-    const al = self.ctx.arena.allocator();
     var out: std.ArrayList(u8) = .empty;
     var at = jsp.start;
     for (leaves.items) |leaf| {
@@ -572,15 +580,24 @@ fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
         at = end;
     }
     try out.appendSlice(al, src[at..jsp.end]);
-    // The leaf the handle is, as written with no `?`.
+    const handle = try handleLeaf(self, join);
+    if (handle.len == 0) return std.fmt.allocPrint(al, "; a view of a handle views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ try self.tyName(held), out.items });
+    return std.fmt.allocPrint(al, "; `?{s}` views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ handle, try self.tyName(held), out.items });
+}
+
+/// The leaf of `join` that is a handle, as written with no `?`; "" for
+/// none.
+fn handleLeaf(self: *Checker, join: Sexp) Error![]const u8 {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, join, &leaves);
     var handle: []const u8 = "";
     for (leaves.items) |leaf| {
         const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
         const ty = self.ctx.typeOf(x) orelse continue;
         if (self.ctx.types.get(sema.unwrapViews(self.ctx, ty)) == .shared) handle = CallCheck.sourceText(self, x);
     }
-    if (handle.len == 0) return std.fmt.allocPrint(al, "; a view of a handle views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ try self.tyName(held), out.items });
-    return std.fmt.allocPrint(al, "; `?{s}` views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ handle, try self.tyName(held), out.items });
+    return handle;
 }
 
 /// Whether `h` is a handle of a `v` (`*P` of `P`).

@@ -365,8 +365,25 @@ doc example but fragments, each named by its doc and a hash of its text,
 so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core. A `fail` case whose
-diagnostic suggests a view of a place as a path's base also has each
-hint checked (`test/hints.py`), and one whose errors carry an exact fix
+errors offer a fix (code after `write`, `use`, `declare the place`, a
+temporary to bind, a join's leaves, ...) has each fix applied alone and
+checked (`test/hints.py`, its table of phrasings and how each is
+applied): what the fix rewrote, the lines its statement runs on to, and
+the error's own place draw no error they did not draw, no error names a
+name the fix binds or uses a name after the fix moves it, rig does not
+crash, and the error it fixes is gone. A fix that draws a new error only
+elsewhere is `exposed`, and passes; a wrong fix fails unless
+`test/hints-allow` lists it, by case, fix, and class: `hint:`, a bad
+hint to fix, or `tool:`, a right fix the table cannot place, its limit
+named. A line out of that form, listed twice, for a fix no longer
+wrong, or whose case is gone or no longer offers the fix (the mirror
+lists each case's program in cases.tsv) fails. A fix with a placeholder the program does not have (`v`,
+`T`) is a template; a fix the table cannot place, or apply in one edit,
+is unplaced or none. All three are listed (`test/hints.py RIG FILE
+--list`), not checked, and counted over every `fail` case and every
+docs' ```rig reject block (each written beside the mirror, in
+doc-reject/): the counts are a ratchet (`test/cli/hints_count.sh`,
+against the record in `test/hints-allow`). One whose errors carry an exact fix
 of the fix-it table has each fix applied alone, from `rig check
 --fixes=json` (`checkFixesApply`): its error is gone. Where the check
 went on as the new spelling, every other error stays, and none comes
