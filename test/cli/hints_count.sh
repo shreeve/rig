@@ -1,13 +1,16 @@
 # The ratchet on the fixes the hints check cannot try (test/hints.py
-# --count): over every rejected program of the mirror ($RIG_TESTS), the
-# fixes it cannot place and those that are no one edit match the record in
-# test/hints-allow. A count above its record fails, as does one below it,
-# so that a change that places more lowers the record with it.
+# --count): over every rejected program of the mirror ($RIG_TESTS) and of
+# the docs' reject blocks beside it (doc-reject), the fixes it cannot place
+# and those that are no one edit match the record in test/hints-allow. A
+# count above its record fails, as does one below it, so that a change
+# that places more lowers the record with it.
 # cpus: 4
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
-HINTS_JOBS=4 python3 "$ROOT/test/hints.py" "$RIG" --count "$RIG_TESTS/reject" >out.txt 2>&1 ||
+[[ -d $RIG_TESTS/../doc-reject ]] || fail 1 "no doc-reject beside \$RIG_TESTS"
+
+HINTS_JOBS=4 python3 "$ROOT/test/hints.py" "$RIG" --count "$RIG_TESTS/reject,$RIG_TESTS/../doc-reject" >out.txt 2>&1 ||
     fail $? "$(grep -m1 '^FAIL\|Error' out.txt || tail -1 out.txt)"
 
 # A count above its record fails: one program whose fix is no one edit,

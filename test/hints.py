@@ -510,11 +510,11 @@ RECORD = re.compile(r'^# record: unplaced (\d+), none (\d+)$', re.M)
 
 def count(rig, tree, allow):
     """The ratchet on the fixes no one checks: over every rejected program
-    of the mirror, the fixes the tool cannot place and those that are no one
+    of the trees (`tree`, comma-separated: the mirror's, the docs'), the fixes the tool cannot place and those that are no one
     edit, against the record `allow` holds. Either count above its record
     fails; below it, the record is lowered in the same change."""
     paths = []  # an area's programs: `name.rig`, or `name/main.rig` of several modules
-    for area in sorted(e.path for e in os.scandir(tree) if e.is_dir()):
+    for area in sorted(e.path for t in tree.split(',') if os.path.isdir(t) for e in os.scandir(t) if e.is_dir()):
         for e in sorted(os.scandir(area), key=lambda e: e.name):
             main = os.path.join(e.path, 'main.rig')
             paths += [e.path] if e.name.endswith('.rig') else [main] if os.path.exists(main) else []

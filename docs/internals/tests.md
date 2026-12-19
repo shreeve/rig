@@ -372,8 +372,9 @@ bad hint to fix, or `tool:`, a right fix the table cannot place, its
 limit named. A fix with a placeholder (`v`, `T`) is a template, counted.
 A fix the table cannot place, or apply in one edit, is counted and
 listed (`test/hints.py RIG FILE --list`), never passed as checked; the
-counts over every `fail` case are a ratchet (`test/cli/hints_count.sh`,
-against the record in `test/hints-allow`). One whose errors carry an exact fix
+counts over every `fail` case and every docs' ```rig reject block (each
+written beside the mirror, in doc-reject/) are a ratchet
+(`test/cli/hints_count.sh`, against the record in `test/hints-allow`). One whose errors carry an exact fix
 of the fix-it table has each fix applied alone, from `rig check
 --fixes=json` (`checkFixesApply`): its error is gone. Where the check
 went on as the new spelling, every other error stays, and none comes
