@@ -753,13 +753,18 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
     const root = self.vars.items[l.root];
     if (root.loop_temp and holder == null) return "";
     const at = root.decl;
-    // The binding goes on a line of its own above the statement's, which
-    // the statement starts (no `else if`).
-    const stmt = startOf(self, self.cur_stmt);
-    const line = lineStart(self.source, stmt);
-    if (!hoistable(self, self.cur_stmt, at) or lineStart(self.source, at) != line or
-        std.mem.trim(u8, self.source[line..stmt], " \t").len > 0) return "";
-    const block = stmtBlock(self);
+    // The binding goes on a line of its own above the statement's line,
+    // which holds the temporary.
+    const found = stmtAround(self, self.fn_body, at, null, .{});
+    const stmt = found.stmt;
+    if (stmt == .nil or !hoistable(self, stmt, at) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
+    // A view no var holds is the statement's value: the last statement
+    // gives it as its block's, past a name bound there.
+    if (holder == null) {
+        const stmts = found.block.items();
+        if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, stmt)) return "";
+    }
+    const block = stmtBlock(self, stmt);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and id < block) return "";
     };
@@ -770,39 +775,55 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
 
 /// After an error that ends with `tail` (`bindTail`): its binding
 /// stands only while what the rest of the function does with the view
-/// keeps it in the name's block (`finishBinds`).
+/// keeps it in the statement's block (`finishBinds`). What may hold the
+/// view: the vars that hold it now, and the names the statement
+/// declares.
 fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
     if (tail.len == 0 or !self.last_err_kept) return;
     const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
-    const block = stmtBlock(self);
+    const found = stmtAround(self, self.fn_body, self.vars.items[l.root].decl, null, .{});
+    const block = stmtBlock(self, found.stmt);
     var defers: std.ArrayList(Sexp) = .empty;
     for (self.scopes.items) |sc| {
         if (sc.start > block) break;
         for (sc.defers.items) |d| try defers.append(self.arena(), d.body);
     }
-    var b: state.BindPending = .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .root = l.root, .block = block, .defers = defers.items };
+    var holders: std.ArrayList(SymbolId) = .empty;
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
-        if (x.root == l.root and id != l.root and self.vars.items[id].name.len > 0) {
-            try b.holders.append(self.arena(), self.vars.items[id].name);
+        if (x.root == l.root and id != l.root) {
+            if (self.vars.items[id].sym) |sym| try add(self, sym, &holders);
             break;
         }
     };
-    try self.binds.append(self.gpa, b);
+    try declared(self, headerOf(found.stmt), &holders);
+    const ext = extent(self, found.block);
+    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.lo, .hi = ext.hi, .body = self.fn_body, .defers = defers.items, .holders = holders.items });
 }
 
-/// At the end of a function: each pending binding a var outside its
-/// block took a view through, or that left the function, or whose
-/// holder a `defer` before it reads (the `defer` runs after the bound
-/// name is dropped), is taken off its error, which ends before it.
+/// At the end of a function: each pending binding whose view a name
+/// declared outside its block may come to hold, a `break` or `return`
+/// may give, or a `defer` before it may read is taken off its error,
+/// which ends before it. A name holds what it is set from, what a call
+/// that writes it (`!w.push(k)`) is given, and what a header that
+/// binds it (`if e as v`) reads.
 pub fn finishBinds(self: *Checker) Error!void {
     defer self.binds.clearRetainingCapacity();
     for (self.binds.items) |*b| {
-        if (!b.dead) for (b.holders.items) |name| {
-            for (b.defers) |d| if (namesWord(self, d, name)) {
-                b.dead = true;
-            };
-        };
-        if (!b.dead) continue;
+        var names: std.ArrayList(SymbolId) = .empty;
+        try names.appendSlice(self.arena(), b.holders);
+        var leaves = false;
+        while (true) {
+            const n = names.items.len;
+            try spread(self, b.body, &names, &leaves);
+            if (names.items.len == n) break;
+        }
+        const outside = leaves or for (names.items) |sym| {
+            const at = self.sema.symbols.items[sym].decl_pos;
+            if (at < b.lo or at > b.hi) break true;
+        } else for (b.defers) |d| {
+            if (mentions(self, d, names.items)) break true;
+        } else false;
+        if (!outside) continue;
         for (self.diagnostics.items) |*d| if (d.message.ptr == b.message and d.message.len == b.len) {
             const cut = try self.gpa.dupe(u8, d.message[0..b.cut]);
             self.gpa.free(d.message);
@@ -812,22 +833,100 @@ pub fn finishBinds(self: *Checker) Error!void {
     }
 }
 
-/// Whether `node` names `name` (a leaf written so).
-fn namesWord(self: *const Checker, node: Sexp, name: []const u8) bool {
+/// Add to `names` each name `node` gives a value one of them holds to;
+/// `leaves` when a `break` or `return` gives one.
+fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *bool) Error!void {
+    if (node != .list) return;
+    if (node.isKind(.set)) {
+        if (mentions(self, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
+    } else if (node.isKind(.call) or node.isKind(.write)) {
+        if (mentions(self, node, names.items)) try written(self, node, names);
+    } else if (node.isKind(.@"break") or node.isKind(.@"return")) {
+        if (mentions(self, node, names.items)) leaves.* = true;
+    } else if (headerOf(node) != .nil) {
+        if (mentions(self, headerOf(node), names.items)) try declared(self, node, names);
+    }
+    for (node.items()) |c| try spread(self, c, names, leaves);
+}
+
+/// What a statement reads first, which the names it binds take from:
+/// an `if`'s or `while`'s condition, a `match`'s subject, a `for`'s
+/// source, a binding itself; .nil for another.
+fn headerOf(node: Sexp) Sexp {
+    if (node.isKind(.@"if") or node.isKind(.@"while") or node.isKind(.match)) return node.items()[1];
+    if (node.isKind(.@"for")) return ir.For.source(node);
+    if (node.isKind(.set)) return node;
+    return .nil;
+}
+
+/// Add each name `node` declares (a leaf where its symbol is declared).
+fn declared(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId)) Error!void {
     switch (node) {
-        .src => |leaf| return leaf.pos < self.source.len and std.mem.eql(u8, spanText(self, node), name),
-        .list => {
-            for (node.items()) |c| if (namesWord(self, c, name)) return true;
-            return false;
+        .src => |leaf| if (self.sema.symbolOf(node)) |sym| {
+            if (self.sema.symbols.items[sym].decl_pos == leaf.pos) try add(self, sym, names);
         },
-        else => return false,
+        .list => for (node.items()) |c| try declared(self, c, names),
+        else => {},
     }
 }
 
-/// The first var of the block a binding before the current statement
-/// goes in: the innermost scope the statement does not open.
-fn stmtBlock(self: *const Checker) u32 {
-    const at = startOf(self, self.cur_stmt);
+/// Add the name of each place a call writes (`!w`, `!w.push(...)`).
+fn written(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId)) Error!void {
+    if (node != .list) return;
+    if (node.isKind(.write)) return add(self, rootName(self, ir.Write.operand(node)), names);
+    for (node.items()) |c| try written(self, c, names);
+}
+
+/// The name a place is a part of (`w` of `w.a[0]`).
+fn rootName(self: *Checker, node: Sexp) ?SymbolId {
+    return switch (node) {
+        .src => self.sema.symbolOf(node),
+        .list => if (node.items().len > 1) rootName(self, node.items()[1]) else null,
+        else => null,
+    };
+}
+
+fn add(self: *Checker, sym: ?SymbolId, names: *std.ArrayList(SymbolId)) Error!void {
+    const s = sym orelse return;
+    if (std.mem.findScalar(SymbolId, names.items, s) == null) try names.append(self.arena(), s);
+}
+
+/// Whether `node` names one of `names`.
+fn mentions(self: *const Checker, node: Sexp, names: []const SymbolId) bool {
+    return switch (node) {
+        .src => if (self.sema.symbolOf(node)) |sym| std.mem.findScalar(SymbolId, names, sym) != null else false,
+        .list => for (node.items()) |c| {
+            if (mentions(self, c, names)) break true;
+        } else false,
+        else => false,
+    };
+}
+
+/// A statement and the block it is of.
+const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil };
+
+/// The statement a binding of the value made at `pos` goes before: the
+/// innermost one in `node` around it that starts a line of a block
+/// written on lines of its own (not a postfix `if`'s, nor one after
+/// `else`), and its block; `best` for none. `owner` is the start of the
+/// line of the statement a block of `node` belongs to.
+fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, best: Found) Found {
+    if (node != .list) return best;
+    const block = node.isKind(.block);
+    for (node.items()) |c| {
+        const ext = extent(self, c);
+        if (ext.hi < ext.lo or pos < ext.lo or pos > ext.hi) continue;
+        const line = lineStart(self.source, ext.lo);
+        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..ext.lo], " \t").len == 0;
+        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, extent(self, node).lo), if (starts) .{ .stmt = c, .block = node } else best);
+    }
+    return best;
+}
+
+/// The first var of the block a binding before `stmt` goes in: the
+/// innermost scope the statement does not open.
+fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
+    const at = startOf(self, stmt);
     var i = self.scopes.items.len;
     while (i > 0) {
         i -= 1;

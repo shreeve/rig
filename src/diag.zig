@@ -473,7 +473,11 @@ fn named(a: std.mem.Allocator, source: []const u8, start: usize, end: usize, at:
         to += 1;
     }
     const mark: []const u8 = if (from > 0 and isSigil(source[from - 1])) "" else &.{b.sigil};
-    return std.fmt.allocPrint(a, "{s}{s}{s}{s}", .{ source[start..from], mark, name, source[to..end] });
+    // A space where no sigil is written (`f( mk())`) is where the mark
+    // goes: `f(?t)`, as when the `?` is written.
+    var before = source[start..from];
+    if (mark.len > 0 and before.len >= 2 and before[before.len - 1] == ' ' and std.mem.findScalar(u8, " ([", before[before.len - 2]) != null) before = before[0 .. before.len - 1];
+    return std.fmt.allocPrint(a, "{s}{s}{s}{s}", .{ before, mark, name, source[to..end] });
 }
 
 /// `code` between backticks, or between double backticks (with a space

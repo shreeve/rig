@@ -308,20 +308,22 @@ pub const Scope = struct {
 /// runs. An `errdefer` runs only at an exit that fails.
 pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool };
 
-/// An error whose last part, from `cut` on, binds temporary `root` to a
-/// name first, in the block whose vars start at `block`: it stands while
-/// every var that takes a loan on `root` (`holders`) is of that block,
-/// none leaves the function, and no `defer` of `defers` reads one.
+/// An error whose last part, from `cut` on, binds a temporary to a name
+/// first, before a statement of the block that spans `lo`..`hi` of the
+/// function `body`: it stands while no name that may hold a view of the
+/// temporary (from `holders`, as values flow) is declared outside the
+/// block, leaves by `break` or `return`, or is read by a `defer` of
+/// `defers`, which runs after the bound name is dropped
+/// (`notes.finishBinds`).
 pub const BindPending = struct {
     message: [*]const u8,
     len: usize,
     cut: usize,
-    root: VarId,
-    block: u32,
+    lo: u32,
+    hi: u32,
+    body: Sexp,
     defers: []const Sexp,
-    /// The names of the vars of its block that took a view of `root`.
-    holders: std.ArrayList([]const u8) = .empty,
-    dead: bool = false,
+    holders: []const SymbolId,
 };
 
 /// One change to a var's flow, kept so it can be undone.
@@ -1059,7 +1061,6 @@ pub const Checker = struct {
     }
 
     pub fn replaceFlow(self: *Checker, id: VarId, flow: Flow) void {
-        if (self.binds.items.len > 0) self.bindSees(id, flow.loans);
         self.countLoans(self.flows.items[id].loans, false);
         self.countLoans(flow.loans, true);
         self.flows.items[id] = flow;
@@ -1071,35 +1072,6 @@ pub const Checker = struct {
 
     pub fn flowLive(self: *Checker, id: VarId) bool {
         return self.flows.items[id].status == .live;
-    }
-
-    /// Var `id` takes `loans`: a pending binding of a temporary one of
-    /// them views stands only if `id` is of the binding's block.
-    pub fn bindSees(self: *Checker, id: VarId, loans: []const Loan) void {
-        for (self.binds.items) |*b| {
-            if (b.dead or id == b.root) continue;
-            for (loans) |l| if (l.root == b.root) {
-                const name = self.vars.items[id].name;
-                if (id < b.block) {
-                    b.dead = true;
-                } else if (name.len > 0) {
-                    for (b.holders.items) |h| {
-                        if (std.mem.eql(u8, h, name)) break;
-                    } else b.holders.append(self.arena(), name) catch {
-                        b.dead = true;
-                    };
-                }
-                break;
-            };
-        }
-    }
-
-    /// `loans` leave the function: no binding of a temporary they view
-    /// outlives them.
-    pub fn bindLeaves(self: *Checker, loans: []const Loan) void {
-        for (self.binds.items) |*b| for (loans) |l| {
-            if (l.root == b.root) b.dead = true;
-        };
     }
 
     /// Add (or remove) `loans` to (from) `loan_counts`.

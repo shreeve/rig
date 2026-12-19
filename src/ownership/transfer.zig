@@ -3623,7 +3623,6 @@ pub fn walkReturnValueE(self: *Checker, e: lowered.Expr, part: ?TypeId) Error!Va
         kept = value;
         origins.recordResult(self, value, expr);
     }
-    if (self.binds.items.len > 0) self.bindLeaves(kept.loans);
     // A result that holds a value of a type parameter's type may carry,
     // in an instance, whatever reached one (`taintGeneric`).
     if (self.reachable and generic.holdsGeneric(self, ret) and self.func.generic_returned_at == null) self.func.generic_returned_at = notes.startOf(self, expr);
