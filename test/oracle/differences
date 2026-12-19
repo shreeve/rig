@@ -260,9 +260,7 @@ test/reject/probes/review-syntax-b-2-v07_method_ret_write_ok.rig main prod-rejec
 test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
-shared.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
-drop.recv_view.catch run prod-rejects ref-gap a view of the temporary `fail(c)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
@@ -271,10 +269,6 @@ gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its sig
 gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.plain.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.list.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in

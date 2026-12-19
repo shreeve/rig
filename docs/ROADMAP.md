@@ -20,10 +20,14 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
 - **0.7, syntax and errors: done** (2026-12-13)
   ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
-  Syntax changes still planned, such as options by name, are under
-  "Language" below.
-- **After 0.7.6: technical debt** (owner, 2026-12-18). Six items
-  named on 2026-12-17, each fixed or decided before 0.9's freeze:
+- **0.7.6, the remaining language rules.** Read views of a branch
+  (joins), `?if`/`?match`/`?loop`, the §8 diagnostics, the §9 rows,
+  and the rule-off mode removed last.
+- **0.7.7, technical debt and the last breaking syntax** (owner,
+  2026-12-18). The two breaking items under "Language" below:
+  options by name (326 call sites migrate) and the removal of
+  `task.select`'s closure arms. And six debt items, named on
+  2026-12-17, each fixed or decided before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the
@@ -46,7 +50,8 @@ change, so that a program migrates once for each:
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
-- **0.8, std.** std's remaining names and shapes, driven by programs
+- **0.8, std only.** Purely additive language items wait until
+  after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
   characters escaped when text is printed nested.
 - **0.9, freeze.** No change to the language or std but fixes. Before
@@ -93,10 +98,10 @@ Trig are done (owner, 2026-11-07).
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).
-- **The closure arms of `task.select` go**: the old spelling, `!ch.on_recv(f)`, is removed in the release after 0.3; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
+- **The closure arms of `task.select` go** (0.7.7): the old spelling, `!ch.on_recv(f)`, is removed; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
 - **A failure's trace** (the owner, 2026-11-22, before datetime's phase 4; [design/datetime.md](design/datetime.md) 10.5): when a failure leaves `main`, print each `f()!` site it passed through, not only `error: E.name`, from Zig's error return trace. No syntax.
 - **Constant arguments to std's makers** (the owner, 2026-11-22; [design/datetime.md](design/datetime.md) 10.6): a listed maker whose arguments are all constants that pass its check, `Date.new(2026, 1, 31)`, returns the plain type and takes no `!`; a bad constant is a compile error.
-- **Options by name** (the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
+- **Options by name** (0.7.7; the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
 - **Several results**, after their first form (SPEC "Several results"):
   in registers when small, `from` per result, and a `for` that binds
   them each step.

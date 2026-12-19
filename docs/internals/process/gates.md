@@ -52,6 +52,11 @@ in `.swarm/times`.
 | **loco light gate** | from `~/Data/Code/loc`, pulled: `LIGHT_NO_CPUQ=1 LIGHT_TREES="F/trig F/rig" rig/tools/light RIG=/path/to/bin/rig`, through `ripsaw run`, over frozen exports (below) | Mac, about 2 min (more under load) | `GREEN`: 122 runs equal to the Rust loc's |
 | **Bench guards** | `bench/json/guard.py`, `bench/hash/guard.py`, `bench/text/guard.py`, `bench/check/guard.py`, with the branch's `bin/rig` on `PATH` (`tools/fetch-json-data.sh` once for json) | the Mac (the guards count instructions with macOS's `/usr/bin/time -l`), minutes | within 2% of each `guard.txt` on every row; check's in instructions against the committed baseline; json's program does not compile under 0.7's text rules yet (0.7.6 fixes it) |
 
+On the Mac the core and `all` queue `oracle.trig` (the oracle over
+Trig, 48G) only with `TRIG` set; without it the run prints `oracle.trig:
+not run here`. A release or merge gate taken from a Mac core alone is
+then not complete: burst's `oracle` area must pass too.
+
 loco's light gate counts lines in Rig's and Trig's trees as well as its
 own, and a live checkout changes under it while other sessions write
 there, so a run can differ from the Rust loc's for that reason alone.
@@ -194,6 +199,8 @@ runs `chk.py` with both binaries as one Ripsaw job of short tasks
 (no `--on`, no `--solo`), joins the slices, and prints the counts,
 every changed verdict, and `judge.py --proj --corrections` for both
 sides. Running it again redoes only the slices that are missing.
+
+Each gate script fails, with one line saying why, rather than compare nothing. `proj-corpus` fails on a corpus under 100,000 rows, on fewer than 50 rows a slice, on a failing `judge.py`, and on a binary that is missing or not executable. `chk.py`, `vchk.py`, `zig.py`, `run.py` and `zsum.py` fail on an empty corpus, results, or id list, and on a missing binary, but a trailing slice of a small corpus (Traps with a big `-n`) is empty and fine. `judge.py` fails when it compares under 99% of the corpus rows (`--share` sets it for a dry run). `test/cli/gate_scripts.sh` checks each.
 
 | Gate | What runs | Pass bar (as at 0.7.4's 70b3ff74a) |
 |---|---|---|

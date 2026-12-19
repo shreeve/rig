@@ -28,7 +28,8 @@ mkdir -p ~/Data/Code && cd ~/Data/Code
 git clone git@github.com:shreeve/rig.git      # the main checkout: never work in it
 git clone git@github.com:shreeve/nexus.git    # required: the build finds ../nexus/bin/nexus
 (cd nexus && git checkout v2.4.0 && zig build -Doptimize=safe)
-git clone git@github.com:shreeve/trig.git     # optional: the suite's oracle.trig job and tools/emit-diff read it
+git clone git@github.com:shreeve/trig.git     # optional: the suite's oracle.trig job and tools/emit-diff read it;
+                                              # without it, or on the Mac without TRIG, the oracle area does not check Trig
 git clone git@github.com:shreeve/loc.git      # optional: loco's light gate
 git clone git@github.com:shreeve/ripsaw.git   # the scheduler: build it as section 1 says
 git clone git@github.com:shreeve/runbooks.git # optional: burst's runbook, host-gcp-burst/

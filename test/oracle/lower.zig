@@ -1676,7 +1676,10 @@ const Lowerer = struct {
         const named = if (viewed) ir.get(value, .operand) else value;
         const root = chainRoot(named);
         if (self.madeSubject(named) and !self.viewsHeldView(value)) {
-            if (viewed and isBranching(named)) return abstain("a view of a branching value (Core §3, planned)");
+            if (viewed and isBranching(named)) {
+                if (value.isKind(.write)) return abstain("a write view of a branching value");
+                return try self.viewJoin(try self.typeOf(value), named, pos);
+            }
             if (viewed and value.isKind(.write)) return abstain("a write view of a made value");
             const part = named.kind().? == .member or named.kind().? == .index;
             if (part and !viewed) return self.heldView(named, name, bare);
@@ -2272,7 +2275,7 @@ const Lowerer = struct {
                     // as its value, which carries no loan (Core §3, §4).
                     if (self.madeSubject(source)) {
                         if (mode == .write) return abstain("a write view of a made value");
-                        if (isBranching(source)) return abstain("a view of a branching value (Core §3, planned)");
+                        if (isBranching(source)) break :blk try self.viewJoin(try self.typeOf(source), source, pos);
                         const p = try self.place(source) orelse blk2: {
                             const t = try self.eval(source, .take, null) orelse return abstain("a view of a constant");
                             break :blk2 Place{ .root = t, .path = &.{}, .ty = self.f.vars.items[t].ty };
@@ -2724,11 +2727,40 @@ const Lowerer = struct {
         const r = self.read_leaves.get(j) orelse return self.store(j, v, pos);
         const made = v orelse return self.store(j, v, pos);
         const mv = self.f.vars.items[made];
-        if (mv.kind != .owning) return self.store(j, v, pos);
-        const h = try self.newVar("temporary", mv.ty, true, pos);
+        // A leaf's value that is no view was made there (a call's result,
+        // `n + 1`), whatever its type: a temporary of the statement. A
+        // made fallible left (`?(geti() catch 0)`) gives what it holds
+        // when it does not fail.
+        if (mv.kind == .read_view or mv.kind == .write_view) return self.store(j, v, pos);
+        // A negated number literal (`-1`) is a constant, as `1` is (Core
+        // s7): it lives for the whole program.
+        if (e.isKind(.neg)) {
+            const n = ir.get(e, .operand);
+            if (n == .src and self.ctx.symbolOf(n) == null) return self.store(j, v, pos);
+        }
+        const ty = switch (self.ctx.types.get(mv.ty)) {
+            .fallible => |f| f.ok,
+            else => mv.ty,
+        };
+        const h = try self.newVar("temporary", ty, true, pos);
         try self.regions.items[r].vars.append(self.a, h);
         try self.store(h, made, pos);
-        try self.store(j, try self.viewPlace(.{ .root = h, .path = &.{}, .ty = mv.ty }, .read, e, mv.ty), pos);
+        try self.store(j, try self.viewPlace(.{ .root = h, .path = &.{}, .ty = ty }, .read, e, ty), pos);
+    }
+
+    /// `e`, a read view of `operand`, a branching value (`?(a if c else
+    /// b)`, `?(o ?? d)`, `?(f() catch d)`, `?o?`): a view of each leaf
+    /// (Core §3), held by one read view. A leaf that is a place is viewed
+    /// there, so the view carries a loan on it (on the whole optional
+    /// `o ?? d` unwraps); a made leaf is a temporary of the statement,
+    /// which the view holds a loan on (`storeLeaf`), so a view kept past
+    /// the statement outlives it (Core s7); a literal leaf lives for the
+    /// whole program and carries none.
+    fn viewJoin(self: *Lowerer, ty: TypeId, operand: Sexp, pos: u32) Error!VarId {
+        const t = try self.viewTemp(ty, .read_view, pos);
+        try self.read_leaves.put(self.a, t, self.regions.items.len - 1);
+        try self.valueInto(operand, .view, t);
+        return t;
     }
 
     /// Lower an expression in a context; the var holding its value, or
@@ -2784,7 +2816,7 @@ const Lowerer = struct {
                     if (n == .src and self.ctx.symbolOf(n) == null) return null;
                 }
                 const p = try self.place(operand) orelse blk: {
-                    if (isBranching(operand)) return abstain("a view of a branching value (Core §3, planned)");
+                    if (isBranching(operand)) return try self.viewJoin(try self.typeOf(e), operand, pos);
                     const t = try self.eval(operand, .take, null) orelse return null;
                     break :blk Place{ .root = t, .path = &.{}, .ty = self.f.vars.items[t].ty };
                 };
