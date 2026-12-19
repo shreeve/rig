@@ -349,6 +349,8 @@ def run_shard(name, entries, ripsaw_args, results_dir):
                 d = json.loads(line)
                 got[d["id"]] = d
         if same and all(jid in got for jid, _ in entries):
+            if ON_RESULTS:
+                ON_RESULTS(got)
             return got, 0.0
     with open(shard, "w") as f:
         f.write(text)
