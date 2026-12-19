@@ -149,12 +149,13 @@ for (a, b), n in sorted(tr.items()): print(f'  {a} -> {b}: {n}')
 for x in ch:
     e = x['head_errs'] or x['base_errs']
     print(f"  {x['id']}  {x['base']} -> {x['head']}  want {x['want_proj']}  {e[0][0] if e else ''}: {e[0][1][:160] if e else ''}")
-J = {}
+J = {}; jfail = []
 for a in ('base', 'head'):
-    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json', '--share', str(0.99 * K / N)], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, f'{tools}/judge.py', C, f'{out}/{a}.res', '--proj', '--corrections', f'{tools}/corrections.json', '--share', str(0.99 if K == N else MIN_SLICE_ROWS * K / len(R))], capture_output=True, text=True)  # a dry run's share is its slices' minimum
     open(f'{out}/judge-{a}.txt', 'w').write(p.stdout + p.stderr); J[a] = p.stdout.splitlines()
+    if p.returncode: jfail.append(a); print(f'proj-corpus: judge.py failed for {a}: {(p.stdout + p.stderr).strip().splitlines()[-1]}')
 d = [f'  - {l}' for l in J['base'] if l not in J['head']] + [f'  + {l}' for l in J['head'] if l not in J['base']]
 print(f'judge.py --proj --corrections: {"the same" if not d else f"{len(d)} lines differ (- base, + head)"}')
 print('\n'.join(d))
-sys.exit(1 if any(miss.values()) else 0)
+sys.exit(1 if any(miss.values()) or jfail else 0)
 EOF

@@ -200,7 +200,7 @@ runs `chk.py` with both binaries as one Ripsaw job of short tasks
 every changed verdict, and `judge.py --proj --corrections` for both
 sides. Running it again redoes only the slices that are missing.
 
-Every gate script fails, with one line saying why, on an empty or short comparison (no rows, a corpus under 100,000 rows, no pairs) or on a binary that is missing or not executable; `test/cli/gate_scripts.sh` checks each.
+Each gate script fails, with one line saying why, rather than compare nothing. `proj-corpus` fails on a corpus under 100,000 rows, on fewer than 50 rows a slice, on a failing `judge.py`, and on a binary that is missing or not executable. `chk.py`, `vchk.py`, `zig.py`, `run.py` and `zsum.py` fail on an empty corpus, results, or id list, and on a missing binary, but a trailing slice of a small corpus (Traps with a big `-n`) is empty and fine. `judge.py` fails when it compares under 99% of the corpus rows (`--share` sets it for a dry run). `test/cli/gate_scripts.sh` checks each.
 
 | Gate | What runs | Pass bar (as at 0.7.4's 70b3ff74a) |
 |---|---|---|

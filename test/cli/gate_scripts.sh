@@ -70,3 +70,13 @@ expect_dies "proj-corpus directory as binary" "is not an executable" "$P" ps bin
 expect_dies "proj-corpus short corpus" "under 100000" env PATH="$PWD/stub:$PATH" "$P" ps bin/rig bin/rig
 expect_dies "proj-corpus compared nothing" "compared 0 rows" \
     env PATH="$PWD/stub:$PATH" PROJ_CORPUS_MIN_ROWS=1 "$P" -n 1 ps bin/rig bin/rig
+
+# proj-corpus: a judge.py that fails (1 of 2 rows compared) fails the run
+# and its line is shown, not "the same".
+printf '%s\n%s\n' "$(cat one.jsonl)" "$(sed 's/"a"/"b"/' one.jsonl)" >ps/corpus/all.jsonl
+cat >stub/ripsaw <<STUB
+#!/bin/sh
+for a in base head; do echo '["a", []]' >"$PWD/ps/\$a/r.001"; done
+STUB
+expect_dies "proj-corpus judge fails" "compared 1 of 2 rows" \
+    env PATH="$PWD/stub:$PATH" PROJ_CORPUS_MIN_ROWS=1 "$P" -n 1 ps bin/rig bin/rig
