@@ -23,7 +23,7 @@ spec).
 | [DESIGN-propagation.md](DESIGN-propagation.md) | Items 2-4 as one design, read-view propagation across value-producing expressions; its first page is the owner's, with six decisions, approved at their defaults on 2026-12-15 |
 | [REVIEW-design-soundness.md](REVIEW-design-soundness.md), [REVIEW-design-usability.md](REVIEW-design-usability.md) | The two independent reviews of that design; the design's section 8 answers them |
 | [MISSING-MARKS.md](MISSING-MARKS.md) | Item 1: the 388 programs main accepts without the `?` they need, by cause, and their migration |
-| [SCOUT.md](SCOUT.md) | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design) |
+| [SCOUT.md](SCOUT.md), `item9/` | Item 9: the 31 rows of earlier handoffs, 23 done, 7 open, 1 obsolete; item 8's finding (sound, by design); section C, the 7 open rows on main 2026-12-19 (5 done, 30 in part, 28 the lead's call) with probes in `item9/probes/` |
 | [QINT-EXAMPLES.md](QINT-EXAMPLES.md) | A call's `?Int` result is a copy; a kept `?Int` view holds its loan |
 | [SWEEP-loop-views.md](SWEEP-loop-views.md) | Item 6: `for x in xs` then `return ?x` over a read view is sound for every `T` (10 element kinds, 5 sources, real frames, sanitizer); the owner approved binding concrete copied elements in place too, so `Int` matches the generic form |
 | [ORACLE-GAPS-076.md](ORACLE-GAPS-076.md) | Item 4: views-full compared with the oracle both ways (2026-12-18): Rig accepts nothing the oracle rejects; 563 real violations the oracle misses in 8 families (one example each), the open oracle gaps for 0.7.6; the loop-rule and known-limit rest |

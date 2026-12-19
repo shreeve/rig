@@ -1,0 +1,18 @@
+enum Shape
+  dot
+  circle(r: Int)
+
+enum Mark
+  at(s: Shape)
+  off
+
+K = 2
+
+sub main()
+  m = Mark.at(s: Shape.circle(r: 2))
+  match m
+    .at(.circle(r)) => print("r", r)
+    _ => print("other")
+  match m
+    .at(.circle(K)) => print("K")
+    _ => print("notK")
