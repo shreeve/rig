@@ -44,7 +44,7 @@ A case that fails lands in `.swarm/died`, with its reason in
 | `test/rig/probes-*.rig.test` | the probes of past reviews, as cases (below) |
 | `test/oracle/` | the reference ownership checker and its lists (docs/internals/tests.md) |
 | `test/lanes/` | the SIMD lane grids `test/cli/lane_grid.sh` generates and checks |
-| `test/matrix.py`, `test/hints.py` | the matrix and the view hints' check (below) |
+| `test/matrix.py`, `test/hints.py`, `test/hints-allow` | the matrix; the check that every fix an error offers compiles, and the wrong fixes it allows |
 | `test/views/` | the generated ownership tests: generators, the base's frozen verdicts, the known findings, and the driver (below) |
 
 Beside them, by hand: `bench/json/check/` compares `std.json` with
