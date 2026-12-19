@@ -168,6 +168,18 @@ test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.ri
 test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig hop prod-rejects ref-gap a closure's `!w.push(m[0])` through `w = !l`, `m = ?u`, then `!d.fill(l[0])`, stores a `T` of `u` in `d`
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested prod-rejects ref-gap a `List[T]` popped from `src` pushed onto `dst`, `T` unbounded
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure prod-rejects ref-gap a `T` a closure pops from `src` pushed onto `dst`, `T` unbounded
+
+# A by-value parameter of a type that holds a `T` carries, in an
+# instance, what its caller's argument viewed: a `T` read from what it
+# moved or was copied into is a view of it (Core sentence 7).
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p1 prod-rejects ref-gap `l = <mk`, then a `T` of `l.o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p2 prod-rejects ref-gap `l2 = <l` of `l = <mk`, then a `T` of `l2.o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p3 prod-rejects ref-gap `x = id(<mk)`, then a `T` of `x.o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p4 prod-rejects ref-gap `x = W2(w: <mk)`, then a `T` of `x.w.o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p5 prod-rejects ref-gap `!xs.push(<mk)` into a local List, then a `T` of `xs[0].o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p6 prod-rejects ref-gap `<l` of `l = <mk` returned whole, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p8 prod-rejects ref-gap `l = mk`, a copy, then a `T` of `l.o` returned, `from d`
+test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p9 prod-rejects ref-gap `w = lv` of `lv = ?l`, `l = <mk`, then a `T` of `w.o` returned, `from d`
 test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from prod-rejects ref-gap a `T` popped from `src` pushed onto a field of self, `T` unbounded
 test/reject/ownership/type_param_method_stores_through_an_owned_value.rig stash prod-rejects ref-gap cannot let this call store a view of `s` in `x`, a `T`: a generic body tracks no view a value of a type parameter holds
 

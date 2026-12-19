@@ -380,3 +380,165 @@ test "oracle return of a copied match binding", "7 0"
       .nothing => return d
 
   print(pick(0, W(o: .some(v: 7))), pick(0, W(o: .nothing)))
+
+test "oracle return beside a local the by-value parameter moved into", "1760\na z\na b z\na z\na z\n1760\na z\na b z\na z\na z", release: true, whole: true
+  # `l = <mk` moves the parameter's value whole into `l`, and nothing
+  # read from `l` is returned, viewed (`?l`, `lv = ?l`) or not: the result
+  # views `a` or `d` alone, so `from a, d` holds (Core sentence 7; #1587's
+  # review, o15, o14, o09).
+  # oracle: pick accept
+  # oracle: pick_results accept
+  # oracle: pick_viewed accept
+  # oracle: pick_unread accept
+  # oracle: clobber accept
+  # oracle: main accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun pick[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick(a, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_results[T](a: ?W[T], b: ?W[T], d: ?T, mk: W[T], n: Int) -> (?T, ?T) from a, b, d
+    if n > 0
+      return pick_results(a, b, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) =>
+        match b.o
+          .some(w) => return v, w
+          .nothing => return v, d
+      .nothing => return d, d
+
+  called fun pick_viewed[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_viewed(a, d, <mk, n - 1)
+    l = <mk
+    lv = ?l
+    _ = lv
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_unread[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_unread(a, d, <mk, n - 1)
+    l = <mk
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub show(n: Int)
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    p = pick(?x, ?z, W(o: .some(v: String("m"))), n)
+    q, r = pick_results(?x, ?y, ?z, W(o: .some(v: String("m"))), n)
+    s = pick_viewed(?x, ?z, W(o: .some(v: String("m"))), n)
+    u = pick_unread(?x, ?z, W(o: .some(v: String("m"))), n)
+    print(clobber(10))
+    print(p, z)
+    print(q, r, z)
+    print(s, z)
+    print(u, z)
+
+  sub main()
+    show(0)
+    show(3)
+
+fail "oracle return of what the by-value parameter moved into", "30:24: `p1` returns a view of `mk`, but its signature says it views only `d`", "37:24: `p2` returns a view of `mk`, but its signature says it views only `d`", "43:24: `p3` returns a view of `mk`, but its signature says it views only `d`", "49:24: `p4` returns a view of `mk`, but its signature says it views only `d`", "56:24: `p5` returns a view of `mk`, but its signature says it views only `d`", "61:3: `p6` returns a view of `mk`, but its signature says it views only `d`", "66:24: `p8` returns a view of `mk`, but its signature says it views only `d`", "74:24: `p9` returns a view of `mk`, but its signature says it views only `d`", errors: 8, whole: true
+  # What the value `mk` gave reaches the result, through `l`, a move or a
+  # copy of it, a call, an object, a List, or a view of `l`: each must
+  # name `mk` (Core sentence 7). The reference checker gives a value of a
+  # type parameter's type that a by-value parameter held no loan, so it
+  # accepts each (test/oracle/differences, ref-gap).
+  # oracle: p1 accept
+  # oracle: p2 accept
+  # oracle: p3 accept
+  # oracle: p4 accept
+  # oracle: p5 accept
+  # oracle: p6 accept
+  # oracle: p8 accept
+  # oracle: p9 accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj W2[T]
+    w: W[T]
+
+  fun id[T](x: T) -> T
+    x
+
+  fun p1[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    match l.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p2[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    l2 = <l
+    match l2.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p3[T: Copy](d: T, mk: W[T]) -> T from d
+    x = id(<mk)
+    match x.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p4[T: Copy](d: T, mk: W[T]) -> T from d
+    x = W2(w: <mk)
+    match x.w.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p5[T: Copy](d: T, mk: W[T]) -> T from d
+    xs = List[W[T]]()
+    !xs.push(<mk)
+    match xs[0].o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p6[T: Copy](d: T, mk: W[T]) -> W[T] from d
+    l = <mk
+    <l
+
+  fun p8[T: Copy](d: T, mk: W[T]) -> T from d
+    l = mk
+    match l.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p9[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    lv = ?l
+    w = lv
+    match w.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    print(1)
