@@ -481,3 +481,412 @@ fail "notes bind first chain over a reversed temporary", "43:12: the chain would
 
   sub main()
     print(f(5))
+
+fail "notes bind first none before an else if line", /^a view of the temporary `String\("u,w"\)` outlives its statement, which drops it$/, errors: 1
+  fun n() -> Int
+    3
+
+  sub main()
+    v: List[?String] = List()
+    if n() > 5
+      print("x")
+    else if String("u,w").split_once(",") as before, _
+      !v.push(before)
+    print(v)
+
+test "notes bind first none before an else if line fixed", "[\"u\"]"
+  fun n() -> Int
+    3
+
+  sub main()
+    v: List[?String] = List()
+    t = String("u,w")
+    if n() > 5
+      print("x")
+    else if ?t.split_once(",") as before, _
+      !v.push(before)
+    print(v)
+
+fail "notes bind first none before an else if line whose holder is of its block", /^a view of the temporary `String\("u,w"\)` outlives its statement, which drops it$/, errors: 1
+  fun n() -> Int
+    3
+
+  sub main()
+    o: ?String = "init"
+    if n() > 5
+      print("x")
+    else if String("u,w").split_once(",") as before, _
+      o = before
+    print(o)
+
+test "notes bind first none before an else if line whose holder is of its block fixed", "u"
+  fun n() -> Int
+    3
+
+  sub main()
+    t = String("u,w")
+    o: ?String = "init"
+    if n() > 5
+      print("x")
+    else if ?t.split_once(",") as before, _
+      o = before
+    print(o)
+
+fail "notes bind first none before a while header whose temporary varies", /^a view of the temporary `mk\(i\)` outlives its statement, which drops it$/, errors: 1
+  fun mk(i: Int) -> String
+    if i == 0
+      String("a=b")
+    else
+      String("nothing")
+
+  sub main()
+    i = 0
+    v: List[?String] = List()
+    while mk(i).split_once("=") as _, after
+      !v.push(after)
+      i += 1
+    print(v.len)
+
+test "notes bind first none before a while header whose temporary varies fixed", "1"
+  fun mk(i: Int) -> String
+    if i == 0
+      String("a=b")
+    else
+      String("nothing")
+
+  sub main()
+    i = 0
+    v: List[String] = List()
+    loop
+      t = mk(i)
+      if ?t.split_once("=") as _, after
+        !v.push(+after)
+        i += 1
+      else
+        break
+    print(v.len)
+
+fail "notes bind first none before a while header whose view is pushed", /^a view of the temporary `next\(i\)` outlives its statement, which drops it$/, errors: 1
+  fun next(i: Int) -> String
+    if i < 2
+      String("k=v")
+    else
+      String("none")
+
+  sub main()
+    v: List[?String] = List()
+    i = 0
+    while next(i).split_once("=") as _, after
+      !v.push(after)
+      i += 1
+    print(v.len)
+
+test "notes bind first none before a while header whose view is pushed fixed", "2"
+  fun next(i: Int) -> String
+    if i < 2
+      String("k=v")
+    else
+      String("none")
+
+  sub main()
+    v: List[String] = List()
+    i = 0
+    loop
+      t = next(i)
+      if ?t.split_once("=") as _, after
+        !v.push(+after)
+        i += 1
+      else
+        break
+    print(v.len)
+
+fail "notes bind first none before a while header whose view is kept last", /^a view of the temporary `next\(i\)` outlives its statement, which drops it$/, errors: 1
+  fun next(i: Int) -> String
+    if i < 2
+      String("k=v")
+    else
+      String("none")
+
+  sub main()
+    last: ?String = "none"
+    i = 0
+    while next(i).split_once("=") as _, after
+      last = after
+      i += 1
+    print(last, i)
+
+test "notes bind first none before a while header whose view is kept last fixed", "v 2"
+  fun next(i: Int) -> String
+    if i < 2
+      String("k=v")
+    else
+      String("none")
+
+  sub main()
+    last = String("none")
+    i = 0
+    loop
+      t = next(i)
+      if ?t.split_once("=") as _, after
+        last = +after
+        i += 1
+      else
+        break
+    print(last, i)
+
+fail "notes bind first none before a postfix if", /^a view of the temporary `noisy\(\)` outlives its statement, which drops it$/, errors: 1
+  fun noisy() -> String
+    print("made")
+    String(" a ")
+
+  sub main()
+    c = false
+    s: ?String = "none"
+    s = noisy().trim() if c
+    print(s)
+
+test "notes bind first none before a postfix if fixed", "none"
+  fun noisy() -> String
+    print("made")
+    String(" a ")
+
+  sub main()
+    c = false
+    s = String("none")
+    s = +noisy().trim() if c
+    print(s)
+
+fail "notes bind first none before the right of and", /^a view of the temporary `noisy\(\)` outlives its statement, which drops it$/, errors: 1
+  fun noisy() -> String
+    print("made")
+    String(" a=b ")
+
+  sub main()
+    c = false
+    v: List[?String] = List()
+    if c and noisy().split_once("=") as k, _
+      !v.push(k)
+    print(v.len)
+
+test "notes bind first none before the right of and fixed", "0"
+  fun noisy() -> String
+    print("made")
+    String(" a=b ")
+
+  sub main()
+    c = false
+    v: List[String] = List()
+    if c
+      t = noisy()
+      if ?t.split_once("=") as k, _
+        !v.push(+k)
+    print(v.len)
+
+fail "notes bind first none before a chain whose view goes into an outer list", /^a view of the temporary `mkl\(\)` outlives the chain that makes it, which drops it$/, errors: 1
+  fun mkl() -> List[String]
+    l: List[String] = List()
+    !l.push(String("a"))
+    !l.push(String("bb"))
+    l
+
+  sub main()
+    keep: List[?String] = List()
+    if true
+      if mkl().find(|s| s.len > 1) as v
+        !keep.push(?v)
+    print(keep.len)
+
+test "notes bind first none before a chain whose view goes into an outer list fixed", "1"
+  fun mkl() -> List[String]
+    l: List[String] = List()
+    !l.push(String("a"))
+    !l.push(String("bb"))
+    l
+
+  sub main()
+    keep: List[String] = List()
+    if true
+      t = mkl()
+      if ?t.find(|s| s.len > 1) as v
+        !keep.push(+v)
+    print(keep.len)
+
+fail "notes bind first none before a view pushed into a list a defer reads", /^a view of the temporary `mk\(\)` outlives its statement, which drops it$/, errors: 1
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    w: List[?Pt] = List()
+    defer print(w.len)
+    k = ?z
+    k = ?mk().pts[0]
+    !w.push(k)
+    0
+
+  sub main()
+    print(f())
+
+test "notes bind first none before a view pushed into a list a defer reads fixed", "1\n0"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    t = mk()
+    z = Pt(x: 0, y: 0)
+    w: List[?Pt] = List()
+    defer print(w.len)
+    k = ?z
+    k = ?t.pts[0]
+    !w.push(k)
+    0
+
+  sub main()
+    print(f())
+
+fail "notes bind first none before a view a defer reads two names on", /^a view of the temporary `mk\(\)` outlives its statement, which drops it$/, errors: 1
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    k2 = ?z
+    k3 = ?z
+    defer print(k3.y)
+    k = ?mk().pts[0]
+    k2 = k
+    k3 = k2
+    0
+
+  sub main()
+    print(f())
+
+test "notes bind first none before a view a defer reads two names on fixed", "2\n0"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    t = mk()
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    k2 = ?z
+    k3 = ?z
+    defer print(k3.y)
+    k = ?t.pts[0]
+    k2 = k
+    k3 = k2
+    0
+
+  sub main()
+    print(f())
+
+fail "notes bind first none before a view pushed into an outer list", /^a view of the temporary `String\("q,r"\)` outlives its statement, which drops it$/, errors: 1
+  fun n() -> Int
+    3
+
+  sub main()
+    v: List[?String] = List()
+    if n() < 5
+      if String("q,r").split_once(",") as before, _
+        !v.push(before)
+    print(v.len)
+
+test "notes bind first none before a view pushed into an outer list fixed", "1"
+  fun n() -> Int
+    3
+
+  sub main()
+    v: List[String] = List()
+    if n() < 5
+      t = String("q,r")
+      if ?t.split_once(",") as before, _
+        !v.push(+before)
+    print(v.len)
+
+fail "notes bind first none before a view set to an outer name", /^a view of the temporary `String\("k=v"\)` outlives its statement, which drops it$/, errors: 1
+  sub main()
+    last: ?String = "none"
+    if true
+      if String("k=v").split_once("=") as _, after
+        last=after
+    print(last)
+
+test "notes bind first none before a view set to an outer name fixed", "v"
+  sub main()
+    last = String("none")
+    if true
+      t = String("k=v")
+      if ?t.split_once("=") as _, after
+        last = +after
+    print(last)
+
+fail "notes bind first none before an inner holder pushed into an outer list", /^a view of the temporary `mk\(\)` outlives its statement, which drops it$/, errors: 1
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f(c: Bool) -> Int
+    w: List[?Pt] = List()
+    if c
+      k = ?mk().pts[0]
+      !w.push(k)
+    w.len
+
+  sub main()
+    print(f(true))
+
+test "notes bind first none before an inner holder pushed into an outer list fixed", "1"
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f(c: Bool) -> Int
+    w: List[Pt] = List()
+    if c
+      k = mk().pts[0]
+      !w.push(k)
+    w.len
+
+  sub main()
+    print(f(true))
