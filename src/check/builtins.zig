@@ -537,15 +537,8 @@ fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
     const va = viewedOf(self, a);
     const vb = viewedOf(self, b);
     if (va == a or vb == b) return "";
-    const shares = struct {
-        fn of(c: *Checker, h: TypeId, v: TypeId) bool {
-            return switch (c.ctx.types.get(h)) {
-                .shared => |inner| inner == v,
-                else => false,
-            };
-        }
-    };
-    if (!shares.of(self, va, vb) and !shares.of(self, vb, va)) return "";
+    // What the handle holds.
+    const held = if (handleOf(self, va, vb)) vb else if (handleOf(self, vb, va)) va else return "";
     const root = (self.stmt_root orelse return "").*;
     var chain: std.ArrayList(Sexp) = .empty;
     defer chain.deinit(self.ctx.allocator);
@@ -578,8 +571,7 @@ fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
         at = end;
     }
     try out.appendSlice(al, src[at..jsp.end]);
-    // The leaf the handle is, as written with no `?`, and what it holds.
-    const held = if (shares.of(self, va, vb)) vb else va;
+    // The leaf the handle is, as written with no `?`.
     var handle: []const u8 = "";
     for (leaves.items) |leaf| {
         const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
@@ -588,6 +580,14 @@ fn handleHint(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error![]const u8 {
     }
     if (handle.len == 0) return std.fmt.allocPrint(al, "; a view of a handle views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ try self.tyName(held), out.items });
     return std.fmt.allocPrint(al, "; `?{s}` views the handle, not the `{s}` it holds: view the field on each branch, `?({s})`", .{ handle, try self.tyName(held), out.items });
+}
+
+/// Whether `h` is a handle of a `v` (`*P` of `P`).
+fn handleOf(self: *Checker, h: TypeId, v: TypeId) bool {
+    return switch (self.ctx.types.get(h)) {
+        .shared => |inner| inner == v,
+        else => false,
+    };
 }
 
 /// The nodes from `node` down to a join (`a if c else b`, `??`,
