@@ -364,8 +364,10 @@ of past reviews among them), with the examples, its `docs` set (every
 doc example but fragments, each named by its doc and a hash of its text,
 so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
-and its `lint` check are jobs of the core. The rule for hints: a hint never suggests code that is rejected or that behaves differently. A `fail` case whose
-errors offer a fix (code after `write`, `use`, `declare the place`, a
+and its `lint` check are jobs of the core.
+
+The rule for hints: a hint never suggests code that is rejected or that
+behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
 checked (`test/hints.py`, its table of phrasings and how each is
 applied): what the fix rewrote, the lines its statement runs on to, and
@@ -380,8 +382,8 @@ elsewhere is `exposed`, and passes; a wrong fix fails unless
 hint to fix, or `tool:`, a right fix the table cannot place, its limit
 named. A line out of that form, listed twice, for a fix no longer
 wrong, or whose case is gone or no longer offers the fix (the mirror
-lists each case's program in cases.tsv) fails. A fix with a placeholder the program does not have (`v`,
-`T`) is a template; a fix the table cannot place, or apply in one edit,
+lists each case's program in cases.tsv) fails. A fix with a placeholder
+the program does not have (`v`, `T`) is a template; a fix the table cannot place, or apply in one edit,
 is unplaced or none. All three are listed (`test/hints.py RIG FILE
 --list`), not checked, and counted over every `fail` case and every
 docs' ```rig reject block (each written beside the mirror, in
