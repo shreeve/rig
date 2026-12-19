@@ -7762,7 +7762,15 @@ call's loans, never one on the header's temporary. In a generic body, a
 binding that sees a payload where it stands (`match lv.o` / `.some(v)
 => return v`, `v` a `T`) leaves by a `return` as the declared view
 (`?T`) does, so it carries the view's loans past the scopes the return
-leaves, as `k = v` then `return k` does.
+leaves, as `k = v` then `return k` does. One rule (`bareView`) covers
+every spot a bare place meets a declared read view of its type, alone or
+in an optional or a fallible: it is viewed there (sentence 4). The spots
+are a result, one of several results (`return v, d`), an object's or a
+payload's field by name or position (`Holder(x: v)`, `Holder(v)`), a
+field a type parameter declares where the instance gives a `?T`
+(`Box[?T]`'s `x: U`), a generic receiver's parameter (`Map[Int, ?T]`'s
+`put` value), a field or element stored, and a name declared or
+reassigned with that type (`k: ?T = s`).
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose
