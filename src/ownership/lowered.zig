@@ -610,3 +610,4 @@ pub fn targetSteps(self: *const Checker, steps: []const lir.Step, targets: []con
     }
     return &.{};
 }
+
