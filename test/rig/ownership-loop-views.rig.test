@@ -4,7 +4,9 @@
 # the source lives, as at a type parameter (0.7.5 item 6, owner-approved
 # 2026-12-15; SWEEP-loop-views.md). Each accepted function is `called`,
 # recurses before its loop, and its result is read after a clobbering
-# call; each runs in debug under the sanitizer and with `--release`.
+# call; each runs in debug under the sanitizer and with `--release`. A
+# loop over a bare owner, `for x in xs`, is the same program as over `?xs`
+# (0.7.6 item 6), so `?x` kept there views the source as well.
 test "loop view of an Int returned over each read view source", "Int 1760\n11\n11\n11\n11\n11\ns10 s11 s12", release: true, whole: true
   # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
   # `ix` is `?xs[1]`, the same view written by index.
@@ -1285,19 +1287,19 @@ test "loop view at a type parameter returned over each read view source", "Int 1
     print(vi)
     print(q0.side + q1.side + q2.side, t0, t1, t2)
 
-fail "loop view rejected where the element is no slot of a read view it outlives", "28:11: cannot return a view of `x`, which belongs to this function", "32:13: cannot return a view of `x`, which belongs to this function", "37:13: cannot return a view of `x`, which belongs to this function", "38:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "43:13: cannot return a view of `x`, which belongs to this function", "44:4: cannot return a view of `a`, which belongs to this function", "50:13: cannot return a view of `x`, which belongs to this function", "51:4: cannot return a view of `l`, which belongs to this function", "55:13: cannot return a view of `x`, which belongs to this function", "56:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "60:13: cannot return a view of `x`, which belongs to this function", "70:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "79:5: cannot change `l` while a read view of it is still in use", "89:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 14, whole: true
+fail "loop view rejected where the element is no slot of a read view it outlives", "28:11: cannot return a view of `x`, which belongs to this function", "32:13: cannot return a view of `x`, which belongs to this function", "36:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "38:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "42:12: cannot return a view of `a`, which belongs to this function", "44:4: cannot return a view of `a`, which belongs to this function", "49:12: cannot return a view of `l`, which belongs to this function", "51:4: cannot return a view of `l`, which belongs to this function", "54:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "56:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "60:13: cannot return a view of `x`, which belongs to this function", "71:3: cannot change `l` while a read view of it is still in use", "79:5: cannot change `l` while a read view of it is still in use", "89:13: `l` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 14, whole: true
   # What stays rejected: a copy made in the body, a source the header
   # makes, a by-value array, a local array or List, a shared List, an
   # iterator, and a write to the source while a kept `?x` lives. Each
   # names the place it views.
   # oracle: t_a_copy_elem reject C5
   # oracle: t_b_made reject C5
-  # oracle: t_c_byvalue reject C5
+  # oracle: t_c_byvalue reject C6
   # oracle: t_d_local_array reject C5
   # oracle: t_e_local_list reject C5
   # oracle: t_f_shared_list reject C5
   # oracle: t_g_iter reject C5
-  # oracle: t_h_write_source_kept reject C5
+  # oracle: t_h_write_source_kept reject C4
   # oracle: t_i_write_in_body reject C4
   # oracle: t_n_local_list_kept reject C5
   fun mk3(v: Int) -> [3]Int
@@ -2767,7 +2769,7 @@ test "loop view kept through a method's view over a bare owner", "2\n4\n7 6\n11\
     s += clobber(10)
     print(v.t, s)
 
-fail "loop view over a bare owner rejected where the source changes, ends, or is made", "42:3: cannot assign to `a[0]` while a read view of `a` is still in use", "50:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", "59:3: cannot change `h.xs` while a read view of it is still in use", "66:5: cannot assign to `a[1]` while a read view of `a` is still in use", "74:10: cannot move `l` while a read view of it is still in use", "84:15: cannot move `l` while a read view of it is still in use", "91:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "105:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "114:3: cannot assign to `a[0]` while a write view of `a` is still in use", "`a` is dropped here, at the end of its scope, while a read view of it is still in use", "cannot return a view of `h`, which belongs to this function", "130:4: cannot return a view of `h`, which belongs to this function", errors: 13, whole: true
+fail "loop view over a bare owner rejected where the source changes, ends, or is made", "42:3: cannot assign to `a[0]` while a read view of `a` is still in use", "50:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", "59:3: cannot change `h.xs` while a read view of it is still in use", "66:5: cannot assign to `a[1]` while a read view of `a` is still in use", "74:10: cannot move `l` while a read view of it is still in use", "84:15: cannot move `l` while a read view of it is still in use", "91:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "104:12: a view of the temporary `mkh(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkh(v)`, then `for x in t.arr`", "114:3: cannot assign to `a[0]` while a write view of `a` is still in use", "123:13: `a` is dropped here, at the end of its scope, while a read view of it is still in use", "128:12: cannot return a view of `h`, which belongs to this function", "130:4: cannot return a view of `h`, which belongs to this function", errors: 13, whole: true
   # What stays rejected over a bare owner: a write to the source while a
   # kept `?x` lives or in the body, a move of it in the body or while a kept
   # `?x` lives, a source the header makes, a write loop's kept view, a
@@ -2907,7 +2909,7 @@ fail "loop view over a bare owner rejected where the element is reassigned or ke
   # keeps no view of plain data, over a bare owner as over `?xs`.
   # oracle: r_bare_return accept
   # oracle: r_bare_keep accept
-  # oracle: r_bare_push reject C6
+  # oracle: r_bare_push reject C5
   obj HA
     arr: [3]Int
 
