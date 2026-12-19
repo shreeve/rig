@@ -48,22 +48,6 @@ test/reject/probes/review-step45-r2-e14_match.rig cnt prod-rejects prod-strict `
 # statement, as it views `.line(...)`.
 vlit.bare.kept main prod-rejects prod-strict `x = keep(.dot)` keeps a view of a bare variant literal past its statement
 
-# The matrix's view forms (`r = ?a`, `w = !a`) meet a rule older than
-# them, which a number already met in v0.2.2: `_ = w` discards a write
-# view without reading its value.
-int.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-plain.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-array.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-simd.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-
-# The same rule where the view is a result taken out of several:
-# `d1, _ = views2(?a)` binds a read view of `a`, and `d1, _ = wv(!a)` a
-# write view of it, as `r = ?a` and `w = !a` do.
-int.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-plain.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-array.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-simd.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-
 # A `catch` whose value is a view is copied out after its handler, at the
 # `catch` itself, where the context expects the value; a `??` fallback
 # and a branch arm are copied out where they stand. So a view of a local
@@ -276,8 +260,6 @@ test/reject/probes/review-syntax-b-2-v07_method_ret_write_ok.rig main prod-rejec
 test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
-static.discard.write_view run prod-rejects ref-gap bare use of write view `w` in binding would copy it, and a write view never copies
-static.discard.destructure_write run prod-rejects ref-gap bare use of write view `d1` in binding would copy it, and a write view never copies
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`

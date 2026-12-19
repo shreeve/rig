@@ -3327,6 +3327,11 @@ test/reject/ownership/defer_uses_a_returned_write_view.rig param
 test/reject/ownership/defer_uses_returned_branch.rig early
 test/reject/ownership/defer_uses_returned_branch.rig pick
 test/reject/ownership/defer_uses_returned_tail.rig mk
+test/reject/ownership/discard_moved_write_view_used.rig main
+test/reject/ownership/discard_write_view_of_an_owner.rig main
+test/reject/ownership/discard_write_view_of_elements.rig main
+test/reject/ownership/discard_write_view_parameter_of_an_owner.rig f
+test/reject/ownership/discard_write_view_still_in_use.rig main
 test/reject/ownership/drop_body_reads_view_stored_through_moved_write_view.rig main
 test/reject/ownership/drop_body_reads_younger_view.rig early
 test/reject/ownership/drop_body_reads_younger_view.rig main
