@@ -1916,6 +1916,46 @@ test "a `loop` of a made `String` and a literal is a `String` (L1)", "lp#\nmk#",
     keep(false)
     keep(true)
 
+# Rule 2 wherever the join goes (review M2): `?oi ?? ?b` in a field, an
+# argument, a typed binding, and a `return` keeps the view, as
+# `?(oi ?? b)` does there.
+test "rule 2 in a field, an argument, a typed binding and a return", "3 3 3 3", release: true
+  obj H
+    n: ?Int
+
+  fun show(n: ?Int) -> ?Int from n
+    n
+
+  fun pick(oi: ?(Int?), b: ?Int) -> ?Int from oi, b
+    ?oi ?? ?b
+
+  sub main()
+    b = 2
+    oi: Int? = 3
+    m = H(n: ?oi ?? ?b)
+    j = show(?oi ?? ?b)
+    t: ?Int = ?oi ?? ?b
+    print(m.n, j, t, pick(?oi, ?b))
+
+fail "rule 2 in a typed binding keeps the view: reassigning its owner is rejected", "cannot reassign `oi` while a read view of it is still in use"
+  sub main()
+    b = 2
+    oi: Int? = 3
+    t: ?Int = ?oi ?? ?b
+    oi = none
+    print(t)
+
+fail "rule 2 in a field keeps the view: reassigning its owner is rejected", "cannot reassign `b` while a read view of it is still in use"
+  obj H
+    n: ?Int
+
+  sub main()
+    b = 2
+    oi: Int? = none
+    m = H(n: ?oi ?? ?b)
+    b = 5
+    print(m.n)
+
 # The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
 # case is applied and compiled by test/hints.py.
 fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"

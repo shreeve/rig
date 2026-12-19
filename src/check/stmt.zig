@@ -1015,7 +1015,7 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
 /// returns, or `none` is no leaf. A leaf counts by what it is: `?x.f()`
 /// is a `?` on `x` (the self-sigil rule), so its leaf is the call's
 /// result, no view.
-fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
+pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     const loop = (rhs.isKind(.@"while") or rhs.isKind(.@"for") or rhs.isKind(.labeled)) and sema.hasValueBreaks(self.ctx.source, rhs);
     if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
     const Leaves = struct {

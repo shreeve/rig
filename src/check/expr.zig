@@ -1695,6 +1695,12 @@ pub fn synthBlock(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     self.fallbacks.open += 1;
     defer self.fallbacks.close();
+    // Where a read view is expected (a field, a typed binding, an
+    // argument, a `return`), a join of views written `?` on each leaf
+    // keeps the view, as `?(oi ?? b)` does there (rule 2).
+    if (expected) |want| if (self.ctx.types.get(want) == .read_view) {
+        _ = try StmtCheck.writtenViewJoin(self, e);
+    };
     try viewMadeLeft(self, e);
     const left = ir.@"??".left(e);
     const right = ir.@"??".right(e);
