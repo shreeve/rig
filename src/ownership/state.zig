@@ -782,6 +782,37 @@ pub const Checker = struct {
         return out.toOwnedSlice(gpa);
     }
 
+    /// What a walk has reported so far, to take back whole (`unreport`):
+    /// its diagnostics, the counts and flag they set, and the plain
+    /// requirements it added. A field a report sets belongs here.
+    pub const Reported = struct {
+        diagnostics: usize,
+        alias_reports: u32,
+        errors_found: u32,
+        last_err_kept: bool,
+        plain_reqs: usize,
+    };
+
+    pub fn reported(self: *const Checker) Reported {
+        return .{
+            .diagnostics = self.diagnostics.items.len,
+            .alias_reports = self.alias_reports,
+            .errors_found = self.errors_found,
+            .last_err_kept = self.last_err_kept,
+            .plain_reqs = self.plain_reqs.items.len,
+        };
+    }
+
+    /// Takes back what was reported since `r`.
+    pub fn unreport(self: *Checker, r: Reported) void {
+        for (self.diagnostics.items[r.diagnostics..]) |d| self.gpa.free(d.message);
+        self.diagnostics.shrinkRetainingCapacity(r.diagnostics);
+        self.alias_reports = r.alias_reports;
+        self.errors_found = r.errors_found;
+        self.last_err_kept = r.last_err_kept;
+        self.plain_reqs.shrinkRetainingCapacity(r.plain_reqs);
+    }
+
     pub fn deinit(self: *Checker) void {
         for (self.diagnostics.items) |d| self.gpa.free(d.message);
         self.diagnostics.deinit(self.gpa);

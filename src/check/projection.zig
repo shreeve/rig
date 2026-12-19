@@ -934,9 +934,7 @@ pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
 pub fn checkJoin(self: *Checker, node: Sexp, comptime check: anytype, args: anytype) Error!TypeId {
     if (self.ctx.quiet != 0 or self.tentative != 0 or !sema.projection or node != .list or node.list.id == 0 or !try mayMeet(self, node)) return @call(.auto, check, args);
     const outer = self.join_meets;
-    const m = self.ctx.mark();
-    const found = self.rewritesFound();
-    const takes = self.clone_takes.items.len;
+    const before = self.recorded();
     const quiet_meets = self.view_meets;
     self.join_meets = .{ .open = true };
     const first = @call(.auto, check, args) catch |err| {
@@ -947,12 +945,10 @@ pub fn checkJoin(self: *Checker, node: Sexp, comptime check: anytype, args: anyt
     // A join around this one would have met where this one did.
     self.join_meets = .{ .open = outer.open, .seen = outer.seen or seen };
     if (!seen) {
-        self.ctx.commit(m);
+        self.ctx.commit(before.mark);
         return first;
     }
-    try self.ctx.rollback(m);
-    self.dropRewrites(found);
-    self.clone_takes.shrinkRetainingCapacity(takes);
+    try self.takeBack(before);
     if (!try literalsOwned(self, node)) try spread(self, node, false, true);
     // Checked again as it is now: a meet left is the error it was.
     const again = self.join_meets;

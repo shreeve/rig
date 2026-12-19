@@ -179,19 +179,10 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
     // the join (M1), in place of each leaf's report. Most values copy
     // nothing, so the join is asked for only once a copy is reported:
     // then what the walk said is taken back, and the join walked as one.
-    const mark = self.diagnostics.items.len;
-    const before = self.alias_reports;
-    const errors = self.errors_found;
-    const kept = self.last_err_kept;
-    const reqs = self.plain_reqs.items.len;
+    const before = self.reported();
     try copyWalk(self, expr, sink, top_return);
-    if (self.alias_reports == before or notes.keptJoinRoot(expr) == null) return;
-    for (self.diagnostics.items[mark..]) |d| self.gpa.free(d.message);
-    self.diagnostics.shrinkRetainingCapacity(mark);
-    self.alias_reports = before;
-    self.errors_found = errors;
-    self.last_err_kept = kept;
-    self.plain_reqs.shrinkRetainingCapacity(reqs);
+    if (self.alias_reports == before.alias_reports or notes.keptJoinRoot(expr) == null) return;
+    self.unreport(before);
     return checkKeptJoin(self, expr, sink, top_return);
 }
 

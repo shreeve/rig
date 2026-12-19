@@ -2759,6 +2759,22 @@ pub const Checker = struct {
         self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
     }
 
+    /// What a check has recorded so far, to take back whole
+    /// (`takeBack`, `Projection.checkJoin`): the trail, the rewrites
+    /// found, and the `+`s taken. A record a check adds belongs here.
+    pub const Recorded = struct { mark: sema.Mark, rewrites: Rewrites, takes: usize };
+
+    pub fn recorded(self: *Checker) Recorded {
+        return .{ .mark = self.ctx.mark(), .rewrites = self.rewritesFound(), .takes = self.clone_takes.items.len };
+    }
+
+    /// Takes back what was recorded since `r`.
+    pub fn takeBack(self: *Checker, r: Recorded) Error!void {
+        try self.ctx.rollback(r.mark);
+        self.dropRewrites(r.rewrites);
+        self.clone_takes.shrinkRetainingCapacity(r.takes);
+    }
+
     /// `checkRewritten` of a statement that may be rewritten: under a
     /// mark, checked again as long as the check finds a rewrite.
     pub fn checkUnderMark(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
