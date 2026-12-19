@@ -741,11 +741,12 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
 /// The fix that binds temporary `l.root`, written as `temp`, to a name
 /// first (`boundFirst`), found where it is made or where `l` is ("" when
 /// it cannot be written so); null when no name bound before its
-/// statement lives as long as the view: one that leaves its block as the
-/// block's value (no `holder`) or the function's as its tail, or one a
-/// var declared before that block holds (`p` in `for` / `p = after`).
+/// statement lives as long as the view: one its statement gives as the
+/// value of its block (no `holder`: an arm's, a `break`'s, a block's
+/// tail) or of the function, or one a var declared before that block
+/// holds (`p` in `for` / `p = after`).
 fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]const u8 {
-    if (holder == null) return null;
+    if (holder == null and givesValue(self.source, self.vars.items[l.root].decl)) return null;
     if (self.func.ret_may_view and self.fn_body == .list) {
         const stmts = self.fn_body.items();
         if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, self.cur_stmt)) return null;
@@ -755,7 +756,7 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
-    if (keptOutside(self, block, self.vars.items[holder.?].name)) return null;
+    if (holder) |h| if (keptOutside(self, block, self.vars.items[h].name)) return null;
     const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
     return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp);
 }
@@ -779,6 +780,26 @@ fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
         for (self.vars.items) |v| if (v.decl < block and std.mem.eql(u8, v.name, root)) return true;
     }
     return false;
+}
+
+/// Whether the statement on the line at `pos` gives its value to what
+/// holds its block: an arm's (`0 => mk()`), a `break`'s or `return`'s, or
+/// the block's last.
+fn givesValue(source: []const u8, pos: u32) bool {
+    const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
+    var end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
+    const line = source[start..end];
+    const own = indentOf(line) orelse return false;
+    const text = line[own..];
+    if (std.mem.startsWith(u8, text, "break ") or std.mem.startsWith(u8, text, "return ")) return true;
+    if (std.mem.find(u8, source[start..pos], "=> ") != null) return true;
+    while (end < source.len) {
+        const next = end + 1;
+        end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
+        const n = indentOf(source[next..end]) orelse continue;
+        if (n <= own) return n < own;
+    }
+    return true;
 }
 
 /// A line's indent; null for a blank line or a comment.
