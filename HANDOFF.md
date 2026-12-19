@@ -195,7 +195,7 @@ one section per item below.
    **item 9,** the earlier handoffs' open rows, each disposed with
    evidence in [SCOUT.md](docs/history/records/2026-12/v075-plan/SCOUT.md),
    section C: rows 6, 11, 26, 27, and 29 done; 30's constants done and its
-   nested patterns 0.8; row 28 (the emit.zig cleanup) the lead's call.
+   nested patterns 0.8; row 28 (the emit.zig cleanup) in 0.7.7.
 9. **Remove `RIG_PROJECTION=0`,** then rerun
    `tools/drop-redundant-views`: the 47 marks 0.7.4 kept exist only so
    the rule-off build still checks.

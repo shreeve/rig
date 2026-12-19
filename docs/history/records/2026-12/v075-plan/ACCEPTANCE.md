@@ -619,7 +619,7 @@ obsolete, with evidence (PLAN item 9):
 | 11, `?Int` payload literal | open | item 6 |
 | 26, 45 GB case: name | half: the 4 GiB cap is there; the label is still `rig:unit` with no case name | small tools fix |
 | 27, tools/baseline outside the pool | looks done by #1520/#1523: `ripsaw run -l rig:baseline` | confirm, close |
-| 28, emit.zig cleanup (~450 lines) | open, optional | lead decides |
+| 28, emit.zig cleanup (~450 lines) | open, optional | 0.7.7, with the debt items, after the fork's plus-lower lands (both touch emit; lead, 2026-12-19) |
 | 29, nested closures | open | item 3 |
 | 30, payload constants, nested patterns | open | item 4 (constants); 0.8 (nested patterns) |
 

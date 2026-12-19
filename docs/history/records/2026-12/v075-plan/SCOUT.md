@@ -88,13 +88,14 @@ through Ripsaw), each with its `.out`.
 | 11 | `.at(3)` / a literal arm on a `?Int` payload | **done** | #1537 (d2041922b, 0.7.5 item 6, part 2); test "view value matched by literal, range, and payload patterns" (test/rig/types-view-values.rig.test:7). Probes: `r11_f10_int_payload_at` (SCOUT's f10) prints `three`, and `r11_b08_kept_ok` prints `11`, both clean in both modes; SCOUT's b08 (`r11_b08_match_keep`) now passes the literal arm and is rejected only for its real loan (`!xs.clear()` while `keep` views `xs`) | closed (item 6) |
 | 26 | 45 GB case: memory cap and case name | **done** | The cap: `run` gives every pooled task `--memory-max 4G` on Linux unless the case says more (`# memory:`), the oracle 8G, and the Trig oracle, which was the 45 GB task, runs as `rig:oracle-trig` with 48G, one at a time (#1485). The name: #1590 labels each task `rig:unit/JOB` (`rig:unit/errors-apis.000`, `rig:unit/cli.lsp`), and `test/cli/runner_labels.sh` tests it | closed |
 | 27 | tools/baseline builds outside the pool | **done** | #1516 (6afe9b15f) put the build under `ripsaw run`, #1520 bounded it at 16 GiB on Linux, and #1529 (652d807dc) moved it under `rig:build --max-label 2` (tools/baseline:52-58) | closed |
-| 28 | emit.zig cleanup (~450 lines, #1489's) | **still open**, optional | src/emit.zig is 13,951 lines on main (13,796 at 236252c0a). `copyRun` (3 mentions), `lineColText` (5), and `left_outer` (3) are all still there | lead decides |
+| 28 | emit.zig cleanup (~450 lines, #1489's) | **still open**, optional | src/emit.zig is 13,951 lines on main (13,796 at 236252c0a). `copyRun` (3 mentions), `lineColText` (5), and `left_outer` (3) are all still there | 0.7.7, with the debt items, after the fork's plus-lower lands, since both touch emit (lead, 2026-12-19) |
 | 29 | nested closures: exponential check time | **done** (fix (a)) | #1533 (285492590): a quiet check of a closure body is memoized. test/rig/types-closure-depth.rig.test has 10 cases, 24 deep, controls included. Probe `r29_depth24_argg` checks in 0.015 s and prints `2`. Still exponential, by the record ([CLOSURES-root-cause](CLOSURES-root-cause.md), "What (a) does not fix"): the error path, field-path captures, `!` bodies of `par.map`/`task.isolate`/`reduce`, sites E4-E10, and fix (b) | item 3 closed; the rest 0.8 |
-| 30 | constants in payloads; nested variant patterns | constants **done**; nested **still open** | #1531 (5d17e3bdd): `.circle(K)` tests the field, test/rig/types-payload-values.rig.test; probe `r30_const` prints `K`, `three`, `other`. Nested patterns with fields: probe `r30_h03_nested` (SCOUT's h03) still gets "nested variant patterns come later", as decided (ACCEPTANCE §4: 0.8); its `.circle(r)` arm also gives a second error, "use of unbound name `r`", where the first already names the fix | constants item 4 closed; nested 0.8 |
+| 30 | constants in payloads; nested variant patterns | constants **done**; nested **still open** | #1531 (5d17e3bdd): `.circle(K)` tests the field, test/rig/types-payload-values.rig.test; probe `r30_const` prints `K`, `three`, `other`. Nested patterns with fields: probe `r30_h03_nested` (SCOUT's h03) still gets "nested variant patterns come later", as decided (ACCEPTANCE §4: 0.8); its `.circle(r)` arm also gives a second error, "use of unbound name `r`", where the first already names the fix (DIAGNOSTICS D36) | constants item 4 closed; nested 0.8 |
 
 PLAN's two extras from this scout:
 
-- **The generator's `break` after `return`:** #1591. twins.py's `part.while` rows that return no longer write a
+- **The generator's `break` after `return`:** #1591 (the lead set its bar 2026-12-19: exactly these 104 lines go, and
+  nothing else moves). twins.py's `part.while` rows that return no longer write a
   `break` after the `return`. All 132 of them had been rejected as unreachable code, which gave 104 lines of known.txt
   (52 class 3, 52 class 9). 24 were tagged `gen-break-after-return` and 80 `baseline-0.7.4`, all of the same cause. With
   the fix, the 132 take exactly the check verdicts of `part.if`'s ret rows, which give no finding. A local
@@ -104,4 +105,5 @@ PLAN's two extras from this scout:
   neighbors; `--only 'trap:uaf*'` gave 0 findings, oracle included.
 
 Totals: of the 7 open rows, 5 are done (6, 11, 26, 27, 29), 1 is done in part (30: constants done, nested patterns for
-0.8), and 1 is still open and optional (28, the lead's call). None is obsolete.
+0.8), and 1 is still open and optional (28, which the lead put in 0.7.7). None is obsolete. Row 30's probe
+also showed a diagnostics nit, now DIAGNOSTICS.md's D36.
