@@ -6847,7 +6847,9 @@ applies each one):
   `` incompatible types `?P` and `?*P` ``. Where a field follows the
   join, the message goes on: `` `?h` views the handle, not the `P` it
   holds: view the field on each branch, `?(a.name if c else h.name)` ``;
-  with no field (`?(a if c else h)`) it says no more.
+  with no field (`?(a if c else h)`), it binds a view of the value first:
+  `` bind a view of the `P` first, `v: ?P = ?h`, and give `v` in place
+  of `h` ``.
 - A name bound to a write view inside a branch (`w = !dp`) and given as
   that branch's value is written `?w` when the join is kept, since the
   join keeps a read view of it: `` a view of `w` is kept here, so it is

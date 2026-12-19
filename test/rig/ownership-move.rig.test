@@ -19,7 +19,7 @@ test "move assign shared", '''
   rc2 = <rc
   print(rc2.v)
 
-fail "move branch leaves", "39:9: `<` here would copy `n` out without moving it; move it inside the branch: `<n`", "40:9: `<` here would leave `s.n` as it was: it copies; remove the `<` to copy it", "41:9: `<` here would copy `o` out without moving it; move it inside the branch: `<o`", "42:20: `<` here would copy `n` out without moving it; move it inside the branch: `<n`", "44:9: `<` here would copy `p` out without moving it; move it inside the branch: `<p`", "45:9: `<` here would copy `s` out without moving it; move it inside the branch: `<s`", "49:8: `<` here would copy `o` out without moving it; move it before the `?` or `!`: `(<o)?`", "53:8: `<` here would copy `s.o` out without moving it; take it before the `?` or `!`: `(<s.o)?`", errors: 8
+fail "move branch leaves", "39:9: `<` here would copy `n` out without moving it; move it inside the branch: `<n if c else 5`", "40:9: `<` here would leave `s.n` as it was: it copies; remove the `<` to copy it", "41:9: `<` here would copy `o` out without moving it; move each branch: `<o ?? <n`", "42:20: `<` here would copy `n` out without moving it; move it inside the branch: `f(1) catch <n`", "44:9: `<` here would copy `p` out without moving it; move it inside the branch: `<p if c else P(n: 5)`", "45:9: `<` here would copy `s` out without moving it; move it inside the branch: `<s if c else mk()`", "49:8: `<` here would copy `o` out without moving it; move it before the `?` or `!`: `(<o)?`", "53:8: `<` here would copy `s.o` out without moving it; take it before the `?` or `!`: `(<s.o)?`", errors: 8
   # `<` of a branching value (`a if c else b`, `a ?? b`, `e catch h`,
   # `e?`, `e!`) gives up only what its leaves give up: a leaf made there
   # is taken, and every other leaf is rejected, since `<` would leave it as
@@ -983,7 +983,7 @@ test "move then return in if", '''
   go(true)
   go(false)
 
-fail "move through branch or exit", "16:8: `<` here would copy `o` out without moving it; move it before the `?` or `!`: `(<o)?`", "20:8: `<` here would copy `s.a` out without moving it; take it before the `?` or `!`: `(<s.a)?`", "26:7: `<` here would copy `a` out without moving it; move it inside the branch: `<a`", "28:7: `<` here would copy `s.b` out without moving it, and a field that is not optional cannot be moved out; exchange it: `old = swap(!s.b, v)`"
+fail "move through branch or exit", "16:8: `<` here would copy `o` out without moving it; move it before the `?` or `!`: `(<o)?`", "20:8: `<` here would copy `s.a` out without moving it; take it before the `?` or `!`: `(<s.a)?`", "26:7: `<` here would copy `a` out without moving it; move each branch: `<a if c else <b`", "28:7: `<` here would copy `s.b` out without moving it, and a field that is not optional cannot be moved out; exchange it: `old = swap(!s.b, v)`"
   # `<` moves a binding or takes a field; the value of a branch or of `?`
   # is neither, so moving it would copy the place out and leave its owner
   # still dropping it. The move is written at the place.
