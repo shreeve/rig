@@ -471,10 +471,10 @@ test "`+` of an optional of a view in each place gives an owned optional", ''', 
 
   fun take(r: Rec?) -> String
     if r as v
-      return <v.name
+      return +v.name
     String("none")
 
-  fun name(o: Rec?) -> String
+  fun name(o: ?(Rec?)) -> String
     if o as v
       return +v.name
     String("none")
@@ -492,19 +492,19 @@ test "`+` of an optional of a view in each place gives an owned optional", ''', 
     g = gen(?r)
     a = take(+h.f)
     o: (?Rec)? = ?r
-    f = |+o| name(o)
+    f = |+o| name(?o)
     vv = viewed(?o)
     <h
     ww = written(!r)
     r = Rec(name: String("REPLACED"))
     s = String("S2")
     i = 8
-    print(name(p), name(q), name(g), a, f())
-    print(name(vv), name(ww))
+    print(name(?p), name(?q), name(?g), a, f())
+    print(name(?vv), name(?ww))
     if n as w
-      print(name(+w))
+      print(name(?w))
     print(t ?? String("none"), k ?? 0, r.name, s, i)
-    print(name(pick(none)), nest(none) == none)
+    print(name(?pick(none)), nest(none) == none)
 
 fail "`+` of an optional of a view of a type with no clone", "`+x` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone"
   obj U
