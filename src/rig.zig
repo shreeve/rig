@@ -5280,6 +5280,9 @@ pub const Parser = struct {
         if (holds_stmts) self.rewritable = rewritable;
         // Each asks for a call: the kind is read once for all three.
         if (sexp.isKind(.call) and (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp))) self.rewritable += 1;
+        // `+` over a join is written with a `+` on each leaf once the
+        // leaves' types are known (`Checker.spreadClones`).
+        if (sexp.isKind(.clone) and joinForm(unparen(walked[ir.slot(.clone, .operand)]))) self.rewritable += 1;
         // A `for` with two names over an iterator, a chain, or a Map is
         // the loop of a chain (`Checker.countedLoop`).
         if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
@@ -5488,6 +5491,16 @@ pub const Parser = struct {
 
     /// Drops the parentheses around each child of a node of `kind` just
     /// walked, `walked`, but the one its `parenSlot` keeps.
+    /// Whether `e` is a form whose value is one of its parts, a join a `+`
+    /// over it goes on to (`sema.yieldsPart`): an `if`, a `match`, `??`,
+    /// `catch`, `e!`, `e?`, a block, or a loop.
+    fn joinForm(e: Sexp) bool {
+        return switch (e.kind() orelse return false) {
+            .@"if", .match, .@"??", .@"catch", .propagate, .propagate_none, .block, .@"while", .@"for", .labeled => true,
+            else => false,
+        };
+    }
+
     fn dropParens(kind: ?parser.Tag, walked: []Sexp) void {
         if (kind == .@"??") return;
         const keep = if (kind) |k| parenSlot(k) else null;
