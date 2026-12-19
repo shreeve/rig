@@ -3359,6 +3359,134 @@ test "exactly once: `e?`, bare, `?` and `+`, used and kept", ''', release: true
       print("view", viewed(?some if s else ?nothing) ?? -1)
       print("copy", cloned(?somq if s else ?noq, s) ?? -1)
 
+# `+` over a join is `+` on each leaf (CORE §3), so the whole spelling
+# and the per-leaf one are one program: nested joins, `else if`, `??`
+# chained, an early `return` and a call that never returns as leaves
+# (no `+` on them), an optional result with `none` (no `+`), and a made
+# leaf, cloned as written on it. Each made value drops once (`P`), each
+# leaf runs once, only when chosen, and every clone is dropped once
+# (the sanitizer, and test/cli/plus_join_emit.sh for the emitted Zig).
+test "exactly once: `+` over nested joins, `else if`, early returns, optional results, never-returning leaves", ''', release: true
+  c true d true
+  eval qa
+  nested qa
+  eval qa
+  else if qa
+  kept so
+  early so
+  make? m
+  opt m
+  got so
+  unwrapped so
+  chained so
+  eval qa
+  never qa
+  c true d false
+  eval qb
+  nested qb
+  eval qb
+  else if qb
+  kept so
+  early so
+  make? m
+  opt none
+  unwrapped none
+  eval qb
+  chained qb
+  eval qa
+  never qa
+  c false d true
+  make n
+  nested n
+  make n
+  else if n
+  make r
+  early r
+  opt none
+  got so
+  unwrapped so
+  chained so
+  eval qa
+  never qa
+  c false d false
+  make n
+  nested n
+  make n
+  else if n
+  make r
+  early r
+  opt none
+  unwrapped none
+  chained so
+  eval qa
+  never qa
+'''
+  obj Q
+    name: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  fun mkqo(t: ?String, ok: Bool) -> Q?
+    print("make?", t)
+    return none if not ok
+    Q(name: +t)
+
+  fun die() -> Never
+    panic("die")
+
+  fun nested(qa: ?Q, qb: ?Q, c: Bool, d: Bool) -> Q
+    +((seeq(qa) if d else seeq(qb)) if c else mkq("n"))
+
+  fun elseif(qa: ?Q, qb: ?Q, c: Bool, d: Bool) -> Q
+    +(seeq(qa) if c and d else seeq(qb) if c else mkq("n"))
+
+  fun early(o: ?(Q?)) -> Q
+    j = +(o ?? return mkq("r"))
+    print("kept", j.name)
+    j
+
+  fun opt(c: Bool, d: Bool) -> Q?
+    +(mkqo("m", d) if c else none)
+
+  fun unwrap(o: ?(Q?)) -> Q?
+    x = +(o?)
+    print("got", x.name)
+    x
+
+  fun chained(o: ?(Q?), p: ?(Q?), qb: ?Q) -> Q
+    +(o ?? p ?? seeq(qb))
+
+  fun never(qa: ?Q, c: Bool) -> Q
+    +(seeq(qa) if c else die())
+
+  sub main()
+    qa = Q(name: String("qa"))
+    qb = Q(name: String("qb"))
+    some: Q? = Q(name: String("so"))
+    nothing: Q? = none
+    for c in [true, false]
+      for d in [true, false]
+        print("c", c, "d", d)
+        print("nested", nested(?qa, ?qb, c, d).name)
+        print("else if", elseif(?qa, ?qb, c, d).name)
+        print("early", early(?some if c else ?nothing).name)
+        if opt(c, d) as v
+          print("opt", v.name)
+        else
+          print("opt none")
+        if unwrap(?some if d else ?nothing) as u
+          print("unwrapped", u.name)
+        else
+          print("unwrapped none")
+        print("chained", chained(?nothing if c else ?some, ?some if d else ?nothing, ?qb).name)
+        print("never", never(?qa, true).name)
+
 # The clone is made once, of the value chosen: around the `if` for the
 # whole spelling (and "`+` over a mixed join clones the value it gives",
 # above), inside each branch for the per-branch one.
