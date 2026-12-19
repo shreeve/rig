@@ -832,10 +832,9 @@ pub fn finishBinds(self: *Checker) Error!void {
         // The function's last statement gives its value back.
         const stmts = b.body.items();
         if (b.gives and stmts.len > 1 and mentions(self, stmts[stmts.len - 1], names.items)) leaves = true;
-        // A name a lowering declares (a chain's) is past the source.
         const outside = leaves or for (names.items) |sym| {
             const at = self.sema.symbols.items[sym].decl_pos;
-            if (at < self.source.len and (at < b.lo or at >= b.hi)) break true;
+            if (!lowered(self, sym) and (at < b.lo or at >= b.hi)) break true;
         } else for (b.defers) |d| {
             if (mentions(self, d, names.items)) break true;
         } else false;
@@ -925,7 +924,15 @@ fn ownName(self: *const Checker, v: Var) ?SymbolId {
     const sym = v.sym orelse return null;
     if (sym >= self.sema.symbols.items.len) return null;
     const at = self.sema.symbols.items[sym].decl_pos;
-    return if (at >= self.fn_start and at < span(self, self.fn_body).end and at < self.source.len) sym else null;
+    return if (at >= self.fn_start and at < span(self, self.fn_body).end and !lowered(self, sym)) sym else null;
+}
+
+/// Whether a lowering declares `sym` (a chain's `chain source`, a
+/// `for`'s `for iterator`): past the source, or no name a program
+/// writes.
+fn lowered(self: *const Checker, sym: SymbolId) bool {
+    const s = self.sema.symbols.items[sym];
+    return s.decl_pos >= self.source.len or std.mem.findScalar(u8, s.name, ' ') != null;
 }
 
 /// Where a temporary is written (`at`, `len` bytes), and the statement

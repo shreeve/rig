@@ -890,3 +890,30 @@ test "notes bind first none before an inner holder pushed into an outer list fix
 
   sub main()
     print(f(true))
+
+fail "notes bind first none before a name the function gives back", /^a view of the temporary `mk\(\)` outlives its statement, which drops it$/, errors: 1
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  fun f() -> ?String
+    k = ?mk().name
+    k
+
+  sub main()
+    print(f())
+
+test "notes bind first none before a name the function gives back fixed", "made"
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  fun f() -> String
+    +mk().name
+
+  sub main()
+    print(f())
