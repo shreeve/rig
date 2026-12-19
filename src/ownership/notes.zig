@@ -755,15 +755,12 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
     const at = root.decl;
     // The binding goes on a line of its own above the statement's line,
     // which holds the temporary.
-    const found = stmtAround(self, self.fn_body, at, null, .{});
+    const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
     const stmt = found.stmt;
     if (stmt == .nil or !hoistable(self, stmt, at) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
-    // A view no var holds is the statement's value: the last statement
-    // gives it as its block's, past a name bound there.
-    if (holder == null) {
-        const stmts = found.block.items();
-        if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, stmt)) return "";
-    }
+    // A statement whose value is taken may give the view past a name
+    // bound in its block.
+    if (found.taken) return "";
     const block = stmtBlock(self, stmt);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and id < block) return "";
@@ -781,7 +778,7 @@ fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: [
 fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
     if (tail.len == 0 or !self.last_err_kept) return;
     const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
-    const found = stmtAround(self, self.fn_body, self.vars.items[l.root].decl, null, .{});
+    const found = stmtAround(self, self.fn_body, self.vars.items[l.root].decl, null, self.func.ret_ty != null, .{});
     const block = stmtBlock(self, found.stmt);
     var defers: std.ArrayList(Sexp) = .empty;
     for (self.scopes.items) |sc| {
@@ -796,8 +793,8 @@ fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
         }
     };
     try declared(self, headerOf(found.stmt), &holders);
-    const ext = extent(self, found.block);
-    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.lo, .hi = ext.hi, .body = self.fn_body, .defers = defers.items, .holders = holders.items });
+    const ext = span(self, found.block);
+    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .defers = defers.items, .holders = holders.items });
 }
 
 /// At the end of a function: each pending binding whose view a name
@@ -819,7 +816,7 @@ pub fn finishBinds(self: *Checker) Error!void {
         }
         const outside = leaves or for (names.items) |sym| {
             const at = self.sema.symbols.items[sym].decl_pos;
-            if (at < b.lo or at > b.hi) break true;
+            if (at < b.lo or at >= b.hi) break true;
         } else for (b.defers) |d| {
             if (mentions(self, d, names.items)) break true;
         } else false;
@@ -902,23 +899,41 @@ fn mentions(self: *const Checker, node: Sexp, names: []const SymbolId) bool {
     };
 }
 
-/// A statement and the block it is of.
-const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil };
+/// A statement, the block it is of, and whether its value is taken (as
+/// its block's, where that block's value is).
+const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil, taken: bool = false };
 
 /// The statement a binding of the value made at `pos` goes before: the
 /// innermost one in `node` around it that starts a line of a block
 /// written on lines of its own (not a postfix `if`'s, nor one after
 /// `else`), and its block; `best` for none. `owner` is the start of the
-/// line of the statement a block of `node` belongs to.
-fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, best: Found) Found {
+/// line of the statement a block of `node` belongs to; `taken`, whether
+/// `node`'s value is (a function body's is when it returns one).
+fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: bool, best: Found) Found {
     if (node != .list) return best;
     const block = node.isKind(.block);
-    for (node.items()) |c| {
-        const ext = extent(self, c);
-        if (ext.hi < ext.lo or pos < ext.lo or pos > ext.hi) continue;
-        const line = lineStart(self.source, ext.lo);
-        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..ext.lo], " \t").len == 0;
-        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, extent(self, node).lo), if (starts) .{ .stmt = c, .block = node } else best);
+    const items = node.items();
+    for (items, 0..) |c, i| {
+        // Its source: a statement's keyword (`if`, `match`) and a
+        // literal's bracket are no leaves of it.
+        const sp = span(self, c);
+        if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
+        const lo = sp.start;
+        const line = lineStart(self.source, lo);
+        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..lo], " \t").len == 0;
+        // A block's last statement gives its value; a loop's body gives
+        // none, and a branch gives the value of what it is a branch of.
+        const branch = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.arm);
+        const loop = node.isKind(.@"while") or node.isKind(.@"for") or node.isKind(.loop);
+        const takes = if (block)
+            taken and i == items.len - 1
+        else if (loop and c.isKind(.block))
+            false
+        else if (branch and (c.isKind(.block) or c.isKind(.arm)))
+            taken
+        else
+            true;
+        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, startOf(self, node)), takes, if (starts) .{ .stmt = c, .block = node, .taken = takes } else best);
     }
     return best;
 }
