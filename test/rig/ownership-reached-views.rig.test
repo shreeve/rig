@@ -278,9 +278,9 @@ test "reached view through a loop name over a read view", "4", release: true, wh
     print(q13d(?rs))
 
 fail "reached view rejected where the holder or a made value is still viewed", "50:3: cannot reassign `t` while a read view of it is still in use", "58:3: cannot reassign `rr` while a read view of it is still in use", "65:3: cannot reassign `rr` while a read view of it is still in use", "74:5: cannot change `il` while a read view of it is still in use", "79:12: a view of the temporary `mkr(\"abc\")` outlives its statement, which drops it; bind the value to a name first", "89:3: cannot reassign `rs` while a read view of it is still in use", errors: 6, whole: true
-  # The source the field views changes while the copy lives; an untyped
-  # `k = r.h` of a field that holds a view is a view of `rr` (SPEC
-  # "Views"); a result whose signature views its parameter; the List a
+  # The source the field views changes while the copy lives; `k = ?r.h`
+  # of a field that holds a view is a view of `rr` (SPEC "Views"; bare
+  # `k = r.h` copies it, as it copies); a result whose signature views its parameter; the List a
   # field views cleared in the loop over it; a view of a value made in the
   # statement stored in a field; and an owner replaced while a List holds
   # views of it.
@@ -334,7 +334,7 @@ fail "reached view rejected where the holder or a made value is still viewed", "
     t = mk("tt")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
-    k = r.h
+    k = ?r.h
     rr = RH(name: mk("b"), h: H(hv: ?t))
     print(k.hv, rr.name)
 

@@ -3231,7 +3231,7 @@ const Lowerer = struct {
         // (`v0.hv[1..]`), views what the field's view views (Core sentence
         // 4): it is a copy of that view too, not a view of the holder.
         const field_of_view = (k == .member and self.ctx.types.get(base.ty) == .read_view) or
-            (slice and base.field_of_view and self.declaresReadView(base.ty));
+            (slice and (base.field_of_view or try copiedThroughView(self, base, obj)) and self.declaresReadView(base.ty));
         return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
@@ -3291,7 +3291,7 @@ const Lowerer = struct {
         switch (kind) {
             // A field declared as a read view, reached through one, is a
             // copy of the view it holds (`storedCopy`).
-            .plain, .read_view => return try self.copyAs(p, p.ty, pos, storedCopy(p) and self.declaresReadView(p.ty)),
+            .plain, .read_view => return try self.copyAs(p, p.ty, pos, (storedCopy(p) and self.declaresReadView(p.ty)) or try copiedThroughView(self, p, e)),
             .write_view => {
                 // A write view read as its value copies what it reaches,
                 // a name, field, or element alike (Core s1, SPEC §7); a
@@ -5633,4 +5633,24 @@ fn sameErased(a: Sexp, b: Sexp) bool {
         .list => |l| b == .list and b.list.ptr == l.ptr,
         else => false,
     };
+}
+
+/// Whether a value read at place `p`, member path `e`, is a copy of views
+/// a holder reached through a read view holds (Core s7): each step a field
+/// of an object that copies, back to an object that is a read view
+/// (`k: H = r.h` of an `h: H` holding a `?String`, `r.h.hv`, and a slice
+/// of it), read through it alone (`Lowerer.storedCopy`'s conditions). Its pointer loans
+/// on the holder stand for what the holder holds (`core.Op.unpoint`), as
+/// for a field declared as a read view.
+fn copiedThroughView(self: *Lowerer, p: Place, e: Sexp) Error!bool {
+    if (p.via != .read or p.carry or p.under_write or p.handle) return false;
+    var m = e;
+    while (m.isKind(.member)) {
+        const obj = ir.get(m, .object);
+        const ot = try self.typeOf(obj);
+        if (self.ctx.types.get(ot) == .read_view) return true;
+        if (!(try self.kinds.of(ot)).kind.copies()) return false;
+        m = obj;
+    }
+    return false;
 }

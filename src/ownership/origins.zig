@@ -162,7 +162,9 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 /// carries of `obj`, the value of that view. A field declared as a read
 /// view (`?T`, `[]T`, `?String`, or an optional of one, `viewFieldOfView`)
 /// holds a copy of a view, which counts as that view, not as a view of
-/// its holder (Core sentence 7).
+/// its holder (Core sentence 7); so does a field whose value copies, read
+/// as a value (`k: H = r.h` of an `h: H` that holds a `?String`): its
+/// views are copies of views the holder holds (`copiedThroughView`).
 ///
 /// Each read loan of `obj` on a var of this function is on a value that
 /// may hold what the view views (`carry`). Any view stored in that value's
@@ -173,7 +175,7 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 /// A loan the field is not read through (on the caller's value, a write
 /// view, a binding, or a frame) stays as it is.
 pub fn storedThroughView(self: *Checker, e: Sexp, obj: Value) Error!Value {
-    if (obj.loans.len == 0 or !viewFieldOfView(self, e)) return obj;
+    if (obj.loans.len == 0 or !copiedThroughView(self, e)) return obj;
     var out: std.ArrayList(Loan) = .empty;
     for (obj.loans) |l| {
         if (l.ext or l.frame or l.deref or l.kind != .read or l.root >= self.vars.items.len) {
@@ -192,6 +194,17 @@ pub fn viewFieldOfView(self: *const Checker, e: Sexp) bool {
     if (!e.isKind(.member) or !onReadView(self, e)) return false;
     const object_ty = types.exprType(self, ir.get(e, .object)) orelse return false;
     return sema.fieldDeclaresReadView(self.sema, object_ty, types.text(self, ir.Member.name(e)));
+}
+
+/// Whether member `e`, read as a value through a read view, is a copy of
+/// views its holder holds (`storedThroughView`): a field declared as a
+/// read view (`viewFieldOfView`), or one whose value copies, plain data
+/// and read views (`sema.copies`). A copy holds no view of the holder: a
+/// value that views itself is rejected where it is made.
+fn copiedThroughView(self: *const Checker, e: Sexp) bool {
+    if (viewFieldOfView(self, e)) return true;
+    if (!e.isKind(.member) or !onReadView(self, e)) return false;
+    return sema.copies(self.sema, types.exprType(self, e) orelse return false) == .yes;
 }
 
 /// Whether the object of member `e` is a read view (`?T`).

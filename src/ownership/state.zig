@@ -374,6 +374,10 @@ pub const FnCtx = struct {
     /// and where the body first returns such a value.
     generic: sema.ParamMask = 0,
     generic_returned_at: ?u32 = null,
+    /// A parameter taken by value that holds a type parameter was read
+    /// (`generic.paramHeld`): what a var holds of it is followed through
+    /// the loans on that var (`generic.taintHeld`).
+    held_by_value: bool = false,
     /// Where the body first stores a value of a type parameter's type in
     /// what each parameter leads to, past the parameter itself
     /// (`noteGenericStore`).

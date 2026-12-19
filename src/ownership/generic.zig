@@ -633,19 +633,90 @@ pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
 
 /// The parameters `loans` are on, but for var `into`'s own, may be
 /// returned or stored wherever a value of a type parameter's type is
-/// (`taintGeneric`).
+/// (`taintGeneric`); so may a parameter taken by value whose value a var
+/// a loan is on holds (`taintHeld`).
 fn taintLoans(self: *Checker, loans: []const Loan, into: ?VarId) void {
-    for (loans) |l| if (l.root != into) if (origins.paramOf(self, l)) |i| {
-        self.func.generic |= sema.paramBit(i);
-        if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
+    for (loans) |l| if (l.root != into) {
+        if (origins.paramOf(self, l)) |i| {
+            self.func.generic |= sema.paramBit(i);
+            if (heldByValue(self, l)) continue;
+            if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
+        } else if (self.func.held_by_value) taintHeld(self, l.root, 0);
     };
 }
 
+/// The parameters taken by value whose values var `id` holds
+/// (`heldByValue`), itself or through the vars its loans are on (a `T`
+/// bound in place in what `l = <mk` holds), may be returned or stored
+/// wherever a value of a type parameter's type is.
+fn taintHeld(self: *Checker, id: VarId, depth: u8) void {
+    if (depth >= 16 or id >= self.flows.items.len) return;
+    for (self.flows.items[id].loans) |h| {
+        if (h.root == id) continue;
+        if (heldByValue(self, h)) {
+            if (origins.paramOf(self, h)) |i| self.func.generic |= sema.paramBit(i);
+        } else if (origins.paramOf(self, h) == null) taintHeld(self, h.root, depth + 1);
+    }
+}
+
+/// The value of var `id`, a parameter taken by value of a type that
+/// holds a type parameter, which may hold views in an instance: an
+/// external loan on itself (`heldByValue`), as one whose type may carry a
+/// loan holds from its binding (`transfer.bindParam`). A parameter is
+/// never assigned, so that is all it holds.
+pub fn paramHeld(self: *Checker, id: VarId) Value {
+    const loans = self.arena().alloc(Loan, 1) catch {
+        if (self.vars.items[id].param_index) |i| self.func.generic |= sema.paramBit(i);
+        return .{};
+    };
+    loans[0] = .{ .root = id, .kind = .read, .pos = self.vars.items[id].decl, .ext = true };
+    self.func.held_by_value = true;
+    return .{ .loans = loans };
+}
+
+/// Whether `l` is what a parameter taken by value, of a type that holds
+/// a type parameter, holds from its caller (`paramHeld`): an
+/// external loan on the parameter, which goes where the parameter's value
+/// goes, and is taken where a value of a type parameter's type is read
+/// out of what holds it (`genericValue`, `taintGeneric`), not where the
+/// value only moves (`l = <mk`).
+pub fn heldByValue(self: *const Checker, l: Loan) bool {
+    if (!l.ext or l.root >= self.vars.items.len) return false;
+    const v = self.vars.items[l.root];
+    return v.kind == .param and v.ref == .none and genericType(self, v.ty);
+}
+
+/// The value of a var of a type that holds a type parameter
+/// (`genericType`), whose `loans` are its flow's: what its binding views
+/// (a match payload's view of the matched value) is taken here
+/// (`taintGeneric`), and what a parameter taken by value holds
+/// (`heldByValue`) goes on with the value.
+pub fn genericValue(self: *Checker, loans: []const Loan) Value {
+    var held: usize = 0;
+    for (loans) |l| {
+        if (heldByValue(self, l)) held += 1 else taintLoans(self, &.{l}, null);
+    }
+    if (held == 0) return .{};
+    if (held == loans.len) return .{ .loans = loans };
+    const out = self.arena().alloc(Loan, held) catch {
+        taintLoans(self, loans, null);
+        return .{};
+    };
+    var i: usize = 0;
+    for (loans) |l| if (heldByValue(self, l)) {
+        out[i] = l;
+        i += 1;
+    };
+    return .{ .loans = out };
+}
+
 /// No loans, for a value of `ty` that carries none, after `v`'s reach
-/// it (`taintGeneric`).
+/// it (`taintGeneric`), but for what a parameter taken by value holds
+/// (`heldByValue`), which a name the value is bound or assigned to keeps
+/// (`l = <mk`): it is taken where something is read out of that name.
 pub fn taintedNone(self: *Checker, ty: ?TypeId, v: Value) []const Loan {
-    taintGeneric(self, ty, v);
-    return &.{};
+    if (v.loans.len == 0 or !genericType(self, ty)) return &.{};
+    return genericValue(self, v.loans).loans;
 }
 
 /// The body stores, at `pos`, a value whose type mentions a type

@@ -4,7 +4,7 @@
 # review's M1, probes g13, g05, g09, g10, r01, r02), beside the controls
 # it already rejected (g08, r03, r04) and the shapes both accept.
 
-fail "oracle return of a match binding through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a view of a local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `lv = ?l` views the local `l`, so `v`, which `match lv.o` binds where
   # it stands, views `l` too: returning it outlives `l` (Core s3, s7).
   #
@@ -29,7 +29,7 @@ fail "oracle return of a match binding through a view of a local", "cannot retur
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a view of a branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a view of a branch", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `?(a if c else ?l).o` may be `l`'s, so `v` may view the local `l`.
   #
   # oracle: pick reject C5
@@ -52,7 +52,7 @@ fail "oracle return of a match binding through a view of a branch", "cannot retu
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a branch of views", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a branch of views", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `(?a if c else ?l).o`, each leaf a view: the same as `?(a if c else ?l).o`.
   #
   # oracle: pick reject C5
@@ -75,7 +75,7 @@ fail "oracle return of a match binding through a branch of views", "cannot retur
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`", errors: 2
+fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", errors: 1
   # The result is `(?T)?`: the view inside the optional is still of `l`.
   #
   # oracle: pick reject C5
@@ -98,7 +98,7 @@ fail "oracle return of a match binding as an optional view", "cannot return a vi
     y: W[String] = W(o: .some(v: String("b")))
     print(pick(?x, <y) ?? "none")
 
-fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # Both leaves are `?l`.
   #
   # oracle: pick reject C5
@@ -121,7 +121,7 @@ fail "oracle return of a match binding through a branch of one local", "cannot r
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a call", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `getw(?l).o` is reached through the view of `l` the call returns.
   #
   # oracle: pick reject C5
@@ -147,7 +147,7 @@ fail "oracle return of a match binding through a call", "cannot return a view of
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding through a viewed call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a viewed call", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `?getw(?l).o`: the same, marked.
   #
   # oracle: pick reject C5
@@ -173,7 +173,7 @@ fail "oracle return of a match binding through a viewed call", "cannot return a 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 3
   # The `match` as the returned value: its arm's `v` leaves by the
   # `return` as `return v` does. (The compiler also reads the arm's bare
   # `v` as a copy of a `T`.)
@@ -199,7 +199,7 @@ fail "oracle return of a match value through a view of a local", "cannot return 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 3
   # The `match` as the body's last value.
   #
   # oracle: pick reject C5
@@ -223,7 +223,7 @@ fail "oracle return of a match binding as the last value", "cannot return a view
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding in a nested branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding in a nested branch", "cannot return a view of `l`, which belongs to this function", errors: 1
   # oracle: pick reject C5
   enum Opt[T]
     some(v: T)
@@ -295,7 +295,7 @@ fail "oracle return of a match binding through a call, not generic", "cannot ret
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding kept in a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding kept in a local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `k = v` keeps the view `v` is, and `return k` returns it.
   #
   # oracle: pick reject C5
