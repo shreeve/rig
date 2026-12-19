@@ -965,3 +965,52 @@ test "oracle return of a parameter's view kept in a local, as one of several res
   z = String("z")
   p, q = pick(?x, ?z)
   print(p, q)
+
+fail "oracle return of a match binding put into a Map", "`m.put(1, v)` keeps a view of `v` in what `put` stores; write `!m.put(1, ?v)`", errors: 1
+  # `put`'s value, `V`, is a `?T` in a `Map[Int, ?T]`: the bare binding
+  # goes as its view, as a push's does.
+  #
+  # oracle: pick reject C5
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T, mk: W[T]) -> Map[Int, ?T] from a, d
+    l = <mk
+    lv = ?l
+    m: Map[Int, ?T] = Map()
+    match lv.o
+      .some(v) => !m.put(1, v)
+      .nothing => !m.put(1, d)
+    m
+
+  sub main()
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    print(pick(?x, ?z, <y).get(1) ?? "none")
+
+test "oracle return of a match binding of a parameter's view put into a Map", "a z"
+  # oracle: pick accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  fun pick[T](a: ?W[T], d: ?T) -> Map[Int, ?T] from a, d
+    lv = a
+    m: Map[Int, ?T] = Map()
+    match lv.o
+      .some(v) => !m.put(1, ?v)
+      .nothing => !m.put(1, d)
+    m
+
+  x: W[String] = W(o: .some(v: String("a")))
+  y: W[String] = W(o: .nothing)
+  z = String("z")
+  print(pick(?x, ?z).get(1) ?? "none", pick(?y, ?z).get(1) ?? "none")
