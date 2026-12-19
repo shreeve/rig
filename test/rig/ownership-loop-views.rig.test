@@ -3005,7 +3005,7 @@ test "loop view kept through an inner loop's element of a matrix", release: true
   5
   5 50
   60
-  3520
+  7040
 '''
   # A view of a name an inner loop binds of the element views the slot:
   # `for row in grid` / `for x in row` / `k = ?x` reads `row` where it
@@ -3076,3 +3076,106 @@ test "loop view kept through an inner loop's element of a matrix", release: true
   sub main()
     t = nb_bare() + nb_view() + nb_big() + nb_part()
     print(t)
+
+fail "loop view through an inner loop's element rejected where the matrix changes, ends, or leaves", "25:3: cannot assign to `grid[0][0]` while a read view of `grid` is still in use", "38:9: cannot assign to `grid[0][0]` while a read view of `grid` is still in use", "51:5: cannot assign to `grid[1][1]` while a read view of `grid` is still in use", "64:3: cannot reassign `grid` while a read view of it is still in use", "77:17: `grid` is dropped here, at the end of its scope, while a read view of it is still in use", "85:14: cannot return a view of `grid`, which belongs to this function", "93:14: cannot return a view of `grid`: a parameter taken by value belongs to this function and ends with it; take `grid: ?[2][3]Int` to return a view of the caller's value", errors: 7, whole: true
+  # The inner loop's element views `grid`: every write of `grid` while
+  # `k` lives, its end, and a return of `k` are rejected, bare as `?`.
+  # oracle: r_write_after reject C4
+  # oracle: r_write_inner reject C4
+  # oracle: r_write_row reject C4
+  # oracle: r_reassign reject C4
+  # oracle: r_scope reject C5
+  # oracle: r_ret reject C5
+  # oracle: r_param_ret reject C6
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun r_write_after() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    grid[0][0] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_write_inner() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+          grid[0][0] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_write_row() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+      grid[1][1] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_reassign() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    grid = [[7, 7, 7], [7, 7, 7]]
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_scope(n: Int) -> Int
+    z = 0
+    k: ?Int = ?z
+    if n > 0
+      grid = [[1, 2, 3], [4, 5, 6]]
+      for row in grid
+        for x in row
+          if x == 5
+            k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_ret(zk: ?Int) -> ?Int from zk
+    grid = [[1, 2, 3], [4, 5, 6]]
+    k: ?Int = zk
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    k
+
+  called fun r_param_ret(grid: [2][3]Int, zk: ?Int) -> ?Int from zk
+    k: ?Int = zk
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    k
+
+  sub main()
+    z = 0
+    print(r_write_after() + r_write_inner() + r_write_row() + r_reassign() + r_scope(1), r_ret(?z), r_param_ret([[1, 2, 3], [4, 5, 6]], ?z))

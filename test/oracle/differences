@@ -27,8 +27,6 @@ test/reject/probes/R15-p-m2.rig main prod-rejects prod-strict `w = !s.arr[..]` v
 test/reject/probes/review-step45-g09_repoint_closure.rig main prod-rejects prod-strict `w = !n` while `f = |!w| ...` holds a write view of `m`, what `w` saw
 test/behavior/ownership/last_use_of_a_write_view_re-pointed_while_a_closure_holds_what_it_saw.rig main prod-rejects prod-strict `w = !n` while `f = |!w| ...` holds a write view of `m`, what `w` saw
 
-# A header subject of plain data, which copies (Core s1).
-
 # A generic body that reads `if o as v` of a `T?` where it stands copies
 # no `T` (Core s1), so an instance at an owner is sound; the compiler's
 # emitted body copies the payload, and it rejects the instance, and
