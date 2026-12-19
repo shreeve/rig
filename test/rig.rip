@@ -992,7 +992,7 @@ bodyAt = (c, file, line, col) ->
   "#{at}:#{col - shift}"
 
 # A message that may offer a fix: code after a word that offers it, a
-# temporary to bind, or a join's fixes (test/hints.py's OFFER, widened).
+# temporary to bind, or a join's fixes (test/hints.py's VERB, widened).
 hintOffer = /(?:\b(?:write|Write|use|declare the place|it is written|did you mean|name it|remove the|bind|with)\b|: |, )\s?`|to a name first|` may give /
 
 checkFail = (c) ->

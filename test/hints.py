@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""test/hints.py RIG FILE [--case NAME] [--run EXPECT] [--list] [--show]:
-every fix an error's message offers compiles.
+"""test/hints.py RIG FILE [--case NAME] [--allow FILE] [--run EXPECT]
+[--list] [--show], or RIG --count TREE[,TREE] [--allow FILE]: every fix
+an error's message offers compiles.
 
 A message offers a fix as backticked code after a word that offers it
 (`write`, `use`, `declare the place`, `bind`, ...), after a clause that
@@ -19,13 +20,18 @@ fixes (and when that new error offers a fix of its own, the report says
 whether the two compile together). A fix that only uncovers a second,
 real conflict elsewhere is not wrong: it is `exposed`.
 
-Offered code that is no fix of its own (a template with `...`, a
-placeholder, or a fix that names what the program does not), a row's code no one edit applies (`none`), and a fix whose
-place cannot be found (`unplaced`) are counted, and listed with --list;
-none passes as checked. A wrong fix fails unless test/hints-allow lists
-it: a line of `CASE<TAB>FIX<TAB>REASON`, CASE as --case names it
-(`AREA: name`). The exact fixes of the fix-it table are applied by
-test/rig.rip's `checkFixesApply`, and only counted here.
+Offered code that is no fix of the program (a template with `...`, a
+lone sigil, or a placeholder it does not have: `?T`, `!c.set(v)`), a
+row's code no one edit applies (`none`), and a fix whose place cannot
+be found (`unplaced`) are listed with --list, and counted by --count
+against the record in test/hints-allow, which no count may pass. If rig
+crashes on a fixed program, the fix is wrong. A wrong fix fails unless
+test/hints-allow lists it: a line of `CASE<TAB>FIX<TAB>CLASS: REASON`,
+CASE as --case names it (`AREA: name`), CLASS `hint` (the hint is bad)
+or `tool` (this tool cannot apply it). A line out of that form, listed
+twice, or whose fix is no longer wrong fails too. The exact fixes of
+the fix-it table are applied by test/rig.rip's `checkFixesApply`, and
+only counted here.
 
 With --run, each fix that compiles must also run sanitizer-clean, in
 debug and with --release, and print EXPECT; --show prints each fix's
@@ -69,9 +75,37 @@ def offered(msg):
     return out
 
 
-# Code that is no fix of its own: a template, a placeholder (`?T`,
-# `(!T)?`, `Type.x`, `value`), a lone sigil or keyword.
-TEMPLATE = re.compile(r'\.\.\.|…|^[?!*^~<+&]*\(?[?!*^~]*\[?\]?[A-Z]\)?\??$|^[?!*^~<+>&%-]+$|^(catch|not|and|or|raw|pub|else)$|\b(Type|value|key)\b')
+# Code that is no fix of its own: a template (`...`), a lone sigil or
+# keyword; or code that names a placeholder the program does not have
+# (`?T`, `!c.set(v)`, `Type.x`, `value`, a name of a letter or two).
+TEMPLATE = re.compile(r'\.\.\.|…|^[?!*^~<+>&%-]+$|^(catch|not|and|or|raw|pub|else)$')
+PLACEHOLDER = re.compile(r'[A-Z]|[a-z]{1,2}|Type|value|key')
+KEYWORDS = set('if else for in as match matches and or not fun sub obj enum error api type use pub return break '
+               'loop while catch keeps from raw true false none self add extern then'.split())
+
+
+def template(code, src, at):
+    """Is `code`, offered at line `at` of the program `src` (its lines), no
+    fix of it? It is when it is a template, or names a placeholder the fix
+    does not bind and the program does not have: a capital letter that
+    names no type it declares, a short name the declaration around line
+    `at` does not use by then. Never when it is a sigil on a name, which
+    names a place (`+h`, as the message wrote it)."""
+    if TEMPLATE.search(code):
+        return True
+    if re.fullmatch(r'[?!*^~<+>&]*[a-z_]\w*', code):
+        return False
+    top = [i for i, l in enumerate(src[:at]) if l[:1].strip() and not l.startswith('#')]
+    around = '\n'.join(re.sub(r'"[^"]*"|#.*', '', l) for l in src[top[-1] if top else 0:at])
+    word = lambda w, text: re.search(rf'(?<![\w.]){w}\b', text)
+    # The names the fix binds: before its `=`, after `as` or `for`, in a
+    # closure's bars, and a parameter's or field's name before its `:`.
+    binds = re.findall(r'^([\w, ]+?) *=(?!=)|\bas (\w+(?:, \w+)*)|\bfor (\w+(?:, \w+)*) in\b|\|([\w, ]+)\||\b(\w+): ', code)
+    bound = {w for g in binds for part in g for w in re.findall(r'\w+', part)}
+    return any(PLACEHOLDER.fullmatch(w) and w not in bound and w not in KEYWORDS
+               and not (re.search(rf'^(?:pub )?(?:obj|enum|type|api|error) {w}\b', '\n'.join(src), re.M) if w[0].isupper() else word(w, around))
+               for w in re.findall(r'(?<![\w.])[A-Za-z_]\w*', re.sub(r'"[^"]*"', '""', code)))
+
 
 # Each row: the phrasing (a pattern over the message, its code in named
 # groups) and the way it is applied. The first row that finds a fix reads
@@ -88,6 +122,7 @@ ROWS = [
     (r'exchange it(?: instead)?: `(?P<code>[^`]+)`', 'none'),
     (r'(?:unwrap it|take (?:the value|the handle|it) out) first, `(?P<code>[^`]+)`(?:,? (?:and|then) (?:use|match) `(?P<then>[^`]+)`)?', 'none'),
     (r'write a loop that [^`]*`(?P<code>[^`]+)`', 'none'),
+    (r'`(?P<code>if [?!]?[\w.]+ as \w+)`$', 'none'),  # the block moves under it
     # A temporary bound first, the binding given; or named by the message.
     (r'bind it to a name first: `(?P<bind>\w+ = [^`]+)`, then `(?P<fix>[^`]+)`', 'bind'),
     (r'bind `(?P<temp>[^`]+)` to a name first', 'bind'),
@@ -124,18 +159,14 @@ def fixes(msg):
             taken.update(spans)
             g = {k: v for k, v in m.groupdict().items() if v is not None}
             code = shown(how, g)
-            if how == 'none' or (how not in ('join', 'remove') and TEMPLATE.search(code)):
-                skipped.append(('none' if how == 'none' else 'template', code))
+            if how == 'none':
+                skipped.append(('none', code))
             else:
                 out.append((how, g))
     for s, e in offered(msg):
         if (s, e) in taken:
             continue
-        code = msg[s + 1:e - 1]
-        if TEMPLATE.search(code):
-            skipped.append(('template', code))
-        else:
-            out.append(('expr', {'code': code}))
+        out.append(('expr', {'code': msg[s + 1:e - 1]}))
     return out, skipped
 
 
@@ -410,14 +441,21 @@ def apply_join(lines, at, g):
     return lines, rows
 
 
+class Crash(Exception):
+    """rig check ended outside 0 and 1 (a signal, a panic) or gave no verdict."""
+
+
 def check(rig, path):
     """The errors of `path`'s check in its own file, as (line, col, text),
     and those that carry an exact fix of the fix-it table."""
     r = subprocess.run([rig, 'check', '--fixes=json', path], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    last = (r.stderr.strip().splitlines() or ['?'])[-1]
+    if r.returncode not in (0, 1):
+        raise Crash(f'exit {r.returncode}: {last}')
     try:
         d = json.loads(r.stdout)
     except ValueError:
-        return [(0, 0, 'no verdict: ' + (r.stderr.strip().splitlines() or ['?'])[-1])], []
+        raise Crash(f'no verdict: {last}')
     mine = lambda e: os.path.basename(e['file']) == os.path.basename(path) and 'never read' not in e['message']
     errors = [(e['line'], e['col'], e['message']) for e in d['errors'] + d['fixes'] if mine(e)]
     exact = {(f['line'], f['col'], f['message']) for f in d['fixes'] if f['edits'] and mine(f)}
@@ -433,11 +471,13 @@ def column_map(old, new):
     return out
 
 
-def judge(src, lines, edit, at, col, msg, before, after, named=()):
+def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=()):
     """('wrong', the error) for a fix that draws an error where it wrote,
     at the error's own place, or on the error's line where it rewrote none
-    of it, or that names a name the fix binds (`named`), or that leaves the
-    error it fixes; ('exposed', one) for an error only elsewhere; else ('ok', '')."""
+    of it, or that names a name the fix binds (`named`), or that uses or
+    drops after its move a name the fix moves (`takes`: `<b`, then `b`
+    used again), or that leaves the error it fixes; ('exposed', one) for
+    an error only elsewhere; else ('ok', '')."""
     moved = {}
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, src, lines, autojunk=False).get_opcodes():
         for k in range(i2 - i1):
@@ -469,7 +509,9 @@ def judge(src, lines, edit, at, col, msg, before, after, named=()):
     if sum(t == msg and (l == own or l in edit) for l, _, t in after) >= sum(t == msg and moved.get(l, l) == own for l, _, t in before):
         return 'wrong', f'{own}: leaves its error'
     fresh = [e for e in after if e not in was]
-    mine = [e for e in fresh if here(e[0], e[1]) or any(re.search(f'`[^`]*\\b{n}\\b', e[2]) for n in named)]
+    after_move = lambda t: re.match(r'(?:use of|cannot drop) `(\w+)` after (?:move|it was moved)', t)
+    mine = [e for e in fresh if here(e[0], e[1]) or any(re.search(f'`[^`]*\\b{n}\\b', e[2]) for n in named)
+            or after_move(e[2]) and after_move(e[2]).group(1) in takes]
     if mine:
         return 'wrong', '%d:%d: %s' % mine[0]
     if fresh:
@@ -477,20 +519,10 @@ def judge(src, lines, edit, at, col, msg, before, after, named=()):
     return 'ok', ''
 
 
-def allowed(case):
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hints-allow')
-    out = set()
-    if case and os.path.exists(path):
-        for line in open(path):
-            f = line.rstrip('\n').split('\t')
-            if len(f) == 3 and f[0] == case:
-                out.add(f[1])
-    return out
-
-
-def offers(before, exact):
+def offers(before, exact, src):
     """Each fix the errors offer, once: (line, col, msg, how, g), or with
-    `how` 'none' or 'template' and `g` the code, for one that is no edit."""
+    `how` 'none' or 'template' and `g` the code, for one that is no edit
+    or no fix of the program `src` (its lines)."""
     seen = set()
     for at, col, msg in before:
         if (at, col, msg) in exact:
@@ -502,17 +534,41 @@ def offers(before, exact):
             key = (at, how, shown(how, g))
             if key not in seen:
                 seen.add(key)
-                yield at, col, msg, how, g
+                if how not in ('join', 'remove') and template(shown(how, g), src, at):
+                    yield at, col, msg, 'template', shown(how, g)
+                else:
+                    yield at, col, msg, how, g
 
 
-RECORD = re.compile(r'^# record: unplaced (\d+), none (\d+)$', re.M)
+RECORD = re.compile(r'^# record: unplaced (\d+), none (\d+), template (\d+)$', re.M)
+ALLOW = re.compile(r'([^\t]+)\t([^\t]+)\t(?:hint|tool): [^\t]*\S[^\t]*')
+
+
+def allow_lines(path, case=None):
+    """The allowlist's lines (of `case`, else all), as {(case, fix): line},
+    and its faults: a line out of its form, with no class (`hint:` or
+    `tool:`) or reason, or a case and fix listed twice."""
+    out, bad = {}, []
+    for n, line in enumerate(open(path) if os.path.exists(path) else [], 1):
+        line = line.rstrip('\n')
+        if not line.strip() or line.startswith('#') or case is not None and line.split('\t')[0] != case:
+            continue
+        m = ALLOW.fullmatch(line)
+        if not m:
+            bad.append(f'{path}:{n}: not CASE<TAB>FIX<TAB>hint:|tool: REASON')
+        elif m.groups() in out:
+            bad.append(f'{path}:{n}: lists {m[1]!r} and `{m[2]}` again (line {out[m.groups()]})')
+        else:
+            out[m.groups()] = n
+    return out, bad
 
 
 def count(rig, tree, allow):
     """The ratchet on the fixes no one checks: over every rejected program
     of the trees (`tree`, comma-separated: the mirror's, the docs'), the fixes the tool cannot place and those that are no one
-    edit, against the record `allow` holds. Either count above its record
-    fails; below it, the record is lowered in the same change."""
+    edit and those no fix of the program (templates), against the record
+    `allow` holds. A count off its record fails (one below it is lowered in
+    the same change), as does a line of `allow` out of its form."""
     paths = []  # an area's programs: `name.rig`, or `name/main.rig` of several modules
     for area in sorted(e.path for t in tree.split(',') if os.path.isdir(t) for e in os.scandir(t) if e.is_dir()):
         for e in sorted(os.scandir(area), key=lambda e: e.name):
@@ -521,41 +577,48 @@ def count(rig, tree, allow):
     def one(path):
         src = open(path).read().split('\n')
         n = collections.Counter()
-        for at, col, msg, how, g in offers(*check(rig, path)):
-            if how == 'none':
-                n['none'] += 1
-            elif how != 'template' and apply(src, at, col - 1, how, g, msg) is None:
+        for at, col, msg, how, g in offers(*check(rig, path), src):
+            if how in ('none', 'template'):
+                n[how] += 1
+            elif apply(src, at, col - 1, how, g, msg) is None:
                 n['unplaced'] += 1
         return n
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('HINTS_JOBS', '4'))) as pool:
         got = sum(pool.map(one, paths), collections.Counter())
-    rec = RECORD.search(open(allow).read())
-    want = dict(unplaced=int(rec.group(1)), none=int(rec.group(2))) if rec else {}
-    print(f'{len(paths)} programs: unplaced {got["unplaced"]}, none {got["none"]}')
+    kinds = ('unplaced', 'none', 'template')
+    print(f'{len(paths)} programs: ' + ', '.join(f'{k} {got[k]}' for k in kinds))
+    _, bad = allow_lines(allow)
+    for b in bad:
+        print('FAIL ' + b)
+    rec = RECORD.search(open(allow).read()) if os.path.exists(allow) else None
     if not rec:
-        print(f'FAIL no `# record: unplaced N, none N` line in {allow}')
+        print(f'FAIL no `# record: unplaced N, none N, template N` line in {allow}')
         sys.exit(1)
-    bad = [k for k in ('unplaced', 'none') if got[k] != want[k]]
-    for k in bad:
+    want = dict(zip(kinds, map(int, rec.groups())))
+    off = [k for k in kinds if got[k] != want[k]]
+    for k in off:
         print(f'FAIL {k}: {got[k]}, ' + (f'above the record, {want[k]}' if got[k] > want[k] else f'below the record, {want[k]}: lower it in {allow}'))
-    sys.exit(1 if bad else 0)
+    sys.exit(1 if bad or off else 0)
 
 
 def main():
     args = sys.argv[1:]
     opt = lambda k: args[args.index(k) + 1] if k in args else None
+    allow_path = opt('--allow') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hints-allow')
     if '--count' in args:
-        count(args[0], opt('--count'), opt('--record') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'hints-allow'))
+        count(args[0], opt('--count'), allow_path)
     rig, path = args[0], args[1]
     expect = opt('--run')
     expect = expect.encode().decode('unicode_escape') if expect is not None else None
     case, listing, showing = opt('--case'), '--list' in args, '--show' in args
-    allow = allowed(case)
-    src = open(path).read().split('\n')
+    listed, bad = allow_lines(allow_path, case) if case else ({}, [])
+    allow = {fix: n for (_, fix), n in listed.items()}
+    text = open(path).read()
+    src = text.split('\n')
     before, exact = check(rig, path)
     counts = dict.fromkeys(('applied', 'ok', 'wrong', 'allowed', 'exposed', 'unplaced', 'none', 'template', 'exact'), 0)
     counts['exact'] = len(exact)
-    items, bad = [], []
+    items, used = [], set()
     work = tempfile.mkdtemp(prefix='rig-hints-')
     try:
         # A multi-module test's directory comes along, for the modules it
@@ -576,54 +639,62 @@ def main():
                 out.write('\n'.join(lines))
             if showing:
                 print(f'# {at}:{col} {shown(how, g)}\n' + '\n'.join(f'  {r}: {lines[r - 1]}' for r in sorted(edit)))
-            after, _ = check(rig, target)
+            try:
+                after, _ = check(rig, target)
+            except Crash as e:
+                return lines, [], ('crash', str(e))
             named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'^(\w+) =', g.get('bind', ''))
-            return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named)
+            takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
+            return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes)
 
-        for at, col, msg, how, g in offers(before, exact):
-                if how in ('none', 'template'):
-                    counts[how] += 1
-                    items.append((how, f'{at}:{col}', g, '', msg))
-                    continue
-                done = attempt(src, before, at, col, how, g, msg)
-                if done is None:
-                    counts['unplaced'] += 1
-                    items.append(('unplaced', f'{at}:{col}', shown(how, g), '', msg))
-                    continue
-                counts['applied'] += 1
-                lines, after, (verdict, why) = done
-                # A name of a letter or two the fix brings, unbound where it
-                # goes, is a placeholder (`!c.set(v)`, `Wrap[T]`): the fix is a
-                # template. One the message binds (`t = ...`) or says to import
-                # (`a.Deep.timeout`) is not.
-                unbound = re.match(r'\d+:\d+: use of unbound (?:name|type) `(\w{1,2})`', why)
-                if verdict == 'wrong' and unbound and unbound.group(1) in names(shown(how, g)) \
-                        and not re.search(f'`{unbound.group(1)} = |import `{unbound.group(1)}`', msg):
-                    verdict = 'template'
-                # A new error where the fix wrote that offers a fix of its
-                # own: say whether the two together compile.
-                if verdict == 'wrong' and not why.endswith('leaves its error'):
-                    l, c, t = why.split(':', 2)
-                    nxt = next(iter(fixes(t.strip())[0]), None)
-                    if nxt is not None:
-                        then = attempt(lines, after, int(l), int(c), *nxt, t.strip())
-                        if then is not None and then[2][0] == 'ok':
-                            why += f' (it compiles with `{shown(*nxt)}` too)'
-                if verdict == 'ok' and expect is not None:
-                    env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(work, 'out'))
-                    with open(target, 'w') as out:
-                        out.write('\n'.join(lines))
-                    for mode in ([], ['--release']):
-                        r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
-                        if r.returncode != 0 or r.stdout != expect:
-                            verdict, why = 'wrong', f'runs {mode or "debug"}: status {r.returncode}, {r.stdout!r}, want {expect!r}: {r.stderr[-300:]}'
-                            break
-                if verdict == 'wrong' and shown(how, g) in allow:
-                    verdict = 'allowed'
-                counts[verdict] += 1
-                items.append((verdict, f'{at}:{col}', shown(how, g), why, msg))
-                if verdict == 'wrong':
-                    bad.append(f'{path}:{at}: the hint `{shown(how, g)}` draws: {why}')
+        for at, col, msg, how, g in offers(before, exact, src):
+            if how in ('none', 'template'):
+                counts[how] += 1
+                items.append((how, f'{at}:{col}', g, '', msg))
+                continue
+            done = attempt(src, before, at, col, how, g, msg)
+            if done is None:
+                counts['unplaced'] += 1
+                items.append(('unplaced', f'{at}:{col}', shown(how, g), '', msg))
+                continue
+            counts['applied'] += 1
+            lines, after, (verdict, why) = done
+            if verdict == 'crash':
+                # rig crashed on the fixed program: no list passes it.
+                counts['wrong'] += 1
+                items.append(('wrong', f'{at}:{col}', shown(how, g), why, msg))
+                bad.append(f'{path}:{at}: the hint `{shown(how, g)}` crashes rig: {why}')
+                continue
+            # A new error where the fix wrote that offers a fix of its
+            # own: say whether the two together compile.
+            if verdict == 'wrong' and not why.endswith('leaves its error'):
+                l, c, t = why.split(':', 2)
+                nxt = next(iter(fixes(t.strip())[0]), None)
+                if nxt is not None:
+                    then = attempt(lines, after, int(l), int(c), *nxt, t.strip())
+                    if then is not None and then[2][0] == 'ok':
+                        why += f' (it compiles with `{shown(*nxt)}` too)'
+            if verdict == 'ok' and expect is not None:
+                env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(work, 'out'))
+                with open(target, 'w') as out:
+                    out.write('\n'.join(lines))
+                for mode in ([], ['--release']):
+                    r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+                    if r.returncode != 0 or r.stdout != expect:
+                        verdict, why = 'wrong', f'runs {mode or "debug"}: status {r.returncode}, {r.stdout!r}, want {expect!r}: {r.stderr[-300:]}'
+                        break
+            if verdict == 'wrong' and shown(how, g) in allow:
+                verdict = 'allowed'
+                used.add(shown(how, g))
+            counts[verdict] += 1
+            items.append((verdict, f'{at}:{col}', shown(how, g), why, msg))
+            if verdict == 'wrong':
+                bad.append(f'{path}:{at}: the hint `{shown(how, g)}` draws: {why}')
+        # A line for a fix that is no longer wrong (it compiles, or is no
+        # longer offered) goes.
+        for fix, n in sorted(allow.items(), key=lambda x: x[1]):
+            if fix not in used:
+                bad.append(f'{allow_path}:{n}: `{fix}` is not wrong now: remove this line')
     finally:
         shutil.rmtree(work, ignore_errors=True)
     if os.environ.get('RIG_HINTS_LOG'):

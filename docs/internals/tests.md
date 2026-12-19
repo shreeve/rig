@@ -365,16 +365,19 @@ temporary to bind, a join's leaves, ...) has each fix applied alone and
 checked (`test/hints.py`, its table of phrasings and how each is
 applied): what the fix rewrote, the lines its statement runs on to, and
 the error's own place draw no error they did not draw, no error names a
-name the fix binds, and the error it fixes is gone. A fix that only
-uncovers a second, real conflict elsewhere passes; a wrong fix fails
-unless `test/hints-allow` lists it, by case, fix, and class: `hint:`, a
-bad hint to fix, or `tool:`, a right fix the table cannot place, its
-limit named. A fix with a placeholder (`v`, `T`) is a template, counted.
-A fix the table cannot place, or apply in one edit, is counted and
-listed (`test/hints.py RIG FILE --list`), never passed as checked; the
-counts over every `fail` case and every docs' ```rig reject block (each
-written beside the mirror, in doc-reject/) are a ratchet
-(`test/cli/hints_count.sh`, against the record in `test/hints-allow`). One whose errors carry an exact fix
+name the fix binds or uses a name after the fix moves it, rig does not
+crash, and the error it fixes is gone. A fix that draws a new error only
+elsewhere is `exposed`, and passes; a wrong fix fails unless
+`test/hints-allow` lists it, by case, fix, and class: `hint:`, a bad
+hint to fix, or `tool:`, a right fix the table cannot place, its limit
+named. A line out of that form, listed twice, or for a fix no longer
+wrong fails. A fix with a placeholder the program does not have (`v`,
+`T`) is a template; a fix the table cannot place, or apply in one edit,
+is unplaced or none. All three are listed (`test/hints.py RIG FILE
+--list`), not checked, and counted over every `fail` case and every
+docs' ```rig reject block (each written beside the mirror, in
+doc-reject/): the counts are a ratchet (`test/cli/hints_count.sh`,
+against the record in `test/hints-allow`). One whose errors carry an exact fix
 of the fix-it table has each fix applied alone, from `rig check
 --fixes=json` (`checkFixesApply`): its error is gone. Where the check
 went on as the new spelling, every other error stays, and none comes
