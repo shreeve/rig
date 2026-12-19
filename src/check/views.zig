@@ -918,7 +918,7 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     // `+` no leaf may take is reported as written, over the join.
     const before = self.ctx.diagnostics.items.len;
     const ty = try cloneOf(self, operand, try synthReadTemp(self, operand));
-    if (!diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand, ty);
+    if (!diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
     return ty;
 }
 
@@ -940,12 +940,11 @@ fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
 /// result `catch` or `e!` takes, which no `+` is written on, and an
 /// optional or result that gives a view (`m.get(k) ?? d`), whose clone
 /// is a copy of the view.
-fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, cloned: TypeId) Error!void {
+fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
     const Leaves = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
         whole: bool = false,
-        string: bool,
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             if (v.whole) return;
             if (!sema.spreadsTo(via)) {
@@ -958,11 +957,13 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, cloned: TypeId) Error!v
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
             if (at == .src) {
                 const text = v.c.text(at);
-                // A literal beside the Strings the `+`s make is a String of
-                // its own already (`+t if c else "lit"`); `+"lit"` is a
-                // Static, so where the clone is no String the whole is cloned.
+                // A literal a String is wanted for is a String of its own
+                // already. One that stays a Static has no `+` of its own
+                // (`+"lit"` is a Static), and bare beside the `+`s, the join
+                // is a view of what they make: the whole is cloned.
                 if (sema.isStringLiteralText(text)) {
-                    if (!v.string) v.whole = true;
+                    if (v.c.ctx.typeOf(l) == v.c.ctx.types.string_id) return;
+                    v.whole = true;
                     return;
                 }
                 // A number or a Bool is a value of its own already.
@@ -992,7 +993,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp, cloned: TypeId) Error!v
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self, .string = sema.unwrapViews(self.ctx, cloned) == self.ctx.types.string_id };
+    var leaves: Leaves = .{ .c = self };
     defer leaves.slots.deinit(self.ctx.allocator);
     var at = operand;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
