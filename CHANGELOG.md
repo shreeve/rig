@@ -34,6 +34,11 @@ the `rig` to check with).
 
 - **A join of `?`-written views keeps the view** (0.7.6, join split rule 2): `k = ?oi ?? ?0`, and a block `if` or `match` whose every leaf is written `?`, now keep the view as `k = ?(oi ?? 0)` does, so the viewed place is loaned while `k` is used; 0.7.5 copied plain data out. Two test cases pinned the copy; nothing in std, the docs, examples, bench, Trig, loco, or test/views changes. A program that reassigns the place while `k` lives drops the `?`s to copy ([MIGRATING-0.7](docs/MIGRATING-0.7.md#joins-076)).
 - **A write view a branch binds, kept through a join that meets as a read view, is written `?w`** (0.7.6 item 1, cause C, owner-approved): `keep = if c` / `w = !dp` / `w` / `else ?dp` was accepted with no mark; it is now an error with the `?w` fix, and the marked program emits the same Zig. None in std, the docs, examples, bench, Trig, loco, or test/views.
+- **`+` of an optional of a view has the owned type** (0.7.6, Core sentence 2): `+o` of a `(?T)?` is a `T?`, not a `(?T)?`, and `+m.get(k)` of a `Map[K, String]` a `String?`. A program that took the copied view where a `(?T)?` goes (`keep: (?T)? = +o`) writes `o` there instead, or `?` on what the new `T?` holds; a `+o` of a `(?T)?` whose `T` has no clone is rejected.
+
+### Fixed
+
+- **`+` of an optional of a view clones what the view reaches** (0.7.6, Core sentence 2: `+` always clones): `+cache.get(1)` on a `Map[Int, Rec]`, and `+o` of a `(?Rec)?` anywhere (a local, a parameter, a field, an argument, a return, a closure's `|+o|`), give a `Rec?` of their own, `none` staying `none`; a `((?Rec)?)?` gives a `(Rec?)?`, and a `(?String)?` a `String?`. Before, `+` copied the view and kept the type `(?Rec)?`, so the Map stayed viewed (`!cache.put` after it was rejected) and `fun pick(o: (?Rec)?) -> Rec?` with `+o` did not type-check. `+` of an optional of a view of a type with no clone is now rejected, as `+` of the view itself is.
 
 ### Tools
 

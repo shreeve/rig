@@ -8942,7 +8942,10 @@ are copied, a box's value is boxed again, and a handle inside is
 counted again (a deep copy). A type with a `drop` body, a unique type
 (one holding a `Cell`, or declared `unique`), and a `Signal` have no
 clone. `+p.a` clones
-the value in a field, and `+v[i]` an element.
+the value in a field, and `+v[i]` an element. `+` of an optional of a
+view clones what the view reaches: `+m.get(k)` and `+o` of a `(?T)?`
+give a `T?` of their own, `none` staying `none`, and a `(?String)?` gives a
+`String?`.
 `+e` only reads `e`: a value made there (`+make()`) is a temporary its
 statement drops, and `+(a if c else b)` is `+a if c else +b`: it clones
 the leaf chosen, where it is, in its branch (`catch`, `e!`, and an
