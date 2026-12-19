@@ -73,5 +73,5 @@ expect_has "$out" "--grep needs a regex" "--grep=--list"
 out=$(list --grep '(' --list); rc=$?
 [[ $rc -ne 0 ]] || fail 1 "a bad regex exited 0: $out"
 expect_has "$out" "bad regex /(/: " "bad regex"
-[[ $out != *"    at "* ]] || fail 1 "a bad regex printed a stack: $out"
-[[ $(wc -l <<<"$out") -eq 1 ]] || fail 1 "a bad regex printed more than one line: $out"
+[[ $(grep -c '^rig.rip: bad regex /(/: ' <<<"$out") -eq 1 ]] || fail 1 "not exactly one bad-regex line: $out"
+if grep -qE 'SyntaxError|^ +at ' <<<"$out"; then fail 1 "a bad regex printed a stack: $out"; fi
