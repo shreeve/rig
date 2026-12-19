@@ -179,6 +179,15 @@ fun shapes(s: ?Shape) -> Int
     .rect(:w, h: height) => return w * height
     .point => return 0
 
+fun longer(n: Int, a: ?String, b: ?String) -> String
+  k = ?match n
+    1 => a
+    _ => b
+  +if k.len > 2
+    a
+  else
+    b
+
 sub resources()
   defer print("done")
   errdefer print("failed")
