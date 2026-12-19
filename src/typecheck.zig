@@ -493,6 +493,11 @@ pub const Checker = struct {
     /// only as a read view (`BuiltinCheck.viewMeet`), which
     /// `Projection.meetJoin` reads to view each leaf a name holds.
     view_meets: u32 = 0,
+    /// Open while a join with no type from its context is checked the
+    /// first time (`Projection.checkJoin`): two leaves that meet only as
+    /// a read view meet so, `seen`, where "incompatible types" would be
+    /// reported, and the join is checked again with its leaves viewed.
+    join_meets: struct { open: bool = false, seen: bool = false } = .{},
     /// Each `+v` of the statement being checked whose `v` is a value made
     /// there, which `+` takes (`ViewCheck.synthClone`): the tree holds
     /// `v` in its place once the statement is checked (`checkProjecting`).

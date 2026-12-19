@@ -42,7 +42,7 @@ pub fn setParamAsError(self: *Checker, ty: TypeId) Error!TypeId {
 }
 
 pub fn checkMatch(self: *Checker, node: Sexp, position: Checker.Position, expected: ?TypeId) Error!TypeId {
-    if (position == .value and expected == null) try Projection.meetJoin(self, node);
+    if (position == .value and expected == null) return Projection.checkJoin(self, node, checkMatchIn, .{ self, node, position, expected, false });
     return checkMatchIn(self, node, position, expected, false);
 }
 

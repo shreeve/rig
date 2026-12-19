@@ -82,8 +82,12 @@ fn branchesReturn(self: *Checker) bool {
 
 /// Returns the if's type in value position.
 pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
-    // Leaves that meet only as a read view are each viewed first.
-    if (position == .value and expected == null and ir.If.@"else"(node) != .nil) try Projection.meetJoin(self, node);
+    // Leaves that meet only as a read view are each viewed.
+    if (position == .value and expected == null and ir.If.@"else"(node) != .nil) return Projection.checkJoin(self, node, checkIfValueIn, .{ self, node, expected, position });
+    return checkIfValueIn(self, node, expected, position);
+}
+
+fn checkIfValueIn(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
     const cond = ir.If.cond(node);
     const then_node = ir.If.then(node);
     const else_node = ir.If.@"else"(node);
@@ -1221,7 +1225,11 @@ pub fn checkLoopValue(self: *Checker, node: Sexp, expected_in: ?TypeId, used: bo
         defer lits.deinit(self.ctx.allocator);
         break :own if (try Projection.textOfItsOwn(self, node, &lits)) self.t().string_id else null;
     };
-    if (expected == null) try Projection.meetJoin(self, node);
+    if (expected == null) return Projection.checkJoin(self, node, checkLoopValueIn, .{ self, node, expected, used });
+    return checkLoopValueIn(self, node, expected, used);
+}
+
+fn checkLoopValueIn(self: *Checker, node: Sexp, expected: ?TypeId, used: bool) Error!TypeId {
     const loop = if (node.isKind(.labeled)) ir.Labeled.stmt(node) else node;
     var lv: Checker.LoopValue = .{ .expected = expected };
     defer lv.values.deinit(self.ctx.allocator);

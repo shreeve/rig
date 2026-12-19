@@ -514,10 +514,11 @@ pub fn unify(self: *Checker, a: TypeId, b: TypeId, pos: u32) Error!?TypeId {
     const vb = CompatCheck.readValue(self.ctx, b);
     if (va != a or vb != b) return unify(self, va, vb, pos);
     // Where no check can view the leaves (a quiet one learns a type
-    // and keeps nothing), a view and an owner of its value meet as the
-    // view (`Projection.meetJoin` makes it so).
-    if (self.ctx.quiet != 0) if (try viewMeet(self, a, b)) |m| {
-        self.view_meets +%= 1;
+    // and keeps nothing), or a join's first check learns that it must
+    // (`Projection.checkJoin`), a view and an owner of its value meet as
+    // the view.
+    if (self.ctx.quiet != 0 or self.join_meets.open) if (try viewMeet(self, a, b)) |m| {
+        if (self.ctx.quiet != 0) self.view_meets +%= 1 else self.join_meets.seen = true;
         return m;
     };
     // A literal takes a `String` type where its place has it, which a

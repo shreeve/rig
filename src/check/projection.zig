@@ -914,13 +914,55 @@ pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const Type
 /// `?` there reads it, with no `?` written (`bare_parts`). Used, the join
 /// needs no mark; kept, it asks for one (M1). A quiet check learns
 /// whether they meet so, made only where one leaf may be a view and
-/// another an owner (`mayMeet`); before `node` is checked.
+/// another an owner (`mayMeet`); before `node` is checked. For a
+/// fallback's join (`viewHeldFallback`); one checked by its own form
+/// learns it from that check (`checkJoin`).
 pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
     if (self.ctx.quiet != 0 or self.tentative != 0) return;
     if (!try meetsAsView(self, node)) return;
     if (try literalsOwned(self, node)) return;
     var at = node;
     try spreadAt(self, &at, false, true);
+}
+
+/// `check(args)` of join `node`, used as a value where its context gives
+/// no type (`a if c else b`, a `match`, a `loop`'s `break` values), as
+/// `meetJoin` then `check` would: checked once, and only where two of
+/// its leaves met as a read view (`BuiltinCheck.unify`, where
+/// "incompatible types" would be), what that check recorded is taken
+/// back, each leaf is viewed (or its literals made `String`s), and it is
+/// checked again. A join whose leaves meet as a value is checked once.
+pub fn checkJoin(self: *Checker, node: Sexp, comptime check: anytype, args: anytype) Error!TypeId {
+    if (self.ctx.quiet != 0 or self.tentative != 0 or !sema.projection or node != .list or node.list.id == 0 or !try mayMeet(self, node)) return @call(.auto, check, args);
+    const outer = self.join_meets;
+    const m = self.ctx.mark();
+    const found = self.rewritesFound();
+    const takes = self.clone_takes.items.len;
+    const quiet_meets = self.view_meets;
+    self.join_meets = .{ .open = true };
+    const first = @call(.auto, check, args) catch |err| {
+        self.join_meets = outer;
+        return err;
+    };
+    const seen = self.join_meets.seen or self.view_meets != quiet_meets;
+    // A join around this one would have met where this one did.
+    self.join_meets = .{ .open = outer.open, .seen = outer.seen or seen };
+    if (!seen) {
+        self.ctx.commit(m);
+        return first;
+    }
+    try self.ctx.rollback(m);
+    self.dropRewrites(found);
+    self.clone_takes.shrinkRetainingCapacity(takes);
+    if (!try literalsOwned(self, node)) {
+        var at = node;
+        try spreadAt(self, &at, false, true);
+    }
+    // Checked again as it is now: a meet left is the error it was.
+    const again = self.join_meets;
+    self.join_meets = .{};
+    defer self.join_meets = again;
+    return @call(.auto, check, args);
 }
 
 /// A join of `String`s made there and string literals, with no leaf
