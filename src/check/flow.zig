@@ -82,6 +82,13 @@ fn branchesReturn(self: *Checker) bool {
 
 /// Returns the if's type in value position.
 pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
+    // Leaves that meet only as a read view are each viewed.
+    if (position == .value and expected == null and ir.If.@"else"(node) != .nil) return Projection.checkJoin(self, node, checkIfValueIn, .{ self, node, expected, position });
+    // Every other `if` is checked here, as before the join's wrapper.
+    return @call(.always_inline, checkIfValueIn, .{ self, node, expected, position });
+}
+
+fn checkIfValueIn(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
     const cond = ir.If.cond(node);
     const then_node = ir.If.then(node);
     const else_node = ir.If.@"else"(node);
@@ -1211,7 +1218,19 @@ pub fn yieldsNoValue(self: *Checker, e: Sexp) bool {
 /// A `loop` used as a value: its `break` values meet in one type
 /// (`expected`, when the context gives one). It ends only by a jump,
 /// so every `break` that leaves it gives its value.
-pub fn checkLoopValue(self: *Checker, node: Sexp, expected: ?TypeId, used: bool) Error!TypeId {
+pub fn checkLoopValue(self: *Checker, node: Sexp, expected_in: ?TypeId, used: bool) Error!TypeId {
+    // Made `String`s and literals are text of its own (decision 3), as
+    // a `String` expected makes them: each literal a `String`.
+    const expected = expected_in orelse own: {
+        var lits: std.ArrayList(Sexp) = .empty;
+        defer lits.deinit(self.ctx.allocator);
+        break :own if (try Projection.textOfItsOwn(self, node, &lits)) self.t().string_id else null;
+    };
+    if (expected == null) return Projection.checkJoin(self, node, checkLoopValueIn, .{ self, node, expected, used });
+    return checkLoopValueIn(self, node, expected, used);
+}
+
+fn checkLoopValueIn(self: *Checker, node: Sexp, expected: ?TypeId, used: bool) Error!TypeId {
     const loop = if (node.isKind(.labeled)) ir.Labeled.stmt(node) else node;
     var lv: Checker.LoopValue = .{ .expected = expected };
     defer lv.values.deinit(self.ctx.allocator);

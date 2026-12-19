@@ -684,7 +684,7 @@ test "a `?` written over a join of an owner and a read view views each", "a b"
     y = R(name: String("b"))
     show(<x, ?y, true)
 
-fail "a join of an owner and a read view, bare, is today's type error", "incompatible types `?R` and `R`"
+fail "a join of an owner and a read view, bare, is today's type error", "`(b if c else a).name` may give `a.name`, which `a` owns: write `?(b if c else a).name` to view it or `+(b if c else a).name` to clone it"
   obj R
     name: String
 

@@ -430,7 +430,7 @@ test "review-box-p166", '''
       break
   print("end")
 
-fail "review-box-p167", "`o` owns a `^R?`, which can't be copied by `=`: write `<o` to move it or `?o` to view it"
+fail "review-box-p167", "`(o ?? ^R(n: 2))` may give `o`: write `<o` to move it"
   obj R
     n: Int
 

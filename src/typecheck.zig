@@ -492,6 +492,15 @@ pub const Checker = struct {
     /// one per part (`Projection.distributeArgs`): viewed for the call,
     /// with no `?` written, so a result kept that views one asks for it.
     bare_parts: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// How many times a quiet check found two leaves of a join that meet
+    /// only as a read view (`BuiltinCheck.viewMeet`), which
+    /// `Projection.meetJoin` reads to view each leaf a name holds.
+    view_meets: u32 = 0,
+    /// Open while a join with no type from its context is checked the
+    /// first time (`Projection.checkJoin`): two leaves that meet only as
+    /// a read view meet so, `seen`, where "incompatible types" would be
+    /// reported, and the join is checked again with its leaves viewed.
+    join_meets: struct { open: bool = false, seen: bool = false } = .{},
     /// Each `??` and `e?` a written `?` reaches (`Projection.spread`):
     /// through a read view it unwraps to a view of the value inside, plain
     /// data too (`ExprCheck.unwrapThrough`), as `?(oi ?? 0)` views `oi`'s.
@@ -2723,6 +2732,21 @@ pub const Checker = struct {
         self.chains.shrinkRetainingCapacity(found.chains);
         self.prelude_calls.shrinkRetainingCapacity(found.prelude_calls);
         self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
+    }
+
+    /// What a check has recorded so far, to take back whole
+    /// (`takeBack`, `Projection.checkJoin`): the trail and the rewrites
+    /// found. A record a check adds belongs here.
+    pub const Recorded = struct { mark: sema.Mark, rewrites: Rewrites };
+
+    pub fn recorded(self: *Checker) Recorded {
+        return .{ .mark = self.ctx.mark(), .rewrites = self.rewritesFound() };
+    }
+
+    /// Takes back what was recorded since `r`.
+    pub fn takeBack(self: *Checker, r: Recorded) Error!void {
+        try self.ctx.rollback(r.mark);
+        self.dropRewrites(r.rewrites);
     }
 
     /// `checkRewritten` of a statement that may be rewritten: under a

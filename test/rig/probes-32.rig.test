@@ -1007,7 +1007,7 @@ test "review-step45-q04 box vec elem", '''
   r = ?b.v[0]
   print(r, b.v)
 
-fail "review-step45-r03 coalesce elem owner", "`v[0]` owns a `String?`, which can't be copied by `=`: write `<v[0]` to take it out (leaving `none`), `+v[0]` to clone it, or `?v[0]` to view it"
+fail "review-step45-r03 coalesce elem owner", "`(v[0] ?? String(\"d\"))` may give `v[0]`, which `v` owns: write `+v[0]` to clone it"
   # v[0] ?? Text("d") would move/copy an owning element out: reject
   v: List[String?] = List()
   !v.push(String("a"))

@@ -3,7 +3,9 @@
 # not copy and at `T` when it does; `String`, `?String` and `Static` meet
 # at `?String` where no owned `String` is expected. Used, a mixed join
 # needs no mark; kept, each owner leaf needs its one `?` (M1). A handle
-# leaf beside a view stays an error (M4). `+` of a made value takes it.
+# leaf beside a view stays an error (M4). `+` always clones (the owner,
+# 2026-12-18, reversing FINAL decision 4): of a made value of a type with
+# no clone it says to drop the `+`.
 # In a generic body a `T` without `T: Copy` joins as `?T`. Item 1's cause
 # C residue (a `!` name as a branch of a kept read view) is rejected with
 # the `?` fix-it (owner, 2026-12-16). Spec:
@@ -26,7 +28,7 @@
 # ---- accepted: a join of a read view and an owner
 
 # PR B. Design 2.1: a temporary read of either leaf; nothing kept.
-test "a bare join of a read view and an owner, used", ''', release: true, known: "incompatible types `?P` and `P`"
+test "a bare join of a read view and an owner, used", ''', release: true
   ay
   bee
 '''
@@ -63,7 +65,7 @@ test "a bare join of a read view and an owner, passed where a view goes", "2 3",
 
 # PR B. Design 2.1: `n = (a if c else b).age` copies the Int; nothing is
 # kept, so `b` may change at once (trap: no loan on a copy).
-test "a bare join's plain field is copied, so its owner leaf may change after", "1 2 9", release: true, known: "incompatible types `?P` and `P`"
+test "a bare join's plain field is copied, so its owner leaf may change after", "1 2 9", release: true
   obj P
     name: String
     age: Int
@@ -81,7 +83,7 @@ test "a bare join's plain field is copied, so its owner leaf may change after", 
 
 # PR B. Design 2.1 (k3): an owned `String` and a literal meet at `?String`
 # where no owned `String` is expected.
-test "a bare join of an owned String and a literal, used", ''', release: true, known: "incompatible types `String` and `Static`"
+test "a bare join of an owned String and a literal, used", ''', release: true
   tee
   lit
 '''
@@ -92,7 +94,7 @@ test "a bare join of an owned String and a literal, used", ''', release: true, k
     print(t if not c else "lit")
 
 # PR B. Trap (nested joins): the leaves are found through a nested join.
-test "a nested bare join of a read view and two owners, used", ''', release: true, known: "incompatible types `?P` and `P`"
+test "a nested bare join of a read view and two owners, used", ''', release: true
   ay
   bee
   eee
@@ -113,7 +115,7 @@ test "a nested bare join of a read view and two owners, used", ''', release: tru
 
 # PR B. Trap (a made leaf on one path only, t1): `mk` runs only when its
 # branch is taken, and its value drops at the statement's end.
-test "a bare join of a read view and a made value, used", ''', release: true, known: "incompatible types `?P` and `P`"
+test "a bare join of a read view and a made value, used", ''', release: true
   ay
   made
   drop made
@@ -141,7 +143,7 @@ test "a bare join of a read view and a made value, used", ''', release: true, kn
 # PR B. Soundness review, required case d1, bare spelling: a move leaf
 # `<b`, used; `bee` drops at the statement's end on its path only, and at
 # the scope's end on the other.
-test "d1 bare: a join of a read view and a moved owner, used", ''', release: true, known: "incompatible types `?P` and `P`"
+test "d1 bare: a join of a read view and a moved owner, used", ''', release: true
   ay
   mid
   drop bee
@@ -228,12 +230,9 @@ test "g8: a bare made optional left of `??` with a view fallback, used", ''', re
     show(?d, false)
     print("end")
 
-# PR B. Decision 4 (w2): `+` of a made value takes it, so a type with no
-# clone may take `+mk(1)`; one value, dropped once.
-test "`+` of a made value of a type with no clone takes it", ''', release: true, known: "cannot clone a `R`"
-  x 1
-  drop 1
-'''
+# `+` always clones (the owner, 2026-12-18): `+mk(1)` of a type with no
+# clone is rejected, as on main, with the fix that drops the `+`.
+fail "`+` of a made value of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -268,7 +267,7 @@ test "a generic `??` through a view of a `T?` gives a `?T`", ''', release: true
 # PR B. Decision 5: a generic bare join of a `?T` and a `T`, without
 # `T: Copy`, is a `?T`; used, it needs no mark. (`T: Print` only lets the
 # body print it.)
-test "a generic bare join of a `?T` and a `T`, used", ''', release: true, known: "incompatible types `?T` and `T`"
+test "a generic bare join of a `?T` and a `T`, used", ''', release: true
   ay
   bee
   1
@@ -288,16 +287,9 @@ test "a generic bare join of a `?T` and a `T`, used", ''', release: true, known:
     show(?one, 2, true)
     show(?one, 2, false)
 
-# PR B. Decision 4 inside a join: `+` over a join of two made values of a
-# type with no clone takes the one made; one value, dropped once. `c`'s
-# temporary `mk(0)` drops at the end of its statement, first ("drop 0", as
-# main prints for the same program without the `+`); `mk(1)` never runs;
-# the `mk(2)` taken drops once, at the end of `main`.
-test "`+` over a join of two made values of a type with no clone", ''', release: true, known: "cannot clone a `R`"
-  drop 0
-  x 2
-  drop 2
-'''
+# `+` over a join of two made values of a type with no clone is rejected,
+# as on main: the join is a value of its own already.
+fail "`+` over a join of two made values of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1) if c else mk(2)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -313,8 +305,8 @@ test "`+` over a join of two made values of a type with no clone", ''', release:
     print("x", x.n)
 
 # PR B. M3's fix for a kept join of a view and a made value compiles: `+`
-# clones the view leaf and takes the made one.
-test "M3's fix: `+` over a join of a read view and a made value", ''', release: true, known: "incompatible types `?P` and `P`"
+# clones the value chosen, and a made one's temporary drops.
+test "M3's fix: `+` over a join of a read view and a made value", ''', release: true
   ay
   made
 '''
@@ -332,6 +324,158 @@ test "M3's fix: `+` over a join of a read view and a made value", ''', release: 
     x = P(name: String("ay"))
     show(?x, true)
     show(?x, false)
+
+# ---- a jump is no leaf, and a chain's result is a call's value
+
+# PR B (A's jump-leaf gap). Design 1: a jump is no leaf, and a chain's
+# consumer is a call: `?(ps.min_by(f) ?? return)` is
+# `?ps.min_by(f) ?? return`, the spelling SPEC writes; both kept.
+test "a written `?` over `??` of a chain's result and `return`, kept", ''', release: true
+  bo bo
+  done
+'''
+  obj P
+    name: String
+    age: Int
+
+  sub show(ps: ?List[P])
+    y = ?(ps.min_by(|p| p.age) ?? return)
+    z = ?ps.min_by(|p| p.age) ?? return
+    print(y.name, z.name)
+
+  sub main()
+    ps = List[P]()
+    show(?ps)
+    !ps.push(P(name: String("ann"), age: 30))
+    !ps.push(P(name: String("bo"), age: 20))
+    show(?ps)
+    print("done")
+
+# PR B (A's jump-leaf gap): `break`, `continue` and `panic` are no leaves
+# either, over a chain's result of an owned List, as over a call's.
+test "a written `?` over `??` of a chain's result and `break`, `continue` or `panic`", ''', release: true
+  bo
+  ann
+  ann
+  ann
+  ann
+  ann
+'''
+  obj P
+    name: String
+    age: Int
+
+  sub main()
+    ps = List[P]()
+    !ps.push(P(name: String("ann"), age: 30))
+    !ps.push(P(name: String("bo"), age: 20))
+    for n in [25, 35, 15]
+      k = ?(ps.find(|+n, p| p.age < n) ?? break)
+      print(k.name)
+    for n in [35, 15, 25]
+      k = ?(ps.find(|+n, p| p.age > n) ?? continue)
+      print(k.name)
+    m = ?(ps.max_by(|p| p.name.len) ?? panic("empty"))
+    print(m.name)
+    j = ?ps.max_by(|p| p.name.len) ?? panic("empty")
+    print(j.name)
+
+# PR B (A's jump-leaf gap): a chain's plain result and a jump, used; the
+# `?` views the value the chain makes, for the statement.
+test "a written `?` over `??` of a chain's Int result and a jump, used", "9 9 0", release: true
+  fun top(xs: ?List[Int]) -> Int
+    print(?(xs.max() ?? return 0), ?xs.max() ?? return 0, ?(List[Int]().max() ?? 0))
+    1
+
+  sub main()
+    xs = List[Int]([3, 9, 4])
+    _ = top(?xs)
+
+# PR B (A's jump-leaf gap): kept, a view of the value the chain makes is
+# M3, whose fix compiles (below).
+fail "a written `?` over `??` of a chain's Int result and a jump, kept", "write `+(xs.max() ?? return 0)` for a value of its own"
+  fun top(xs: ?List[Int]) -> Int
+    k = ?(xs.max() ?? return 0)
+    k
+
+  sub main()
+    xs = List[Int]([3, 9, 4])
+    print(top(?xs))
+
+# PR B: M3's fix for a chain's result and a jump compiles.
+test "M3's fix: `+` over `??` of a chain's Int result and a jump", "9", release: true
+  fun top(xs: ?List[Int]) -> Int
+    k = +(xs.max() ?? return 0)
+    k
+
+  sub main()
+    xs = List[Int]([3, 9, 4])
+    print(top(?xs))
+
+# PR B, still accepted (the jump-leaf gap's guard): in a branch of an
+# `if`, the jump and the chain's result keep their spelling, beside a
+# view leaf.
+test "a written `?` over a join whose branch is `??` of a chain's result and a jump", ''', release: true
+  bo bo
+  ann ann
+'''
+  obj P
+    name: String
+    age: Int
+
+  sub show(ps: ?List[P], d: ?P, c: Bool)
+    k = ?((ps.find(|p| p.age < 25) ?? return) if c else d)
+    j = (?ps.find(|p| p.age < 25) ?? return) if c else d
+    print(k.name, j.name)
+
+  sub main()
+    ps = List[P]()
+    !ps.push(P(name: String("bo"), age: 20))
+    d = P(name: String("ann"), age: 1)
+    show(?ps, ?d, true)
+    show(?ps, ?d, false)
+
+# PR B, still accepted (the jump-leaf gap's guards): a jump beside a view
+# result of a call, and beside an owned optional, after `??` and `catch`
+# and in a block `if`.
+test "a jump as a leaf of `??`, `catch` and a block `if`, kept", ''', release: true
+  oh
+  oh
+  oh
+  oh
+'''
+  error E
+    bad
+
+  obj P
+    name: String
+
+  fun first(ps: ?List[P]) -> (?P)? from ps
+    return none if ps.len == 0
+    ps[0]
+
+  fun found(ps: ?List[P]) -> (?P)! from ps
+    return E.bad if ps.len == 0
+    ps[0]
+
+  sub show(ps: ?List[P], o: P?, c: Bool)
+    a = ?(first(ps) ?? return)
+    b = ?(found(ps) catch return)
+    e = ?(o ?? return)
+    f = if c
+      ?(first(ps) ?? return)
+    else
+      return
+    print(a.name)
+    print(b.name)
+    print(e.name)
+    print(f.name)
+
+  sub main()
+    ps = List[P]()
+    !ps.push(P(name: String("oh")))
+    show(?ps, P(name: String("oh")), true)
+    show(?List[P](), none, true)
 
 # ---- still accepted (w1b, w1c, w9): an owned `String` is expected, so
 # the literal is one. These pass on main today and must keep passing.
@@ -408,7 +552,7 @@ test "d1 written: a `?` over a join of a read view and a moved owner, used", '''
 # PR B. M1's clone fix, `+` over a mixed join, must compile (design 2.1
 # cites c2 as compiling today, on the projection branch; on main it is a
 # type error).
-test "M1's clone fix: `+` over a join of a read view and an owner", ''', release: true, known: "incompatible types `?P` and `P`"
+test "M1's clone fix: `+` over a join of a read view and an owner", ''', release: true
   ay
   bee
 '''
@@ -729,7 +873,7 @@ test "a block `catch |e|` handler giving a view beside a view result, kept", '''
 
 # PR B. Design 2.1 and 2.4, M1: a kept bare join with an owner leaf. Both
 # fixes are pinned; the design's example gives the exact text.
-fail "M1: a kept field of a bare join of a read view and an owner", "`(a if c else b).name` may give `b.name`, which `b` owns", "write `?(a if c else b).name` to view it or `+(a if c else b).name` to clone it", known: "incompatible types `?P` and `P`"
+fail "M1: a kept field of a bare join of a read view and an owner", "`(a if c else b).name` may give `b.name`, which `b` owns", "write `?(a if c else b).name` to view it or `+(a if c else b).name` to clone it"
   obj P
     name: String
 
@@ -744,7 +888,7 @@ fail "M1: a kept field of a bare join of a read view and an owner", "`(a if c el
 
 # PR B. M1: the join itself kept. The quote parenthesizes a ternary join
 # and names its owner leaf, `b` itself, with no "which ... owns" clause and never "you" (the lead's decisions, 2026-12-16; DESIGN-propagation.md, "Errata" 2).
-fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may give `b`: write", "`?(a if c else b)`", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
+fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may give `b`: write", "`?(a if c else b)`", "`+(a if c else b)`"
   obj P
     name: String
 
@@ -758,7 +902,7 @@ fail "M1: a kept bare join of a read view and an owner", "`(a if c else b)` may 
     show(?p, true)
 
 # PR B. Design 2.1, M1: an owned `String` and a literal, kept.
-fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"lit\")`", known: "incompatible types `String` and `Static`"
+fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"lit\")`"
   sub main()
     t = String("tee")
     c = t.len > 2
@@ -769,7 +913,7 @@ fail "M1: a kept bare join of an owned String and a literal", "`?(t if c else \"
 # M1, not the per-leaf errors whose `?o` fails (e5). Both owner leaves are
 # named, in source order (the lead's decision 3); how the unwrapped leaf
 # `o` is quoted is open, so only the owners and the fixes are pinned.
-fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give `o` or `d`: write", "`?(o ?? d)`", "`+(o ?? d)`", known: "`o` owns an `R?`"
+fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may give `o` or `d`: write", "`?(o ?? d)`", "`+(o ?? d)`"
   obj R
     name: String
 
@@ -781,7 +925,7 @@ fail "M1: a kept bare `??` of an owned optional and an owner", "`(o ?? d)` may g
 
 # PR B. Design 2.3, M1: a kept field of a bare `??`; both owners named, as
 # above.
-fail "M1: a kept field of a bare `??` of an owned optional and an owner", "which `o` and `d` own", "`?(o ?? d).name`", "`+(o ?? d).name`", known: "`(o ?? d).name` owns a `String`"
+fail "M1: a kept field of a bare `??` of an owned optional and an owner", "which `o` and `d` own", "`?(o ?? d).name`", "`+(o ?? d).name`"
   obj R
     name: String
 
@@ -793,7 +937,7 @@ fail "M1: a kept field of a bare `??` of an owned optional and an owner", "which
 
 # PR B. Usability review (t11): a kept `??` of a local optional String and
 # a literal; M1's view fix.
-fail "M1: a kept `??` of a local optional String and a literal", "`?(nick ?? \"anon\")`", known: "`nick` owns a `String?`"
+fail "M1: a kept `??` of a local optional String and a literal", "`?(nick ?? \"anon\")`"
   sub main()
     nick: String? = none
     label = nick ?? "anon"
@@ -802,7 +946,7 @@ fail "M1: a kept `??` of a local optional String and a literal", "`?(nick ?? \"a
 # PR B. Design 2.4, M1 with a made leaf beside the owner leaf: no `?` is
 # offered; the owner leaf takes today's per-leaf fixes. The design's text,
 # with the `catch` join parenthesized and its owner named (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) catch dflt)` may give `dflt`: write `catch <dflt` to move it or `catch +dflt` to clone it", known: "`dflt` owns a `C`"
+fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) catch dflt)` may give `dflt`: write `catch <dflt` to move it or `catch +dflt` to clone it"
   obj C
     port: Int
     host: String
@@ -821,7 +965,7 @@ fail "M1 with a made leaf: a kept `catch` with an owner fallback", "`(load(p) ca
     print(cfg.port, cfg.host)
 
 # PR B. Design 2.4, M1 with a made leaf, for a branch: `<b` / `+b`.
-fail "M1 with a made leaf: a kept join of a made value and an owner", "may give `b`", "`<b`", "`+b`", known: "`b` owns a `P`"
+fail "M1 with a made leaf: a kept join of a made value and an owner", "may give `b`", "`<b`", "`+b`"
   obj P
     name: String
 
@@ -836,7 +980,7 @@ fail "M1 with a made leaf: a kept join of a made value and an owner", "may give 
 
 # PR B. Design 2.4, M3: a kept view of a join with a made leaf beside a
 # view leaf.
-fail "M3: a kept field of a join of a read view and a made value", "may give the new value `mk()`", "write `+(a if c else mk()).name` for a value of its own", known: "incompatible types `?P` and `P`"
+fail "M3: a kept field of a join of a read view and a made value", "may give the new value `mk()`", "write `+(a if c else mk()).name` for a value of its own"
   obj P
     name: String
 
@@ -853,7 +997,7 @@ fail "M3: a kept field of a join of a read view and a made value", "may give the
 
 # PR B. Design 2.4 (w8): a type with no clone gets M1's view fix only (the
 # clone half is left out; its absence is not checked here).
-fail "M1 for a type with no clone: a kept join of two owners", "`?(a if a.n > 1 else b)`", known: "`a` owns an `R`"
+fail "M1 for a type with no clone: a kept join of two owners", "`?(a if a.n > 1 else b)`"
   obj R
     n: Int
 
@@ -868,7 +1012,7 @@ fail "M1 for a type with no clone: a kept join of two owners", "`?(a if a.n > 1 
 
 # PR B. Trap (nested joins), M1: a kept nested bare join. Every owner leaf
 # is named, in source order (the lead's decision, 2026-12-16; DESIGN-propagation.md, "Errata").
-fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1 else b) if c2 else e).name` may give `b.name` or `e.name`, which `b` and `e` own", "`?((a if c1 else b) if c2 else e).name`", known: "incompatible types `?P` and `P`"
+fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1 else b) if c2 else e).name` may give `b.name` or `e.name`, which `b` and `e` own", "`?((a if c1 else b) if c2 else e).name`"
   obj P
     name: String
 
@@ -886,7 +1030,7 @@ fail "M1: a kept field of a nested bare join with two owner leaves", "`((a if c1
 # where concrete code copies (stricter, never unsound), so a kept bare
 # join asks for its owner leaf's `?`, whatever the instance. Only the view
 # fix is pinned.
-fail "M1 in a generic body: a kept bare join of a `?T` and a `T`", "`?(a if c else b)`", known: "incompatible types `?T` and `T`"
+fail "M1 in a generic body: a kept bare join of a `?T` and a `T`", "`?(a if c else b)`"
   fun first[T](x: ?T) -> ?T from x
     x
 
@@ -900,7 +1044,7 @@ fail "M1 in a generic body: a kept bare join of a `?T` and a `T`", "`?(a if c el
 
 # PR B. Design 2.1, M4: a handle leaf beside a view stays a type error,
 # with the fix that views the field on each branch. Exact text.
-fail "M4: a handle leaf beside a view leaf", "incompatible types `?P` and `?*P`; a handle is a shared owner: view the field on each branch, `?(a.name if c else h.name)`", known: "incompatible types `?P` and `?*P`"
+fail "M4: a handle leaf beside a view leaf", "incompatible types `?P` and `?*P`; `?h` views the handle, not the `P` it holds: view the field on each branch, `?(a.name if c else h.name)`"
   obj P
     name: String
 
@@ -915,7 +1059,7 @@ fail "M4: a handle leaf beside a view leaf", "incompatible types `?P` and `?*P`;
 # done"): a branch-local write view `w = !dp` as the leaf of a kept read
 # view is accepted today and is rejected, with the `?` fix-it (owner,
 # 2026-12-16). Only `?w` is pinned: the design leaves the text open.
-fail "cause C residue: a branch-local write view as the leaf of a kept join", "`?w`", known: "accepted"
+fail "cause C residue: a branch-local write view as the leaf of a kept join", "`?w`"
   obj P
     name: String
 
@@ -946,7 +1090,7 @@ test "cause C residue's fix: `?w` on the branch-local write view", "dflt"
 
 # PR B (d2, bare): a join read and its owner leaf written in one call is
 # refused as `f(b.name, !b)` is (design section 4); a type error today.
-fail "a join read and its owner leaf written in one call", "still used here, by the call", known: "incompatible types `?P` and `P`"
+fail "a join read and its owner leaf written in one call", "still used here, by the call"
   obj P
     name: String
 
@@ -964,7 +1108,7 @@ fail "a join read and its owner leaf written in one call", "still used here, by 
 # PR B. Usability task 2, M1: a view from a Map, or an owner fallback,
 # kept bare. Only the view fix is pinned (its run case is in the unwrap
 # file).
-fail "M1: a kept `??` of a Map's value view and an owner fallback", "`?(people.get(1) ?? guest)`", known: "would copy out the `P` that `people.get(1)` views"
+fail "M1: a kept `??` of a Map's value view and an owner fallback", "`?(people.get(1) ?? guest)`"
   obj P
     name: String
 
@@ -978,7 +1122,7 @@ fail "M1: a kept `??` of a Map's value view and an owner fallback", "`?(people.g
 # PR B. Design 1 and 2.4, M1 on a block `catch |e|` handler's owner leaf:
 # no `?` goes before a block handler (design 3), so the fix goes on the
 # leaf.
-fail "M1: a block `catch |e|` handler giving an owner beside a view result, kept", "`?d`", known: "catch |e|"
+fail "M1: a block `catch |e|` handler giving an owner beside a view result, kept", "`?d`"
   error E
     bad
 
@@ -1002,7 +1146,7 @@ fail "M1: a block `catch |e|` handler giving an owner beside a view result, kept
 
 # PR B. d1b, bare: a kept field of a join with a moved owner leaf is M3 (a
 # view of a value the statement makes). Only M3's stable ending is pinned.
-fail "d1b bare: a kept field of a join with a moved owner leaf", "for a value of its own", known: "incompatible types `?P` and `P`"
+fail "d1b bare: a kept field of a join with a moved owner leaf", "for a value of its own"
   obj P
     name: String
 
@@ -1105,7 +1249,7 @@ fail "d1b: a kept view of a join with a moved owner leaf", "a view of the tempor
 # PR B (design 5.3 and 5.4): `<` over a join with a view leaf takes it, and
 # a view cannot give up what it views; 5.3 says `+(...)` clones, explicitly,
 # so that fix is pinned (the design gives no other text).
-fail "a move over a join of a read view and an owner", "`+(a if c else b)`", known: "incompatible types `?P` and `P`"
+fail "a move over a join of a read view and an owner", "`+(a if c else b)`"
   obj P
     name: String
 
@@ -1155,7 +1299,8 @@ fail "`+` over a join with an owner leaf of a type with no clone", "cannot clone
     print("x", x.n)
 
 # PR B, still rejected: the cause C residue is spelling only; the loan on
-# `dp` holds today.
+# `dp` holds. Spelled `?w`, as PR B now asks (ACCEPTANCE, cause C), so
+# the loan is what rejects it.
 fail "cause C residue: the owner reassigned while the kept join is used", "cannot reassign `dp` while a write view of it is still in use"
   obj P
     name: String
@@ -1165,7 +1310,7 @@ fail "cause C residue: the owner reassigned while the kept join is used", "canno
     c = dp.name.len > 3
     keep = if c
       w = !dp
-      w
+      ?w
     else
       ?dp
     dp = P(name: String("new"))
@@ -1235,3 +1380,2223 @@ fail "a block `catch |e|` handler giving a view into `e`, kept", "`e` does not l
     xs = List[String]()
     !xs.push(String("oh"))
     show(?xs, 5)
+
+# ---- the builder's additions (PR B): the held fallback used, `+` of a
+# made value, M1's leaves named once, M3 on a block form
+
+# PR B (design 2.4, M1 for `??`): a Map's value view and an owner fallback
+# meet as the view, the owner read in place, so used it needs no mark.
+test "a `??` of a Map's value view and an owner fallback, used", '''
+  ada
+  guest
+'''
+  obj P
+    name: String
+
+  sub main()
+    people = Map[Int, P]()
+    !people.put(1, P(name: String("ada")))
+    guest = P(name: String("guest"))
+    print((people.get(1) ?? guest).name)
+    print((people.get(2) ?? guest).name)
+
+# `+mk()` clones the value made, a temporary its statement drops.
+code "`+` of a made value clones it", "var x = rig.cloneValue(&(__rig_tmp_1));"
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub main()
+    x = +mk()
+    print(x.name)
+
+# PR B (design 2.4, M1): a leaf two arms give is named once, and its
+# clone once.
+fail "M1: a kept bare match whose arms give the same owner", "`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+  sub main()
+    a = List[Int]()
+    b = List[Int]()
+    n = a.len
+    k = match n
+      0 => a
+      1 => b
+      _ => a
+    print(k.len)
+
+# PR B (errata 3, M3 on a block form): `+match` does not parse, so the
+# made arm stays and the other leaf is cloned.
+fail "M3 on a block form: a kept bare match of a made arm and a view", "`match n` may give the new value `mk()`", "write `+a` in its arm for a value of its own"
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub show(a: ?P, n: Int)
+    k = match n
+      0 => mk()
+      _ => a
+    print(k.name)
+
+  sub main()
+    x = P(name: String("ay"))
+    show(?x, 1)
+
+# PR B (errata 3): M3's block fix compiles: the made arm stays, `+a`.
+test "M3's block fix: the made arm stays and the view leaf is cloned", '''
+  made
+  ay
+'''
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub show(a: ?P, n: Int)
+    k = match n
+      0 => mk()
+      _ => +a
+    print(k.name)
+
+  sub main()
+    x = P(name: String("ay"))
+    show(?x, 0)
+    show(?x, 1)
+
+# ---- the panel's cases (CORE-076-B FINAL.md, "Tests B adds")
+
+# FINAL decision 2: the meet applies only where leaf types differ. Every
+# leaf a `?Int`: the join keeps a view (rule 2, the equation read both ways).
+fail "written `?` leaves of plain data keep the view", "cannot reassign `a` while a read view of it is still in use"
+  sub main()
+    a = 7
+    b = 8
+    c = a < b
+    k = ?a if c else ?b
+    a = 5
+    print(k)
+
+test "written `?` leaves of plain data, read while nothing changes", "7"
+  sub main()
+    a = 7
+    b = 8
+    c = a < b
+    k = ?a if c else ?b
+    print(k)
+
+# Every leaf a `!Int`: still a write view (CORE §3's `inc` example).
+test "a join of `!` leaves stays a write view", "2 2", release: true
+  sub inc(w: !Int)
+    w += 1
+
+  sub main()
+    a = 1
+    b = 2
+    c = a < b
+    inc(!a if c else !b)
+    print(a, b)
+
+fail "a join of `!` leaves is a write view: its places are loaned", "cannot"
+  sub main()
+    a = 1
+    b = 2
+    c = a < b
+    w = !a if c else !b
+    a = 9
+    w += 1
+    print(a, b)
+
+# Guards: these copy on main and stay copies.
+test "guard: a bare join of established `?Int` views copies, as `k = a` does", "8 7"
+  fun f(a: ?Int, b: ?Int, c: Bool) -> Int
+    k = a if c else b
+    k += 1
+    k
+
+  sub main()
+    x = 7
+    print(f(?x, ?x, true), x)
+
+test "guard: `k = av if c else bv` of `?Int` parameters copies (h19)", "1 1"
+  sub show(av: ?Int, bv: ?Int, c: Bool)
+    k = av if c else bv
+    j = av
+    print(k, j)
+
+  sub main()
+    x = 1
+    y = 2
+    show(?x, ?y, true)
+
+test "guard: a join of `?` leaves assigned to an existing `Int` copies (h12b)", "7"
+  sub main()
+    a = 7
+    b = 8
+    c = a > 0
+    k = 1
+    k = ?a if c else ?b
+    a = 5
+    print(k)
+
+test "guard: Trig's `?s.index_of(..) ?? return` binds the call's owned result (r5)", "1 zz\nfalse"
+  fun f(src: String) -> Bool
+    s = +src
+    d = ?s.index_of("x") ?? return true
+    s = String("zz")
+    print(d, s)
+    false
+
+  sub main()
+    print(f(String("axy")))
+
+# Rule 2 over a loop agrees with a block `if` (compiler 3).
+fail "a loop's `break ?x` values keep the view, as a block `if` does", "cannot reassign `x` while a read view of it is still in use"
+  sub main()
+    x = 1
+    d = 0
+    c = x > 0
+    r = loop
+      if c
+        break ?x
+      break ?d
+    x = 5
+    print(r, x)
+
+test "a loop's `break ?x` values, read while nothing changes", "1 1"
+  sub main()
+    x = 1
+    d = 0
+    c = x > 0
+    r = loop
+      if c
+        break ?x
+      break ?d
+    print(r, x)
+
+# A call that never returns is no leaf (purist 4).
+test "`?(o ?? die())` with `die() -> Never` views `o`", "x", release: true
+  use std.os
+
+  fun die() -> Never
+    os.exit(1)
+
+  sub main()
+    o: String? = String("x")
+    k = ?(o ?? die())
+    print(k)
+
+test "`?o ?? die()` with `die() -> Never` views `o`", "x", release: true
+  use std.os
+
+  fun die() -> Never
+    os.exit(1)
+
+  sub main()
+    o: String? = String("x")
+    k = ?o ?? die()
+    print(k)
+
+test "a branch that never returns is no leaf of `?(...)`", "ay", release: true
+  use std.os
+
+  obj P
+    name: String
+
+  fun die() -> Never
+    os.exit(1)
+
+  sub main()
+    a = P(name: String("ay"))
+    c = a.name.len > 0
+    k = ?(a if c else die()).name
+    print(k)
+
+test "a `match` arm that never returns is no leaf", "ay", release: true
+  use std.os
+
+  obj P
+    name: String
+
+  fun die() -> Never
+    os.exit(1)
+
+  sub main()
+    a = P(name: String("ay"))
+    n = a.name.len
+    k = match n
+      2 => ?a
+      _ => die()
+    print(k.name)
+
+test "a `catch` handler that never returns is no leaf", "oh", release: true
+  use std.os
+
+  error E
+    bad
+
+  obj R
+    name: String
+
+  fun die() -> Never
+    os.exit(1)
+
+  fun find(rs: ?List[R], i: Int) -> (?R)! from rs
+    return E.bad if i >= rs.len
+    rs[i]
+
+  sub main()
+    rs = List[R]()
+    !rs.push(R(name: String("oh")))
+    k = ?(find(?rs, 0) catch die()).name
+    print(k)
+
+# `+` over a join is `+` on each leaf (CORE §3): the value it gives is
+# cloned, the made one a temporary of its statement.
+code "`+` over a mixed join clones the value it gives", "var x = rig.cloneValue(&((if (c) a else rig.keep(&__rig_tmp_1, &__rig_tmp_1_live, rig.rt(mk())).*)));"
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub main()
+    a = P(name: String("ay"))
+    c = a.name.len > 5
+    x = +(a if c else mk())
+    print(x.name, a.name)
+
+test "`+` over a mixed join, both branches", "made ay\nay ay", release: true
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub show(c: Bool)
+    a = P(name: String("ay"))
+    x = +(a if c else mk())
+    print(x.name, a.name)
+
+  sub main()
+    show(false)
+    show(true)
+
+code "`+` of a part of a made value clones the part", "var k = rig.cloneValue(&((rig.some((__rig_tmp_1).o) orelse d)));"
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  fun mk() -> H
+    H(o: R(name: String("in")))
+
+  sub main()
+    d = R(name: String("dee"))
+    k = +(mk().o ?? d)
+    print(k.name, d.name)
+
+test "`+` of a part of a made value under `??`, under the sanitizer", "in dee", release: true
+  obj R
+    name: String
+
+  obj H
+    o: R?
+
+  fun mk() -> H
+    H(o: R(name: String("in")))
+
+  sub main()
+    d = R(name: String("dee"))
+    k = +(mk().o ?? d)
+    print(k.name, d.name)
+
+test "`+` of a path from a mixed join clones the field", "made ay", release: true
+  obj P
+    name: String
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub main()
+    a = P(name: String("ay"))
+    c = a.name.len > 5
+    x = +(a if c else mk()).name
+    print(x, a.name)
+
+test "`+(mk_opt() ?? d)` clones the found value or `d`", "hit dee\ndee dee", release: true
+  obj R
+    name: String
+
+  fun mk_opt(hit: Bool) -> R?
+    R(name: String("hit")) if hit else none
+
+  sub show(hit: Bool)
+    d = R(name: String("dee"))
+    k = +(mk_opt(hit) ?? d)
+    print(k.name, d.name)
+
+  sub main()
+    show(true)
+    show(false)
+
+fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `<a if c else <b` is a value of its own already: drop the `+`"
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    a = R(n: 1)
+    b = R(n: 2)
+    c = a.n > 0
+    k = +(<a if c else <b)
+    print("kept", k.n)
+
+fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk_opt_r(1) ?? mk_r(2)` is a value of its own already: drop the `+`"
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk_opt_r(n: Int) -> R?
+    R(n: n)
+
+  fun mk_r(n: Int) -> R
+    R(n: n)
+
+  sub main()
+    k = +(mk_opt_r(1) ?? mk_r(2))
+    print("kept", k.n)
+
+# h18c: `+` over made values that hold views clones a temporary that
+# holds the views, rejected as on main (an open Low: accepting it is
+# additive, later).
+fail "`+` over made values that hold views is a temporary's view (h18c)", "a view of the temporary `mkq(?t) if c else mkq(?u)` outlives its statement, which drops it; bind the value to a name first"
+  obj Q
+    s: ?String
+    name: String
+
+  fun mkq(s: ?String) -> Q from s
+    Q(s: s, name: String("q"))
+
+  sub main()
+    t = String("tee")
+    u = String("you")
+    c = t.len < 5
+    k = +(mkq(?t) if c else mkq(?u))
+    print(k.s)
+
+# Each "drop the `+`" fix compiles, and each value made drops once.
+test "the fixes that drop the `+` compile, each value dropped once", ''', release: true
+  drop 0
+  x 2
+  k 4
+  o 5
+  e 7
+  drop 7
+  drop 5
+  drop 4
+  drop 3
+  drop 2
+'''
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(n: Int) -> R
+    R(n: n)
+
+  fun mko(n: Int) -> R?
+    R(n: n)
+
+  sub eat(r: R)
+    print("e", r.n)
+
+  sub main()
+    c = mk(0).n > 0
+    x = mk(1) if c else mk(2)
+    print("x", x.n)
+    a = R(n: 3)
+    b = R(n: 4)
+    k = <a if c else <b
+    print("k", k.n)
+    o = mko(5) ?? mk(6)
+    print("o", o.n)
+    eat(mk(7))
+
+# FINAL decision 3: a `Static` leaf beside only made `String`s is text of
+# its own.
+test "a made `String` beside a literal is a `String` (h16b)", "lit!\nmade!", release: true
+  fun mk() -> String
+    String("made")
+
+  sub show(c: Bool)
+    k = mk() if c else "lit"
+    !k.append("!")
+    print(k)
+
+  sub main()
+    show(false)
+    show(true)
+
+# FINAL decision 3 through a fallback: a join of made `String`s and
+# literals after `??` or `catch` is text of its own too, wherever the
+# fallback stands (review H1: main accepts each of these).
+test "a `??` fallback joining a made `String` and a literal is a `String` (H1)", "lit\nlit\nlit\n3\nlit\nlit\nlit\nlit", release: true
+  error E
+    bad
+
+  fun mko(s: Bool) -> String?
+    return none if not s
+    String("mo")
+
+  fun mkr(s: Bool) -> String!
+    return E.bad if not s
+    String("mr")
+
+  fun mk() -> String
+    String("mk")
+
+  fun eat(s: String) -> Int
+    s.len
+
+  fun f(c: Bool) -> String
+    return mko(c) ?? (mk() if c else "lit")
+
+  fun g(c: Bool) -> String
+    mkr(c) catch (mk() if c else "lit")
+
+  sub main()
+    c = mk().len > 10
+    x: String = mko(false) ?? (mk() if c else "lit")
+    print(x)
+    y = mko(false) ?? (mk() if c else "lit")
+    print(y)
+    print(mko(false) ?? (mk() if c else "lit"))
+    print(eat(mko(false) ?? (mk() if c else "lit")))
+    print(f(c))
+    z = mkr(c) catch (mk() if c else "lit")
+    print(z)
+    print(g(c))
+    d = String("dee")
+    w = mko(false) ?? (<d if d.len > 10 else "lit")
+    !w.append("")
+    print(w)
+
+# A fallback joining a name and a literal is a `?String` (decision 3):
+# used, each leaf is read where it stands, as a join standing alone is
+# (review census: main accepts these).
+test "a `??` or `catch` fallback joining a name and a literal, used", "lit\nlit\nmo\ndee\nlit\nnew", release: true
+  error E
+    bad
+
+  fun mko(s: Bool) -> String?
+    return none if not s
+    String("mo")
+
+  fun mkr(s: Bool) -> String!
+    return E.bad if not s
+    String("mr")
+
+  sub main()
+    d = String("dee")
+    c = d.len > 10
+    print(mko(c) ?? (d if c else "lit"))
+    print(mkr(c) catch ("lit" if not c else d))
+    print(mko(c) ?? mko(not c) ?? ("lit" if c else d))
+    print(mko(c) ?? (d if not c else "lit"))
+    print(mko(c) ?? (d if c else "lit"))
+    d = String("new")
+    print(d)
+
+# FINAL decision 3 in a `loop`'s `break` values (review L1): text of its
+# own, as an `if` or `match` is.
+test "a `loop` of a made `String` and a literal is a `String` (L1)", "lp#\nmk#", release: true
+  fun mk() -> String
+    String("mk")
+
+  sub keep(c: Bool)
+    z = loop
+      break mk() if c
+      break "lp"
+    !z.append("#")
+    print(z)
+
+  sub main()
+    keep(false)
+    keep(true)
+
+# Rule 2 wherever the join goes (review M2): `?oi ?? ?b` in a field, an
+# argument, a typed binding, and a `return` keeps the view, as
+# `?(oi ?? b)` does there.
+test "rule 2 in a field, an argument, a typed binding and a return", "3 3 3 3", release: true
+  obj H
+    n: ?Int
+
+  fun show(n: ?Int) -> ?Int from n
+    n
+
+  fun pick(oi: ?(Int?), b: ?Int) -> ?Int from oi, b
+    ?oi ?? ?b
+
+  sub main()
+    b = 2
+    oi: Int? = 3
+    m = H(n: ?oi ?? ?b)
+    j = show(?oi ?? ?b)
+    t: ?Int = ?oi ?? ?b
+    print(m.n, j, t, pick(?oi, ?b))
+
+# Rule 2 in an argument where a read view goes (review round 2, q18):
+# `id(?oi ?? ?b)` views `oi`'s value or `b`, as `id(?(oi ?? b))` does,
+# so a field may keep it.
+test "rule 2 in an argument whose result a field keeps", "2 2\n3 3", release: true
+  obj H
+    n: ?Int
+
+  fun id(n: ?Int) -> ?Int from n
+    n
+
+  sub show(oi: ?(Int?))
+    b = 2
+    h1 = H(n: id(?(oi ?? b)))
+    h2 = H(n: id(?oi ?? ?b))
+    print(h1.n, h2.n)
+
+  sub main()
+    n: Int? = none
+    show(?n)
+    s: Int? = 3
+    show(?s)
+
+fail "rule 2 in an argument keeps the view: reassigning its owner is rejected", "cannot reassign `b` while a read view of it is still in use"
+  obj H
+    n: ?Int
+
+  fun id(n: ?Int) -> ?Int from n
+    n
+
+  sub main()
+    oi: Int? = none
+    b = 2
+    h = H(n: id(?oi ?? ?b))
+    b = 5
+    print(h.n)
+
+# M1 offers `?` only where a view of the join compiles: the name bound
+# is never written or moved from (panel round 2, v1/v2). Written later
+# (`k.n += 1`, `k.n = k.n + 1`, `k.name = …`, `k[i] = …`, `!k.push(…)`)
+# or moved (`<k`), only the clone is offered, and it compiles.
+fail "M1 offers no `?` for a name written later: `k.n += 1` (v1)", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.n += 1
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name written later: `k.n = k.n + 1` (v2)", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.n = k.n + 1
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name whose field is assigned later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    k.name = String("x")
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name moved from later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub eat(p: P)
+    print(p.n)
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    eat(<k)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+fail "M1 offers no `?` for a name whose element is assigned later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  sub show(a: ?List[Int], c: Bool)
+    b = List[Int]([1, 2])
+    k = a if c else b
+    k[0] = 5
+    print(k[0])
+
+  sub main()
+    p = List[Int]([3, 4])
+    show(?p, true)
+
+fail "M1 offers no `?` for a name written through later", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it"
+  sub show(a: ?List[Int], c: Bool)
+    b = List[Int]([1, 2])
+    k = a if c else b
+    !k.push(5)
+    print(k.len)
+
+  sub main()
+    p = List[Int]([3, 4])
+    show(?p, true)
+
+fail "M1 offers `?` for a name only read later", "`(a if c else b)` may give `b`: write `?(a if c else b)` to view it or `+(a if c else b)` to clone it"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = a if c else b
+    print(k.name)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+
+test "M1's clone fix compiles where the name is written later (v2's fix)", "2 3\n2 2"
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 1)
+    k = +(a if c else b)
+    k.n += 1
+    print(a.n, k.n)
+
+  sub main()
+    p = P(name: String("ay"), n: 2)
+    show(?p, true)
+    show(?p, false)
+
+fail "rule 2 in a typed binding keeps the view: reassigning its owner is rejected", "cannot reassign `oi` while a read view of it is still in use"
+  sub main()
+    b = 2
+    oi: Int? = 3
+    t: ?Int = ?oi ?? ?b
+    oi = none
+    print(t)
+
+fail "rule 2 in a field keeps the view: reassigning its owner is rejected", "cannot reassign `b` while a read view of it is still in use"
+  obj H
+    n: ?Int
+
+  sub main()
+    b = 2
+    oi: Int? = none
+    m = H(n: ?oi ?? ?b)
+    b = 5
+    print(m.n)
+
+# A write view of `??` cannot give up what the optional holds, so no `!`
+# on each leaf is offered (review M3); a branch still gets it.
+fail "a method that writes through a `??` of an optional and an owner: bind it first", "this `P` is a temporary that owns a resource, and nothing would drop it; bind it to a name first"
+  obj P
+    name: String
+    age: Int
+    sub set(!@)
+      @age = 9
+
+  sub main()
+    b = P(name: String("bee"), age: 2)
+    o: P? = P(name: String("oh"), age: 4)
+    (o ?? b).set()
+    print(b.age)
+
+fail "a method that writes through a branch of two owners: `!` on each leaf", "this `P` may be `a` or `b`, which a write view reaches only through each leaf: write `(!a if c else !b)`"
+  obj P
+    name: String
+    age: Int
+    sub set(!@)
+      @age = 9
+
+  sub main()
+    a = P(name: String("ay"), age: 1)
+    b = P(name: String("bee"), age: 2)
+    c = a.age > 0
+    (a if c else b).set()
+    print(a.age)
+
+# The header fix keeps the subject's parentheses (review L3).
+fail "a header over a parenthesized join: its fix keeps the `(`", "write `?x`, or `(oa if c else ?ob) as x`"
+  sub show(oa: ?(String?), c: Bool)
+    ob: String? = String("ob")
+    k: ?String = "none"
+    if (oa if c else ob) as x
+      k = x
+    ob = none
+    print(k)
+
+  sub main()
+    o: String? = String("oa")
+    show(?o, false)
+
+# The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
+# case is applied and compiled by test/hints.py.
+fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"
+  obj P
+    name: String
+
+  fun idp(p: ?P) -> ?P from p
+    p
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub main()
+    m = Map[Int, P]()
+    !m.put(1, P(name: String("ay")))
+    r = idp(m.get(2) ?? mk())
+    print(r.name)
+
+test "M3's fix where a call keeps the view, applied (h22d)", "made", release: true
+  obj P
+    name: String
+
+  fun idp(p: ?P) -> ?P from p
+    p
+
+  fun mk() -> P
+    P(name: String("made"))
+
+  sub main()
+    m = Map[Int, P]()
+    !m.put(1, P(name: String("ay")))
+    t = +(m.get(2) ?? mk())
+    r = idp(?t)
+    print(r.name)
+
+fail "a `!@` method on a join of owners: the `!` goes on each leaf (h17a)", "write `(!a if c else !b)`"
+  obj P
+    name: String
+
+    sub set(!@)
+      @name = String("set")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 0
+    (a if c else b).set()
+    print(a.name, b.name)
+
+test "the `!` on each leaf, applied (h17d)", "set b", release: true
+  obj P
+    name: String
+
+    sub set(!@)
+      @name = String("set")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 0
+    (!a if c else !b).set()
+    print(a.name, b.name)
+
+fail "M1 names a leaf reached through a write view (h17c)", "`(a if c else w).name` may give `w.name`, through the write view `w`: write `?(a if c else w).name` to view it or `+(a if c else w).name` to clone it"
+  obj P
+    name: String
+
+  sub show(a: ?P, w: !P, c: Bool)
+    k = (a if c else w).name
+    print(k)
+
+  sub main()
+    x = P(name: String("ay"))
+    y = P(name: String("bee"))
+    show(?x, !y, false)
+
+fail "M1 on a block form puts the `?` on each owner leaf until `?match` parses", "`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = a.len
+    k = match n
+      2 => a
+      _ => b
+    print(k)
+
+fail "M4 with no field after the join is the type error alone", "incompatible types `?P` and `?*P`"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("ay"))
+    h = *P(name: String("aitch"))
+    c = a.name.len > 5
+    k = ?(a if c else h)
+    print(k.name)
+
+# PR B. Soundness review, required cases b1/h1, b11 and b7b (REVIEW-design-
+# soundness, "Required cases"; q8 and q5 are PR C's `?match`/`?if`
+# spellings): each written spelling and its bare twin stay rejected, and
+# M1 offers no `?` for a leaf a branch declares or the join writes.
+fail "b1 written: a branch-local leaf kept", "`t` does not live long enough"
+  sub main()
+    a = String("ay")
+    n = 1
+    k = match n
+      1 =>
+        t = String("tee")
+        ?t
+      _ => ?a
+    print(k)
+
+fail "b1 bare: a branch-local leaf kept, only the clone offered", "`match n` may give `t` or `a`: write `+t` and `+a` to clone it", errors: 1
+  sub main()
+    a = String("ay")
+    n = 1
+    k = match n
+      1 =>
+        t = String("tee")
+        t
+      _ => a
+    print(k)
+
+fail "h1: a view of a branch local beside a view parameter, kept", "`t` does not live long enough"
+  sub show(r: ?String, c: Bool)
+    k = if c
+      t = String("tee")
+      v = ?t
+      v
+    else
+      r
+    print(k)
+
+  sub main()
+    s = String("ess")
+    show(?s, true)
+
+fail "b11 written: a `defer` in the arm writes the leaf kept", "cannot reassign `a` while a read view of it is still in use"
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    k = match n
+      1 =>
+        defer a = String("zz")
+        ?a
+      _ => ?b
+    print(k)
+
+fail "b11 bare: a `defer` in the arm writes the leaf, only the clone offered", "`match n` may give `a` or `b`: write `+a` and `+b` to clone it", errors: 1
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    n = 1
+    k = match n
+      1 =>
+        defer a = String("zz")
+        a
+      _ => b
+    print(k)
+
+fail "b7b written: a header-bound view kept, then its optional set to none", "cannot reassign `o` while a read view of it is still in use"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = R(name: String("oh"))
+    d = R(name: String("dee"))
+    k = if o as x
+      ?x
+    else
+      ?d
+    o = none
+    print(k.name)
+
+fail "b7b bare: a header-bound name kept beside a view", "`x` is for use: the `as` that binds it reads `o` with no `?`"
+  obj R
+    name: String
+
+  sub main()
+    o: R? = R(name: String("oh"))
+    d = R(name: String("dee"))
+    k = if o as x
+      x
+    else
+      ?d
+    o = none
+    print(k.name)
+
+# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+`
+# of a value made in its statement clones it, and both are dropped at the
+# statement's end, as before B, in every temporary position (`+` always
+# clones: the owner, 2026-12-18). Each row runs
+# under sanitize (a leak or a double drop fails it) and --release.
+test "`+` of a made value as an argument drops it once", "E.bad(msg: "t")\nabc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(+mk(1))
+    print(+ms())
+
+test "`+` of a made value as a receiver drops it once", "3\n3", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print((+ms()).len)
+    n = (+ms()).len
+    print(n)
+
+test "`+` of a made value as a field read drops it once", "pea", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print((+mp()).name)
+
+test "`+` of a made value as `?(…)` drops it once", "3", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(rd(?(+ms())))
+
+test "`+` of a made value as a `return` and a tail value drops it once", "abc abc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  fun ret() -> String
+    return +ms()
+
+  fun tail() -> String
+    +ms()
+
+  sub main()
+    print(ret(), tail())
+
+test "`+` of a made value as a part of a String (Rig has no interpolation) drops it once", "<abc>", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    print(String("<", +ms(), ">"))
+
+test "`+` of a made value as a condition drops it once", "long", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    if (+ms()).len > 2
+      print("long")
+
+test "`+` of a made value as a `match` subject drops it once", "kay", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    match +mke()
+      .a(s) => print(s)
+      .b => pass
+
+test "`+` of a made value as a `for` source drops it once", "7", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub main()
+    for x in +mkl()
+      print(x)
+
+# `+` over `??` and `catch` clones the value chosen, as `+` on each leaf
+# does (review M1): an owned optional's value, a result, or a value made
+# there (`+(o ?? mk())`), each dropped once.
+test "`+` over `??` and `catch` clones the value chosen, made or owned", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
+  error E
+    bad
+
+  obj P
+    name: String
+
+  fun mk(s: String) -> P
+    P(name: <s)
+
+  fun mko(n: Int) -> P?
+    return none if n == 0
+    P(name: String("mo"))
+
+  fun mkr(ok: Bool) -> String!
+    return E.bad if not ok
+    String("mr")
+
+  fun ms() -> String
+    String("mk")
+
+  sub main()
+    o: P? = none
+    x = +(o ?? mk(String("one")))
+    print(x.name)
+    q: P? = mko(1)
+    y = +(q ?? mk(String("two")))
+    print(y.name)
+    z = +(mko(0) ?? mk(String("thr")))
+    print(z.name)
+    if q as v
+      print(v.name)
+    a = String("aa")
+    c = a.len > 5
+    u = +(mkr(c) catch a)
+    w = +(mkr(not c) catch ms())
+    t = +(mkr(c) catch ms())
+    print(u)
+    print(w)
+    print(t)
+
+# `+` over a `??` whose optional gives a view (`m.get(k)`) clones the
+# value found whole: no `+` on that leaf clones what it views.
+test "`+` over a `??` of a Map's view and a made value clones it", "none\none", release: true
+  sub main()
+    m: Map[Int, String] = Map()
+    !m.put(1, String("one"))
+    x = +(m.get(2) ?? String("none"))
+    y = +(m.get(1) ?? String("none"))
+    !m.put(1, String("new"))
+    print(x)
+    print(y)
+
+test "`+` of a made value as a join with a made leaf, both branches drops it once", "ay\nay\nabc\nabc", release: true
+  error E
+    bad(msg: String)
+
+  obj P
+    name: String
+
+  enum K
+    a(s: String)
+    b
+
+  fun mk(n: Int) -> error
+    E.bad(msg: String("t"))
+
+  fun ms() -> String
+    String("abc")
+
+  fun mp() -> P
+    P(name: String("pea"))
+
+  fun mke() -> K
+    K.a(s: String("kay"))
+
+  fun mkl() -> List[Int]
+    xs: List[Int] = List()
+    !xs.push(7)
+    xs
+
+  fun rd(s: ?String) -> Int
+    s.len
+
+  sub show(c: Bool)
+    a = String("ay")
+    print(+(a if c else ms()))
+    x = +(a if c else ms())
+    print(x)
+
+  sub main()
+    show(true)
+    show(false)
+
+# ---- exactly once (the owner's merge condition 1, 2026-12-19)
+#
+# A `?` or `+` over a whole join and one on each branch are the same
+# program, and only the branch chosen runs, once: nothing of a branch not
+# chosen is evaluated, cloned or dropped. Each leaf is a call that prints
+# when it runs (`see`, `mk`), and `P`'s `drop` prints, so the output
+# counts every evaluation and every drop. Rig has no mutable globals and
+# no clone hook (a type with a `drop` body has no clone), so a clone is
+# shown by its owner outliving the original's reassignment (`qa = ...`
+# after `j = +...`), by the sanitizer (a clone dropped twice, or never,
+# fails the case), and by the `code` cases below: one clone, around the
+# value chosen. Each case runs under the sanitizer and with --release.
+#
+# The whole spelling and the per-branch one run in one program and print
+# the same lines. Block forms (`if`, `match`, a loop's `break` values)
+# have only the per-branch spelling until `?if`, `?match` and `?loop`
+# parse (PR C, ownership-propagation-blocks); `e?` has one value leaf, so
+# its two spellings are one.
+
+# An `if` value. On main the mixed joins (`mk("m") if c else see(b)`) are
+# type errors ("incompatible types `P` and `?P`").
+test "exactly once: an `if` value, bare, `?` and `+`, used and kept, whole and per branch", ''', release: true
+  whole true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  eval qa
+  copy qa
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  each true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  eval qa
+  copy qa
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  whole false
+  eval b
+  bare b
+  eval b
+  view b
+  make n
+  copy n
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  each false
+  eval b
+  bare b
+  eval b
+  view b
+  make n
+  copy n
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  sub whole(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    print("bare", (mk("m") if c else see(b)).name)
+    print("view", ?(mk("m") if c else see(b)).name)
+    print("copy", (+(seeq(qa) if c else mkq("n"))).name)
+    k = ?(see(a) if c else b)
+    j = +(seeq(qa) if c else mkq("n"))
+    qa = Q(name: String("qa2"))
+    o = mk("m") if c else mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub each(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    print("bare", (mk("m") if c else see(b)).name)
+    print("view", (?mk("m") if c else ?see(b)).name)
+    print("copy", (+seeq(qa) if c else +mkq("n")).name)
+    k = ?see(a) if c else ?b
+    j = +seeq(qa) if c else +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = mk("m") if c else mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub main()
+    a = P(name: String("a"))
+    for c in [true, false]
+      print("whole", c)
+      whole(?a, c)
+      print("each", c)
+      each(?a, c)
+
+# Block forms: a block `if`, a `match` and a loop's `break` values, with
+# `?`, `+` or nothing on each leaf. The loop turns twice before it breaks;
+# its `break` value runs once. Accepted on main too: a guard.
+test "exactly once: a block `if`, a `match` and a loop's `break` values", ''', release: true
+  block if true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  match true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  loop true
+  eval a
+  eval qa
+  make m
+  kept a qa m qa2
+  drop m
+  drop b
+  block if false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  match false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  loop false
+  make n
+  make n
+  kept b n n qa2
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  sub blockif(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    k = if c
+      ?see(a)
+    else
+      ?b
+    j = if c
+      +seeq(qa)
+    else
+      +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = if c
+      mk("m")
+    else
+      mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub matches(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    n = 0 if c else 1
+    k = match n
+      0 => ?see(a)
+      _ => ?b
+    j = match n
+      0 => +seeq(qa)
+      _ => +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = match n
+      0 => mk("m")
+      _ => mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub loops(a: ?P, c: Bool)
+    b = P(name: String("b"))
+    qa = Q(name: String("qa"))
+    i = 0
+    k = loop
+      i += 1
+      if i < 3
+        continue
+      if c
+        break ?see(a)
+      break ?b
+    j = loop
+      if c
+        break +seeq(qa)
+      break +mkq("n")
+    qa = Q(name: String("qa2"))
+    o = loop
+      if c
+        break mk("m")
+      break mk("n")
+    print("kept", k.name, j.name, o.name, qa.name)
+
+  sub main()
+    a = P(name: String("a"))
+    for c in [true, false]
+      print("block if", c)
+      blockif(?a, c)
+      print("match", c)
+      matches(?a, c)
+      print("loop", c)
+      loops(?a, c)
+
+# `??` (its left always runs, once; its right only when the left is
+# `none`) and `catch` (its handler only on an error), whole and per
+# branch. `catch`'s left is a fallible call, which takes no `?`, so its
+# per-branch spelling puts the `?` on the handler alone. Accepted on main
+# too (PR A): a guard.
+test "exactly once: `??` and `catch`, bare, `?` and `+`, used and kept, whole and per branch", ''', release: true
+  whole true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  copy m
+  look
+  make m
+  make m
+  kept a m m qb2
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  kept m
+  drop m
+  drop m
+  drop b
+  each true
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  copy m
+  look
+  make m
+  make m
+  kept a m m qb2
+  make m
+  bare m
+  drop m
+  make m
+  view m
+  drop m
+  make m
+  kept m
+  drop m
+  drop m
+  drop b
+  whole false
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  eval qb
+  copy qb
+  look
+  eval b
+  make m
+  eval qb
+  make m
+  make n
+  kept b qb n qb2
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  make n
+  kept n
+  drop n
+  drop n
+  drop b
+  each false
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  eval qb
+  copy qb
+  look
+  eval b
+  make m
+  eval qb
+  make m
+  make n
+  kept b qb n qb2
+  make m
+  eval b
+  bare b
+  make m
+  eval b
+  view b
+  make m
+  make n
+  kept n
+  drop n
+  drop n
+  drop b
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  error E
+    bad
+
+  fun mko(s: Bool, t: ?String) -> P?
+    print("make", t)
+    return none if not s
+    P(name: +t)
+
+  fun mke(s: Bool, t: ?String) -> P!
+    print("make", t)
+    return E.bad if not s
+    P(name: +t)
+
+  fun look(o: ?(P?)) -> (?P)? from o
+    print("look")
+    o?
+
+  fun mkqo(s: Bool, t: ?String) -> Q?
+    print("make", t)
+    return none if not s
+    Q(name: +t)
+
+  sub whole(oa: ?(P?), s: Bool)
+    b = P(name: String("b"))
+    qb = Q(name: String("qb"))
+    print("bare", (mko(s, "m") ?? see(b)).name)
+    print("view", ?(mko(s, "m") ?? see(b)).name)
+    print("copy", (+(mkqo(s, "m") ?? seeq(qb))).name)
+    k = ?(look(oa) ?? see(b))
+    j = +(mkqo(s, "m") ?? seeq(qb))
+    qb = Q(name: String("qb2"))
+    o = mko(s, "m") ?? mk("n")
+    print("kept", k.name, j.name, o.name, qb.name)
+    print("bare", (mke(s, "m") catch see(b)).name)
+    print("view", ?(mke(s, "m") catch see(b)).name)
+    o2 = mke(s, "m") catch mk("n")
+    print("kept", o2.name)
+
+  sub each(oa: ?(P?), s: Bool)
+    b = P(name: String("b"))
+    qb = Q(name: String("qb"))
+    print("bare", (mko(s, "m") ?? see(b)).name)
+    print("view", (?mko(s, "m") ?? ?see(b)).name)
+    print("copy", (+mkqo(s, "m") ?? +seeq(qb)).name)
+    k = ?look(oa) ?? ?see(b)
+    j = +mkqo(s, "m") ?? +seeq(qb)
+    qb = Q(name: String("qb2"))
+    o = mko(s, "m") ?? mk("n")
+    print("kept", k.name, j.name, o.name, qb.name)
+    print("bare", (mke(s, "m") catch see(b)).name)
+    print("view", (mke(s, "m") catch ?see(b)).name)
+    o2 = mke(s, "m") catch mk("n")
+    print("kept", o2.name)
+
+  sub main()
+    some: P? = P(name: String("a"))
+    nothing: P? = none
+    for s in [true, false]
+      print("whole", s)
+      whole(?some if s else ?nothing, s)
+      print("each", s)
+      each(?some if s else ?nothing, s)
+
+# `e?`: on `none` the function returns before anything after it runs; the
+# value leaf runs once. `+(lookq(oq)?)` on `none` never makes `i`.
+test "exactly once: `e?`, bare, `?` and `+`, used and kept", ''', release: true
+  e? true
+  make m
+  drop m
+  used 1
+  make o
+  drop o
+  bare 1
+  look
+  view 1
+  look
+  make i
+  copy 3
+  e? false
+  make m
+  used -1
+  make o
+  bare -1
+  look
+  view -1
+  look
+  copy -1
+  drop a
+'''
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  obj Q
+    name: String
+
+  fun see(p: ?P) -> ?P
+    print("eval", p.name)
+    p
+
+  fun mk(t: ?String) -> P
+    print("make", t)
+    P(name: +t)
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  error E
+    bad
+
+  fun mko(s: Bool, t: ?String) -> P?
+    print("make", t)
+    return none if not s
+    P(name: +t)
+
+  fun mke(s: Bool, t: ?String) -> P!
+    print("make", t)
+    return E.bad if not s
+    P(name: +t)
+
+  fun look(o: ?(P?)) -> (?P)? from o
+    print("look")
+    o?
+
+  fun mkqo(s: Bool, t: ?String) -> Q?
+    print("make", t)
+    return none if not s
+    Q(name: +t)
+
+  fun lookq(o: ?(Q?)) -> (?Q)? from o
+    print("look")
+    o?
+
+  fun used(s: Bool) -> Int?
+    (mko(s, "m")?).name.len
+
+  fun bare(s: Bool) -> Int?
+    o = mko(s, "o")?
+    o.name.len
+
+  fun viewed(oa: ?(P?)) -> Int?
+    k = ?(look(oa)?)
+    k.name.len
+
+  fun cloned(oq: ?(Q?), s: Bool) -> Int?
+    j = +(lookq(oq)?)
+    i = +(mkqo(s, "i")?)
+    j.name.len + i.name.len
+
+  sub main()
+    some: P? = P(name: String("a"))
+    nothing: P? = none
+    somq: Q? = Q(name: String("qa"))
+    noq: Q? = none
+    for s in [true, false]
+      print("e?", s)
+      print("used", used(s) ?? -1)
+      print("bare", bare(s) ?? -1)
+      print("view", viewed(?some if s else ?nothing) ?? -1)
+      print("copy", cloned(?somq if s else ?noq, s) ?? -1)
+
+# The clone is made once, of the value chosen: around the `if` for the
+# whole spelling (and "`+` over a mixed join clones the value it gives",
+# above), inside each branch for the per-branch one.
+code "exactly once: `+` over a whole `if` value clones the value chosen", "var j = rig.cloneValue(&((if (c) a else b)));"
+  obj Q
+    name: String
+
+  sub main()
+    a = Q(name: String("a"))
+    b = Q(name: String("b"))
+    c = a.name.len > 5
+    j = +(a if c else b)
+    print(j.name)
+
+code "exactly once: `+` on each branch clones inside the branch chosen", "var j = if (c) rig.cloneValue(&(a)) else rig.cloneValue(&(b));"
+  obj Q
+    name: String
+
+  sub main()
+    a = Q(name: String("a"))
+    b = Q(name: String("b"))
+    c = a.name.len > 5
+    j = +a if c else +b
+    print(j.name)
+
+# ---- `!` and `<` stay on each branch (the owner's merge condition 2)
+#
+# Over a whole join, `!` and `<` are rejected, as on main: a write view
+# or a move reaches a place only through each leaf. Also here: "a move
+# over a join of a read view and an owner", "a write view over a join",
+# "a join of `!` leaves stays a write view", "the `!` on each leaf,
+# applied (h17d)", and "the fixes that drop the `+` compile" (`<a if c
+# else <b`).
+
+# The hint names one leaf (`<a`), as on main; the per-branch fix is
+# below.
+fail "a move over a join of two owners", "`<` here would copy `a` out without moving it; move it inside the branch: `<a`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    x = <(a if c else b)
+    print(x.name)
+
+fail "a move over `??` of an optional and an owner", "`<` here would copy `o` out without moving it; move it inside the branch: `<o`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    o: P? = P(name: String("o"))
+    b = P(name: String("b"))
+    x = <(o ?? b)
+    print(x.name)
+
+fail "a write view over a join, bound", "cannot make a write view of `a if c else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `!a if c else !b`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    w = !(a if c else b)
+    bump(w)
+    print(a.name, b.name)
+
+fail "a write view over `??` of an optional and an owner", "cannot make a write view of `o ?? b`: it may be `o`, a value a name holds, which a view of the branching value would copy; view each branch: `!b`, and what it unwraps in a header, `if !o as x`"
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  sub main()
+    o: P? = P(name: String("o"))
+    b = P(name: String("b"))
+    bump(!(o ?? b))
+    print(b.name)
+
+# Pre-existing, as on main: the hint's fix, `mke(true) catch !b`, does
+# not compile (a made value beside a write view); only the verdict is
+# pinned here.
+fail "a write view over `catch` with an owner handler", "cannot make a write view of `mke(true) catch b`: it may be `b`, a value a name holds"
+  error E
+    bad
+
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub main()
+    b = P(name: String("b"))
+    bump(!(mke(true) catch b))
+    print(b.name)
+
+fail "a move over `catch` with an owner handler", "`<` here would copy `b` out without moving it; move it inside the branch: `<b`"
+  error E
+    bad
+
+  obj P
+    name: String
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub main()
+    b = P(name: String("b"))
+    x = <(mke(true) catch b)
+    print(x.name)
+
+# The sigil on each branch compiles, and each value drops once: `!a if c
+# else !b`, `<a if c else <b`, `<o ?? <d` (`d` moves only when `o` is
+# `none`) and `catch <f` (`f` moves only on an error).
+test "`!` and `<` on each branch of an `if`, `??` and `catch`, each value dropped once", ''', release: true
+  x z
+  y o
+  v m
+  drop m
+  drop f
+  drop o
+  drop d
+  drop z
+  drop b
+  --
+  x z
+  y d
+  v f
+  drop f
+  drop d
+  drop z
+  drop a
+'''
+  error E
+    bad
+
+  obj P
+    name: String
+
+    drop(!@)
+      print("drop", @name)
+
+  sub bump(p: !P)
+    p.name = String("z")
+
+  fun mke(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("m"))
+
+  sub run(c: Bool)
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    bump(!a if c else !b)
+    x = <a if c else <b
+    print("x", x.name)
+    o: P? = P(name: String("o")) if c else none
+    d = P(name: String("d"))
+    y = <o ?? <d
+    print("y", y.name)
+    f = P(name: String("f"))
+    v = mke(c) catch <f
+    print("v", v.name)
+
+  sub main()
+    run(true)
+    print("--")
+    run(false)
+
+# ---- open Lows at merge, today's verdicts pinned (the owner's merge
+# condition 3; listed in ACCEPTANCE.md, PR B). h18c is pinned above ("`+`
+# over made values that hold views is a temporary's view (h18c)"), L2 in
+# ownership-propagation-blocks ("M1: a kept bare match of an enum's
+# payload and an owner": "may give `dflt`" leaves out `p`).
+
+# L6 (pre-existing, as on main; review s13): "keeps a view of `a`" names
+# the view leaf, not the owner `b` whose reassignment it guards.
+fail "L6: a bare join a call keeps names the view leaf (s13)", "`id(a if c else b)` keeps a view of `a` while `k` lives; write `id(?a if c else ?b)`"
+  fun id(s: ?String) -> ?String from s
+    s
+
+  sub show(a: ?String, c: Bool)
+    b = String("bee")
+    k = id(a if c else b)
+    b = String("x")
+    print(k)
+
+  sub main()
+    x = String("ay")
+    show(?x, false)
+
+# L6 (s15): the same through a push.
+fail "L6: a bare join a push keeps names the view leaf (s15)", "`vs.push(a if c else b)` keeps a view of `a` in what `push` stores; write `!vs.push(?a if c else ?b)`"
+  sub show(a: ?String, c: Bool)
+    b = String("bee")
+    vs: List[?String] = List()
+    !vs.push(a if c else b)
+    b = String("x")
+    print(vs.len)
+
+  sub main()
+    x = String("ay")
+    show(?x, false)
+
+# v13 (for the cleanup PR): after M1's right fix comes a second error for
+# the same statement pair, "cannot assign through a read view".
+fail "v13: M1 on a join written later, then a redundant second error", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it", "cannot assign through a read view (`?T`); take a write view (`!T`) to mutate", errors: 2
+  obj P
+    name: String
+    n: Int
+
+  sub show(a: ?P, c: Bool)
+    b = P(name: String("bee"), n: 2)
+    k = a if c else b
+    k.n += 1
+    print(k.n)
+
+  sub main()
+    x = P(name: String("ay"), n: 1)
+    show(?x, false)
+    show(?x, true)

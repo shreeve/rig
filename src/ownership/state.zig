@@ -712,6 +712,9 @@ pub const Checker = struct {
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,
+    /// How many copies of an owner `notes.reportAlias` has reported: a
+    /// kept join's leaves' reports become one (M1, `rules.checkBindingCopy`).
+    alias_reports: u32 = 0,
     /// Errors found so far, reported or not (quiet walks count too), so a
     /// step can tell whether an earlier one already reported a mistake.
     errors_found: u32 = 0,
