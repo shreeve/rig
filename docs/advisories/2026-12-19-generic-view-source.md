@@ -38,6 +38,9 @@ such as `mk: ?W[T]`, or returned from one.
   ties to every parameter.
 - A clause that names every parameter the `T` can come from.
 - A `T` instantiated as an owned type, such as `String` or `List[Int]`.
+  Such a program runs safely, but the fixed compiler checks a generic body
+  once for every `T`, so it rejects the function unless the clause names
+  the parameter. Name it now, as below.
 
 Rig's own code (std, examples, bench, loco) and Trig have no instance. Of
 319 generic signatures, 20 have a clause that leaves a parameter out, and in
