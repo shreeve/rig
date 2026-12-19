@@ -18564,7 +18564,9 @@ inline fn literalLeafText(text: []const u8) bool {
     if (text.len == 0) return false;
     if (isStringLiteralText(text)) return true;
     if (std.mem.eql(u8, text, "true") or std.mem.eql(u8, text, "false")) return true;
-    return isIntLiteralText(text) or isFloatLiteralText(text);
+    // `isIntLiteralText or isFloatLiteralText`, inline: a digit starts
+    // one of them, and `.` starts a float (`.5`).
+    return (text[0] >= '0' and text[0] <= '9') or text[0] == '.';
 }
 
 /// What a list node is by its kind alone, the positive list `handsOver`
