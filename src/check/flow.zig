@@ -84,7 +84,8 @@ fn branchesReturn(self: *Checker) bool {
 pub fn checkIfValue(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
     // Leaves that meet only as a read view are each viewed.
     if (position == .value and expected == null and ir.If.@"else"(node) != .nil) return Projection.checkJoin(self, node, checkIfValueIn, .{ self, node, expected, position });
-    return checkIfValueIn(self, node, expected, position);
+    // Every other `if` is checked here, as before the join's wrapper.
+    return @call(.always_inline, checkIfValueIn, .{ self, node, expected, position });
 }
 
 fn checkIfValueIn(self: *Checker, node: Sexp, expected: ?TypeId, position: Checker.Position) Error!TypeId {
