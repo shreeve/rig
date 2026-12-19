@@ -319,6 +319,16 @@ def apply(lines, at, col, how, g, msg=''):
     elif how == 'bind':
         if g.get('temp', '').startswith('.'):
             return None  # a bare variant bound takes the type the writer names
+        if 'bind' in g:
+            # The line the temporary is on, where the error may be on one
+            # after it (an arm's): the one at or above it that holds the
+            # first value bound.
+            first = g['bind'].split(', then ')[0].split(' = ', 1)[1]
+            at = next((r for r in range(at, max(at - 20, 0), -1) if first in lines[r - 1]), None)
+            if at is None:
+                return None
+            text = lines[at - 1]
+            lead = text[:indent(text)]
         if re.match(r'\s*(else|elif)\b', text) or '=>' in text:
             return None  # a branch or an arm, which nothing goes before
         # Each binding on a line of its own, the innermost first.
