@@ -23,6 +23,10 @@ the `rig` to check with).
 > **Safety advisory (2026-12-19):** 0.7.2 through 0.7.5 accept a view of a
 > `for` loop's element that outlives a temporary the loop's header made
 > ([advisory](docs/advisories/2026-12-19-loop-temporary.md)). 0.7.6 fixes it.
+>
+> **Second safety advisory (2026-12-19):** 0.3.0 through 0.7.5 accept a
+> generic function whose `from` or `keeps` clause leaves out the parameter a
+> view-typed `T` comes from ([advisory](docs/advisories/2026-12-19-generic-view-source.md)).
 
 ### Added
 
