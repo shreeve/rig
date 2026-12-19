@@ -2779,7 +2779,7 @@ fn reportKeptJoin(self: *Checker, value: Sexp, owned: []const Sexp) Error!void {
     const bound = sema.bindsNewName(self.ctx, root, value);
     // The `?` is offered only where the name bound is never written or
     // moved from: a view there would not compile.
-    const viewable = !bound or if (self.ctx.symbolOf(ir.Set.target(root))) |sym| !sema.writtenElsewhere(self.ctx, self.tree, sym, ir.Set.target(root)) else true;
+    const viewable = !bound or if (self.ctx.symbolOf(ir.Set.target(root))) |sym| !sema.writtenElsewhere(self.ctx, if (self.body.root != .nil) self.body.root else self.tree, sym, ir.Set.target(root)) else true;
     try self.errAt(value, "{s}", .{try sema.keptJoinText(self.ctx, self.ctx.arena.allocator(), value, owned, false, clones, bound, false, viewable)});
 }
 

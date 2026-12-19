@@ -19024,7 +19024,9 @@ pub fn bindsNewName(ctx: *const SemContext, stmt: Sexp, value: Sexp) bool {
 /// `except`, the binding being reported: assigns it (`k = …`, `k.n += 1`,
 /// `k[i] = …`), writes through it (`!k`, `!k.bump()`), or moves from it
 /// (`<k`, `<k.v`). A view bound there would be written or moved from, so
-/// M1 offers no `?` for it.
+/// M1 offers no `?` for it. A name the type checker has not reached yet
+/// has no symbol: within `tree`, the function's body, it is `sym` by its
+/// text.
 pub fn writtenElsewhere(ctx: *const SemContext, tree: Sexp, sym: SymbolId, except: Sexp) bool {
     if (tree != .list) return false;
     const at: Sexp = switch (tree.kind() orelse return false) {
@@ -19043,7 +19045,9 @@ pub fn writtenElsewhere(ctx: *const SemContext, tree: Sexp, sym: SymbolId, excep
                 p = ir.Member.object(ir.Call.callee(p));
             } else break;
         }
-        if (p == .src and ctx.symbolOf(p) == sym) return true;
+        if (p == .src) if (ctx.symbolOf(p)) |s| {
+            if (s == sym) return true;
+        } else if (std.mem.eql(u8, diag.textOf(ctx.source, ctx.span(p)), ctx.symbols.items[sym].name)) return true;
     }
     for (tree.items()) |child| if (writtenElsewhere(ctx, child, sym, except)) return true;
     return false;
