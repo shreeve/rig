@@ -2706,11 +2706,11 @@ fail "header loop over a temporary the header makes keeps no element past the lo
     k = ?z
     for x in ?mk(v).arr
       k = ?x
-    t = 0
+    s = 0
     for y in ?mk(900).arr
-      t += y.h
+      s += y.h
     c = clobber(10)
-    print(k.a, t)
+    print(k.a, s)
     c
 
   called fun c_q_nested(v: Int) -> Int
