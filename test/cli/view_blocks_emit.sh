@@ -344,7 +344,9 @@ sub main()
 RIG
 same q_enum
 
-# `?match ?r` (FINAL item 4): the redundant `?` changes nothing.
+# `?match ?r` (FINAL item 4): the inner `?` views the subject `r`; the
+# outer one views each arm's value, a `?` on the owned fallback `dflt`
+# (a payload of `?r` is a view already).
 cat >blk/q_rr.rig <<'RIG'
 enum Lookup
   found(p: String)

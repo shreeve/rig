@@ -389,9 +389,11 @@ test "`?match` with an Int leaf and the constant `0`", ''', release: true, known
     pick(1)
     pick(2)
 
-# PR C. FINAL item 4: `?match ?r` is redundant, not wrong; it is accepted
-# and means `?match r` (M1 never offers it).
-test "`?match ?r`: the redundant `?` changes nothing", ''', release: true, known: "unexpected keyword"
+# PR C. FINAL item 4: `?match ?r` is accepted. Its two marks have
+# distinct scopes: the inner `?` views the subject `r`, so `p` is a view
+# already; the outer `?` views each arm's value, here the owned fallback
+# `dflt` (M1 never offers it: it offers `.missing => ?dflt`).
+test "`?match ?r`: the inner `?` views the subject, the outer each arm's value", ''', release: true, known: "unexpected keyword"
   ada
   nobody
 '''
@@ -1163,8 +1165,9 @@ fail "M1: a kept bare block `if` of two owners", "`if a.score >= b.score` may gi
     print(w.name)
 
 # PR C. Design 2.2 and 2.4 (u06), FINAL item 4: with `match ?r`, M1 puts
-# the `?` on the owner leaf and never offers `?match ?r` (accepted, but
-# redundant); the regex holds the whole view half.
+# the `?` on the owner leaf and never offers `?match ?r` (accepted: the
+# subject's `?` and the arms' `?` have distinct scopes); the regex holds
+# the whole view half.
 fail "M1 after `match ?r`: the fix goes on the owner leaf", "write `?dflt` to view it", /^`match \?r` may give `dflt`: write `\?dflt` to view it(?![\s\S]*\?match)/, errors: 1
   enum Lookup
     found(p: String)
