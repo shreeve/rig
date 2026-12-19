@@ -357,6 +357,20 @@ defaults", PLAN). "Do not reopen the fundamental design" (PLAN,
 - [ ] Docs: SPEC (the meet of `T`, `?T`, `!T`, `Static`); CORE's rule
       text (design, "The rule (CORE text)"): a CORE change; CHANGELOG.
 
+**Open Lows at B's merge (2026-12-19), remaining 0.7.6 work.** Each has a
+test pinning today's verdict and message (ownership-propagation-join, its
+"open Lows" section, and ownership-propagation-blocks for L2):
+- [ ] h18c: `+(mkq(?t) if c else mkq(?u))`, `+` over made values that
+      hold views, is rejected as a temporary's view, as on main.
+      Accepting it is additive.
+- [ ] L2: for an owned `match r`, "may give `dflt`" leaves out `p`,
+      though the fix puts `?p` on it. Both fixes compile.
+- [ ] L6 (pre-existing): s13 and s15, "keeps a view of `a`", name the
+      view leaf, not the owner `b`.
+- [ ] v13: after `k = a if c else b`, `k.n += 1` gets M1's right fix,
+      then a redundant "cannot assign through a read view". For the
+      cleanup PR.
+
 ### PR C: grammar (item 3)
 
 - [ ] `rig.grammar`'s three lines; Nexus generates the parser with no
