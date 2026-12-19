@@ -322,7 +322,8 @@ pub const BindPending = struct {
     lo: u32,
     hi: u32,
     body: Sexp,
-    /// Whether `body` gives its last statement's value back.
+    /// Whether `body` gives back a value that may hold a view: its
+    /// last statement's, or a `return`'s.
     gives: bool,
     defers: []const Sexp,
     holders: []const SymbolId,

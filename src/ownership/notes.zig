@@ -809,7 +809,7 @@ fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
     };
     try declared(self, headerOf(found.stmt), &holders);
     const ext = span(self, found.block);
-    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .gives = self.func.ret_ty != null, .defers = defers.items, .holders = holders.items });
+    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .gives = self.func.ret_may_view, .defers = defers.items, .holders = holders.items });
 }
 
 /// At the end of a function: each pending binding whose view a name
@@ -826,7 +826,7 @@ pub fn finishBinds(self: *Checker) Error!void {
         var leaves = false;
         while (true) {
             const n = names.items.len;
-            try spread(self, b.body, &names, &leaves);
+            try spread(self, b.body, &names, &leaves, b.gives);
             if (names.items.len == n) break;
         }
         // The function's last statement gives its value back.
@@ -849,20 +849,21 @@ pub fn finishBinds(self: *Checker) Error!void {
 }
 
 /// Add to `names` each name `node` gives a value one of them holds to;
-/// `leaves` when a `break` or `return` gives one.
-fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *bool) Error!void {
+/// `leaves` when a `break`, or a `return` of a function that `gives` a
+/// value that may hold a view, gives one.
+fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *bool, gives: bool) Error!void {
     if (node != .list) return;
     if (node.isKind(.set)) {
         if (mentions(self, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
     } else if (node.isKind(.call) or node.isKind(.write)) {
         if (mentions(self, node, names.items)) try written(self, node, names);
-    } else if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return")) {
+    } else if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return") and gives) {
         // A lowering's own `break` (a chain's) gives nothing out.
         if (mentions(self, node, names.items)) leaves.* = true;
     } else if (headerOf(node) != .nil) {
         if (mentions(self, headerOf(node), names.items)) try declared(self, node, names);
     }
-    for (node.items()) |c| try spread(self, c, names, leaves);
+    for (node.items()) |c| try spread(self, c, names, leaves, gives);
 }
 
 /// What a statement reads first, which the names it binds take from:
@@ -944,7 +945,7 @@ const Site = struct { at: u32, len: u32, found: Found };
 /// the first that a statement starts the line of; null for neither.
 fn bindSite(self: *const Checker, l: Loan, at: u32, len: u32) ?Site {
     for ([_]u32{ at, l.pos }) |pos| {
-        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_ty != null, false, .{});
+        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_may_view, false, .{});
         if (found.stmt != .nil and lineStart(self.source, pos) == lineStart(self.source, startOf(self, found.stmt)))
             return .{ .at = pos, .len = if (pos == at) len else @intCast(self.vars.items[l.root].name.len), .found = found };
     }
