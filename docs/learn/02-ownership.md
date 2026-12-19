@@ -715,8 +715,9 @@ sub main()
 
 ### Keep a value of your own: `+` or `<`
 
-`+` always clones. Over a join it clones the branch that runs, so the
-copy is yours, and the branches are free:
+`+` always clones. Over a join it clones only the branch that runs,
+once: the other branch is never evaluated or cloned. The copy is yours,
+and the branches are free:
 
 ```rig
 obj Person
