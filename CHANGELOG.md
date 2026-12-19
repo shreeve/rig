@@ -1,8 +1,10 @@
 # Changelog
 
-What changed in Rig, newest release first. An entry "Unreleased",
+What changed in Rig in every release, from v0.1.0 to the latest, newest
+first. An entry "Unreleased",
 when there is one, lists what `main` carries beyond the last tag; each
-release's notes, its summary, are in [docs/releases/](docs/releases/),
+release's notes, its summary, are in [docs/releases/](docs/releases/)
+(from v0.3.0),
 0.7.3's in [docs/releases/v0.7.3.md](docs/releases/v0.7.3.md). The
 "Breaking" and "Upgrading" sections go with the migration guide,
 [docs/MIGRATING-0.3.md](docs/MIGRATING-0.3.md), whose last section,
@@ -21,11 +23,19 @@ the `rig` to check with).
 ### Added
 
 - **A read match copies a payload that is itself a read view** (CORE §2 sentence 4, decision 7b): under `match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a generic body, `.a(r)` binds a copy of the field's view, which views what `w` views, so `r` may be returned or kept past `w` (`w = gwrap(x)` / `match w` / `.a(r) => r`, `if w matches .a(r)` / `return r`, and `w => match w` of a catch-all). It still may not outlive what `w` views. `match !w` is unchanged. Non-breaking: 0.7.5 rejected every such program.
-- **`<s` of a match payload binding moves its view** (CORE §2 sentence 2, decision 7a): `y = <s` of a `match !e` binding moves the write view into `y`, and of a `match ?e` binding the read view (a bare `match e` binding stays for use); `y` then limits `e` as the binding did until its last use, so a write or reassignment of `e` while `y` lives is rejected. `break <t` moves the view out of a loop, and a statement `<s` ends the view. Where an owner is expected (`y: List[Int] = <s`, an owning parameter) and `e` is a place the function owns, a `match ?e` binding is rejected with "`s` is a view of `e`; write `+s` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"; elsewhere with "it is a view of `e`". Every hint on a payload binding names a fix that compiles: the copy `+s` only where the value clones, `match <e` only where no `drop` body is on the way and conditioned on nothing using `e` after (a view, closure, task or `defer` of it, or a loop's next turn), and the for-use hint of a bare `match x` of an `as` binding names `match ?x`. A `match !` whose subject is itself a write-view binding (`match !`, `if !o as`, `for t in !v`) is planned. Non-breaking: 0.7.5 rejected every such program.
 - **`<s` of a match payload binding moves its view** (CORE §2 sentence 2, decision 7a): `y = <s` of a `match !e` binding moves the write view into `y`, and of a `match ?e` binding the read view (a bare `match e` binding stays for use); `y` then limits `e` as the binding did until its last use, so a write or reassignment of `e` while `y` lives is rejected. `break <t` moves the view out of a loop, and a statement `<s` ends the view. Where an owner is expected (`y: List[Int] = <s`, an owning parameter) and `e` is a place the function owns, a `match ?e` binding is rejected with "`s` is a view of `e`; write `+s` to copy it, or `match <e` if nothing uses `e` after (no view, closure, task or `defer` of it)"; elsewhere with "it is a view of `e`". Every hint on a payload binding names a fix that compiles: the copy `+s` only where the value clones, `match <e` only where no `drop` body is on the way and the field is no view (`a(r: ?List[Int])`, which `match <e` gives again), conditioned on nothing using `e` after (a view, closure, task or `defer` of it, or a loop's next turn), and the for-use hint of a bare `match x` of an `as` binding names `match ?x`. A `match !` whose subject is itself a write-view binding (`match !`, `if !o as`, `for t in !v`) is planned. Non-breaking: 0.7.5 rejected every such program.
 - **Unwrapping through a read view is a read** (0.7.6 item 4, design "propagation" §2.3): `??` and `e?` over a read view of an optional whose value does not copy give a read view of the value, one level per unwrap (`?o ?? ?d` of an `o: R?` is a `?R`; `(o?).name` returns `none` or a view), which loans the whole optional while it is used; plain data is still copied out (`n = ?oi ?? 0`). A `?` written over `??`, `catch`, or `e?` goes on each leaf, as over a branch: `?(o ?? d).name`, `?(oi ?? 0)`, `?(x if c else 0)`. A value made in the statement on either side (`mk() ?? r`, `mk() catch r`, `m.get(k) ?? String("none")`) is viewed for the statement, so the form is usable there, and kept it gets one message naming the `+(…)` fix that clones a found value and takes a new one (or, for a type with no clone, the `if … as` split). A generic `o ?? d` of an `o: ?(T?)` is a `?T`. Every literal is static data: `?0` views a constant. Programs 0.7.5 rejected (a view cannot give up the resource inside it; a view of the temporary outlives its statement) now build; none that built changes meaning.
 
 ## v0.7.5 (2026-12-18)
+
+### Key points
+
+- A stabilization release: fewer false rejections of views, and a few checker and code-generation fixes.
+- The keeps that 0.7.4's rule missed now take their `?`, each with an exact fix; `tools/migrate-marks.sh` writes them.
+- A loop over a read view can keep a view of a plain-data element, and a module constant's name in a payload tests the field.
+- A Map or Set of views keeps them only until its last use, and a view read through a view field outlives a move of its holder.
+- The read-view projection no longer changes which functions are inlined, and a call's view of its own arguments takes no statement slot.
+- The reference ownership checker is closer to the compiler, and a crash that passes on rerun no longer leaves a gate green.
 
 ### Added
 
@@ -74,6 +84,13 @@ the `rig` to check with).
 
 ## v0.7.4 (2026-12-15)
 
+### Key points
+
+- A place reached through a read view is itself a read view, so `k = p.name` of a `p: ?Person` needs no mark.
+- Nothing 0.7.3 accepts is rejected, and each program behaves the same.
+- The rule: use a value without a mark; write `?` to keep a read view; a read view flows through later reads.
+- The cost the projection added in generated code (clones, inlining) was left for 0.7.5 to remove.
+
 The [release notes](docs/releases/v0.7.4.md) summarize it.
 
 ### Added
@@ -106,6 +123,13 @@ The [release notes](docs/releases/v0.7.4.md) summarize it.
 
 ## v0.7.3 (2026-12-15)
 
+### Key points
+
+- Every combination of header, value, and keep that 0.7.2's rule came from is now a generated test: about 324,000 programs, each built and run with freed memory detected.
+- Two more kinds of program that read freed memory are errors: a method or `for` through a view a call returns, and a write through a held write view in an arm over it.
+- Some programs that were wrongly rejected, or that passed `rig check` and then failed to build, are fixed.
+- No safe program needs a change.
+
 The [release notes](docs/releases/v0.7.3.md) summarize it.
 
 ### Breaking
@@ -128,6 +152,15 @@ The [release notes](docs/releases/v0.7.3.md) summarize it.
 - **The reference ownership checker (`rig-oracle`) follows CORE in six more places** where it was too strict, and keeps a slice's loans on its elements, which it lost.
 
 ## v0.7.2 (2026-12-15)
+
+### Key points
+
+- One rule for views: write `?` to keep a view, leave it out to use one.
+- Nine kinds of program that read memory after it was freed or changed are now errors, found by tests written from the rule before the code existed.
+- Fewer marks: a `?` may be left out wherever a view is only used.
+- `-> Never` for functions that never return, and `reverse()` to walk a List, array, slice, or range from its end.
+- `os.exit` never returns, and `Never` is a reserved name.
+- `tools/migrate-0.7.py` writes the `?` marks most programs need.
 
 The [release notes](docs/releases/v0.7.2.md) summarize it and say what to
 look for when upgrading.
@@ -179,6 +212,15 @@ look for when upgrading.
 
 ## v0.7.1 (2026-12-14)
 
+### Key points
+
+- A panic in a debug build shows the `.rig` file, line, and function of each call it stands in.
+- A literal takes its place's type, so `name: String = "ada"` needs no `String("...")`.
+- Tables in module constants, patterns that test a field, and `_` in an `as` list.
+- Bytes: `file.write` and stream `write` take a `[]U8`, and `!xs.push[T, e](v)` appends a number's bytes.
+- Text that leaves `raw` must be UTF-8, which a debug build checks.
+- Bug fixes, among them a leak in `read` of a List a call returns.
+
 The [release notes](docs/releases/v0.7.1.md) summarize it and say what to
 look for when upgrading.
 
@@ -211,6 +253,16 @@ look for when upgrading.
 - **An embedded file is checked as UTF-8 text** (0.7.1 item 17c). `$embed(path)` gives a `Static`, which is text, but its bytes were never checked, so a program could embed bytes that are not UTF-8 as text outside `raw`, where its methods could print half a rune. The compiler now reads the file and rejects one that is not UTF-8, at the path, naming the first byte that is not: `$embed: "data.bin" is no text: text is UTF-8, and byte 2 (0xff) starts no rune` (also a file that ends inside a rune, a rune cut short, an overlong rune, a surrogate, and a rune past U+10FFFF). This rejects programs that embedded such files as text. An `$embed` written where bytes go is bytes and is not checked: the argument of a `[]U8` parameter (of a call that keeps no view of it) or of `extend_from_bytes`, which reads binary data into a `List[U8]` or a List of records, and inside `raw`, where text may hold any bytes; elsewhere a module constant, a binding, a `Static` parameter, or a `List[Static]` is text. The check runs once, when the program is compiled: the emitted program is unchanged, and `rig build` writes the bytes it read rather than read the file again.
 
 ## v0.7.0 (2026-12-13)
+
+### Key points
+
+- The syntax and errors release, and it is breaking; `tools/migrate-0.7.py` rewrites what it can.
+- `for i, x in xs` binds the index first, and `for k, v in m` walks a Map's keys and values.
+- Format specs in template slots (`{n:>8}`, `{x:.2}`), checked against the slot's type.
+- Every generic is checked against its bounds alone.
+- Text is UTF-8: byte escapes past `\x7f` and bytewise `for` over a String are rejected; `raw` is where text may hold any bytes.
+- std's deferred renames are done, std's errors carry context, `=!` is gone, and unused `use` is an error.
+- `rig check --fixes=json` prints every exact fix.
 
 The [release notes](docs/releases/v0.7.0.md) summarize it, and
 [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md) takes a 0.6 program to
@@ -261,6 +313,15 @@ The [release notes](docs/releases/v0.7.0.md) summarize it, and
 
 ## v0.6.0 (2026-12-10)
 
+### Key points
+
+- The names release: std's names take their 1.0 spelling, so a name changes once. Nothing is added to the language.
+- Every old spelling is gone, with no alias; the error for each names the new one.
+- `tools/migrate-0.6.py` rewrites the renames, and [MIGRATING-0.6](docs/MIGRATING-0.6.md) lists each one.
+- Each module's error set is its `Error` (`file.Error`, `net.Error`), and text and List functions are methods (`s.trim()`, `xs.sort()`).
+- `std/prelude.rig` can declare methods on built-in types, in Rig.
+- Time and datetime types are renamed (`time.Stopwatch`, `datetime.Timestamp`).
+
 The [release notes](docs/releases/v0.6.0.md) summarize it, and
 [docs/MIGRATING-0.6.md](docs/MIGRATING-0.6.md) lists every old name
 beside its new one. `python3 tools/migrate-0.6.py --apply PATH...`
@@ -301,6 +362,13 @@ of them is kept.
 
 ## v0.5.1 (2026-12-09)
 
+### Key points
+
+- A small release after 0.5.0.
+- `.(fields)` builds the object its place expects: `area(.(w: 2, h: 5))`.
+- `[_]T` is an array that takes its length from its value.
+- One message for an array literal where a List goes, and a fix for another module's object that reserves a field value for `none`.
+
 The [release notes](docs/releases/v0.5.1.md) summarize it. Nothing to
 migrate.
 
@@ -319,6 +387,15 @@ migrate.
 - **`name:` alone in a variant's fields and in a generic constructor given its type** needs a local or a parameter, as in any other call: `.rect(w:, h:)` with `w` a module constant is rejected (0.5.0 accepted it, as `w: w`; Rig's std, examples, and Trig have no such line).
 
 ## v0.5.0 (2026-12-09)
+
+### Key points
+
+- `max`, `min`, and `clamp` are built in, and std.math no longer has them.
+- Every match arm takes `=>`.
+- Slice patterns: `[]`, `[x, y]`, `[first, ..rest]`, `[..init, last]`.
+- std.text builds strings: `join`, `replace`, `upper_case`, `lower_case`.
+- Clearer messages, and a fix for Mac builds past 128 MiB of code.
+- `tools/migrate-0.5.py` rewrites both breaking changes; Trig migrated with no hand edits.
 
 The [release notes](docs/releases/v0.5.0.md) summarize it. Each form 0.4.1
 accepted that 0.5.0 rejects is under "Breaking", and
@@ -361,6 +438,13 @@ accepted that 0.5.0 rejects is under "Breaking", and
 
 ## v0.4.1 (2026-12-04)
 
+### Key points
+
+- A patch release: float literals, a lost minus sign in std.json, and task faults.
+- Tasks start sooner: 9 microseconds on the Mac, where they waited 3 ms.
+- Printing floats is 3 to 40% faster.
+- Nothing to migrate; one `F32` form past the type's range is rejected.
+
 `v0.4.1` follows `v0.4.0` (Zig 0.17.0, Nexus 2.4.0); its summary is
 [docs/releases/v0.4.1.md](docs/releases/v0.4.1.md).
 
@@ -384,6 +468,16 @@ accepted that 0.5.0 rejects is under "Breaking", and
 - **An F32 literal fits when it rounds to a finite F32** (`checkFloatConstant`). The range check compared the literal read as a Float with F32.max, so `x: F32 = 3.4028235e38`, the text `print` writes for `F32.max`, was rejected as out of range though it rounds to F32.max. A literal is now out of an F32's range when it rounds to infinity: at or past 3.40282356779733661637539395458142568448e38, the half-way point to 2^128. Found by `tools/fp-diff.py`, reading printed F32s back as literals.
 
 ## v0.4.0 (2026-11-29)
+
+### Key points
+
+- A release candidate, v0.4.0-rc1 (2026-11-27), came before it; Trig on that line had no losing cell against tsrs.
+- Lengths of time are a type, with a date, time, and zone library (std.time and std.datetime).
+- A parameter with a default is an option, given by name; `loop` is the one loop that gives a value.
+- Templates, text over several lines, groups and spreads, and exact objects.
+- A view ends at its last use on the paths the code runs, and the ownership holes found since 0.3.0 are closed.
+- The compiler was rebuilt in place: `rig check` of Trig is about twice as fast, in about 40% less memory.
+- Trig, on this Rig, beats tsrs in all 64 cells of its board.
 
 `v0.4.0` follows `v0.3.0` (Zig 0.17.0, Nexus 2.4.0); its summary is
 [docs/releases/v0.4.0.md](docs/releases/v0.4.0.md).
@@ -2610,6 +2704,15 @@ arms.
 - **A type with no index says so first, with a fix that compiles.** `m["a"] = 1` on a `Map` said first that an index must be an integer, then that the Map cannot be indexed; it now says once that the key may be absent and gives the form that does what was written (`!m.put(k, v)`, `m.get(k) ?? 0`, `(!m).ensure(k, 0) += 5`, `if !m.edit(k) as v`, `s.has(k)`), for a `Map`, `HashMap`, `Set`, and `HashSet`. An assignment whose target is a self sigil before a method call, `!m.ensure(k, 0) += 1`, parses as `(!m).ensure(k, 0) += 1` does.
 
 ## v0.3.0 (2026-11-04)
+
+### Key points
+
+- The rename release: `obj`, `@` for self, `^T` boxes, `List`, `String`, and built-in `Map` and `Set`.
+- Errors that carry data, APIs, patterns tested with `matches`, fused iterator chains, and `select` as a value.
+- Two audits of the runtime, std, and compiler: every soundness hole they found is closed.
+- `rig lsp`, and editor grammars for VS Code, Vim, and highlight.js.
+- std.io, std.json, std.terminal, and ChaCha20-Poly1305.
+- Breaking: [MIGRATING-0.3](docs/MIGRATING-0.3.md) and its scripts take a 0.2.9 program to 0.3.0.
 
 `v0.3.0` follows `v0.2.9` (Zig 0.17.0, Nexus 2.0.0) and changes the
 language since it. Its release notes, the summary of this entry, are
@@ -5616,3 +5719,156 @@ first step is on `main` (SPEC §18):
   and switches tasks faster than Tokio, but a sleeping task holds
   one stack page (17 KiB on the Mac), where Tokio's holds about 300
   bytes.
+
+## v0.2.9 (2026-10-08)
+
+### Key points
+
+- An assignment is checked and emitted as its value, then its store; this closes the assignment holes of earlier versions.
+- A jump out of an assignment's value is tested.
+- `--delta` runs of the test suite carry passing runs over, by a results cache keyed by package.
+- A run is recorded only if its inputs held, keyed by every `RIG_` setting, libc, and its time limit.
+- At the tag: 2,626 tests passed with 7 pending, the corpus 6,021 of 6,021, the matrix 3,070 programs.
+
+## v0.2.8 (2026-10-08)
+
+### Key points
+
+- A small release.
+- A match arm's temporaries stay in the arm, as their own statement.
+- An assignment target's uses are counted after its value.
+
+## v0.2.7 (2026-10-08)
+
+### Key points
+
+- A temporary that holds a Cell stays in its statement's slot, reached by one leaf walk; the `celltemp` matrix family tests it.
+- A catch handler's temporaries are held for its statement, and a jump ends a statement's loans.
+- Another module's generic type can be named by its import's name, and `@name` names types as Rig writes them.
+- CI splits the test run into four parallel shards per system.
+- The roadmap gains a kernel and freestanding track.
+
+## v0.2.6 (2026-10-07)
+
+### Key points
+
+- Interior mutability is decided once, by value, and written into each type.
+- A view of a Cell holder is emitted as a mutable pointer, and `@constCast` is gone from emitted code.
+- A function's parameter list is required, and Rig's own builtin names are checked by a style check.
+- A `# release` marker also runs a behavior test with `--release`.
+- The `cellmut` matrix family runs in debug and with `--release`.
+
+## v0.2.5 (2026-10-07)
+
+### Key points
+
+- `<` of a capture, and of a take through a temporary, is rejected; `<` always leaves its source done.
+- `-x` is named among the prefix sigils, with the look-alike it differs from.
+- WELCOME states the no-implicit-shadowing rule, the closure bar-list rule, and the prefix and suffix sigil rule.
+
+## v0.2.4 (2026-10-06)
+
+### Key points
+
+- Every loop is lowered through one desugaring that the checker walks.
+- A `continue` in an inner loop's `else` runs the outer loop's step.
+- Programs build in a content-addressed store shared by worktrees.
+- `--shard I/N` splits `test/run` and `test/matrix.py`; the matrix has loop shapes and caps each program's time and memory.
+- A test whose program never ran fails, proven by a started file `rig` creates.
+
+## v0.2.3 (2026-10-06)
+
+### Key points
+
+- `!` makes a write view of any value, temporaries included.
+- A while step runs after the body, where it belongs, and every `continue` that targets a loop goes through its step.
+- A signed remainder by -1 gives 0 on every target.
+- A value holding a write view has no clone, as the Core says.
+- The copies rules are marked built in CORE.
+- The oracle learns the views of paths and of view receivers.
+
+## v0.2.2 (2026-10-06)
+
+### Key points
+
+- A constant is classified by its meaning, in any module, and is never lent to write.
+- A move out of a path through a view is rejected, decided by the types on the path.
+- A store through any write loan is recorded, assignments included, and so is a store into a write receiver that is no named place.
+- The wording of a move through a handle is narrowed.
+
+## v0.2.1 (2026-10-06)
+
+### Key points
+
+- A nested match of a payload view reads as a view.
+- A write loan an argument takes lasts until the call returns, and a container's view loans end at its last use.
+- Header blocks point at a subject's place instead of copying it.
+- A few new rejections: `*none` where no handle of an optional goes, and a handle of a type parameter instantiated with a function type.
+- The oracle's coverage floors rise, and HANDOFF records them.
+
+## v0.2.0 (2026-10-05)
+
+### Key points
+
+- The consolidation release: SPEC is rewritten around the Core (kinds, the table of views, and the rules as built), and HANDOFF.md says where Rig stands.
+- A new storage pass (`src/storage.zig`) records the hidden storage emit makes as facts, and the reference checker (oracle) reads them.
+- The vocabulary is renamed everywhere (docs, tests, diagnostics, compiler identifiers): view and loan, with `read_view` and `write_view` IR nodes, and a suite check fails on the old words in user-facing text.
+- Diagnostics say "a value that copies" and "plain data".
+- A header's subject that makes a temporary is rejected, and a call's view is held wherever the call's value is used.
+- New doc: BEYOND-RUST.
+
+## v0.1.6 (2026-10-05)
+
+### Key points
+
+- Fixes: a copied read view is held as its value when its name is bound again; a guarded match's element subject is read through a constant pointer; no receiver is passed to a callable a field holds; every header whose subject makes a statement temporary is rejected.
+- The probes from the hotfix 6 review stay in the corpus.
+
+## v0.1.5 (2026-10-05)
+
+### Key points
+
+- A call that may change a receiver that branches through a name is rejected.
+- A `!self` or `?self` receiver whose method's result may keep a view of it is held for that view's life.
+- A call can store what its receiver holds in its write arguments.
+- A kept receiver is evaluated first, by its address, and no branch copy is dropped.
+
+## v0.1.4 (2026-10-04)
+
+### Key points
+
+- A small release: a view of a read match binding is kept in its arm.
+
+## v0.1.3 (2026-10-04)
+
+### Key points
+
+- A small release: a value read in place is held against later operands of the same call or operator.
+
+## v0.1.2 (2026-10-04)
+
+### Key points
+
+- A fix for a use-after-free through a view stored in a parameter: the view is held for the rest of the body.
+
+## v0.1.1 (2026-10-03)
+
+### Key points
+
+- Fixes three classes of use-after-free found in 0.1.0.
+- A block's tail name moves before the block's defers run.
+- A consuming method's receiver is taken as a consumed argument.
+- Testing a branching value a name may hold against `none` or a variant is rejected.
+- HANDOFF.md is added as the resume point.
+
+## v0.1.0 (2026-10-03)
+
+### Key points
+
+- The first release of Rig, built with Zig 0.17.0 and Nexus 2.0.0. The compiler checks ownership, then lowers the program to Zig.
+- Ownership by sigil: `<x` moves, `?x` is a read view, `!x` a write view, `+x` clones, `-x` drops. Views end at their last use and are checked, never counted.
+- Structs, enums with payloads, error sets, generics with inferred type arguments, optionals, fallible functions (`f()!`, `catch`), exhaustive `match`, loops as values, closures, modules, `extern`, and `raw` blocks.
+- Handles `*T` and `~T`, and `Cell`, `Vec`, `Box`, `Signal`, `Text`.
+- `rig run`, `rig build`, `rig test`, `rig check`, and `rig emit`.
+- A small std: `std.math`, `std.os`, `std.time`, `std.random`, `std.sort`, `std.slices`, `std.text`.
+- Not yet: files, maps, concurrency, and async.
