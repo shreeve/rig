@@ -782,8 +782,8 @@ fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
     }
     var b: state.BindPending = .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .root = l.root, .block = block, .defers = defers.items };
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
-        if (x.root == l.root and id != l.root) {
-            try b.holders.append(self.arena(), @intCast(id));
+        if (x.root == l.root and id != l.root and self.vars.items[id].name.len > 0) {
+            try b.holders.append(self.arena(), self.vars.items[id].name);
             break;
         }
     };
@@ -797,9 +797,7 @@ fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
 pub fn finishBinds(self: *Checker) Error!void {
     defer self.binds.clearRetainingCapacity();
     for (self.binds.items) |*b| {
-        if (!b.dead) for (b.holders.items) |h| {
-            const name = self.vars.items[h].name;
-            if (name.len == 0) continue;
+        if (!b.dead) for (b.holders.items) |name| {
             for (b.defers) |d| if (namesWord(self, d, name)) {
                 b.dead = true;
             };

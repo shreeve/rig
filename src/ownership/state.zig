@@ -319,7 +319,8 @@ pub const BindPending = struct {
     root: VarId,
     block: u32,
     defers: []const Sexp,
-    holders: std.ArrayList(VarId) = .empty,
+    /// The names of the vars of its block that took a view of `root`.
+    holders: std.ArrayList([]const u8) = .empty,
     dead: bool = false,
 };
 
@@ -1078,10 +1079,13 @@ pub const Checker = struct {
         for (self.binds.items) |*b| {
             if (b.dead or id == b.root) continue;
             for (loans) |l| if (l.root == b.root) {
+                const name = self.vars.items[id].name;
                 if (id < b.block) {
                     b.dead = true;
-                } else if (std.mem.findScalar(VarId, b.holders.items, id) == null) {
-                    b.holders.append(self.arena(), id) catch {
+                } else if (name.len > 0) {
+                    for (b.holders.items) |h| {
+                        if (std.mem.eql(u8, h, name)) break;
+                    } else b.holders.append(self.arena(), name) catch {
                         b.dead = true;
                     };
                 }
