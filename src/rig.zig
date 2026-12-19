@@ -2348,6 +2348,10 @@ pub const Lexer = struct {
         // `r = $found: loop`.
         const value_loop = switch (self.last_cat) {
             .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
+            // After a sigil it parses only to be rejected
+            // (`Parser.sigilLabeled`): `k = ?$out: loop`.
+            .question, .plus, .lt, .not_sym => (self.last2_cat == .assign or self.last2_cat == .@"return") and
+                after.cat == .colon and touches and probe.next().cat == .loop,
             else => false,
         };
         if (!jump and !value_loop and !self.labelStart()) return .{ .err = .dollar_stray };
@@ -5353,7 +5357,11 @@ pub const Parser = struct {
                 }
                 try self.dropStatement(&walked[ir.slot(.arm, .body)]);
             },
-            .read, .write, .move => return self.selfSigil(out),
+            .read, .write, .move => {
+                self.sigilLabeled(out);
+                return self.selfSigil(out);
+            },
+            .clone => self.sigilLabeled(out),
             .wait => {
                 self.touchesOperand(out);
                 return self.waitCall(out);
@@ -7024,8 +7032,39 @@ pub const Parser = struct {
             .@"catch" => try self.valueTail(&items[ir.slot(.@"catch", .handler)]),
             .labeled => try self.valueTail(&items[ir.slot(.labeled, .stmt)]),
             .raw_block => try self.valueTail(&items[ir.slot(.raw_block, .body)]),
+            // A sigil before a block form goes on its leaves (`?match`,
+            // `+if`), so its leaves are in value position.
+            .read, .clone, .move, .write => if (blockForm(items[1])) try self.valueTail(&items[1]),
             else => {},
         }
+    }
+
+    /// Whether `e` is a block form that gives a value, as a sigil before
+    /// it parses (rig.grammar's `bform`): a block `if`, a `match`, or a
+    /// `loop` (a `while` by now, `loopBlock`), labeled or not. A ternary
+    /// is an `if` too; `valueTail` passes it by, as nothing in its
+    /// branches is a statement.
+    fn blockForm(e: Sexp) bool {
+        return switch (e.kind() orelse return false) {
+            .@"if", .match, .@"while", .labeled => true,
+            else => false,
+        };
+    }
+
+    /// A sigil before a labeled loop, `k = ?$out: loop`, which parses only
+    /// to be rejected: the loop's values are its `break $out v`, which an
+    /// inner loop may give, so the sigil goes on each of them.
+    fn sigilLabeled(self: *Parser, node: Sexp) void {
+        const operand = ir.get(node, .operand);
+        if (!operand.isKind(.labeled)) return;
+        const sigil: []const u8 = switch (node.kind().?) {
+            .read => "?",
+            .clone => "+",
+            .move => "<",
+            else => "!",
+        };
+        const label = leafText(self.base.source, ir.Labeled.label(operand).src);
+        self.reject(node, self.format("`{s}` before a labeled loop: put the `{s}` on each `break ${s}` value", .{ sigil, sigil, label }));
     }
 
     /// A closure whose type returns nothing has no value: the last line
