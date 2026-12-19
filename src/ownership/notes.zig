@@ -734,7 +734,7 @@ fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
 
 /// The join kept value `expr` is, or a field or element of one is
 /// read from: an `if` with an `else`, a `match`, a `??`, or a `catch`.
-pub fn keptJoinRoot(expr: Sexp) ?Sexp {
+pub inline fn keptJoinRoot(expr: Sexp) ?Sexp {
     if (expr != .list) return null;
     var join = expr;
     while (join.isKind(.member) or join.isKind(.index)) join = ir.get(join, .object);
