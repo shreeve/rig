@@ -583,9 +583,10 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
-        const tail = try bindTail(self, l, holder, text, "; bind it to a name first");
+        const at = startOf(self, made);
+        const tail = try bindTailAt(self, l, holder, at, @intCast(text.len), text, "; bind it to a name first");
         try err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it{s}", .{ text, tail });
-        return pendBind(self, l, tail);
+        return pendBindAt(self, l, at, tail);
     };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
@@ -751,13 +752,18 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
 /// with the view decides the rest (`pendBind`).
 pub fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: []const u8) Error![]const u8 {
     const root = self.vars.items[l.root];
+    return bindTailAt(self, l, holder, root.decl, @intCast(root.name.len), temp, clause);
+}
+
+/// `bindTail` for the temporary written at `at`, `len` bytes long.
+pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, temp: []const u8, clause: []const u8) Error![]const u8 {
+    const root = self.vars.items[l.root];
     if (root.loop_temp and holder == null) return "";
-    const at = root.decl;
     // The binding goes on a line of its own above the statement's line,
     // which holds the temporary.
     const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
     const stmt = found.stmt;
-    if (stmt == .nil or !hoistable(self, stmt, at, at + @as(u32, @intCast(root.name.len))) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
+    if (stmt == .nil or !hoistable(self, stmt, at, at + len) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
     // A statement whose value is taken may give the view past a name
     // bound in its block.
     if (found.taken) return "";
@@ -779,9 +785,14 @@ pub fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, claus
 /// view: the vars that hold it now, and the names the statement
 /// declares.
 pub fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
+    return pendBindAt(self, l, self.vars.items[l.root].decl, tail);
+}
+
+/// `pendBind` for the temporary written at `at`.
+fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
     if (tail.len == 0 or !self.last_err_kept) return;
     const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
-    const found = stmtAround(self, self.fn_body, self.vars.items[l.root].decl, null, self.func.ret_ty != null, .{});
+    const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
     const block = stmtBlock(self, found.stmt);
     var defers: std.ArrayList(Sexp) = .empty;
     for (self.scopes.items) |sc| {
