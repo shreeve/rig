@@ -20,10 +20,14 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
 - **0.7, syntax and errors: done** (2026-12-13)
   ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
-  Syntax changes still planned, such as options by name, are under
-  "Language" below.
-- **After 0.7.6: technical debt** (owner, 2026-12-18). Six items
-  named on 2026-12-17, each fixed or decided before 0.9's freeze:
+- **0.7.6, the remaining language rules.** Read views of a branch
+  (joins), `?if`/`?match`/`?loop`, the §8 diagnostics, the §9 rows,
+  and the rule-off mode removed last.
+- **0.7.7, technical debt and the last breaking syntax** (owner,
+  2026-12-18). The two breaking items under "Language" below:
+  options by name (326 call sites migrate) and the removal of
+  `task.select`'s closure arms. And six debt items, named on
+  2026-12-17, each fixed or decided before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the
@@ -46,7 +50,8 @@ change, so that a program migrates once for each:
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
-- **0.8, std.** std's remaining names and shapes, driven by programs
+- **0.8, std only.** Purely additive language items wait until
+  after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
   characters escaped when text is printed nested.
 - **0.9, freeze.** No change to the language or std but fixes. Before
@@ -86,17 +91,16 @@ Trig are done (owner, 2026-11-07).
 - **Raw pointers**: pointer types and pointer access inside `raw`, designed together with what `raw` code may assume.
 - **Drop bodies for enums and generic types.**
 - **Arenas** (the owner, 2026-11-21; [records/2026-11/arenas](history/records/2026-11/arenas/SYNTHESIS.md); CORE sentence 9, "Arenas", pending example). **Never build any part of this, the CORE rule included, until it has been discussed in full with the owner and he has approved building it.** `a = arena.Arena[Node].new()`, `!a.add(x)` gives a `?T` from `a`, and dropping the arena frees all of it at once. `T` copies, so nothing in an arena needs a drop; slices of `T` are copied in (`!a.copy(xs)`). The line it answers: the plain binarytrees port takes 877 ms on the Mac against 408 ms for Rust's, which uses typed-arena (the record's "Corrected evidence"). In this order: the rule that lets an arena's values view one another, with reference-checker and Lean cases both ways; a measure of Trig's share of cycles in the allocator and drop glue, and of its data that dies together; then the type, its memory in an address range of its own so a free there does nothing, and a use after the arena drops crashing under the sanitizer. Std's `Arena` and Trig's `Arena[T]` (src/core/arena.rig) share a name: one is renamed, or std's stays out of the prelude. Later, each when a program needs it: values whose drop must run, an arena of several types, and an arena that tasks add to. Built for speed (the owner, 2026-11-21; [records/2026-11/binarytrees-200](history/records/2026-11/binarytrees-200/SYNTHESIS.md)), so the plain port comes near the 200 ms its fast port and Rust's sit on: `!a.add(x)` inlined in the emitted Zig, its bump window in the arena value rather than behind a thread-local; a dropped arena's chunks kept warm for the next; and `add` taking its place before its argument runs, so a tree lies parent before children, where the checker proves the argument cannot move, reassign, or drop the arena's handle. Expected 220-260 ms, then profiled; 4-byte links (an arena type whose links are offsets from the field) wait for that measure, and inferring arenas for unchanged code is not planned.
-- **A read view of a branch**: `?(a if c else b)` makes a read view of whichever name the branch picks, with no copy; today each branch gets its own, `?a if c else ?b` (CORE §3, pending example).
 - **A `for` over a made List of owners**: `for x in names()` walks the List a call makes and drops it after the loop, as a `for` over plain elements does; today the List is bound to a name first (CORE §3, pending example).
 - **Tables, next** (`Table[T, n]` and `Slot[n]` are built, SPEC "Table"): a `Span` that std mints, covering a run of slots (`start`, `count`) with no test per element; then `program.files` as a table (an eager table of an owning `File`, for Trig); and, only if catching an id from another table at compile time is ever worth it, generative brands (`Table[T, B]`, `Id[B]`, a scope whose brand is fresh), which need rank-2 scopes and erased parameters. `pop`, `clear`, and `keep` (a `clear` restores every touched slot to `T()`).
 - **std's I/O sets in its signatures**: `file.Error` and `net.Error` exist (`std.file`, `std.net`), but std's I/O functions and its other fallible ones (`std.io`) still fail with any error, so a caller cannot match their members, and a function that declares a set cannot pass their failures on with `!` rather than catch them ([SPEC §13](../SPEC.md#declared-sets-and-fields)). Declaring them in the signatures waits for the owner's names for the rest.
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).
-- **The closure arms of `task.select` go**: the old spelling, `!ch.on_recv(f)`, is removed in the release after 0.3; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
+- **The closure arms of `task.select` go** (0.7.7): the old spelling, `!ch.on_recv(f)`, is removed; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
 - **A failure's trace** (the owner, 2026-11-22, before datetime's phase 4; [design/datetime.md](design/datetime.md) 10.5): when a failure leaves `main`, print each `f()!` site it passed through, not only `error: E.name`, from Zig's error return trace. No syntax.
 - **Constant arguments to std's makers** (the owner, 2026-11-22; [design/datetime.md](design/datetime.md) 10.6): a listed maker whose arguments are all constants that pass its check, `Date.new(2026, 1, 31)`, returns the plain type and takes no `!`; a bad constant is a compile error.
-- **Options by name** (the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
+- **Options by name** (0.7.7; the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
 - **Several results**, after their first form (SPEC "Several results"):
   in registers when small, `from` per result, and a `for` that binds
   them each step.

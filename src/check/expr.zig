@@ -1695,6 +1695,12 @@ pub fn synthBlock(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 pub fn synthCoalesce(self: *Checker, e: Sexp, expected: ?TypeId) Error!TypeId {
     self.fallbacks.open += 1;
     defer self.fallbacks.close();
+    // Where a read view is expected (a field, a typed binding, an
+    // argument, a `return`), a join of views written `?` on each leaf
+    // keeps the view, as `?(oi ?? b)` does there (rule 2).
+    if (expected) |want| if (self.ctx.types.get(want) == .read_view) {
+        _ = try StmtCheck.writtenViewJoin(self, e);
+    };
     try viewMadeLeft(self, e);
     const left = ir.@"??".left(e);
     const right = ir.@"??".right(e);
@@ -1768,7 +1774,14 @@ fn fallbackGives(self: *Checker, fallback: Sexp) Error!TypeId {
     if (id != 0) if (self.fallbacks.types.get(id)) |ty| return ty;
     self.tentative += 1;
     defer self.tentative -= 1;
-    const ty = try FlowCheck.synthQuiet(self, fallback);
+    var ty = try FlowCheck.synthQuiet(self, fallback);
+    // A join of made `String`s and literals is text of its own, as
+    // where nothing unwraps (decision 3): its quiet meet is a view.
+    if (ty == self.t().string_view_id) {
+        var lits: std.ArrayList(Sexp) = .empty;
+        defer lits.deinit(self.ctx.allocator);
+        if (try Projection.textOfItsOwn(self, fallback, &lits)) ty = self.t().string_id;
+    }
     if (id != 0) try self.fallbacks.types.put(self.ctx.allocator, id, ty);
     return ty;
 }
@@ -1833,6 +1846,13 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
         if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
         return null;
     }
+    // One a name holds, where the context asks for no value of its
+    // own, is read in place, as a join's owner leaf is
+    // (`viewHeldFallback`): used, it needs no mark; kept, M1.
+    if (answer == .no and expected == null and sema.projection and try heldFallback(self, e, viewed)) {
+        if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
+        return null;
+    }
     if (answer != .yes) {
         const name = try self.tyName(viewed);
         const fix = try ViewCheck.spliced(self, e, &.{fallback}, &.{try viewedFallbackText(self, fallback, viewed)});
@@ -1845,6 +1865,15 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
     return viewed;
 }
 
+/// Whether the fallback of `e`, an `a ?? b` or `a catch b` (the last
+/// line of a handler block), is a value of type `viewed` a name holds.
+fn heldFallback(self: *Checker, e: Sexp, viewed: TypeId) Error!bool {
+    const items = @constCast(e.list.items());
+    const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return false;
+    if (ViewCheck.hands(self, slot.*).kind != .place) return false;
+    return try fallbackGives(self, slot.*) == viewed;
+}
+
 /// Where the fallback of `e`, an `a ?? b` or `a catch b` whose `a`
 /// gives a read view, is a value made in the statement (`b`, or the
 /// last line of a handler block): made a read view of it there, `?b`,
@@ -1852,6 +1881,8 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
 /// when it was.
 fn viewMadeFallback(self: *Checker, e: Sexp, fallback: Sexp) Error!bool {
     if (ViewCheck.hands(self, fallback).kind != .made or self.ctx.quiet != 0 or self.tentative != 0) return false;
+    // A call that never returns gives no value to view.
+    if (NeverCheck.callsNever(self, fallback)) return false;
     const p = self.ctx.parser orelse return false;
     const items = @constCast(e.list.items());
     const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return false;
@@ -1877,8 +1908,16 @@ fn viewHeldFallback(self: *Checker, e: Sexp, result: TypeId) Error!void {
     const items = @constCast(e.list.items());
     const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return;
     if (slot.isKind(.read)) return;
+    // A join that gives the view (`d if c else "lit"`): each leaf a
+    // name holds, or the statement makes, read where it stands, as a
+    // join standing alone is (`Projection.meetJoin`).
+    if (Projection.spreads(slot.*)) {
+        if (try fallbackGives(self, slot.*) == result) try Projection.meetJoin(self, slot.*);
+        return;
+    }
     const kind = ViewCheck.hands(self, slot.*).kind;
     if (kind != .place and (kind != .made or slot.* != .list)) return;
+    if (NeverCheck.callsNever(self, slot.*)) return;
     if (try fallbackGives(self, slot.*) != value) return;
     const p = self.ctx.parser orelse return;
     const read = try p.base.newNode(.read, &.{slot.*}, p.span(slot.*));

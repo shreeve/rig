@@ -3024,12 +3024,18 @@ fn argBranches(self: *Checker, args: []const Sexp, f: FunctionType, info: Checke
     for (args) |a| {
         const v = switch (a.kind() orelse continue) {
             .kwarg => ir.Kwarg.value(a),
-            .match, .@"if" => a,
+            .match, .@"if", .@"??" => a,
             else => continue,
         };
-        if (Projection.spreads(v)) break;
+        if (Projection.spreads(v) or v.isKind(.@"??")) break;
     } else return;
     const slots = try argSlots(self, args, f, info);
+    // Where a read view goes, a `??` written `?` on each leaf keeps the
+    // view (rule 2), as `?(oi ?? b)` does there: marked before the
+    // argument is first typed (`argType`).
+    for (slots.values, slots.types) |v, ty| {
+        if (v.isKind(.@"??") and !self.isPoison(ty) and self.ctx.types.get(ty) == .read_view) _ = try StmtCheck.writtenViewJoin(self, v);
+    }
     try Projection.distributeArgs(self, slots.values, slots.types);
 }
 

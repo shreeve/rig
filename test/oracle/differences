@@ -6,7 +6,6 @@ test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main p
 test/reject/ownership/a_nested_match_!s_binding_moved_into_an_outer_`y`_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <t` of a `match !s` binding nested in a `match !e` arm: the view stays held to `s` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!x_of_an_`if_!o_as_x`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !x` of an `if !o as x` binding: the view stays held to `x` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!t_of_a_`for_t_in_!v`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !t` of a `for t in !v` binding: the view stays held to `t` (CORE §2 sentence 2, planned)
-test/reject/ownership/a_bare_match's_`<t`_into_a_view_parameter_is_a_view_of_`e`.rig main prod-rejects prod-strict `look(<t)` of a bare `match e` binding, which is for use (the owner's place), not a view `<` moves (CORE §2 sentence 4)
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
@@ -47,22 +46,6 @@ test/reject/probes/review-step45-r2-e14_match.rig cnt prod-rejects prod-strict `
 # kept; the compiler views it as a value made there, a temporary of its
 # statement, as it views `.line(...)`.
 vlit.bare.kept main prod-rejects prod-strict `x = keep(.dot)` keeps a view of a bare variant literal past its statement
-
-# The matrix's view forms (`r = ?a`, `w = !a`) meet a rule older than
-# them, which a number already met in v0.2.2: `_ = w` discards a write
-# view without reading its value.
-int.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-plain.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-array.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-simd.discard.write_view run prod-rejects prod-strict `_ = w` does not read the value a write view sees
-
-# The same rule where the view is a result taken out of several:
-# `d1, _ = views2(?a)` binds a read view of `a`, and `d1, _ = wv(!a)` a
-# write view of it, as `r = ?a` and `w = !a` do.
-int.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-plain.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-array.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
-simd.discard.destructure_write run prod-rejects prod-strict `_ = d1` does not read the value a write view sees
 
 # A `catch` whose value is a view is copied out after its handler, at the
 # `catch` itself, where the context expects the value; a `??` fallback
@@ -276,8 +259,6 @@ test/reject/probes/review-syntax-b-2-v07_method_ret_write_ok.rig main prod-rejec
 test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
-static.discard.write_view run prod-rejects ref-gap bare use of write view `w` in binding would copy it, and a write view never copies
-static.discard.destructure_write run prod-rejects ref-gap bare use of write view `d1` in binding would copy it, and a write view never copies
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
 gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
@@ -287,10 +268,6 @@ gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its sig
 gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
 gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-viewpay.text.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.int.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.plain.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
-viewpay.list.generic.whole inner prod-rejects core-gap `w` does not live long enough: `w => match w` of a view parameter, a copy of that view (Core s1), whose payload view the compiler holds to `w`
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in

@@ -207,6 +207,10 @@ is expected (`size(v)` for a `?List[Int]` parameter), and a header's
 subject (a `for` over a `List`, `if o as x`, a `match` on a `^T`). Write
 `<x` when `x` stays in scope after the move: a name declared outside
 the block or loop always takes `<x`.*)*
+`_ = w` of a write view reads as `x = w` does and keeps nothing: of a
+value that copies, it copies what `w` sees and discards the copy, and `w`
+stays a write view; of one that does not, it is rejected as `x = w` is,
+and `_ = <w` ends the view. *(built)*
 
 ```rig
 fun make() -> List[Int]
@@ -420,10 +424,10 @@ slice of it, or the value of an optional it views (`?o ?? d`, `?o?`),
 through any handle or box on the way (sentence 8); a name a
 header binds from it; a call's read-view result when every input the
 result may view (sentence 7) is established; and a value that is one of
-several, as an `if`, `match`, or `??` value is, when each of them is
-established. So a kept read view has one `?` between it and its owner. A
-place `x` reached this way means exactly `?x`: the same checks, the same
-loans, the same code. With `p: ?P`, `k = p.name` keeps a view and
+several, a join (§3), when each of its leaves is established. So a kept
+read view has one `?` between it and its owner. A place `x` reached this
+way means exactly `?x`: the same checks, the same loans, the same code.
+With `p: ?P`, `k = p.name` keeps a view and
 `return p.name` returns one; with `rs: ?List[P]`, so does
 `k = first(rs).name`; with `a, b: ?P`, so does `k = (a if c else b).name`,
 a view of what `a` and `b` view. In a generic body this holds at every
@@ -511,9 +515,12 @@ the header (`for p in ?ps`, `for line in ?text.lines()`) or there
 `matches`, or an `if` or `while ... as`. Both places make the same program.
 A name for use is the owner's place under another name, not an established
 read view, so nothing read from it is one. A header that reads an
-established read view, or whose values are read views (`for v in vs` of a
-`vs: List[?P]`), binds established read views: after `for p in ?ps`,
-`k = p.name` keeps a view of `ps`. Plain data is copied, and needs no mark.
+established read view, or whose values are read views by their type with
+the subject's type arguments applied (`for v in vs` of a `vs: List[?P]`;
+`match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a
+generic body, whose payload is declared `T`), binds established read views
+of what those values view: after `for p in ?ps`, `k = p.name` keeps a view
+of `ps`. Plain data is copied, and needs no mark.
 No `?` keeps a value the header makes: a view of `mk().name` ends with the
 header that calls `mk`. *(built)*
 
@@ -1334,26 +1341,38 @@ Only code inside `raw` may break these rules. *(built)*
 
 *(built)*
 
-**A branch is a value, never a place.** A `?` over a branch is a `?` on
-each branch: `?(a if c else b)` is `?a if c else ?b`, and
-`k = ?(a if c else b).name` keeps a view of `a.name` or `b.name`. A branch
-whose every value is an established read view is one (sentence 4): it
-copies the view it takes, counts as a view of what each value views, and a
-place reached through it is a read view. Otherwise, wherever a branching
-value, or a path from one, is used where it stands as a view (a `!`, a
-`for`'s `!`, a header's subject, or a write view passed or bound), a view
-of it is made there, and a leaf a name holds is rejected, with the one
-exception below: the sigil goes on each branch instead,
-`!a if c else !b`. Given bare where a read view goes, a branch is viewed
-where it stands, as `f(a)` is `f(?a)`: `f(a if c else b)` is
-`f(?a if c else ?b)`, and a call that keeps a view of it takes those `?`s
-written. The exception: a branch whose leaves are all plain data, or a path from one, passed bare
-where a read view goes (`m.get(o ?? 2)`, `f(a if c else b)`,
-`f((p if c else q).x)`, `f(o?)`), is a value made there, and
-the call views a copy of the leaf it gives as a temporary of its
-statement, as it views a call's result. A `?` written there goes on each
-leaf: `g(?(o ?? 2))` is `g(?o ?? ?2)`, a view of `o`'s value or of `2`. A
-write view keeps the sigil on each branch.
+**A join is a value, never a place, used and kept leaf by leaf.** A
+*join* is an `if` or `match` value, a `loop`'s `break` values, `a ?? b`,
+`e catch b`, or the value `e?` or `e!` unwraps. Its *leaves* are the
+values that may reach it, through blocks and nested joins. A path that
+does not reach it gives no leaf: a jump, `panic`, or a call that never
+returns (sentence 3). Neither does `none` where an optional view goes
+(§4). A `?` or `+` over a join and one on each leaf are the same:
+`?(a if c else b)` is `?a if c else ?b`. So `k = ?oi ?? ?0` keeps a view
+of `oi`'s `Int` or of the literal `0`, as `k = ?(oi ?? 0)` does, though an
+`Int` copies. A leaf counts by what it is, not by where a `?` is written:
+`?s.find(t)` is a `?` on `s` (the self-sigil rule), so its leaf is the
+call's result, a value made there. Where leaf types differ among `T`,
+`?T` and `!T`, they meet at `?T` when `T` does not copy (sentence 4 says
+when a generic `T` does) and at `T` when it does. A `Static` leaf is a
+`?String` beside a leaf that views or names a place, and otherwise text
+of its own: `mk_opt() ?? "none"` is a `String`. A join that meets at
+`?T` is a read view of what each leaf views or holds, and it is
+established only where every leaf is (sentence 4). Used, it needs no mark
+(sentence 1): with `a: ?P` and `b: P`, `print((a if c else b).name)`
+works. Kept, it holds every leaf's place. A leaf an owner holds then
+takes its one `?`, as in `k = ?(a if c else b).name`, and a leaf made in
+the statement cannot be kept as a view: `+(…)` keeps a value of its own.
+Wherever a join, or a path from one, is used where it stands as a view
+(a `!`, a `for`'s `!`, a header's subject, or a write view passed or
+bound), the sigil goes on each leaf, `!a if c else !b`, and a leaf a name
+holds without one is rejected. `<` and `!` change their source, so they
+always go on each leaf. Given bare where a read view goes, a join is
+viewed where it stands, as `f(a)` is `f(?a)`: `f(a if c else b)` is
+`f(?a if c else ?b)`. The exception: a join of plain data, or a path from
+one, passed bare where a read view goes (`m.get(o ?? 2)`,
+`f((p if c else q).x)`, `f(o?)`), is a value made there, and the call
+views a copy of the leaf it gives, as a temporary of its statement.
 *(built)*
 
 ```rig
@@ -1395,6 +1414,59 @@ sub main()
 
 ```output
 a
+```
+
+```rig
+obj P
+  name: String
+
+sub show(a: ?P, c: Bool)
+  b = P(name: String("bee"))
+  print((a if c else b).name)
+  k = ?(a if c else b).name
+  print(k)
+
+sub main()
+  x = P(name: String("ay"))
+  show(?x, true)
+  show(?x, false)
+```
+
+```output
+ay
+ay
+bee
+bee
+```
+
+```rig reject
+obj P
+  name: String
+
+sub show(a: ?P, c: Bool)
+  b = P(name: String("bee"))
+  k = (a if c else b).name
+  print(k)
+
+sub main()
+  x = P(name: String("ay"))
+  show(?x, true)
+```
+
+```error
+`(a if c else b).name` may give `b.name`, which `b` owns: write `?(a if c else b).name` to view it or `+(a if c else b).name` to clone it
+```
+
+```rig reject
+sub main()
+  oi: Int? = 7
+  k = ?oi ?? ?0
+  oi = 5
+  print(k)
+```
+
+```error
+cannot reassign `oi` while a read view of it is still in use
 ```
 
 **Taking and reading.** An expression either *takes* its value or only
@@ -1452,8 +1524,8 @@ sub main()
 guard, and the subject of a `match` or `for`. A header's temporaries
 end with the header; what the header binds lives through the body. A
 value made there that `if … as`, `while … as`, `match`, or `for` binds
-is taken, as `<e` would take it: a call's result, or a branching value
-whose every branch is made there (`mk() if c else <a`). So
+is taken, as `<e` would take it: a call's result, or a join whose every
+leaf is made there (`mk() if c else <a`). So
 `if String(a, b).starts_with("x")` works, but
 `if cut(?String(a, b), "=") as kv` must bind the `String` first, because
 `kv` outlives the header. *(built* for `if … as`, `while … as`, `match`,
@@ -1658,8 +1730,7 @@ result is a view of the value found or of the new one. Read in that
 statement it works: `print(m.get(k) ?? String("none"))`. Kept, it is
 rejected, because a value made in a statement ends with it: write
 `+(m.get(k) ?? String("none"))` for a value of its own. A fallback a
-name holds takes its `?`: `m.get(k) ?? ?d`. *(built*; `+` taking the new
-value without a clone is planned*)*
+name holds takes its `?`: `m.get(k) ?? ?d`. *(built)*
 
 ```rig
 
@@ -2169,7 +2240,7 @@ is emptied to `none`, a field of an owned object moves like a name
 (below), and any other place is rejected, a part of a value made there
 too, so a field or element that copies is copied with
 no `<` (`m = p.n`). `<`'s operand is a place or a made value:
-`<(a if c else b)` is written `<a if c else <b`. *(built)*
+`<(a if c else b)` is rejected: write `<a if c else <b`. *(built)*
 
 ```rig
 obj Slot
@@ -2770,7 +2841,7 @@ rule in SYNTAX is syntax too.
 - **The sigil leads the whole path.** Write `!p.x` for a write view of
   a field, `p.x` to read it, and `p.x = 4` to assign it. `(!p).x`,
   `(?arr)[0]` and `(!v)[0..2]` are rejected. Parentheses around a view
-  are only for calling on it: `(!s).insert(k)`. A branch of views,
+  are only for calling on it: `(!s).insert(k)`. A join of views,
   `(!a if c else !b).x`, and a slice view, `(?t[..])[0]`, are values,
   not views of a place. *(built)*
 - **A write call whose `Bool` value is used** is written
@@ -2832,8 +2903,8 @@ no pass decides them again by looking at syntax.
   pointer). *(built)*
 - **Per expression, one classification** of what it hands over: a
   place, a made value, a sigil's view (a place reached through an
-  established read view is its `?x`, and a `?` over a branch is one on
-  each branch), branches, or a jump (a call that
+  established read view is its `?x`, and a `?` over a join is one on
+  each leaf), a join, or a jump (a call that
   never returns is one here); and of what the
   loans its value carries name: a place, a value made in its statement,
   both, or neither, composed from its parts (a name names a place, a

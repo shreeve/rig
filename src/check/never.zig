@@ -67,15 +67,18 @@ fn deferred(self: *Checker, e: Sexp, name: []const u8) Error!void {
 /// `-> Never`. A task of one, an actor's call, and a call through an API
 /// may all return to their caller, and so may a call of a function
 /// value, whose type promises nothing.
-fn callsNever(self: *Checker, e: Sexp) bool {
+pub fn callsNever(self: *Checker, e: Sexp) bool {
+    if (!e.isKind(.call)) return false;
     const ctx = self.ctx;
     if (ir.Call.task(e) != .nil or ctx.isActorCall(e)) return false;
     if (ctx.dispatchOf(e)) |d| if (d.viaApi()) return false;
-    switch (ctx.callTargetOf(e) orelse return false) {
+    // Before the call is checked (a `?` spread over a join's leaves),
+    // no target is known yet, and its name says.
+    if (ctx.callTargetOf(e)) |target| switch (target) {
         .function => |f| return (ctx.declaringContext(f) orelse return false).declaredNever(f.pos),
         // Std's Zig, which no body in Rig stands for.
         .none => {},
-    }
+    };
     const callee = ctx.calleeOf(e);
     if (callee == .src) {
         if (ctx.never_fns.count() == 0) return false;

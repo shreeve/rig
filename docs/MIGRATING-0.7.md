@@ -589,6 +589,37 @@ offer (the fix loop of `tools/migrate-0.7.py`, with `--once-steps=off`
 and only the rules `view.kept` and `view.returned`); without `--apply` it
 prints the diff. The marked program also builds with 0.7.4.
 
+## Joins (0.7.6)
+
+Two joins change. A binding whose every leaf is a read view written `?`
+keeps the view, as `?(...)` over the join does, so the place it views
+is loaned while the name is used:
+
+```rig reject
+sub main()
+  oi: Int? = 7
+  k = ?oi ?? ?0
+  oi = 4
+  print(k)
+```
+
+```error
+cannot reassign `oi` while a read view of it is still in use
+```
+
+To copy the value out, as 0.7.5 did, drop the `?`s: `k = oi ?? 0`.
+
+A write view bound inside a branch and given as a join that meets as a
+read view is written `?`: `w = !dp` then `?w`, not `w`. The error offers
+the fix (`` a view of `w` is kept here, so it is written `?w` ``), and
+the marked program emits the same Zig. Neither change touched std, the
+docs, examples, bench, Trig, loco, or test/views.
+
+Newly accepted: a string literal beside values made there and no place
+is text of its own, so `u = <s if c else "lit"` and `k = mk() if c else
+"lit"` bind a `String`, as `u: String = <s if c else "lit"` does (and
+emit the same Zig); 0.7.5 rejected them with "incompatible types".
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

@@ -157,6 +157,19 @@ pub fn rejectGlobal(self: *Checker, id: VarId, pos: u32, op: []const u8) Error!b
 // Sentence 2: an owning value is not copied implicitly
 // -----------------------------------------------------------------------------
 
+/// `checkNoImplicitCopy` of `expr`, which a binding takes: a kept join
+/// that would copy an owner leaf is reported once, for the join (M1,
+/// `notes.reportKeptJoin`), in place of its leaves' reports. Asked once
+/// a copy is reported, here where the binding is made, outside the
+/// walk's recursion.
+pub fn checkBindingCopy(self: *Checker, expr: Sexp) Error!void {
+    const mark = self.diagnostics.items.len;
+    const before = self.alias_reports;
+    try checkNoImplicitCopy(self, expr, .binding, false);
+    if (self.alias_reports == before or expr != .list or notes.keptJoinRoot(expr) == null) return;
+    if (self.diagnostics.items.len - mark == self.alias_reports - before) try notes.reportKeptJoin(self, expr, mark);
+}
+
 /// Reject an implicit copy of an owning value in a consuming position.
 /// `top_return`: a bare name directly in return position is a move.
 pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
@@ -203,6 +216,9 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
             // A write view of a Copy value is copied where the
             // value is read; where a `!T` goes, the view would be.
             if (v.ref == .write and !readsThroughWriteView(self, v.ty)) {
+                // `_ = w` of a value that does not copy: `_ = <w` ends
+                // the view (Core sentence 1).
+                if (discardsWhole(self, expr)) return notes.err(self, pos, "bare use of write view `{s}` in `_ = {s}` would copy it, and a write view never copies; write `_ = <{s}` to end the view", .{ name, name, name });
                 try notes.err(self, pos, "bare use of write view `{s}` in {s} would copy it, and a write view never copies; use `<{s}` to move it", .{ name, sink.text(), name });
             } else if (v.ref != .write and types.carriesWriteView(self, v.ty)) {
                 try notes.err(self, pos, "bare use of `{s}` in {s} would copy the write view it holds; use `<{s}` to move it", .{ name, sink.text(), name });
@@ -235,6 +251,13 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
         },
         else => {},
     }
+}
+
+/// Whether `e`, a bare name, is the whole value of the `_ = e` being
+/// walked.
+fn discardsWhole(self: *const Checker, e: Sexp) bool {
+    const b = self.binding orelse return false;
+    return std.mem.eql(u8, b.name, "_") and b.value == .src and b.value.src.pos == e.src.pos;
 }
 
 /// Whether a bare name, field, or element of type `ty` hands over the

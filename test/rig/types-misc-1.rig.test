@@ -3287,7 +3287,7 @@ test "fail through return", '''
   print(arm(5) catch -1, arm(0) catch |e| (10 if e matches E.bad else 20), arm(1) catch |e| (10 if e matches E.worse else 20))
   print(caught(1) catch -1, caught(0) catch |e| (10 if e matches E.bad else 20))
 
-fail "fallback not fresh", "15:16: `e` owns a `String`, which can't be copied by `=`: write `<e` to move it, `+e` to clone it, or `?e` to view it", "15:28: `g` owns a `String`, which can't be copied by `=`: write `<g` to move it, `+g` to clone it, or `?g` to view it", errors: 2
+fail "fallback not fresh", "`(mko(0) ?? (e if c else g))` may give `e` or `g`: write `<e` and `<g` to move it or `+e` and `+g` to clone it", errors: 1
   # A binding takes the value of `??`, and so each of its operands: a
   # fallback that may be an owner a name holds needs `<`. A read of `o?`
   # takes nothing.

@@ -783,7 +783,7 @@ test "r3-s45-w-e1", '''
     print(t)
   print(os)
 
-fail "r3-step2-b02 print match names", "`a` owns a `List[Int]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it"
+fail "r3-step2-b02 print match names", "`match k` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
   a: List[Int] = List()
   b: List[Int] = List()
   !a.push(1)
@@ -955,7 +955,7 @@ test "r3-step2-r12 read recv catch owner", '''
   print((mk(true) catch d).total())
   print(d.items[0])
 
-fail "r3-step2-s01 discard ternary owners", "`a` owns a `List[Int]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it"
+fail "r3-step2-s01 discard ternary owners", "`(a if c else b)` may give `a` or `b`: write `?(a if c else b)` to view it or `+(a if c else b)` to clone it"
   a: List[Int] = List()
   b: List[Int] = List()
   !a.push(1)
@@ -963,7 +963,9 @@ fail "r3-step2-s01 discard ternary owners", "`a` owns a `List[Int]`, which can't
   _ = a if c else b
   print(a[0])
 
-fail "r3-step2-s02 discard catch owner", "`d` owns a `List[Int]`, which can't be copied by `=`: write `<d` to move it, `+d` to clone it, or `?d` to view it"
+# `catch <d` would break the later read of `d`: only the clone is offered
+# (CORE-076-B FINAL.md: every offered fix compiles).
+fail "r3-step2-s02 discard catch owner", "`(mk(false) catch d)` may give `d`: write `catch +d` to clone it"
   error E
     bad
 

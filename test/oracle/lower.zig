@@ -1028,7 +1028,7 @@ const Lowerer = struct {
                 _ = try self.resultsValue(rhs, self.regions.items.len - 1);
                 return;
             }
-            _ = try self.eval(rhs, .take, null);
+            _ = try self.eval(rhs, .take, try self.discardedValue(rhs));
             return;
         }
         if (assignedThrough(target)) return self.assignThrough(target, rhs, op.operator() != null, pos);
@@ -1108,6 +1108,20 @@ const Lowerer = struct {
         const deref = p.via == .write or write_in;
         const through: []const VarId = if (deref) try self.one(p.root) else &.{};
         try self.emit(.{ .pos = pos, .what = .assign, .moves = try self.list(v), .uses = try self.one(p.root), .weak = p.root, .through = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = deref, .kind = .write } });
+    }
+
+    /// The value `_ = e` wants of `e`: as `x = e` does (Core s1), a
+    /// write view not written `!x`, `<w`, or a call's reads the value it
+    /// sees where that copies, and the copy is discarded; of one that
+    /// does not, or of elements (`![]T`), it wants the view, which a
+    /// write view never copies. Anything else is taken as it is.
+    fn discardedValue(self: *Lowerer, e: Sexp) Error!?TypeId {
+        if (e.isKind(.write) or e.isKind(.move) or e.isKind(.call)) return null;
+        const ty = self.ctx.typeOf(e) orelse return null;
+        if (!self.isWriteRef(ty)) return null;
+        const inner = try self.innerOf(ty);
+        const elems = self.ctx.types.get(inner) == .slice;
+        return if (!elems and (try self.kinds.of(inner)).kind.copies()) inner else ty;
     }
 
     /// A value `v` stored where a `want` goes: a `?T` or `!T` made
@@ -1535,6 +1549,10 @@ const Lowerer = struct {
         /// For a view of a place the function owns: its payloads are that
         /// place's.
         of_owner: bool = false,
+        /// For a bare place read where it stands (`match e`, `if o as x`):
+        /// each binding is for use, the place under another name, which
+        /// no `<` moves and no `drop` ends (SPEC "Names a header binds").
+        for_use: bool = false,
     };
 
     /// The value of `if e as x`, `while e as x`, or a `match` subject: a
@@ -1609,7 +1627,8 @@ const Lowerer = struct {
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
-        return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
+        const for_use = is_place and bare == .read and !value.isKind(.read) and !value.isKind(.write);
+        return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner, .for_use = for_use };
     }
 
     /// Whether a value of `ty` is a `?String`, or an optional of one.
@@ -1866,6 +1885,15 @@ const Lowerer = struct {
             xv.holds_views = true;
             xv.holds_pointers = true;
             xv.drop_reads = false;
+        }
+        // A binding for use of a place the body owns, which views its
+        // payload, is that payload under another name: moving it out or
+        // dropping it is C7, as for an owner's payload seen through a
+        // view.
+        if (h.for_use and h.of_owner and xv.kind == .read_view and !xv.alias) {
+            // A payload that copies (plain data, a view) is copied out.
+            const payload = slot orelse xv.ty;
+            if (!(try self.kinds.of(payload)).kind.copies()) xv.alias = true;
         }
         try self.emit(.{ .pos = h.pos, .what = .copy, .reads = try self.one(h.v), .def = x });
     }

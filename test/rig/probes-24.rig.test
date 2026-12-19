@@ -1074,7 +1074,11 @@ test "review-payload-view-1-w07 for return write", "a!"
   !w.append("!")
   print(w)
 
-test "review-payload-view-2-g09 baseline if value int view", "1"
+# Flipped by PR B: the join split's rule 2 (lead-approved 2026-12-18).
+# A binding of a join every leaf of which is a read view written `?`
+# keeps the view, as `r = ?(x if c else d)` does, so reassigning `x`
+# while `r` is used is rejected. On main (and 0.7.5) it copied the Int.
+fail "review-payload-view-2-g09 baseline if value int view", "cannot reassign `x` while a read view of it is still in use"
   x = 1
   d = 0
   c = true

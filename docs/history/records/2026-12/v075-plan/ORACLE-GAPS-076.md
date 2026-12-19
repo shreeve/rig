@@ -173,3 +173,11 @@ B8; each fixed row's `ostrict` line then comes out of known.txt.
 
 None open. The two found here, CORE §4's QINT and a kept `?o?`, were closed when
 the oracle began deciding views of joins.
+
+A third, found by #1576's review (`q_barematchmoved`), was closed in PR B (prop-join):
+the oracle accepted `<s` of a bare `match e` (or `if o as x`) binding of an owner's
+payload that does not copy, which Rig rejects ("cannot move out of `s`: it is a view
+of `e`"). Rig was the stricter side, so no soundness gap. A binding a bare place
+header makes is now for use there (`Held.for_use`): moving it out or dropping it is
+C7. Cases: ownership-match's `_ = <s` and `t = <s` (with `# oracle:` lines) and 7a's
+`look(<t)`, whose differences row is gone.

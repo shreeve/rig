@@ -956,7 +956,7 @@ test "review-text2-t8", '''
     .a(n) => print(n)
     .b => print("b")
 
-fail "review-text2-t9", "`a` owns an `N`, which can't be copied by `=`: write `<a` to move it or `?a` to view it"
+fail "review-text2-t9", "`(a if true else b)` may give `a` or `b`: write `?(a if true else b)` to view it"
   obj N
     id: Int
     v: List[Int]

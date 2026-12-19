@@ -736,8 +736,14 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         const saved_ok = self.expect.results_ok;
         defer self.expect.results_ok = saved_ok;
         self.expect.results_ok = CompatCheck.resultCall(rhs) orelse .nil;
-        _ = try PatternCheck.synthExpr(self, rhs);
+        const ty = try PatternCheck.synthExpr(self, rhs);
         if (rhs.isKind(.lambda)) try self.errAt(rhs, Checker.never_called, .{});
+        // `_ = w` of a write view reads as `x = w` does (Core sentence
+        // 1): a bare name, place, or branching value of type `!T` reads
+        // the value it sees when that copies, and the copy is
+        // discarded; one written `!x`, or a call's, is the view itself.
+        if (self.ctx.types.get(ty) == .write_view and !rhs.isKind(.read) and !try ViewCheck.yieldsWriteView(self, rhs))
+            _ = try ViewCheck.readThrough(self, rhs, ty, CompatCheck.bindingValue(self.ctx, ty));
         return;
     }
     // A compound assignment names an existing binding.
@@ -867,6 +873,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         if (rhs.isKind(.template)) {
             if (self.ctx.symbols.items[sym_id].scope != self.module_scope) self.expect.template_ok = rhs else self.expect.template_fixed = rhs;
         }
+        // A join of read views written `?` on each leaf keeps the view
+        // (rule 2): its `??`s unwrap to views, as under `?(...)`.
+        const views_join = try writtenViewJoin(self, rhs);
         rhs_ty = try PatternCheck.synthExpr(self, rhs);
         // A binding holds the write view a call or a sigil hands over
         // (`yieldsWriteView`), as `w: !T = e` does, so assigning it
@@ -883,7 +892,7 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
             const shown = CallCheck.sourceText(self, rhs);
             try self.errAt(rhs, "`{s}` is a `{s}`, whose value's type is erased, so `{s} = {s}` neither copies nor moves it: pass it on as a view, `{s} = ?{s}` or `{s} = !{s}`", .{ shown, try self.tyName(rhs_ty), name, shown, name, shown, name, shown });
             rhs_ty = self.t().invalid_id;
-        } else if (!rhs.isKind(.read) and !holds_write_view) rhs_ty = try ViewCheck.readThrough(self, rhs, rhs_ty, CompatCheck.bindingValue(self.ctx, rhs_ty));
+        } else if (!rhs.isKind(.read) and !holds_write_view and !views_join) rhs_ty = try ViewCheck.readThrough(self, rhs, rhs_ty, CompatCheck.bindingValue(self.ctx, rhs_ty));
         rhs_ty = try defaultBindingType(self, rhs, rhs_ty, name);
     }
 
@@ -1002,6 +1011,64 @@ pub fn handsOverWriteView(self: *Checker, rhs: Sexp) Error!bool {
         .member, .index => false,
         else => self.ctx.types.get(try CallCheck.argType(self, rhs)) == .write_view,
     };
+}
+
+/// Whether `sp` of `source` has a run of `?` other than exactly two.
+fn hasSigilRun(source: []const u8, sp: anytype) bool {
+    var i: usize = sp.start;
+    while (std.mem.findScalarPos(u8, source[0..sp.end], i, '?')) |at| {
+        var end = at;
+        while (end < sp.end and source[end] == '?') end += 1;
+        if (end - at != 2) return true;
+        i = end;
+    }
+    return false;
+}
+
+/// Whether `rhs` is a join every leaf of which (`sema.yieldedLeaves`) is
+/// a read view written `?` there, `?a if c else ?b`, `?oi ?? ?0`: bound,
+/// it keeps the view, as `?(a if c else b)` does (the join split's rule
+/// 2), where a bare name or place only reads. A jump, a call that never
+/// returns, or `none` is no leaf. A leaf counts by what it is: `?x.f()`
+/// is a `?` on `x` (the self-sigil rule), so its leaf is the call's
+/// result, no view.
+pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
+    const loop = (rhs.isKind(.@"while") or rhs.isKind(.@"for") or rhs.isKind(.labeled)) and sema.hasValueBreaks(self.ctx.source, rhs);
+    if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
+    // A leaf counts only where its text starts with a `?` sigil, which
+    // stands alone or beside `??` in a run of 3 or more: a join whose
+    // text has only runs of exactly 2, `??` itself, has none.
+    if (!hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
+    const Leaves = struct {
+        c: *Checker,
+        views: usize = 0,
+        other: bool = false,
+        unwraps: std.ArrayList(Sexp) = .empty,
+        pub fn join(v: *@This(), node: Sexp) Error!void {
+            if (node.isKind(.@"??") or node.isKind(.propagate_none)) try v.unwraps.append(v.c.ctx.allocator, node);
+        }
+        pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
+            _ = via;
+            // One other leaf decides it.
+            if (v.other) return;
+            const e = s.*;
+            const method = e.isKind(.read) and ir.Read.operand(e).isKind(.call) and ir.Call.callee(ir.Read.operand(e)).isKind(.member);
+            if (e.isKind(.read) and !method and v.c.ctx.source[v.c.ctx.span(e).start] == '?') {
+                v.views += 1;
+                return;
+            }
+            if (e == .src and std.mem.eql(u8, v.c.text(e), "none")) return;
+            if (ViewCheck.hands(v.c, e).kind == .jump or NeverCheck.callsNever(v.c, e)) return;
+            v.other = true;
+        }
+    };
+    var leaves: Leaves = .{ .c = self };
+    defer leaves.unwraps.deinit(self.ctx.allocator);
+    var at = rhs;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
+    if (leaves.other or leaves.views == 0) return false;
+    for (leaves.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
+    return true;
 }
 
 /// The type an unannotated binding gets from its initializer.
