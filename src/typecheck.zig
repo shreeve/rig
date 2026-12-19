@@ -474,6 +474,10 @@ pub const Checker = struct {
     /// statement is checked again with a `+` on each leaf and none over
     /// the join (`spreadClones`), as though written so.
     clone_spreads: std.ArrayList(CloneSpread) = .empty,
+    /// The `+J`s whose spread was not made (`spreadClones` found no
+    /// `+J` to drop): checked whole from then on, so a statement is
+    /// checked again a bounded number of times.
+    clone_whole: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// The uses of groups made parameters (`noteGroupUse`), and the
     /// spreads (`recordSpread`), found in the module's declaration being
     /// checked, which is checked again with them rewritten
@@ -1031,6 +1035,7 @@ pub const Checker = struct {
         self.maker_calls.deinit(a);
         self.maker_nodes.deinit(a);
         self.clone_spreads.deinit(a);
+        self.clone_whole.deinit(a);
         self.projections.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
@@ -2790,6 +2795,9 @@ pub const Checker = struct {
             const clone_spreads = self.clone_spreads.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
+            // A statement rejected as written keeps its `+J`s whole, so its
+            // errors are the ones the written form gets.
+            if (self.clone_spreads.items.len > clone_spreads and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
             if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options) {
                 self.ctx.commit(m);
@@ -2870,11 +2878,16 @@ pub const Checker = struct {
         @branchHint(.cold);
         const p = self.ctx.parser.?;
         for (found) |f| {
+            const at = cloneSlot(slot, f.clone) orelse {
+                // Never expected: the `+J` stays whole, and is not found again.
+                try self.clone_whole.put(self.ctx.allocator, f.clone, {});
+                continue;
+            };
             for (f.leaves) |s| {
                 const leaf = if (self.madeRead(s.*)) ir.Read.operand(s.*) else s.*;
                 s.* = try p.base.newNode(.clone, &.{leaf}, p.span(leaf));
             }
-            _ = dropClone(slot, f.clone);
+            at.* = ir.Clone.operand(at.*);
         }
     }
 
@@ -2887,16 +2900,13 @@ pub const Checker = struct {
         return p.span(e).start == p.span(ir.Read.operand(e)).start;
     }
 
-    /// The `+J` with node id `id` in `slot`'s tree, written `J` in its
-    /// place; whether it was found.
-    fn dropClone(slot: *Sexp, id: parser.NodeId) bool {
-        if (slot.* != .list) return false;
-        if (slot.list.id == id and slot.isKind(.clone)) {
-            slot.* = ir.Clone.operand(slot.*);
-            return true;
-        }
-        for (@constCast(slot.list.items())) |*c| if (dropClone(c, id)) return true;
-        return false;
+    /// The slot of the `+J` with node id `id` in `slot`'s tree; null if
+    /// it is not there.
+    fn cloneSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {
+        if (slot.* != .list) return null;
+        if (slot.list.id == id and slot.isKind(.clone)) return slot;
+        for (@constCast(slot.list.items())) |*c| if (cloneSlot(c, id)) |found| return found;
+        return null;
     }
 
     /// Whether `check` checks a module's declaration (`checkDecl`).

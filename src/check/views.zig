@@ -920,7 +920,7 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
 /// mark that takes back its check, not a quiet one.
 fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
     if (!sema.projection or operand != .list or e.list.id == 0 or !sema.yieldsPart(operand)) return false;
-    return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null;
+    return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null and !self.clone_whole.contains(e.list.id);
 }
 
 /// `+J` of a join `J` is `J` with a `+` on each leaf (CORE §3):
