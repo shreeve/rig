@@ -3,14 +3,15 @@
 # for every join form `+` can be written over: an `if` value, `else if`,
 # nested joins, `??` (each side, chained, a join on each side), `e?`, a
 # made leaf of a type that clones (cloned, as written on it), a
-# never-returning leaf and a `return` (no `+`), `none` and a literal (no
-# `+`), optional results, and the join where a call, a field, or a
+# never-returning leaf and a `return` (no `+`), `none` (no `+`), optional
+# results, and the join where a call, a field, or a
 # function's last value takes it. Each pair is one program written two
 # ways, in a folder of its own with the same file name, built with a Zig
 # that fails once the package is written, as tools/emit-equal does.
 # The forms whose `+` stays over the whole join, since no `+` is written
-# on one of their leaves (`catch`, `e!`, and an optional that gives a
-# view), are pinned in test/rig/ownership-propagation-join.rig.test. A
+# on one of their leaves (`catch`, `e!`, an optional that gives a view,
+# a string literal leaf, whose `+"lit"` is a Static and no String, and a
+# made value holding views), are pinned in test/rig/ownership-propagation-join.rig.test. A
 # block `if`, a `match` and a loop's `break` values take `+` once
 # `+match` parses (PR C).
 # timeout: 300
@@ -118,7 +119,6 @@ pair "\`e?\`" "P?" 'x = +(o?)' 'x = (+o)?'
 pair "\`e?\` of a made optional" "P?" 'x = +(mko(c)?)' 'x = (+mko(c))?'
 pair "an optional result" "P?" 'x = +(o if c else q)' 'x = +o if c else +q'
 pair "an optional result with \`none\`" "P?" 'x = +(mko(c) if d else none)' 'x = +mko(c) if d else none'
-pair "a literal leaf" P 'x = P(name: +(s if c else "lit"))' 'x = P(name: +s if c else "lit")'
 pair "a field's join" P 'x = P(name: +(s if c else a.name))' 'x = P(name: +s if c else +a.name)'
 pair "a call's argument" P 'x = id(+(a if c else b))' 'x = id(+a if c else +b)'
 pair "a function's last value" P '+(a if c else b)' '+a if c else +b' ''
