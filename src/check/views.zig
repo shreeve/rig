@@ -957,8 +957,11 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
             if (at == .src) {
                 const text = v.c.text(at);
-                // `+"lit"` makes a String of a literal: the whole is cloned.
+                // A literal a String is wanted for is a String of its own
+                // already; one that stays a Static has no `+` of its own
+                // (`+"lit"` is a Static), so the whole is cloned.
                 if (sema.isStringLiteralText(text)) {
+                    if (v.c.ctx.typeOf(l) == v.c.ctx.types.string_id) return;
                     v.whole = true;
                     return;
                 }
