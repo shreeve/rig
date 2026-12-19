@@ -979,10 +979,13 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error
     // parenthesized, as `+` takes it.
     const ext = span(self, m.shown);
     var shown = self.source[ext.start + @intFromBool(m.written) .. ext.end];
+    // A block form is shown by its first line.
+    const nl = std.mem.indexOfScalar(u8, shown, '\n');
+    if (nl) |n| shown = std.mem.trimEnd(u8, shown[0..n], " :") else if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
+    const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
     // `+` before a block does not parse: the made leaf stays, and each
     // other leaf is cloned (errata 3), as M1 on a block clones it.
-    if (std.mem.indexOfScalar(u8, shown, '\n')) |nl| {
-        const first = std.mem.trimEnd(u8, shown[0..nl], " :");
+    if (nl != null) {
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.gpa);
         try sema.yieldedLeaves(self.gpa, self.source, m.join, &leaves);
@@ -993,16 +996,12 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error
                 .made, .jump, .none => continue,
                 else => {},
             }
-            if (each.items.len > 0) try each.appendSlice(a, " and ");
-            try each.print(a, "`+{s}`", .{spanText(self, x)});
+            try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", spanText(self, x) });
         }
-        const said = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ first, temp });
         const clones = if (types.exprType(self, m.join)) |ty| sema.cloneable(self.sema, sema.unwrapViews(self.sema, ty)) != .no else false;
-        if (each.items.len == 0 or !clones) return err(self, pos, "{s}", .{said});
-        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ said, each.items, if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms" });
+        if (each.items.len == 0 or !clones) return err(self, pos, "{s}", .{fix});
+        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ fix, each.items, if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms" });
     }
-    if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
-    const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
     const ty = types.exprType(self, m.join) orelse return err(self, pos, "{s}", .{fix});
     const value = sema.unwrapViews(self.sema, ty);
     // `+(…)` is a value of its own only bound to a new name: a call, an
