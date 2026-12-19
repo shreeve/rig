@@ -17,7 +17,9 @@ the rule on).
   place marks that placeSites takes out and the site table writePackage appends; release builds are never split.
 """
 import sys, os, json, subprocess, re, tempfile, shutil
+MIN_PAIRS = 1  # a shard of the 34,370 pairs is never empty: 0 pairs means RESULTS or the slicing is wrong
 corpus, res, out, b = sys.argv[1:5]; k = int(os.environ.get('RIPSAW_INDEX', 1)) - 1; n = int(os.environ.get('RIPSAW_COUNT', 1))
+if not (os.path.isfile(b) and os.access(b, os.X_OK)): sys.exit(f'zig.py: {b} is not an executable')
 V = {}
 for l in open(res):
     i, e = json.loads(l); V[i] = e
@@ -28,6 +30,7 @@ for r in R.values():
     t = r.get('twin')
     if t and r.get('equiv') and V.get(r['id']) == [] and V.get(t) == []: pairs.append((r['id'], t))
 pairs = sorted(pairs)[k::n]
+if len(pairs) < MIN_PAIRS: sys.exit(f'zig.py: {len(pairs)} pairs in shard {k + 1} of {n}, under {MIN_PAIRS}')
 d = tempfile.mkdtemp(prefix='projzig-')
 fake = d + '/fakezig'
 with open(fake, 'w') as f:
