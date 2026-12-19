@@ -1073,6 +1073,40 @@ fail "cause C residue: a branch-local write view as the leaf of a kept join", "`
       ?dp
     print(keep.name)
 
+# M1's view fix (the panel's S3, causec; the cleanup PR): a leaf a branch
+# declares that views a place outside the join (`w = !dp`) outlives it as
+# that view, so the `?` on each leaf is offered beside the clone; the
+# `?` fix is applied in "cause C residue's fix" below and in causec_q.
+fail "M1 offers the view fix for a branch-local view of an outer place (causec)", "`if c` may give `a` or `w`: write `?a` and `?w` to view it, or `+a` and `+w` to clone it"
+  obj P
+    name: String
+
+  sub main()
+    dp = P(name: String("d"))
+    a = P(name: String("a"))
+    c = a.name.len > 3
+    k = if c
+      a
+    else
+      w = !dp
+      w
+    print(k.name)
+
+test "M1's view fix for a branch-local view of an outer place, applied (causec_q)", "d", release: true
+  obj P
+    name: String
+
+  sub main()
+    dp = P(name: String("d"))
+    a = P(name: String("a"))
+    c = a.name.len > 3
+    k = if c
+      ?a
+    else
+      w = !dp
+      ?w
+    print(k.name)
+
 # PR B, still accepted: the cause C residue's `?` fix compiles today.
 test "cause C residue's fix: `?w` on the branch-local write view", "dflt"
   obj P
@@ -2257,7 +2291,9 @@ fail "M1 on a block form puts the `?` on each owner leaf until `?match` parses",
       _ => b
     print(k)
 
-fail "M4 with no field after the join is the type error alone", "incompatible types `?P` and `?*P`"
+# With no field after the join, M4 binds a view of the value the handle
+# holds first (the panel's S3; the cleanup PR).
+fail "M4 with no field after the join: bind a view of the value first", "incompatible types `?P` and `?*P`; `?h` views the handle, not the `P` it holds: bind a view of the `P` first, `v: ?P = ?h`, and give `v` in place of `h`"
   obj P
     name: String
 
@@ -3393,9 +3429,9 @@ code "exactly once: `+` on each branch clones inside the branch chosen", "var j 
 # applied (h17d)", and "the fixes that drop the `+` compile" (`<a if c
 # else <b`).
 
-# The hint names one leaf (`<a`), as on main; the per-branch fix is
-# below.
-fail "a move over a join of two owners", "`<` here would copy `a` out without moving it; move it inside the branch: `<a`"
+# The hint moves each branch (F2, fixed in the cleanup PR); the fix is
+# applied below.
+fail "a move over a join of two owners", "`<` here would copy `a` out without moving it; move each branch: `<a if c else <b`"
   obj P
     name: String
 
@@ -3409,7 +3445,7 @@ fail "a move over a join of two owners", "`<` here would copy `a` out without mo
     x = <(a if c else b)
     print(x.name)
 
-fail "a move over `??` of an optional and an owner", "`<` here would copy `o` out without moving it; move it inside the branch: `<o`"
+fail "a move over `??` of an optional and an owner", "`<` here would copy `o` out without moving it; move each branch: `<o ?? <b`"
   obj P
     name: String
 
@@ -3450,10 +3486,9 @@ fail "a write view over `??` of an optional and an owner", "cannot make a write 
     bump(!(o ?? b))
     print(b.name)
 
-# Pre-existing, as on main: the hint's fix, `mke(true) catch !b`, does
-# not compile (a made value beside a write view); only the verdict is
-# pinned here.
-fail "a write view over `catch` with an owner handler", "cannot make a write view of `mke(true) catch b`: it may be `b`, a value a name holds"
+# A made leaf takes no write view, so no sigil on each branch is offered
+# (F1, fixed in the cleanup PR: it offered `mke(true) catch !b`).
+fail "a write view over `catch` with an owner handler", "cannot make a write view of `mke(true) catch b`: it may be `b`, a value a name holds, which a view of the branching value would copy; a write view reaches only a place, and `mke(true)` is a value made here", errors: 1
   error E
     bad
 
@@ -3472,7 +3507,7 @@ fail "a write view over `catch` with an owner handler", "cannot make a write vie
     bump(!(mke(true) catch b))
     print(b.name)
 
-fail "a move over `catch` with an owner handler", "`<` here would copy `b` out without moving it; move it inside the branch: `<b`"
+fail "a move over `catch` with an owner handler", "`<` here would copy `b` out without moving it; move it inside the branch: `mke(true) catch <b`"
   error E
     bad
 
@@ -3583,9 +3618,9 @@ fail "L6: a bare join a push keeps names the view leaf (s15)", "`vs.push(a if c 
     x = String("ay")
     show(?x, false)
 
-# v13 (for the cleanup PR): after M1's right fix comes a second error for
-# the same statement pair, "cannot assign through a read view".
-fail "v13: M1 on a join written later, then a redundant second error", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it", "cannot assign through a read view (`?T`); take a write view (`!T`) to mutate", errors: 2
+# v13 (fixed in the cleanup PR): M1's fix is the one error; the write of
+# the name M1 reports no longer adds "cannot assign through a read view".
+fail "v13: M1 on a join written later, with no second error", "`(a if c else b)` may give `b`: write `+(a if c else b)` to clone it", errors: 1
   obj P
     name: String
     n: Int
