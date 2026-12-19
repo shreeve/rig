@@ -358,6 +358,7 @@ def main():
     ap.add_argument("--full", action="store_true", help="run every job, as the core does (no cache read)")
     ap.add_argument("--chunk", type=int, default=60, help="case jobs per shard")
     ap.add_argument("--workers", type=int, default=None, help="shards submitted at once (default 4 per CPU)")
+    ap.add_argument("--only", default=None, help="only the jobs whose id matches this regex (and their packs)")
     ap.add_argument("--report", default=None)
     a = ap.parse_args()
     if os.environ.get("RIPSAW_ACTIVE") == "1":
@@ -406,6 +407,11 @@ def main():
         have = {j for j, _ in jobs}
         jobs += [(j, job) for j, job in extra if j not in have and job["verb"] == "views"]
         log("ownership path rule: %s changed, so views-full (%d shards) and the oracle run" % (", ".join(ownership[:4]) + (" ..." if len(ownership) > 4 else ""), sum(1 for j, job in extra if job["verb"] == "views" and job.get("set") == "full")))
+    if a.only:
+        only = re.compile(a.only)
+        wanted = [(j, job) for j, job in jobs if job["verb"] != "pack" and only.search(j)]
+        dirs = {job.get("pack") for _, job in wanted}
+        jobs = wanted + [(j, job) for j, job in jobs if job["verb"] == "pack" and job["dir"] in dirs]
     packs = {job["dir"]: (jid, job) for jid, job in jobs if job["verb"] == "pack"}
     t_k = time.time()
     keys = pack_keys([job for _, job in packs.values()], workers)
