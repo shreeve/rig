@@ -147,3 +147,219 @@ fail "notes select", "10:18: cannot change `n` while a write view of it is still
     ),
   )!
   print(x, n)
+
+# A view of a temporary kept past its statement: the error gives the
+# whole fix, the binding and the statement with the name in the
+# temporary's place, marked as the view it needs (`?t`, `!t`), so the
+# fix compiles as written. Each case has its fixed twin.
+
+fail "notes bind first call temporary", "6:10: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first: `t = mk()`, then `r = keep(?t)`"
+  fun keep(s: ?String) -> ?String
+    s
+  fun mk() -> String
+    String("hello")
+
+  r = keep(mk())
+  print(r)
+
+test "notes bind first call temporary fixed", "hello"
+  fun keep(s: ?String) -> ?String
+    s
+  fun mk() -> String
+    String("hello")
+
+  t = mk()
+  r = keep(?t)
+  print(r)
+
+fail "notes bind first list literal", "4:10: a view of the temporary `[4, 5, 6]` outlives its statement, which drops it; bind the value to a name first: `t = [4, 5, 6]`, then `r = keep(?t[1..])`"
+  fun keep(xs: []Int) -> []Int
+    xs
+
+  r = keep([4, 5, 6][1..])
+  print(r.len)
+
+test "notes bind first list literal fixed", "2"
+  fun keep(xs: []Int) -> []Int
+    xs
+
+  t = [4, 5, 6]
+  r = keep(?t[1..])
+  print(r.len)
+
+fail "notes bind first header temporary", "2:4: a view of the temporary `String(\"s,t\")` outlives its statement, which drops it; bind the value to a name first: `t = String(\"s,t\")`, then `if ?t.split_once(\",\") as _, after`"
+  o: ?String = "init"
+  if String("s,t").split_once(",") as _, after
+    o = after
+  print(o)
+
+test "notes bind first header temporary fixed", "t"
+  o: ?String = "init"
+  t = String("s,t")
+  if ?t.split_once(",") as _, after
+    o = after
+  print(o)
+
+fail "notes bind first task temporary", "10:5: a view of the temporary `make(5)` outlives its statement, which drops it; bind the value to a name first: `t = make(5)`, then `g = ?t.get()&`"
+  obj Counter
+    n: Int
+
+    fun get(?@) -> Int
+      @n
+
+  fun make(n: Int) -> Counter
+    Counter(n: n)
+
+  g = make(5).get()&
+  print(>g)
+
+test "notes bind first task temporary fixed", "5"
+  obj Counter
+    n: Int
+
+    fun get(?@) -> Int
+      @n
+
+  fun make(n: Int) -> Counter
+    Counter(n: n)
+
+  t = make(5)
+  g = ?t.get()&
+  print(>g)
+
+fail "notes bind first reached through a view", "8:11: a view reached through `wid(!mk())` outlives its statement, which holds `wid(!mk())`, itself a view, only while it runs; bind `wid(!mk())` to a name first: `t1 = mk()`, `t = wid(!t1)`, then `x = keep(?t[1..])`"
+  fun keep(s: ?String) -> ?String
+    s
+  fun mk() -> String
+    String("hello")
+  fun wid(w: !String) -> !String
+    w
+
+  x = keep(?wid(!mk())[1..])
+  print(x)
+
+test "notes bind first reached through a view fixed", "ello"
+  fun keep(s: ?String) -> ?String
+    s
+  fun mk() -> String
+    String("hello")
+  fun wid(w: !String) -> !String
+    w
+
+  t1 = mk()
+  t = wid(!t1)
+  x = keep(?t[1..])
+  print(x)
+
+fail "notes bind first write view", "6:10: a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first: `t = mk()`, then `y = wid(!t)`"
+  fun mk() -> String
+    String("hello")
+  fun wid(w: !String) -> !String
+    w
+
+  y = wid(!mk())
+  print(y)
+
+test "notes bind first write view fixed", "hello"
+  fun mk() -> String
+    String("hello")
+  fun wid(w: !String) -> !String
+    w
+
+  t = mk()
+  y = wid(!t)
+  print(y)
+
+fail "notes bind first iterator", "17:10: a `for` walks an iterator that is a place or a value made here; bind `mk().a` to a name first: `t = mk().a`, then `for n in !t`"
+  obj Count
+    lo: Int
+    hi: Int
+
+    fun next(!@) -> Int?
+      return none if @lo >= @hi
+      @lo += 1
+      @lo - 1
+
+  obj Pair
+    a: Count
+    b: Count
+
+  fun mk() -> Pair
+    Pair(a: Count(lo: 0, hi: 2), b: Count(lo: 0, hi: 1))
+
+  for n in mk().a
+    print(n)
+
+test "notes bind first iterator fixed", "0\n1"
+  obj Count
+    lo: Int
+    hi: Int
+
+    fun next(!@) -> Int?
+      return none if @lo >= @hi
+      @lo += 1
+      @lo - 1
+
+  obj Pair
+    a: Count
+    b: Count
+
+  fun mk() -> Pair
+    Pair(a: Count(lo: 0, hi: 2), b: Count(lo: 0, hi: 1))
+
+  t = mk().a
+  for n in !t
+    print(n)
+
+fail "notes bind first template", "4:13: a view of the temporary `x{a}` outlives its statement, which drops it; bind the value to a name first: `` t = `x{a}` ``, then `s = trimmed(?t)`"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
+  a = [1].len
+  s = trimmed(`x{a}`)
+  print(s)
+
+test "notes bind first template fixed", "x1"
+  fun trimmed(s: ?String) -> ?String
+    s.trim()
+  a = [1].len
+  t = `x{a}`
+  s = trimmed(?t)
+  print(s)
+
+fail "notes bind first nested temporary", "14:14: this `match` reads the view its subject returns after its header drops the temporary `mkg(?String(\"a text long enough to live on the heap\"))` it points into; bind `mkg(?String(\"a text long enough to live on the heap\"))` to a name first: `t1 = String(\"a text long enough to live on the heap\")`, `t = mkg(?t1)`, then `match pickf(?t)`"
+  enum F
+    a(s: ?String)
+    b
+
+  obj G
+    f: F
+
+  fun mkg(s: ?String) -> G from s
+    G(f: F.a(s: s))
+
+  fun pickf(g: ?G) -> ?F from g
+    ?g.f
+
+  match pickf(?mkg(?String("a text long enough to live on the heap")))
+    .a(s) => print(s)
+    .b => print("b")
+
+test "notes bind first nested temporary fixed", "a text long enough to live on the heap"
+  enum F
+    a(s: ?String)
+    b
+
+  obj G
+    f: F
+
+  fun mkg(s: ?String) -> G from s
+    G(f: F.a(s: s))
+
+  fun pickf(g: ?G) -> ?F from g
+    ?g.f
+
+  t1 = String("a text long enough to live on the heap")
+  t = mkg(?t1)
+  match pickf(?t)
+    .a(s) => print(s)
+    .b => print("b")
