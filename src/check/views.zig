@@ -973,6 +973,8 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
         /// The leaves take a path from the join (`(a if c else b).name`).
         path: bool,
         slots: std.ArrayList(*Sexp) = .empty,
+        /// Literals behind a `?` the check put on them.
+        bare: std.ArrayList(*Sexp) = .empty,
         whole: bool = false,
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             if (v.whole) return;
@@ -995,6 +997,8 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) {
                     // A path from a literal stays on the whole join.
                     if (v.path) v.whole = true;
+                    // Bare, as written beside the `+`s (`?"lit"` is a view).
+                    if (v.c.madeRead(l)) try v.bare.append(v.c.ctx.allocator, s);
                     return;
                 }
             }
@@ -1024,13 +1028,15 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
     };
     var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr };
     defer leaves.slots.deinit(self.ctx.allocator);
+    defer leaves.bare.deinit(self.ctx.allocator);
     var at = join;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
     if (leaves.whole or leaves.slots.items.len == 0) return;
     // A form that gives no part of itself (a loop with no `break` value).
     for (leaves.slots.items) |s| if (s == &at) return;
     const slots = try self.ctx.arena.allocator().dupe(*Sexp, leaves.slots.items);
-    try self.clone_spreads.append(self.ctx.allocator, .{ .clone = e.list.id, .leaves = slots });
+    const bare = try self.ctx.arena.allocator().dupe(*Sexp, leaves.bare.items);
+    try self.clone_spreads.append(self.ctx.allocator, .{ .clone = e.list.id, .leaves = slots, .bare = bare });
 }
 
 /// `+operand` of type `inner`: the clone of the value it reads.

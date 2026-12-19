@@ -420,7 +420,10 @@ pub const MatchMode = enum { read, write, consume };
 /// leaf that takes one.
 pub const SpreadUndo = struct { clone: parser.NodeId, slot: *Sexp, was: Sexp };
 
-pub const CloneSpread = struct { clone: parser.NodeId, leaves: []const *Sexp };
+/// A `+J` to write on each leaf (`Checker.spreadClones`): `leaves` take
+/// the `+`, and `bare` are literals the check viewed (`madeRead`), which
+/// take no `+` and stand bare, as written so.
+pub const CloneSpread = struct { clone: parser.NodeId, leaves: []const *Sexp, bare: []const *Sexp = &.{} };
 
 pub const Checker = struct {
     pub const ByteLoop = struct { start: u32, end: u32, name: []const u8 };
@@ -2919,6 +2922,10 @@ pub const Checker = struct {
                 // b).name` is `+a.name if c else +b.name`.
                 const value = try self.onPath(operand, join, leaf);
                 s.* = try p.base.newNode(.clone, &.{value}, p.span(value));
+            }
+            for (f.bare) |s| {
+                try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
+                s.* = ir.Read.operand(s.*);
             }
             // The join takes the `+J`'s place and its span, so a message
             // about the value quotes and points at it as written.

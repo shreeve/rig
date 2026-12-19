@@ -143,6 +143,7 @@ pair "a string literal leaf beside a field" P 't = +(a.name if c else "lit")' 't
 pair "a string literal leaf in a field" P 'x = P(name: +(s if c else "lit"))' 'x = P(name: +s if c else "lit")'
 pair "a string literal leaf beside a \`Static\`" Static '+(k if c else "lit")' '+k if c else "lit"' ''
 pair "a string literal leaf as the last value" String '+(s if c else "lit")' '+s if c else "lit"' ''
+pair "a string literal leaf beside an owned local" P 'u = String("u")'$'\n  ''t = +(u if c else "lit")' 'u = String("u")'$'\n  ''t = +u if c else "lit"' 'P(name: <t)'
 pair "string literal leaves nested" P 't = +((s if d else "m") if c else "lit")' 't = (+s if d else "m") if c else "lit"' 'P(name: <t)'
 # A path from a join goes on each leaf: `+(a if c else b).name` is
 # `+a.name if c else +b.name`.

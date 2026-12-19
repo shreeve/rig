@@ -3663,6 +3663,7 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
   lit sa
   eval sa
   nest sa
+  own sa
   eval sa
   field sa
   eval qa
@@ -3676,6 +3677,7 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
   c false
   lit lit
   nest m
+  own lit
   field lit
   eval qb
   path qb
@@ -3733,6 +3735,8 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
       print("lit", lastlit(c, ?a))
       s = +((sees(?a) if c else "m") if not c or a.len > 0 else "lit")
       print("nest", s)
+      o = +(a if c else "lit")
+      print("own", o)
       b = Box(s: +(sees(?a) if c else "lit"))
       print("field", b.s)
       n = +(seeq(?qa) if c else seeq(?qb)).name
