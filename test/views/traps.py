@@ -335,6 +335,64 @@ sl('out', 'OWN', 'd = mkxs()\nk: []String = ?d[0..]\nmatch !xs\n  [_, ..r] => k 
 sl('ok', 'OK', 'r = !xs[0..]\nk = ?r\nusev(k)\nclx(!xs)'); sl('rest_ok', 'OK', 'match !xs\n  [_, ..r] =>\n    k = ?r\n    usev(k)\n  _ => print("o")\nclx(!xs)')
 t('wslice_ret', 'OWN', 'fun f() -> []String\n  xs = mkxs()\n  r = !xs[0..]\n  ?r\n\nsub main()\n  print(f().len)')
 t('wslice_param', 'OWN', 'fun f(r: ![]String) -> []String\n  k = ?r\n  k\n\nsub main()\n  xs = mkxs()\n  k = f(!xs[0..])\n  clx(!xs)\n  print(k[0])')
+# 18. A call or method through a `?T` result of a value made in the statement: the value dies at its end, so nothing
+# read through it may be kept (the 0.7.3 projection review's uaf traps; v0.7.2 accepted them and read freed memory)
+F = '''obj In
+  name: String
+  n: Int
+
+  fun nam(?@) -> ?String
+    ?@name
+
+obj R
+  name: String
+  inn: In
+  ins: List[In]
+  xs: List[String]
+  hv: ?String
+  m: Map[Int, String]
+
+fun mki() -> In
+  In(name: mk(), n: 3)
+
+fun mkr(t: ?String) -> R
+  ins = List[In]()
+  !ins.push(mki())
+  m = Map[Int, String]()
+  !m.put(1, mk())
+  R(name: mk(), inn: mki(), ins: <ins, xs: mkxs(), hv: t, m: <m)
+
+fun mkrs(t: ?String) -> List[R]
+  x = List[R]()
+  !x.push(mkr(t))
+  !x.push(mkr(t))
+  <x
+
+fun first(rs: ?List[R]) -> ?R
+  ?rs[0]
+
+fun pass(r: ?R) -> ?R
+  r
+
+fun passi(i: ?In) -> ?In
+  i
+
+'''
+def u(id, src): t('uaf_' + id, 'OWN', F + 'sub main()\n' + ''.join('  ' + l + '\n' for l in src.split('\n')))
+u('pass_mth', 'k = passi(mki()).nam()\nprint(k)')
+u('first_mth', 't = mk()\nk = first(mkrs(?t)).inn.nam()\nprint(k)')
+u('first_get', 't = mk()\nk = first(mkrs(?t)).m.get(1) ?? "none"\nprint(k)')
+u('first_getq', 't = mk()\nk = ?first(mkrs(?t)).m.get(1) ?? "none"\nprint(k)')
+u('push_mth', 't = mk()\nl = List[?String]()\n!l.push(first(mkrs(?t)).inn.nam())\nfor z in l\n  print(z)')
+for m in ('-', '?'):
+    q = m.replace('-', '')
+    u(f'pass_fld#{m}', f't = mk()\nk = {q}pass(mkr(?t)).name\nprint(k)')
+    u(f'pass_inn_nam#{m}', f't = mk()\nk = {q}pass(mkr(?t)).inn.nam()\nprint(k)')
+    u(f'pass_hdr#{m}', f't = mk()\nk: ?String = "q"\nfor x in {q}pass(mkr(?t)).xs\n  k = x\nprint(k)')
+    u(f'pass_idx#{m}', f't = mk()\nk = {q}first(mkrs(?t)).ins[0].name\nprint(k)')
+# safe: each used in its statement, and kept through a value a name holds
+t('uaf_ok_use', 'OK', F + 'sub main()\n  t = mk()\n  print(passi(mki()).nam())\n  print(first(mkrs(?t)).inn.nam())\n  print(first(mkrs(?t)).m.get(1) ?? "none")\n  print(pass(mkr(?t)).name, first(mkrs(?t)).ins[0].name)\n')
+t('uaf_ok_named', 'OK', F + 'sub main()\n  t = mk()\n  rs = mkrs(?t)\n  k = first(?rs).inn.nam()\n  j = first(?rs).m.get(1) ?? "none"\n  r = mkr(?t)\n  i = pass(?r).inn.nam()\n  for x in pass(?r).xs\n    i = x\n  print(k, j, i, pass(?r).name)\n')
 def rows():
     """Every trap, in gen.py's row shape."""
     return list(T)
