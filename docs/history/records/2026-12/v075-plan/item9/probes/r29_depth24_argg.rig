@@ -1,0 +1,7 @@
+fun ap[T](f: ?fun(Int) -> T, x: Int) -> T
+  f(x)
+
+sub main()
+  t = String("a")
+  n = t.len
+  print(ap(|b24| ap(|b23| ap(|b22| ap(|b21| ap(|b20| ap(|b19| ap(|b18| ap(|b17| ap(|b16| ap(|b15| ap(|b14| ap(|b13| ap(|b12| ap(|b11| ap(|b10| ap(|b9| ap(|b8| ap(|b7| ap(|b6| ap(|b5| ap(|b4| ap(|b3| ap(|b2| ap(|b1| b1 + 1, b2), b3), b4), b5), b6), b7), b8), b9), b10), b11), b12), b13), b14), b15), b16), b17), b18), b19), b20), b21), b22), b23), b24), n))

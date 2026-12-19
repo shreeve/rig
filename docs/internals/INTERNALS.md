@@ -1526,7 +1526,7 @@ around the rule.
   - has an error of its own, in its view or after it;
   - is spread over lines or at module level;
   - meets a context no plain form fits.
-- **The suite enforces the hints.** `test/hints.py` applies each hint in every reject test, and fails if the program then draws an error it did not draw before, at the same place with the same text. The rewritten line's columns are mapped through the rewrite.
+- **The suite enforces the hints.** `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
 
 A branch is a value, never a place (Core §3), so every in-place read
 of one is a view of it, and a view of a branch views each branch.
