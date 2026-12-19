@@ -487,13 +487,21 @@ def column_map(old, new):
     return out
 
 
+# A binding fix at the end of an error: `: `t = mk()`, then `keep(?t)``.
+BOUND = re.compile(r': (?:(?:`` .+? ``|`\w+ = [^`]+`), )+then (?:`` .+? ``|`[^`]+`)$')
+
+
 def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=()):
     """('wrong', the error) for a fix that draws an error where it wrote,
     at the error's own place, or on the error's line where it rewrote none
     of it, or that names a name the fix binds (`named`), or that uses or
     drops after its move a name the fix moves (`takes`: `<b`, then `b`
     used again), or that leaves the error it fixes; ('exposed', one) for
-    an error only elsewhere; else ('ok', '')."""
+    an error only elsewhere; else ('ok', ''). An error's binding fix,
+    which quotes its line, is left out when errors are compared."""
+    msg = BOUND.sub('', msg)
+    before = [(l, c, BOUND.sub('', t)) for l, c, t in before]
+    after = [(l, c, BOUND.sub('', t)) for l, c, t in after]
     moved = {}
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, src, lines, autojunk=False).get_opcodes():
         for k in range(i2 - i1):

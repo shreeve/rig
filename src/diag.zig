@@ -433,8 +433,8 @@ pub fn boundEach(a: std.mem.Allocator, source: []const u8, binds: []const Bind) 
     var names: [4][]const u8 = undefined;
     for (binds, 0..) |b, i| {
         var p: usize = b.pos;
-        // A view's position may be its sigil's.
-        if (p < source.len and isSigil(source[p]) and std.mem.startsWith(u8, source[p + 1 ..], b.text)) p += 1;
+        // A view's position may be its sigil's, or a group's `(`.
+        if (p < source.len and (isSigil(source[p]) or source[p] == '(') and std.mem.startsWith(u8, source[p + 1 ..], b.text)) p += 1;
         if (p >= source.len or b.text.len == 0 or !std.mem.startsWith(u8, source[p..], b.text) or std.mem.findScalar(u8, b.text, '\n') != null) return "";
         // A bare variant takes its type from where it is written: bound
         // alone, it has none.
@@ -460,10 +460,19 @@ pub fn boundEach(a: std.mem.Allocator, source: []const u8, binds: []const Bind) 
 }
 
 /// `source[start..end]` with the temporary `b`, written at `at`, replaced
-/// by `name`, marked with its sigil where nothing is written on it.
+/// by `name`, marked with its sigil where nothing is written on it. A
+/// group around it goes with it: `(a if c else b).n` is `?t.n`.
 fn named(a: std.mem.Allocator, source: []const u8, start: usize, end: usize, at: usize, b: Bind, name: []const u8) ![]const u8 {
-    const mark: []const u8 = if (at > 0 and isSigil(source[at - 1])) "" else &.{b.sigil};
-    return std.fmt.allocPrint(a, "{s}{s}{s}{s}", .{ source[start..at], mark, name, source[at + b.text.len .. end] });
+    var from = at;
+    var to = at + b.text.len;
+    if (from > start and to < end and source[from - 1] == '(' and source[to] == ')' and
+        (from - 1 == start or !(isWordByte(source[from - 2]) or source[from - 2] == ')' or source[from - 2] == ']')))
+    {
+        from -= 1;
+        to += 1;
+    }
+    const mark: []const u8 = if (from > 0 and isSigil(source[from - 1])) "" else &.{b.sigil};
+    return std.fmt.allocPrint(a, "{s}{s}{s}{s}", .{ source[start..from], mark, name, source[to..end] });
 }
 
 /// `code` between backticks, or between double backticks (with a space

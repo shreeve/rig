@@ -738,6 +738,46 @@ pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const 
     return diag.boundEach(self.arena(), self.source, binds[0..n]);
 }
 
+/// The fix that binds temporary `l.root`, written as `temp`, to a name
+/// first (`boundFirst`), found where it is made or where `l` is ("" when
+/// it cannot be written so); null when no name bound before its
+/// statement lives as long as the view: one that leaves its block as the
+/// block's value (no `holder`) or the function's as its tail, or one a
+/// var declared before that block holds (`p` in `for` / `p = after`).
+fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]const u8 {
+    if (holder == null) return null;
+    if (self.func.ret_may_view and self.fn_body == .list) {
+        const stmts = self.fn_body.items();
+        if (stmts.len > 0 and startOf(self, stmts[stmts.len - 1]) == startOf(self, self.cur_stmt)) return null;
+    }
+    const block = blockStart(self.source, l.pos);
+    for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
+        if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
+    };
+    const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
+    return if (made.len > 0) made else boundFirst(self, l.pos, l.kind, temp);
+}
+
+/// Where the block that holds the line at `pos` starts: the line after
+/// the nearest one above it that is indented less.
+fn blockStart(source: []const u8, pos: u32) u32 {
+    const indent = struct {
+        fn of(line: []const u8) ?usize {
+            const n = line.len - std.mem.trimStart(u8, line, " ").len;
+            return if (n == line.len or line[n] == '#') null else n;
+        }
+    }.of;
+    var start: usize = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
+    const end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
+    const own = indent(source[start..end]) orelse return @intCast(start);
+    while (start > 0) {
+        const prev = if (std.mem.findScalarLast(u8, source[0 .. start - 1], '\n')) |i| i + 1 else 0;
+        if (indent(source[prev .. start - 1])) |n| if (n < own) return @intCast(start);
+        start = prev;
+    }
+    return 0;
+}
+
 /// The value made in its statement that call `call` views through an
 /// argument its result carries (`String("a")` in `mk(?String("a"))`).
 fn viewedMade(self: *Checker, call: Sexp) ?Sexp {
@@ -852,7 +892,7 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it, so holds the view past the temporary's drop.
     if (holder) |h| if (self.isStmtTemp(h) and self.vars.items[h].name.len > 0) {
         const hv = self.vars.items[h];
-        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first{s}", .{ temp, hv.name, try boundFirst(self, l.pos, l.kind, name) });
+        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first{s}", .{ temp, hv.name, (try bindTemp(self, l, holder, name)) orelse "" });
         if (self.last_err_kept) try note(self, hv.decl, "`{s}` is made before `{s}`, so dropped after it", .{ hv.name, name });
         return;
     };
@@ -860,15 +900,21 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (!is_view) if (walkerOf(self, holder)) |walker| {
-        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, l.kind, name) });
+        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, (try bindTemp(self, l, holder, name)) orelse "" });
     };
     if (is_view) {
         // A value made in it that it views is bound before it
         // (`t1 = mk()`, `t = wid(!t1)`).
-        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first{s}", .{ name, name, name, try boundFirst(self, l.pos, l.kind, name) });
+        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first{s}", .{ name, name, name, (try bindTemp(self, l, holder, name)) orelse "" });
     } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
         try reportMadeLeaf(self, l.pos, temp, m);
-    } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first{s}", .{ temp, try boundFirst(self, l.pos, l.kind, name) });
+    } else {
+        // Where no name bound before the statement would outlive the
+        // view, binding it is no fix, and none is offered.
+        const fix = try bindTemp(self, l, holder, name);
+        const bind = if (fix != null) "; bind the value to a name first" else "";
+        try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it{s}{s}", .{ temp, bind, fix orelse "" });
+    }
     if (!self.last_err_kept) return;
     const h = holder orelse return;
     const hv = self.vars.items[h];

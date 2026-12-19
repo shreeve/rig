@@ -808,7 +808,8 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // it, before the loop walks it.
             const walks_temp = if (eff != .move and !self.isPoison(elem_ty)) PatternCheck.tempBase(self, source) else null;
             if (walks_temp) |temp| {
-                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; bind it to a name first", .{CallCheck.sourceText(self, temp)});
+                const shown = CallCheck.sourceText(self, temp);
+                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; bind it to a name first{s}", .{ shown, try boundFirst(self, temp, shown, '?') });
             }
             // `for x in ?e` and `for x in !e` view `e`: one made here
             // would end with the header. A call's result is taken:
