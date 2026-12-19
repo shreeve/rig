@@ -305,7 +305,7 @@ fail "`+` over a join of two made values of a type with no clone: drop the `+`",
     print("x", x.n)
 
 # PR B. M3's fix for a kept join of a view and a made value compiles: `+`
-# clones the view leaf and takes the made one.
+# clones the value chosen, and a made one's temporary drops.
 test "M3's fix: `+` over a join of a read view and a made value", ''', release: true
   ay
   made
@@ -1727,7 +1727,7 @@ test "`+` of a path from a mixed join clones the field", "made ay", release: tru
     x = +(a if c else mk()).name
     print(x, a.name)
 
-test "`+(mk_opt() ?? d)` takes the found value or clones `d`", "hit dee\ndee dee", release: true
+test "`+(mk_opt() ?? d)` clones the found value or `d`", "hit dee\ndee dee", release: true
   obj R
     name: String
 
@@ -2360,10 +2360,10 @@ fail "b7b bare: a header-bound name kept beside a view", "`x` is for use: the `a
     o = none
     print(k.name)
 
-# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+` of
-# a value made in its statement is taken only where a binding takes it
-# whole (`x = +mk()`); in every temporary position the value is cloned and
-# both are dropped at the statement's end, as before B. Each row runs
+# PR B, the coordinator's leak (core at eb2cdb72a, errors-data:942): `+`
+# of a value made in its statement clones it, and both are dropped at the
+# statement's end, as before B, in every temporary position (`+` always
+# clones: the owner, 2026-12-18). Each row runs
 # under sanitize (a leak or a double drop fails it) and --release.
 test "`+` of a made value as an argument drops it once", "E.bad(msg: "t")\nabc", release: true
   error E
@@ -2684,10 +2684,10 @@ test "`+` of a made value as a `for` source drops it once", "7", release: true
     for x in +mkl()
       print(x)
 
-# `+` over `??` and `catch` is `+` on each leaf too where a binding takes
-# it whole (review M1): an owned optional or result is cloned, a value
-# made there taken (`+o ?? mk()`), each dropped once.
-test "`+` over `??` and `catch` takes the made leaf and clones the owned one", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
+# `+` over `??` and `catch` clones the value chosen, as `+` on each leaf
+# does (review M1): an owned optional's value, a result, or a value made
+# there (`+(o ?? mk())`), each dropped once.
+test "`+` over `??` and `catch` clones the value chosen, made or owned", "one\nmo\nthr\nmo\naa\nmr\nmk", release: true
   error E
     bad
 
@@ -2780,4 +2780,3 @@ test "`+` of a made value as a join with a made leaf, both branches drops it onc
   sub main()
     show(true)
     show(false)
-
