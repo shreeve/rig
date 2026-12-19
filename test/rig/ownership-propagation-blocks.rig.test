@@ -1344,3 +1344,99 @@ fail "message bug: M1's fix over a join keeps a leaf's `?`", "`(?a if c else b)`
     c = a.len > 5
     k = ?a if c else b
     print(k)
+
+# ---- a view of a temporary a `for` header holds (item6-held)
+#
+# The lead's addition (12-19): `for x in ?mk(v).arr` binds each element in
+# place in the header's temporary `mk(v)`, which the loop drops at its
+# end; item6-held rejects a view of `x` kept past the loop (`k = ?x`, test/
+# rig/ownership-header.rig.test). The same shapes through a `?loop` and a
+# `+loop` whose `break` carries `x`. Each waits for both item6-held and PR
+# C's checker side (the `+loop` one passes already); the `known` mark is
+# how the head fails it with PR C's grammar alone.
+
+# PR C and item6-held. `?loop` is `break ?x`: `k` views the temporary
+# past the loop that drops it.
+fail "a `?loop` carrying a view of a header's temporary, kept past the `for`", "a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, known: "outlives its statement, which drops it"
+  obj Large
+    a: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = ?loop
+        break x
+    w = [mkL(70), mkL(71), mkL(72), mkL(73)]
+    print(k.a, k.h, w[3].a)
+    w[0].a
+
+  sub main()
+    print(f(5))
+
+# PR C and item6-held. The `+loop` twin clones the element inside the
+# loop, so `k` is a value of its own: accepted, and it runs clean. No
+# `known` mark: plus-lower's spread already accepts it, and it runs clean
+# under RIG_SANITIZE=1, debug and --release, so it is a guard.
+test "a `+loop` cloning a view of a header's temporary, kept past the `for`", "7 107 73\n70", release: true
+  obj Large
+    a: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  called fun f(v: Int) -> Int
+    k = mkL(-1)
+    for x in ?mk(v).arr
+      k = +loop
+        break x
+    w = [mkL(70), mkL(71), mkL(72), mkL(73)]
+    print(k.a, k.h, w[3].a)
+    w[0].a
+
+  sub main()
+    print(f(5))
+
+# PR C and item6-held, a guard: the `?loop`'s view used in the `for`'s own
+# statement, while its header's temporary lives: accepted.
+test "a `?loop` carrying a view of a header's temporary, used inside the `for`", "315", release: true, known: "outlives its statement, which drops it"
+  obj Large
+    a: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      j = ?loop
+        break x
+      t += j.h
+    t + v
+
+  sub main()
+    print(f(3))
