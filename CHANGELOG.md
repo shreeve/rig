@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased
 
+> **Safety advisory (2026-12-19):** 0.7.2 through 0.7.5 accept a view of a
+> `for` loop's element that outlives a temporary the loop's header made
+> ([advisory](docs/advisories/2026-12-19-loop-temporary.md)). 0.7.6 fixes it.
+
 ### Added
 
 - **A read match copies a payload that is itself a read view** (CORE §2 sentence 4, decision 7b): under `match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a generic body, `.a(r)` binds a copy of the field's view, which views what `w` views, so `r` may be returned or kept past `w` (`w = gwrap(x)` / `match w` / `.a(r) => r`, `if w matches .a(r)` / `return r`, and `w => match w` of a catch-all). It still may not outlive what `w` views. `match !w` is unchanged. Non-breaking: 0.7.5 rejected every such program.
@@ -45,7 +49,7 @@ the `rig` to check with).
 - test/views/traps.py holds the 0.7.3 projection review's use-after-free traps (section 18): a call or method through a `?T` result of a value made in the statement, kept by a name, a push, or a header (`k = first(mkrs(?t)).inn.nam()`, `k = ?pass(mkr(?t)).name`, `for x in pass(mkr(?t)).xs`), 13 programs main rejects: 6 that v0.7.2 accepted and that read freed memory (`first_mth`, `first_get`, `first_getq`, `push_mth`, `pass_inn_nam` with and without the `?`), and 7 it already rejected, which the projection rule must keep rejected; with three safe neighbors (each used in its statement, kept through a value a name holds, and `k = first(mkrs(?t)).hv`, a view of `t` the temporary carries) that main accepts and runs.
 - test/views: a `part.while` row that returns no longer writes `while`'s `break` after the `return`, which made each of its 132 programs unreachable code (the `twins.py` generator; `gen.py` already dropped it); the 104 lines of `known.txt` that cause gave (52 class 3, 52 class 9) are gone, and their programs take the verdicts of `part.if`'s.
 - `swarm test/rig.rip --grep REGEX` runs every area that has a case whose source matches the regex (test files, `examples/`, `test/torture`, the docs, the scripts of `test/cli`), and those alone; `--list` prints the areas and their matching cases without building; a regex that matches no area is an error. The gates rule: before a completion stop, run every area that tests a changed construct, plus `errors-*` (`docs/internals/process/gates.md`).
-
+- The reference checker (`bin/rig-oracle`) views a bare place wherever a read view of its type goes (Core s4), and a binding seen in place goes as the view it is (s1): a result (`return v`, `return k, d`), an object's or a payload's field by name or by position (`Holder(x: v)`, `Holder(v)`, `Ret.got(v)`), a field a type parameter declares at a `?T` instance (`Box[?T]`), a generic receiver's parameter (`!m.put(1, v)` of a `Map[Int, ?T]`), a field stored (`h.x = s`), and a name declared one (`k: ?T = s`). A generic body that returns such a view of a local is now C5, as the compiler's sema error says; over a parameter's view it is still accepted (the reviews of #1534, L2, and #1587). Its verdicts are `# oracle:` tests in test/rig/ownership-oracle-returns.rig.test.
 
 ## v0.7.5 (2026-12-18)
 
