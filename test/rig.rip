@@ -19,6 +19,11 @@
 #                                  (`full cli.NAME`: one script's)
 #   swarm test/rig.rip unit        the compiler's Zig tests alone (also `oracle`,
 #                                  `generated`: those jobs alone)
+#   swarm test/rig.rip --grep RE   every area with a case whose source matches the
+#                                  regex RE (any line of it), and those alone; with
+#                                  names, those too; `--list` only prints the areas
+#                                  and their matching cases; a regex that matches
+#                                  nothing is an error
 #   swarm test/rig.rip tree        only write each case out as a program (the mirror)
 #
 # A run with a job that died lists each with its reason and exits 1.
@@ -547,11 +552,46 @@ mirror = (parsed) ->
   put(join(tree, 'reject', 'known-accepted.txt'), listed.filter((t) -> t.accepted).map((t) -> t.file).sort().map((f) -> f + '\n').join(''))
   listed
 
+# The areas with a case whose source matches `re` (any line of it, `m`),
+# each with the number of cases that match, in the runner's order: test
+# files, examples/, test/torture, the docs, then the scripts of test/cli
+# (a script is one case, its text).
+grepAreas = (re, parsed) ->
+  dir = join(root, 'test', 'rig')
+  hits = (list) -> list.filter((c) -> re.test(c.source) or (c.files ?? []).some((f) -> not f.hex and re.test(String(f.text)))).length
+  found = []
+  add = (area, n) -> found.push([area, n]) if n > 0
+  add(f.slice(0, -'.rig.test'.length), hits(parsed(join(dir, f)))) for f in readdirSync(dir).filter((f) -> f.endsWith('.rig.test')).sort()
+  for [area, d] in [['examples', join(root, 'examples')], ['torture', join(root, 'test', 'torture')]]
+    add(area, hits(programs(area, d)))
+  add(doc.area, hits(docs(doc.file))) for doc in docFiles()
+  cli = join(root, 'test', 'cli')
+  add("cli.#{f.slice(0, -3)}", (if re.test(readFileSync(join(cli, f), 'utf8')) then 1 else 0)) for f in readdirSync(cli).filter((f) -> f.endsWith('.sh') and not f.startsWith('_')).sort()
+  found
+
 setup = ->
   names = args()
   # Each test file read at most once a run.
   seen = {}
   parsed = (file) -> seen[file] ?= cases(file)
+  # `--grep REGEX` (or `--grep=REGEX`) adds every area that has a case
+  # whose source matches, so a run without other names checks those
+  # alone; a regex that matches no area is an error. `--list` prints the
+  # choice and stops there, before building or queueing anything.
+  g = names.findIndex((n) -> n is '--grep' or n.startsWith('--grep='))
+  listOnly = names.includes('--list')
+  if g >= 0
+    source = if names[g] is '--grep' then names[g + 1] else names[g].slice(7)
+    throw Error.new("--grep needs a regex") unless source?
+    names = names.filter((n, i) -> not (i is g or (i is g + 1 and names[g] is '--grep') or n is '--list'))
+    found = grepAreas(RegExp.new(source, 'm'), parsed)
+    throw Error.new("no area tests /#{source}/") if found.length is 0
+    process.stdout.write("rig.rip: --grep /#{source}/ chose #{found.length} area(s):\n" + found.map(([a, n]) -> "  #{a} (#{n} #{if n is 1 then 'case' else 'cases'})\n").join(''))
+    process.stdout.write("  and as named: #{names.join(' ')}\n") if names.length > 0
+    names.push(a) for [a] in found when a not in names
+    process.exit(0) if listOnly
+  else if listOnly
+    throw Error.new("--list goes with --grep")
   # `tree` only writes the mirror, and its list (`tree.list`, `name<TAB>path`
   # a line), for a tool that reads the tests as files (tools/equiv.py),
   # and ends the run there: it builds nothing, queues no job, and leaves
