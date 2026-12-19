@@ -1088,27 +1088,61 @@ fn movesWhereItIs(self: *Checker, leaf: sema.MoveLeaf) bool {
 /// `top`, the branching value `<` is written over, with the `<` on each
 /// leaf in `leaves` instead (`<a if c else <b`), where `<` there moves
 /// each; null where one does not (a capture, a part that cannot move).
+/// Where a name it moves is used later, a move is no fix: a value that
+/// copies is copied (the `<` removed), one with a clone is cloned on
+/// each leaf (`+a if c else +b`), and any other gets no fix.
 fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error!?MovedEach {
+    var how: MovedEach.How = .move;
+    for (leaves) |leaf| {
+        if (leaf.source == .made_part) continue;
+        if (!movesWhereItIs(self, leaf)) return null;
+        if (leaf.source == .binding and usedLater(self, leaf.node)) how = .none;
+    }
+    if (how == .none) {
+        const ty = types.exprType(self, top);
+        if (types.copies(self, ty)) return .{ .how = .copy };
+        const t = ty orelse return .{ .how = .none };
+        switch (sema.cloneable(self.sema, t)) {
+            .no, .depends => return .{ .how = .none },
+            else => how = .clone,
+        }
+    }
     const sp = span(self, top);
     var out: std.ArrayList(u8) = .empty;
     var at = sp.start;
     var n: usize = 0;
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
-        if (!movesWhereItIs(self, leaf)) return null;
         const start = span(self, leaf.node).start;
         if (start < at or start > sp.end) return null;
         try out.appendSlice(self.arena(), self.source[at..start]);
-        try out.append(self.arena(), '<');
+        try out.append(self.arena(), if (how == .move) '<' else '+');
         n += 1;
         at = start;
     }
     try out.appendSlice(self.arena(), self.source[at..sp.end]);
-    return .{ .text = out.items, .leaves = n };
+    return .{ .how = how, .text = out.items, .leaves = n };
 }
 
-/// A branching value with the `<` on each leaf it moves, and how many.
-const MovedEach = struct { text: []const u8, leaves: usize };
+/// Whether binding `name` may be used after the statement: a later use,
+/// a view, a capture, a `defer`, or the next turn of a loop
+/// (`live.usedAfter`); where it cannot tell, it may.
+fn usedLater(self: *Checker, name: Sexp) bool {
+    const id = self.find(name) orelse return true;
+    const sym = self.vars.items[id].sym orelse return true;
+    return live.usedAfter(self, sym, self.stmt_out);
+}
+
+/// A branching value with the `<` (or, where a name is used later, the
+/// `+`) on each leaf it moves, and how many; or the copy the `<` removed
+/// gives, or no fix.
+const MovedEach = struct {
+    how: How,
+    text: []const u8 = "",
+    leaves: usize = 0,
+
+    const How = enum { move, clone, copy, none };
+};
 
 /// `each` is `top` with the `<` on each leaf (`movedEachLeaf`), shown as
 /// the fix where it moves them all.
@@ -1128,12 +1162,18 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
             const verb = if (leaf.source == .optional_part) "take" else "move";
             if (at_exit) {
                 try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it before the `?` or `!`: `(<{s}){s}`", .{ shown, verb, shown, if (top.isKind(.propagate)) "!" else "?" });
-            } else if (each) |fix| {
+            } else if (each) |fix| switch (fix.how) {
                 // Every leaf `<` would leave moves where it is: the fix
                 // moves each, and more than one is "each branch".
-                if (fix.leaves > 1) {
+                .move => if (fix.leaves > 1) {
                     try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} each branch: `{s}`", .{ shown, verb, fix.text });
-                } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text });
+                } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text }),
+                // A name moved there is used later: no move is a fix.
+                .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; remove the `<` to copy it", .{shown}),
+                .clone => if (fix.leaves > 1) {
+                    try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; clone each branch: `{s}`", .{ shown, fix.text });
+                } else try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; clone it inside the branch: `{s}`", .{ shown, fix.text }),
+                .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later", .{shown}),
             } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown });
         } else if (ty != null and (types.copies(self, ty) or types.refOfType(self, ty) == .read)) {
             try errAt(self, place, "`<` here would leave `{s}` as it was: it copies; remove the `<` to copy it", .{shown});
