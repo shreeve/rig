@@ -322,6 +322,8 @@ pub const BindPending = struct {
     lo: u32,
     hi: u32,
     body: Sexp,
+    /// Whether `body` gives its last statement's value back.
+    gives: bool,
     defers: []const Sexp,
     holders: []const SymbolId,
 };

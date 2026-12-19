@@ -809,15 +809,15 @@ fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
     };
     try declared(self, headerOf(found.stmt), &holders);
     const ext = span(self, found.block);
-    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .defers = defers.items, .holders = holders.items });
+    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .gives = self.func.ret_ty != null, .defers = defers.items, .holders = holders.items });
 }
 
 /// At the end of a function: each pending binding whose view a name
-/// declared outside its block may come to hold, a `break` or `return`
-/// may give, or a `defer` before it may read is taken off its error,
-/// which ends before it. A name holds what it is set from, what a call
-/// that writes it (`!w.push(k)`) is given, and what a header that
-/// binds it (`if e as v`) reads.
+/// declared outside its block may come to hold, a `break`, a `return`
+/// or the function's last statement may give, or a `defer` before it
+/// may read is taken off its error, which ends before it. A name holds
+/// what it is set from, what a call that writes it (`!w.push(k)`) is
+/// given, and what a header that binds it (`if e as v`) reads.
 pub fn finishBinds(self: *Checker) Error!void {
     defer self.binds.clearRetainingCapacity();
     for (self.binds.items) |*b| {
@@ -829,6 +829,9 @@ pub fn finishBinds(self: *Checker) Error!void {
             try spread(self, b.body, &names, &leaves);
             if (names.items.len == n) break;
         }
+        // The function's last statement gives its value back.
+        const stmts = b.body.items();
+        if (b.gives and stmts.len > 1 and mentions(self, stmts[stmts.len - 1], names.items)) leaves = true;
         // A name a lowering declares (a chain's) is past the source.
         const outside = leaves or for (names.items) |sym| {
             const at = self.sema.symbols.items[sym].decl_pos;
