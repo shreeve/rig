@@ -1116,12 +1116,12 @@ fail "a call's result reached through a held write view keeps its write loan liv
     c_two_reads()
     c_task_copy()
 
-test "reached view held by a plain object copied through a read view", "tt! tt! b!\ntt! tt! b!\n1760\ntt! tt! b!", release: true, whole: true
-  # `r = ?rr`, then `k: H = r.h` copies the object in `rr`'s field `h`, and
-  # `H(hv: r.h.hv)` copies the view it holds: either holds the views `rr`
-  # holds (here a view of `t`), not a view of `rr` (Core sentence 7), so
-  # `rr` may be replaced while they live, as after `k: H = rr.h`, though
-  # `rr` owns a String of its own.
+test "reached view held by a plain object copied through a read view", "tt! tt! tt! t! b!\n1760\ntt! tt! tt! t! b!\ntt! tt! tt! t! b!\n1760\ntt! tt! tt! t! b!", release: true, whole: true
+  # `r = ?rr`, then `k: H = r.h` and bare `b = r.h` copy the object in
+  # `rr`'s field `h`, and `H(hv: r.h.hv)` and `r.h.hv[1..]` copy the view
+  # it holds: each holds the views `rr` holds (here a view of `t`), not a
+  # view of `rr` (Core sentence 7), so `rr` may be replaced while they
+  # live, as after `k: H = rr.h`, though `rr` owns a String of its own.
   # oracle: q6h accept
   # oracle: clobber accept
   # oracle: main accept
@@ -1150,20 +1150,22 @@ test "reached view held by a plain object copied through a read view", "tt! tt! 
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
     k: H = r.h
+    b = r.h
     j = H(hv: r.h.hv)
+    s = r.h.hv[1..]
     rr = RH(name: mk("b"), h: H(hv: "y"))
-    print(k.hv, j.hv, rr.name)
+    print(k.hv, b.hv, j.hv, s, rr.name)
     print(clobber(10))
-    print(k.hv, j.hv, rr.name)
+    print(k.hv, b.hv, j.hv, s, rr.name)
 
   sub main()
     q6h(0)
     q6h(3)
 
-fail "reached view held by a plain object stays a view where it is not copied", "27:3: cannot reassign `rr` while a read view of it is still in use", "35:4: cannot drop `t` while a read view of it is still in use", "43:3: cannot reassign `rr` while a read view of it is still in use", "51:3: cannot reassign `rr` while a read view of it is still in use", "60:3: cannot reassign `rr` while a read view of it is still in use", errors: 5, whole: true
-  # Bare `k = r.h` keeps a view of the field, as `?r.h` does; `idh(?r.h)`
-  # returns that view; a copy still views `t`; and a view of `rr`'s own
-  # String keeps `rr`.
+fail "reached view held by a plain object stays a view where it is not copied", "27:4: cannot drop `t` while a read view of it is still in use", "35:3: cannot reassign `rr` while a read view of it is still in use", "43:3: cannot reassign `rr` while a read view of it is still in use", "52:3: cannot reassign `rr` while a read view of `rr.name` is still in use", "60:3: cannot reassign `rr` while a read view of it is still in use", errors: 5, whole: true
+  # A copy still views `t`; `?r.h` and `?r.h.hv` view the field in `rr`,
+  # and `idh(?r.h)` returns that view; and a view of `rr`'s own String
+  # keeps `rr`.
   # oracle: r1 reject C4
   # oracle: r2 reject C4
   # oracle: r3 reject C4
@@ -1186,19 +1188,11 @@ fail "reached view held by a plain object stays a view where it is not copied", 
     t = mk("t")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
-    k = r.h
-    rr = RH(name: mk("b"), h: H(hv: "y"))
-    print(k.hv)
-
-  sub r2()
-    t = mk("t")
-    rr = RH(name: mk("a"), h: H(hv: ?t))
-    r = ?rr
     k: H = r.h
     <t
     print(k.hv)
 
-  sub r3()
+  sub r2()
     t = mk("t")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
@@ -1206,7 +1200,7 @@ fail "reached view held by a plain object stays a view where it is not copied", 
     rr = RH(name: mk("b"), h: H(hv: "y"))
     print(k.hv)
 
-  sub r4()
+  sub r3()
     t = mk("t")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
@@ -1214,7 +1208,7 @@ fail "reached view held by a plain object stays a view where it is not copied", 
     rr = RH(name: mk("b"), h: H(hv: "y"))
     print(k.hv)
 
-  sub r5()
+  sub r4()
     t = mk("t")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
@@ -1222,6 +1216,14 @@ fail "reached view held by a plain object stays a view where it is not copied", 
     k2 = H(hv: ?rr.name)
     rr = RH(name: mk("b"), h: H(hv: "y"))
     print(k.hv, k2.hv)
+
+  sub r5()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k = ?r.h.hv
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k)
 
   sub main()
     r1()
