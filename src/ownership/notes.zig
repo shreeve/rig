@@ -755,7 +755,7 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
     const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
-    return if (made.len > 0) made else boundFirst(self, l.pos, l.kind, temp);
+    return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp);
 }
 
 /// Where the block that holds the line at `pos` starts: the line after
