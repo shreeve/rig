@@ -6045,3 +6045,6 @@ test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_l
 test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_left_of_any_type.rig p_catch_int_lit
 test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_left_of_any_type.rig p_qq_int_lit
 test/reject/ownership/written_`?`_leaves_of_plain_data_keep_the_view.rig main
+test/reject/ownership/rejected_`+J`:_a_method_on_a_temporary_is_one_error,_with_the_`+`.rig main
+test/reject/ownership/rejected_`+J`:_a_view_of_it_quotes_the_`+`.rig main
+test/reject/ownership/rejected_`+J`:_a_view_of_the_whole_`+J`_quotes_the_`+`.rig main

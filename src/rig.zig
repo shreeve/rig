@@ -5278,12 +5278,25 @@ pub const Parser = struct {
             if (holds_stmts and flags and walked[i] == .list) try self.mark(.rewrite, walked[i]);
         }
         if (holds_stmts) self.rewritable = rewritable;
-        // Each asks for a call: the kind is read once for all three.
-        if (sexp.isKind(.call) and (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp))) self.rewritable += 1;
-        // A `for` with two names over an iterator, a chain, or a Map is
-        // the loop of a chain (`Checker.countedLoop`).
-        if (sexp.kind() == .@"for" and ir.For.index(sexp) != .nil) self.rewritable += 1;
-        if (sexp.isKind(.spread) or sexp.isKind(.group_param)) self.options += 1;
+        // The kind is read once for every flag below.
+        if (sexp.kind()) |k| switch (k) {
+            // Each asks for a call.
+            .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) {
+                self.rewritable += 1;
+            },
+            // `+` over a join is written with a `+` on each leaf once the
+            // leaves' types are known (`Checker.spreadClones`).
+            .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)]))) {
+                self.rewritable += 1;
+            },
+            // A `for` with two names over an iterator, a chain, or a Map is
+            // the loop of a chain (`Checker.countedLoop`).
+            .@"for" => if (ir.For.index(sexp) != .nil) {
+                self.rewritable += 1;
+            },
+            .spread, .group_param => self.options += 1,
+            else => {},
+        };
         if (in_type) self.type_depth -= 1;
         // A `for` source sigil the self rewrite left in place is the
         // loop's mode; one before a method call went to its self.
@@ -5484,6 +5497,16 @@ pub const Parser = struct {
         var x = e;
         while (x.isKind(.paren)) x = ir.Paren.value(x);
         return x;
+    }
+
+    /// Whether `e` is a form whose value is one of its parts, a join a `+`
+    /// over it goes on to (`sema.yieldsPart`): an `if`, a `match`, `??`,
+    /// `catch`, `e!`, `e?`, a block, or a loop.
+    fn joinForm(e: Sexp) bool {
+        return switch (e.kind() orelse return false) {
+            .@"if", .match, .@"??", .@"catch", .propagate, .propagate_none, .block, .@"while", .@"for", .labeled => true,
+            else => false,
+        };
     }
 
     /// Drops the parentheses around each child of a node of `kind` just

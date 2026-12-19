@@ -8944,7 +8944,9 @@ counted again (a deep copy). A type with a `drop` body, a unique type
 clone. `+p.a` clones
 the value in a field, and `+v[i]` an element.
 `+e` only reads `e`: a value made there (`+make()`) is a temporary its
-statement drops, and `+(a if c else b)` reads `a` or `b` where it is.
+statement drops, and `+(a if c else b)` is `+a if c else +b`: it clones
+the leaf chosen, where it is, in its branch (`catch`, `e!`, and an
+optional of a view, `+(m.get(k) ?? d)`, clone the value they give, whole).
 `+` of a value made there of a type with no clone is rejected: it is a
 value of its own already, so drop the `+`.
 
