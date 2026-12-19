@@ -1,0 +1,11 @@
+== CHECK
+r30_h03_nested.rig:14:9: error: `.circle(r)` matches the field `s` by a variant with fields, and nested variant patterns come later: bind the field, `s: v`, and match `v`
+    .at(.circle(r)) => print("r", r)
+        ^~~~~~~~~~
+r30_h03_nested.rig:14:35: error: use of unbound name `r`
+    .at(.circle(r)) => print("r", r)
+                                  ^
+r30_h03_nested.rig:17:9: error: `.circle(K)` matches the field `s` by a variant with fields, and nested variant patterns come later: bind the field, `s: v`, and match `v`
+    .at(.circle(K)) => print("K")
+        ^~~~~~~~~~
+exit=1 (.014556000 s)
