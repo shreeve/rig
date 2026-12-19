@@ -910,24 +910,25 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     // part of one (`mk().name`) is cloned, and so is a call's result
     // that may hold a view.
     if (try rejectSharedTemporary(self, operand)) return self.t().invalid_id;
-    // `+` over a join is `+` on each leaf: a whole value made there is
-    // taken and every other leaf cloned, as written leaf by leaf.
-    if (try cloneEachLeaf(self, e, operand)) |ty| return ty;
-    // Taking it writes the statement without the `+` (`checkProjecting`):
+    // Taking writes the statement without the `+` (`checkProjecting`):
     // only where a binding takes the value whole (`x = +mk()`). Anywhere
     // else the value is a temporary of its statement, which the `+`
     // clones and both drop there, as without B (a taken temporary that
     // nothing binds would never be dropped).
-    if (sema.projection and operand == .list and e.list.id != 0 and self.ctx.parser != null and bindsWhole(self, e) and hands(self, operand).kind == .made) {
+    const whole = sema.projection and operand == .list and e.list.id != 0 and self.ctx.parser != null and bindsWhole(self, e);
+    // `+` over a join is `+` on each leaf: a whole value made there is
+    // taken and every other leaf cloned, as written leaf by leaf.
+    if (whole) if (try cloneEachLeaf(self, e, operand)) |ty| return ty;
+    if (whole and hands(self, operand).kind == .made) {
         const ty = try PatternCheck.synthExpr(self, operand);
         if (!self.isPoison(ty) and !sema.mayHoldView(self.ctx, ty)) {
             if (self.ctx.quiet == 0 and self.tentative == 0) try self.clone_takes.append(self.ctx.allocator, e.list.id);
             return ty;
         }
         if (!self.isPoison(ty)) try readLeaf(self, operand);
-        return cloneOf(self, e, operand, ty);
+        return cloneOf(self, operand, ty);
     }
-    return cloneOf(self, e, operand, try synthReadTemp(self, operand));
+    return cloneOf(self, operand, try synthReadTemp(self, operand));
 }
 
 /// Whether the statement being checked is a binding whose value is `e`,
@@ -944,18 +945,16 @@ fn bindsWhole(self: *Checker, e: Sexp) bool {
 /// that never returns, and the result `catch` handles keep their
 /// spelling. Null where nothing is rewritten: a quiet check, which
 /// learns only the type, no join, and a join with a leaf no `+` clones
-/// whole (an optional or result that gives a view, `m.get(k)`).
+/// whole (an optional or result that gives a view, `m.get(k)`). Only
+/// for the value a binding takes whole (`synthClone`): kept by a call,
+/// an element, or a field, the join's value is a temporary there.
 fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!?TypeId {
-    if (!sema.projection or operand != .list or e.list.id == 0) return null;
     if (self.ctx.quiet != 0 or self.tentative != 0) return null;
-    const p = self.ctx.parser orelse return null;
+    const p = self.ctx.parser.?;
     // Every join `+` is written over: a branch, and `??` and `catch`,
     // whose optional or result is a leaf, its clone the clone of the
     // value found.
     if (!Projection.spreads(operand) and !operand.isKind(.@"??") and !operand.isKind(.@"catch")) return null;
-    // Only the value a binding takes, whole: kept by a call, an element,
-    // or a field, the join's value is a temporary there, checked whole.
-    if (!bindsWhole(self, e)) return null;
     const Leaves = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
@@ -1000,9 +999,8 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!?TypeId {
     return try PatternCheck.synthExpr(self, operand);
 }
 
-/// `+operand` (`e`) of type `inner`: the clone of the value it reads.
-fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
-    _ = e;
+/// `+operand` of type `inner`: the clone of the value it reads.
+fn cloneOf(self: *Checker, operand: Sexp, inner: TypeId) Error!TypeId {
     if (self.isPoison(inner)) return inner;
     // A `![]T` reaches elements it does not own; a copy of the view
     // would be a second path to them.
