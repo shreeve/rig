@@ -35,6 +35,7 @@ const CallCheck = @import("calls.zig");
 const ClosureCheck = @import("closures.zig");
 const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
+const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
 const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
@@ -287,7 +288,14 @@ pub fn viewsBranch(self: *Checker, operand: Sexp, whole: Sexp, kind: Checker.Vie
             try opened.append(a, try a.print("`if {c}{s} as x`", .{ sigil, shown }));
         } else try others.append(a, try a.print("`{c}{s}`", .{ sigil, shown }));
     }
-    const fix = if (try bareArgCopies(self, operand, viewed, kind))
+    // A value made there takes no write view that writes it anywhere:
+    // no sigil on each branch compiles.
+    const made: Sexp = if (kind == .write) for (leaves.items) |leaf| {
+        if (hands(self, leaf).kind == .made and !NeverCheck.callsNever(self, leaf)) break leaf;
+    } else .nil else .nil;
+    const fix = if (made != .nil)
+        try a.print("a write view reaches only a place, and `{s}` is a value made here", .{CallCheck.sourceText(self, made)})
+    else if (try bareArgCopies(self, operand, viewed, kind))
         try a.print("drop the sigil: passed bare, `{s}` is plain data, which the call views as a copy", .{CallCheck.sourceText(self, viewed)})
     else if (opened.items.len > 0 and others.items.len == 0)
         try a.print("make a view of what it unwraps, and unwrap it in a header: {s}", .{try std.mem.join(a, ", ", opened.items)})
@@ -2704,6 +2712,8 @@ fn reportKeptJoin(self: *Checker, value: Sexp, owned: []const Sexp) Error!void {
     // moved from: a view there would not compile.
     const viewable = !bound or if (self.ctx.symbolOf(ir.Set.target(root))) |sym| !sema.writtenElsewhere(self.ctx, if (self.body.root != .nil) self.body.root else self.tree, sym, ir.Set.target(root)) else true;
     try self.errAt(value, "{s}", .{try sema.keptJoinText(self.ctx, self.ctx.arena.allocator(), value, owned, false, clones, bound, false, viewable)});
+    // A write through the name bound is this mistake again (v13).
+    if (bound) if (self.ctx.symbolOf(ir.Set.target(root))) |sym| try self.ctx.putIn(.check, .m1_kept, sym, {});
 }
 
 /// Reports `leaf`, a branch of kept value `value`, when it is the write
