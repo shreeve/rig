@@ -174,9 +174,29 @@ noinline fn checkKeptJoin(self: *Checker, expr: Sexp, sink: Sink, top_return: bo
 pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
     // Reported by the type checker.
     if (types.rejected(self, expr)) return;
+    if (sink != .binding or top_return or self.in_kept_join or expr != .list) return copyWalk(self, expr, sink, top_return);
     // A kept join that would copy an owner leaf is reported once, for
-    // the join (M1), in place of each leaf's report.
-    if (sink == .binding and !top_return and !self.in_kept_join and expr == .list and notes.keptJoinRoot(expr) != null) return checkKeptJoin(self, expr, sink, top_return);
+    // the join (M1), in place of each leaf's report. Most values copy
+    // nothing, so the join is asked for only once a copy is reported:
+    // then what the walk said is taken back, and the join walked as one.
+    const mark = self.diagnostics.items.len;
+    const before = self.alias_reports;
+    const errors = self.errors_found;
+    const kept = self.last_err_kept;
+    const reqs = self.plain_reqs.items.len;
+    try copyWalk(self, expr, sink, top_return);
+    if (self.alias_reports == before or notes.keptJoinRoot(expr) == null) return;
+    for (self.diagnostics.items[mark..]) |d| self.gpa.free(d.message);
+    self.diagnostics.shrinkRetainingCapacity(mark);
+    self.alias_reports = before;
+    self.errors_found = errors;
+    self.last_err_kept = kept;
+    self.plain_reqs.shrinkRetainingCapacity(reqs);
+    return checkKeptJoin(self, expr, sink, top_return);
+}
+
+/// `checkNoImplicitCopy` of `expr`, a kept join's own reports aside.
+fn copyWalk(self: *Checker, expr: Sexp, sink: Sink, top_return: bool) Error!void {
     // The value a view reaches is copied where its context reads
     // it, in the branches of what is read too.
     const saved_reads = self.copy_reads;
