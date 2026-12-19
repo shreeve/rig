@@ -57,3 +57,21 @@ expect_has "$out" "no area tests /no such construct/" "no match"
 out=$(list --grep); rc=$?
 [[ $rc -ne 0 ]] || fail 1 "--grep with no regex exited 0: $out"
 expect_has "$out" "--grep needs a regex" "no regex"
+
+# An empty regex would match every area; a flag in its place is no regex.
+out=$(list --grep '' --list); rc=$?
+[[ $rc -ne 0 ]] || fail 1 "an empty regex exited 0: $out"
+expect_has "$out" "--grep needs a regex" "empty regex"
+out=$(list --grep --list); rc=$?
+[[ $rc -ne 0 ]] || fail 1 "--grep --list exited 0: $out"
+expect_has "$out" "--grep needs a regex" "--grep --list"
+out=$(list --grep=--list --list); rc=$?
+[[ $rc -ne 0 ]] || fail 1 "--grep=--list exited 0: $out"
+expect_has "$out" "--grep needs a regex" "--grep=--list"
+
+# A regex that does not compile: one line, no stack.
+out=$(list --grep '(' --list); rc=$?
+[[ $rc -ne 0 ]] || fail 1 "a bad regex exited 0: $out"
+expect_has "$out" "bad regex /(/: " "bad regex"
+[[ $out != *"    at "* ]] || fail 1 "a bad regex printed a stack: $out"
+[[ $(wc -l <<<"$out") -eq 1 ]] || fail 1 "a bad regex printed more than one line: $out"
