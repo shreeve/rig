@@ -785,7 +785,7 @@ fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
 
 /// Whether the statement on the line at `pos` gives its value to what
 /// holds its block: an arm's (`0 => mk()`), a `break`'s or `return`'s, or
-/// the block's last.
+/// the last of a block whose value is taken; never a loop.
 fn givesValue(source: []const u8, pos: u32) bool {
     const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
     var end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
@@ -794,13 +794,28 @@ fn givesValue(source: []const u8, pos: u32) bool {
     const text = line[own..];
     if (std.mem.startsWith(u8, text, "break ") or std.mem.startsWith(u8, text, "return ")) return true;
     if (std.mem.find(u8, source[start..pos], "=> ") != null) return true;
+    if (std.mem.startsWith(u8, text, "for ") or std.mem.startsWith(u8, text, "while ")) return false;
     while (end < source.len) {
         const next = end + 1;
         end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
         const n = indentOf(source[next..end]) orelse continue;
-        if (n <= own) return n < own;
+        if (n == own) return false;
+        if (n < own) break;
     }
-    return true;
+    // The block's last statement: a value where the line that opens the
+    // block takes one (`x = if c`, an arm, a `break` or `return`).
+    var at = start;
+    while (at > 0) {
+        const from = if (std.mem.findScalarLast(u8, source[0 .. at - 1], '\n')) |i| i + 1 else 0;
+        const opener = source[from .. at - 1];
+        at = from;
+        const n = indentOf(opener) orelse continue;
+        if (n >= own) continue;
+        const o = opener[n..];
+        return std.mem.find(u8, o, "=>") != null or std.mem.find(u8, o, " = ") != null or
+            std.mem.startsWith(u8, o, "break ") or std.mem.startsWith(u8, o, "return ");
+    }
+    return false;
 }
 
 /// Whether a `defer` or `errdefer` in scope before the line at `pos`
