@@ -583,7 +583,7 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
-        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, text) });
+        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, l.kind, text) });
     };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
@@ -719,17 +719,36 @@ fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
     return if (node.isKind(.call) and startOf(self, node) == pos) node else null;
 }
 
-/// `: `t = mk()`, then `for l in t.lines()``: the line at `pos`, where
-/// temporary `temp` is written, with a name in its place. Nothing for
-/// a statement of several lines.
-fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
-    const source = self.source;
-    if (pos >= source.len or !std.mem.startsWith(u8, source[pos..], temp) or std.mem.findScalar(u8, temp, '\n') != null) return "";
-    const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
-    const end = std.mem.findScalarPos(u8, source, pos, '\n') orelse source.len;
-    const line = std.mem.trim(u8, source[start..pos], " ");
-    const after = std.mem.trimEnd(u8, source[pos + temp.len .. end], " ");
-    return std.fmt.allocPrint(self.arena(), ": `t = {s}`, then `{s}{s}t{s}`", .{ temp, line, if (std.mem.endsWith(u8, source[start..pos], " ")) " " else "", after });
+/// `: `t = mk()`, then `for l in ?t.lines()``: the line at `pos`, where
+/// temporary `temp` is written, with a name in its place, viewed as
+/// `kind` views it; each value made inside it that it views is bound
+/// before it (`t1 = String("a")`, `t = mk(?t1)`), so no name holds a
+/// view of a temporary (`diag.boundEach`). Nothing for a statement of
+/// several lines.
+pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const u8) Error![]const u8 {
+    var binds: [4]diag.Bind = undefined;
+    binds[0] = .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?' };
+    var n: usize = 1;
+    var made = madeAt(self, self.cur_stmt, pos);
+    while (n < binds.len) : (n += 1) {
+        const inner = viewedMade(self, made orelse break) orelse break;
+        binds[n] = .{ .pos = startOf(self, inner), .text = spanText(self, inner) };
+        made = inner;
+    }
+    return diag.boundEach(self.arena(), self.source, binds[0..n]);
+}
+
+/// The value made in its statement that call `call` views through an
+/// argument its result carries (`String("a")` in `mk(?String("a"))`).
+fn viewedMade(self: *Checker, call: Sexp) ?Sexp {
+    if (!call.isKind(.call)) return null;
+    const params = self.sema.callParamsOf(call) orelse return null;
+    for (ir.Call.args(call), 0..) |arg, i| {
+        const x = if (arg.isKind(.kwarg)) ir.get(arg, .value) else arg;
+        if (!params.resultCarries(i) or !(x.isKind(.read) or x.isKind(.write))) continue;
+        if (sema.madeIn(self.sema, x)) |m| return m;
+    }
+    return null;
 }
 
 /// The join kept value `expr` is, or a field or element of one is
@@ -833,7 +852,7 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it, so holds the view past the temporary's drop.
     if (holder) |h| if (self.isStmtTemp(h) and self.vars.items[h].name.len > 0) {
         const hv = self.vars.items[h];
-        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first", .{ temp, hv.name });
+        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first{s}", .{ temp, hv.name, try boundFirst(self, l.pos, l.kind, name) });
         if (self.last_err_kept) try note(self, hv.decl, "`{s}` is made before `{s}`, so dropped after it", .{ hv.name, name });
         return;
     };
@@ -841,13 +860,15 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (!is_view) if (walkerOf(self, holder)) |walker| {
-        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, name) });
+        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, l.kind, name) });
     };
     if (is_view) {
-        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first", .{ name, name, name });
+        // A value made in it that it views is bound before it
+        // (`t1 = mk()`, `t = wid(!t1)`).
+        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first{s}", .{ name, name, name, try boundFirst(self, l.pos, l.kind, name) });
     } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
         try reportMadeLeaf(self, l.pos, temp, m);
-    } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first", .{temp});
+    } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first{s}", .{ temp, try boundFirst(self, l.pos, l.kind, name) });
     if (!self.last_err_kept) return;
     const h = holder orelse return;
     const hv = self.vars.items[h];

@@ -999,7 +999,7 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
     _ = node;
     const hands = ViewCheck.hands(self, source);
     if (hands.kind == .made or !hands.hasStorage()) {
-        try self.errAt(source, "a `for` over a {s} walks one a name holds: bind `{s}` to a name first", .{ what, shown });
+        try self.errAt(source, "a `for` over a {s} walks one a name holds: bind `{s}` to a name first{s}", .{ what, shown, try boundFirst(self, source, shown, '?') });
         return .rejected;
     }
     return .rewrite;
@@ -1077,6 +1077,13 @@ pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, sour
 
 /// A name, or fields from one: the places a loop over an iterator
 /// advances where they stand.
+/// `: `t = TEMP`, then `LINE``, the fix that binds `node`, written as
+/// `shown`, to a name first, the name in its place marked with `sigil`
+/// (`diag.boundFirst`).
+fn boundFirst(self: *Checker, node: Sexp, shown: []const u8, sigil: u8) Error![]const u8 {
+    return diag.boundFirst(self.ctx.arena.allocator(), self.ctx.source, self.startOf(node), shown, sigil);
+}
+
 pub fn isFieldPath(e: Sexp) bool {
     return e == .src or (e.isKind(.member) and isFieldPath(ir.Member.object(e)));
 }
@@ -1107,7 +1114,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     // element, whose index the body may change, is bound first.
     const kind = ViewCheck.hands(self, source).kind;
     if (kind == .place and !isFieldPath(source)) {
-        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `{s}` to a name first", .{shown});
+        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
         return .rejected;
     }
     const how: rig.IterSource = switch (mode) {
@@ -1120,11 +1127,11 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
         .write => if (kind == .place) .place else {
             if (kind == .made) {
                 try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source_ty) });
-            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
             return .rejected;
         },
         .move => if (kind == .place) .moved else if (kind == .made) .made else {
-            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '<') });
             return .rejected;
         },
         else => switch (kind) {
@@ -1136,7 +1143,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
             },
             .made => .made,
             else => {
-                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
                 return .rejected;
             },
         },
@@ -1530,7 +1537,8 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
                     // (`<a if c else <b`).
                     const made = sema.madeIn(self.ctx, inner_source) orelse PatternCheck.madeBase(self, inner_source);
                     const bind = if (made != .nil) made else inner_source;
-                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try self.ctx.arena.allocator().print("bind `{s}` to a name first", .{CallCheck.sourceText(self, bind)});
+                    const shown = CallCheck.sourceText(self, bind);
+                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try self.ctx.arena.allocator().print("bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, bind, shown, '?') });
                     try self.err(pos, "a loop over a List of `{s}` walks a List that a name holds, or a field or element of one; {s}", .{ try self.tyName(elem), hint });
                     return self.t().invalid_id;
                 }

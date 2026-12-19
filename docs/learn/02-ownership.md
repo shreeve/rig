@@ -524,7 +524,7 @@ sub main()
 ```
 
 ```error
-a view of the temporary `load("monday")` outlives its statement, which drops it; bind the value to a name first
+a view of the temporary `load("monday")` outlives its statement, which drops it; bind the value to a name first: `t1 = load("monday")`, then `t = ?t1.title`
 ```
 
 ## Branching values

@@ -4005,8 +4005,9 @@ const Subject = struct {
 /// holds loan `l` on a temporary the header dropped.
 fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
     const word = if (rig.isMatchesTest(match)) "matches" else "match";
-    const temp = self.vars.items[l.root].name;
-    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
+    const v = self.vars.items[l.root];
+    const fix = try notes.boundFirst(self, v.decl, .read, v.name);
+    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first{s}", .{ word, v.name, v.name, fix });
 }
 
 /// Walk `scrut_e`, the subject of `match`: a bare place is matched as

@@ -101,7 +101,7 @@ def template(code, src, at):
     word = lambda w, text: re.search(rf'(?<![\w.]){w}\b', text)
     # The names the fix binds: before its `=`, after `as` or `for`, in a
     # closure's bars, and a parameter's or field's name before its `:`.
-    binds = re.findall(r'^([\w, ]+?) *=(?!=)|\bas (\w+(?:, \w+)*)|\bfor (\w+(?:, \w+)*) in\b|\|([\w, ]+)\||\b(\w+): ', code)
+    binds = re.findall(r'(?:^|, then )([\w, ]+?) *=(?!=)|\bas (\w+(?:, \w+)*)|\bfor (\w+(?:, \w+)*) in\b|\|([\w, ]+)\||\b(\w+): ', code)
     bound = {w for g in binds for part in g for w in re.findall(r'\w+', part)}
     return any(PLACEHOLDER.fullmatch(w) and w not in bound and w not in KEYWORDS
                and not (re.search(rf'^(?:pub )?(?:obj|enum|type|api|error) {w}\b', '\n'.join(src), re.M) if w[0].isupper() else word(w, around))
@@ -117,6 +117,10 @@ def template(code, src, at):
 ROWS = [
     # A join's fixes (CORE §3): the whole join, or each leaf, viewed or cloned.
     (r'^`(?P<shown>[^`]+)` may give .*?: write (?P<fixes>.*)$', 'join'),
+    # A temporary bound first, the binding given (each one inside it
+    # bound before it; a template's between double backticks), before
+    # the rows that would read its statement alone.
+    (r'(?:bind `[^`]+` )?to a name first: (?P<bind>(?:(?:`` .+? ``|`\w+ = [^`]+`), )+)then (?P<fix>`` .+? ``|`[^`]+`)', 'bind'),
     # Code that takes more than one edit: a statement moved or split, a
     # value the writer gives.
     (r'write `(?P<code>[^`]+)` (?:as a statement|on its own line)', 'none'),
@@ -124,10 +128,9 @@ ROWS = [
     (r'(?:unwrap it|take (?:the value|the handle|it) out) first, `(?P<code>[^`]+)`(?:,? (?:and|then) (?:use|match) `(?P<then>[^`]+)`)?', 'none'),
     (r'write a loop that [^`]*`(?P<code>[^`]+)`', 'none'),
     (r'`(?P<code>if [?!]?[\w.]+ as \w+)`$', 'none'),  # the block moves under it
-    # A temporary bound first, the binding given; or named by the message.
-    (r'bind it to a name first: `(?P<bind>\w+ = [^`]+)`, then `(?P<fix>[^`]+)`', 'bind'),
-    (r'bind `(?P<temp>[^`]+)` to a name first', 'bind'),
-    (r'temporary `(?P<temp>[^`]+)`[^;`]*; bind (?:the value|it) to a name first', 'bind'),
+    # A temporary the message names, bound first.
+    (r'bind `(?P<temp>[^`]+)` to a name first(?!:)', 'bind'),
+    (r'temporary `(?P<temp>[^`]+)`[^;`]*; bind (?:the value|it) to a name first(?!:)', 'bind'),
     # A declaration's type; a generic's bound; the function's header.
     (r'declare the place `(?P<type>[^`]+)`', 'decl'),
     (r'write `\[(?P<param>\w+): (?P<bound>[^`\]]+)\]`', 'bound'),
@@ -159,6 +162,9 @@ def fixes(msg):
                 continue
             taken.update(spans)
             g = {k: v for k, v in m.groupdict().items() if v is not None}
+            if how == 'bind' and 'bind' in g:
+                g['bind'] = ', then '.join(unquote(c) for c in re.findall(r'`` .+? ``|`[^`]+`', g['bind']))
+                g['fix'] = unquote(g['fix'])
             code = shown(how, g)
             if how == 'none':
                 skipped.append(('none', code))
@@ -169,6 +175,11 @@ def fixes(msg):
             continue
         out.append(('expr', {'code': msg[s + 1:e - 1]}))
     return out, skipped
+
+
+def unquote(quoted):
+    """The code between a message's backticks, single or double."""
+    return quoted[3:-3] if quoted.startswith('`` ') else quoted[1:-1]
 
 
 def shown(how, g):
@@ -310,14 +321,18 @@ def apply(lines, at, col, how, g, msg=''):
             return None  # a bare variant bound takes the type the writer names
         if re.match(r'\s*(else|elif)\b', text) or '=>' in text:
             return None  # a branch or an arm, which nothing goes before
-        lines.insert(at - 1, lead + (g['bind'] if 'bind' in g else 'hint_tmp = ' + g['temp']))
-        edit[at] = (0, len(lines[at - 1]))
+        # Each binding on a line of its own, the innermost first.
+        binds = g['bind'].split(', then ') if 'bind' in g else ['hint_tmp = ' + g['temp']]
+        for k, b in enumerate(binds):
+            lines.insert(at - 1 + k, lead + b)
+            edit[at + k] = (0, len(lead + b))
+        row = at + len(binds)
         if 'bind' in g:
             # The statement written again, the temporary's name in it.
-            ok = put(at + 1, (lead + g['fix'], (len(lead), len(lead) + len(g['fix']))))
+            ok = put(row, (lead + g['fix'], (len(lead), len(lead) + len(g['fix']))))
         else:
             i = text.find(g['temp'])
-            ok = put(at + 1, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
+            ok = put(row, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
         if not ok:
             return None
     elif how == 'decl':
@@ -535,7 +550,10 @@ def offers(before, exact, src):
             key = (at, how, shown(how, g))
             if key not in seen:
                 seen.add(key)
-                if how not in ('join', 'remove') and template(shown(how, g), src, at):
+                # A binding's statement is the program's own line, written
+                # again: only the code bound is new.
+                new = g['bind'] if how == 'bind' and 'fix' in g else shown(how, g)
+                if how not in ('join', 'remove') and template(new, src, at):
                     yield at, col, msg, 'template', shown(how, g)
                 else:
                     yield at, col, msg, how, g
@@ -661,7 +679,7 @@ def main():
                 after, _ = check(rig, target)
             except Crash as e:
                 return lines, [], ('crash', str(e))
-            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'^(\w+) =', g.get('bind', ''))
+            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'(?:^|, then )(\w+) =', g.get('bind', ''))
             takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
             return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes)
 

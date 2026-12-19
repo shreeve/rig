@@ -406,3 +406,98 @@ test "writeExcerpt: a long line is cut around the position" {
     try std.testing.expectEqualStrings("..." ++ chars('x', 58) ++ "é" ++ chars('y', 60) ++ "...", first);
     try std.testing.expectEqualStrings(chars(' ', 62) ++ "^~~\n", out[first.len + 1 ..]);
 }
+
+/// A temporary a fix binds to a name first: where it is written, its
+/// text, and how the name in its place is marked (`?` for a view, `!`
+/// for a write view, `<` to take it) where nothing is written on it.
+pub const Bind = struct { pos: u32, text: []const u8, sigil: u8 = '?' };
+
+/// The fix that binds the temporary `temp`, written at `pos`, to a name
+/// first, for a message to end with: ": `t = TEMP`, then `LINE`", LINE
+/// its statement's line with the name in its place (`boundEach`).
+pub fn boundFirst(a: std.mem.Allocator, source: []const u8, pos: u32, temp: []const u8, sigil: u8) ![]const u8 {
+    return boundEach(a, source, &.{.{ .pos = pos, .text = temp, .sigil = sigil }});
+}
+
+/// The fix that binds each of `binds` to a name first: the first is the
+/// temporary its statement's line holds, each next one a temporary
+/// written inside the one before it, which is bound first (`t1 =
+/// String("a")`, `t = mk(?t1)`, then `print(?t)`). Each name is one
+/// `source` does not use (`t`, `t1`, ...); code holding a backtick (a
+/// template) is quoted between double backticks. "" where a temporary
+/// is not written at its place on one line, is not inside the one
+/// before it, or is a bare variant (`.a(n: 1)`).
+pub fn boundEach(a: std.mem.Allocator, source: []const u8, binds: []const Bind) ![]const u8 {
+    if (binds.len == 0 or binds.len > 4) return "";
+    var at: [4]usize = undefined;
+    var names: [4][]const u8 = undefined;
+    for (binds, 0..) |b, i| {
+        var p: usize = b.pos;
+        // A view's position may be its sigil's.
+        if (p < source.len and isSigil(source[p]) and std.mem.startsWith(u8, source[p + 1 ..], b.text)) p += 1;
+        if (p >= source.len or b.text.len == 0 or !std.mem.startsWith(u8, source[p..], b.text) or std.mem.findScalar(u8, b.text, '\n') != null) return "";
+        // A bare variant takes its type from where it is written: bound
+        // alone, it has none.
+        if (b.text[0] == '.') return "";
+        if (i > 0 and (p < at[i - 1] or p + b.text.len > at[i - 1] + binds[i - 1].text.len)) return "";
+        at[i] = p;
+        names[i] = freshName(source, names[0..i]) orelse return "";
+    }
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, ":");
+    var i = binds.len;
+    while (i > 0) {
+        i -= 1;
+        // The temporary, the one inside it (bound before it) named.
+        const code = if (i + 1 < binds.len) try named(a, source, at[i], at[i] + binds[i].text.len, at[i + 1], binds[i + 1], names[i + 1]) else binds[i].text;
+        try out.print(a, " {s},", .{try quoted(a, try std.fmt.allocPrint(a, "{s} = {s}", .{ names[i], code }))});
+    }
+    const start = if (std.mem.findScalarLast(u8, source[0..at[0]], '\n')) |n| n + 1 else 0;
+    const end = std.mem.findScalarPos(u8, source, at[0], '\n') orelse source.len;
+    const line = try named(a, source, start, end, at[0], binds[0], names[0]);
+    try out.print(a, " then {s}", .{try quoted(a, std.mem.trim(u8, line, " "))});
+    return out.items;
+}
+
+/// `source[start..end]` with the temporary `b`, written at `at`, replaced
+/// by `name`, marked with its sigil where nothing is written on it.
+fn named(a: std.mem.Allocator, source: []const u8, start: usize, end: usize, at: usize, b: Bind, name: []const u8) ![]const u8 {
+    const mark: []const u8 = if (at > 0 and isSigil(source[at - 1])) "" else &.{b.sigil};
+    return std.fmt.allocPrint(a, "{s}{s}{s}{s}", .{ source[start..at], mark, name, source[at + b.text.len .. end] });
+}
+
+/// `code` between backticks, or between double backticks (with a space
+/// inside each) when it holds one.
+fn quoted(a: std.mem.Allocator, code: []const u8) ![]const u8 {
+    if (std.mem.findScalar(u8, code, '`') != null) return std.fmt.allocPrint(a, "`` {s} ``", .{code});
+    return std.fmt.allocPrint(a, "`{s}`", .{code});
+}
+
+/// The first of `t`, `t1` ... `t9` that `source` does not use as a word
+/// and is not one of `taken`.
+fn freshName(source: []const u8, taken: []const []const u8) ?[]const u8 {
+    const names = [_][]const u8{ "t", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9" };
+    next: for (names) |n| {
+        for (taken) |t| if (std.mem.eql(u8, t, n)) continue :next;
+        if (!usesWord(source, n)) return n;
+    }
+    return null;
+}
+
+fn usesWord(source: []const u8, w: []const u8) bool {
+    var i: usize = 0;
+    while (std.mem.findPos(u8, source, i, w)) |j| : (i = j + 1) {
+        const left = j == 0 or !isWordByte(source[j - 1]);
+        const right = j + w.len >= source.len or !isWordByte(source[j + w.len]);
+        if (left and right) return true;
+    }
+    return false;
+}
+
+fn isSigil(c: u8) bool {
+    return c == '?' or c == '!' or c == '<';
+}
+
+fn isWordByte(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
+}
