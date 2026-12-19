@@ -1091,7 +1091,7 @@ fail "review-take-p113", "`<` here would copy `s.a` out without moving it; take 
   print(f(!s))
   print(s)
 
-fail "review-take-p114", "`<` here would copy `s.a` out without moving it; take it inside the branch: `<s.a`"
+fail "review-take-p114", "`<` here would copy `s.a` out without moving it; take it inside the branch: `<s.a if c else none`"
   obj N
     v: Int
 

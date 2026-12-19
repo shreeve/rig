@@ -2567,7 +2567,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2603,6 +2603,7 @@ pub const Column = blk: {
 /// names it again alike.
 pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .names = .{ .key = .raw, .kept = true },
+    .m1_kept = .{ .key = .raw },
     .writes = .{ .key = .raw },
     .rebinds = .{ .key = .raw },
     .member_compares = .{ .key = .raw },
@@ -4623,6 +4624,9 @@ pub const SemContext = struct {
     /// The calls whose lasting views were reported (`keptViews`), so that
     /// one reached from two kept values is reported once.
     kept_reported: FastMap(NodeKey, void) = .empty,
+    /// The names bound to a kept join that M1 reported (`keptViews`): a
+    /// write through one is that same mistake, not another error.
+    m1_kept: FastMap(SymbolId, void) = .empty,
     /// The closure literals whose errors were reported by a check aloud
     /// given the parameter types their call gives them (`closureErrors`,
     /// `lambdaLeftUnbound`), where the call then stops: `synthArgs`
@@ -5141,6 +5145,7 @@ pub const SemContext = struct {
         self.untakeable.deinit(self.allocator);
         self.branch_views.deinit(self.allocator);
         self.kept_reported.deinit(self.allocator);
+        self.m1_kept.deinit(self.allocator);
         self.closures_reported.deinit(self.allocator);
         self.closures_in_error.deinit(self.allocator);
         self.uncaptured_reported.deinit(self.allocator);
@@ -18868,7 +18873,7 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     // outlives the join, so only the clone is offered.
     // So does one the join writes (a `defer a = …` in an arm).
     const local = !made and for (owned) |o| {
-        if (declaredIn(ctx, join, o) or writtenIn(ctx, join, o)) break true;
+        if ((declaredIn(ctx, join, o) and !viewsOutside(ctx, join, o)) or writtenIn(ctx, join, o)) break true;
     } else false;
     if (made) {
         // Each owner leaf moved (a name; a part moves out only from an
@@ -18916,25 +18921,13 @@ fn appendNew(a: std.mem.Allocator, list: *std.ArrayList([]const u8), text: []con
     return true;
 }
 
-/// Whether the text of `join` assigns, moves from, or writes through
-/// name `o` (`a = …`, `<a`, `!a`), as a branch's `defer` may.
+/// Whether `join` assigns, moves from, or writes through name `o`
+/// (`a = …`, `<a`, `!a`), as a branch's `defer` may, but where a branch
+/// declares it (`w = !dp`): by its symbol (`writtenElsewhere`).
 fn writtenIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
     if (o != .src) return false;
-    const name = diag.textOf(ctx.source, ctx.span(o));
-    const sp = ctx.span(join);
-    const text = ctx.source[sp.start..sp.end];
-    var from: usize = 0;
-    while (std.mem.indexOfPos(u8, text, from, name)) |i| {
-        from = i + name.len;
-        const before: u8 = if (i > 0) text[i - 1] else ' ';
-        if (std.ascii.isAlphanumeric(before) or before == '_' or before == '.') continue;
-        if (from < text.len and (std.ascii.isAlphanumeric(text[from]) or text[from] == '_')) continue;
-        if (before == '<' or before == '!') return true;
-        var j = from;
-        while (j < text.len and text[j] == ' ') j += 1;
-        if (j + 1 < text.len and text[j] == '=' and text[j + 1] != '=') return true;
-    }
-    return false;
+    const sym = ctx.symbolOf(o) orelse return false;
+    return writtenElsewhere(ctx, join, sym, .{ .src = .{ .pos = ctx.symbols.items[sym].decl_pos, .len = 0, .id = 0 } });
 }
 
 /// Whether leaf `o` is a name a statement in a branch of `join`
@@ -18945,6 +18938,31 @@ fn declaredIn(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
     while (i < ctx.source.len and ctx.source[i] == ' ') i += 1;
     if (i < ctx.source.len and ctx.source[i] == ':') return true;
     return i + 1 < ctx.source.len and ctx.source[i] == '=' and ctx.source[i + 1] != '=';
+}
+
+/// Whether name `o`, which a branch of `join` declares, is bound there to
+/// a view of a place declared outside it (`w = !dp`): a view of `o` then
+/// views that place, which outlives the join (causec).
+fn viewsOutside(ctx: *const SemContext, join: Sexp, o: Sexp) bool {
+    const sym = ctx.symbolOf(o) orelse return false;
+    const value = boundValue(join, sym, ctx) orelse return false;
+    if (!(value.isKind(.read) or value.isKind(.write))) return false;
+    const root = pathRoot(ir.get(value, .operand));
+    if (root != .src) return false;
+    const at = ctx.symbols.items[ctx.symbolOf(root) orelse return false].decl_pos;
+    const sp = ctx.span(join);
+    return at < sp.start or at >= sp.end;
+}
+
+/// The value the binding of `sym` in `tree` gives it, or null.
+fn boundValue(tree: Sexp, sym: SymbolId, ctx: *const SemContext) ?Sexp {
+    if (tree != .list) return null;
+    if (tree.isKind(.set)) {
+        const t = ir.Set.target(tree);
+        if (t == .src) if (ctx.symbolOf(t)) |s| if (s == sym) return ir.Set.value(tree);
+    }
+    for (tree.items()) |child| if (boundValue(child, sym, ctx)) |v| return v;
+    return null;
 }
 
 /// Where name `o` is declared, when that is inside `join`'s text.

@@ -1113,7 +1113,7 @@ fail "partial optional parameter field copies reject", "19:5: cannot take parame
   sub main()
     print(copied(Pair(n: 3)))
 
-fail "partial optional parameter field branch reject", "14:11: `<` here would copy `p.tags` out without moving it; move it inside the branch: `<p.tags`", errors: 1
+fail "partial optional parameter field branch reject", "14:11: `<` here would copy `p.tags` out without moving it; move it inside the branch: `<p.tags if c else none`", errors: 1
   # 14. A field that moves like a name is moved inside a branch, as a name
   # is.
   # oracle: branched reject C3
