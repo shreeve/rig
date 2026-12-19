@@ -35,6 +35,7 @@ the `rig` to check with).
 
 ### Tools
 
+- `test/rig.rip` labels each case's Ripsaw task with its job, `rig:unit/std-text.042r`, `rig:unit/cli.lsp`, `rig:unit/oracle.tests`, so `ripsaw status` and `ripsaw history` show which case a task is (one that ran away with memory, one that waits); a label shared under `--max-label` (`rig:build`, `rig:views`, `rig:oracle-trig`) stays as given. `test/cli/runner_labels.sh` tests both.
 - `swarm test/rig.rip --grep REGEX` runs every area that has a case whose source matches the regex (test files, `examples/`, `test/torture`, the docs, the scripts of `test/cli`), and those alone; `--list` prints the areas and their matching cases without building; a regex that matches no area is an error. The gates rule: before a completion stop, run every area that tests a changed construct, plus `errors-*` (`docs/internals/process/gates.md`).
 
 

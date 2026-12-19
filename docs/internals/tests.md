@@ -213,7 +213,11 @@ runs one per CPU. Each job's time goes to `.swarm/times`. On the Mac run
 pool so the runner can submit individual cases.
 
 Leave `RIG_UNIT_LAUNCHER` unset to use Ripsaw. Each case keeps its own
-timeout. Queue time does not count against its attempt limit. A build
+timeout, and its tasks' label names its job, `rig:unit/std-text.042r`
+(its file in `.swarm`, its line of `.swarm/times`, its kept runs), so
+`ripsaw status` and `ripsaw history` show which case a task is; a
+label shared under `--max-label` (`rig:build`, `rig:views`,
+`rig:oracle-trig`) stays as given. Queue time does not count against its attempt limit. A build
 of `rig` uses the `rig:build` label, at most two active builds at a time
 (`--max-label 2`, the cap every compiler build on a host shares), and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw

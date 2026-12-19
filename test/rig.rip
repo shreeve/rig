@@ -914,6 +914,9 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # so no other job's folder gets it; job.json says "no core" otherwise.
 # tools/gate-flaky reads the folder; Swarm's init clears it.
 jobRuns = []
+# The job `perform` runs (`std-text.042r`, `cli.lsp`, `oracle.tests`),
+# whose name each of its tasks takes into its Ripsaw label (`caseLabel`).
+jobNow = null
 keptRuns = 3
 coreMax = 512 * 1024 * 1024
 keptVars = (env) -> Object.fromEntries(Object.entries(env).filter((kv) -> /^(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|PATH$|RIPSAW_ACTIVE$)/.test(kv[0])))
@@ -953,6 +956,17 @@ keepFailure = (task, c, reason, started) ->
   catch err
     process.stderr.write("rig.rip: could not keep #{basename(task)}'s failure: #{err.message}\n")
 
+# A task's Ripsaw label names its job, `rig:unit/std-text.042r`, so
+# `ripsaw status` and `ripsaw history` show which case a task is (a task
+# that ran away with memory, one that waits): the job's file in .swarm,
+# its line of .swarm/times, and its kept runs share that name. A launcher
+# with `--max-label` shares its label on purpose (rig:build, rig:views,
+# rig:oracle-trig), so its label stays as given.
+caseLabel = (via) ->
+  at = via.findIndex((a) -> a in ['-l', '--l'])
+  return via if at < 0 or at + 1 >= via.length or not jobNow? or via.some((a) -> /^--?max-label(=|$)/.test(a))
+  [...via.slice(0, at + 1), "#{via[at + 1]}/#{jobNow}", ...via.slice(at + 2)]
+
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
   asked = cmd
@@ -961,7 +975,7 @@ run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
     cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need)
     cap.push('--disk-need', limits.disk) if limits.disk and not via.includes('--disk-need') and not via.some((a) -> a.startsWith('--disk-need='))
-    via = [...via.slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
+    via = [...caseLabel(via).slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
     cmd = [join(root, 'tools', 'no-swap'), ...cmd] if process.platform is 'linux'
   errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
   # An intentional failure is successful work for the pool. Keep its real
@@ -1673,6 +1687,7 @@ checkUnit = (c) ->
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
   jobRuns.length = 0
+  jobNow = basename(task)
   # Each job's time goes to .swarm/times, `MS<TAB>JOB` a line, so the
   # slowest are easy to find: `sort -rn .swarm/times | head`.
   started = Date.now()
