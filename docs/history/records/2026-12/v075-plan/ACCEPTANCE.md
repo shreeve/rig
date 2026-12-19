@@ -460,8 +460,10 @@ and the oracle to match. Non-breaking."
 
 **Done means:**
 
-- [ ] Failing cases first, `test/rig/ownership-loop-views.rig.test`
-      (new), from SWEEP-loop-views §2-3:
+- [x] Failing cases first, `test/rig/ownership-loop-views.rig.test`
+      (new), from SWEEP-loop-views §2-3 (#1535, merged 368db81ff: the
+      cases be371e835 before the fix e3dbdbcc9; the parts c1e51a28c before
+      f192e7ed8):
   - accepted, run under `RIG_SANITIZE=1` debug and `--release`, each
     function `called`, recursing before the loop, with a clobbering
     call before the result is read: `return ?x` for Int, a small and a
@@ -476,19 +478,25 @@ and the oracle to match. Non-breaking."
 - [ ] One case (or a sibling family) per other false rejection taken,
       each accepted and run clean in both modes, and a neighbour that
       must stay rejected.
-- [ ] The reference checker follows: an `# oracle:` verdict line on
+- [x] The reference checker follows: an `# oracle:` verdict line on
       each new accepted shape; `test/oracle/differences` has no line for
-      them.
-- [ ] Emitted code: `tools/emit-diff origin/main` lists every accepted
+      them (#1535: `slot_elems` in test/oracle/lower.zig, e3dbdbcc9).
+- [x] Emitted code: `tools/emit-diff origin/main` lists every accepted
       program whose Zig changes (loops that bind `|*x|` where they bound
-      `|x|`); each listed with its reason in the PR.
-- [ ] Gates: the compiler set, views-full, the projection gates.
+      `|x|`); each listed with its reason in the PR (#1535 at 64c2389c0:
+      identical over 40 programs and 1,425 files; of the corpus's 9,567
+      accepted rows that view a loop name, one binds `|*v0|`).
+- [x] Gates: the compiler set, views-full, the projection gates.
       test/views class 3 (safe, rejected) goes down and nothing else
-      moves.
-- [ ] Docs: [SPEC.md](../../../../../SPEC.md)'s table row (line 9293,
+      moves (#1535: core `all` on burst at 05fc3ba00, views-full 0 new
+      and 0 gone, the projection gates over the 44,386 loop rows with 0
+      verdict changes, Trig's unit gate and loco's light gate GREEN,
+      check cost +0.016% on Trig).
+- [x] Docs: [SPEC.md](../../../../../SPEC.md)'s table row (line 9293,
       "plain data | is a copy"); CHANGELOG under Added. No MIGRATING
-      line (non-breaking).
-- [ ] Independent review.
+      line (non-breaking). (#1535, e3dbdbcc9.)
+- [x] Independent review (#1535: merge with Lows, and the root fix
+      1816b0e32 sound; the lead's `v1/r075/reviews/REVIEW-1534-1535.md`).
 
 **Bars:** check cost 0.15% (recorded, PLAN "Process"). Run time: the
 general bar, nothing slower by more than 0.15%, and the bench guards
