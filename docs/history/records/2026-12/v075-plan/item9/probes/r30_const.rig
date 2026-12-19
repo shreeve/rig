@@ -1,0 +1,12 @@
+enum Shape
+  dot
+  circle(r: Int)
+
+K = 2
+
+sub main()
+  for s in [Shape.circle(r: 2), Shape.circle(r: 3), Shape.dot]
+    match s
+      .circle(K) => print("K")
+      .circle(r: 3) => print("three")
+      _ => print("other")

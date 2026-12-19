@@ -1,0 +1,5509 @@
+# The independent review of #1594 (2026-12-19): its attacks on a loop
+# over a temporary its header makes, kept as cases. A view of an element
+# that leaves the loop (returned, stored, pushed, kept, given by `break`
+# or `continue`, read by a `defer`, read on the next pass of an outer
+# loop) is rejected; one used within the loop, a copy, a holder reassigned
+# or no longer read after the loop, and the bind-first fixes, run right
+# (each program reads the result after a call that reuses the stack).
+
+test "header temporary review f1 over reject", "6", release: true, whole: true
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    t = 0
+    for p in ?mk().pts
+      k = ?p
+      t += k.y
+    t
+
+  sub main()
+    print(f())
+
+test "header temporary review f1b over reject reassigned", "0", release: true, whole: true
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    for p in ?mk().pts
+      k = ?p
+    k = ?z
+    k.y
+
+  sub main()
+    print(f())
+
+fail "header temporary review f2 hint defer", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    defer print(k.y)
+    for p in ?mk().pts
+      k = ?p
+    0
+
+  sub main()
+    print(f())
+
+fail "header temporary review f2 hint defer applied", "14:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 1, whole: true
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    defer print(k.y)
+    t = mk()
+    for p in ?t.pts
+      k = ?p
+    0
+
+  sub main()
+    print(f())
+
+fail "header temporary review f2 hint name", "15:13: a view of the temporary `mk()` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Pt
+    x: Int
+    y: Int
+
+  obj Path
+    pts: [2]Pt
+
+  fun mk() -> Path
+    Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+  fun f() -> Int
+    t = 0
+    z = Pt(x: 0, y: 0)
+    k = ?z
+    for p in ?mk().pts
+      k = ?p
+      t += 1
+    k.y + t
+
+  sub main()
+    print(f())
+
+fail "header temporary review e01 return view", "41:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int, z: ?Large) -> ?Large
+    for x in ?mk(v).arr
+      if x.a == v + 1
+        return ?x
+    z
+
+  sub main()
+    l = mkL(0)
+    k = f(5, ?l)
+    c = clobber(10)
+    print(k.a, k.h, c)
+
+fail "header temporary review e02 return field view", "41:13: cannot return a view of `mkn(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int, z: ?Large) -> ?Large
+    for x in ?mkn(v).arr
+      if x.inner.a == v + 1
+        return ?x.inner
+    z
+
+  sub main()
+    l = mkL(0)
+    k = f(5, ?l)
+    c = clobber(10)
+    print(k.a, k.h, c)
+
+fail "header temporary review e03 break value", "43:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = $found: loop
+      for x in ?mk(v).arr
+        break $found ?x if x.a == v + 1
+      break $found ?z
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e04 labeled break outer", "44:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    $outer: for i in 0..2
+      for x in ?mk(v + i).arr
+        k = ?x
+        break $outer
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e05 continue outer", "44:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    $outer: for i in 0..2
+      for x in ?mk(v + i).arr
+        k = ?x
+        continue $outer
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e06 plain break", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = ?x
+      break
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e07 field store", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    h = H(p: ?z)
+    for x in ?mk(v).arr
+      h.p = ?x
+    c = clobber(10)
+    print(h.p.a, h.p.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e08 list push", "42:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    ls: List[?Large] = List()
+    for x in ?mk(v).arr
+      !ls.push(?x)
+    c = clobber(10)
+    print(ls[0].a, ls[0].h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e10 call from", "46:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun pick(a: ?Large, b: ?Large) -> ?Large from a, b
+    ?a if a.a > b.a else ?b
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = pick(?x, ?z)
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e11 write param keeps", "46:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  sub keep(h: !H, p: ?Large) keeps p
+    h.p = ?p
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    h = H(p: ?z)
+    for x in ?mk(v).arr
+      keep(!h, ?x)
+    c = clobber(10)
+    print(h.p.a, h.p.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e12 outer pass read", "46:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = 0
+    for i in 0..3
+      t += k.h
+      for x in ?mk(v + i).arr
+        k = ?x
+      _ = clobber(10)
+    t
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e13 defer reads", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    defer print(k.a, k.h)
+    for x in ?mk(v).arr
+      k = ?x
+    clobber(10)
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e14 errdefer bang", "50:18: deferred code reads `mk(v)` through `k`, but `mk(v)` is declared after the `defer` and dropped before it runs", "50:23: deferred code reads `mk(v)` through `k`, but `mk(v)` is declared after the `defer` and dropped before it runs", errors: 2, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  error E
+    bad
+
+  fun fail(n: Int) -> Int!
+    return E.bad if n > 5
+    n
+
+  called fun f(v: Int) -> Int!
+    z = mkL(-1)
+    k = ?z
+    errdefer print(k.a, k.h, clobber(10))
+    for x in ?mk(v).arr
+      k = ?x
+      _ = fail(x.a)!
+    0
+
+  sub main()
+    print(f(5) catch -1)
+
+fail "header temporary review e15 nested inner view", "43:13: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mkn(v).arr
+      for y in ?x.inner.a .. 0
+        _ = y
+      k = ?x.inner
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e16 nested two temps", "44:15: a view of the temporary `mk(x.a)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      for y in ?mk(x.a).arr
+        k = ?y
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e17 while around", "45:15: a view of the temporary `mk(v + i)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    i = 0
+    while i < 2
+      for x in ?mk(v + i).arr
+        k = ?x
+      i += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e18 indexed for", "43:16: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for i, x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for i, x in ?mk(v).arr
+      k = ?x if i == 1 else k
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e19 optional outer", "42:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k: (?Large)? = none
+    for x in ?mk(v).arr
+      k = ?x
+    c = clobber(10)
+    if k as kk
+      print(kk.a, kk.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review e20 t in scope", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = ?x
+      t += 1
+    print(k.a, k.h)
+    t
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review g01 return", "47:13: cannot return a view of `mkb(v)`, which belongs to this function", "48:12: `g` returns a view of `v`, but its signature says it views only `z`", errors: 2, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> ?T from z
+    for x in ?mkb(v).arr
+      return ?x
+    ?z
+
+  sub main()
+    a = mkL(5)
+    b = mkL(-1)
+    k = g(?a, ?b)
+    c = clobber(10)
+    print(k.a, k.h, c)
+
+fail "header temporary review g02 break value", "48:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = $found: loop
+      for x in mkb(v).arr
+        break $found ?x
+      break $found ?z
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = mkL(5)
+    b = mkL(-1)
+    print(g(?a, ?b).h)
+
+fail "header temporary review g03 labeled", "49:15: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = ?z
+    $o: for _ in 0..2
+      for x in ?mkb(v).arr
+        k = ?x
+        break $o
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = mkL(5)
+    b = mkL(-1)
+    print(g(?a, ?b).h)
+
+fail "header temporary review g04 int", "48:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = ?z
+    for x in ?mkb(v).arr
+      k = ?x
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = 5
+    b = -1
+    print(g(?a, ?b))
+
+fail "header temporary review g05 bare kept", "48:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = ?z
+    for x in mkb(v).arr
+      k = ?x
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = mkL(5)
+    b = mkL(-1)
+    print(g(?a, ?b).h)
+
+fail "header temporary review h03 break value applied", "44:15: `t` does not live long enough", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = $found: loop
+      t = mk(v)
+      for x in ?t.arr
+        break $found ?x if x.a == v + 1
+      break $found ?z
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review h03b holder outside applied", "45:15: `t` does not live long enough", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    $outer: for i in 0..2
+      t = mk(v + i)
+      for x in ?t.arr
+        k = ?x
+        break $outer
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h06 plain break applied", release: true, whole: true, '''
+  5 105
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = mk(v)
+    for x in ?t.arr
+      k = ?x
+      break
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h07 field store applied", release: true, whole: true, '''
+  7 107
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    h = H(p: ?z)
+    t = mk(v)
+    for x in ?t.arr
+      h.p = ?x
+    c = clobber(10)
+    print(h.p.a, h.p.h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h08 list push applied", release: true, whole: true, '''
+  5 105
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    ls: List[?Large] = List()
+    t = mk(v)
+    for x in ?t.arr
+      !ls.push(?x)
+    c = clobber(10)
+    print(ls[0].a, ls[0].h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h11 keep applied", release: true, whole: true, '''
+  7 107
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  sub keep(h: !H, p: ?Large) keeps p
+    h.p = ?p
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    h = H(p: ?z)
+    t = mk(v)
+    for x in ?t.arr
+      keep(!h, ?x)
+    c = clobber(10)
+    print(h.p.a, h.p.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review h13 defer applied", "43:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", "43:20: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 2, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    defer print(k.a, k.h)
+    t = mk(v)
+    for x in ?t.arr
+      k = ?x
+    clobber(10)
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h18 indexed applied", release: true, whole: true, '''
+  6 106
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = mk(v)
+    for i, x in ?t.arr
+      k = ?x if i == 1 else k
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review h19 optional applied", release: true, whole: true, '''
+  7 107
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k: (?Large)? = none
+    t = mk(v)
+    for x in ?t.arr
+      k = ?x
+    c = clobber(10)
+    if k as kk
+      print(kk.a, kk.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review hg02 generic applied", "49:14: `t` does not live long enough", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = $found: loop
+      t = mkb(v)
+      for x in t.arr
+        break $found ?x
+      break $found ?z
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = mkL(5)
+    b = mkL(-1)
+    print(g(?a, ?b).h)
+
+test "header temporary review hg04 generic applied", "5", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Box[T: Copy]
+    arr: [3]T
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v])
+
+  called fun g[T: Copy](v: ?T, z: ?T) -> T
+    k = ?z
+    t = mkb(v)
+    for x in ?t.arr
+      k = ?x
+    _ = clobber(10)
+    +k
+
+  sub main()
+    a = 5
+    b = -1
+    print(g(?a, ?b))
+
+test "header temporary review hs07 bang applied", release: true, whole: true, '''
+  7 107
+  1760
+'''
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  error E
+    bad
+
+  fun mke(v: Int) -> M!
+    return E.bad if v > 100
+    mk(v)
+
+  called fun f(v: Int) -> Int!
+    z = mkL(-1)
+    k = ?z
+    t = mke(v)!
+    for x in ?t.arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5) catch -1)
+
+fail "header temporary review m01 match held", "52:13: `q` is dropped here, at the end of its scope, while a read view of `q.m.arr` is still in use", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Q
+    m: M
+
+  fun mq(v: Int) -> Q?
+    return none if v > 100
+    Q(m: mk(v))
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    if mq(v) as q
+      for x in ?q.m.arr
+        k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review m02 while as held", "54:11: `q` is dropped here, at the end of its scope, while a read view of `q.m.arr` is still in use", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj Q
+    m: M
+
+  fun mq(v: Int) -> Q?
+    return none if v > 6
+    Q(m: mk(v))
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    i = v
+    while mq(i) as q
+      for x in ?q.m.arr
+        k = ?x
+      i += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o01 body only", "318", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      k = ?x
+      t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o02 copy kept", "107", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k = mkL(-1)
+    for x in ?mk(v).arr
+      k = +x
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o03 outer holder inside only", "318", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = 0
+    for x in ?mk(v).arr
+      k = ?x
+      t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o03b local analog", "318", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    t = 0
+    for i in 0..3
+      w = mkL(v + i)
+      k = ?w
+      t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o04 reassigned after", "99", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr
+      k = ?x
+    k = ?z
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o04b local analog", "99", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for i in 0..3
+      w = mkL(v + i)
+      k = ?w
+    k = ?z
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o05 bound first", "107", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    m = mk(v)
+    for x in ?m.arr
+      k = ?x
+    _ = clobber(10)
+    w = mk(90)
+    for y in ?w.arr
+      _ = y
+    k.h
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o06 view to call in loop", "318", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun hh(x: ?Large) -> Int
+    x.h
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      t += hh(?x)
+    t
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o07 return copy", "6 106", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Large
+    for x in ?mk(v).arr
+      return +x if x.a == v + 1
+    mkL(0)
+
+  sub main()
+    k = f(5)
+    _ = clobber(10)
+    print(k.a, k.h)
+
+test "header temporary review o08 break copy value", "106", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    k = $found: loop
+      for x in ?mk(v).arr
+        break $found +x if x.a == v + 1
+      break $found mkL(0)
+    _ = clobber(10)
+    k.h
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o09 inner closure", "318", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for x in ?mk(v).arr
+      g = |?x| x.h
+      t += g()
+    t
+
+  sub main()
+    print(f(5))
+
+test "header temporary review o10 holder inside loop block", "639", release: true, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    t = 0
+    for i in 0..2
+      z = mkL(-1)
+      k = ?z
+      for x in ?mk(v + i).arr
+        k = ?x
+        t += k.h
+    t
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review o11 holder dead after", "44:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    s = 0
+    for x in ?mk(v).arr
+      s += k.h
+      k = ?x
+    _ = clobber(10)
+    s
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review r01 recursion", "42:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int, d: Int, z: ?Large) -> ?Large from z
+    return ?z if d == 0
+    for x in ?mk(v).arr
+      return f(v, d - 1, ?x) if x.a == v
+    ?z
+
+  sub main()
+    l = mkL(0)
+    k = f(5, 2, ?l)
+    c = clobber(10)
+    print(k.a, k.h, c)
+
+fail "header temporary review s01 deep path", "43:13: a view of the temporary `mkn(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkn(v)`, then `for x in ?t.m.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mkn(v).m.arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s02 slice", "43:13: the loop would walk the temporary `mk(v)` after its header drops it; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).arr[0..2]
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s03 parens", "43:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?(mk(v)).arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s04 view call", "46:20: a view of the temporary `mk(v)` outlives its statement, which drops it; bind the value to a name first", "46:12: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first", errors: 2, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun arr_of(m: ?M) -> ?[3]Large from m
+    ?m.arr
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in arr_of(?mk(v))
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s05 join", "43:13: a view of the temporary `mk(v) if c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int, c0: Bool) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?(mk(v) if c0 else mk(v + 1)).arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5, true))
+
+fail "header temporary review s06 catch", "50:13: a view of the temporary `mke(v) catch mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  error E
+    bad
+
+  fun mke(v: Int) -> M!
+    return E.bad if v > 100
+    mk(v)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?(mke(v) catch mk(0)).arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s07 bang", "50:13: a view of the temporary `mke(v)!` outlives the loop, which drops it at its end; bind it to a name first: `t = mke(v)!`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  error E
+    bad
+
+  fun mke(v: Int) -> M!
+    return E.bad if v > 100
+    mk(v)
+
+  called fun f(v: Int) -> Int!
+    z = mkL(-1)
+    k = ?z
+    for x in ?mke(v)!.arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5) catch -1)
+
+fail "header temporary review s08 array literal", "44:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?[mkL(v), mkL(v + 1), mkL(v + 2)]
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s09 optional coalesce", "47:13: a view of the temporary `mko(v) ?? mk(0)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun mko(v: Int) -> M?
+    return none if v > 100
+    mk(v)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?(mko(v) ?? mk(0)).arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s11 method view", "46:19: no method `items` on type `M`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun items(m: ?M) -> ?[3]Large from m
+    ?m.arr
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mk(v).items()
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s12 block value", "44:13: a view of the temporary `mk(v) if m0 == 0 and c0 else mk(v + 1)` outlives the loop, which drops it at its end; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int, c0: Bool) -> Int
+    z = mkL(-1)
+    k = ?z
+    m0 = 0
+    for x in ?(mk(v) if m0 == 0 and c0 else mk(v + 1)).arr
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5, true))
+
+fail "header temporary review s13 elem of array", "49:13: a view of the temporary `mka(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj MA
+    arr: [2][3]Large
+
+  fun mka(v: Int) -> MA
+    MA(arr: [[mkL(v), mkL(v + 1), mkL(v + 2)], [mkL(v + 3), mkL(v + 4), mkL(v + 5)]])
+
+  called fun f(v: Int) -> Int
+    z: [3]Large = [mkL(-1), mkL(-1), mkL(-1)]
+    k = ?z
+    for x in ?mka(v).arr
+      k = ?x
+    c = clobber(10)
+    print(k[1].a, k[1].h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s14 optional elem", "51:13: `y` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj MO
+    arr: [3]Large?
+
+  fun mko(v: Int) -> MO
+    MO(arr: [mkL(v), none, mkL(v + 2)])
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mko(v).arr
+      if x as y
+        k = ?y
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s15 index header", "43:13: a view of the temporary `mka2(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mka2(v)`, then `for x in ?t.arr[1]`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun f(v: Int) -> Int
+    z = mkL(-1)
+    k = ?z
+    for x in ?mka2(v).arr[1]
+      k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  obj MA2
+    arr: [2][3]Large
+
+  fun mka2(v: Int) -> MA2
+    MA2(arr: [[mkL(v), mkL(v + 1), mkL(v + 2)], [mkL(v + 3), mkL(v + 4), mkL(v + 5)]])
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s16 string elem", "53:13: the loop would walk the temporary `mks(v)` after its header drops it; bind it to a name first", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj SL
+    name: String
+    n: Int
+
+  obj MS
+    arr: [3]SL
+
+  fun mks(v: Int) -> MS
+    MS(arr: [SL(name: String("a"), n: v), SL(name: String("b"), n: v + 1), SL(name: String("c"), n: v + 2)])
+
+  called fun f(v: Int) -> Int
+    z = SL(name: String("z"), n: -1)
+    k = ?z
+    for x in ?mks(v).arr
+      k = ?x
+    c = clobber(10)
+    print(k.name, k.n)
+    c
+
+  sub main()
+    print(f(5))
+
+fail "header temporary review s17 int elem", "49:13: a view of the temporary `mki(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mki(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj M
+    arr: [3]Large
+
+  obj N
+    inner: Large
+
+  obj MN
+    arr: [3]N
+    m: M
+
+  obj H
+    p: ?Large
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkL(v), mkL(v + 1), mkL(v + 2)])
+
+  fun mkn(v: Int) -> MN
+    MN(arr: [N(inner: mkL(v)), N(inner: mkL(v + 1)), N(inner: mkL(v + 2))], m: mk(v + 10))
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  obj MI
+    arr: [3]Int
+
+  fun mki(v: Int) -> MI
+    MI(arr: [v, v + 1, v + 2])
+
+  called fun f(v: Int) -> Int
+    z = -1
+    k = ?z
+    for x in ?mki(v).arr
+      k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  sub main()
+    print(f(5))
+
+# The escape grid's programs 0.7.5 accepted (held/escape_grid.py): each
+# keeps, returns, stores, pushes, gives to a `keeps` call, or leaves with
+# by `break` a view of an element of the temporary a `for` header makes,
+# concrete and generic, `?` and bare.
+
+fail "header temporary escape c for brk q", "74:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> Int
+    r = $o: loop
+      for x in ?mk(v).arr
+        if x.n == v + 1
+          break $o ?x
+      break $o z
+    c = clobber(10) + second()
+    print(r.l.a, r.l.h)
+    c
+
+  sub main()
+    zz = mkP(-1)
+    _ = probe(5, ?zz)
+
+fail "header temporary escape c for keep q", "75:12: cannot let this call store a view of `mk(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, h: !Holder)
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        keep(!h, ?x)
+
+  sub main()
+    zz = mkP(-1)
+    h = Holder(held: ?zz)
+    probe(5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> Int
+    r = z
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        r = ?x
+    c = clobber(10) + second()
+    print(r.l.a, r.l.h)
+    c
+
+  sub main()
+    zz = mkP(-1)
+    _ = probe(5, ?zz)
+
+fail "header temporary escape c for push q", "75:7: cannot let this call store a view of `mk(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, out: !List[?Pair])
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        !out.push(?x)
+
+  sub main()
+    out = List[?Pair]()
+    probe(5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape c for ret q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> ?Pair
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        return ?x
+    z
+
+  sub main()
+    zz = mkP(-1)
+    k = probe(5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape c for retf q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> ?Large
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        return ?x.l
+    ?z.l
+
+  sub main()
+    zz = mkP(-1)
+    k = probe(5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.a, k.h)
+
+fail "header temporary escape c for store q", "75:7: cannot store a view of `mk(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, h: !Holder)
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        h.held = ?x
+
+  sub main()
+    zz = mkP(-1)
+    h = Holder(held: ?zz)
+    probe(5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for brk b", "75:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = $o: loop
+      i = 0
+      for x in mkb(v).arr
+        if i == 1
+          break $o ?x
+        i += 1
+      break $o z
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for brk q", "75:15: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = $o: loop
+      i = 0
+      for x in ?mkb(v).arr
+        if i == 1
+          break $o ?x
+        i += 1
+      break $o z
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for keep b", "76:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        keepg(!h, ?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for keep q", "76:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        keepg(!h, ?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for kept b", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = z
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        r = ?x
+      i += 1
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for kept q", "75:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = z
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        r = ?x
+      i += 1
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for push b", "76:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, out: !List[?T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        !out.push(?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    out = List[?Pair]()
+    probe(?p5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape g for push q", "76:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, out: !List[?T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        !out.push(?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    out = List[?Pair]()
+    probe(?p5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape g for ret b", "74:12: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> ?T
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        return ?x
+      i += 1
+    z
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for ret q", "74:13: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> ?T
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        return ?x
+      i += 1
+    z
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for store b", "76:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        h.held = ?x
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for store q", "76:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        h.held = ?x
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
