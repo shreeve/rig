@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased
 
+> **Safety advisory (2026-12-19):** 0.7.2 through 0.7.5 accept a view of a
+> `for` loop's element that outlives a temporary the loop's header made
+> ([advisory](docs/advisories/2026-12-19-loop-temporary.md)). 0.7.6 fixes it.
+
 ### Added
 
 - **A read match copies a payload that is itself a read view** (CORE §2 sentence 4, decision 7b): under `match w` or `match ?w` of a `w: G[?List[Int]]`, or of a `w: G[?T]` in a generic body, `.a(r)` binds a copy of the field's view, which views what `w` views, so `r` may be returned or kept past `w` (`w = gwrap(x)` / `match w` / `.a(r) => r`, `if w matches .a(r)` / `return r`, and `w => match w` of a catch-all). It still may not outlive what `w` views. `match !w` is unchanged. Non-breaking: 0.7.5 rejected every such program.
