@@ -95,6 +95,14 @@ and run the suite after.
     view, once listed here with it, the oracle rejects: the case `self
     view result reaching an owned field beside a held view` of
     test/rig/ownership-self.rig.test.)
+  - A generic body that returns a view of a local through a payload
+    built with its type spelled (`return Opt[?T].some(v: v)`, `v` a
+    match binding seen in place over `lv = ?l`): the compiler stops it
+    at sema, and the oracle, given it with `--sema` only, abstains
+    ("an expression without a type": sema gives the spelled callee
+    `Opt[?T]` no type), so it is unknown, neither accepted nor
+    rejected. The other shapes of the reviews of #1534 (L2) and #1587
+    are C5 by `bareView` (test/rig/ownership-oracle-returns.rig.test).
   - `bin/rig-oracle` in a worktree goes stale; `test/rig.rip` rebuilds it,
     so rebuild before using it by hand.
 

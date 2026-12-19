@@ -35,7 +35,7 @@ the `rig` to check with).
 
 ### Tools
 
-- The reference checker (`bin/rig-oracle`) rejects a generic body that puts a `match` binding read in place over a view of a local where a read view goes in what it returns: an object's or a payload's field (`return Holder(x: v)`, `return Ret.got(v: v)`, `h = Holder(x: v)` then `h`) or one of several results (`return v, d`), as it rejects `return v` (the review of #1534, L2). The bare binding goes as the view it is, as `k = v` keeps it; over a parameter's view it is still accepted. Its verdicts are `# oracle:` tests in test/rig/ownership-oracle-returns.rig.test.
+- The reference checker (`bin/rig-oracle`) views a bare place wherever a read view of its type goes (Core s4), and a binding seen in place goes as the view it is (s1): a result (`return v`, `return k, d`), an object's or a payload's field by name or by position (`Holder(x: v)`, `Holder(v)`, `Ret.got(v)`), a field a type parameter declares at a `?T` instance (`Box[?T]`), a generic receiver's parameter (`!m.put(1, v)` of a `Map[Int, ?T]`), a field stored (`h.x = s`), and a name declared one (`k: ?T = s`). A generic body that returns such a view of a local is now C5, as the compiler's sema error says; over a parameter's view it is still accepted (the reviews of #1534, L2, and #1587). Its verdicts are `# oracle:` tests in test/rig/ownership-oracle-returns.rig.test.
 
 ## v0.7.5 (2026-12-18)
 
