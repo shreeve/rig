@@ -35,7 +35,7 @@ the `rig` to check with).
 
 ### Tools
 
-- test/views/traps.py holds the 0.7.3 projection review's use-after-free traps (section 18): a call or method through a `?T` result of a value made in the statement, kept by a name, a push, or a header (`k = first(mkrs(?t)).inn.nam()`, `k = ?pass(mkr(?t)).name`, `for x in pass(mkr(?t)).xs`), 13 programs that v0.7.2 accepted and main rejects, with two safe neighbors (each used in its statement, and kept through a value a name holds) that main accepts and runs.
+- test/views/traps.py holds the 0.7.3 projection review's use-after-free traps (section 18): a call or method through a `?T` result of a value made in the statement, kept by a name, a push, or a header (`k = first(mkrs(?t)).inn.nam()`, `k = ?pass(mkr(?t)).name`, `for x in pass(mkr(?t)).xs`), 13 programs main rejects: 6 that v0.7.2 accepted and that read freed memory (`first_mth`, `first_get`, `first_getq`, `push_mth`, `pass_inn_nam` with and without the `?`), and 7 it already rejected, which the projection rule must keep rejected; with three safe neighbors (each used in its statement, kept through a value a name holds, and `k = first(mkrs(?t)).hv`, a view of `t` the temporary carries) that main accepts and runs.
 - `swarm test/rig.rip --grep REGEX` runs every area that has a case whose source matches the regex (test files, `examples/`, `test/torture`, the docs, the scripts of `test/cli`), and those alone; `--list` prints the areas and their matching cases without building; a regex that matches no area is an error. The gates rule: before a completion stop, run every area that tests a changed construct, plus `errors-*` (`docs/internals/process/gates.md`).
 
 
