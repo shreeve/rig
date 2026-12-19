@@ -946,8 +946,9 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # tools/gate-flaky reads the folder; Swarm's init clears it.
 jobRuns = []
 # The job `perform` runs (`std-text.042r`, `cli.lsp`, `oracle.tests`),
-# whose name each of its tasks takes into its Ripsaw label (`caseLabel`).
-jobNow = null
+# whose name each of its tasks takes into its Ripsaw label (`caseLabel`);
+# `perform` sets the field, never the name.
+jobNow = { name: null }
 keptRuns = 3
 coreMax = 512 * 1024 * 1024
 keptVars = (env) -> Object.fromEntries(Object.entries(env).filter((kv) -> /^(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|PATH$|RIPSAW_ACTIVE$)/.test(kv[0])))
@@ -995,8 +996,8 @@ keepFailure = (task, c, reason, started) ->
 # rig:oracle-trig), so its label stays as given.
 caseLabel = (via) ->
   at = via.findIndex((a) -> a in ['-l', '--l'])
-  return via if at < 0 or at + 1 >= via.length or not jobNow? or via.some((a) -> /^--?max-label(=|$)/.test(a))
-  [...via.slice(0, at + 1), "#{via[at + 1]}/#{jobNow}", ...via.slice(at + 2)]
+  return via if at < 0 or at + 1 >= via.length or not jobNow.name? or via.some((a) -> /^--?max-label(=|$)/.test(a))
+  [...via.slice(0, at + 1), "#{via[at + 1]}/#{jobNow.name}", ...via.slice(at + 2)]
 
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
@@ -1723,7 +1724,7 @@ checkUnit = (c) ->
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
   jobRuns.length = 0
-  jobNow = basename(task)
+  jobNow.name = basename(task)
   # Each job's time goes to .swarm/times, `MS<TAB>JOB` a line, so the
   # slowest are easy to find: `sort -rn .swarm/times | head`.
   started = Date.now()
