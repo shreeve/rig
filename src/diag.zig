@@ -410,7 +410,7 @@ test "writeExcerpt: a long line is cut around the position" {
 /// A temporary a fix binds to a name first: where it is written, its
 /// text, and how the name in its place is marked (`?` for a view, `!`
 /// for a write view, `<` to take it) where nothing is written on it.
-pub const Bind = struct { pos: u32, text: []const u8, sigil: u8 = '?' };
+pub const Bind = struct { pos: u32, text: []const u8, sigil: u8 = '?', ty: []const u8 = "" };
 
 /// The fix that binds the temporary `temp`, written at `pos`, to a name
 /// first, for a message to end with: ": `t = TEMP`, then `LINE`", LINE
@@ -437,8 +437,8 @@ pub fn boundEach(a: std.mem.Allocator, source: []const u8, binds: []const Bind) 
         if (p < source.len and (isSigil(source[p]) or source[p] == '(') and std.mem.startsWith(u8, source[p + 1 ..], b.text)) p += 1;
         if (p >= source.len or b.text.len == 0 or !std.mem.startsWith(u8, source[p..], b.text) or std.mem.findScalar(u8, b.text, '\n') != null) return "";
         // A bare variant takes its type from where it is written: bound
-        // alone, it has none.
-        if (b.text[0] == '.') return "";
+        // alone, it is given its type.
+        if (b.text[0] == '.' and b.ty.len == 0) return "";
         if (i > 0 and (p < at[i - 1] or p + b.text.len > at[i - 1] + binds[i - 1].text.len)) return "";
         at[i] = p;
         names[i] = freshName(source, names[0..i]) orelse return "";
@@ -450,7 +450,8 @@ pub fn boundEach(a: std.mem.Allocator, source: []const u8, binds: []const Bind) 
         i -= 1;
         // The temporary, the one inside it (bound before it) named.
         const code = if (i + 1 < binds.len) try named(a, source, at[i], at[i] + binds[i].text.len, at[i + 1], binds[i + 1], names[i + 1]) else binds[i].text;
-        try out.print(a, " {s},", .{try quoted(a, try std.fmt.allocPrint(a, "{s} = {s}", .{ names[i], code }))});
+        const typed = if (binds[i].text[0] == '.') try std.fmt.allocPrint(a, ": {s}", .{binds[i].ty}) else "";
+        try out.print(a, " {s},", .{try quoted(a, try std.fmt.allocPrint(a, "{s}{s} = {s}", .{ names[i], typed, code }))});
     }
     const start = if (std.mem.findScalarLast(u8, source[0..at[0]], '\n')) |n| n + 1 else 0;
     const end = std.mem.findScalarPos(u8, source, at[0], '\n') orelse source.len;

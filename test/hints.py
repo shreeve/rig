@@ -120,7 +120,7 @@ ROWS = [
     # A temporary bound first, the binding given (each one inside it
     # bound before it; a template's between double backticks), before
     # the rows that would read its statement alone.
-    (r'(?:bind `[^`]+` )?to a name first: (?P<bind>(?:(?:`` .+? ``|`\w+ = [^`]+`), )+)then (?P<fix>`` .+? ``|`[^`]+`)', 'bind'),
+    (r'(?:bind `[^`]+` )?to a name first: (?P<bind>(?:(?:`` .+? ``|`\w+(?:: [^`=]+)? = [^`]+`), )+)then (?P<fix>`` .+? ``|`[^`]+`)', 'bind'),
     # Code that takes more than one edit: a statement moved or split, a
     # value the writer gives.
     (r'write `(?P<code>[^`]+)` (?:as a statement|on its own line)', 'none'),
@@ -502,7 +502,7 @@ def column_map(old, new):
 
 
 # A binding fix at the end of an error: `: `t = mk()`, then `keep(?t)``.
-BOUND = re.compile(r': (?:(?:`` .+? ``|`\w+ = [^`]+`), )+then (?:`` .+? ``|`[^`]+`)$')
+BOUND = re.compile(r': (?:(?:`` .+? ``|`\w+(?:: [^`=]+)? = [^`]+`), )+then (?:`` .+? ``|`[^`]+`)$')
 
 
 def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=()):
@@ -701,7 +701,7 @@ def main():
                 after, _ = check(rig, target)
             except Crash as e:
                 return lines, [], ('crash', str(e))
-            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'(?:^|, then )(\w+) =', g.get('bind', ''))
+            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'(?:^|, then )(\w+)(?:: [^=]+)? =', g.get('bind', ''))
             takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
             return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes)
 

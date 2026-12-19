@@ -583,7 +583,7 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
-        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, l.kind, text) });
+        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, l.kind, text, self.vars.items[l.root].ty) });
     };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
@@ -725,9 +725,10 @@ fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
 /// before it (`t1 = String("a")`, `t = mk(?t1)`), so no name holds a
 /// view of a temporary (`diag.boundEach`). Nothing for a statement of
 /// several lines.
-pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const u8) Error![]const u8 {
+pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const u8, ty: ?sema.TypeId) Error![]const u8 {
     var binds: [4]diag.Bind = undefined;
-    binds[0] = .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?' };
+    const shown = if (ty) |t| try sema.formatTypeIn(self.sema, self.arena(), t) else "";
+    binds[0] = .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?', .ty = shown };
     var n: usize = 1;
     var made = madeAt(self, self.cur_stmt, pos);
     while (n < binds.len) : (n += 1) {
@@ -763,8 +764,9 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
     if (holder) |h| if (keptOutside(self, block, self.vars.items[h].name) or deferReads(self, block, self.vars.items[l.root].decl, self.vars.items[h].name)) return null;
-    const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
-    return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp);
+    const ty = self.vars.items[l.root].ty;
+    const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp, ty);
+    return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, ty);
 }
 
 /// Whether a line of the block that starts at `block` assigns a var
