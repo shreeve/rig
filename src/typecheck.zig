@@ -2937,7 +2937,33 @@ pub const Checker = struct {
 
     /// `path`, a path from `join` (or `join` itself), written from `leaf`
     /// instead: each step copied with the leaf where the join stood, its
-    /// span from the leaf to the step's end.
+    /// span from the leaf to the step's end, and a call's arguments and an
+    /// index copied whole (`freshTree`), so no node stands in two branches.
+    /// A copy of `node` whose every list is a new node, of the same span
+    /// and the same parse marks, as a second parse of the same text would
+    /// give it: a temporary, a closure, or any fact the check keeps of a
+    /// node is the copy's own. Its leaves are the original's, not renamed
+    /// as `Parser.copyTree` does, and a node that opens a scope opens the
+    /// original's, so a closure's parameter still binds the names its body
+    /// uses.
+    fn freshTree(self: *Checker, node: Sexp) Error!Sexp {
+        if (node != .list) return node;
+        const p = self.ctx.parser.?;
+        const items = try self.ctx.arena.allocator().dupe(Sexp, node.items());
+        for (items) |*item| item.* = try self.freshTree(item.*);
+        const copy = try p.base.newList(items, p.span(node));
+        inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, node)) try p.mark(mk, copy);
+        // A closure or a block in it opens the scope the original does, so
+        // a name in it is the symbol it names there. It stays, as a chain
+        // rewrite's do, inside a check an open mark may take back.
+        if (self.ctx.get(.scopes, node)) |scope| {
+            const open = self.ctx.pauseTrail();
+            defer self.ctx.resumeTrail(open);
+            try self.ctx.record(.scopes, copy, scope);
+        }
+        return copy;
+    }
+
     fn onPath(self: *Checker, path: Sexp, join: Sexp, leaf: Sexp) Error!Sexp {
         if (path.list.ptr == join.list.ptr) return leaf;
         if (path.isKind(.paren)) return self.onPath(ir.Paren.value(path), join, leaf);
@@ -2951,7 +2977,14 @@ pub const Checker = struct {
             const steps = try self.ctx.arena.allocator().dupe(Sexp, callee.items());
             steps[1] = try self.onPath(steps[1], join, leaf);
             items[2] = try p.base.newList(steps, .{ .start = span.start, .end = p.span(callee).end });
-        } else items[1] = try self.onPath(items[1], join, leaf);
+            // Each leaf's call has arguments of its own, as written on
+            // each leaf: a temporary one makes is that branch's.
+            for (items[3..]) |*arg| arg.* = try self.freshTree(arg.*);
+        } else {
+            items[1] = try self.onPath(items[1], join, leaf);
+            // An element's index, too.
+            if (path.isKind(.index)) items[2] = try self.freshTree(items[2]);
+        }
         return p.base.newList(items, span);
     }
 

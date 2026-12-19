@@ -3674,6 +3674,10 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
   call qa
   eval qa
   made qa
+  eval qa
+  make t
+  tag qa
+  arg t
   c false
   lit lit
   nest m
@@ -3687,6 +3691,10 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
   call qb
   make n
   made n
+  eval qb
+  make t
+  tag qb
+  arg t
   kept sa qa qb ia ib
 '''
   obj In
@@ -3698,6 +3706,10 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
 
     fun label(?@) -> ?String
       ?@name
+
+    fun tag(?@, t: ?String) -> String
+      print("tag", @name)
+      +t
 
   obj H
     q: Q
@@ -3747,6 +3759,8 @@ test "exactly once: `+` over a join with a string literal leaf, and over a path 
       print("call", l)
       m = +(seeq(?qa) if c else mkq("n")).name
       print("made", m)
+      g = +(seeq(?qa) if c else seeq(?qb)).tag(mkq("t").name)
+      print("arg", g)
     print("kept", a, qa.name, qb.name, qa.in.name, qb.in.name)
 
 # The clone is made once, of the value chosen, inside each branch: the

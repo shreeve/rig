@@ -6,9 +6,14 @@
 # never-returning leaf and a `return` (no `+`), `none` (no `+`),
 # optional results, a string literal leaf (no `+`: a `String` beside the
 # others), and the join where a call, a field, or a function's last value
-# takes it. Each pair is one program written two ways, in a
-# folder of its own with the same file name, built with a Zig that fails
-# once the package is written, as tools/emit-equal does. The forms whose
+# takes it. A debug build's site table may differ by a place where the
+# two spellings start a statement at different columns: as a function's
+# last value, `+("lit" if c else s)` marks the literal's `String` at its
+# own column, where `"lit" if c else +s` starts the statement, so shares
+# its mark (`Emitter.enterLine`); the code and a release build are the
+# same, and a binding (`t = …`), which starts both, is the same throughout. Each pair is one program written
+# two ways, in a folder of its own with the same file name, built with a
+# Zig that fails once the package is written, as tools/emit-equal does. The forms whose
 # `+` stays over the whole join, since no `+` is written on one of their
 # leaves (`catch`, `e!`, an optional that gives a view, and a made value
 # holding views), are
@@ -52,6 +57,10 @@ obj P
 
   fun tag(?@, x: ?String) -> String
     +x
+
+  fun run(?@, g: ?sub(Int)) -> String
+    g(1)
+    +@name
 
 obj W
   p: P
@@ -147,7 +156,7 @@ pair "a string literal leaf in a field" P 'x = P(name: +(s if c else "lit"))' 'x
 pair "a string literal leaf beside a \`Static\`" Static '+(k if c else "lit")' '+k if c else "lit"' ''
 pair "a string literal leaf as the last value" String '+(s if c else "lit")' '+s if c else "lit"' ''
 pair "a string literal leaf beside an owned local" P 'u = String("u")'$'\n  ''t = +(u if c else "lit")' 'u = String("u")'$'\n  ''t = +u if c else "lit"' 'P(name: <t)'
-pair "a string literal leaf first" String '+("lit" if c else s)' '"lit" if c else +s' ''
+pair "a string literal leaf first" P 't = +("lit" if c else s)' 't = "lit" if c else +s' 'P(name: <t)'
 pair "string literal leaves nested" P 't = +((s if d else "m") if c else "lit")' 't = (+s if d else "m") if c else "lit"' 'P(name: <t)'
 # A path from a join goes on each leaf: `+(a if c else b).name` is
 # `+a.name if c else +b.name`.
@@ -157,6 +166,7 @@ pair "a nested path" P 'n = +(v if c else w).p.name' 'n = +v.p.name if c else +w
 pair "a path to an object" P 'x = +(v if c else w).p' 'x = +v.p if c else +w.p'
 pair "a method call on the path" P 'n = +(a if c else b).label()' 'n = +a.label() if c else +b.label()' 'P(name: <n)'
 pair "a method call on the path whose argument makes a temporary" String '+(a if c else b).tag(mk("m").name)' '+a.tag(mk("m").name) if c else +b.tag(mk("m").name)' ''
+pair "a method call on the path with a closure argument" String '+(a if c else b).run(|n| print(n))' '+a.run(|n| print(n)) if c else +b.run(|n| print(n))' ''
 pair "a path from an \`else if\`" P 'n = +(a if c else b if d else mk("n")).name' 'n = +a.name if c else +b.name if d else +mk("n").name' 'P(name: <n)'
 pair "a path as the last value" String '+(a if c else b).name' '+a.name if c else +b.name' ''
 echo "$n pairs"
