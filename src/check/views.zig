@@ -3120,6 +3120,23 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
         .as, .matches => {
             from = self.ctx.span(u.header.subject).start;
             to = self.ctx.span(u.header.last).end;
+            // A subject in parentheses, `(a if c else b) as x`, starts
+            // at its `(`, which its node's span leaves out.
+            var depth: usize = 0;
+            var close: usize = 0;
+            for (source[from..to]) |ch| switch (ch) {
+                '(' => depth += 1,
+                ')' => if (depth > 0) {
+                    depth -= 1;
+                } else {
+                    close += 1;
+                },
+                else => {},
+            };
+            while (close > 0 and from > 0 and source[from - 1] == '(') {
+                from -= 1;
+                close -= 1;
+            }
         },
     }
     return self.ctx.arena.allocator().print("{s}?{s}", .{ source[from..at], source[at..to] });

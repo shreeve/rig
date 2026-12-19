@@ -1985,6 +1985,20 @@ fail "a method that writes through a branch of two owners: `!` on each leaf", "t
     (a if c else b).set()
     print(a.age)
 
+# The header fix keeps the subject's parentheses (review L3).
+fail "a header over a parenthesized join: its fix keeps the `(`", "write `?x`, or `(oa if c else ?ob) as x`"
+  sub show(oa: ?(String?), c: Bool)
+    ob: String? = String("ob")
+    k: ?String = "none"
+    if (oa if c else ob) as x
+      k = x
+    ob = none
+    print(k)
+
+  sub main()
+    o: String? = String("oa")
+    show(?o, false)
+
 # The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
 # case is applied and compiled by test/hints.py.
 fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"
