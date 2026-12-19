@@ -3847,3 +3847,1663 @@ fail "header temporary review s17 int elem", "49:13: a view of the temporary `mk
 
   sub main()
     print(f(5))
+
+# The escape grid's programs 0.7.5 accepted (held/escape_grid.py): each
+# keeps, returns, stores, pushes, gives to a `keeps` call, or leaves with
+# by `break` a view of an element of the temporary a `for` header makes,
+# concrete and generic, `?` and bare.
+
+fail "header temporary escape c for brk q", "74:15: a view of the temporary `mk(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> Int
+    r = $o: loop
+      for x in ?mk(v).arr
+        if x.n == v + 1
+          break $o ?x
+      break $o z
+    c = clobber(10) + second()
+    print(r.l.a, r.l.h)
+    c
+
+  sub main()
+    zz = mkP(-1)
+    _ = probe(5, ?zz)
+
+fail "header temporary escape c for keep q", "75:12: cannot let this call store a view of `mk(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, h: !Holder)
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        keep(!h, ?x)
+
+  sub main()
+    zz = mkP(-1)
+    h = Holder(held: ?zz)
+    probe(5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> Int
+    r = z
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        r = ?x
+    c = clobber(10) + second()
+    print(r.l.a, r.l.h)
+    c
+
+  sub main()
+    zz = mkP(-1)
+    _ = probe(5, ?zz)
+
+fail "header temporary escape c for push q", "75:7: cannot let this call store a view of `mk(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, out: !List[?Pair])
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        !out.push(?x)
+
+  sub main()
+    out = List[?Pair]()
+    probe(5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape c for ret q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> ?Pair
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        return ?x
+    z
+
+  sub main()
+    zz = mkP(-1)
+    k = probe(5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape c for retf q", "73:13: cannot return a view of `mk(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe(v: Int, z: ?Pair) -> ?Large
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        return ?x.l
+    ?z.l
+
+  sub main()
+    zz = mkP(-1)
+    k = probe(5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.a, k.h)
+
+fail "header temporary escape c for store q", "75:7: cannot store a view of `mk(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe(v: Int, h: !Holder)
+    for x in ?mk(v).arr
+      if x.n == v + 1
+        h.held = ?x
+
+  sub main()
+    zz = mkP(-1)
+    h = Holder(held: ?zz)
+    probe(5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for brk b", "75:14: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = $o: loop
+      i = 0
+      for x in mkb(v).arr
+        if i == 1
+          break $o ?x
+        i += 1
+      break $o z
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for brk q", "75:15: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = $o: loop
+      i = 0
+      for x in ?mkb(v).arr
+        if i == 1
+          break $o ?x
+        i += 1
+      break $o z
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for keep b", "76:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        keepg(!h, ?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for keep q", "76:13: cannot let this call store a view of `mkb(v)` in `h`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        keepg(!h, ?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for kept b", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = z
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        r = ?x
+      i += 1
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for kept q", "75:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> T
+    r = z
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        r = ?x
+      i += 1
+    c = clobber(10) + second()
+    _ = c
+    +r
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for push b", "76:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, out: !List[?T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        !out.push(?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    out = List[?Pair]()
+    probe(?p5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape g for push q", "76:7: cannot let this call store a view of `mkb(v)` in `out`: `out` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, out: !List[?T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        !out.push(?x)
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    out = List[?Pair]()
+    probe(?p5, !out)
+    c = clobber(10) + second()
+    _ = c
+    print(out[0].l.a, out[0].l.h)
+
+fail "header temporary escape g for ret b", "74:12: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> ?T
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        return ?x
+      i += 1
+    z
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for ret q", "74:13: cannot return a view of `mkb(v)`, which belongs to this function", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called fun probe[T: Copy](v: ?T, z: ?T) -> ?T
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        return ?x
+      i += 1
+    z
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    k = probe(?p5, ?zz)
+    c = clobber(10) + second()
+    _ = c
+    print(k.l.a, k.l.h)
+
+fail "header temporary escape g for store b", "76:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in mkb(v).arr
+      if i == 1
+        h.held = ?x
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
+
+fail "header temporary escape g for store q", "76:7: cannot store a view of `mkb(v)` in `h.held`: `h` outlives it", errors: 1, whole: true
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  obj Pair
+    l: Large
+    n: Int
+
+  enum E
+    a(p: Pair)
+    b
+
+  obj M
+    arr: [3]Pair
+    o: Pair?
+    e: E
+
+  obj Holder
+    held: ?Pair
+
+  obj Box[T: Copy]
+    arr: [3]T
+    o: T?
+
+  enum G[T: Copy]
+    a(p: T)
+    b
+
+  obj GH[T: Copy]
+    held: ?T
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun mkP(n: Int) -> Pair
+    Pair(l: mkL(n), n: n)
+
+  fun mk(v: Int) -> M
+    M(arr: [mkP(v), mkP(v + 1), mkP(v + 2)], o: mkP(v + 1), e: .a(p: mkP(v + 1)))
+
+  fun mkb[T: Copy](v: ?T) -> Box[T]
+    Box[T](arr: [v, v, v], o: v)
+
+  fun mkg[T: Copy](v: ?T) -> G[T]
+    .a(p: v)
+
+  sub keep(h: !Holder, p: ?Pair) keeps p
+    h.held = p
+
+  sub keepg[T: Copy](h: !GH[T], p: ?T) keeps p
+    h.held = p
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun second() -> Int
+    t = 0
+    for y in mk(900).arr
+      t += y.n
+    t
+
+  called sub probe[T: Copy](v: ?T, h: !GH[T]) keeps v
+    i = 0
+    for x in ?mkb(v).arr
+      if i == 1
+        h.held = ?x
+      i += 1
+
+  sub main()
+    p5 = mkP(5)
+    zz = mkP(-1)
+    h = GH[Pair](held: ?zz)
+    probe(?p5, !h)
+    c = clobber(10) + second()
+    _ = c
+    print(h.held.l.a, h.held.l.h)
