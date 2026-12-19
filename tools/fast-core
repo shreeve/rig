@@ -117,6 +117,7 @@ TREES = [
     ("test/views/", r"views"),
     ("test/torture/", r"torture"),
     ("test/rig/", r"RIG_TESTS|test/rig\b|test/rig/|rig\.test|tree"),
+    ("tools/fast-core", r"fast-core"),
 ]
 # What `zig build test` never reads.
 UNIT_SKIPS = ("docs/", "examples/", "bench/", "editors/", "formal/", "test/rig/", "test/cli/", "test/views/", "test/torture/", "tools/", "misc/")
