@@ -1520,13 +1520,26 @@ pub fn rejectResourceTemporary(self: *Checker, operand: Sexp, ty: TypeId) Error!
 
 /// For an inline join `operand` whose every leaf a name holds, the
 /// join with a `!` on each leaf, `(!a if c else !b)`, and the leaves
-/// named (`` `a` or `b` ``); null for any other value.
+/// named (`` `a` or `b` ``); null for any other value, and for one that
+/// unwraps on the way (`o ?? b`): a write view cannot give up what an
+/// optional holds, so only a name bound first reaches it.
 fn writeEachLeaf(self: *Checker, operand: Sexp) Error!?struct { join: []const u8, leaves: []const u8 } {
-    if (!Projection.spreads(operand) and !operand.isKind(.@"??")) return null;
+    if (!Projection.spreads(operand)) return null;
     const a = self.ctx.arena.allocator();
     const sp = self.ctx.span(operand);
     const text = self.ctx.source[sp.start..sp.end];
     if (std.mem.indexOfScalar(u8, text, '\n') != null) return null;
+    const Unwraps = struct {
+        found: bool = false,
+        pub fn join(v: *@This(), node: Sexp) Error!void {
+            if (node.isKind(.@"??") or node.isKind(.@"catch") or node.isKind(.propagate_none)) v.found = true;
+        }
+        pub fn leaf(_: *@This(), _: *Sexp, _: ?sema.ValuePart.Via) Error!void {}
+    };
+    var unwraps: Unwraps = .{};
+    var root = operand;
+    try sema.eachYieldedLeaf(a, self.ctx.source, &root, null, &unwraps);
+    if (unwraps.found) return null;
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.yieldedLeaves(a, self.ctx.source, operand, &leaves);
     var starts: std.ArrayList(u32) = .empty;

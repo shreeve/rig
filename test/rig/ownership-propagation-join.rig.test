@@ -1956,6 +1956,35 @@ fail "rule 2 in a field keeps the view: reassigning its owner is rejected", "can
     b = 5
     print(m.n)
 
+# A write view of `??` cannot give up what the optional holds, so no `!`
+# on each leaf is offered (review M3); a branch still gets it.
+fail "a method that writes through a `??` of an optional and an owner: bind it first", "this `P` is a temporary that owns a resource, and nothing would drop it; bind it to a name first"
+  obj P
+    name: String
+    age: Int
+    sub set(!@)
+      @age = 9
+
+  sub main()
+    b = P(name: String("bee"), age: 2)
+    o: P? = P(name: String("oh"), age: 4)
+    (o ?? b).set()
+    print(b.age)
+
+fail "a method that writes through a branch of two owners: `!` on each leaf", "this `P` may be `a` or `b`, which a write view reaches only through each leaf: write `(!a if c else !b)`"
+  obj P
+    name: String
+    age: Int
+    sub set(!@)
+      @age = 9
+
+  sub main()
+    a = P(name: String("ay"), age: 1)
+    b = P(name: String("bee"), age: 2)
+    c = a.age > 0
+    (a if c else b).set()
+    print(a.age)
+
 # The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
 # case is applied and compiled by test/hints.py.
 fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"
