@@ -263,6 +263,9 @@ pub const Var = struct {
     /// while the call runs (a hidden var of life `call`,
     /// `holdForCall`).
     call_held: bool = false,
+    /// The value a loop's header makes and the loop walks in place
+    /// (`transfer.holdLoopTemp`): it lives until the loop ends.
+    loop_temp: bool = false,
     /// An owning temporary its statement holds (`holdTemp`): in use while
     /// a value in flight views it, or its drop runs a `drop` body.
     temp_value: bool = false,

@@ -620,6 +620,40 @@ is text of its own, so `u = <s if c else "lit"` and `k = mk() if c else
 "lit"` bind a `String`, as `u: String = <s if c else "lit"` does (and
 emit the same Zig); 0.7.5 rejected them with "incompatible types".
 
+## A loop's header temporary (0.7.6)
+
+A loop over a part of a value its header makes walks that value in
+place, and the value ends with the loop, so a view of an element is not
+kept past it:
+
+```rig reject
+obj Pt
+  x: Int
+  y: Int
+
+obj Path
+  pts: [2]Pt
+
+fun mk() -> Path
+  Path(pts: [Pt(x: 1, y: 2), Pt(x: 3, y: 4)])
+
+sub main()
+  z = Pt(x: 0, y: 0)
+  last = ?z
+  for p in ?mk().pts
+    last = ?p
+  print(last.x)
+```
+
+```error
+a view of the temporary `mk()` outlives the loop, which drops it at its end
+```
+
+Bind the value to a name first, `path = mk()`, then `for p in
+?path.pts`, or keep a copy, `last = +p` of a `last: Pt`. 0.7.5 accepted
+the program and kept a pointer into the header's temporary. Nothing in
+std, the docs, examples, bench, or Trig changes.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

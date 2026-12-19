@@ -840,6 +840,14 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // A view the statement holds owns nothing it could drop: what
     // it views is held only while the statement runs.
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
+    if (self.vars.items[l.root].loop_temp) {
+        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end; bind it to a name first{s}", .{ temp, try boundFirst(self, l.pos, name) });
+        if (!self.last_err_kept) return;
+        const h = holder orelse return;
+        const hv = self.vars.items[h];
+        if (hv.name.len > 0) try note(self, hv.decl, "`{s}` still holds it after the loop", .{hv.name});
+        return;
+    }
     if (!is_view) if (walkerOf(self, holder)) |walker| {
         return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, name) });
     };

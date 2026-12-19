@@ -275,3 +275,15 @@ gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but it
 # what it views: the oracle keeps no loan across the pass.
 test/reject/ownership/names_h98_b_loop2.rig main prod-rejects ref-gap a view kept from an `if !o as w` binding across loop passes, while the next pass's `!o` writes `o`
 test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kept from a `for w in !xs` element across loop passes, while the next pass's `!xs` writes `xs`
+
+# Not entries (prod-accepts differences cannot be allowlisted; no suite
+# program holds them): a `?` view of a value a header makes, in a generic
+# body, used only inside the loop. The compiler accepts these, safely:
+# emit keeps the header's temporary alive through the `for`. CORE ("A
+# view of a value made in the header is rejected") and the oracle reject
+# them (C5, "a loan of a temporary outlives its statement"). The deciding
+# code is src/check/flow.zig:820; a follow-up after the fork releases it.
+#   g_q_body   `for x in ?mkb(v).arr` / `k = ?x` read within the body
+#   g_q_plain  `for x in ?mkb(v).arr` / `_ = x`
+#   g_q_copy   `for x in ?mkb(v).arr` / `k = +x` kept past the loop
+#   (probes: misc/agents/builder/076/item6/held, matrix.rig)

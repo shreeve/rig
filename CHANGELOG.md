@@ -33,6 +33,11 @@ the `rig` to check with).
 
 - **A join of `?`-written views keeps the view** (0.7.6, join split rule 2): `k = ?oi ?? ?0`, and a block `if` or `match` whose every leaf is written `?`, now keep the view as `k = ?(oi ?? 0)` does, so the viewed place is loaned while `k` is used; 0.7.5 copied plain data out. Two test cases pinned the copy; nothing in std, the docs, examples, bench, Trig, loco, or test/views changes. A program that reassigns the place while `k` lives drops the `?`s to copy ([MIGRATING-0.7](docs/MIGRATING-0.7.md#joins-076)).
 - **A write view a branch binds, kept through a join that meets as a read view, is written `?w`** (0.7.6 item 1, cause C, owner-approved): `keep = if c` / `w = !dp` / `w` / `else ?dp` was accepted with no mark; it is now an error with the `?w` fix, and the marked program emits the same Zig. None in std, the docs, examples, bench, Trig, loco, or test/views.
+- **A view of a loop's element in a temporary its header makes is not kept past the loop** (0.7.6, Core §3): `for x in ?mk(v).arr` of plain data, and in a generic body `for x in ?mkb(v).arr` or `for x in mkb(v).arr`, then `k = ?x` read after the loop, is rejected with "a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first". 0.7.5 accepted it and kept a pointer into the header's temporary. Bind the made value to a name first (`m = mk(v)`, then `for x in ?m.arr`), or keep a copy (`k = +x`). None in std, the docs, examples, bench, or Trig ([MIGRATING-0.7](docs/MIGRATING-0.7.md#a-loops-header-temporary-076)).
+
+### Fixed
+
+- **A loop over a part of a value its header makes no longer keeps a view of it past the loop** (affects 0.7.5): the elements a loop binds in place in the header's temporary (`for x in ?mk(v).arr`) carry a loan on that temporary, which the loop's end drops, as a part of a held value's already did; a view used within the loop, and a copy kept past it, are unchanged. The emitted Zig is unchanged. Found by the reference checker (C5); the program ran right only because Zig kept the temporary's stack slot.
 
 ### Tools
 
