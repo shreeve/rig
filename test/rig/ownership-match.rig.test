@@ -3658,6 +3658,10 @@ test "the `match <e` hint applied: `match <e` with `take(<t)`", release: true, '
       .two => pass
 
 fail "a bare match's `<t` into a view parameter is a view of `e`", "cannot move out of `t`: it is a view of `e`"
+  # The reference checker agrees (ORACLE-GAPS-076, "Found during 0.7.6"):
+  # a bare match's binding is for use, the owner's place, which no `<`
+  # moves.
+  # oracle: main reject C7
   enum E
     one(xs: List[Int])
     two
@@ -3672,6 +3676,37 @@ fail "a bare match's `<t` into a view parameter is a view of `e`", "cannot move 
       .one(t) => look(<t)
       .two => pass
     print(e)
+
+fail "a bare match's `_ = <s` is a view of `e` (#1576's q_barematchmoved)", "13:12: cannot move out of `s`: it is a view of `e`"
+  # The reference checker agrees: a bare `match e` binds `s` for use, the
+  # place in `e`, so `<s` moves nothing out; the twin under `match <e`
+  # (above) moves the payload.
+  # oracle: main reject C7
+  enum E
+    a(xs: List[Int])
+    b
+
+  sub main()
+    e = E.a(xs: List())
+    match e
+      .a(s) =>
+        _ = <s
+      .b => pass
+    print("ok")
+
+fail "a bare match's `t = <s` keeps the place in `e`", "`s` is for use: the `match` that binds it reads `e` with no `?`; to keep it in `t`, write `?s`, or `match ?e`"
+  # oracle: main reject C7
+  enum E
+    a(xs: List[Int])
+    b
+
+  sub main()
+    e = E.a(xs: List())
+    match e
+      .a(s) =>
+        t = <s
+        print(t.len)
+      .b => pass
 
 test "the `match ?e` owner hint applied: `match <e` with `y: List[Int] = <s`", release: true, '''
   [4]

@@ -1535,6 +1535,10 @@ const Lowerer = struct {
         /// For a view of a place the function owns: its payloads are that
         /// place's.
         of_owner: bool = false,
+        /// For a bare place read where it stands (`match e`, `if o as x`):
+        /// each binding is for use, the place under another name, which
+        /// no `<` moves and no `drop` ends (SPEC "Names a header binds").
+        for_use: bool = false,
     };
 
     /// The value of `if e as x`, `while e as x`, or a `match` subject: a
@@ -1609,7 +1613,8 @@ const Lowerer = struct {
             of_owner = rv.kind == .owning and !rv.alias;
         };
         const viewed_temp = (value.isKind(.read) or value.isKind(.write)) and self.madeSubject(ir.get(value, .operand)) and !self.viewsHeldView(value) and !self.partOfHeldView(value);
-        return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner };
+        const for_use = is_place and bare == .read and !value.isKind(.read) and !value.isKind(.write);
+        return .{ .v = h, .pos = pos, .ty = ty, .carry_from = carry_from, .viewed_temp = viewed_temp, .of_owner = of_owner, .for_use = for_use };
     }
 
     /// Whether a value of `ty` is a `?String`, or an optional of one.
@@ -1866,6 +1871,15 @@ const Lowerer = struct {
             xv.holds_views = true;
             xv.holds_pointers = true;
             xv.drop_reads = false;
+        }
+        // A binding for use of a place the body owns, which views its
+        // payload, is that payload under another name: moving it out or
+        // dropping it is C7, as for an owner's payload seen through a
+        // view.
+        if (h.for_use and h.of_owner and xv.kind == .read_view and !xv.alias) {
+            // A payload that copies (plain data, a view) is copied out.
+            const payload = slot orelse xv.ty;
+            if (!(try self.kinds.of(payload)).kind.copies()) xv.alias = true;
         }
         try self.emit(.{ .pos = h.pos, .what = .copy, .reads = try self.one(h.v), .def = x });
     }

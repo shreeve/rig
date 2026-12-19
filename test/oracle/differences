@@ -6,7 +6,6 @@ test/reject/probes/review-assign-desugar-n33_repoint_at_outer_payload.rig main p
 test/reject/ownership/a_nested_match_!s_binding_moved_into_an_outer_`y`_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <t` of a `match !s` binding nested in a `match !e` arm: the view stays held to `s` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!x_of_an_`if_!o_as_x`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !x` of an `if !o as x` binding: the view stays held to `x` (CORE §2 sentence 2, planned)
 test/reject/ownership/a_nested_match_!t_of_a_`for_t_in_!v`_binding,_moved_into_an_outer_`y`,_stays_rejected_(planned).rig main prod-rejects prod-strict `y = <s` of a `match !t` of a `for t in !v` binding: the view stays held to `t` (CORE §2 sentence 2, planned)
-test/reject/ownership/a_bare_match's_`<t`_into_a_view_parameter_is_a_view_of_`e`.rig main prod-rejects prod-strict `look(<t)` of a bare `match e` binding, which is for use (the owner's place), not a view `<` moves (CORE §2 sentence 4)
 
 # `<x` of a view copies it out (SPEC §7), so moving a view parameter
 # into a stack closure, which never leaves the function, holds the
