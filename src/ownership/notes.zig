@@ -754,19 +754,42 @@ fn bindTemp(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8) Error!?[]
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root == l.root and id != l.root and self.vars.items[id].decl < block) return null;
     };
+    if (keptOutside(self, block, self.vars.items[holder.?].name)) return null;
     const made = try boundFirst(self, self.vars.items[l.root].decl, l.kind, temp);
     return if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp);
+}
+
+/// Whether a line of the block that starts at `block` assigns a var
+/// declared before the block from `name` (`p = after`), which keeps a
+/// view `name` holds past the block.
+fn keptOutside(self: *Checker, block: u32, name: []const u8) bool {
+    if (name.len == 0) return false;
+    const source = self.source;
+    const own = indentOf(source[block .. std.mem.findScalarPos(u8, source, block, '\n') orelse source.len]) orelse return false;
+    var start: usize = block;
+    while (start < source.len) : (start = (std.mem.findScalarPos(u8, source, start, '\n') orelse source.len) + 1) {
+        const line = source[start .. std.mem.findScalarPos(u8, source, start, '\n') orelse source.len];
+        const n = indentOf(line) orelse continue;
+        if (n < own) break;
+        const eq = std.mem.find(u8, line[n..], " = ") orelse continue;
+        const target = line[n..][0..eq];
+        const root = target[0 .. std.mem.findAny(u8, target, ".[") orelse target.len];
+        if (!diag.usesWord(line[n + eq + 3 ..], name)) continue;
+        for (self.vars.items) |v| if (v.decl < block and std.mem.eql(u8, v.name, root)) return true;
+    }
+    return false;
+}
+
+/// A line's indent; null for a blank line or a comment.
+fn indentOf(line: []const u8) ?usize {
+    const n = line.len - std.mem.trimStart(u8, line, " ").len;
+    return if (n == line.len or line[n] == '#') null else n;
 }
 
 /// Where the block that holds the line at `pos` starts: the line after
 /// the nearest one above it that is indented less.
 fn blockStart(source: []const u8, pos: u32) u32 {
-    const indent = struct {
-        fn of(line: []const u8) ?usize {
-            const n = line.len - std.mem.trimStart(u8, line, " ").len;
-            return if (n == line.len or line[n] == '#') null else n;
-        }
-    }.of;
+    const indent = indentOf;
     var start: usize = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
     const end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
     const own = indent(source[start..end]) orelse return @intCast(start);

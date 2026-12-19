@@ -493,7 +493,8 @@ fn freshName(source: []const u8, taken: []const []const u8) ?[]const u8 {
     return null;
 }
 
-fn usesWord(source: []const u8, w: []const u8) bool {
+/// Whether `source` holds `w` as a word.
+pub fn usesWord(source: []const u8, w: []const u8) bool {
     var i: usize = 0;
     while (std.mem.findPos(u8, source, i, w)) |j| : (i = j + 1) {
         const left = j == 0 or !isWordByte(source[j - 1]);

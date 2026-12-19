@@ -328,8 +328,12 @@ def apply(lines, at, col, how, g, msg=''):
             edit[at + k] = (0, len(lead + b))
         row = at + len(binds)
         if 'bind' in g:
-            # The statement written again, the temporary's name in it.
-            ok = put(row, (lead + g['fix'], (len(lead), len(lead) + len(g['fix']))))
+            # The statement written again, the temporary's name in it:
+            # what it rewrote is what differs from the line.
+            new = lead + g['fix']
+            i = len(os.path.commonprefix([text, new]))
+            j = len(os.path.commonprefix([text[i:][::-1], new[i:][::-1]]))
+            ok = put(row, (new, (i, max(len(new) - j, i + 1))))
         else:
             i = text.find(g['temp'])
             ok = put(row, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
