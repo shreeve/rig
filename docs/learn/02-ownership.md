@@ -193,7 +193,8 @@ the one at the call. Plain data is copied; on plain data, `?` makes a view
 instead.
 
 A `?` over a branching value views each branch: `?(city if c else town)`
-is `?city if c else ?town`. It works over owners, as below, and over read
+is `?city if c else ?town` ([Branching values](#branching-values) has
+the rest). It works over owners, as below, and over read
 views such as `a` and `b` in `longest`, where it changes nothing:
 
 ```rig
@@ -526,6 +527,349 @@ sub main()
 a view of the temporary `load("monday")` outlives its statement, which drops it; bind the value to a name first
 ```
 
+## Branching values
+
+Some expressions give one of several values: an `if` value, a `match`
+value, a loop's `break` values, `a ?? b`, `e catch b`, and `e?`. Rig
+calls such an expression a **join**, and each value that may reach it a
+branch (the compiler's messages say *leaf*). Ownership works branch by
+branch. The mark you would write on
+one value goes on each branch, and a mark over the whole join is the
+same as one on each branch: `?(a if c else b)` is `?a if c else ?b`, and
+`+(a if c else b)` is `+a if c else +b`.
+
+Only the chosen branch runs, and it runs once. A branch that never
+gives a value, such as `return`, `panic`, or a call that never returns,
+is no branch at all:
+
+```rig
+use std.os
+
+fun make(name: Static) -> String
+  print("making", name)
+  String(name)
+
+fun die() -> Never
+  os.exit(1)
+
+sub main()
+  c = true
+  s = make("left") if c else make("right")
+  o: String? = String("found")
+  k = ?(o ?? die())
+  print(s, k)
+```
+
+```output
+making left
+left found
+```
+
+`make("right")` never runs, and nothing is made twice. `k` views the
+`String` in `o`: `die()` gives no value, so it adds nothing to what `k`
+may view.
+
+### Use one without a mark
+
+A join you use at once needs no mark, whatever its branches are. Here
+`a` is a read view and `b` an owner:
+
+```rig
+obj Person
+  name: String
+  age: Int
+
+sub show(a: ?Person, c: Bool)
+  b = Person(name: String("Bea"), age: 2)
+  print((a if c else b).name)
+
+sub main()
+  x = Person(name: String("Al"), age: 1)
+  show(?x, true)
+  show(?x, false)
+  m = Map[Int, String]()
+  !m.put(1, String("Ann"))
+  print(m.get(1) ?? "guest", m.get(2) ?? "guest")
+```
+
+```output
+Al
+Bea
+Ann guest
+```
+
+`(a if c else b).name` sees `a.name` or `b.name` for the length of the
+`print`. Plain data is copied, as from any place, so the branches stay
+free to change:
+
+```rig
+obj Person
+  name: String
+  age: Int
+
+sub main()
+  a = Person(name: String("Al"), age: 1)
+  b = Person(name: String("Bea"), age: 2)
+  c = a.age > 1
+  n = (a if c else b).age
+  b.age = 9
+  print(a.age, n, b.age)
+```
+
+```output
+1 2 9
+```
+
+### Keep a view: `?`
+
+To keep a view of a join, write its one `?`, as you would for a single
+place. Kept bare, it is an error, because one branch is a value an
+owner holds; the message names that branch and both fixes:
+
+```rig reject
+obj Person
+  name: String
+
+sub show(a: ?Person, c: Bool)
+  b = Person(name: String("Bea"))
+  k = (a if c else b).name
+  print(k)
+
+sub main()
+  x = Person(name: String("Al"))
+  show(?x, true)
+```
+
+```error
+`(a if c else b).name` may give `b.name`, which `b` owns: write `?(a if c else b).name` to view it or `+(a if c else b).name` to clone it
+```
+
+With `k = ?(a if c else b).name`, `k` views whichever `name` was chosen,
+and both `x` and `b` stay read-only while `k` is used.
+
+A join whose every branch is written `?` keeps the view too, even of
+plain data. `k = ?oi ?? ?0` is `k = ?(oi ?? 0)`, and `oi` may not change
+while `k` lives:
+
+```rig reject
+sub main()
+  oi: Int? = 7
+  k = ?oi ?? ?0
+  oi = 4
+  print(k)
+```
+
+```error
+cannot reassign `oi` while a read view of it is still in use
+```
+
+To copy the value out instead, drop the `?`s: `k = oi ?? 0`. A literal
+is constant data that never changes or drops, so `?0` views a constant
+and limits nothing.
+
+A block `if`, a `match`, and a loop have no one place for the `?`, so
+it goes on each branch, where the value is given (`break ?x` in a
+loop). Kept bare, the message says so:
+
+```rig reject
+obj Person
+  name: String
+
+sub main()
+  a = Person(name: String("Al"))
+  b = Person(name: String("Bea"))
+  n = a.name.len
+  k = match n
+    2 => a
+    _ => b
+  print(k.name)
+```
+
+```error
+`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it
+```
+
+With `2 => ?a` and `_ => ?b`, it prints `Al`.
+
+`e?` is a join too: it gives the value inside, or returns `none` from
+the function, and a return is no branch. So `?(o?).name` views the name
+in `o`:
+
+```rig
+obj Person
+  name: String
+
+fun name_len(o: Person?) -> Int?
+  k = ?(o?).name
+  k.len
+
+sub main()
+  print(name_len(Person(name: String("Al"))) ?? -1)
+  print(name_len(none) ?? -1)
+```
+
+```output
+2
+-1
+```
+
+### Keep a value of your own: `+` or `<`
+
+`+` always clones. Over a join it clones only the branch that runs,
+once: the other branch is never evaluated or cloned. The copy is yours,
+and the branches are free:
+
+```rig
+obj Person
+  name: String
+
+fun make() -> Person
+  Person(name: String("new"))
+
+sub show(c: Bool)
+  a = Person(name: String("Al"))
+  x = +(a if c else make())
+  a.name = String("Ann")
+  print(x.name, a.name)
+
+sub main()
+  show(false)
+  show(true)
+```
+
+```output
+new Ann
+Al Ann
+```
+
+A view of `make()` could not be kept, since the value it makes drops
+at the end of its statement; the message for a kept `(a if c else
+make()).name` offers this `+`.
+
+`<` moves, and changes the place it takes from, so it goes on each
+branch: `<a if c else <b`. Neither name may be used after, since either
+may have moved. A literal beside a moved `String` is text of its own,
+so the result is an owned `String`:
+
+```rig
+sub main()
+  s = String("mine")
+  c = s.len > 9
+  u = <s if c else "lit"
+  !u.append("!")
+  print(u)
+```
+
+```output
+lit!
+```
+
+When a value is made there and an owner is the other branch, there is
+no view to offer, so the message names the move and the clone for that
+branch:
+
+```rig reject
+obj Config
+  port: Int
+  host: String
+
+error ConfigError
+  missing
+
+fun load(path: ?String) -> Config!
+  return ConfigError.missing if path.len == 0
+  Config(port: 80, host: String("h"))
+
+sub main()
+  dflt = Config(port: 8080, host: String("localhost"))
+  cfg = load("") catch dflt
+  print(cfg.port)
+```
+
+```error
+`(load("") catch dflt)` may give `dflt`: write `catch <dflt` to move it or `catch +dflt` to clone it
+```
+
+### Write through one: `!`
+
+`!` changes its place too, so it goes on each branch as well. The
+join is then a write view of the branch chosen:
+
+```rig
+obj Person
+  name: String
+
+  sub rename(!@)
+    @name = String("Sam")
+
+sub inc(w: !Int)
+  w += 1
+
+sub main()
+  a = 1
+  b = 2
+  c = a < b
+  inc(!a if c else !b)
+  p = Person(name: String("Al"))
+  q = Person(name: String("Bea"))
+  (!p if a > 1 else !q).rename()
+  print(a, b, p.name, q.name)
+```
+
+```output
+2 2 Sam Bea
+```
+
+A `!` over the whole join is an error that says to put it on each
+branch, and so is a `!@` method called on a bare join:
+
+```rig reject
+obj Person
+  name: String
+
+  sub rename(!@)
+    @name = String("Sam")
+
+sub main()
+  p = Person(name: String("Al"))
+  q = Person(name: String("Bea"))
+  c = p.name.len > 2
+  (p if c else q).rename()
+  print(p.name)
+```
+
+```error
+this `Person` may be `p` or `q`, which a write view reaches only through each leaf: write `(!p if c else !q)`
+```
+
+A write view that a branch binds, given as the value of a join that is
+a read view, is kept as a read view, so it is written `?w`:
+
+```rig reject
+obj Person
+  name: String
+
+sub main()
+  dp = Person(name: String("dflt"))
+  c = dp.name.len > 3
+  keep = if c
+    w = !dp
+    w
+  else
+    ?dp
+  print(keep.name)
+```
+
+```error
+a view of `w` is kept here, so it is written `?w`
+```
+
+With `?w` in place of `w`, it prints `dflt`.
+
+In short: a join is marked as its branches are. Use it bare; write one
+`?` to keep a view, `+` to clone; write `<` or `!` on each branch.
+[CORE §3](../CORE.md#3-temporaries) states the rule.
+
 ## Closures and their captures
 
 A closure names everything it takes from outside, each with a sigil:
@@ -764,6 +1108,7 @@ leak in any of them fails the test suite.
 | When is a temporary released? | at the end of its statement |
 | When is a shared value released? | when its last strong handle drops |
 | How long does a view limit its place? | until the last use of every view of it |
+| How is a branching value marked? | as its branches: bare to use, one `?` or `+` over it, `<` or `!` on each branch |
 | What does a result view? | every argument that could hold it, or those `from` names |
 | What does a call keep? | only the arguments `keeps` names |
 | What changes behind a handle? | a `Cell` or a `Signal`, by a marked call |
