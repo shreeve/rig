@@ -1925,7 +1925,7 @@ test/reject/ownership/M3:_a_kept_field_of_a_join_of_a_read_view_and_a_made_value
 test/reject/ownership/M3_on_a_block_form:_a_kept_bare_match_of_a_made_arm_and_a_view.rig show
 test/reject/ownership/M3_where_a_call_keeps_the_view:_bind_it_to_a_name_first_(h22a).rig main
 test/reject/ownership/T1:_a_hand-spelled_`?oi_??_?0`_bound_keeps_the_view,_as_`?(oi_??_0)`_does.rig main
-test/reject/ownership/`+`_over_made_values_that_hold_views:_the_loan_on_`u`_holds.rig main
+test/reject/ownership/`+`_over_made_values_that_hold_views_is_a_temporary's_view_(h18c).rig main
 test/reject/ownership/a_bare_match's_`<t`_into_a_view_parameter_is_a_view_of_`e`.rig main
 test/reject/ownership/a_bare_match's_`__=_<s`_is_a_view_of_`e`_(#1576's_q_barematchmoved).rig main
 test/reject/ownership/a_join_of_`!`_leaves_is_a_write_view:_its_places_are_loaned.rig main
