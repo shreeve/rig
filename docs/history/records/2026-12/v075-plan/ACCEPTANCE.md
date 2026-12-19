@@ -491,7 +491,8 @@ and the oracle to match. Non-breaking."
       moves (#1535: core `all` on burst at 05fc3ba00, views-full 0 new
       and 0 gone, the projection gates over the 44,386 loop rows with 0
       verdict changes, Trig's unit gate and loco's light gate GREEN,
-      check cost +0.016% on Trig).
+      check cost +0.016% on Trig). Note: views-full class 3 count
+      unproven for #1535 (its PR gives "0 new, 0 gone", no class counts).
 - [x] Docs: [SPEC.md](../../../../../SPEC.md)'s table row (line 9293,
       "plain data | is a copy"); CHANGELOG under Added. No MIGRATING
       line (non-breaking). (#1535, e3dbdbcc9.)
