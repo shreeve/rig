@@ -340,7 +340,7 @@ def run_shard(name, entries, ripsaw_args, results_dir):
     shard = os.path.join(results_dir, name + ".jsonl")
     out = os.path.join(results_dir, name + ".results")
     text = "".join(json.dumps({"id": jid, "job": job}) + "\n" for jid, job in entries)
-    if RESUME and os.path.exists(out) and os.path.exists(shard):
+    if RESUME and not name.startswith("cli.") and os.path.exists(out) and os.path.exists(shard):
         with open(shard) as f:
             same = f.read() == text
         got = {}
