@@ -948,10 +948,19 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             // A `?` the check put on a leaf (`Checker.madeRead`).
             const at = if (v.c.madeRead(l)) ir.Read.operand(l) else l;
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
-            // A literal is text or a number of its own already.
-            if (at == .src and (sema.isLiteralLeafText(v.c.text(at)) or std.mem.eql(u8, v.c.text(at), "none"))) return;
+            if (at == .src) {
+                const text = v.c.text(at);
+                // `+"lit"` makes a String of a literal: the whole is cloned.
+                if (sema.isStringLiteralText(text)) {
+                    v.whole = true;
+                    return;
+                }
+                // A number or a Bool is a value of its own already.
+                if (sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
+            }
             if (NeverCheck.callsNever(v.c, at)) return;
-            if (hands(v.c, at).kind == .jump) return;
+            const kind = hands(v.c, at).kind;
+            if (kind == .jump) return;
             const ty = v.c.ctx.typeOf(l) orelse {
                 v.whole = true;
                 return;
@@ -963,7 +972,10 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 .optional, .fallible => true,
                 else => false,
             };
-            if (v.c.isPoison(ty) or (wrapped and sema.givesView(v.c.ctx, value))) {
+            // A made value holding views (h18c): its clone is a temporary's
+            // view either way, rejected as the whole is, with its message.
+            const made_views = kind != .place and kind != .view and sema.mayHoldView(v.c.ctx, value);
+            if (v.c.isPoison(ty) or made_views or (wrapped and sema.givesView(v.c.ctx, value))) {
                 v.whole = true;
                 return;
             }

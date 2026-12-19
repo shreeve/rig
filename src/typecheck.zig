@@ -418,6 +418,8 @@ pub const MatchMode = enum { read, write, consume };
 /// A `+J` over a join to be written with a `+` on each leaf
 /// (`Checker.spreadClones`): the node id of the `+`, and the slot of each
 /// leaf that takes one.
+pub const SpreadUndo = struct { clone: parser.NodeId, slot: *Sexp, was: Sexp };
+
 pub const CloneSpread = struct { clone: parser.NodeId, leaves: []const *Sexp };
 
 pub const Checker = struct {
@@ -478,6 +480,10 @@ pub const Checker = struct {
     /// `+J` to drop): checked whole from then on, so a statement is
     /// checked again a bounded number of times.
     clone_whole: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    /// The slots `spreadClones` wrote and what each held, to put back if
+    /// the statement checked again is rejected: it is then checked whole,
+    /// so its messages are the written form's.
+    spread_undo: std.ArrayList(SpreadUndo) = .empty,
     /// The uses of groups made parameters (`noteGroupUse`), and the
     /// spreads (`recordSpread`), found in the module's declaration being
     /// checked, which is checked again with them rewritten
@@ -1036,6 +1042,7 @@ pub const Checker = struct {
         self.maker_nodes.deinit(a);
         self.clone_spreads.deinit(a);
         self.clone_whole.deinit(a);
+        self.spread_undo.deinit(a);
         self.projections.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
@@ -2784,6 +2791,8 @@ pub const Checker = struct {
             self.group_uses.shrinkRetainingCapacity(uses);
             self.spreads.shrinkRetainingCapacity(spreads);
         };
+        const undo = self.spread_undo.items.len;
+        defer self.spread_undo.shrinkRetainingCapacity(undo);
         while (true) {
             const m = self.ctx.mark();
             const bytes = self.bytes.items.len;
@@ -2796,14 +2805,23 @@ pub const Checker = struct {
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             // A statement rejected as written keeps its `+J`s whole, so its
-            // errors are the ones the written form gets.
-            if (self.clone_spreads.items.len > clone_spreads and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+            // errors are the ones the written form gets; one rejected once
+            // its `+J`s are spread is put back and checked whole again.
+            var respread = false;
+            if ((self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
+                self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+                if (self.spread_undo.items.len > undo) {
+                    try self.undoSpreads(undo);
+                    self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
+                    respread = true;
+                }
+            }
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options) {
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !respread) {
                 self.ctx.commit(m);
                 return result;
             }
-            if (self.untyped_params > 0 and !options) {
+            if (self.untyped_params > 0 and !options and !respread) {
                 self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
                 self.ctx.commit(m);
                 return result;
@@ -2877,18 +2895,40 @@ pub const Checker = struct {
     fn spreadClones(self: *Checker, slot: *Sexp, found: []const CloneSpread) Error!void {
         @branchHint(.cold);
         const p = self.ctx.parser.?;
+        const a = self.ctx.allocator;
         for (found) |f| {
             const at = cloneSlot(slot, f.clone) orelse {
                 // Never expected: the `+J` stays whole, and is not found again.
-                try self.clone_whole.put(self.ctx.allocator, f.clone, {});
+                try self.clone_whole.put(a, f.clone, {});
                 continue;
             };
+            try self.spread_undo.append(a, .{ .clone = f.clone, .slot = at, .was = at.* });
             for (f.leaves) |s| {
+                try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
                 const leaf = if (self.madeRead(s.*)) ir.Read.operand(s.*) else s.*;
                 s.* = try p.base.newNode(.clone, &.{leaf}, p.span(leaf));
             }
-            at.* = ir.Clone.operand(at.*);
+            // The join takes the `+J`'s place and its span, so a message
+            // about the value quotes and points at it as written.
+            const join = ir.Clone.operand(at.*);
+            const spanned = try p.base.newList(join.list.items(), p.span(at.*));
+            inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, join)) try p.mark(mk, spanned);
+            at.* = spanned;
         }
+    }
+
+    /// Puts back the slots `spreadClones` wrote since `from`, last first,
+    /// and keeps their `+J`s whole from then on.
+    fn undoSpreads(self: *Checker, from: usize) Error!void {
+        @branchHint(.cold);
+        const undo = self.spread_undo.items[from..];
+        var i = undo.len;
+        while (i > 0) {
+            i -= 1;
+            undo[i].slot.* = undo[i].was;
+            try self.clone_whole.put(self.ctx.allocator, undo[i].clone, {});
+        }
+        self.spread_undo.shrinkRetainingCapacity(from);
     }
 
     /// Whether `e` is a `(read x)` the check made of a leaf, which no `?`
