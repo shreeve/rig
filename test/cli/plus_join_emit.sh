@@ -4,13 +4,14 @@
 # nested joins, `??` (each side, chained, a join on each side), `e?`, a
 # made leaf of a type that clones (cloned, as written on it), a
 # never-returning leaf and a `return` (no `+`), `none` (no `+`),
-# optional results, and the join where a call, a field, or a function's
-# last value takes it. Each pair is one program written two ways, in a
+# optional results, a string literal leaf (no `+`: a `String` beside the
+# others), and the join where a call, a field, or a function's last value
+# takes it. Each pair is one program written two ways, in a
 # folder of its own with the same file name, built with a Zig that fails
 # once the package is written, as tools/emit-equal does. The forms whose
 # `+` stays over the whole join, since no `+` is written on one of their
-# leaves (`catch`, `e!`, an optional that gives a view, a string literal
-# leaf, since `+"lit"` is a Static, and a made value holding views), are
+# leaves (`catch`, `e!`, an optional that gives a view, and a made value
+# holding views), are
 # pinned in test/rig/ownership-propagation-join.rig.test. A block `if`,
 # a `match` and a loop's `break` values take `+` once `+match` parses
 # (PR C).

@@ -2806,9 +2806,13 @@ pub const Checker = struct {
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             // A statement rejected as written keeps its `+J`s whole, so its
             // errors are the ones the written form gets; one rejected once
-            // its `+J`s are spread is put back and checked whole again.
+            // its `+J`s are spread is put back and checked whole again. A
+            // pass that found other rewrites is checked again with them
+            // first: a string literal beside the `+`s is a `String` once
+            // it is made one (`Projection.literalsOwned`).
             var respread = false;
-            if ((self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
+            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
+            if (!other and (self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
                 if (self.spread_undo.items.len > undo) {
                     try self.undoSpreads(undo);

@@ -934,8 +934,9 @@ fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
 /// `+(a if c else mk())` is `+a if c else +mk()`, and `+(o ?? b)` is
 /// `+o ?? +b`, so only the leaf chosen is cloned, once, as written so.
 /// Found here, once `+J` checks whole; the statement is checked again
-/// written so (`Checker.spreadClones`). A jump, `none`, a literal, and a
-/// call that never returns take no `+`. A join stays cloned whole where
+/// written so (`Checker.spreadClones`). A jump, `none`, a literal (a
+/// string literal is a `String` beside the others' `+`s, as written so),
+/// and a call that never returns take no `+`. A join stays cloned whole where
 /// a leaf's `+` would clone something else than the value it gives: the
 /// result `catch` or `e!` takes, which no `+` is written on, and an
 /// optional or result that gives a view (`m.get(k) ?? d`), whose clone
@@ -957,15 +958,11 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
             if (at == .src) {
                 const text = v.c.text(at);
-                // A string literal has no `+` of its own (`+"lit"` is a
-                // Static), and bare beside the leaves' `+`s it is typed
-                // apart from the join they make: the whole is cloned.
-                if (sema.isStringLiteralText(text)) {
-                    v.whole = true;
-                    return;
-                }
-                // A number or a Bool is a value of its own already.
-                if (sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
+                // A literal takes no `+`: a number or a Bool is a value of
+                // its own already, and a string literal (`+"lit"` is a
+                // Static) is a `String` beside the `+`s on the others
+                // where they are (`Projection.textOfItsOwn`).
+                if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
             }
             if (NeverCheck.callsNever(v.c, at)) return;
             const kind = hands(v.c, at).kind;
