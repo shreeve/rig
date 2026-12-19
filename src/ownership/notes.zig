@@ -790,11 +790,11 @@ fn givesValue(source: []const u8, pos: u32) bool {
     const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
     var end = std.mem.findScalarPos(u8, source, start, '\n') orelse source.len;
     const line = source[start..end];
-    const own = indentOf(line) orelse return false;
+    var own = indentOf(line) orelse return false;
     const text = line[own..];
     if (std.mem.startsWith(u8, text, "break ") or std.mem.startsWith(u8, text, "return ")) return true;
     if (std.mem.find(u8, source[start..pos], "=> ") != null) return true;
-    if (std.mem.startsWith(u8, text, "for ") or std.mem.startsWith(u8, text, "while ")) return false;
+    if (std.mem.startsWith(u8, text, "for ") or std.mem.startsWith(u8, text, "while ")) return breaksWithValue(source, end, own);
     while (end < source.len) {
         const next = end + 1;
         end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
@@ -812,6 +812,11 @@ fn givesValue(source: []const u8, pos: u32) bool {
         const n = indentOf(opener) orelse continue;
         if (n >= own) continue;
         const o = opener[n..];
+        // An `else` takes the value its `if` does.
+        if (std.mem.startsWith(u8, o, "else")) {
+            own = n + 1;
+            continue;
+        }
         return std.mem.find(u8, o, "=>") != null or std.mem.find(u8, o, " = ") != null or
             std.mem.startsWith(u8, o, "break ") or std.mem.startsWith(u8, o, "return ");
     }
@@ -869,6 +874,24 @@ fn deferReads(self: *Checker, block: u32, pos: u32, name: []const u8) bool {
             stop = e;
         }
         for (names[0..count]) |w| if (diag.usesWord(source[at..stop], w)) return true;
+    }
+    return false;
+}
+
+/// Whether a line of the body that starts after `from`, indented past
+/// `own`, `break`s with a value, which leaves the loop with its view.
+fn breaksWithValue(source: []const u8, from: usize, own: usize) bool {
+    var end = from;
+    while (end < source.len) {
+        const next = end + 1;
+        end = std.mem.findScalarPos(u8, source, next, '\n') orelse source.len;
+        const line = source[next..end];
+        const n = indentOf(line) orelse continue;
+        if (n <= own) return false;
+        if (!std.mem.startsWith(u8, line[n..], "break ")) continue;
+        var rest = std.mem.trim(u8, line[n + 6 ..], " ");
+        if (rest.len > 0 and rest[0] == '$') rest = std.mem.trimStart(u8, rest[(std.mem.findScalar(u8, rest, ' ') orelse rest.len)..], " ");
+        if (rest.len > 0 and !std.mem.startsWith(u8, rest, "if ")) return true;
     }
     return false;
 }
