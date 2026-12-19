@@ -370,8 +370,9 @@ crash, and the error it fixes is gone. A fix that draws a new error only
 elsewhere is `exposed`, and passes; a wrong fix fails unless
 `test/hints-allow` lists it, by case, fix, and class: `hint:`, a bad
 hint to fix, or `tool:`, a right fix the table cannot place, its limit
-named. A line out of that form, listed twice, or for a fix no longer
-wrong fails. A fix with a placeholder the program does not have (`v`,
+named. A line out of that form, listed twice, for a fix no longer
+wrong, or whose case is gone or no longer offers the fix (the mirror
+lists each case's program in cases.tsv) fails. A fix with a placeholder the program does not have (`v`,
 `T`) is a template; a fix the table cannot place, or apply in one edit,
 is unplaced or none. All three are listed (`test/hints.py RIG FILE
 --list`), not checked, and counted over every `fail` case and every

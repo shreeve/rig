@@ -29,7 +29,8 @@ crashes on a fixed program, the fix is wrong. A wrong fix fails unless
 test/hints-allow lists it: a line of `CASE<TAB>FIX<TAB>CLASS: REASON`,
 CASE as --case names it (`AREA: name`), CLASS `hint` (the hint is bad)
 or `tool` (this tool cannot apply it). A line out of that form, listed
-twice, or whose fix is no longer wrong fails too. The exact fixes of
+twice, whose fix is no longer wrong, or (under --count) whose case is
+gone or no longer offers its fix fails too. The exact fixes of
 the fix-it table are applied by test/rig.rip's `checkFixesApply`, and
 only counted here.
 
@@ -568,7 +569,8 @@ def count(rig, tree, allow):
     of the trees (`tree`, comma-separated: the mirror's, the docs'), the fixes the tool cannot place and those that are no one
     edit and those no fix of the program (templates), against the record
     `allow` holds. A count off its record fails (one below it is lowered in
-    the same change), as does a line of `allow` out of its form."""
+    the same change), as does a line of `allow` out of its form, or whose
+    case is gone or no longer offers its fix."""
     paths = []  # an area's programs: `name.rig`, or `name/main.rig` of several modules
     for area in sorted(e.path for t in tree.split(',') if os.path.isdir(t) for e in os.scandir(t) if e.is_dir()):
         for e in sorted(os.scandir(area), key=lambda e: e.name):
@@ -576,18 +578,34 @@ def count(rig, tree, allow):
             paths += [e.path] if e.name.endswith('.rig') else [main] if os.path.exists(main) else []
     def one(path):
         src = open(path).read().split('\n')
-        n = collections.Counter()
+        n, offered = collections.Counter(), set()
         for at, col, msg, how, g in offers(*check(rig, path), src):
+            offered.add(g if how in ('none', 'template') else shown(how, g))
             if how in ('none', 'template'):
                 n[how] += 1
             elif apply(src, at, col - 1, how, g, msg) is None:
                 n['unplaced'] += 1
-        return n
+        return n, offered
     with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('HINTS_JOBS', '4'))) as pool:
-        got = sum(pool.map(one, paths), collections.Counter())
+        done = dict(zip(paths, pool.map(one, paths)))
+    got = sum((n for n, _ in done.values()), collections.Counter())
     kinds = ('unplaced', 'none', 'template')
     print(f'{len(paths)} programs: ' + ', '.join(f'{k} {got[k]}' for k in kinds))
-    _, bad = allow_lines(allow)
+    lines, bad = allow_lines(allow)
+    # Each line's case is a program of the trees (their `cases.tsv`, which
+    # the mirror writes), and still offers the line's fix.
+    index = {}
+    for t in tree.split(','):
+        if os.path.exists(os.path.join(t, 'cases.tsv')):
+            for line in open(os.path.join(t, 'cases.tsv')):
+                case, _, rel = line.rstrip('\n').partition('\t')
+                index[case] = os.path.normpath(os.path.join(t, rel))
+    norm = {os.path.normpath(p): v for p, v in done.items()}
+    for (case, fix), n in sorted(lines.items(), key=lambda x: x[1]):
+        if case not in index or index[case] not in norm:
+            bad.append(f'{allow}:{n}: no case {case!r}: remove this line')
+        elif fix not in norm[index[case]][1]:
+            bad.append(f'{allow}:{n}: {case!r} no longer offers `{fix}`: remove this line')
     for b in bad:
         print('FAIL ' + b)
     rec = RECORD.search(open(allow).read()) if os.path.exists(allow) else None

@@ -51,15 +51,30 @@ expect_rc $? 1 "a template above its record"
 expect_has "$(cat template.txt)" "FAIL template: 1, above the record, 0" "the template count"
 rm -r tree/generic
 
+# The tree's cases, as the mirror lists them; a line for its case and an
+# offered fix passes.
+tab=$'\t'
+printf 'c: never\tnever/a.rig\n' >tree/cases.tsv
+printf '# record: unplaced 0, none 1, template 0\nc: never\tfail("a")\ttool: kept\n' >allow
+python3 "$ROOT/test/hints.py" "$RIG" --count tree --allow allow >kept.txt 2>&1 ||
+    fail $? "a line for its case and an offered fix: $(cat kept.txt)"
+
 # A line of the allowlist out of its form fails: one with no class, one
 # with no reason, and one listed twice.
-tab=$'\t'
-for bad in "c: x${tab}a - 1${tab}no class here" "c: x${tab}a - 1${tab}hint: " \
-           "c: x${tab}a - 1${tab}hint: twice"$'\n'"c: x${tab}a - 1${tab}tool: twice"; do
+for bad in "c: never${tab}fail(\"a\")${tab}no class here" "c: never${tab}fail(\"a\")${tab}hint: " \
+           "c: never${tab}fail(\"a\")${tab}hint: twice"$'\n'"c: never${tab}fail(\"a\")${tab}tool: twice"; do
     printf '# record: unplaced 0, none 1, template 0\n%s\n' "$bad" >allow
     python3 "$ROOT/test/hints.py" "$RIG" --count tree --allow allow >form.txt 2>&1
     expect_rc $? 1 "an allowlist line out of its form: $bad"
-    expect_has "$(cat form.txt)" "FAIL allow:" "the line out of its form, named"
+    expect_has "$(grep -v 'no case\|no longer offers' form.txt)" "FAIL allow:" "the line out of its form, named"
+done
+
+# A line whose case is gone, or no longer offers its fix, fails.
+for orphan in "c: gone${tab}fail(\"a\")${tab}hint: renamed" "c: never${tab}a - 1${tab}hint: not offered"; do
+    printf '# record: unplaced 0, none 1, template 0\n%s\n' "$orphan" >allow
+    python3 "$ROOT/test/hints.py" "$RIG" --count tree --allow allow >orphan.txt 2>&1
+    expect_rc $? 1 "an orphan allowlist line: $orphan"
+    expect_has "$(cat orphan.txt)" ": remove this line" "the orphan line, named"
 done
 
 # A program whose one hint compiles, applied by its case's name.
