@@ -1768,7 +1768,14 @@ fn fallbackGives(self: *Checker, fallback: Sexp) Error!TypeId {
     if (id != 0) if (self.fallbacks.types.get(id)) |ty| return ty;
     self.tentative += 1;
     defer self.tentative -= 1;
-    const ty = try FlowCheck.synthQuiet(self, fallback);
+    var ty = try FlowCheck.synthQuiet(self, fallback);
+    // A join of made `String`s and literals is text of its own, as
+    // where nothing unwraps (decision 3): its quiet meet is a view.
+    if (ty == self.t().string_view_id) {
+        var lits: std.ArrayList(Sexp) = .empty;
+        defer lits.deinit(self.ctx.allocator);
+        if (try Projection.textOfItsOwn(self, fallback, &lits)) ty = self.t().string_id;
+    }
     if (id != 0) try self.fallbacks.types.put(self.ctx.allocator, id, ty);
     return ty;
 }
@@ -1895,6 +1902,13 @@ fn viewHeldFallback(self: *Checker, e: Sexp, result: TypeId) Error!void {
     const items = @constCast(e.list.items());
     const slot = (if (e.isKind(.@"??")) &items[ir.slot(.@"??", .right)] else sema.tailSlot(&items[ir.slot(.@"catch", .handler)])) orelse return;
     if (slot.isKind(.read)) return;
+    // A join that gives the view (`d if c else "lit"`): each leaf a
+    // name holds, or the statement makes, read where it stands, as a
+    // join standing alone is (`Projection.meetJoin`).
+    if (Projection.spreads(slot.*)) {
+        if (try fallbackGives(self, slot.*) == result) try Projection.meetJoin(self, slot.*);
+        return;
+    }
     const kind = ViewCheck.hands(self, slot.*).kind;
     if (kind != .place and (kind != .made or slot.* != .list)) return;
     if (NeverCheck.callsNever(self, slot.*)) return;

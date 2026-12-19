@@ -1829,6 +1829,76 @@ test "a made `String` beside a literal is a `String` (h16b)", "lit!\nmade!", rel
     show(false)
     show(true)
 
+# FINAL decision 3 through a fallback: a join of made `String`s and
+# literals after `??` or `catch` is text of its own too, wherever the
+# fallback stands (review H1: main accepts each of these).
+test "a `??` fallback joining a made `String` and a literal is a `String` (H1)", "lit\nlit\nlit\n3\nlit\nlit\nlit\nlit", release: true
+  error E
+    bad
+
+  fun mko(s: Bool) -> String?
+    return none if not s
+    String("mo")
+
+  fun mkr(s: Bool) -> String!
+    return E.bad if not s
+    String("mr")
+
+  fun mk() -> String
+    String("mk")
+
+  fun eat(s: String) -> Int
+    s.len
+
+  fun f(c: Bool) -> String
+    return mko(c) ?? (mk() if c else "lit")
+
+  fun g(c: Bool) -> String
+    mkr(c) catch (mk() if c else "lit")
+
+  sub main()
+    c = mk().len > 10
+    x: String = mko(false) ?? (mk() if c else "lit")
+    print(x)
+    y = mko(false) ?? (mk() if c else "lit")
+    print(y)
+    print(mko(false) ?? (mk() if c else "lit"))
+    print(eat(mko(false) ?? (mk() if c else "lit")))
+    print(f(c))
+    z = mkr(c) catch (mk() if c else "lit")
+    print(z)
+    print(g(c))
+    d = String("dee")
+    w = mko(false) ?? (<d if d.len > 10 else "lit")
+    !w.append("")
+    print(w)
+
+# A fallback joining a name and a literal is a `?String` (decision 3):
+# used, each leaf is read where it stands, as a join standing alone is
+# (review census: main accepts these).
+test "a `??` or `catch` fallback joining a name and a literal, used", "lit\nlit\nmo\ndee\nlit\nnew", release: true
+  error E
+    bad
+
+  fun mko(s: Bool) -> String?
+    return none if not s
+    String("mo")
+
+  fun mkr(s: Bool) -> String!
+    return E.bad if not s
+    String("mr")
+
+  sub main()
+    d = String("dee")
+    c = d.len > 10
+    print(mko(c) ?? (d if c else "lit"))
+    print(mkr(c) catch ("lit" if not c else d))
+    print(mko(c) ?? mko(not c) ?? ("lit" if c else d))
+    print(mko(c) ?? (d if not c else "lit"))
+    print(mko(c) ?? (d if c else "lit"))
+    d = String("new")
+    print(d)
+
 # The messages' fixes (FINAL "The messages"). Each fix offered in a `fail`
 # case is applied and compiled by test/hints.py.
 fail "M3 where a call keeps the view: bind it to a name first (h22a)", "`(m.get(2) ?? mk())` may give the new value `mk()`, and a view of a value made here ends with the statement: bind `+(m.get(2) ?? mk())` to a name first, and use a view of that name"

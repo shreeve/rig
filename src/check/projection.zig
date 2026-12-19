@@ -929,11 +929,22 @@ pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
 /// `mk() if c else "lit"` is a `String`, as `mk_opt() ?? "none"` is.
 fn literalsOwned(self: *Checker, node: Sexp) Error!bool {
     if (self.rewrites_open == 0) return false;
+    var lits: std.ArrayList(Sexp) = .empty;
+    defer lits.deinit(self.ctx.allocator);
+    if (!try textOfItsOwn(self, node, &lits)) return false;
+    for (lits.items) |lit| _ = try ViewCheck.ownedString(self, lit, self.t().string_id);
+    return true;
+}
+
+/// Whether join `node` is made `String`s and string literals, with no
+/// leaf that views or names a place, and at least one literal: text of
+/// its own (`literalsOwned`), a `String` wherever it stands, the
+/// fallback of a `??` or `catch` too. Its literals go in `lits`.
+pub fn textOfItsOwn(self: *Checker, node: Sexp, lits: *std.ArrayList(Sexp)) Error!bool {
     var leaves: std.ArrayList(Sexp) = .empty;
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, node, &leaves);
-    var lits: std.ArrayList(Sexp) = .empty;
-    defer lits.deinit(self.ctx.allocator);
+    if (leaves.items.len < 2) return false;
     for (leaves.items) |leaf| {
         if (leaf == .src and sema.isStringLiteralText(self.text(leaf))) {
             try lits.append(self.ctx.allocator, leaf);
@@ -948,9 +959,7 @@ fn literalsOwned(self: *Checker, node: Sexp) Error!bool {
         }
         if (try FlowCheck.synthQuiet(self, leaf) != self.t().string_id) return false;
     }
-    if (lits.items.len == 0) return false;
-    for (lits.items) |lit| _ = try ViewCheck.ownedString(self, lit, self.t().string_id);
-    return true;
+    return lits.items.len > 0;
 }
 
 /// Whether the leaves of join `node` meet only as a read view
