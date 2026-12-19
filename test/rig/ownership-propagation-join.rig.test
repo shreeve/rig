@@ -1937,6 +1937,42 @@ test "rule 2 in a field, an argument, a typed binding and a return", "3 3 3 3", 
     t: ?Int = ?oi ?? ?b
     print(m.n, j, t, pick(?oi, ?b))
 
+# Rule 2 in an argument where a read view goes (review round 2, q18):
+# `id(?oi ?? ?b)` views `oi`'s value or `b`, as `id(?(oi ?? b))` does,
+# so a field may keep it.
+test "rule 2 in an argument whose result a field keeps", "2 2\n3 3", release: true
+  obj H
+    n: ?Int
+
+  fun id(n: ?Int) -> ?Int from n
+    n
+
+  sub show(oi: ?(Int?))
+    b = 2
+    h1 = H(n: id(?(oi ?? b)))
+    h2 = H(n: id(?oi ?? ?b))
+    print(h1.n, h2.n)
+
+  sub main()
+    n: Int? = none
+    show(?n)
+    s: Int? = 3
+    show(?s)
+
+fail "rule 2 in an argument keeps the view: reassigning its owner is rejected", "cannot reassign `b` while a read view of it is still in use"
+  obj H
+    n: ?Int
+
+  fun id(n: ?Int) -> ?Int from n
+    n
+
+  sub main()
+    oi: Int? = none
+    b = 2
+    h = H(n: id(?oi ?? ?b))
+    b = 5
+    print(h.n)
+
 fail "rule 2 in a typed binding keeps the view: reassigning its owner is rejected", "cannot reassign `oi` while a read view of it is still in use"
   sub main()
     b = 2
