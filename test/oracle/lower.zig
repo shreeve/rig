@@ -656,15 +656,30 @@ const Lowerer = struct {
     /// carries its loans past the regions the return leaves (Core s3,
     /// s7), as `k = v` then `return k` does. A `T` var would carry none.
     fn viewedResultType(self: *Lowerer, e: Sexp) Error!TypeId {
-        const ty = try self.resultType(try self.typeOf(e));
-        const rt = self.ret_ty orelse return ty;
-        if (!self.isPlaceSyntax(e)) return ty;
-        const x = self.rootVar(e) orelse return ty;
-        const xv = self.f.vars.items[x];
-        if (!xv.alias or !xv.holds_views) return ty;
+        return self.viewedAs(e, try self.resultType(try self.typeOf(e)), self.ret_ty);
+    }
+
+    /// The type `e`, of type `ty`, is taken as where a value of type
+    /// `declared` goes: one of several results (`return v, d`), or the
+    /// field of an object or a payload the arm makes (`Holder(x: v)`,
+    /// `fieldView`). A binding that sees a payload where it stands goes
+    /// as the view it is (`viewedResultType`), where `declared` holds
+    /// one.
+    fn viewedAs(self: *Lowerer, e: Sexp, ty: TypeId, declared: ?TypeId) Error!TypeId {
+        const rt = declared orelse return ty;
+        if (!self.seenInPlace(e)) return ty;
         if ((try self.kinds.of(ty)).holds_views) return ty;
         if (!(try self.kinds.of(rt)).holds_views) return ty;
         return rt;
+    }
+
+    /// Whether `e` names a binding that sees a payload where it stands,
+    /// through a view (`bindHeld`: an alias that holds views).
+    fn seenInPlace(self: *Lowerer, e: Sexp) bool {
+        if (!self.isPlaceSyntax(e)) return false;
+        const x = self.rootVar(e) orelse return false;
+        const xv = self.f.vars.items[x];
+        return xv.alias and xv.holds_views;
     }
 
     /// `resultType` for a result declared `declared`: one of several.
@@ -2455,7 +2470,7 @@ const Lowerer = struct {
         const rs = try self.a.alloc(VarId, values.len);
         try self.pushRegion();
         for (values, declared, rs) |v, d, *r| {
-            r.* = try self.newVar("a result", try self.resultTypeAs(try self.typeOf(v), d), true, self.posOf(v));
+            r.* = try self.newVar("a result", try self.viewedAs(v, try self.resultTypeAs(try self.typeOf(v), d), d), true, self.posOf(v));
             try self.valueInto(v, .ret, r.*);
         }
         try self.popRegion(pos);
@@ -4500,12 +4515,16 @@ const Lowerer = struct {
             // Where a write view goes, a bare one would be copied (SPEC §7).
             const wants_view = is_ctor and arg.isKind(.kwarg) and self.fieldIsWriteView(e, leafText(ir.Kwarg.name(arg), self.src));
             const named: ?Place = if (arg_how == .view) try self.plainPlace(val) else null;
+            // A binding seen in place, given to a field declared as a read
+            // view, goes as the view it is, as `k = v` keeps it (Core s1,
+            // sentence 4): `Holder(x: v)` views what `v` sees.
+            const field_view: ?TypeId = if (is_ctor and !cell_store and arg.isKind(.kwarg) and !wants_view) try self.fieldView(e, callee, leafText(ir.Kwarg.name(arg), self.src), val) else null;
             var v = if (named) |p|
                 // A bare place where a view goes is viewed there, plain
                 // data too, as `?x` is (Core s4).
                 try self.viewPlace(p, .read, val, p.ty)
             else
-                try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+                try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else field_view) orelse continue;
             const before = v;
             if ((arg_how == .take and (!is_ctor or cell_store)) or all_read) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
@@ -5021,6 +5040,37 @@ const Lowerer = struct {
         const t = try self.temp(inner_ty, pos);
         try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(v), .def = t });
         return t;
+    }
+
+    /// For `val` given to field `name` of the object or payload `ctor`
+    /// makes: the read view `val` goes as, when `val` is a binding seen
+    /// in place (`seenInPlace`) and the field is declared a read view,
+    /// `?T` or `(?T)?` (`viewedAs`). A variant's payload is its own.
+    fn fieldView(self: *Lowerer, ctor: Sexp, callee: Sexp, name: []const u8, val: Sexp) Error!?TypeId {
+        if (!self.seenInPlace(val)) return null;
+        const ty = self.ctx.typeOf(ctor) orelse return null;
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        const variant: ?[]const u8 = if (callee.isKind(.member)) leafText(ir.Member.name(callee), self.src) else if (callee.isKind(.enum_lit)) leafText(ir.get(callee, .name), self.src) else null;
+        var declared: ?TypeId = null;
+        for (decl.symbol().fields orelse &.{}) |*f| {
+            if (f.is_variant) if (variant) |vn| if (!std.mem.eql(u8, f.name, vn)) continue;
+            for (sema.dataFields(f)) |d| if (std.mem.eql(u8, d.name, name)) {
+                declared = d.ty;
+                break;
+            };
+            if (declared != null) break;
+        }
+        const dt = declared orelse return null;
+        const inner = switch (decl.ctx.types.get(dt)) {
+            .optional => |i| i,
+            else => dt,
+        };
+        if (decl.ctx.types.get(inner) != .read_view) return null;
+        const vt = try self.typeOf(val);
+        if ((try self.kinds.of(vt)).holds_views) return null;
+        // The `?T` of the binding's own type, which the module names
+        // wherever it reads one: the view `val` goes as.
+        return self.ctx.types.find(.{ .read_view = vt }) orelse return abstain("a field's view of a type the module never names");
     }
 
     fn fieldIsWriteView(self: *Lowerer, ctor: Sexp, name: []const u8) bool {

@@ -7762,7 +7762,9 @@ call's loans, never one on the header's temporary. In a generic body, a
 binding that sees a payload where it stands (`match lv.o` / `.some(v)
 => return v`, `v` a `T`) leaves by a `return` as the declared view
 (`?T`) does, so it carries the view's loans past the scopes the return
-leaves, as `k = v` then `return k` does.
+leaves, as `k = v` then `return k` does; so does one of several results
+(`return v, d`), and a field of an object or a payload declared a read
+view takes it as that view (`Holder(x: v)`, `Ret.got(v: v)`).
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose

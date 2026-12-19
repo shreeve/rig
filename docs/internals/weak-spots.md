@@ -95,12 +95,6 @@ and run the suite after.
     view, once listed here with it, the oracle rejects: the case `self
     view result reaching an owned field beside a held view` of
     test/rig/ownership-self.rig.test.)
-  - A generic body that puts a match binding seen in place in an
-    object it returns (`lv = ?l; match lv.o` / `.some(v) => return
-    Holder(x: v)`, `l` a local): the compiler stops it at sema, and the
-    oracle, given it with `--sema` only, accepts it, so no suite run
-    shows the gap. Teach the oracle's object literal the binding's
-    view, as `return v` now carries it.
   - `bin/rig-oracle` in a worktree goes stale; `test/rig.rip` rebuilds it,
     so rebuild before using it by hand.
 
