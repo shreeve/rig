@@ -4419,3 +4419,138 @@ fail "a rest of a nested call or of a method's view of its self keeps the loan o
 
   sub main()
     pass
+
+# A payload field that is itself a view: `match <w` would give the view
+# again, so the hints name only `+r` (Core §2 sentence 2).
+fail "a view field's payload gets only the copy hint under a bare match", /^cannot move `r` out of `w`: `match w` reads `w`; write `\+r` to copy it$/
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match w
+      .a(r) =>
+        k: List[Int] = <r
+        print(k.len)
+      .b => pass
+
+fail "a generic view field's payload gets only the copy hint", /^cannot move `r` out of `w`: `match w` reads `w`; write `\+r` to copy it$/
+  enum G[T]
+    a(r: T)
+    b(r: T)
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w: G[?List[Int]] = .a(r: ?own)
+    match w
+      .a(r) =>
+        k: List[Int] = <r
+        print(k.len)
+      .b => pass
+
+fail "a view field's payload gets only the copy hint under `match ?w`", /^`r` is a view of `w`; write `\+r` to copy it$/
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match ?w
+      .a(r) =>
+        k: List[Int] = <r
+        print(k.len)
+      .b => pass
+
+fail "`match <w` of a view field gives the view, not an owner", "expected `List[Int]`, got `?List[Int]`"
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match <w
+      .a(r) =>
+        k: List[Int] = <r
+        print(k.len)
+      .b => pass
+
+test "the copy hint applied: `+r` of a view field's payload", 1
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match w
+      .a(r) =>
+        k: List[Int] = +r
+        print(k.len)
+      .b => pass
+
+fail "dropping a view field's payload keeps the take hint, which ends the view", "cannot drop `r` out of `w`: `match w` reads `w`; write `match <w` if nothing uses `w` after (no view, closure, task or `defer` of it)"
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match w
+      .a(r) =>
+        <r
+      .b => pass
+    print(own.len)
+
+test "the drop hint applied: `match <w` with `<r` of a view field", 1
+  enum F
+    a(r: ?List[Int])
+    b
+
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    match <w
+      .a(r) =>
+        <r
+      .b => pass
+    print(own.len)

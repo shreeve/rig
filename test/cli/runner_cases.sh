@@ -83,6 +83,8 @@ case "$1 $2" in
     done ;;
 'batch run') cat "$3/bin/$4" ;;
 run\ *) says "${!#}" ;;
+'check --fixes=rules') ;;
+check\ *) echo "$2:2:3: error: type mismatch: expected \`Int\`, got \`String\`"; exit 1 ;;
 *) exit 2 ;;
 esac
 EOF2
@@ -106,3 +108,21 @@ out=$(packs); expect_rc $? 0 "the next run: $out"
 expect_eq "$(wc -l <r/builds | tr -d ' ')" 2 "the next run builds the pack again"
 out=$(packs); expect_rc $? 0 "the run after it: $out"
 expect_eq "$(wc -l <r/builds | tr -d ' ')" 2 "a pack that holds its cases is not built again"
+
+# A `fail` item: text an error contains, or a /regex/ one matches. A
+# regex that matches no error fails its case, and so does one that is
+# no regex (its text, or its flags), never matching everything.
+fails() { (cd r && PATH="$PWD/fake:$PATH" RIG_UNIT_LAUNCHER= swarm test/rig.rip re -w 2 -q 2>&1); }
+cat >r/test/rig/re.rig.test <<'EOF2'
+fail "a text", "expected `Int`, got"
+  x
+
+fail "a regex", /^type mismatch: expected `Int`, got `String`$/, "type mismatch"
+  x
+EOF2
+out=$(fails); expect_rc $? 0 "a text and a regex that match: $out"
+for re in '/^nothing like this$/:no diagnostic matches /^nothing like this$/' '/^type mismatch$/:no diagnostic matches /^type mismatch$/' '/type (mismatch/:Invalid regular expression' '/type/q:Invalid flags'; do
+    printf 'fail "a regex", %s\n  x\n' "${re%%:*}" >r/test/rig/re.rig.test
+    out=$(fails); expect_rc $? 1 "${re%%:*} fails its case: $out"
+    expect_has "$out" "${re#*:}" "${re%%:*} says why"
+done

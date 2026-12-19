@@ -379,6 +379,9 @@ pub const CopySource = struct {
     place: Sexp,
     kind: enum { loop, as, match_copy, match_read },
     whole: bool = false,
+    /// A match binding of a field that is itself a read or write view,
+    /// which `match <` of the place gives as that view, not an owner.
+    field_view: bool = false,
     /// For a binding of `s matches .circle(r)`, its pattern, which the advice
     /// to write through it names.
     pattern: Sexp = .nil,
