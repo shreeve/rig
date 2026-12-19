@@ -1,0 +1,12 @@
+fun at(xs: ?List[Int]) -> ?Int
+  ?xs[0]
+
+sub main()
+  z = 0
+  xs = List([11, 22])
+  keep: ?Int = ?z
+  match at(?xs)
+    0 => print("zero")
+    n => keep = n
+  print(keep)
+  !xs.clear()
