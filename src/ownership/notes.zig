@@ -761,9 +761,11 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
     if (root.loop_temp and holder == null) return "";
     // The binding goes on a line of its own above the statement's line,
     // which holds the temporary.
-    const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
-    const stmt = found.stmt;
-    if (stmt == .nil or !hoistable(self, stmt, at, at + len) or lineStart(self.source, at) != lineStart(self.source, startOf(self, stmt))) return "";
+    const site = bindSite(self, l, at, len) orelse return "";
+    const found = site.found;
+    // Where the view is made, on that line, is in the same place.
+    if (!hoistable(self, found.stmt, site.at, site.at + site.len)) return "";
+    if (lineStart(self.source, l.pos) == lineStart(self.source, site.at) and !hoistable(self, found.stmt, l.pos, l.pos)) return "";
     // A statement whose value is taken may give the view past a name
     // bound in its block.
     if (found.taken) return "";
@@ -771,10 +773,11 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
     const blk = span(self, found.block);
     for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
         if (x.root != l.root or id == l.root) continue;
-        const d = self.vars.items[id].decl;
+        const sym = self.vars.items[id].sym orelse continue;
+        const d = self.sema.symbols.items[sym].decl_pos;
         if (d < blk.start or d >= blk.end) return "";
     };
-    const made = try boundFirst(self, at, l.kind, temp, root.ty);
+    const made = try boundFirst(self, site.at, l.kind, temp, root.ty);
     const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
     return std.fmt.allocPrint(self.arena(), "{s}{s}", .{ clause, fix });
 }
@@ -792,7 +795,7 @@ pub fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
 fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
     if (tail.len == 0 or !self.last_err_kept) return;
     const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
-    const found = stmtAround(self, self.fn_body, at, null, self.func.ret_ty != null, .{});
+    const found = (bindSite(self, l, at, 0) orelse return).found;
     const block = stmtBlock(self, found.stmt);
     var defers: std.ArrayList(Sexp) = .empty;
     for (self.scopes.items) |sc| {
@@ -911,6 +914,22 @@ fn mentions(self: *const Checker, node: Sexp, names: []const SymbolId) bool {
         } else false,
         else => false,
     };
+}
+
+/// Where a temporary is written (`at`, `len` bytes), and the statement
+/// a binding of it goes before.
+const Site = struct { at: u32, len: u32, found: Found };
+
+/// The site of the temporary of loan `l`, written at `at` (its var's
+/// declaration, or the value a chain makes) or where the view is made:
+/// the first that a statement starts the line of; null for neither.
+fn bindSite(self: *const Checker, l: Loan, at: u32, len: u32) ?Site {
+    for ([_]u32{ at, l.pos }) |pos| {
+        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_ty != null, .{});
+        if (found.stmt != .nil and lineStart(self.source, pos) == lineStart(self.source, startOf(self, found.stmt)))
+            return .{ .at = pos, .len = if (pos == at) len else @intCast(self.vars.items[l.root].name.len), .found = found };
+    }
+    return null;
 }
 
 /// A statement, the block it is of, and whether its value is taken (as
