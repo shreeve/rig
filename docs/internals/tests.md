@@ -78,8 +78,9 @@ code "a call into std.text calls the module's function", "__rig_m2_std_text.firs
     body that prints nothing itself has its last line printed.
   - `bomb`: text its panic message contains.
   - `fail`: text an error contains, `"L:C: text"` to pin its position,
-    counted from the body's first line; several items for several
-    errors.
+    counted from the body's first line, or `/regex/` an error matches
+    (`/^…$/`, the whole message, so a hint it leaves out stays out);
+    several items for several errors.
   - `warn`: text a warning contains, `"L:C: text"` to pin its
     position; `rig check` must accept the case, since a warning fails no
     check.

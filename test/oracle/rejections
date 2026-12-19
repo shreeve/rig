@@ -1938,6 +1938,8 @@ test/reject/ownership/b1_bare:_a_branch-local_leaf_kept,_only_the_clone_offered.
 test/reject/ownership/b1_written:_a_branch-local_leaf_kept.rig main
 test/reject/ownership/b7b_written:_a_header-bound_view_kept,_then_its_optional_set_to_none.rig main
 test/reject/ownership/d1b_bare:_a_kept_field_of_a_join_with_a_moved_owner_leaf.rig show
+test/reject/ownership/a_read_match's_copy_of_a_field's_view_still_views_what_the_subject_views.rig bad
+test/reject/ownership/a_write_match_of_a_`G[?T]`_binds_a_view_of_the_field,_not_a_copy.rig g
 test/reject/ownership/generic_value_from.rig first
 test/reject/ownership/generic_value_from.rig mk
 test/reject/ownership/generic_value_from.rig payload

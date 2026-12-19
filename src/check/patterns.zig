@@ -143,7 +143,11 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
         }
         if (viewed) |v| {
             if (pattern.isKind(.variant_pattern) or pattern.isKind(.alt_pattern)) {
-                for (self.ctx.armPayloadBindings(pattern)) |b| if (self.ctx.symbolOf(b)) |sym| try self.copied_from.put(self.ctx.allocator, sym, v);
+                for (self.ctx.armPayloadBindings(pattern)) |b| if (self.ctx.symbolOf(b)) |sym| {
+                    var each = v;
+                    each.field_view = if (self.ctx.payloadFieldOf(b)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
+                    try self.copied_from.put(self.ctx.allocator, sym, each);
+                };
             } else if (lowering.isCatchAll(self.ctx, pattern)) if (self.ctx.symbolOf(pattern)) |sym| {
                 var whole = v;
                 whole.whole = true;
@@ -497,24 +501,26 @@ pub fn payloadViewTaken(self: *Checker, e: Sexp, verb: []const u8) Error!bool {
 /// view), where an owner is expected. The fix a hint names compiles:
 /// `+s` where the value clones; `match <e` where `e` is a place the
 /// function owns (a local, a field of one, a by-value parameter) with no
-/// `drop` body on the way, and only if nothing uses `e` after (a view,
-/// closure, task or `defer` of it would). With neither, the binding is
-/// a view of what it matched. True when reported.
+/// `drop` body on the way, the field is no view (which `match <e` gives
+/// again), and only if nothing uses `e` after (a view, closure, task or
+/// `defer` of it would). With neither, the binding is a view of what it
+/// matched. True when reported.
 pub fn payloadOwnerHint(self: *Checker, e: Sexp) Error!bool {
     const operand = if (e.isKind(.move)) ir.Move.operand(e) else e;
     const p = (try payloadRead(self, operand)) orelse return false;
     const name = self.text(operand);
     const a = self.ctx.arena.allocator();
+    const takes = p.takes and !p.field_view;
     // Where `e` is the function's own: the copy first, which compiles
     // wherever the binding's type clones; `match <e` only where nothing
     // reads `e` after (a loop's next turn does).
     const fix = if (!p.owned)
         ""
-    else if (p.copies and p.takes)
+    else if (p.copies and takes)
         try a.print("write `+{s}` to copy it, or `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ name, p.shown, p.root })
     else if (p.copies)
         try a.print("write `+{s}` to copy it", .{name})
-    else if (p.takes)
+    else if (takes)
         try a.print("write `match <{s}` if nothing uses `{s}` after (no view, closure, task or `defer` of it)", .{ p.shown, p.root })
     else
         "";
@@ -535,14 +541,16 @@ pub fn forUsePayload(self: *Checker, e: Sexp) Error!bool {
 
 /// `takes`: `match <e` takes the payload, `e` being a place the
 /// function owns reached through fields of no type with a `drop` body;
-/// `root` names what must not be used after. `copies`: `+t` clones the
-/// binding's value.
+/// `root` names what must not be used after. `field_view`: the payload's
+/// field is itself a view, which `match <e` gives as that view, never an
+/// owner. `copies`: `+t` clones the binding's value.
 const PayloadRead = struct {
     place: Checker.Place,
     shown: []const u8,
     root: []const u8,
     owned: bool,
     takes: bool,
+    field_view: bool,
     copies: bool,
     shared: bool,
     for_use: bool,
@@ -577,7 +585,7 @@ fn payloadRead(self: *Checker, e: Sexp) Error!?PayloadRead {
         .copy, .bump, .text, .deep => sema.objectView(self.ctx, bound) == null and sema.objectHeld(self.ctx, sema.unwrapViews(self.ctx, bound)) == null,
         .depends, .no => false,
     };
-    return .{ .place = place, .shown = shown, .root = CallCheck.sourceText(self, place.base), .owned = owned, .takes = takes, .copies = copies, .shared = shared, .for_use = from.kind == .match_copy };
+    return .{ .place = place, .shown = shown, .root = CallCheck.sourceText(self, place.base), .owned = owned, .takes = takes, .field_view = from.field_view, .copies = copies, .shared = shared, .for_use = from.kind == .match_copy };
 }
 
 /// Whether place `e`, or an object on its path of fields, is of a type

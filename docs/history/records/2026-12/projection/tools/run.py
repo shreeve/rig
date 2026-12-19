@@ -5,11 +5,16 @@ Shards by RIPSAW_INDEX of RIPSAW_COUNT, which Ripsaw sets:
 ripsaw run -l rig:proj -n N -t 60m -- python3 run.py ...
 The builder's check (spec item 6): every program the rule accepts runs clean in both modes, and prints what its `?` twin prints."""
 import sys, os, json, subprocess, re, shutil, tempfile
+MIN_ROWS = 1  # a shard of the ids is never empty: 0 rows means IDS or the slicing is wrong
 corpus, ids, out, b = sys.argv[1:5]; k = int(os.environ.get('RIPSAW_INDEX', 1)) - 1; n = int(os.environ.get('RIPSAW_COUNT', 1)); N = int(os.environ.get('PACK', 30))
+if not (os.path.isfile(b) and os.access(b, os.X_OK)): sys.exit(f'run.py: {b} is not an executable')
 want = [l.strip() for l in open(ids) if l.strip()][k::n]; w = set(want); src = {}
 for l in open(corpus):
     r = json.loads(l)
     if r['id'] in w: src[r['id']] = r['src']
+if len(want) < MIN_ROWS: sys.exit(f'run.py: {len(want)} rows in shard {k + 1} of {n}, under {MIN_ROWS}')
+missing = [i for i in want if i not in src]
+if missing: sys.exit(f'run.py: {len(missing)} ids are not in {corpus}, first {missing[0]}')
 top = tempfile.mkdtemp(prefix=f'projrun{k:03d}-'); res = {i: {} for i in want}
 try:
     for mode in ('debug', 'rel'):
