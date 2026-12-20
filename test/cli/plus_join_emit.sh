@@ -79,7 +79,7 @@ emitted() {
     out=$RIG_OUT_DIR/plus-join/$dir-$mode
     rm -rf -- "$out"; mkdir -p "$out"
     [[ $mode == release ]] && rel=(--release)
-    (cd "$dir" && ZIG=$fake RIG_OUT_DIR=$out "$RIG" build "${rel[@]}" -o "$out/bin" p.rig >/dev/null 2>"$out.err")
+    (cd "$dir" && ZIG=$fake RIG_OUT_DIR=$out "$RIG" build ${rel[@]+"${rel[@]}"} -o "$out/bin" p.rig >/dev/null 2>"$out.err")
     [[ -f $out/__rig_main.zig ]] || fail "$dir ($mode): no package written: $(cat "$out.err")"
     sed "s#$out#OUT#g; s#$PWD/$dir#SRC#g" "$out/__rig_main.zig" |
         perl -pe 'if (/^pub const __rig_sites/) { s/ (\d+):\d+\\n/ $1\\n/g }'
