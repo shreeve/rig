@@ -723,8 +723,8 @@ pub fn recordStore(self: *Checker, into: VarId, loans: []const Loan, pos: u32) v
 }
 
 /// Record that the function stores parameter `i`'s loans in what
-/// parameter `into` leads to (`recordStore`, and a store a closure made
-/// here makes: `generic.closureStores`).
+/// parameter `into` leads to (`recordStore`, and a parameter a stored
+/// local views: `generic.genericStoreIn`).
 pub fn recordParamStore(self: *Checker, into: VarId, i: u8, pos: u32) void {
     const bit = sema.paramBit(i);
     // Out of memory, only where the message points is lost, never the

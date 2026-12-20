@@ -519,13 +519,6 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
     if (!holdsGeneric(self, types.pointee(self, self.vars.items[id].ty))) return;
     if (depth > 16) return notes.tooComplex(self, pos, "store");
     const c = self.vars.items[id];
-    // In a closure, a parameter of the function around it, reached
-    // through a write capture: that function stores there whatever this
-    // body's values of type parameters' types came from (`closureStores`).
-    if (c.kind == .param and self.func.in_closure and id < self.func.closure_base) {
-        try self.func.outer_t_stores.append(self.arena(), .{ .into = id, .pos = pos });
-        return;
-    }
     if (c.kind == .param and c.ref != .none) {
         // The caller's value outlives this function's own values, as
         // for any type (`absorbLoans`): a call through a bound that
@@ -537,8 +530,23 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
         };
         try heldStore(self, id, stored, true);
         var out: std.ArrayList(Loan) = .empty;
-        for (stored.loans) |l| if (l.root != id and !origins.isLocalLoan(self, l)) try out.append(self.arena(), l);
+        var locals: std.ArrayList(VarId) = .empty;
+        for (stored.loans) |l| if (l.root != id) {
+            if (!origins.isLocalLoan(self, l)) try out.append(self.arena(), l) else try locals.append(self.arena(), l.root);
+        };
         origins.recordStore(self, id, out.items, pos);
+        // A local stored here may hold a view of a parameter, through any
+        // number of locals (`h = R(r: mk)`): a `T` read out of it is
+        // read out of that parameter (`taintHeld`), so the parameter is
+        // stored here too. A closure made with a write capture of `id`
+        // stores each other capture's value here (`walkLambda`), so
+        // `|!dst, ?h| !dst.push(h.r.v)` stores `mk` in `dst`.
+        if (locals.items.len > 0) {
+            const held = heldParams(self, locals.items);
+            for (self.vars.items, 0..) |v, p| if (v.kind == .param and p != id and !(self.func.in_closure and p < self.func.closure_base)) if (v.param_index) |i| {
+                if (held & sema.paramBit(i) != 0) origins.recordParamStore(self, id, i, pos);
+            };
+        }
         return;
     }
     // A value of a type parameter's type this body owns: it tracks no
@@ -668,32 +676,15 @@ fn taintHeld(self: *Checker, root: VarId) void {
         fn param(t: @This(), h: Loan, i: u8) void {
             taintParam(t.c, h, i);
         }
-        fn outer(t: @This(), id: VarId) void {
-            noteOuter(t.c, &t.c.func, id);
-        }
     };
-    if (!walkHeld(self, &.{root}, Taint{ .c = self })) {
-        taintEveryParam(self);
-        self.func.outer_t_all = true;
-    }
+    if (!walkHeld(self, &.{root}, Taint{ .c = self })) taintEveryParam(self);
 }
 
-/// In a closure, enclosing parameter `id` reached by a value of a type
-/// parameter's type read here (`FnCtx.outer_t_params`); all of them
-/// where it cannot be listed.
-fn noteOuter(self: *Checker, f: *state.FnCtx, id: VarId) void {
-    if (std.mem.findScalar(VarId, f.outer_t_params.items, id) != null) return;
-    f.outer_t_params.append(self.arena(), id) catch {
-        f.outer_t_all = true;
-    };
-}
-
-/// The walk of what locals hold (`taintHeld`): from `roots`, each local
-/// once, through the loans each one's flow holds, calling `visit.param`
-/// for each loan on a parameter and, in a closure, `visit.outer` for
-/// each parameter of the function around it. False where the walk could
-/// not be made (out of memory), which the caller answers by taking
-/// every parameter.
+/// The one walk of what locals hold (`taintHeld`, `heldParams`): from
+/// `roots`, each local once, through the loans each one's flow holds,
+/// calling `visit.param` for each loan on a parameter. False where the
+/// walk could not be made (out of memory), which each caller answers
+/// by taking every parameter.
 fn walkHeld(self: *Checker, roots: []const VarId, visit: anytype) bool {
     const n = self.vars.items.len;
     const a = self.arena();
@@ -704,12 +695,6 @@ fn walkHeld(self: *Checker, roots: []const VarId, visit: anytype) bool {
         work.append(a, r) catch return false;
     };
     while (work.pop()) |id| {
-        // In a closure, a parameter of the function around it: what it
-        // views is that function's caller's (`closureStores`).
-        if (self.func.in_closure and id < self.func.closure_base and self.vars.items[id].kind == .param) {
-            visit.outer(id);
-            continue;
-        }
         if (id >= self.flows.items.len) continue;
         for (self.flows.items[id].loans) |h| {
             if (h.root >= n or seen.isSet(h.root)) continue;
@@ -724,38 +709,18 @@ fn walkHeld(self: *Checker, roots: []const VarId, visit: anytype) bool {
     return true;
 }
 
-/// Where a closure is made, what its body (`inner`) read and stored as
-/// values of type parameters' types becomes the enclosing function's:
-/// each enclosing parameter such a value was read through
-/// (`outer_t_params`), any number of locals away (`h = R(r: mk)`, then
-/// `|!dst, ?h| !dst.push(h.r.v)`), is stored in each enclosing parameter
-/// one was stored in through a write capture (Core sentence 7). As in a
-/// function's own body, which value went where is not tracked: a body
-/// that reads a `T` through `mk` and stores any `T` in `dst` stores
-/// `mk` there. A closure inside a closure passes both on.
-pub fn closureStores(self: *Checker, inner: *const state.FnCtx) Error!void {
-    if (inner.outer_t_stores.items.len == 0) return;
-    if (inner.outer_t_params.items.len == 0 and !inner.outer_t_all) return;
-    for (inner.outer_t_stores.items) |s| {
-        if (self.func.in_closure and s.into < self.func.closure_base) {
-            try self.func.outer_t_stores.append(self.arena(), s);
-            continue;
+/// The parameters the locals `roots` view, through any number of locals
+/// (`walkHeld`); all of them where the walk cannot be made.
+fn heldParams(self: *Checker, roots: []const VarId) sema.ParamMask {
+    var mask: sema.ParamMask = 0;
+    const Collect = struct {
+        m: *sema.ParamMask,
+        fn param(c: @This(), _: Loan, i: u8) void {
+            c.m.* |= sema.paramBit(i);
         }
-        const into_index = self.vars.items[s.into].param_index;
-        for (self.vars.items[0..@min(inner.closure_base, self.vars.items.len)], 0..) |v, id| {
-            if (v.kind != .param or id == s.into) continue;
-            if (!inner.outer_t_all and std.mem.findScalar(VarId, inner.outer_t_params.items, @intCast(id)) == null) continue;
-            if (self.func.in_closure and id < self.func.closure_base) {
-                noteOuter(self, &self.func, @intCast(id));
-                continue;
-            }
-            const i = v.param_index orelse continue;
-            if (into_index != null and into_index.? == i) continue;
-            origins.recordParamStore(self, s.into, i, s.pos);
-        }
-    }
-    // Passed on to a closure around this one, but nothing it reads.
-    if (self.func.in_closure and inner.outer_t_all) self.func.outer_t_all = true;
+    };
+    if (!walkHeld(self, roots, Collect{ .m = &mask })) return ~@as(sema.ParamMask, 0);
+    return mask;
 }
 
 /// The second fix for a clause that leaves out parameter `param`,

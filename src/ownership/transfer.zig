@@ -3378,9 +3378,7 @@ pub fn walkLambda(self: *Checker, le: lowered.Expr, owned: bool) Error!Value {
     const result = try walkBody(self, returns_value);
     try self.popScopeWith(result.loans);
     try origins.checkOrigins(self, .nil, params);
-    const inner = self.func;
     self.func = saved_func;
-    try generic.closureStores(self, &inner);
     self.loop = saved_loop;
     try self.rewind(snap);
     return if (owned) .{} else value;

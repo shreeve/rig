@@ -132,16 +132,28 @@ many locals, calls or holders the view passes through (CORE sentence 7).
     7 such bodies the compiler accepts: Pairs.upd ×4, Pair.upd,
     Pairs.mk, and poke. Those are the same 7 as #1596's oracle WIP.
 
-- **Compiler, closures** (`generic.storeCapturedT`, called where
-  `transfer.walkLambda` makes a closure). A closure whose write capture
-  leads to a parameter holding `T`s (`|!dst, ?h|`, `dst: !List[T]`) may
-  store there any `T` it reads through its other captures that hold
-  `T`s. Each parameter those captures reach, through any number of
-  locals (`h = R(r: mk)`), is stored in it: the same walk as
-  `taintHeld`, done where the closure is made, as the making already
-  stores what the captures view for a non-generic body. The fresh review
-  of #1604 found this route open (its F1, 6 programs accepted from 0.3.0
-  on, each reading freed memory); the oracle already rejected all 6.
+- **Compiler, closures and locals stored** (`generic.genericStoreIn`).
+  A store in what a parameter leads to (`dst: !List[T]`) of a value
+  with a loan on a local stores each parameter that local views,
+  through any number of locals (`h = R(r: mk)`): the same walk as
+  `taintHeld` (`walkHeld`, shared). A closure made with a write capture
+  stores each other capture's value there when it is made, as for any
+  closure, so `g = |!dst, ?h| !dst.push(h.r.v)` stores `mk` in `dst`.
+  The fresh review of #1604 found this route open (its F1, 6 programs
+  accepted from 0.3.0 on, each reading freed memory); the oracle
+  already rejected all 6.
+  - Conservative, as for a closure without generics: what a closure
+    may store is summarized where it is made, not by what its body
+    does, so a closure that captures `?h` and `!dst` stores `mk` in
+    `dst` even if it stores only `a.v` (pinned as rejected, beside the
+    same body without generics, which is rejected the same way).
+    Accepted: the same with `T: Owned`, a closure with no write
+    capture, and a body without a closure that reads `h.r.n`.
+- **No dependency lost to an allocation failure.** `recordResult`,
+  `recordStore` and `recordParamStore` set the parameter's bit even
+  when the table of message positions cannot grow; only where the
+  message points is lost. The walks that cannot be made take every
+  parameter (`taintEveryParam`, `heldParams`).
 
 **The compiler's hint** offers two fixes, the general one first: name
 `mk` (`from a, mk`, `keeps a, mk`), or "if `T` never holds a view, add

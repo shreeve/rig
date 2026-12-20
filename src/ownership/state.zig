@@ -377,15 +377,6 @@ pub const FnCtx = struct {
     /// not only through a type parameter: bounding that parameter
     /// `Owned` would not stop the store (`checkOrigins`'s hint).
     stored_viewing: sema.ParamMask = 0,
-    /// In a closure: the enclosing function's parameters a value of a
-    /// type parameter's type read here reached (`generic.taintHeld`),
-    /// all of them where that could not be listed, and the enclosing
-    /// parameters such a value is stored in through a write capture
-    /// (`generic.genericStoreIn`). Where the closure is made, each
-    /// becomes a store of the enclosing function (`generic.closureStores`).
-    outer_t_params: std.ArrayList(VarId) = .empty,
-    outer_t_all: bool = false,
-    outer_t_stores: std.ArrayList(OuterStore) = .empty,
     /// Where each was first returned or stored, for the diagnostic,
     /// made at the first (`Checker.paramSites`).
     sites: ?*ParamSites = null,
@@ -427,7 +418,6 @@ pub fn unsigiled(e: Sexp) Sexp {
 /// A store in a generic body, of a value whose type mentions a type
 /// parameter, in what parameter `param` leads to.
 pub const GenericStore = struct { param: u8, pos: u32, name: []const u8 };
-pub const OuterStore = struct { into: VarId, pos: u32 };
 
 /// A loop, or a labeled block, that `break` / `continue` can leave.
 pub const LoopCtx = struct {
