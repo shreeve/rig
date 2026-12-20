@@ -4,7 +4,9 @@
 # the source lives, as at a type parameter (0.7.5 item 6, owner-approved
 # 2026-12-15; SWEEP-loop-views.md). Each accepted function is `called`,
 # recurses before its loop, and its result is read after a clobbering
-# call; each runs in debug under the sanitizer and with `--release`.
+# call; each runs in debug under the sanitizer and with `--release`. A
+# loop over a bare owner, `for x in xs`, is the same program as over `?xs`
+# (0.7.6 item 6), so `?x` kept there views the source as well.
 test "loop view of an Int returned over each read view source", "Int 1760\n11\n11\n11\n11\n11\ns10 s11 s12", release: true, whole: true
   # `la` walks a `?[3]T`, `ll` a `?List[T]`, `ls` a `?xs[..]`, `lsp` a `[]T`;
   # `ix` is `?xs[1]`, the same view written by index.
@@ -1285,19 +1287,19 @@ test "loop view at a type parameter returned over each read view source", "Int 1
     print(vi)
     print(q0.side + q1.side + q2.side, t0, t1, t2)
 
-fail "loop view rejected where the element is no slot of a read view it outlives", "28:11: cannot return a view of `x`, which belongs to this function", "32:13: cannot return a view of `x`, which belongs to this function", "37:13: cannot return a view of `x`, which belongs to this function", "38:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "43:13: cannot return a view of `x`, which belongs to this function", "44:4: cannot return a view of `a`, which belongs to this function", "50:13: cannot return a view of `x`, which belongs to this function", "51:4: cannot return a view of `l`, which belongs to this function", "55:13: cannot return a view of `x`, which belongs to this function", "56:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "60:13: cannot return a view of `x`, which belongs to this function", "70:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "79:5: cannot change `l` while a read view of it is still in use", "89:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 14, whole: true
+fail "loop view rejected where the element is no slot of a read view it outlives", "28:11: cannot return a view of `x`, which belongs to this function", "32:13: cannot return a view of `x`, which belongs to this function", "36:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "38:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?[3]Int` to return a view of the caller's value", "42:12: cannot return a view of `a`, which belongs to this function", "44:4: cannot return a view of `a`, which belongs to this function", "49:12: cannot return a view of `l`, which belongs to this function", "51:4: cannot return a view of `l`, which belongs to this function", "54:12: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "56:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?*List[Int]` to return a view of the caller's value", "60:13: cannot return a view of `x`, which belongs to this function", "71:3: cannot change `l` while a read view of it is still in use", "79:5: cannot change `l` while a read view of it is still in use", "89:13: `l` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 14, whole: true
   # What stays rejected: a copy made in the body, a source the header
   # makes, a by-value array, a local array or List, a shared List, an
   # iterator, and a write to the source while a kept `?x` lives. Each
   # names the place it views.
   # oracle: t_a_copy_elem reject C5
   # oracle: t_b_made reject C5
-  # oracle: t_c_byvalue reject C5
+  # oracle: t_c_byvalue reject C6
   # oracle: t_d_local_array reject C5
   # oracle: t_e_local_list reject C5
   # oracle: t_f_shared_list reject C5
   # oracle: t_g_iter reject C5
-  # oracle: t_h_write_source_kept reject C5
+  # oracle: t_h_write_source_kept reject C4
   # oracle: t_i_write_in_body reject C4
   # oracle: t_n_local_list_kept reject C5
   fun mk3(v: Int) -> [3]Int
@@ -1471,3 +1473,1709 @@ fail "a loop's value a `break` leaves with as a write view keeps its loan", "21:
   sub main()
     b_ok()
     b_direct_ok()
+
+test "loop view of an Int kept over each bare owner", "11\n11\n11\n11\n11\n11\nInt 10560\ns10 s11 s12", release: true, whole: true
+  # `for x in xs` over a place the function owns or reads through a view
+  # makes the program `for x in ?xs` makes (SPEC "Names a header binds"):
+  # `ba` walks a local array, `bl` a local List, `bfa` and `bfl` an array
+  # and a List field of a local, `bp` an array parameter taken by value;
+  # each keeps `?x` past the loop and reads it after a clobbering call.
+  # `bv` returns `?x` of an array field reached through a read view.
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Int
+
+  obj HL
+    xs: List[Int]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Int = [10, 11, 12]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Int]()
+    !l.push(10)
+    !l.push(11)
+    !l.push(12)
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [10, 11, 12])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(10)
+    !h.xs.push(11)
+    !h.xs.push(12)
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Int, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Int
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [10, 11, 12])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Int = [10, 11, 12]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v)
+    print("Int", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of a small object kept over each bare owner", "11\n11\n11\n11\n11\n11\nSmall 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Small
+
+  obj HL
+    xs: List[Small]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Small = [Small(a: 10), Small(a: 11), Small(a: 12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Small]()
+    !l.push(Small(a: 10))
+    !l.push(Small(a: 11))
+    !l.push(Small(a: 12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [Small(a: 10), Small(a: 11), Small(a: 12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(Small(a: 10))
+    !h.xs.push(Small(a: 11))
+    !h.xs.push(Small(a: 12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Small, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Small
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [Small(a: 10), Small(a: 11), Small(a: 12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Small = [Small(a: 10), Small(a: 11), Small(a: 12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v.a)
+    print("Small", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of a large object kept over each bare owner", "11 111\n11 111\n11 111\n11 111\n11 111\n11 111\nLarge 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Large
+
+  obj HL
+    xs: List[Large]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Large = [mkL(10), mkL(11), mkL(12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Large]()
+    !l.push(mkL(10))
+    !l.push(mkL(11))
+    !l.push(mkL(12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [mkL(10), mkL(11), mkL(12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(mkL(10))
+    !h.xs.push(mkL(11))
+    !h.xs.push(mkL(12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Large, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Large
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [mkL(10), mkL(11), mkL(12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Large = [mkL(10), mkL(11), mkL(12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v.a, v.h)
+    print("Large", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of a `[4]Int` kept over each bare owner", "11 4\n11 4\n11 4\n11 4\n11 4\n11 4\nArr4 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]A4
+
+  obj HL
+    xs: List[A4]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]A4 = [[10, 1, 2, 4], [11, 1, 2, 4], [12, 1, 2, 4]]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k[0], k[3])
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[A4]()
+    !l.push([10, 1, 2, 4])
+    !l.push([11, 1, 2, 4])
+    !l.push([12, 1, 2, 4])
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k[0], k[3])
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [[10, 1, 2, 4], [11, 1, 2, 4], [12, 1, 2, 4]])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k[0], k[3])
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push([10, 1, 2, 4])
+    !h.xs.push([11, 1, 2, 4])
+    !h.xs.push([12, 1, 2, 4])
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k[0], k[3])
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]A4, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k[0], k[3])
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?A4
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [[10, 1, 2, 4], [11, 1, 2, 4], [12, 1, 2, 4]])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]A4 = [[10, 1, 2, 4], [11, 1, 2, 4], [12, 1, 2, 4]]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v[0], v[3])
+    print("Arr4", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of an object holding a `?String` kept over each bare owner", "s11 11\ns11 11\ns11 11\ns11 11\ns11 11\ns11 11\nViewObj 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]VO
+
+  obj HL
+    xs: List[VO]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]VO = [VO(s: ts[0], n: 10), VO(s: ts[1], n: 11), VO(s: ts[2], n: 12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.s, k.n)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[VO]()
+    !l.push(VO(s: ts[0], n: 10))
+    !l.push(VO(s: ts[1], n: 11))
+    !l.push(VO(s: ts[2], n: 12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.s, k.n)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [VO(s: ts[0], n: 10), VO(s: ts[1], n: 11), VO(s: ts[2], n: 12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.s, k.n)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(VO(s: ts[0], n: 10))
+    !h.xs.push(VO(s: ts[1], n: 11))
+    !h.xs.push(VO(s: ts[2], n: 12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.s, k.n)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]VO, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.s, k.n)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?VO
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [VO(s: ?ts[0], n: 10), VO(s: ?ts[1], n: 11), VO(s: ?ts[2], n: 12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]VO = [VO(s: ?ts[0], n: 10), VO(s: ?ts[1], n: 11), VO(s: ?ts[2], n: 12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v.s, v.n)
+    print("ViewObj", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of an `Int?` kept over each bare owner", "11\n11\n11\n11\n11\n11\nOptInt 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Int?
+
+  obj HL
+    xs: List[Int?]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Int? = [ox(10), ox(11), ox(12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k ?? -1)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Int?]()
+    !l.push(ox(10))
+    !l.push(ox(11))
+    !l.push(ox(12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k ?? -1)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [ox(10), ox(11), ox(12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k ?? -1)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(ox(10))
+    !h.xs.push(ox(11))
+    !h.xs.push(ox(12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k ?? -1)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Int?, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k ?? -1)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Int?
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [ox(10), ox(11), ox(12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Int? = [ox(10), ox(11), ox(12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v ?? -1)
+    print("OptInt", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of a `Large?` kept over each bare owner", "111\n111\n111\n111\n111\n111\nOptLarge 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Large?
+
+  obj HL
+    xs: List[Large?]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Large? = [ol(10), ol(11), ol(12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print((k ?? mkL(-1)).h)
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Large?]()
+    !l.push(ol(10))
+    !l.push(ol(11))
+    !l.push(ol(12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print((k ?? mkL(-1)).h)
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [ol(10), ol(11), ol(12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print((k ?? mkL(-1)).h)
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(ol(10))
+    !h.xs.push(ol(11))
+    !h.xs.push(ol(12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print((k ?? mkL(-1)).h)
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Large?, d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print((k ?? mkL(-1)).h)
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Large?
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [ol(10), ol(11), ol(12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Large? = [ol(10), ol(11), ol(12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print((v ?? mkL(-1)).h)
+    print("OptLarge", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view of a `Simd[Bool, 32]` kept over each bare owner", "4294967295\n4294967295\n4294967295\n4294967295\n4294967295\n4294967295\nMask 10560\ns10 s11 s12", release: true, whole: true
+  # oracle: ba accept
+  # oracle: bl accept
+  # oracle: bfa accept
+  # oracle: bfl accept
+  # oracle: bp accept
+  # oracle: bv accept
+  obj Small
+    a: Int
+
+  obj Large
+    a: Int
+    b: Int
+    c: Int
+    d: Int
+    e: Int
+    f: Int
+    g: Int
+    h: Int
+
+  type A4 = [4]Int
+
+  obj VO
+    s: ?String
+    n: Int
+
+  obj HA
+    arr: [3]Simd[Bool, 32]
+
+  obj HL
+    xs: List[Simd[Bool, 32]]
+
+  fun mkL(n: Int) -> Large
+    Large(a: n, b: n, c: n, d: n, e: n, f: n, g: n, h: n + 100)
+
+  fun ox(n: Int) -> Int?
+    n
+
+  fun ol(n: Int) -> Large?
+    mkL(n)
+
+  fun mk(n: Int) -> Simd[Bool, 32]
+    w = Simd[Int, 32].splat(n)
+    w == 11
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun ba(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return ba(ts, d - 1)
+    a: [3]Simd[Bool, 32] = [mk(10), mk(11), mk(12)]
+    k = ?a[0]
+    n = 0
+    for x in a
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.bits())
+    c
+
+  called fun bl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bl(ts, d - 1)
+    l = List[Simd[Bool, 32]]()
+    !l.push(mk(10))
+    !l.push(mk(11))
+    !l.push(mk(12))
+    k = ?l[0]
+    n = 0
+    for x in l
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.bits())
+    c
+
+  called fun bfa(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfa(ts, d - 1)
+    h = HA(arr: [mk(10), mk(11), mk(12)])
+    k = ?h.arr[0]
+    n = 0
+    for x in h.arr
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.bits())
+    c
+
+  called fun bfl(ts: ?[3]String, d: Int) -> Int
+    if d > 0
+      return bfl(ts, d - 1)
+    h = HL(xs: List())
+    !h.xs.push(mk(10))
+    !h.xs.push(mk(11))
+    !h.xs.push(mk(12))
+    k = ?h.xs[0]
+    n = 0
+    for x in h.xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.bits())
+    c
+
+  called fun bp(ts: ?[3]String, xs: [3]Simd[Bool, 32], d: Int) -> Int
+    if d > 0
+      return bp(ts, xs, d - 1)
+    k = ?xs[0]
+    n = 0
+    for x in xs
+      if n == 1
+        k = ?x
+      n += 1
+    c = clobber(10)
+    print(k.bits())
+    c
+
+  called fun bv(h: ?HA, d: Int) -> ?Simd[Bool, 32]
+    if d > 0
+      return bv(h, d - 1)
+    n = 0
+    for x in h.arr
+      if n == 1
+        return ?x
+      n += 1
+    ?h.arr[0]
+
+  sub main()
+    ts: [3]String = [String("s10"), String("s11"), String("s12")]
+    ha = HA(arr: [mk(10), mk(11), mk(12)])
+    s = ba(?ts, 3) + bl(?ts, 3) + bfa(?ts, 3) + bfl(?ts, 3)
+    pa: [3]Simd[Bool, 32] = [mk(10), mk(11), mk(12)]
+    s += bp(?ts, pa, 3)
+    v = bv(?ha, 3)
+    s += clobber(10)
+    print(v.bits())
+    print("Mask", s)
+    print(ts[0], ts[1], ts[2])
+
+test "loop view kept through a method's view over a bare owner", "2\n4\n7 6\n11\n9 8800", release: true, whole: true
+  # `best = ?b.hit()` over `for b in balls` keeps what `?b.hit()` views,
+  # the element's slot, as over `for b in ?balls`.
+  # oracle: h_list accept
+  # oracle: h_array accept
+  # oracle: h_field accept
+  # oracle: h_param accept
+  # oracle: h_through accept
+  obj Hit
+    t: Int
+
+  obj Ball
+    h: Hit
+
+    fun hit(?@) -> ?Hit from @
+      ?@h
+
+  obj Rack
+    balls: List[Ball]
+    row: [2]Ball
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun h_list(d: Int) -> Int
+    if d > 0
+      return h_list(d - 1)
+    balls = List[Ball]()
+    !balls.push(Ball(h: Hit(t: 1)))
+    !balls.push(Ball(h: Hit(t: 2)))
+    z = Hit(t: -1)
+    best: ?Hit = ?z
+    for b in balls
+      best = ?b.hit()
+    c = clobber(10)
+    print(best.t)
+    c
+
+  called fun h_array(d: Int) -> Int
+    if d > 0
+      return h_array(d - 1)
+    row: [2]Ball = [Ball(h: Hit(t: 3)), Ball(h: Hit(t: 4))]
+    z = Hit(t: -1)
+    best: ?Hit = ?z
+    for b in row
+      if b.h.t > best.t
+        best = ?b.hit()
+    c = clobber(10)
+    print(best.t)
+    c
+
+  called fun h_field(d: Int) -> Int
+    if d > 0
+      return h_field(d - 1)
+    r = Rack(balls: List(), row: [Ball(h: Hit(t: 5)), Ball(h: Hit(t: 6))])
+    !r.balls.push(Ball(h: Hit(t: 7)))
+    z = Hit(t: -1)
+    best: ?Hit = ?z
+    last: ?Hit = ?z
+    for b in r.balls
+      best = ?b.hit()
+    for b in r.row
+      last = ?b.hit()
+    c = clobber(10)
+    print(best.t, last.t)
+    c
+
+  called fun h_param(row: [2]Ball, d: Int) -> Int
+    if d > 0
+      return h_param(row, d - 1)
+    z = Hit(t: -1)
+    best: ?Hit = ?z
+    for b in row
+      best = ?b.hit()
+    c = clobber(10)
+    print(best.t)
+    c
+
+  called fun h_through(r: ?Rack, d: Int) -> ?Hit
+    if d > 0
+      return h_through(r, d - 1)
+    for b in r.row
+      if b.h.t == 9
+        return ?b.hit()
+    ?r.row[0].h
+
+  sub main()
+    r = Rack(balls: List(), row: [Ball(h: Hit(t: 8)), Ball(h: Hit(t: 9))])
+    s = h_list(3) + h_array(3) + h_field(3) + h_param([Ball(h: Hit(t: 10)), Ball(h: Hit(t: 11))], 3)
+    v = h_through(?r, 3)
+    s += clobber(10)
+    print(v.t, s)
+
+fail "loop view over a bare owner rejected where the source changes, ends, or is made", "42:3: cannot assign to `a[0]` while a read view of `a` is still in use", "50:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", "59:3: cannot change `h.xs` while a read view of it is still in use", "66:5: cannot assign to `a[1]` while a read view of `a` is still in use", "74:10: cannot move `l` while a read view of it is still in use", "84:15: cannot move `l` while a read view of it is still in use", "91:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "104:12: a view of the temporary `mkh(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkh(v)`, then `for x in t.arr`", "114:3: cannot assign to `a[0]` while a write view of `a` is still in use", "123:13: `a` is dropped here, at the end of its scope, while a read view of it is still in use", "128:12: cannot return a view of `h`, which belongs to this function", "130:4: cannot return a view of `h`, which belongs to this function", errors: 13, whole: true
+  # What stays rejected over a bare owner: a write to the source while a
+  # kept `?x` lives or in the body, a move of it in the body or while a kept
+  # `?x` lives, a source the header makes, a write loop's kept view, a
+  # source that ends before the kept view, and a view of a local returned.
+  # oracle: r_write_array_kept reject C4
+  # oracle: r_write_field_kept reject C4
+  # oracle: r_write_field_list_kept reject C4
+  # oracle: r_write_array_in_body reject C4
+  # oracle: r_move_in_body reject C1
+  # oracle: r_move_after_kept reject C4
+  # oracle: r_made_array reject C5
+  # oracle: r_made_list reject C5
+  # oracle: r_made_part reject C5
+  # oracle: r_write_loop_kept reject C4
+  # oracle: r_local_array_scope reject C5
+  # oracle: r_return_local_field reject C5
+  obj HA
+    arr: [3]Int
+
+  obj HL
+    xs: List[Int]
+
+  fun mk3(v: Int) -> [3]Int
+    [v, v, v]
+
+  fun mkl(v: Int) -> List[Int]
+    l = List[Int]()
+    !l.push(v)
+    <l
+
+  fun mkh(v: Int) -> HA
+    HA(arr: [v, v, v])
+
+  fun take(l: List[Int]) -> Int
+    l.len
+
+  sub r_write_array_kept()
+    a: [3]Int = [1, 2, 3]
+    k = ?a[0]
+    for x in a
+      k = ?x
+    a[0] = 5
+    print(k)
+
+  sub r_write_field_kept()
+    h = HA(arr: [1, 2, 3])
+    k = ?h.arr[0]
+    for x in h.arr
+      k = ?x
+    h.arr[0] = 5
+    print(k)
+
+  sub r_write_field_list_kept()
+    h = HL(xs: List())
+    !h.xs.push(1)
+    k = ?h.xs[0]
+    for x in h.xs
+      k = ?x
+    !h.xs.push(2)
+    print(k)
+
+  sub r_write_array_in_body()
+    a: [3]Int = [1, 2, 3]
+    for x in a
+      k = ?x
+      a[1] = 5
+      print(k)
+
+  sub r_move_in_body()
+    l = List[Int]()
+    !l.push(1)
+    for x in l
+      k = ?x
+      m = <l
+      print(k, m.len)
+
+  sub r_move_after_kept()
+    l = List[Int]()
+    !l.push(1)
+    z = 0
+    k = ?z
+    for x in l
+      k = ?x
+    print(take(<l))
+    print(k)
+
+  sub r_made_array(v: Int)
+    z = 0
+    k = ?z
+    for x in mk3(v)
+      k = ?x
+    print(k)
+
+  sub r_made_list(v: Int)
+    z = 0
+    k = ?z
+    for x in mkl(v)
+      k = ?x
+    print(k)
+
+  sub r_made_part(v: Int)
+    z = 0
+    k = ?z
+    for x in mkh(v).arr
+      k = ?x
+    print(k)
+
+  sub r_write_loop_kept()
+    a: [3]Int = [1, 2, 3]
+    z = 0
+    k = ?z
+    for x in !a
+      k = ?x
+    a[0] = 7
+    print(k)
+
+  sub r_local_array_scope()
+    z = 0
+    k = ?z
+    if true
+      a: [3]Int = [1, 2, 3]
+      for x in a
+        k = ?x
+    print(k)
+
+  fun r_return_local_field(v: Int) -> ?Int
+    h = HA(arr: [v, v, v])
+    for x in h.arr
+      return ?x
+    ?h.arr[0]
+
+  sub main()
+    print(1)
+
+fail "loop view over a bare owner rejected where the element is reassigned or kept bare", "28:12: cannot return a view of `x`, which belongs to this function", "35:9: a view of `x` is kept here, so it is written `?x`", "41:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", "46:5: cannot assign to `x`: it is a copy of an element of `a`; to change the elements in place, loop with `for x in !a`", errors: 4, whole: true
+  # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
+  # keeps no view of plain data, over a bare owner as over `?xs`.
+  # oracle: r_bare_return accept
+  # oracle: r_bare_keep accept
+  # oracle: r_bare_push reject C5
+  obj HA
+    arr: [3]Int
+
+  obj HL
+    xs: List[Int]
+
+  fun mk3(v: Int) -> [3]Int
+    [v, v, v]
+
+  fun mkl(v: Int) -> List[Int]
+    l = List[Int]()
+    !l.push(v)
+    <l
+
+  fun mkh(v: Int) -> HA
+    HA(arr: [v, v, v])
+
+  fun take(l: List[Int]) -> Int
+    l.len
+
+  fun r_bare_return(h: ?HA) -> ?Int
+    for x in h.arr
+      return x
+    ?h.arr[0]
+
+  sub r_bare_keep()
+    a: [3]Int = [1, 2, 3]
+    k: ?Int = ?a[0]
+    for x in a
+      k = x
+    print(k)
+
+  sub r_bare_push(out: !List[?Int])
+    a: [3]Int = [1, 2, 3]
+    for x in a
+      !out.push(x)
+
+  sub r_reassign(y: Int)
+    a: [3]Int = [1, 2, 3]
+    for x in a
+      x = y
+      k = ?x
+      print(k)
+
+  sub main()
+    print(1)
+
+test "loop view kept through a match binding of a bare owner's element", release: true, whole: true, '''
+  [5, 6]
+  [5, 6]
+  3520
+'''
+  # A view of a name a header binds of the element, `match row` then
+  # `[_, ..r] => k = ?r`, views the element's slot as `?row[1..]` does:
+  # the loop reads it where it stands, over `g` bare or `?g`.
+  # oracle: m_bare accept
+  # oracle: m_view accept
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun m_bare() -> Int
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in g
+      match row
+        [_, ..r] => k = ?r
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun m_view() -> Int
+    g = [[1, 2, 3], [4, 5, 6]]
+    z = [7]
+    k: []Int = ?z[0..]
+    for row in ?g
+      match row
+        [_, ..r] => k = ?r
+    c = clobber(10)
+    print(k)
+    c
+
+  sub main()
+    t = m_bare() + m_view()
+    print(t)
+
+test "loop view kept through an inner loop's element of a matrix", release: true, whole: true, '''
+  5
+  5
+  5 50
+  60
+  7040
+'''
+  # A view of a name an inner loop binds of the element views the slot:
+  # `for row in grid` / `for x in row` / `k = ?x` reads `row` where it
+  # stands, over `grid` and `row` bare or `?`, as `?row[1]` would.
+  # oracle: nb_bare accept
+  # oracle: nb_view accept
+  # oracle: nb_big accept
+  # oracle: nb_part accept
+  obj Big
+    a: Int
+    h: Int
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun nb_bare() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun nb_view() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in ?grid
+      for x in ?row
+        if x == 5
+          k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun nb_big() -> Int
+    z = Big(a: 0, h: 0)
+    k: ?Big = ?z
+    grid = [[Big(a: 1, h: 10), Big(a: 2, h: 20)], [Big(a: 5, h: 50), Big(a: 6, h: 60)]]
+    for row in grid
+      for x in ?row
+        if x.a == 5
+          k = ?x
+    c = clobber(10)
+    print(k.a, k.h)
+    c
+
+  called fun nb_part() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[Big(a: 1, h: 10), Big(a: 2, h: 20)], [Big(a: 5, h: 50), Big(a: 6, h: 60)]]
+    for row in ?grid
+      for x in row
+        if x.a == 6
+          k = ?x.h
+    c = clobber(10)
+    print(k)
+    c
+
+  sub main()
+    t = nb_bare() + nb_view() + nb_big() + nb_part()
+    print(t)
+
+fail "loop view through an inner loop's element rejected where the matrix changes, ends, or leaves", "25:3: cannot assign to `grid[0][0]` while a read view of `grid` is still in use", "38:9: cannot assign to `grid[0][0]` while a read view of `grid` is still in use", "51:5: cannot assign to `grid[1][1]` while a read view of `grid` is still in use", "64:3: cannot reassign `grid` while a read view of it is still in use", "77:17: `grid` is dropped here, at the end of its scope, while a read view of it is still in use", "85:14: cannot return a view of `grid`, which belongs to this function", "93:14: cannot return a view of `grid`: a parameter taken by value belongs to this function and ends with it; take `grid: ?[2][3]Int` to return a view of the caller's value", errors: 7, whole: true
+  # The inner loop's element views `grid`: every write of `grid` while
+  # `k` lives, its end, and a return of `k` are rejected, bare as `?`.
+  # oracle: r_write_after reject C4
+  # oracle: r_write_inner reject C4
+  # oracle: r_write_row reject C4
+  # oracle: r_reassign reject C4
+  # oracle: r_scope reject C5
+  # oracle: r_ret reject C5
+  # oracle: r_param_ret reject C6
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    t = 0
+    for v in buf
+      t += v
+    t + (clobber(n - 1) if n > 0 else 0)
+
+  called fun r_write_after() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    grid[0][0] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_write_inner() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+          grid[0][0] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_write_row() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+      grid[1][1] = 9
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_reassign() -> Int
+    z = 0
+    k: ?Int = ?z
+    grid = [[1, 2, 3], [4, 5, 6]]
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    grid = [[7, 7, 7], [7, 7, 7]]
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_scope(n: Int) -> Int
+    z = 0
+    k: ?Int = ?z
+    if n > 0
+      grid = [[1, 2, 3], [4, 5, 6]]
+      for row in grid
+        for x in row
+          if x == 5
+            k = ?x
+    c = clobber(10)
+    print(k)
+    c
+
+  called fun r_ret(zk: ?Int) -> ?Int from zk
+    grid = [[1, 2, 3], [4, 5, 6]]
+    k: ?Int = zk
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    k
+
+  called fun r_param_ret(grid: [2][3]Int, zk: ?Int) -> ?Int from zk
+    k: ?Int = zk
+    for row in grid
+      for x in row
+        if x == 5
+          k = ?x
+    k
+
+  sub main()
+    z = 0
+    print(r_write_after() + r_write_inner() + r_write_row() + r_reassign() + r_scope(1), r_ret(?z), r_param_ret([[1, 2, 3], [4, 5, 6]], ?z))

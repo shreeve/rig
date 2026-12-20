@@ -4608,7 +4608,9 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
         // A source reached through a name that is a read view (`for v in
         // ?r.ins` inside `for r in rs` of an `rs: ?List[R]`) is viewed as
         // that view views it, as `?r.ins[0]` is (`viewOn`, Core sentence 4).
-        const through_read = spec.source_loan == .read and viewTarget(self, self.vars.items[root]) == .read_view;
+        // So is an element a loop binds where it stands (`in_slot`): `for x
+        // in row` inside `for row in grid` views `grid`, as `?row[0]` does.
+        const through_read = spec.source_loan == .read and (viewTarget(self, self.vars.items[root]) == .read_view or self.vars.items[root].in_slot != null);
         elem_loans = if (through_read or throughBinding(self, root, on).deref) (try viewOn(self, root, on)).loans else try self.oneLoan(on);
         _ = try self.addVar(.{ .name = "", .decl = spec.source_pos, .kind = .hidden }, .{ .loans = elem_loans });
     };

@@ -173,10 +173,12 @@ fail "slice diagnostics ownership", "13:12: `w` is a write view the closure capt
   looped()
   stored()
 
-fail "slice of copy escapes", "`row` is dropped here, at the end of its scope, while a read view of it is still in use", "10:8: a read view of `row` is made here"
-  # A loop element is a copy: a slice of one points into the copy and
-  # cannot outlive it. (A read view of an array points at the array, so
-  # a slice of it may outlive the view; see
+test "slice of a loop element kept past the loop", "[3, 4]"
+  # `for row in g` reads `g` where it stands, as `for row in ?g` does
+  # (SPEC "Names a header binds": the two make the same program), so a
+  # slice of `row` is a slice of `g`'s slot and may outlive the loop while
+  # `g` lives and does not change. (A read view of an array points at the
+  # array, so a slice of it may outlive the view; see
   # test/behavior/ownership/slice_return_array_param.rig.)
 
   a = [1, 2, 3]

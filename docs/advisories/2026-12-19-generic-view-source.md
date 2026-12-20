@@ -1,0 +1,81 @@
+# Safety advisory: a generic function can return a view its signature doesn't name
+
+**Published:** 2026-12-19. **Affects:** Rig 0.3.0 through 0.7.5. **Fixed
+in:** the next release (the fix is in review). **Severity:** memory safety.
+An accepted program can read freed memory and print wrong values.
+
+## What is wrong
+
+A function's `from` (or `keeps`) clause names the parameters its result may
+view, and its callers rely on that list (CORE §3). In a generic function,
+the compiler did not check the list for a value of type `T`, when `T` itself
+is a view (such as `?String` or a slice) and is read through another
+parameter. If the clause names some parameters but leaves out the one the
+`T` came from, the program is accepted. A caller can then free that
+argument while it still uses the result:
+
+```
+fun pick[T: Copy](a: ?W[T], mk: W[T]) -> T? from a   # the T comes from mk
+  o = R(r: ?mk)
+  w = deep(?o)
+  match w.o
+    .some(x) => x
+    .nothing => none
+```
+
+The same holds when the `T` is pushed or stored through a view parameter
+such as `mk: ?W[T]`, or returned from one. It also holds for a store under a
+`keeps` clause made inside a closure that captures a local holding a view
+of the parameter:
+
+```
+h = R(r: mk)
+g = |!dst, ?h| !dst.push(h.r.v)
+g()
+```
+
+- **Affected:** 0.3.0 through 0.7.5. Older releases cannot compile the test
+  programs.
+- **What happens:** the caller reads freed memory. The sanitizer reports it
+  in a debug build, and `--release` builds printed overwritten strings and
+  stale slices.
+
+## Not affected
+
+- A function with no `from` or `keeps` clause, whose result the compiler
+  ties to every parameter.
+- A clause that names every parameter the `T` can come from.
+- A `T` instantiated as an owned type, such as `String` or `List[Int]`.
+  Such a program runs safely, but the fixed compiler checks a generic body
+  once for every `T`, so it rejects the function unless the clause names
+  the parameter. Name it now, as below.
+
+Rig's own code (std, examples, bench, loco) and Trig have no instance. Of
+319 generic signatures, 20 have a clause that leaves a parameter out, and in
+each that parameter never supplies a `T`.
+
+## What to do
+
+Upgrade when the fix ships. The compiler then rejects such a function.
+Until then, name every parameter the `T` can come from in the clause:
+`from a, mk` (or `keeps a, mk`). The compiler then checks each caller and
+rejects one that frees the argument too early.
+
+Cloning with `+x` is **not** a workaround here: when `T` is a view type,
+`+x` is still that view.
+
+## How it was found
+
+An independent review of a related fix found the first case. A sweep then
+ran 360 programs: 210 unsafe shapes and 150 safe ones next to them. 0.7.5
+and main accepted 58 of the unsafe ones; 0.3.0 through 0.7.4 accepted 68.
+The reference checker (`bin/rig-oracle`) accepted most of them too, so the
+two checkers shared the gap. The fix makes all 68 permanent tests, which the
+compiler and the reference checker must both reject.
+
+The workaround was checked on main: with the clause naming `mk`, all 58
+unsafe callers are rejected, and 58 safe callers are accepted and print the
+right values in debug and `--release` builds.
+
+This is the second advisory today; see also
+[a view of a loop over a temporary](2026-12-19-loop-temporary.md).
