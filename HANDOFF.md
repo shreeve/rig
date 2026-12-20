@@ -60,6 +60,7 @@ previous agents' private notes: what was decided is in this repository.
   - #1601, `for x in xs` binds in place like `for x in ?xs`;
   - #1600, unit tests reserve 2.5 GiB under Ripsaw;
   - #1606, the JSON guard runs again;
+  - #1593, `+` over a join lowers per branch. Its last core, on dude, needs triage: two timing cases failed under overload and passed on rerun (`concurrency-supervise.000`, `concurrency-isolate.024`). Rerun them under normal load. See the PR's comment.
   - the hint sweep and ratchet (#1580, #1588), and the advisories (#1597, #1598, #1602,
     #1603, #1605).
   See [CHANGELOG.md](CHANGELOG.md).
@@ -73,6 +74,7 @@ previous agents' private notes: what was decided is in this repository.
 - **Machines:** dude (above), the old Mac (pop), pup (x86 timing, P-core
   6 only) and burst (a billed VM; the owner decides whether it stays up),
   all on Ripsaw ([machines.md](docs/internals/process/machines.md)).
+- **burst's old cpuq worktrees** (66 GB) were deleted on 2026-12-19. Their small logs and results were kept first, in `dude:~/Data/Ripsaw/archive/burst-cpuq/` (49 MB, with the survey). Seven memory-spike commits that no ref held became `archive/m-9*-census` and `archive/unit-9*` tags.
 - **Nothing runs on a schedule.** Gates run when a change asks for them.
 
 ## Open branches
@@ -85,7 +87,6 @@ machine).
 |---|---|---|
 | `g25-held` | #1604 draft | The g25 fix. Changes requested. Work-in-progress head 3697e5cde is unbuilt. The last gated head is d9efbbef7. |
 | `item6-own` | #1596 draft | Item 6 PR B: generic flow taint. Changes requested: `taintHeld` gives up silently at depth 16, so it must be conservative. Follows #1604. |
-| `plus-lower` | #1593 | `+` over a join lowers per branch. Approved, and core green before #1601 merged. Merge when core passes on main plus it. |
 | `plus-optview` | none | `+` of an optional view clones. Approved. Left: the hint ratchet (212 to 214), then core. |
 | `plus-whole` | none | The last two `+` emit exceptions. Approved, cost neutral. Left: merge plus-optview, then core. |
 | `join-hints-2` | none | Hint fixes v13a, v13b, F2b. Left: merge main, then core. |
@@ -115,7 +116,7 @@ machine).
    run on #1604's final head still has to happen. Also left: 12 generic
    `match`-arm false rejections (a small PR), and Cell/Signal, where
    SPEC 4263 is behind the code (no hole; SPEC fix in 0.7.7).
-4. **The `+` work, if gated in time:** #1593, then plus-optview, plus-whole
+4. **The `+` work, if gated in time:** plus-optview, then plus-whole
    and join-hints-2. Otherwise 0.7.7, with the block sigils (C).
 5. **The release gates and the tag,** then Trig's pin.
 
