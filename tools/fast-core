@@ -28,7 +28,8 @@ passes then is a flake (a crash or a hang among them needs triage).
 The keys (each also names the runner, test/rig.rip, by its hash, and
 rig's settings, the RIG_ variables the runner counts):
 
-  test, bomb     the program's build key (above), src/main.zig (how `rig
+  test, bomb     the program's build key (above), src/main.zig and
+                 src/macho_seal.zig (how `rig batch build` links and `rig
                  batch run` runs a program), and the job: its expected
                  output, errors, options, seeds, environment, and its
                  program's files; a program the pack leaves out (one rig
@@ -90,7 +91,7 @@ RIG = os.path.join(ROOT, "bin", "rig")
 ORACLE = os.path.join(ROOT, "bin", "rig-oracle")
 WORK = os.path.join(ROOT, ".zig-cache", "rig-tests")
 LINUX = sys.platform.startswith("linux")
-KEY_VERSION = "fast-core 1"
+KEY_VERSION = "fast-core 2"
 
 CHECK_VERBS = {"fail", "fix", "warn", "code", "accept", "parse", "facts", "torture", "convention"}
 RUN_VERBS = {"test", "bomb"}
@@ -187,7 +188,10 @@ class Ident:
         self.rig = file_sha(RIG)
         self.oracle = file_sha(ORACLE) if os.path.exists(ORACLE) else "none"
         self.runner = file_sha(os.path.join(ROOT, "test", "rig.rip"))
-        self.main_zig = file_sha(os.path.join(ROOT, "src", "main.zig"))
+        # How `rig batch build` links and `rig batch run` runs a program:
+        # src/main.zig's, and src/macho_seal.zig's for a preempted batch
+        # on arm64 macOS.
+        self.main_zig = sha(*(file_sha(os.path.join(ROOT, "src", f)) for f in ("main.zig", "macho_seal.zig")))
         self.hints = sha(*(file_sha(os.path.join(ROOT, "test", f)) for f in ("hints.py", "hints-allow")))
         zig = os.environ.get("ZIG", "zig")
         self.zig_version = subprocess.run([zig, "version"], capture_output=True, text=True).stdout.strip()
@@ -315,6 +319,21 @@ class Cache:
         except FileNotFoundError:
             return None
 
+    def times(self):
+        """Each job's last recorded time in ms, by its id."""
+        try:
+            with open(os.path.join(self.path, "times.json")) as f:
+                return json.load(f)
+        except (FileNotFoundError, ValueError):
+            return {}
+
+    def put_times(self, ms):
+        os.makedirs(self.path, exist_ok=True)
+        tmp = os.path.join(self.path, "times.json.%d.tmp" % os.getpid())
+        with open(tmp, "w") as f:
+            json.dump(ms, f, sort_keys=True)
+        os.replace(tmp, os.path.join(self.path, "times.json"))
+
     def put(self, key, entry):
         p = self._file(key)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -387,7 +406,8 @@ def main():
     ap.add_argument("--no-build", action="store_true", help="use bin/rig and bin/rig-oracle as built")
     ap.add_argument("--dry-run", action="store_true", help="Stage A only: print what would run")
     ap.add_argument("--full", action="store_true", help="run every job, as the core does (no cache read)")
-    ap.add_argument("--chunk", type=int, default=60, help="case jobs per shard")
+    ap.add_argument("--chunk", type=int, default=200, help="at most this many jobs per shard")
+    ap.add_argument("--shard-seconds", type=float, default=90, help="about this much expected work per shard")
     ap.add_argument("--workers", type=int, default=None, help="shards submitted at once (default 4 per CPU)")
     ap.add_argument("--max-label", type=int, default=None, help="at most this many of the run's Ripsaw tasks live at once")
     ap.add_argument("--resume", action="store_true", help="keep the shard results of an earlier run of the same jobs")
@@ -412,6 +432,7 @@ def main():
             return 2
         cache_dir = os.path.join(gd.stdout.strip(), "rig-fast-cache")
     cache = Cache(cache_dir)
+    past_ms = cache.times()
     seed = a.seed if a.seed is not None else int(time.time())
     t_start = time.time()
     times = {}
@@ -584,38 +605,54 @@ def main():
             singles.append((jid, job))
         else:
             rest.append((jid, job))
-    order = sorted(singles, key=lambda e: -job_seconds(e[1]))
+    # Each shard's expected time, from the jobs' last recorded times
+    # (`times.json` in the cache) or a guess; shards hold about
+    # --shard-seconds of work, and the longest start first.
+    def est(jid, job):
+        if jid in past_ms:
+            return past_ms[jid] / 1000.0
+        v = job["verb"]
+        n = 1 + int((job.get("opts") or {}).get("seeds") or 0)
+        return n * (0.5 if v in RUN_VERBS else 1.0 if v in CHECK_VERBS else 60.0)
+
+    def chunks(entries):
+        out, part, total = [], [], 0.0
+        for e in sorted(entries, key=lambda e: -est(*e)):
+            if part and (total + est(*e) > a.shard_seconds or len(part) >= a.chunk):
+                out.append(part)
+                part, total = [], 0.0
+            part.append(e)
+            total += est(*e)
+        if part:
+            out.append(part)
+        return out
+
+    plans = []  # (expected seconds, name, entries, ripsaw args, pack to wait for)
+    for jid, job in singles:
+        v = job["verb"]
+        opts = job.get("opts") or {}
+        secs = float(opts.get("timeout") or 600) + 60
+        if v == "unit":
+            args = ripsaw("unit", secs, memory="16G", disk="512M")
+        elif v == "oracle-trig":
+            args = ripsaw("oracle-trig", secs, memory="48G", need="46G")
+        elif v in ("oracle", "matrix", "views"):
+            args = ripsaw(v, secs, memory="8G", need="1G")
+        else:
+            args = ripsaw("script", secs, memory=opts.get("memory") or "4G", need=None if opts.get("memory") else "2560M", disk=opts.get("disk"))
+        plans.append((est(jid, job), jid, [(jid, job)], args, None))
+    for k, part in enumerate(chunks(rest)):
+        plans.append((sum(est(*e) for e in part), "check-%03d" % k, part, ripsaw("check", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M"), None))
+    for d, entries in sorted(runs_by_pack.items()):
+        for k, part in enumerate(chunks(entries)):
+            name = "run-%s-%02d" % (os.path.relpath(d, os.path.join(WORK, "packs")).replace("/", "."), k)
+            plans.append((sum(est(*e) for e in part), name, part, ripsaw("run", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M"), d if d in pack_done else None))
+    plans.sort(key=lambda p: -p[0])
     with concurrent.futures.ThreadPoolExecutor(workers) as ex:
         for d in need_packs:
             tasks.append(ex.submit(submit_pack, d))
-        for jid, job in order:
-            v = job["verb"]
-            opts = job.get("opts") or {}
-            secs = float(opts.get("timeout") or 600) + 60
-            if v == "unit":
-                args = ripsaw("unit", secs, memory="16G", disk="512M")
-            elif v == "oracle-trig":
-                args = ripsaw("oracle-trig", secs, memory="48G", need="46G")
-            elif v in ("oracle", "matrix", "views"):
-                args = ripsaw(v, secs, memory="8G", need="1G")
-            else:
-                args = ripsaw("script", secs, memory=opts.get("memory") or "4G", need=None if opts.get("memory") else "2560M", disk=opts.get("disk"))
-            tasks.append(ex.submit(submit, jid, [(jid, job)], args))
-        for i in range(0, len(rest), a.chunk):
-            part = rest[i:i + a.chunk]
-            tasks.append(ex.submit(submit, "check-%03d" % (i // a.chunk), part, ripsaw("check", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M")))
-        for d, entries in sorted(runs_by_pack.items()):
-            # Slow cases (seeds, long timeouts) in smaller shards.
-            entries.sort(key=lambda e: job_seconds(e[1]))
-            k = 0
-            i = 0
-            while i < len(entries):
-                size = a.chunk if job_seconds(entries[i][1]) <= 120 else max(1, a.chunk // 10)
-                part = entries[i:i + size]
-                i += size
-                name = "run-%s-%02d" % (os.path.relpath(d, os.path.join(WORK, "packs")).replace("/", "."), k)
-                k += 1
-                tasks.append(ex.submit(submit, name, part, ripsaw("run", min(7200, sum(job_seconds(j) for _, j in part)), memory="4G", need="2560M"), after=d if d in pack_done else None))
+        for _, name, part, args, after in plans:
+            tasks.append(ex.submit(submit, name, part, args, after=after))
         for t in tasks:
             t.result()
     times["stage_b_first"] = time.time() - t_b
@@ -657,6 +694,8 @@ def main():
             if not res or not res["ok"] or res.get("flaky") or res.get("digest") != entry.get("digest"):
                 unsound.append((jid, entry, res))
     if a.record:
+        past_ms.update({j: res["ms"] for j, res in results.items() if res.get("ok") and res.get("ms")})
+        cache.put_times(past_ms)
         n = sum(1 for r in chosen if r[2] and results.get(r[0], {}).get("ok") and not results[r[0]].get("flaky"))
         log("recorded %d results in %s" % (n, cache.path))
     times["total"] = time.time() - t_start

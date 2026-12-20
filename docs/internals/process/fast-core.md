@@ -24,7 +24,9 @@ and the lead decide, and until they do, the gate rules are unchanged.
 3. **Stage B, only the misses.** A job runs when the cache holds no pass
    for its key, when it is on the always-run list, or when the canary
    picks it. The packs of the cases that run are built whole, as the
-   core builds them, in the build store.
+   core builds them, in the build store. Shards hold about 90 s of work
+   each, by the jobs' last recorded times (`times.json` in the cache),
+   and the longest start first.
 4. **Canary.** A seeded random 2% of the hits run again (`--canary`,
    `--seed`; the seed is logged). One whose result differs from the
    cached one (its verdict, or a digest of each run's status, stdout and
@@ -39,7 +41,7 @@ OS and CPU.
 
 | Job | Key |
 |---|---|
-| `test`, `bomb` (debug and release) | the program's build key, src/main.zig (how `rig batch run` runs a program), and the job: expected output and errors, options, seeds, environment, and its program's files. A program its pack leaves out (rejected, or built alone) has no key and always runs |
+| `test`, `bomb` (debug and release) | the program's build key, src/main.zig and src/macho_seal.zig (how `rig batch build` links and `rig batch run` runs a program), and the job: expected output and errors, options, seeds, environment, and its program's files. A program its pack leaves out (rejected, or built alone) has no key and always runs |
 | `fail`, `fix`, `warn`, `code`, `accept`, `parse`, `facts`, `torture` | bin/rig's hash, test/hints.py, test/hints-allow, the job: they run whenever the compiler changes |
 | scripts of test/cli | bin/rig's and bin/rig-oracle's hashes, Zig, the script, and every tracked file but those of the trees the script and its helpers never name |
 | `unit` | every tracked file but docs/, examples/, bench/, editors/, formal/, tools/, misc/, and test/{rig,cli,views,torture}/; Zig |
