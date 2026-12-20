@@ -3941,27 +3941,77 @@ fn bindsInPlace(ctx: *const SemContext, loop: Sexp) bool {
     const bound = known(ctx, ctx.symbols.items[sym].ty) orelse return false;
     if (sema.isViewType(ctx, bound)) return false;
     // A type parameter's element, whose copy depends on the instance; or
-    // plain data over a read view (`for x in xs` of a `?[3]Int`, `[]Int`,
-    // `?List[Int]`, or `?a`): `?x` views the slot, as `?xs[i]` does (SPEC
+    // plain data the loop reads where it stands (`for x in xs` of a
+    // `?[3]Int`, `[]Int`, `?List[Int]`, or of a place, bare or `?a`, the
+    // two the same program): `?x` views the slot, as `?xs[i]` does (SPEC
     // "Names a header binds"), so a body that writes `?x` reads the
     // element where it is.
     const moves = sema.moves(ctx, bound);
-    const over_view = moves == .no and (mode == .read or sema.isViewType(ctx, typeOf(ctx, source) orelse return false));
-    if (moves != .depends and !over_view) return false;
+    if (moves == .yes) return false;
     // An array the header makes is the loop's own.
     const made = if (ctx.headerOf(loop)) |how| how == .taken else !hasStorage(ctx, source) and !sema.isViewType(ctx, typeOf(ctx, source) orelse return false);
     return !made and ((moves == .depends and ctx.symbols.items[sym].flags.kept_bare) or writesViewOf(ctx, ir.For.body(loop), sym));
 }
 
-/// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`.
-/// A view the element already holds, `?x.hv` of a field `hv: ?String`, is
-/// that view forwarded, not one of the slot, as bare `x.hv` is, so the two
-/// emit the same Zig.
+/// Whether `node` writes a view of `sym` or of a part of it: `?x`, `?x.a`,
+/// or of a name a header binds of either (`match x` then `[_, ..r] =>
+/// k = ?r`, or `for y in x` then `k = ?y`), which views the slot as
+/// `?x[1..]` or `?x[i]` does. A view the element
+/// already holds, `?x.hv` of a field `hv: ?String`, is that view
+/// forwarded, not one of the slot, as bare `x.hv` is, so the two emit the
+/// same Zig.
 fn writesViewOf(ctx: *const SemContext, node: Sexp, sym: SymbolId) bool {
+    return writesViewIn(ctx, node, node, sym);
+}
+
+/// `writesViewOf` within `scope`, the innermost `if`, `while` or arm
+/// around `node`: where a name an `as` or `matches` there binds is in
+/// scope.
+fn writesViewIn(ctx: *const SemContext, scope: Sexp, node: Sexp, sym: SymbolId) bool {
     if (node != .list) return false;
     if (node.isKind(.read)) if (ctx.symbolOf(sema.pathRoot(ir.Read.operand(node)))) |s| if (s == sym and !forwardsHeldView(ctx, ir.Read.operand(node))) return true;
-    for (node.items()) |c| if (writesViewOf(ctx, c, sym)) return true;
+    const here = if (node.isKind(.@"if") or node.isKind(.@"while") or node.isKind(.arm)) node else scope;
+    // A name a header binds of `sym` (`match`, `matches`, `as`, an inner
+    // `for`'s element) is written as a view where it is in scope: its
+    // arm, its loop, or the `if` or `while` its `as` or `matches` heads.
+    // Each binding scans only that, so a wide `match` costs one pass.
+    if (patternsOf(node)) |b| if (ctx.symbolOf(sema.pathRoot(viewedPlace(b.subject)))) |s| if (s == sym) for (b.binds) |pat| {
+        const in = if (pat.isKind(.arm)) pat else if (node.isKind(.@"for")) node else here;
+        if (bindsWrittenAsView(ctx, in, pat)) return true;
+    };
+    for (node.items()) |c| if (writesViewIn(ctx, here, c, sym)) return true;
     return false;
+}
+
+/// A header's subject and the patterns that bind names of it: `match`'s
+/// arms', `matches`' pattern, an `as` name, a `for`'s element.
+fn patternsOf(node: Sexp) ?struct { subject: Sexp, binds: []const Sexp } {
+    return switch (node.kind() orelse return null) {
+        .match => .{ .subject = ir.Match.subject(node), .binds = ir.Match.arms(node) },
+        .matches => .{ .subject = ir.Matches.value(node), .binds = node.items()[2..3] },
+        .as => .{ .subject = ir.As.value(node), .binds = node.items()[2..3] },
+        .@"for" => .{ .subject = ir.For.source(node), .binds = node.items()[2..3] },
+        else => null,
+    };
+}
+
+/// Whether a name `pat` declares (a leaf of a pattern, or of an arm's
+/// pattern; an arm's guard and body declare none of them) is written as
+/// a view within `scope`.
+fn bindsWrittenAsView(ctx: *const SemContext, scope: Sexp, pat: Sexp) bool {
+    const p = if (pat.isKind(.arm)) ir.Arm.pattern(pat) else pat;
+    switch (p) {
+        .src => |leaf| {
+            const s = ctx.symbolOf(p) orelse return false;
+            const sy = ctx.symbols.items[s];
+            return sy.kind == .local and sy.decl_pos == leaf.pos and writesViewIn(ctx, scope, scope, s);
+        },
+        .list => {
+            for (p.items()) |c| if (bindsWrittenAsView(ctx, scope, c)) return true;
+            return false;
+        },
+        else => return false,
+    }
 }
 
 /// Whether a field on `path` holds a view, or an optional one: `x.hv`,

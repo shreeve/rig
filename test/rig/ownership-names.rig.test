@@ -7041,7 +7041,7 @@ fail "names h98 d_fld2", "85:3: cannot reassign `h` while a read view of `h.a` i
     showi(k)
 
 # known: 3 hand:h98/d_grid: marked `# ok`, and main rejects it
-fail "names h98 d_grid", "85:25: `row` is dropped here, at the end of its scope, while a read view of it is still in use"
+test "names h98 d_grid", "94 2\n5\n6"
   # ok
   obj P
     name: String
@@ -7397,7 +7397,7 @@ fail "names h98 d_guard", "86:3: cannot assign to `a[1]` while a read view of `a
     a[1] = 55
     showi(k)
 
-fail "names h98 d_list_arr", "87:25: `row` is dropped here, at the end of its scope, while a read view of it is still in use"
+fail "names h98 d_list_arr", "88:3: cannot reassign `l` while a read view of it is still in use"
   # bad
   type Three = [3]Int
   obj P

@@ -58,3 +58,6 @@ permanent tests, on which the compiler and the reference checker must agree.
 
 A clean sanitizer run is evidence of successful execution under the
 conditions tested. It is never proof of memory safety.
+
+See also the second advisory published the same day:
+[a generic function can return a view its signature doesn't name](2026-12-19-generic-view-source.md).
