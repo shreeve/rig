@@ -2355,6 +2355,7 @@ const Lowerer = struct {
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
+                    if (try bareLoopView(self, p, source)) |view| break :blk view;
                     if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.placeValue(p, .read, null, source);
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
@@ -2393,7 +2394,7 @@ const Lowerer = struct {
             if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
-            if (mode != .move and mode != .write and walks == .read_view and !for_use and (mode == .read or self.isViewTyped(source))) if (self.elementOf(src_ty)) |et| {
+            if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {
                 if (try self.slotElem(et, self.f.vars.items[elem])) try self.slot_elems.put(self.a, elem, {});
             };
             if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
@@ -5857,4 +5858,25 @@ fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const Va
         if (self.ctx.typeInfo(self.f.vars.items[v].ty).has_type_var) continue;
         if (std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
     };
+}
+
+/// The read view a bare `for` over a place of plain data that is no view
+/// (`for x in a` of a local `[3]Int`, or of `h.arr`) reads it through:
+/// the place is read where it stands, as `for x in ?a` reads it, the same
+/// program (Core s4; SPEC "Names a header binds"), and stays read-only
+/// while the loop walks it. Null for any other place.
+fn bareLoopView(self: *Lowerer, p: Place, source: Sexp) Error!?VarId {
+    if (!self.planned or self.isViewTyped(source)) return null;
+    if (!(try self.kinds.of(p.ty)).kind.copies()) return null;
+    return try self.viewPlace(p, .read, source, p.ty);
+}
+
+/// Whether a `for` reads what it walks where it stands, so a copy of
+/// plain data it binds is a slot that `?x` views (`slotElem`): over a
+/// read view, `?xs` or a view by type, and over a place read bare, which
+/// is the same program as `?xs` (SPEC "Names a header binds"). Not over a
+/// value the header makes, which ends with the header.
+fn readsWhereItStands(self: *Lowerer, mode: anytype, source: Sexp) bool {
+    if (mode == .read or self.isViewTyped(source)) return true;
+    return mode == .iter and !source.isKind(.@"..") and !self.madeSubject(source);
 }
