@@ -1853,10 +1853,12 @@ workers = if isRipsaw(launcher) then 4 * hostCpus().length else undefined
 # result goes to OUT as a line: `{ id, ok, reason, ms, digest }`, where
 # digest is a hash of what its runs gave (each exit status, stdout, and
 # stderr, the checkout's path written ROOT), which a canary compares.
+# The table of exact fixes (`rig check --fixes=rules`) is read once a
+# process, by whichever job needs it first, so it is no job's own run.
 digestOf = (runs) ->
   h = Bun.CryptoHasher.new('sha256')
   norm = (t) -> String(t ?? '').split(root).join('ROOT')
-  for r in runs
+  for r in runs when not (r.cmd ?? []).includes('--fixes=rules')
     h.update("#{r.code ?? 'none'}\0#{r.ended ?? ''}\0").update(norm(r.out)).update('\0').update(norm(r.err)).update('\0')
   h.digest('hex')
 
