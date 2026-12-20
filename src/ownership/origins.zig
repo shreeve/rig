@@ -696,11 +696,12 @@ pub fn recordResult(self: *Checker, v: Value, expr: Sexp) void {
     for (v.loans) |l| if (!isLocalLoan(self, l)) if (paramOf(self, l)) |i| {
         if (self.func.self_escape == null and isSelfVar(self, l.root) and !withinSelfPaths(self, l.path)) self.func.self_escape = .{ .path = l.path, .at = resultPos(self, expr, "@") orelse notes.startOf(self, expr) };
         const bit = sema.paramBit(i);
-        if (self.func.returned & bit == 0) {
-            const at = self.paramSites() catch return;
+        // Out of memory, only where the message points is lost, never
+        // the parameter's dependency.
+        if (self.func.returned & bit == 0) if (self.paramSites()) |at| {
             at.returned_at[i] = notes.startOf(self, expr);
             at.returned_by[i] = expr;
-        }
+        } else |_| {};
         self.func.returned |= bit;
     };
 }
@@ -716,15 +717,23 @@ pub fn recordStore(self: *Checker, into: VarId, loans: []const Loan, pos: u32) v
     const viewing = types.mayCarryLoan(self, held);
     if (!viewing and !generic.genericType(self, held)) return;
     for (loans) |l| if (l.root != into) if (paramOf(self, l)) |i| {
-        const bit = sema.paramBit(i);
-        if (viewing) self.func.stored_viewing |= bit;
-        if (self.func.stored & bit == 0) {
-            const at = self.paramSites() catch return;
-            at.stored_at[i] = pos;
-            at.stored_in[i] = self.vars.items[into].name;
-        }
-        self.func.stored |= bit;
+        if (viewing) self.func.stored_viewing |= sema.paramBit(i);
+        recordParamStore(self, into, i, pos);
     };
+}
+
+/// Record that the function stores parameter `i`'s loans in what
+/// parameter `into` leads to (`recordStore`, and a store a closure made
+/// here makes: `generic.closureStores`).
+pub fn recordParamStore(self: *Checker, into: VarId, i: u8, pos: u32) void {
+    const bit = sema.paramBit(i);
+    // Out of memory, only where the message points is lost, never the
+    // parameter's dependency.
+    if (self.func.stored & bit == 0) if (self.paramSites()) |at| {
+        at.stored_at[i] = pos;
+        at.stored_in[i] = self.vars.items[into].name;
+    } else |_| {};
+    self.func.stored |= bit;
 }
 
 /// `net.timeout`, when `leaf` is a read of a group's field that the
@@ -798,7 +807,7 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                     } else {
                         // A result whose only views come through a type
                         // parameter holds none once its bounds give `Owned`.
-                        const owned = if (via_generic & bit != 0 or generic.genericType(self, self.func.ret_ty)) try generic.ownedAlternative(self, items[i]) else null;
+                        const owned = if (via_generic & bit != 0 or generic.genericType(self, self.func.ret_ty)) try generic.ownedAlternative(self, items[i], self.func.ret_ty) else null;
                         try notes.note(self, notes.startOf(self, d.returns), "say so: `-> {s} from {s}`, or return a view of what it names only{s}", .{ notes.spanText(self, d.returns), all, owned orelse "" });
                     }
                 }
@@ -811,7 +820,7 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                 // A view parameter is kept only where `keeps` names it.
                 const into = (try self.paramSites()).stored_in[i];
                 const kept = try paramList(self, items, (o.stores & o.viewed) | (self.func.stored & o.viewed), false, .nil);
-                const owned = if (self.func.stored_viewing & bit == 0) try generic.ownedAlternative(self, items[i]) else null;
+                const owned = if (self.func.stored_viewing & bit == 0) try generic.ownedAlternative(self, items[i], paramTypeNamed(self, items, into)) else null;
                 try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` in `{s}`, which its caller reaches, but its signature does not keep `{s}`; say so: `keeps {s}`{s}", .{ what, pname, into, named.clause, kept, owned orelse "" });
             } else try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` where its caller can reach it, but a call of it keeps no view of `{s}`: its type cannot hold what the write parameters hold", .{ what, pname, pname });
         }
@@ -910,4 +919,14 @@ pub fn appendListName(self: *Checker, out: *std.ArrayList(u8), item: []const u8,
     if (quoted) try out.append(self.arena(), '`');
     try out.appendSlice(self.arena(), item);
     if (quoted) try out.append(self.arena(), '`');
+}
+
+/// The type of the parameter of `items` named `name`, where a store
+/// put what the hint's `Owned` alternative is about (`checkOrigins`).
+fn paramTypeNamed(self: *Checker, items: []const Sexp, name: []const u8) ?TypeId {
+    for (items) |p| {
+        const pn = sema.paramNameNode(p) orelse continue;
+        if (std.mem.eql(u8, types.text(self, pn), name)) return types.symType(self, pn);
+    }
+    return null;
 }

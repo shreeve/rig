@@ -132,12 +132,29 @@ many locals, calls or holders the view passes through (CORE sentence 7).
     7 such bodies the compiler accepts: Pairs.upd ×4, Pair.upd,
     Pairs.mk, and poke. Those are the same 7 as #1596's oracle WIP.
 
+- **Compiler, closures** (`generic.storeCapturedT`, called where
+  `transfer.walkLambda` makes a closure). A closure whose write capture
+  leads to a parameter holding `T`s (`|!dst, ?h|`, `dst: !List[T]`) may
+  store there any `T` it reads through its other captures that hold
+  `T`s. Each parameter those captures reach, through any number of
+  locals (`h = R(r: mk)`), is stored in it: the same walk as
+  `taintHeld`, done where the closure is made, as the making already
+  stores what the captures view for a non-generic body. The fresh review
+  of #1604 found this route open (its F1, 6 programs accepted from 0.3.0
+  on, each reading freed memory); the oracle already rejected all 6.
+
 **The compiler's hint** offers two fixes, the general one first: name
 `mk` (`from a, mk`, `keeps a, mk`), or "if `T` never holds a view, add
 `Owned` to its bounds: `[T: Clone + Owned]`".
 - The second is offered only where it fixes the error: a result whose
   type holds views only through a type parameter (`T?`), or a store into
   a place whose type does (`List[T]`, `FnCtx.stored_viewing`).
+- It names the one type parameter both the left-out parameter's type and
+  the result's or destination's type reach: `B` for `p.second` of a
+  `p: ?Pair[A, B]`, never `A`. Where there is not exactly one, it offers
+  only the first fix. A first version named the first type parameter of
+  the parameter's type (OpenCode's and the review's F2), and following
+  it did not compile.
 - Both compile where offered. On the 58 owned-`T` cases, naming `mk`
   builds all 58 and runs them right, and so does adding `Owned`, under
   the sanitizer and in `--release`. A caller whose `T` is `?String` is
@@ -277,11 +294,12 @@ rejected them (C6), a DIFF no test held. The fix rejects all 8 in both
 checkers, and the `Int` instance too; naming `p` builds it and runs it
 right.
 
-**Pinned:** test/rig/ownership-generic-held.rig.test, 419 cases: 231
+**Pinned:** test/rig/ownership-generic-held.rig.test, 447 cases: 252
 `fail` (the 68 hits, the 58 `+x` spellings, the 93 extra, the audit's 8
-and their 4 `Int` instances) and 188 `test` (the 75 safe neighbours, the
-58 named owned `T`s, the 45 safe extra, the 6 safe instances, the 4
-named `Int` copies). The oracle's rejections of them are in
+and their 4 `Int` instances, the review's 6 closure stores and 8
+neighbours, 7 hint cases) and 195 `test` (the 75 safe neighbours, the 58
+named owned `T`s, the 45 safe extra, the 6 safe instances, the 4 named
+`Int` copies, the 7 hints applied). The oracle's rejections of them are in
 test/oracle/rejections.
 
 **The allowlists.** The oracle now rejects 42 bodies the compiler

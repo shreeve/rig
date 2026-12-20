@@ -27878,3 +27878,585 @@ test "generic held g25 audit deep17 copy named int", "7\n0", release: true, whol
     w = W(v: 99, n: 0)
     print(r)
     print(w.n)
+
+# The review of #1604 (2026-12-19, g25/review1604/): a store made inside
+# a closure that reads a `T` through a captured local holder (`g =
+# |!dst, ?h| !dst.push(h.r.v)` with `h = R(r: mk)`), through a chain of
+# holders, a List of views, a closure passed on, or a method's `@`: each
+# was accepted from 0.3.0 on and read freed memory. Making such a closure
+# stores in what its write captures lead to every parameter its other
+# captures reach. Beside them, the neighbours the review found rejected:
+# returns through a closure, a direct `?mk` capture, a `+x` capture, and
+# the same bodies without generics.
+
+fail "generic held g25 review a12e closure capture store", "9:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    h = R(r: mk)
+    g = |!dst, ?h| !dst.push(h.r.v)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12g closure local x", "9:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    h = R(r: mk)
+    g = |!dst, ?h|
+      x = h.r.v
+      !dst.push(x)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12n closure holder chain", "13:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  obj R2[T]
+    q: ?R[T]
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    h = R(r: mk)
+    k = R2(q: ?h)
+    g = |!dst, ?k| !dst.push(k.q.r.v)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12o closure list of views", "7:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    hs: List[?W[T]] = List()
+    !hs.push(mk)
+    g = |!dst, ?hs| !dst.push(hs[0].v)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12p closure passed", "12:12: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  sub run[T](f: ?sub())
+    f()
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    h = R(r: mk)
+    run[T](|!dst, ?h| !dst.push(h.r.v))
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12q method closure self", "12:11: `set` stores a view of `mk` in `@`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  obj Box[T: Copy]
+    v: T
+
+    sub set(!@, a: ?W[T], mk: ?W[T]) keeps a
+      h = R(r: mk)
+      g = |!@, ?h| @v = h.r.v
+      g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    s0 = String("0000000000000000000000000000000000000000")
+    b = Box(v: ?s0)
+    !b.set(?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(b.v)
+    print(j)
+
+fail "generic held g25 review a03b closure local", "10:3: `pick` returns a view of `mk`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  fun pick[T: Copy](a: ?W[T], mk: ?W[T]) -> T from a
+    h = R(r: mk)
+    f = |?h| h.r.v
+    f()
+
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    r = pick(?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(r)
+    print(j)
+
+fail "generic held g25 review a03c closure list return", "8:3: `pick` returns a view of `mk`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  fun pick[T: Copy](a: ?W[T], mk: ?W[T]) -> T from a
+    hs: List[?W[T]] = List()
+    !hs.push(mk)
+    g = |?hs| hs[0].v
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    r = pick(?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(r)
+    print(j)
+
+fail "generic held g25 review a03d closure holder chain return", "14:3: `pick` returns a view of `mk`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  obj R2[T]
+    q: ?R[T]
+
+  fun pick[T: Copy](a: ?W[T], mk: ?W[T]) -> T from a
+    h = R(r: mk)
+    k = R2(q: ?h)
+    g = |?k| k.q.r.v
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    r = pick(?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(r)
+    print(j)
+
+fail "generic held g25 review a12f closure param store", "9:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+
+    g = |!dst, ?mk| !dst.push(mk.v)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12h closure self store", "8:11: `set` stores a view of `mk` in `@`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj Box[T: Copy]
+    v: T
+
+    sub set(!@, a: ?W[T], mk: ?W[T]) keeps a
+      g = |!@, ?mk| @v = mk.v
+      g()
+
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    s0 = String("0000000000000000000000000000000000000000")
+    b = Box(v: ?s0)
+    !b.set(?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(b.v)
+    print(j)
+
+fail "generic held g25 review a12i closure nongeneric", "5:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`", errors: 1, release: true, whole: true
+  obj W
+    v: ?String
+
+  sub put(dst: !List[?String], a: ?W, mk: ?W) keeps a
+    g = |!dst, ?mk| !dst.push(mk.v)
+    g()
+
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12j closure holder nongeneric", "9:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`", errors: 1, release: true, whole: true
+  obj W
+    v: ?String
+
+  obj R
+    r: ?W
+
+  sub put(dst: !List[?String], a: ?W, mk: ?W) keeps a
+    h = R(r: mk)
+    g = |!dst, ?h| !dst.push(h.r.v)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+fail "generic held g25 review a12k closure capture x", "10:9: `put` stores a view of `mk` in `dst`, which its caller reaches, but its signature does not keep `mk`; say so: `keeps a, mk`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+
+  obj R[T]
+    r: ?W[T]
+
+  sub put[T: Copy](dst: !List[T], a: ?W[T], mk: ?W[T]) keeps a
+    h = R(r: mk)
+    x = h.r.v
+    g = |!dst, +x| !dst.push(x)
+    g()
+  sub main()
+    sa = String("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    a = W(v: ?sa)
+    sm = String("mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm")
+    m = W(v: ?sm)
+    xs: List[?String] = List()
+    put(!xs, ?a, ?m)
+    <m
+    <sm
+    j = String("XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX")
+    print(xs[0])
+    print(j)
+
+
+# The `Owned` alternative names the type parameter the leaked value's type
+# reaches (`B` for `p.second` of a `?Pair[A, B]`), and the hint applied
+# builds and runs.
+
+fail "generic held g25 hint pair", "10:3: `pick` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  obj R[A, B]
+    r: ?Pair[A, B]
+
+  fun pick[A: Copy, B: Copy](a: ?Pair[A, B], p: ?Pair[A, B]) -> B from a
+    h = R(r: p)
+    h.r.second
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    r = pick(?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(r)
+
+test "generic held g25 hint pair owned B", "4", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  obj R[A, B]
+    r: ?Pair[A, B]
+
+  fun pick[A: Copy, B: Copy + Owned](a: ?Pair[A, B], p: ?Pair[A, B]) -> B from a
+    h = R(r: p)
+    h.r.second
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    r = pick(?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(r)
+
+fail "generic held g25 hint pair direct", "6:3: `pick` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy, B: Copy](a: ?Pair[A, B], p: ?Pair[A, B]) -> B from a
+    p.second
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    r = pick(?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(r)
+
+test "generic held g25 hint pair direct owned B", "4", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy, B: Copy + Owned](a: ?Pair[A, B], p: ?Pair[A, B]) -> B from a
+    p.second
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    r = pick(?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(r)
+
+fail "generic held g25 hint pair store", "10:3: `put` stores a view of `p` in `dst`, which its caller reaches, but its signature does not keep `p`; say so: `keeps a, p`; or, if `B` never holds a view, add `Owned` to its bounds: `[B: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  obj R[A, B]
+    r: ?Pair[A, B]
+
+  sub put[A: Copy, B: Copy](dst: !List[B], a: ?Pair[A, B], p: ?Pair[A, B]) keeps a
+    h = R(r: p)
+    !dst.push(h.r.second)
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    xs: List[Int] = List()
+    put(!xs, ?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(xs[0])
+
+test "generic held g25 hint pair store owned B", "4", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  obj R[A, B]
+    r: ?Pair[A, B]
+
+  sub put[A: Copy, B: Copy + Owned](dst: !List[B], a: ?Pair[A, B], p: ?Pair[A, B]) keeps a
+    h = R(r: p)
+    !dst.push(h.r.second)
+
+  sub main()
+    a = Pair(first: 1, second: 2)
+    m = Pair(first: 3, second: 4)
+    xs: List[Int] = List()
+    put(!xs, ?a, ?m)
+    m = Pair(first: 5, second: 6)
+    print(xs[0])
+
+fail "generic held g25 hint ret second", "6:3: `pick` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy, B: Copy](a: ?B, p: ?Pair[A, B]) -> B from a
+    p.second
+
+  sub main()
+    s = String("x")
+    t = String("y")
+    q = Pair(first: 1, second: ?t)
+    print(pick(?s, ?q))
+
+test "generic held g25 hint ret second owned", "4", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy, B: Copy + Owned](a: ?B, p: ?Pair[A, B]) -> B from a
+    p.second
+
+  sub main()
+    s = 7
+    q = Pair(first: 1, second: 4)
+    print(pick(?s, ?q))
+
+fail "generic held g25 hint ret first", "6:3: `pick` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy, B: Copy](a: ?A, p: ?Pair[A, B]) -> A from a
+    p.first
+
+  sub main()
+    s = String("x")
+    t = String("y")
+    q = Pair(first: ?t, second: 1)
+    print(pick(?s, ?q))
+
+test "generic held g25 hint ret first owned", "3", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  fun pick[A: Copy + Owned, B: Copy](a: ?A, p: ?Pair[A, B]) -> A from a
+    p.first
+
+  sub main()
+    s = 7
+    q = Pair(first: 3, second: 1)
+    print(pick(?s, ?q))
+
+fail "generic held g25 hint three", "7:3: `pick` returns a view of `t`, but its signature says it views only `x`", errors: 1, release: true, whole: true
+  obj Tri[A, B, C]
+    a: A
+    b: B
+    c: C
+
+  fun pick[A: Copy, B: Copy, C: Copy](x: ?C, t: ?Tri[A, B, C]) -> C from x
+    t.c
+
+  sub main()
+    s = String("x")
+    u = String("y")
+    q = Tri(a: 1, b: 2, c: ?u)
+    print(pick(?s, ?q))
+
+test "generic held g25 hint three owned", "5", release: true, whole: true
+  obj Tri[A, B, C]
+    a: A
+    b: B
+    c: C
+
+  fun pick[A: Copy, B: Copy, C: Copy + Owned](x: ?C, t: ?Tri[A, B, C]) -> C from x
+    t.c
+
+  sub main()
+    s = 7
+    q = Tri(a: 1, b: 2, c: 5)
+    print(pick(?s, ?q))
+
+fail "generic held g25 hint keeps second", "6:3: `put` stores a view of `p` in `out`, which its caller reaches, but its signature does not keep `p`; say so: `keeps a, p`; or, if `B` never holds a view, add `Owned` to its bounds: `[B: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  sub put[A: Copy, B: Copy](out: !List[B], a: ?B, p: ?Pair[A, B]) keeps a
+    !out.push(p.second)
+
+  sub main()
+    s = String("x")
+    t = String("y")
+    q = Pair(first: 1, second: ?t)
+    xs: List[?String] = List()
+    put(!xs, ?s, ?q)
+    print(xs.len)
+
+test "generic held g25 hint keeps second owned", "6", release: true, whole: true
+  obj Pair[A, B]
+    first: A
+    second: B
+
+  sub put[A: Copy, B: Copy + Owned](out: !List[B], a: ?B, p: ?Pair[A, B]) keeps a
+    !out.push(p.second)
+
+  sub main()
+    s = 7
+    q = Pair(first: 1, second: 6)
+    xs: List[Int] = List()
+    put(!xs, ?s, ?q)
+    print(xs[0])

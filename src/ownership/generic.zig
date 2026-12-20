@@ -519,6 +519,13 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
     if (!holdsGeneric(self, types.pointee(self, self.vars.items[id].ty))) return;
     if (depth > 16) return notes.tooComplex(self, pos, "store");
     const c = self.vars.items[id];
+    // In a closure, a parameter of the function around it, reached
+    // through a write capture: that function stores there whatever this
+    // body's values of type parameters' types came from (`closureStores`).
+    if (c.kind == .param and self.func.in_closure and id < self.func.closure_base) {
+        try self.func.outer_t_stores.append(self.arena(), .{ .into = id, .pos = pos });
+        return;
+    }
     if (c.kind == .param and c.ref != .none) {
         // The caller's value outlives this function's own values, as
         // for any type (`absorbLoans`): a call through a bound that
@@ -653,59 +660,132 @@ fn taintParam(self: *Checker, l: Loan, i: u8) void {
 /// `root` is read out of what `root` holds: each parameter that `root`
 /// views, itself or through the locals its loans are on, any number of
 /// them (`o = R(r: ?mk)`, then `deep(?o)`), may be returned or stored
-/// wherever such a value is (Core sentence 7). Each local is walked once;
-/// where the walk cannot be made, every parameter is.
+/// wherever such a value is (Core sentence 7). Where the walk cannot be
+/// made, every parameter is.
 fn taintHeld(self: *Checker, root: VarId) void {
+    const Taint = struct {
+        c: *Checker,
+        fn param(t: @This(), h: Loan, i: u8) void {
+            taintParam(t.c, h, i);
+        }
+        fn outer(t: @This(), id: VarId) void {
+            noteOuter(t.c, &t.c.func, id);
+        }
+    };
+    if (!walkHeld(self, &.{root}, Taint{ .c = self })) {
+        taintEveryParam(self);
+        self.func.outer_t_all = true;
+    }
+}
+
+/// In a closure, enclosing parameter `id` reached by a value of a type
+/// parameter's type read here (`FnCtx.outer_t_params`); all of them
+/// where it cannot be listed.
+fn noteOuter(self: *Checker, f: *state.FnCtx, id: VarId) void {
+    if (std.mem.findScalar(VarId, f.outer_t_params.items, id) != null) return;
+    f.outer_t_params.append(self.arena(), id) catch {
+        f.outer_t_all = true;
+    };
+}
+
+/// The walk of what locals hold (`taintHeld`): from `roots`, each local
+/// once, through the loans each one's flow holds, calling `visit.param`
+/// for each loan on a parameter and, in a closure, `visit.outer` for
+/// each parameter of the function around it. False where the walk could
+/// not be made (out of memory), which the caller answers by taking
+/// every parameter.
+fn walkHeld(self: *Checker, roots: []const VarId, visit: anytype) bool {
     const n = self.vars.items.len;
     const a = self.arena();
-    var seen = std.DynamicBitSetUnmanaged.initEmpty(a, n) catch return taintEveryParam(self);
+    var seen = std.DynamicBitSetUnmanaged.initEmpty(a, n) catch return false;
     var work: std.ArrayList(VarId) = .empty;
-    work.append(a, root) catch return taintEveryParam(self);
-    seen.set(root);
+    for (roots) |r| if (r < n and !seen.isSet(r)) {
+        seen.set(r);
+        work.append(a, r) catch return false;
+    };
     while (work.pop()) |id| {
+        // In a closure, a parameter of the function around it: what it
+        // views is that function's caller's (`closureStores`).
+        if (self.func.in_closure and id < self.func.closure_base and self.vars.items[id].kind == .param) {
+            visit.outer(id);
+            continue;
+        }
         if (id >= self.flows.items.len) continue;
         for (self.flows.items[id].loans) |h| {
             if (h.root >= n or seen.isSet(h.root)) continue;
             if (origins.paramOf(self, h)) |i| {
-                taintParam(self, h, i);
+                visit.param(h, i);
                 continue;
             }
             seen.set(h.root);
-            work.append(a, h.root) catch return taintEveryParam(self);
+            work.append(a, h.root) catch return false;
         }
     }
+    return true;
+}
+
+/// Where a closure is made, what its body (`inner`) read and stored as
+/// values of type parameters' types becomes the enclosing function's:
+/// each enclosing parameter such a value was read through
+/// (`outer_t_params`), any number of locals away (`h = R(r: mk)`, then
+/// `|!dst, ?h| !dst.push(h.r.v)`), is stored in each enclosing parameter
+/// one was stored in through a write capture (Core sentence 7). As in a
+/// function's own body, which value went where is not tracked: a body
+/// that reads a `T` through `mk` and stores any `T` in `dst` stores
+/// `mk` there. A closure inside a closure passes both on.
+pub fn closureStores(self: *Checker, inner: *const state.FnCtx) Error!void {
+    if (inner.outer_t_stores.items.len == 0) return;
+    if (inner.outer_t_params.items.len == 0 and !inner.outer_t_all) return;
+    for (inner.outer_t_stores.items) |s| {
+        if (self.func.in_closure and s.into < self.func.closure_base) {
+            try self.func.outer_t_stores.append(self.arena(), s);
+            continue;
+        }
+        const into_index = self.vars.items[s.into].param_index;
+        for (self.vars.items[0..@min(inner.closure_base, self.vars.items.len)], 0..) |v, id| {
+            if (v.kind != .param or id == s.into) continue;
+            if (!inner.outer_t_all and std.mem.findScalar(VarId, inner.outer_t_params.items, @intCast(id)) == null) continue;
+            if (self.func.in_closure and id < self.func.closure_base) {
+                noteOuter(self, &self.func, @intCast(id));
+                continue;
+            }
+            const i = v.param_index orelse continue;
+            if (into_index != null and into_index.? == i) continue;
+            origins.recordParamStore(self, s.into, i, s.pos);
+        }
+    }
+    // Passed on to a closure around this one, but nothing it reads.
+    if (self.func.in_closure and inner.outer_t_all) self.func.outer_t_all = true;
 }
 
 /// The second fix for a clause that leaves out parameter `param`,
-/// whose views reach a returned or stored value only through a type
-/// parameter its type holds (`taintHeld`): bounding that parameter
-/// `Owned`, which holds only where no instance is a view, so the hint
-/// says so (SPEC "Generic bodies": with `T: Owned` neither counts).
-/// Null when the parameter's type reaches no such type parameter.
-pub fn ownedAlternative(self: *Checker, param: Sexp) Error!?[]const u8 {
+/// whose views reach a returned or stored value of type `dest` only
+/// through a type parameter: bounding that parameter `Owned`, which
+/// holds only where no instance is a view, so the hint says so (SPEC
+/// "Generic bodies": with `T: Owned` neither counts). Null unless
+/// exactly one such parameter is reached by both `param`'s type and
+/// `dest` (`p: ?Pair[A, B]` returned as `p.second: B` names `B`, never
+/// `A`), so that following the hint compiles.
+pub fn ownedAlternative(self: *Checker, param: Sexp, dest: ?TypeId) Error!?[]const u8 {
     const ctx = self.sema;
     const pn = sema.paramNameNode(param) orelse return null;
-    const sym = unownedParamOf(ctx, types.symType(self, pn) orelse return null) orelse return null;
+    const from_ty = types.symType(self, pn) orelse return null;
+    const to_ty = dest orelse return null;
+    var from: std.ArrayList(sema.SymbolId) = .empty;
+    var to: std.ArrayList(sema.SymbolId) = .empty;
+    try sema.reachedTypeVars(ctx, from_ty, &from, self.arena());
+    try sema.reachedTypeVars(ctx, to_ty, &to, self.arena());
+    var found: ?sema.Symbol = null;
+    for (to.items) |id| {
+        if (std.mem.findScalar(sema.SymbolId, from.items, id) == null) continue;
+        const sym = sema.symbolAt(ctx, ctx.ref(id)).*;
+        if (sym.flags.set_param or sema.boundOwned(ctx, sym)) continue;
+        if (found != null) return null;
+        found = sym;
+    }
+    const sym = found orelse return null;
     const bounds = try sema.formatBounds(ctx, self.arena(), sym, .Owned);
     return try std.fmt.allocPrint(self.arena(), "; or, if `{s}` never holds a view, add `Owned` to its bounds: `[{s}: {s}]`", .{ sym.name, sym.name, bounds });
-}
-
-/// The first type parameter `ty` holds that may hold a view in an
-/// instance (`sema.holdsUnownedParam`).
-fn unownedParamOf(ctx: *const sema.SemContext, ty: TypeId) ?sema.Symbol {
-    if (!ctx.typeInfo(ty).has_type_var) return null;
-    const t = ctx.types.get(ty);
-    switch (t) {
-        .type_var => |id| {
-            const sym = sema.symbolAt(ctx, id).*;
-            return if (!sym.flags.set_param and !sema.boundOwned(ctx, sym)) sym else null;
-        },
-        .function, .ct_param => return null,
-        else => {},
-    }
-    var it: sema.TypeChildren = .{ .ty = t };
-    while (it.next()) |c| if (unownedParamOf(ctx, c)) |sym| return sym;
-    return null;
 }
 
 /// `taintHeld` with no walk: every parameter.
