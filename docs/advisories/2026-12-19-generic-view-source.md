@@ -77,5 +77,11 @@ The workaround was checked on main: with the clause naming `mk`, all 58
 unsafe callers are rejected, and 58 safe callers are accepted and print the
 right values in debug and `--release` builds.
 
+**Still under investigation (2026-12-19):** a later sweep of closures
+found more programs of this kind: a generic function whose closure stores a
+captured view, or that passes the closure on or calls it through another
+function. They are in the same releases. The workaround above has been checked
+on six of them, not yet on all. This advisory will be updated.
+
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
