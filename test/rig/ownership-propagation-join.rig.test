@@ -1687,9 +1687,9 @@ test "a `catch` handler that never returns is no leaf", "oh", release: true
     k = ?(find(?rs, 0) catch die()).name
     print(k)
 
-# `+` over a join is `+` on each leaf (CORE §3): the value it gives is
-# cloned, the made one a temporary of its statement.
-code "`+` over a mixed join clones the value it gives", "var x = rig.cloneValue(&((if (c) a else rig.keep(&__rig_tmp_1, &__rig_tmp_1_live, rig.rt(mk())).*)));"
+# `+` over a join is `+` on each leaf (CORE §3): the leaf chosen is
+# cloned in its branch, the made one a temporary of its statement.
+code "`+` over a mixed join clones the value it gives", "var x = if (c) rig.cloneValue(&(a)) else rig.cloneValue(&(rig.keep(&__rig_tmp_1, &__rig_tmp_1_live, rig.rt(mk())).*));"
   obj P
     name: String
 
@@ -1718,7 +1718,7 @@ test "`+` over a mixed join, both branches", "made ay\nay ay", release: true
     show(false)
     show(true)
 
-code "`+` of a part of a made value clones the part", "var k = rig.cloneValue(&((rig.some((__rig_tmp_1).o) orelse d)));"
+code "`+` of a part of a made value clones the part", "var k = (rig.some(rig.cloneValue(&((__rig_tmp_1).o))) orelse rig.cloneValue(&(d)));"
   obj R
     name: String
 
@@ -1810,7 +1810,8 @@ fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+x` 
 
 # h18c: `+` over made values that hold views clones a temporary that
 # holds the views, rejected as on main (an open Low: accepting it is
-# additive, later).
+# additive, later). A statement rejected as written keeps its `+` whole,
+# so the message is main's.
 fail "`+` over made values that hold views is a temporary's view (h18c)", "a view of the temporary `mkq(?t) if c else mkq(?u)` outlives its statement, which drops it; bind the value to a name first"
   obj Q
     s: ?String
@@ -1825,6 +1826,77 @@ fail "`+` over made values that hold views is a temporary's view (h18c)", "a vie
     c = t.len < 5
     k = +(mkq(?t) if c else mkq(?u))
     print(k.s)
+
+# A statement rejected as written keeps its `+J` whole: its messages
+# are the whole form's, and quote the `+` (review M1).
+fail "rejected `+J`: a header's temporary quotes the `+`", "bind `+(a if c else mk(\"q\"))` to a name first"
+  obj P
+    name: String
+
+  fun mk(t: ?String) -> P
+    P(name: +t)
+
+  sub main()
+    a = P(name: String("a"))
+    c = a.name.len > 5
+    match (+(a if c else mk("q"))).name.len
+      1 => print("one")
+      _ => print("other")
+
+fail "rejected `+J`: a view of it quotes the `+`", "a view of the temporary `+(a if c else b)` outlives its statement, which drops it; bind the value to a name first"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    k = ?(+(a if c else b)).name
+    print(k)
+
+fail "rejected `+J`: a view of the whole `+J` quotes the `+`", "a view of the temporary `+(a if c else b)` outlives its statement, which drops it; bind the value to a name first"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    k = ?(+(a if c else b))
+    print(k.name)
+
+fail "rejected `+J`: a method on a temporary is one error, with the `+`", "a view of the temporary `+(?s if c else ?a.name)` outlives its statement, which drops it; bind the value to a name first", errors: 1
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    c = a.name.len > 5
+    s = String("s")
+    x = (+(?s if c else ?a.name)).trim()
+    print(x)
+
+# h18c's fix compiles: each temporary bound to a name first, or the
+# join, before the `+`.
+test "h18c's fix: bind the temporaries to names first", "tee\nyou", release: true
+  obj Q
+    s: ?String
+    name: String
+
+  fun mkq(s: ?String) -> Q from s
+    Q(s: s, name: String("q"))
+
+  sub main()
+    t = String("tee")
+    u = String("you")
+    c = t.len < 5
+    mt = mkq(?t)
+    mu = mkq(?u)
+    k = +(mt if c else mu)
+    print(k.s)
+    v = mkq(?t) if not c else mkq(?u)
+    j = +v
+    print(j.s)
 
 # Each "drop the `+`" fix compiles, and each value made drops once.
 test "the fixes that drop the `+` compile, each value dropped once", ''', release: true
@@ -3395,10 +3467,214 @@ test "exactly once: `e?`, bare, `?` and `+`, used and kept", ''', release: true
       print("view", viewed(?some if s else ?nothing) ?? -1)
       print("copy", cloned(?somq if s else ?noq, s) ?? -1)
 
-# The clone is made once, of the value chosen: around the `if` for the
-# whole spelling (and "`+` over a mixed join clones the value it gives",
-# above), inside each branch for the per-branch one.
-code "exactly once: `+` over a whole `if` value clones the value chosen", "var j = rig.cloneValue(&((if (c) a else b)));"
+# `+` over a join is `+` on each leaf (CORE §3), so the whole spelling
+# and the per-leaf one are one program: nested joins, `else if`, `??`
+# chained, an early `return` and a call that never returns as leaves
+# (no `+` on them), an optional result with `none` (no `+`), and a made
+# leaf, cloned as written on it. Each made value drops once (`P`), each
+# leaf runs once, only when chosen, and every clone is dropped once
+# (the sanitizer, and test/cli/plus_join_emit.sh for the emitted Zig).
+test "exactly once: `+` over nested joins, `else if`, early returns, optional results, never-returning leaves", ''', release: true
+  c true d true
+  eval qa
+  nested qa
+  eval qa
+  else if qa
+  kept so
+  early so
+  make? m
+  opt m
+  got so
+  unwrapped so
+  chained so
+  eval qa
+  never qa
+  c true d false
+  eval qb
+  nested qb
+  eval qb
+  else if qb
+  kept so
+  early so
+  make? m
+  opt none
+  unwrapped none
+  eval qb
+  chained qb
+  eval qa
+  never qa
+  c false d true
+  make n
+  nested n
+  make n
+  else if n
+  make r
+  early r
+  opt none
+  got so
+  unwrapped so
+  chained so
+  eval qa
+  never qa
+  c false d false
+  make n
+  nested n
+  make n
+  else if n
+  make r
+  early r
+  opt none
+  unwrapped none
+  chained so
+  eval qa
+  never qa
+'''
+  obj Q
+    name: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  fun mkqo(t: ?String, ok: Bool) -> Q?
+    print("make?", t)
+    return none if not ok
+    Q(name: +t)
+
+  fun die() -> Never
+    panic("die")
+
+  fun nested(qa: ?Q, qb: ?Q, c: Bool, d: Bool) -> Q
+    +((seeq(qa) if d else seeq(qb)) if c else mkq("n"))
+
+  fun elseif(qa: ?Q, qb: ?Q, c: Bool, d: Bool) -> Q
+    +(seeq(qa) if c and d else seeq(qb) if c else mkq("n"))
+
+  fun early(o: ?(Q?)) -> Q
+    j = +(o ?? return mkq("r"))
+    print("kept", j.name)
+    j
+
+  fun opt(c: Bool, d: Bool) -> Q?
+    +(mkqo("m", d) if c else none)
+
+  fun unwrap(o: ?(Q?)) -> Q?
+    x = +(o?)
+    print("got", x.name)
+    x
+
+  fun chained(o: ?(Q?), p: ?(Q?), qb: ?Q) -> Q
+    +(o ?? p ?? seeq(qb))
+
+  fun never(qa: ?Q, c: Bool) -> Q
+    +(seeq(qa) if c else die())
+
+  sub main()
+    qa = Q(name: String("qa"))
+    qb = Q(name: String("qb"))
+    some: Q? = Q(name: String("so"))
+    nothing: Q? = none
+    for c in [true, false]
+      for d in [true, false]
+        print("c", c, "d", d)
+        print("nested", nested(?qa, ?qb, c, d).name)
+        print("else if", elseif(?qa, ?qb, c, d).name)
+        print("early", early(?some if c else ?nothing).name)
+        if opt(c, d) as v
+          print("opt", v.name)
+        else
+          print("opt none")
+        if unwrap(?some if d else ?nothing) as u
+          print("unwrapped", u.name)
+        else
+          print("unwrapped none")
+        print("chained", chained(?nothing if c else ?some, ?some if d else ?nothing, ?qb).name)
+        print("never", never(?qa, true).name)
+
+# The forms whose `+` stays over the whole join (`catch`, `e!`, `??` over
+# an optional that gives a view, a string literal leaf, a path from a
+# join): each leaf chosen runs once, the others never.
+test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a literal leaf, a path from a join", ''', release: true
+  c true
+  make! r
+  catch r
+  make! p
+  kept p
+  prop p
+  view one
+  eval sa
+  lit sa
+  eval qa
+  path qa
+  c false
+  make! r
+  eval qb
+  catch qb
+  make! p
+  make e
+  prop e
+  make d
+  view d
+  lit lit
+  eval qb
+  path qb
+'''
+  error E
+    bad
+
+  obj Q
+    name: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun sees(s: ?String) -> ?String
+    print("eval", s)
+    s
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t)
+
+  fun mkr(t: ?String, ok: Bool) -> Q!
+    print("make!", t)
+    return E.bad if not ok
+    Q(name: +t)
+
+  fun prop(ok: Bool) -> Q!
+    x = +(mkr("p", ok)!)
+    print("kept", x.name)
+    x
+
+  sub main()
+    qa = Q(name: String("qa"))
+    qb = Q(name: String("qb"))
+    a = String("sa")
+    m: Map[Int, Q] = Map()
+    !m.put(1, Q(name: String("one")))
+    for c in [true, false]
+      print("c", c)
+      x = +(mkr("r", c) catch seeq(?qb))
+      print("catch", x.name)
+      print("prop", (prop(c) catch mkq("e")).name)
+      z = +(m.get(1 if c else 2) ?? mkq("d"))
+      print("view", z.name)
+      s = +(sees(?a) if c else "lit")
+      print("lit", s)
+      n = +(seeq(?qa) if c else seeq(?qb)).name
+      print("path", n)
+    !m.put(1, Q(name: String("new")))
+
+# The clone is made once, of the value chosen, inside each branch: the
+# whole spelling is `+` on each leaf (and "`+` over a mixed join clones the
+# value it gives", above), so it emits as the per-branch one does
+# (test/cli/plus_join_emit.sh compares whole programs).
+code "exactly once: `+` over a whole `if` value clones the value chosen", "var j = if (c) rig.cloneValue(&(a)) else rig.cloneValue(&(b));"
   obj Q
     name: String
 
@@ -3419,6 +3695,38 @@ code "exactly once: `+` on each branch clones inside the branch chosen", "var j 
     c = a.name.len > 5
     j = +a if c else +b
     print(j.name)
+
+# `+` stays over the whole join where no `+` is written on a leaf: the
+# value `catch` takes is a fallible call's, and `m.get(k)` gives an
+# optional of a view, whose `+` would copy the view. Each clones the value
+# chosen, once.
+code "`+` over `catch` clones the value chosen, whole", "var x = rig.cloneValue(&((__rig_fb_2: {"
+  error E
+    bad
+
+  obj P
+    name: String
+
+  fun mkr(ok: Bool) -> P!
+    return E.bad if not ok
+    P(name: String("r"))
+
+  sub main()
+    b = P(name: String("b"))
+    c = b.name.len > 5
+    x = +(mkr(c) catch b)
+    print(x.name)
+
+code "`+` over `??` of an optional of a view clones the value found, whole", "var x = rig.cloneValue(&((((__rig_rt_1: { var __rig_v_1 = m.get(2); _ = &__rig_v_1; break :__rig_rt_1 __rig_v_1; }) orelse &d)).*));"
+  obj P
+    name: String
+
+  sub main()
+    m = Map[Int, P]()
+    !m.put(1, P(name: String("one")))
+    d = P(name: String("d"))
+    x = +(m.get(2) ?? d)
+    print(x.name)
 
 # ---- `!` and `<` stay on each branch (the owner's merge condition 2)
 #

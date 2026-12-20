@@ -44,7 +44,9 @@ change, so that a program migrates once for each:
      measured on two machines only.
   4. Scheduler tests that fail under heavy load but pass alone: 0.7.5
      reworked two (#1548), and `cli.preempt_align` missed its timing
-     once under load on 12-18. Make them reliable under load.
+     under load on 12-18, and again on 12-19 (burst `core` of
+     5e19c0406, kept as gate-logs/flaky/5e19c04061-3644193: "no stop
+     at an unaligned stack pointer"; it passed on rerun). Make them reliable under load.
   5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.6
      removes the mode last; until then it is no full comparison.
   6. Dead variables the generated code still has after the tmp-slots
