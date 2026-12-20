@@ -126,7 +126,7 @@ fail "a type parameter clones only where its instance clones", "`dup[Res]` canno
   o = Once(n: 2)
   print(dup(?r).n, loose(?r).n, capl(?o))
 
-fail "another module's type with a drop body has no clone", "`+x` cannot clone a `lib.Res`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it"
+fail "another module's type with a drop body has no clone", "`+r` cannot clone a `lib.Res`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<r`, or pass a view of it"
   use lib
 
   sub main()
@@ -140,7 +140,7 @@ fail "another module's type with a drop body has no clone", "`+x` cannot clone a
       drop(!@)
         print("drop", @id)
 
-fail "another module's unique type has no clone", "`+x` cannot clone a `lib.Once`: it is unique, and a copy would duplicate it; move it with `<x`"
+fail "another module's unique type has no clone", "`+o` cannot clone a `lib.Once`: it is unique, and a copy would duplicate it; move it with `<o`"
   use lib
 
   sub main()
@@ -506,7 +506,7 @@ test "`+` of an optional of a view in each place gives an owned optional", ''', 
     print(t ?? String("none"), k ?? 0, r.name, s, i)
     print(name(?pick(none)), nest(none) == none)
 
-fail "`+` of an optional of a view of a type with no clone", "`+x` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone"
+fail "`+` of an optional of a view of a type with no clone", "`+o` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone"
   obj U
     n: Int
     drop(!@)
@@ -579,7 +579,7 @@ test "`+o` of a `(?Rec)?` into a `?(Rec?)` parameter", "3 3"
 
 # `+m.get(1)` of a type with no clone says why: what it views has no
 # clone; the view is no value of its own (review L1).
-fail "`+` of a Map's `get` of a type with no clone gives the reason", "`+x` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it"
+fail "`+` of a Map's `get` of a type with no clone gives the reason", "`+m.get(1)` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone; pass a view of it"
   obj U
     n: Int
     drop(!@)

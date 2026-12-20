@@ -232,7 +232,7 @@ test "g8: a bare made optional left of `??` with a view fallback, used", ''', re
 
 # `+` always clones (the owner, 2026-12-18): `+mk(1)` of a type with no
 # clone is rejected, as on main, with the fix that drops the `+`.
-fail "`+` of a made value of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1)` is a value of its own already: drop the `+`"
+fail "`+` of a made value of a type with no clone: drop the `+`", "`+mk(1)` cannot clone a `R`, which has no clone; `mk(1)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -289,7 +289,7 @@ test "a generic bare join of a `?T` and a `T`, used", ''', release: true
 
 # `+` over a join of two made values of a type with no clone is rejected,
 # as on main: the join is a value of its own already.
-fail "`+` over a join of two made values of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1) if c else mk(2)` is a value of its own already: drop the `+`"
+fail "`+` over a join of two made values of a type with no clone: drop the `+`", "`+(mk(1) if c else mk(2))` cannot clone a `R`, which has no clone; `mk(1) if c else mk(2)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -1777,7 +1777,7 @@ test "`+(mk_opt() ?? d)` clones the found value or `d`", "hit dee\ndee dee", rel
     show(true)
     show(false)
 
-fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `<a if c else <b` is a value of its own already: drop the `+`"
+fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+(<a if c else <b)` cannot clone a `R`, which has no clone; `<a if c else <b` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -1791,7 +1791,7 @@ fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+x` cannot 
     k = +(<a if c else <b)
     print("kept", k.n)
 
-fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk_opt_r(1) ?? mk_r(2)` is a value of its own already: drop the `+`"
+fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+(mk_opt_r(1) ?? mk_r(2))` cannot clone a `R`, which has no clone; `mk_opt_r(1) ?? mk_r(2)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 

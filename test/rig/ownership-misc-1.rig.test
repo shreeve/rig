@@ -2053,7 +2053,7 @@ fail "box member views", "15:4: cannot drop `b` while a read view of `b.t` is st
 
   a()
 
-fail "box owns uniquely", "14:6: `+x` cannot clone a `^H`"
+fail "box owns uniquely", "14:6: `+b` cannot clone a `^H`"
   # A box clones its value as `+` would; one whose value has a `drop`
   # body has no clone.
 
