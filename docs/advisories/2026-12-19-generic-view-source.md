@@ -24,7 +24,15 @@ fun pick[T: Copy](a: ?W[T], mk: W[T]) -> T? from a   # the T comes from mk
 ```
 
 The same holds when the `T` is pushed or stored through a view parameter
-such as `mk: ?W[T]`, or returned from one.
+such as `mk: ?W[T]`, or returned from one. It also holds for a store under a
+`keeps` clause made inside a closure that captures a local holding a view
+of the parameter:
+
+```
+h = R(r: mk)
+g = |!dst, ?h| !dst.push(h.r.v)
+g()
+```
 
 - **Affected:** 0.3.0 through 0.7.5. Older releases cannot compile the test
   programs.
