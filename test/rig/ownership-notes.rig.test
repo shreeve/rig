@@ -917,3 +917,173 @@ test "notes bind first none before a name the function gives back fixed", "made"
 
   sub main()
     print(f())
+
+fail "notes bind first none after a call that runs before it", /^a view of the temporary `noisy\(\)` outlives its statement, which drops it$/, errors: 1
+  fun note(s: ?String) -> Int
+    print(s)
+    1
+
+  fun noisy() -> String
+    print("made")
+    String(" b ")
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  sub main()
+    r = both(note("first"), noisy().trim())
+    print(r)
+
+test "notes bind first none after a call that runs before it fixed", "first\nmade\nb"
+  fun note(s: ?String) -> Int
+    print(s)
+    1
+
+  fun noisy() -> String
+    print("made")
+    String(" b ")
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  sub main()
+    a = note("first")
+    t = noisy()
+    r = both(a, ?t.trim())
+    print(r)
+
+fail "notes bind first none after a propagation that may return before it", /^a view of the temporary `noisy\(\)` outlives its statement, which drops it$/, errors: 1
+  error Bad
+    no
+
+  fun check(c: Bool) -> Int!
+    return Bad.no if c
+    1
+
+  fun noisy() -> String
+    print("made")
+    String(" b ")
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  fun f(c: Bool) -> Int!
+    r = both(check(c)!, noisy().trim())
+    r.len
+
+  sub main()
+    print(f(true) catch 0)
+
+test "notes bind first none after a propagation that may return before it fixed", "0"
+  error Bad
+    no
+
+  fun check(c: Bool) -> Int!
+    return Bad.no if c
+    1
+
+  fun noisy() -> String
+    print("made")
+    String(" b ")
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  fun f(c: Bool) -> Int!
+    a = check(c)!
+    t = noisy()
+    r = both(a, ?t.trim())
+    r.len
+
+  sub main()
+    print(f(true) catch 0)
+
+fail "notes bind first none after a call that writes what it reads", /^a view of the temporary `mk\(n\)` outlives its statement, which drops it$/, errors: 1
+  fun bump(n: !Int) -> Int
+    n += 1
+    n
+
+  fun mk(n: Int) -> String
+    String(`v{n}`)
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  sub main()
+    n = 0
+    r = both(bump(!n), mk(n).trim())
+    print(r)
+
+test "notes bind first none after a call that writes what it reads fixed", "v1"
+  fun bump(n: !Int) -> Int
+    n += 1
+    n
+
+  fun mk(n: Int) -> String
+    String(`v{n}`)
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  sub main()
+    n = 0
+    a = bump(!n)
+    t = mk(n)
+    r = both(a, ?t.trim())
+    print(r)
+
+fail "notes bind first none before a name an earlier argument reads", /^a view of the temporary `mk\(!n\)` outlives its statement, which drops it$/, errors: 1
+  fun mk(n: !Int) -> String
+    n += 1
+    String(`v{n}`)
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    print(a)
+    b
+
+  sub main()
+    n = 0
+    r = both(n, mk(!n).trim())
+    print(r)
+
+test "notes bind first none before a name an earlier argument reads fixed", "0\nv1"
+  fun mk(n: !Int) -> String
+    n += 1
+    String(`v{n}`)
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    print(a)
+    b
+
+  sub main()
+    n = 0
+    a = n
+    t = mk(!n)
+    r = both(a, ?t.trim())
+    print(r)
+
+fail "notes bind first none in deferred code", /^a view of the temporary `String\(\" a \"\)` outlives its statement, which drops it$/, errors: 1
+  sub main()
+    defer
+      s = String(" a ").trim()
+      print(s)
+    print("body")
+
+test "notes bind first none in deferred code fixed", "body\na"
+  sub main()
+    defer
+      print(String(" a ").trim())
+    print("body")
+
+fail "notes bind first after a name an earlier argument is", "bind the value to a name first: `t = noisy()`, then `r = both(a, ?t.trim())`", errors: 1
+  fun noisy() -> String
+    print("made")
+    String(" b ")
+
+  fun both(a: Int, b: ?String) -> ?String from b
+    b
+
+  sub main()
+    a = 1
+    r = both(a, noisy().trim())
+    print(r)

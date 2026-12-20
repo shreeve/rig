@@ -895,7 +895,7 @@ fn written(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId)) Error!vo
 }
 
 /// The name a place is a part of (`w` of `w.a[0]`).
-fn rootName(self: *Checker, node: Sexp) ?SymbolId {
+fn rootName(self: *const Checker, node: Sexp) ?SymbolId {
     return switch (node) {
         .src => self.sema.symbolOf(node),
         .list => if (node.items().len > 1) rootName(self, node.items()[1]) else null,
@@ -974,6 +974,9 @@ fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: 
         // literal's bracket are no leaves of it.
         const sp = span(self, c);
         if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
+        // A name deferred code binds and views is rejected there today
+        // (a false rejection): offer no binding in it.
+        if (c.isKind(.@"defer") or c.isKind(.errdefer)) return .{};
         const lo = sp.start;
         const line = lineStart(self.source, lo);
         // A mark before it (`!w.push(x)`) is of it.
@@ -1009,13 +1012,6 @@ fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
     return 0;
 }
 
-/// Whether the value made at `pos` (to `end`) in `node` is made each
-/// time `node` runs, once, before anything else may stop it: not in a
-/// `while`'s header (made each pass), a loop's or branch's body, a
-/// `match`'s arm, the right side of `and`, `or`, `??` or `catch`, or a
-/// closure, where a binding before the statement would run it when the
-/// statement does not, or once where it runs it again; nor in a value a
-/// `break` or `return` gives, which leaves the binding's block.
 /// Whether `node` is written with keyword `word` (after a `?` or `+`).
 fn keyword(self: *const Checker, node: Sexp, word: []const u8) bool {
     const at = startOf(self, node);
@@ -1023,6 +1019,15 @@ fn keyword(self: *const Checker, node: Sexp, word: []const u8) bool {
     return std.mem.startsWith(u8, std.mem.trimStart(u8, self.source[at..], "?+"), word);
 }
 
+/// Whether the value made at `pos` (to `end`) in `node` is made each
+/// time `node` runs, once, before anything else may stop it: not in a
+/// `while`'s header (made each pass), a loop's or branch's body, a
+/// `match`'s arm, the right side of `and`, `or`, `??` or `catch`, or a
+/// closure, where a binding before the statement would run it when the
+/// statement does not, or once where it runs it again; nor in a value a
+/// `break` or `return` gives, which leaves the binding's block. And
+/// whether what runs before it in `node` is plain (`plain`), naming
+/// nothing it names, so making it first changes no order.
 fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
     if (node != .list) return true;
     const items = node.items();
@@ -1038,11 +1043,34 @@ fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
         const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") and keyword(self, node, "for") or
             node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
         if (guards and i != first) return false;
+        // What runs before it: an assignment's place (written after its
+        // value, so only plain), or the items before it (a call's callee
+        // and its earlier arguments, an operator's left side); a `for`'s
+        // names run nothing.
+        if (node.isKind(.set)) {
+            if (i == 4 and !plain(ir.Set.target(node))) return false;
+        } else if (!guards) for (items[1..i]) |b| {
+            if (!plain(b)) return false;
+            const sym = rootName(self, if (b.isKind(.kwarg)) ir.Kwarg.value(b) else b) orelse continue;
+            if (mentions(self, c, &[_]SymbolId{sym})) return false;
+        };
         // The temporary itself (`a if c else b`) is bound whole.
         if (sp.start == pos and sp.end <= end) return true;
         return hoistable(self, c, pos, end);
     }
     return true;
+}
+
+/// Whether evaluating `node` does nothing and sees nothing a call made
+/// after it could change: a name, a literal, or a field path of one
+/// (`a.b`, `?a.b`); not a call, a `!` or `?` that may return, nor a
+/// write view.
+fn plain(node: Sexp) bool {
+    if (node != .list) return true;
+    const items = node.items();
+    if (node.isKind(.member) or node.isKind(.read) or node.isKind(.paren) or node.isKind(.neg)) return items.len > 1 and plain(items[1]);
+    if (node.isKind(.kwarg)) return items.len > 2 and plain(items[2]);
+    return node.isKind(.enum_lit) and items.len <= 2;
 }
 
 /// Where the line holding `pos` starts.
