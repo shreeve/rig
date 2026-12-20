@@ -976,7 +976,7 @@ fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: 
         if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
         // A name deferred code binds and views is rejected there today
         // (a false rejection): offer no binding in it.
-        if (c.isKind(.@"defer") or c.isKind(.errdefer)) return .{};
+        if (c.isKind(.@"defer") or c.isKind(.@"errdefer")) return .{};
         const lo = sp.start;
         const line = lineStart(self.source, lo);
         // A mark before it (`!w.push(x)`) is of it.
