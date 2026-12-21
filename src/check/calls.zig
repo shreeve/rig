@@ -2937,6 +2937,9 @@ pub fn wastedCloneSelf(self: *Checker, obj: Sexp, args: []const Sexp) Error!void
 /// copied (`sema.cloneable`), not a bit copy or a handle's count.
 pub fn clonesOwner(self: *Checker, e: Sexp) bool {
     const ty = self.ctx.typeOf(e) orelse return false;
+    // The clone of an optional of a view is of another type (`R?` of a
+    // `(?R)?`), which `e` itself is not: it is no wasted clone.
+    if (sema.viewedThroughOptional(self.ctx, sema.unwrapViews(self.ctx, ty)) != null) return false;
     return switch (sema.cloneable(self.ctx, ty)) {
         .text, .deep => true,
         else => false,

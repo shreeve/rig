@@ -1946,6 +1946,7 @@ test/reject/ownership/a_write_match_of_a_`G[?T]`_binds_a_view_of_the_field,_not_
 test/reject/ownership/generic_value_from.rig first
 test/reject/ownership/generic_value_from.rig mk
 test/reject/ownership/generic_value_from.rig payload
+test/reject/ownership/generic_match_arm's_payload_view_is_a_view_of_the_subject's_parameter.rig g
 test/reject/probes/rev215-a01_ret_object_view_and_t.rig mk
 test/reject/probes/rev215-a12_recursion_swap.rig g
 test/reject/probes/rev215-a13_method_box.rig Box.pick

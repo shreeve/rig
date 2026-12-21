@@ -232,7 +232,7 @@ test "g8: a bare made optional left of `??` with a view fallback, used", ''', re
 
 # `+` always clones (the owner, 2026-12-18): `+mk(1)` of a type with no
 # clone is rejected, as on main, with the fix that drops the `+`.
-fail "`+` of a made value of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1)` is a value of its own already: drop the `+`"
+fail "`+` of a made value of a type with no clone: drop the `+`", "`+mk(1)` cannot clone a `R`, which has no clone; `mk(1)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -289,7 +289,7 @@ test "a generic bare join of a `?T` and a `T`, used", ''', release: true
 
 # `+` over a join of two made values of a type with no clone is rejected,
 # as on main: the join is a value of its own already.
-fail "`+` over a join of two made values of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk(1) if c else mk(2)` is a value of its own already: drop the `+`"
+fail "`+` over a join of two made values of a type with no clone: drop the `+`", "`+(mk(1) if c else mk(2))` cannot clone a `R`, which has no clone; `mk(1) if c else mk(2)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -1777,7 +1777,7 @@ test "`+(mk_opt() ?? d)` clones the found value or `d`", "hit dee\ndee dee", rel
     show(true)
     show(false)
 
-fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `<a if c else <b` is a value of its own already: drop the `+`"
+fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+(<a if c else <b)` cannot clone a `R`, which has no clone; `<a if c else <b` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -1791,7 +1791,7 @@ fail "`+(<a if c else <b)` of a type with no clone: drop the `+`", "`+x` cannot 
     k = +(<a if c else <b)
     print("kept", k.n)
 
-fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+x` cannot clone a `R`, which has no clone; `mk_opt_r(1) ?? mk_r(2)` is a value of its own already: drop the `+`"
+fail "`+(mk_opt_r(1) ?? mk_r(2))` of a type with no clone: drop the `+`", "`+(mk_opt_r(1) ?? mk_r(2))` cannot clone a `R`, which has no clone; `mk_opt_r(1) ?? mk_r(2)` is a value of its own already: drop the `+`"
   obj R
     n: Int
 
@@ -3596,9 +3596,9 @@ test "exactly once: `+` over nested joins, `else if`, early returns, optional re
         print("never", never(?qa, true).name)
 
 # The forms whose `+` stays over the whole join (`catch`, `e!`, `??` over
-# an optional that gives a view, a string literal leaf, a path from a
-# join): each leaf chosen runs once, the others never.
-test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a literal leaf, a path from a join", ''', release: true
+# an optional that gives a view): each leaf chosen runs once, the others
+# never.
+test "exactly once: `+` kept whole over `catch`, `e!`, a view optional", ''', release: true
   c true
   make! r
   catch r
@@ -3606,10 +3606,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   kept p
   prop p
   view one
-  eval sa
-  lit sa
-  eval qa
-  path qa
   c false
   make! r
   eval qb
@@ -3619,9 +3615,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   prop e
   make d
   view d
-  lit lit
-  eval qb
-  path qb
 '''
   error E
     bad
@@ -3632,10 +3625,6 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
   fun seeq(q: ?Q) -> ?Q
     print("eval", q.name)
     q
-
-  fun sees(s: ?String) -> ?String
-    print("eval", s)
-    s
 
   fun mkq(t: ?String) -> Q
     print("make", t)
@@ -3652,9 +3641,7 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
     x
 
   sub main()
-    qa = Q(name: String("qa"))
     qb = Q(name: String("qb"))
-    a = String("sa")
     m: Map[Int, Q] = Map()
     !m.put(1, Q(name: String("one")))
     for c in [true, false]
@@ -3664,11 +3651,117 @@ test "exactly once: `+` kept whole over `catch`, `e!`, a view optional, a litera
       print("prop", (prop(c) catch mkq("e")).name)
       z = +(m.get(1 if c else 2) ?? mkq("d"))
       print("view", z.name)
-      s = +(sees(?a) if c else "lit")
-      print("lit", s)
+    !m.put(1, Q(name: String("new")))
+
+# `+` over a join with a string literal leaf, and over a path from a
+# join, clones only the leaf chosen, once: the literal takes no `+`, and
+# the path goes on each leaf (`+(a if c else b).name` is `+a.name if c
+# else +b.name`). Made leaves are made once, the others never.
+test "exactly once: `+` over a join with a string literal leaf, and over a path from a join", ''', release: true
+  c true
+  eval sa
+  lit sa
+  eval sa
+  nest sa
+  own sa
+  eval sa
+  field sa
+  eval qa
+  path qa
+  eval ha
+  deep ia
+  eval qa
+  call qa
+  eval qa
+  made qa
+  eval qa
+  make t
+  tag qa
+  arg t
+  c false
+  lit lit
+  nest m
+  own lit
+  field lit
+  eval qb
+  path qb
+  eval hb
+  deep ib
+  eval qb
+  call qb
+  make n
+  made n
+  eval qb
+  make t
+  tag qb
+  arg t
+  kept sa qa qb ia ib
+'''
+  obj In
+    name: String
+
+  obj Q
+    name: String
+    in: In
+
+    fun label(?@) -> ?String
+      ?@name
+
+    fun tag(?@, t: ?String) -> String
+      print("tag", @name)
+      +t
+
+  obj H
+    q: Q
+
+  obj Box
+    s: String
+
+  fun seeq(q: ?Q) -> ?Q
+    print("eval", q.name)
+    q
+
+  fun seeh(h: ?H) -> ?H
+    print("eval", h.q.name)
+    h
+
+  fun sees(s: ?String) -> ?String
+    print("eval", s)
+    s
+
+  fun mkq(t: ?String) -> Q
+    print("make", t)
+    Q(name: +t, in: In(name: +t))
+
+  fun lastlit(c: Bool, a: ?String) -> String
+    +(sees(a) if c else "lit")
+
+  sub main()
+    qa = Q(name: String("qa"), in: In(name: String("ia")))
+    qb = Q(name: String("qb"), in: In(name: String("ib")))
+    ha = H(q: Q(name: String("ha"), in: In(name: String("ia"))))
+    hb = H(q: Q(name: String("hb"), in: In(name: String("ib"))))
+    a = String("sa")
+    for c in [true, false]
+      print("c", c)
+      print("lit", lastlit(c, ?a))
+      s = +((sees(?a) if c else "m") if not c or a.len > 0 else "lit")
+      print("nest", s)
+      o = +(a if c else "lit")
+      print("own", o)
+      b = Box(s: +(sees(?a) if c else "lit"))
+      print("field", b.s)
       n = +(seeq(?qa) if c else seeq(?qb)).name
       print("path", n)
-    !m.put(1, Q(name: String("new")))
+      d = +(seeh(?ha) if c else seeh(?hb)).q.in.name
+      print("deep", d)
+      l = +(seeq(?qa) if c else seeq(?qb)).label()
+      print("call", l)
+      m = +(seeq(?qa) if c else mkq("n")).name
+      print("made", m)
+      g = +(seeq(?qa) if c else seeq(?qb)).tag(mkq("t").name)
+      print("arg", g)
+    print("kept", a, qa.name, qb.name, qa.in.name, qb.in.name)
 
 # The clone is made once, of the value chosen, inside each branch: the
 # whole spelling is `+` on each leaf (and "`+` over a mixed join clones the
@@ -3727,6 +3820,93 @@ code "`+` over `??` of an optional of a view clones the value found, whole", "va
     d = P(name: String("d"))
     x = +(m.get(2) ?? d)
     print(x.name)
+
+# A path whose argument or index opens a scope (a closure, a chain's
+# stage) keeps its `+` on the whole join: a copy on each leaf would share
+# the names the closure declares, typed as the last copy checked. Each
+# runs as written, once.
+test "`+` over a path whose argument or index holds a closure stays whole", ''', release: true
+  4
+  a
+  4
+  b
+  3
+  c
+  1
+  a
+  x222
+  y222
+  3
+  b
+'''
+  obj P
+    name: String
+
+    fun num(?@, k: Int) -> String
+      print(k)
+      +@name
+
+    fun run(?@, g: ?sub(Int)) -> String
+      g(1)
+      +@name
+
+  sub show(c: Bool, d: Bool, a: ?P, b: ?P, xs: ?List[String], ys: ?List[String])
+    if d
+      print(+(a if c else b).num(xs.map(|x| x.len).sum()))
+    else
+      print(+(a if c else b if c else P(name: String("c"))).num(xs.map(|x| x.len).sum() - 1))
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    xs = List[String]()
+    !xs.push(String("x"))
+    !xs.push(String("xyz"))
+    ys = List[String]()
+    !ys.push(String("y0"))
+    !ys.push(String("y222"))
+    show(true, true, ?a, ?b, ?xs, ?ys)
+    show(false, true, ?a, ?b, ?xs, ?ys)
+    show(false, false, ?a, ?b, ?xs, ?ys)
+    print(+(a if a.name.len > 0 else b).run(|n| print(n)))
+    k = 2
+    zs = List[String]()
+    !zs.push(String("x0"))
+    !zs.push(String("x222"))
+    print(+(zs if k > 1 else ys)[zs.map(|x| x.len).sum() - 5])
+    print(+(zs if k > 3 else ys)[ys.map(|x| x.len).sum() - 5])
+    print(+(a if k > 3 else b).num(ys.filter(|+k, x| x.len > k).count() + k))
+
+# A field or element path from a join whose leaf has a view written on
+# it keeps its `+` on the whole join: on each leaf, `+(!a).e` would put
+# the view on the path's base, which a path takes no view on.
+test "`+` over a field or element path from a join of written views stays whole", ''', release: true
+  1
+  1
+  y
+  2
+  2
+  x
+'''
+  obj W
+    e: List[Int]
+
+  sub f(a: !W, b: !W, xs: ?List[String], ys: ?List[String], c: Bool)
+    t = +(!a if c else !b).e
+    print(t.len)
+    u = +(?a if c else ?b).e
+    print(u.len)
+    print(+(?xs if c else ?ys)[0])
+
+  sub main()
+    x = W(e: List([1, 2]))
+    y = W(e: List([3]))
+    xs = List[String]()
+    !xs.push(String("x"))
+    ys = List[String]()
+    !ys.push(String("y"))
+    f(!x, !y, ?xs, ?ys, false)
+    f(!x, !y, ?xs, ?ys, true)
 
 # ---- `!` and `<` stay on each branch (the owner's merge condition 2)
 #

@@ -2340,3 +2340,136 @@ fail "a write match of a `G[?T]` binds a view of the field, not a copy", "cannot
     a = String("aa")
     b = String("bb")
     print(g(?a, ?b))
+
+test "generic match arm gives its payload as the view a `?T` result is", '''
+  abc
+  aaa
+  abc
+  own
+  7
+'''
+  # In a generic body, `match p` over a `p: ?V[T]` binds `x` as an
+  # established read view (CORE sentence 4), so an arm that gives `x`
+  # where the result is a `?T` gives that view, as `return x` there
+  # does: no copy of a `T`, so no `Copy` bound, at every instance.
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  fun pick[T](a: ?W[T], p: ?V[T]) -> ?T from a, p
+    match p
+      .one(x) => x
+      .zero => a.v
+
+  fun only[T](p: ?V[T]) -> ?T from p
+    match p
+      .one(x) => x
+      .zero => panic("zero")
+
+  sub main()
+    s = String("abc")
+    sa = String("aaa")
+    wa = W(v: ?sa, n: 0)
+    e = V[?String].one(v: ?s)
+    z = V[?String].zero
+    print(pick(?wa, ?e))
+    print(pick(?wa, ?z))
+    h = V[H].one(v: H(s: ?s, k: 1))
+    wh = W(v: H(s: ?sa, k: 2), n: 0)
+    print(pick(?wh, ?h).s)
+    o = V[String].one(v: String("own"))
+    wo = W(v: String("wo"), n: 0)
+    print(pick(?wo, ?o))
+    i = V[Int].one(v: 7)
+    print(only(?i))
+
+fail "generic match arm's payload view keeps what it views", "cannot reassign `s` while a read view of it is still in use", "cannot reassign `o` while a read view of it is still in use", errors: 2
+  # The arm gives the payload as a view, so the result views the
+  # subject's value: what it views stays read-only while it is used.
+  obj W[T]
+    v: T
+    n: Int
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  fun pick[T](a: ?W[T], p: ?V[T]) -> ?T from a, p
+    match p
+      .one(x) => x
+      .zero => a.v
+
+  sub main()
+    s = String("abc")
+    sa = String("aaa")
+    wa = W(v: ?sa, n: 0)
+    e = V[?String].one(v: ?s)
+    r = pick(?wa, ?e)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    o = V[String].one(v: String("own"))
+    wo = W(v: String("wo"), n: 0)
+    q = pick(?wo, ?o)
+    o = V[String].zero
+    print(q)
+
+fail "generic match arm's payload view is a view of the subject's parameter", "`g` returns a view of `p`, but its signature says it views only `a`"
+  # The arm's `x` views what `p` views, so a `from` that leaves `p`
+  # out is rejected.
+  enum V[T]
+    one(v: T)
+    zero
+
+  fun g[T](a: ?T, p: ?V[T]) -> ?T from a
+    match p
+      .one(x) => x
+      .zero => a
+
+  sub main()
+    a = String("a")
+    e = V[String].one(v: String("e"))
+    print(g(?a, ?e))
+
+fail "generic match arm's payload view of a value parameter is the function's", "cannot return a view of `x`, which belongs to this function"
+  # A `p` taken by value is the function's: a view of its payload
+  # cannot leave it.
+  enum V[T]
+    one(v: T)
+    zero
+
+  fun k[T](a: ?T, p: V[T]) -> ?T from a, p
+    match p
+      .one(x) => x
+      .zero => a
+
+  sub main()
+    a = String("a")
+    print(k(?a, V[String].one(v: String("e"))))
+
+fail "generic match arm's payload view in a nested tail keeps what it views", "cannot reassign `e` while a read view of it is still in use"
+  enum V[T]
+    one(v: T)
+    zero
+
+  fun m[T](a: ?T, p: ?V[T], c: Bool) -> ?T from a, p
+    if c
+      match p
+        .one(x) => x
+        .zero => a
+    else
+      a
+
+  sub main()
+    a = String("a")
+    e = V[String].one(v: String("e"))
+    r = m(?a, ?e, true)
+    e = V[String].zero
+    print(r)

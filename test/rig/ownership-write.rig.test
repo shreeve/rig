@@ -1691,7 +1691,7 @@ fail "write slice as read", "14:3: cannot assign to `w[0]` while a read view of 
   two(!w, w)
   view()
 
-fail "write slice escape", "6:8: `+x` cannot clone a `![]Int`: it is a write view of elements it does not own"
+fail "write slice escape", "6:8: `+w` cannot clone a `![]Int`: it is a write view of elements it does not own"
   # A `![]T` is a write view of elements it does not own: it is not cloned.
 
   sub clone()

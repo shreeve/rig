@@ -1354,7 +1354,7 @@ test "clone owners", '''
   u = +t
   print(sum(?t), sum(?u))
 
-fail "clone reasons", "12:4: `+x` cannot clone a `List[T]`: a type parameter has no deep clone in a generic body", "15:6: `+x` cannot clone a `S`: it holds a unique value, which a copy would duplicate"
+fail "clone reasons", "12:4: `+v` cannot clone a `List[T]`: a type parameter has no deep clone in a generic body", "15:6: `+s` cannot clone a `S`: it holds a unique value, which a copy would duplicate"
   # `+x` names why a value has no clone: it holds a unique value, or, in
   # a generic body, a type parameter, which has no deep clone there.
 
@@ -1372,7 +1372,7 @@ fail "clone reasons", "12:4: `+x` cannot clone a `List[T]`: a type parameter has
   c = +s
   print(c.t)
 
-fail "clone rules", "18:6: `+x` cannot clone a `File`: a value with a `drop` body", "20:6: `+x` cannot clone a `List[Holder]`", "22:6: `+x` cannot clone a `C`: it holds a unique value"
+fail "clone rules", "18:6: `+a` cannot clone a `File`: a value with a `drop` body", "20:6: `+hs` cannot clone a `List[Holder]`", "22:6: `+d` cannot clone a `C`: it holds a unique value"
   # A value with a `drop` body has no clone, nor one holding one, nor a
   # unique value (Core sentence 2).
 
