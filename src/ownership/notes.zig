@@ -1165,12 +1165,13 @@ fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error
 }
 
 /// Whether binding `name` may be used after the statement: a later use,
-/// a view, a capture, a `defer`, or the next turn of a loop
-/// (`live.usedAfter`); where it cannot tell, it may.
+/// a `defer`, or the next turn of a loop (`live.usedAfter`), or through
+/// a view of it still in use, a capture's among them
+/// (`live.viewedByLive`); where it cannot tell, it may.
 fn usedLater(self: *Checker, name: Sexp) bool {
     const id = self.find(name) orelse return true;
     const sym = self.vars.items[id].sym orelse return true;
-    return live.usedAfter(self, sym, self.stmt_out);
+    return live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0);
 }
 
 /// A branching value with the `<` (or, where a name is used later, the
