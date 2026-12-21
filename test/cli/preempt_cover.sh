@@ -255,30 +255,41 @@ where() {
     done
 }
 
-# A run past 25 ms is run again, up to five runs in all, and fails only if
-# every one misses, as the suite's load alone can delay a sleeper by a
-# scheduling quantum, while a computation that is never preempted delays
-# it every time, by the computation's whole length. The last run names
-# where its declined signals were. PREEMPT_COVER_STRICT=1, the quiet gate
-# before a release, takes no second run.
+# A run past 25 ms is run again, up to five runs in all, as the suite's
+# load alone can delay a sleeper by a scheduling quantum, while a
+# computation that is never preempted delays it every time, by the
+# computation's whole length. Five late runs fail, unless the machine is
+# what held the timer back: a sleeper with no computation beside it
+# (`none`) is late too, in one of three runs, and a signal did stop the
+# computation in one of the five (`RIG_SCHED_STATS=1`'s "preempted"),
+# which one never stopped shows in none. Then the run says so on stderr
+# and goes on. The last run names where its declined signals were.
+# PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
+# second run and no excuse.
 kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
 "$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do
         woke=
+        stopped=
         for try in 1 2 3 4 5; do
-            if [ "$try" = 5 ]; then
-                out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail $? "$k, run $i (timeout 60 s): $out"
-            else
-                out=$("$TIMEOUT_CMD" 60 ./cover "$k" 2>&1) || fail $? "$k, run $i (timeout 60 s): $out"
-            fi
+            out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail $? "$k, run $i (timeout 60 s): $out"
             set -- $out
             [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
+            grep -q 'preempted [1-9]' err.txt && stopped=1
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
         done
-        [ "$2" -le 25 ] || fail $? "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k; its signals were declined in: $(where ./cover | tr '\n' ';')"
+        [ "$2" -le 25 ] && continue
+        late=
+        for try in 1 2 3; do
+            out=$("$TIMEOUT_CMD" 60 ./cover none 2>/dev/null) || fail $? "none, run $i (timeout 60 s): $out"
+            set -- $out
+            [ "$2" -gt 25 ] && late="$late $2"
+        done
+        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone, late after:${late:- none}; a signal stopped it: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation a signal stopped, and after$late ms alone: a loaded machine" >&2
     done
 done
 exit 0
