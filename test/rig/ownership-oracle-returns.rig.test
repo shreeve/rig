@@ -175,10 +175,9 @@ fail "oracle return of a match binding through a viewed call", "cannot return a 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
   # The `match` as the returned value: its arm's `v` leaves by the
-  # `return` as `return v` does. (The compiler also reads the arm's bare
-  # `v` as a copy of a `T`.)
+  # `return` as `return v` does, as a view, never a copy of a `T`.
   #
   # oracle: pick reject C5
   enum Opt[T]
@@ -201,7 +200,7 @@ fail "oracle return of a match value through a view of a local", "cannot return 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", "`fun pick[T]` copies a `T`: write `[T: Copy]`", "`pick[String]` cannot use `T = String`: the generic body copies a `T`, which would duplicate the resource `String` owns", errors: 4
+fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
   # The `match` as the body's last value.
   #
   # oracle: pick reject C5
