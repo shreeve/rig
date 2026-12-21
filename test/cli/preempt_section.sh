@@ -114,6 +114,16 @@ fun work(n: Int) -> Int
   s += m.len
   hm: HashMap[String, Int] = HashMap()
   !hm.put(String("k"), 1)
+  s += hm.get(?String("k")) ?? 0
+  s += m.get(7) ?? 0
+  st: Set[Int] = Set()
+  for i in 0..1000
+    !st.add(i % 300)
+  s += st.len
+  b = String()
+  for 0..4000
+    !b.append("ab")
+  s += b.len
   t = String("hello world")
   u = String("hello there")
   for 0..1000
