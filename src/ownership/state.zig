@@ -373,6 +373,10 @@ pub const FnCtx = struct {
     /// `recordStore`).
     returned: sema.ParamMask = 0,
     stored: sema.ParamMask = 0,
+    /// Those of `stored` kept somewhere whose own type may hold a view,
+    /// not only through a type parameter: bounding that parameter
+    /// `Owned` would not stop the store (`checkOrigins`'s hint).
+    stored_viewing: sema.ParamMask = 0,
     /// Where each was first returned or stored, for the diagnostic,
     /// made at the first (`Checker.paramSites`).
     sites: ?*ParamSites = null,
@@ -381,10 +385,6 @@ pub const FnCtx = struct {
     /// and where the body first returns such a value.
     generic: sema.ParamMask = 0,
     generic_returned_at: ?u32 = null,
-    /// A parameter taken by value that holds a type parameter was read
-    /// (`generic.paramHeld`): what a var holds of it is followed through
-    /// the loans on that var (`generic.taintHeld`).
-    held_by_value: bool = false,
     /// Where the body first stores a value of a type parameter's type in
     /// what each parameter leads to, past the parameter itself
     /// (`noteGenericStore`).

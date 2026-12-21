@@ -44,6 +44,10 @@
 //!
 //!   # oracle: FUNCTION accept
 //!   # oracle: FUNCTION reject RULE
+//!   # oracle: FUNCTION unknown
+//!
+//! (`unknown` pins an abstention the oracle is known to make, such as a
+//! generic instance at an owner or a view, whose check it does not model.)
 //!
 //! A verdict that differs, or no verdict, fails the run: these are the
 //! oracle's own tests, one shape each. The oracle reads only the IR,
@@ -466,7 +470,7 @@ fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Un
         const ok = switch (verdict) {
             .accept => std.mem.eql(u8, want, "accept") and rule == null,
             .reject => |f| std.mem.eql(u8, want, "reject") and (rule == null or std.mem.eql(u8, rule.?, @tagName(f.rule))),
-            .unknown => false,
+            .unknown => std.mem.eql(u8, want, "unknown") and rule == null,
         };
         if (ok) continue;
         try out.print("FAIL {s} {s}: `{s}`, but the oracle decides {s}", .{ name, function, line, @tagName(verdict) });

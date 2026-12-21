@@ -143,29 +143,6 @@ test/reject/ownership/write_view_chain_past_the_checker_bound.rig main prod-reje
 # the options rewrite made of it, a bare name, which a result moves.
 test/reject/options/a_group's_owner_is_read_in_place,_as_an_object_parameter's_field_is.rig take_name prod-rejects ref-gap `j.name` of an owning group's field as a result
 
-# In an instance a `T` may hold a view unless its bounds give `Owned`
-# (SPEC "Generic functions"), so a view parameter that reaches a `T`, a
-# `U`, a `Hash` key or an unbounded `T` nested in a List, a closure, or a
-# field of self, is stored wherever the body stores one; the oracle
-# tracks no view in a value of a type parameter's type.
-test/reject/ownership/keeps_generic_body_values.rig run prod-rejects ref-gap a function value given `!k` and `s` may store `s` in an unbounded `T`
-test/reject/ownership/keeps_generic_body_values.rig copy_all prod-rejects ref-gap an element of `xs: []T` pushed onto `out`, `T` unbounded
-test/reject/ownership/keeps_generic_unbounded_body_values.rig move prod-rejects ref-gap a `T` popped from `src` pushed onto `dst`, `T` unbounded
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig two prod-rejects ref-gap a `U` popped from `us` pushed onto `ud`, `U` unbounded beside an `Owned` `T`
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig values prod-rejects ref-gap a `V` taken from `src` put into `dst`, `V` unbounded beside an `Owned` key
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig keys prod-rejects ref-gap a `Hash` key taken from `src` added to `dst`
-test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wcp prod-rejects ref-gap `!d.copy(s)` of `W[T]` elements stores the `T`s `s` views in `d`
-test/reject/ownership/keeps_generic_element_methods_through_a_wrapper.rig wfl prod-rejects ref-gap `!d.fill(W(a: s[0]))` stores a `T` of `s` in `d`
-test/reject/ownership/closure_stores_an_enclosing_view_through_a_local.rig wrapped prod-rejects ref-gap a closure's `b = W(a: s[0])` then `dd[0] = b.a` stores a `T` of the enclosing `s` in its parameter
-test/reject/ownership/closure_stores_an_enclosing_view_through_a_loop_or_a_List.rig held prod-rejects ref-gap a closure's `!l.push(s[0])` then `dd[0] = l[0]` stores a `T` of the enclosing `s` in its parameter
-test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig push prod-rejects ref-gap a closure's `!l.push(u[0])` into a captured local `List[T]`, then `!d.fill(l[0])`, stores a `T` of `u` in `d`
-test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig index prod-rejects ref-gap a closure's `l[0] = u[0]` into a captured local, then `d[0] = l[0]`, stores a `T` of `u` in `d`
-test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig field prod-rejects ref-gap a closure's `b.v = u[0]` into a captured local `Box[T]`, then `d[0] = b.v`, stores a `T` of `u` in `d`
-test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig nested prod-rejects ref-gap a nested closure's `!l.push(u[0])` into a captured local, then `!d.fill(l[0])`, stores a `T` of `u` in `d`
-test/reject/ownership/closure_stores_through_a_captured_write_view_of_a_local.rig hop prod-rejects ref-gap a closure's `!w.push(m[0])` through `w = !l`, `m = ?u`, then `!d.fill(l[0])`, stores a `T` of `u` in `d`
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig nested prod-rejects ref-gap a `List[T]` popped from `src` pushed onto `dst`, `T` unbounded
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig closure prod-rejects ref-gap a `T` a closure pops from `src` pushed onto `dst`, `T` unbounded
-
 # A by-value parameter of a type that holds a `T` carries, in an
 # instance, what its caller's argument viewed: a `T` read from what it
 # moved or was copied into is a view of it (Core sentence 7). The oracle
@@ -178,8 +155,6 @@ test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.ri
 test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p6 prod-rejects ref-gap `<l` of `l = <mk` returned whole, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
 test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p8 prod-rejects ref-gap `l = mk`, a copy, then a `T` of `l.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
 test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p9 prod-rejects ref-gap `w = lv` of `lv = ?l`, `l = <mk`, then a `T` of `w.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/keeps_generic_owned_siblings_are_rejected.rig Bin.take_from prod-rejects ref-gap a `T` popped from `src` pushed onto a field of self, `T` unbounded
-test/reject/ownership/type_param_method_stores_through_an_owned_value.rig stash prod-rejects ref-gap cannot let this call store a view of `s` in `x`, a `T`: a generic body tracks no view a value of a type parameter holds
 
 # Every generic states its bounds (0.7, item 7): a body that copies a
 # `T`, or keeps one where no view is tracked, without a bound that
@@ -200,11 +175,6 @@ test/reject/probes/review-step45-r2-e04_closure.rig cap prod-rejects prod-strict
 test/reject/probes/review-step45-r2-e07_box.rig bx prod-rejects prod-strict `fun bx[T]` copies a `T`: write `[T: Copy]`
 test/reject/probes/review-step45-r2-e08_bind_copy.rig last prod-rejects prod-strict `fun last[T]` copies a `T`: write `[T: Copy]`
 test/reject/probes/review-step45-r2-e15_take_from_opt.rig grab prod-rejects prod-strict `fun grab[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/seam3-review1-d02_gen_closure_box.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
-test/reject/probes/seam3-review1-d04_gen_struct_closure.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
-test/reject/probes/seam3-review1-d08_gen_opt_closure.rig mk prod-rejects prod-strict `fun mk[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
-test/reject/probes/seam3-review1-e12_gen_vec_cell_string_base.rig keep prod-rejects prod-strict `fun keep[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
-test/reject/probes/seam3-review1-j02_gen_cell_set_vec.rig stash prod-rejects prod-strict `sub stash[T]` copies a `T` and keeps a `T` where no view is tracked: write `[T: Copy + Owned]`
 test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.keep prod-rejects prod-strict `fun keep[K]` copies a `K`: write `[K: Copy]`
 test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
 test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects prod-strict `Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied (`Wrap.get` copies `@v`, a `T` reached through the read view `@`)
@@ -219,7 +189,6 @@ test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects p
 # a compiler stricter than the Core. Each entry's note is the compiler's
 # message.
 test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mk prod-rejects ref-gap `T` is bounded by `Sends`, which does not give a value that holds no view, which a channel keeps
-test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mka prod-rejects ref-gap `T` is bounded by `Sends`, which does not give a value that holds no view, which a channel keeps
 test/reject/concurrency/sets_lost.rig main prod-rejects ref-gap the tasks of `ws` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
 test/reject/concurrency/task_fallible_lost.rig main prod-rejects ref-gap the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 test/reject/ctfun/ctfun_view_of_a_call_outlives_it.rig main prod-rejects ref-gap a view of the temporary `sq[3]` outlives its statement, which drops it
@@ -227,18 +196,12 @@ test/reject/ctfun/ctfun_returned_view_of_a_call.rig get prod-rejects ref-gap can
 test/reject/never/a_path_that_reaches_the_scope's_end_still_waits_for_its_tasks.rig main prod-rejects ref-gap the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig run prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
 test/reject/ownership/apis_the_API's_keeps,_not_the_instance's.rig mine prod-rejects ref-gap cannot let this call store a view of `t` in `w`: `w` outlives it
-test/reject/ownership/apis_the_API's_keeps,_said_by_the_caller.rig pass_on prod-rejects ref-gap `pass_on` stores a view of `s` in `w`, which its caller reaches, but its signature does not keep `s`
 test/reject/ownership/cell_vec_element_view.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
 test/reject/ownership/cell_vec_element_view.rig main prod-rejects ref-gap cannot store a view of `t` in a `Cell`: every handle to it could reach the view
 test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_over_?p_does.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move `y`, an element of the List the loop walks
 test/reject/ownership/an_element_of_a_List_is_not_taken_out_of_it.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
-test/reject/ownership/generic_value_from.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/generic_value_from.rig get prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/generic_value_from.rig unwrap prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/ownership/type_param_method_stores_argument.rig put prod-rejects ref-gap `put` stores a view of `t` in `x`, which its caller reaches, but its signature does not keep `t`
-test/reject/ownership/generic_value_from_a_viewed_parameter_through_a_local_into_self.rig Pairs.upd prod-rejects ref-gap `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
@@ -246,11 +209,8 @@ test/reject/ownership/once_called_in_a_loop.rig looped prod-rejects ref-gap `f` 
 test/reject/ownership/once_handed_to_a_closure_parameter.rig handed prod-rejects ref-gap `f` is called at most once (`once`), so it is only called, `f()`, or passed to another `once` parameter
 test/reject/ownership/origin_self_path_eight_fields.rig L7.get prod-rejects ref-gap `get` returns a view of `@a.b.c.d.e.f.g.j`, but its signature says it views only `@a.b.c.d.e.f.g.i`
 test/reject/ownership/slice_of_view_result.rig main prod-rejects ref-gap a view reached through `get(!h)` outlives its statement, which holds `get(!h)`, itself a view, only while it runs
-test/reject/probes/rev215-a04_closure_local.rig pick prod-rejects ref-gap `pick` returns a view of `f`, but its signature says it views only `b`
-test/reject/probes/rev255-f11_generic_mk_store.rig fill prod-rejects ref-gap `fill` stores a view of `s` in `out`, which its caller reaches, but its signature does not keep `s`
 test/reject/probes/rev255-h07_for_write_holder.rig main prod-rejects ref-gap cannot drop `t` while a read view of it is still in use
 test/reject/probes/rev255-h07d_for_write_direct_store.rig main prod-rejects ref-gap cannot store a view of `t` in `x.src`: `x` views `xs`, which outlives it
-test/reject/probes/rev255-q07_generic_swap_self.rig Bag.take_all prod-rejects ref-gap `take_all` stores a view of `@` in `other`, which its caller reaches, but its signature does not keep `@`
 test/reject/probes/rev255-v04_write_chain_keeps_17.rig put prod-rejects prod-strict this store is too complex for the ownership checker
 test/reject/probes/rev255-y01_self_view_via_keeps.rig main prod-rejects ref-gap cannot let this call store a view of `o.h2` in `o.h`: a value never holds a view of itself
 test/reject/probes/review-cell-mark-1-p72_view_into_holder_cellvec.rig put prod-rejects ref-gap cannot store a view of `s` in a `Cell`: every handle to it could reach the view
@@ -270,14 +230,6 @@ test/reject/probes/review-text2-e10.rig main prod-rejects ref-gap cannot store a
 doc/SPEC/54c68b0f3f5e twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already
 doc/learn-04-concurrency/790513e82178 main prod-rejects ref-gap the task `t` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
 box.recv_view_then_write.ctor run prod-rejects ref-gap a view of the temporary `^N(v: 5)` outlives its statement, which drops it
-gen.call.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.call.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.nullish.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.nullish.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.as.unsaid.read g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.as.unsaid.drop g prod-rejects ref-gap `g` returns a view of `p`, but its signature says it views only `d`
-gen.closure.unsaid.read g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
-gen.closure.unsaid.drop g prod-rejects ref-gap `g` returns a view of `f`, but its signature says it views only `d`
 
 # test/rig/ownership-names.rig.test, the 0.7.2 safety review's hand
 # programs. A view `k` keeps of an `if !o as w` binding (or a `for w in
@@ -297,3 +249,8 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 #   g_q_plain  `for x in ?mkb(v).arr` / `_ = x`
 #   g_q_copy   `for x in ?mkb(v).arr` / `k = +x` kept past the loop
 #   (probes: misc/agents/builder/076/item6/held, matrix.rig)
+
+# A view of a plain function value given to a call (`call(?fn)` of
+# `fn: fun() -> T`) counts as a view of `fn`, whose result a `from`
+# naming only `a` does not cover (g25 F10, documented rejection).
+test/reject/ownership/generic_held_f10_conservative_plain_function_view.rig f prod-rejects prod-strict `call(?fn)` of a plain `fn: fun() -> T` counts as a view of `fn`

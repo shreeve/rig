@@ -2879,6 +2879,7 @@ const Lowerer = struct {
             .clone => {
                 const operand = ir.Clone.operand(e);
                 const t = try self.temp(try self.typeOf(e), pos);
+                self.f.vars.items[t].made_t = true;
                 const p = try self.place(operand) orelse {
                     // `+mk()`: a new owner of what the temporary holds.
                     const m = try self.eval(operand, .read, null) orelse return abstain("a clone of a constant");
@@ -3611,7 +3612,7 @@ const Lowerer = struct {
         // to write, as a call's write arguments may (SPEC §11 "Captures";
         // what one call received it never stores there, as checked in
         // its body): those places hold the captures' loans from here on.
-        try self.emit(.{ .pos = pos, .what = .call, .reads = try self.one(t), .through = try self.one(t) });
+        try self.emit(.{ .pos = pos, .what = .call, .reads = try self.one(t), .through = try self.one(t), .caller_only = try closureCallerOnly(self, parts.items) });
         return t;
     }
 
@@ -4150,6 +4151,7 @@ const Lowerer = struct {
         var reads: std.ArrayList(VarId) = .empty;
         var moves: std.ArrayList(VarId) = .empty;
         var gains: std.ArrayList(VarId) = .empty;
+        var typed_gains = true;
         var uses: std.ArrayList(VarId) = .empty;
         var access: ?core.Access = null;
         var activation: ?core.LoanId = null;
@@ -4410,6 +4412,7 @@ const Lowerer = struct {
                         recv_place = p;
                         recv_deref = deref;
                         if (try self.storesViews(p)) try gains.append(self.a, p.root);
+                        typed_gains = typed_gains and try typeVarStores(self, p);
                         recv_root = p.root;
                         // Through a write view, the call may store into
                         // what that view sees (`!w[0].push(?t)`).
@@ -4540,6 +4543,7 @@ const Lowerer = struct {
                 // The call may store a view in what it was given a write
                 // view of (s6).
                 if (try self.storesViews(p)) try gains.append(self.a, p.root);
+                typed_gains = typed_gains and try typeVarStores(self, p);
                 continue;
             }
             const arg_how: How = if (all_read) .read else if (shape == .view) .view else .take;
@@ -4618,6 +4622,7 @@ const Lowerer = struct {
             if (!isArgVar(v, recv_vars.items, spans.items, reads.items, moves.items)) continue;
             if (std.mem.findScalar(VarId, kept.items, v) == null and std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
         };
+        if (sig == null and typed_gains and gains.items.len > 0) try untypedArgs(self, &no_store, recv_vars.items, spans.items, reads.items, moves.items);
         const rt = try self.typeOf(e);
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
@@ -4629,6 +4634,9 @@ const Lowerer = struct {
         };
         if (task_wait) if (result) |rv| {
             self.f.vars.items[rv].waited = true;
+        };
+        if (elem_from == null and taken == null) if (result) |rv| {
+            self.f.vars.items[rv].made_t = true;
         };
         // What the result carries, or each of several results (Core s7,
         // per result). A task keeps every loan its call was given, until
@@ -4685,6 +4693,7 @@ const Lowerer = struct {
             .loan = activation,
             .access = access,
             .gains = gains.items,
+            .caller_only = typed_gains and try callerOnly(self, gains.items, through.items),
             .through = through.items,
             .no_loans = cell_store,
             .no_result = if (narrowed) try self.withAll(whole.no_result, recv_vars.items) else whole.no_result,
@@ -5204,6 +5213,19 @@ const Lowerer = struct {
             if (self.ctx.types.get(v.ty) == .type_var and kind.kind == .read_view) {
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    keep[vi * nl + li] = false;
+                }
+                continue;
+            }
+            // A value the body made that holds views only through type
+            // parameters (a `T`, a `List[N]`, a `Visit[R]` a call gives)
+            // views a place here, or what a view here sees, only at an
+            // instance whose type holds such a view, which the compiler
+            // rejects (`madeOfTypeVars`): it carries what those places
+            // hold, no loan on them.
+            if (madeOfTypeVars(self, v)) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.ty == sema.type_invalid) continue;
                     keep[vi * nl + li] = false;
                 }
                 continue;
@@ -5786,6 +5808,96 @@ fn copiedThroughView(self: *Lowerer, p: Place, e: Sexp) Error!bool {
         m = obj;
     }
     return false;
+}
+
+/// Whether `v` is a value the body made, a `+x` or a call's result,
+/// whose type holds views only through type parameters: a `T`, or a
+/// `List[N]` or a `Visit[R]` a call gives. It is a new owner of what it
+/// was made of, or for a `T` that is a view the same view, so it carries
+/// what the `T`s it was made of carry, never a loan on the place it was
+/// made from: a generic body makes a `T` only of a `T` (Core s7). Not a
+/// copy: a binding that sees a payload where it stands (`return v` of a
+/// `match lv.o` binding), and a copy of it, still point into that
+/// payload (g25, docs/history/records/2026-12/g25-generic-view-param.md).
+/// A callee given a view of a place here, or a
+/// view through a write view parameter, which the body may write while
+/// the value lives, makes one that views that place only at an instance
+/// whose type holds a view: the compiler requires each instance's to
+/// hold none there ("cannot use `T = ?String`: the generic body holds as
+/// a `T` what a `?fun(!P) -> ?String` gives when passed a view"), and
+/// this checker abstains on such an instance (`plainInstance`).
+fn madeOfTypeVars(self: *Lowerer, v: core.Var) bool {
+    if (!v.made_t or !self.kinds.generic) return false;
+    if (self.ctx.types.get(v.ty) == .type_var) return true;
+    const ti = self.ctx.typeInfo(v.ty);
+    return ti.has_type_var and !ti.views.marked and !ti.views.string_view and !ti.views.write;
+}
+
+/// Whether a call's store into place `p` is one a generic body leaves to
+/// the instance check (`core.Op.caller_only`): in a generic body, a place
+/// whose type holds views only through type parameters (`List[V]`, `V`),
+/// none of its own. What such a place holds is `T`s, and a `T` views only
+/// what the caller's `T`s viewed (a body makes a `T` only of a `T`), so
+/// the store carries the caller's loans. A callee that could put a view
+/// of a place here in it (`f: ?sub(?String, !V)` given `?s`) does so only
+/// at an instance whose `V` holds such a view, which the compiler rejects
+/// ("cannot use `V = List[?String]`: the generic body passes ...") and
+/// this checker abstains on (`plainInstance`); it does not model that
+/// instance check (g25, docs/history/records/2026-12/g25-generic-view-param.md).
+fn typeVarStores(self: *Lowerer, p: Place) Error!bool {
+    return typeVarHolds(self, p.ty);
+}
+
+/// Whether a call that stores into `gains` and through the write views
+/// `through` stores only where `typeVarStores` says: it stores somewhere,
+/// and each write view it stores through sees such a place.
+fn callerOnly(self: *Lowerer, gains: []const VarId, through: []const VarId) Error!bool {
+    if (gains.len == 0 and through.len == 0) return false;
+    for (through) |t| if (!try typeVarHolds(self, self.f.vars.items[t].ty)) return false;
+    return true;
+}
+
+/// Whether, in a generic body, a value of `ty0` (seen through a write
+/// view, or a slice's element) holds views only through type parameters.
+fn typeVarHolds(self: *Lowerer, ty0: TypeId) Error!bool {
+    if (!self.kinds.generic) return false;
+    var ty = ty0;
+    if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
+    if (self.ctx.types.get(ty) == .slice) ty = self.ctx.types.get(ty).slice.elem;
+    const ti = self.ctx.typeInfo(ty);
+    return ti.has_type_var and !ti.views.marked and !ti.views.string_view and !ti.views.write;
+}
+
+/// Whether a closure made in a generic body from captures `parts` stores
+/// only where `typeVarStores` says when called: each capture to write
+/// sees such a place, and one with none stores nowhere. Its calls may
+/// store a capture's loans only through what it captured to write (SPEC
+/// §11 "Captures"); a read capture of a write view's payload (`|?x|` of
+/// a `match !g` binding) carries that view's write loan, which is no
+/// capture to write.
+fn closureCallerOnly(self: *Lowerer, parts: []const VarId) Error!bool {
+    if (!self.kinds.generic) return false;
+    for (parts) |v| {
+        const pv = self.f.vars.items[v];
+        if (pv.kind == .write_view and !try typeVarHolds(self, pv.ty)) return false;
+    }
+    return true;
+}
+
+/// Into `no_store`, a built-in's arguments whose type holds no type
+/// parameter, for a call that stores only where views come through type
+/// parameters (`typeVarStores`): such a place holds only `T`s, and a
+/// built-in stores there only what its signature gives as a `T`, so an
+/// argument of a view type of its own (`extend_from_bytes(s)` with
+/// `s: ?String`) is copied, not kept. A declared function, an API's
+/// method or a function value says what it keeps (`no_store`'s own
+/// list), and keeps that (`put[T: Sets](x: !T, t: ?String)`).
+fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const VarId, spans: []const Lowerer.ArgSpan, reads: []const VarId, moves: []const VarId) Error!void {
+    for ([_][]const VarId{ reads, moves }) |g| for (g) |v| {
+        if (!Lowerer.isArgVar(v, recv, spans, reads, moves)) continue;
+        if (self.ctx.typeInfo(self.f.vars.items[v].ty).has_type_var) continue;
+        if (std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
+    };
 }
 
 /// The read view a bare `for` over a place of plain data that is no view
