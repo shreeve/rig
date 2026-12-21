@@ -477,7 +477,13 @@ and the oracle to match. Non-breaking."
     `return x` / `k = x` / `push(x)`.
 - [ ] One case (or a sibling family) per other false rejection taken,
       each accepted and run clean in both modes, and a neighbour that
-      must stay rejected.
+      must stay rejected. (#1596: Q6, a plain object copied through a
+      read view (e06), and a by-value generic parameter's values tracked
+      by flow (o15, o14, o09); the cases in
+      test/rig/ownership-oracle-returns.rig.test and projection.rig.test,
+      the neighbours rejected, the projection corpus's 86 newly accepted
+      rows clean under `RIG_SANITIZE=1` and `--release`. The rest of the
+      list is open.)
 - [x] The reference checker follows: an `# oracle:` verdict line on
       each new accepted shape; `test/oracle/differences` has no line for
       them (#1535: `slot_elems` in test/oracle/lower.zig, e3dbdbcc9).
@@ -580,12 +586,19 @@ Out of scope: changes to the compiler.
 - [ ] Docs: the oracle's notes in INTERNALS or tests.md if a rule
       changes; CHANGELOG under Tools.
 - [ ] Independent review.
-- [ ] Oracle entry loan for by-value generic values: clears #1596's 8
+- [x] Oracle entry loan for by-value generic values: clears #1596's 8
       ref-gap `differences` lines (and the 4 `gen.*`), plus the closure
       neighbours `|<mk|` and `|?x|`. Right after C; start from
       misc/agents/builder/076/item6/own/oracle-wip.patch. 0.7.6 does not
       tag with more `differences` lines than it started with. Blocks the
-      tag.
+      tag. (Met by #1604's made-value rule instead of the patch: a `T`
+      made in a generic body carries what the `T`s it was made of carry
+      (`core.Op.made`, test/oracle/lower.zig). The oracle rejects #1596's
+      p1-p9 and the chain cases d15-d20 with C6, so they are in
+      `test/oracle/rejections`, not `differences`; the 8 `gen.*` lines
+      (4 pairs) are gone, and `differences` went from main's 170 entries
+      to 129. The oracle rejects `|<mk|` and `|?x|` (probes nb_q6, and
+      ret1's g6 and g7).)
 - [ ] Generic bare loop views over a header's made value
       (check/flow.zig ~820): prod accepts, safe because emit keeps the
       temporary alive, but CORE and the oracle reject. The cases are
