@@ -4460,6 +4460,9 @@ pub const NoLoanHome = enum {
     actor_made,
     /// The elements of a slice copied into a List, `!xs.extend(?s)`.
     list_extend,
+    /// A value of the body's that holds `T`s, into which a call keeps a
+    /// view of memory the body owns (a `keeps` of what views it).
+    kept,
 
     /// What the body does with a value of parameter `pname`, after
     /// "the generic body".
@@ -4472,6 +4475,7 @@ pub const NoLoanHome = enum {
             .channel_made => std.fmt.allocPrint(a, "makes a channel of `{s}`", .{pname}),
             .actor_made => std.fmt.allocPrint(a, "makes an actor whose value holds a `{s}`", .{pname}),
             .list_extend => std.fmt.allocPrint(a, "copies `{s}`s into a List with `extend`", .{pname}),
+            .kept => std.fmt.allocPrint(a, "lets a call keep a view of memory it owns in a value that holds `{s}`s", .{pname}),
         };
     }
 
@@ -4480,6 +4484,7 @@ pub const NoLoanHome = enum {
         return switch (h) {
             .channel_made, .actor_made => "made here",
             .list_extend => "copied here",
+            .kept => "kept here",
             else => "stored here",
         };
     }
@@ -4494,6 +4499,7 @@ pub const NoLoanHome = enum {
             .channel, .channel_made => "a channel",
             .actor_made => "an actor's value",
             .list_extend => "a List's `extend`",
+            .kept => "the body's own value",
         };
     }
 };

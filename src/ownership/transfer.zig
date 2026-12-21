@@ -168,7 +168,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     }
     const ret_ty = types.fnReturnType(self, name);
     const returns_value = returns != .nil and !types.isVoid(self, ret_ty);
-    self.func = .{ .ret_may_view = returns_value and types.returnMayView(self, ret_ty, returns), .ret_ty = if (returns_value) ret_ty else null, .origins = origins.declOrigins(self, name) };
+    self.func = .{ .ret_may_view = returns_value and types.returnMayView(self, ret_ty, returns), .ret_ty = if (returns_value) ret_ty else null, .origins = origins.declOrigins(self, name), .written_reqs_start = @intCast(self.written_reqs.items.len) };
     self.fn_body = body;
     self.loop = null;
     // The body runs when called, not here: its effects on anything
@@ -193,6 +193,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     const result = try walkBody(self, returns_value);
     if (self.reachable and name == .src and self.sema.declaredNever(name.src.pos)) try exits.neverEnded(self, name, body);
     try self.popScopeWith(result.loans);
+    try generic.requireWritten(self);
     if (name != .nil) try origins.checkOrigins(self, name, params);
     try self.rewind(outer);
     // Nothing allocated for a module-level function outlives it.
@@ -2238,6 +2239,7 @@ pub fn walkFieldAssign(self: *Checker, set: Sexp, target: Sexp, walked: Value, b
     };
     const id = place.root;
     const pos = notes.startOf(self, target);
+    rules.noteWrite(self, id);
     try noteOldNone(self, set, place);
     if (!try fillParts(self, id, place, pos)) return;
     const v = self.vars.items[id];
@@ -2784,13 +2786,18 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
         // view's) writes nothing.
         if (callee.isKind(.member) and types.mayWrite(self, types.exprType(self, ir.Member.object(callee)))) try origins.absorbThroughWrites(self, consumed_recv, stored, notes.startOf(self, callee), null, null);
         // The loans of the function values the call is passed are
-        // theirs, not views it is given (`heldStore`).
+        // theirs, not views it is given (`heldStore`), but for those on
+        // memory the body owns: what a function value gives may view
+        // what it captured, so `prep(!ks, ?g)` with `g = |?t| t` gives
+        // `prep` a view of `t` beside a write view of `ks`.
         var passed_fns: Value = .{};
         if (value_ty != null) for (args, arg_values) |a, v| {
             const t = types.exprType(self, lowering.argValue(a)) orelse continue;
             const ctx = self.sema;
             if (sema.calledFn(ctx, t) != null) {
-                passed_fns = try self.valueUnion(passed_fns, v);
+                for (v.loans) |l| if (!types.ownsLoan(self, l, 0)) {
+                    passed_fns = try self.valueUnion(passed_fns, .{ .loans = try self.oneLoan(l) });
+                };
             }
         };
         for (args, arg_values) |a, v| {
@@ -2815,6 +2822,16 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
 
     // The views passed to the call end when it returns, unless its
     // result can carry them.
+    // In a closure body, which is checked as the instance whose type
+    // parameters are read views (`generic.holdsItem`), the same call
+    // given a view of memory the enclosing body owns (a captured view of
+    // a body local, `|?mk, ?t| mk(t)`) makes the same value of a type
+    // parameter's type for the enclosing body, which holds it, returns
+    // it or stores it where it tracks no view: each instance's must hold
+    // none, as for the call outside a closure.
+    if (self.func.in_closure) if (value_ty) |t| if (generic.holdsGeneric(self, types.exprType(self, node)) and types.viewsOwnedOrWritten(self, carried)) {
+        try generic.requireResult(self, notes.startOf(self, node), t, carried);
+    };
     if (!types.mayCarryLoan(self, types.exprType(self, node))) {
         // A function value's result, held as a value of a type
         // parameter's type, given a view of memory the body owns or may
@@ -2822,7 +2839,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
         // hold no view, the value's own or the argument's, so what the
         // value holds is not kept here.
         if (value_ty) |t| if (generic.genericType(self, types.exprType(self, node)) and types.viewsOwnedOrWritten(self, carried)) {
-            try generic.requireCallable(self, notes.startOf(self, node), t, true);
+            try generic.requireResult(self, notes.startOf(self, node), t, carried);
             generic.taintGeneric(self, types.exprType(self, node), try self.valueUnion(carried, called));
             self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
             return .{};
@@ -3363,6 +3380,7 @@ pub fn walkLambda(self: *Checker, le: lowered.Expr, owned: bool) Error!Value {
         .ret_ty = if (returns_value) ret_ty else null,
         .closure_base = @intCast(self.vars.items.len),
         .origins = try origins.typeOrigins(self, fn_ty),
+        .written_reqs_start = @intCast(self.written_reqs.items.len),
     };
     self.loop = null;
     self.reachable = true;
@@ -3395,6 +3413,7 @@ pub fn walkLambda(self: *Checker, le: lowered.Expr, owned: bool) Error!Value {
     try bindParams(self, params);
     const result = try walkBody(self, returns_value);
     try self.popScopeWith(result.loans);
+    try generic.requireWritten(self);
     try origins.checkOrigins(self, .nil, params);
     self.func = saved_func;
     self.loop = saved_loop;

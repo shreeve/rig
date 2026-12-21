@@ -29970,3 +29970,364 @@ fail "generic held f12 conservative holder beside a view, safe order", "26:7: `b
   sub main()
     n = bf[?String, Node](Node(s: String("abc")), ?prep1, ?shw1)
     print(n)
+
+# A function value given a write view of a `K` holder beside a view of a
+# closure of the body's (`prep(!ks, ?g)`, `g = |?t| t`), and a function
+# value called inside a closure of the body with a captured view of a
+# body local (`|?mk, ?t| mk(t)`): what the closure gives views what it
+# captured (SPEC §11 "Captures"), and a closure's body is the generic
+# body's code, so each instance's `K` must hold no view, as for the
+# direct forms.
+fail "generic held f13 callable view beside a write view", "11:7: `bf[?String]` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?fun() -> ?String)` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    g = |?t| t
+    prep(!ks, ?g)
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String](|ks, g| !ks.push(g()), |ks| print(ks[0]))
+    print(n)
+
+fail "generic held f13 callable view of a List element beside a write view", "16:7: `bf[?String, Node]` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?fun() -> ?String)` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  obj Node
+    s: String
+
+  fun bf[K, N](start: N, fill: N, get: ?fun(?List[N]) -> ?String, prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    jobs: List[N] = List()
+    !jobs.push(<start)
+    ks: List[K] = List()
+    g = |?jobs, ?get| get(jobs)
+    prep(!ks, ?g)
+    _ = !jobs.pop()
+    !jobs.push(<fill)
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String, Node](Node(s: String("abc")), Node(s: String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")), |l| l[0].s, |ks, g| !ks.push(g()), |ks| print(ks[0]))
+    print(n)
+
+fail "generic held f13 callable view beside a write view in a method", "11:4: `Pool[?String]` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?fun() -> ?String)` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  obj Pool[K]
+    ks: List[K]
+
+    sub fill(!@, prep: ?sub(!List[K], ?fun() -> ?String))
+      t = String("abc")
+      g = |?t| t
+      prep(!@ks, ?g)
+
+  sub main()
+    p = Pool[?String](ks: List())
+    !p.fill(|ks, g| !ks.push(g()))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(p.ks[0], x.len)
+
+fail "generic held f14 function value called in a closure, returned", "7:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  fun bf[K](mk: ?fun(?String) -> K) -> K
+    t = String("abc")
+    g = |?mk, ?t| mk(t)
+    g()
+
+  sub main()
+    r = bf[?String](|t| t)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+fail "generic held f14 function value called in a closure, stored", "11:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  fun bf[K](mk: ?fun(?String) -> K, shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    add = |!ks, ?mk, ?t| !ks.push(mk(t))
+    add()
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String](|t| t, |ks| print(ks[0]))
+    print(n)
+
+fail "generic held f14 function value called in a closure, through call", "14:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  sub call(g: ?sub())
+    g()
+
+  fun bf[K](mk: ?fun(?String) -> K, shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    add = |!ks, ?mk, ?t| !ks.push(mk(t))
+    call(?add)
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String](|t| t, |ks| print(ks[0]))
+    print(n)
+
+fail "generic held f14 function value called in a closure, in a method", "11:4: `Pool[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj Pool[K]
+    ks: List[K]
+
+    sub fill(!@, mk: ?fun(?String) -> K) keeps mk
+      t = String("abc")
+      add = |!@ks, ?mk, ?t| !@ks.push(mk(t))
+      add()
+
+  sub main()
+    p = Pool[?String](ks: List())
+    !p.fill(|t| t)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(p.ks[0], x.len)
+
+test "generic held f13 callable view beside a write view owned", release: true, whole: true, '''
+  abc
+  1
+'''
+  fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    g = |?t| t
+    prep(!ks, ?g)
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[String](|ks, g| !ks.push(+g()), |ks| print(ks[0]))
+    print(n)
+
+test "generic held f14 function value called in a closure, stored, owned", release: true, whole: true, '''
+  abc
+  1
+'''
+  fun bf[K](mk: ?fun(?String) -> K, shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    add = |!ks, ?mk, ?t| !ks.push(mk(t))
+    add()
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[String](|t| +t, |ks| print(ks[0]))
+    print(n)
+
+test "generic held f14 function value called in a closure, returned, owned", release: true, whole: true, '''
+  abc 25
+'''
+  fun bf[K](mk: ?fun(?String) -> K) -> K
+    t = String("abc")
+    g = |?mk, ?t| mk(t)
+    g()
+
+  sub main()
+    r = bf[String](|t| +t)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Documented rejections of the same rules: the instance is judged by the
+# call alone, as for `!@` on main, so a safe order (the K read while `t`
+# lives) is refused too. Fix: a `K` that owns what it holds (`String`,
+# `Int`), or `Owned` in the type parameter's bounds.
+fail "generic held f13 conservative callable view, safe order", "11:7: `bf[?String]` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?fun() -> ?String)` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    g = |?t| t
+    prep(!ks, ?g)
+    shw(?ks)
+    print(t)
+    ks.len
+
+  sub main()
+    n = bf[?String](|ks, g| !ks.push(g()), |ks| print(ks[0]))
+    print(n)
+
+fail "generic held f14 conservative closure store, safe order", "10:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  fun bf[K](mk: ?fun(?String) -> K, shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    add = |!ks, ?mk, ?t| !ks.push(mk(t))
+    add()
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String](|t| t, |ks| print(ks[0]))
+    print(n)
+
+# A body that never writes through its write view parameter (`w`, `xs`)
+# changes nothing a function value's result views through it while the
+# result lives: the instance rule asks only of a body that writes through
+# one, or hands one on, anywhere in it.
+test "generic held f11 read-only callback, no write", release: true, whole: true, '''
+  1
+  abc
+'''
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    r = f(w)
+    print(w.n)
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+test "generic held f11 read-only key callback", release: true, whole: true, '''
+  1
+'''
+  fun best[T, K: Copy + Ord](xs: !List[T], key: ?fun(?T) -> K) -> Int
+    bi = 0
+    bk = key(xs[0])
+    for i in 1..xs.len
+      k = key(xs[i])
+      if k > bk
+        bk = k
+        bi = i
+    bi
+
+  sub main()
+    xs: List[String] = List()
+    !xs.push(String("a"))
+    !xs.push(String("c"))
+    !xs.push(String("b"))
+    print(best(!xs, |s| s))
+
+fail "generic held f11 read callback then write in a closure", "13:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    r = f(w)
+    g = |!w| w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    g()
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+fail "generic held f11 read callback then write handed on", "15:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  sub put(w: !P)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    r = f(w)
+    put(!w)
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+fail "generic held f11 read callback then write through a local write view", "13:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    v = !w
+    r = f(w)
+    v.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+fail "generic held f11 read callback then write in a defer", "12:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    r = f(w)
+    defer w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+fail "generic held f11 read callback in a closure, then a write", "14:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(?P) -> T) -> T
+    h = |?w, ?f| f(w)
+    r = h()
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  sub main()
+    p = P(name: String("abc"), n: 1)
+    r = go(!p, |q| q.name)
+    print(r)
+
+# A declared call that keeps a view of memory the body owns in a value of
+# the body's that holds `K`s (`keeps g`, `g = |?t| t`): the body tracks
+# no view there, so each instance's must hold none.
+fail "generic held f13 generic method keeps the callable view", "18:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj Rn[U]
+    n: Int
+
+    sub go(?@, p: ?sub(!List[U], ?fun() -> ?String), ks: !List[U], g: ?fun() -> ?String) keeps g
+      p(!ks, g)
+
+  fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    g = |?t| t
+    rn = Rn[K](n: 0)
+    rn.go(prep, !ks, ?g)
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[?String](|ks, g| !ks.push(g()), |ks| print(ks[0]))
+    print(n)
+
+test "generic held f13 generic method keeps the callable view, owned", release: true, whole: true, '''
+  abc
+  1
+'''
+  obj Rn[U]
+    n: Int
+
+    sub go(?@, p: ?sub(!List[U], ?fun() -> ?String), ks: !List[U], g: ?fun() -> ?String) keeps g
+      p(!ks, g)
+
+  fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    t = String("abc")
+    g = |?t| t
+    rn = Rn[K](n: 0)
+    rn.go(prep, !ks, ?g)
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    n = bf[String](|ks, g| !ks.push(+g()), |ks| print(ks[0]))
+    print(n)
