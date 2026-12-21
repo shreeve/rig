@@ -926,46 +926,129 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
 /// a `+` on each leaf (`cloneEachLeaf`): a statement's, checked under a
 /// mark that takes back its check, not a quiet one.
 fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
-    if (!sema.projection or operand != .list or e.list.id == 0 or !sema.yieldsPart(operand)) return false;
+    if (!sema.projection or operand != .list or e.list.id == 0 or cloneJoin(self, operand) == null) return false;
     return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null and !self.clone_whole.contains(e.list.id);
+}
+
+/// The join a `+` over `operand` goes on to the leaves of: `operand`
+/// itself, or the `if` with an `else` or the `match` a path from it
+/// starts at (`(a if c else b).name`, `.p.name`, `.label()`, `[i]`),
+/// which goes on each leaf with the `+` (`Checker.spreadClones`). A `?`
+/// the check put on the path is no step (`Checker.madeRead`). A path
+/// whose argument or index opens a scope gives none (`opensScope`).
+pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
+    if (sema.yieldsPart(operand)) return operand;
+    var e = operand;
+    var steps: u32 = 0;
+    while (true) : (steps += 1) {
+        if (self.madeRead(e)) {
+            e = ir.Read.operand(e);
+            if (steps == 0 and sema.yieldsPart(e)) return null;
+        } else if (e.isKind(.member) or e.isKind(.index)) {
+            if (e.isKind(.index) and opensScope(self, e.items()[2])) return null;
+            e = e.items()[1];
+        } else if (e.isKind(.call) and ir.Call.task(e) == .nil and ir.Call.callee(e).isKind(.member)) {
+            for (e.items()[3..]) |arg| if (opensScope(self, arg)) return null;
+            e = ir.Member.object(ir.Call.callee(e));
+        } else if (e.isKind(.paren) and steps > 0) {
+            e = ir.Paren.value(e);
+        } else break;
+    }
+    if (steps == 0) return null;
+    return if (e.isKind(.match) or (e.isKind(.@"if") and ir.If.@"else"(e) != .nil)) e else null;
+}
+
+/// Whether the step of the path `operand` that `join` is the object of
+/// is a field or an element (`(a if c else b).e`, `[i]`), not a method
+/// call: the steps `cloneJoin` walks.
+fn joinPart(self: *const Checker, operand: Sexp, join: Sexp) bool {
+    var e = operand;
+    var part = false;
+    while (e.list.ptr != join.list.ptr) {
+        if (self.madeRead(e)) {
+            e = ir.Read.operand(e);
+        } else if (e.isKind(.member) or e.isKind(.index)) {
+            part = true;
+            e = e.items()[1];
+        } else if (e.isKind(.call)) {
+            part = false;
+            e = ir.Member.object(ir.Call.callee(e));
+        } else if (e.isKind(.paren)) {
+            e = ir.Paren.value(e);
+        } else return false;
+        if (e != .list) return false;
+    }
+    return part;
+}
+
+/// Whether the tree under `e` opens a scope: a closure, a block, or
+/// another node that declares names. A path's arguments and indices are
+/// copied onto each leaf with the original's leaves and scopes
+/// (`Checker.freshTree`), so a name one declares would be one symbol in
+/// every copy, typed as the last copy checked; such a path keeps its
+/// `+` on the whole join.
+fn opensScope(self: *const Checker, e: Sexp) bool {
+    if (e != .list) return false;
+    if (self.ctx.get(.scopes, e) != null) return true;
+    for (e.items()) |item| if (opensScope(self, item)) return true;
+    return false;
 }
 
 /// `+J` of a join `J` is `J` with a `+` on each leaf (CORE §3):
 /// `+(a if c else mk())` is `+a if c else +mk()`, and `+(o ?? b)` is
 /// `+o ?? +b`, so only the leaf chosen is cloned, once, as written so.
 /// Found here, once `+J` checks whole; the statement is checked again
-/// written so (`Checker.spreadClones`). A jump, `none`, a literal, and a
-/// call that never returns take no `+`. A join stays cloned whole where
+/// written so (`Checker.spreadClones`). A jump, `none`, a literal (a
+/// string literal is a `String` beside the others' `+`s, as written so),
+/// and a call that never returns take no `+`. A join stays cloned whole where
 /// a leaf's `+` would clone something else than the value it gives: the
 /// result `catch` or `e!` takes, which no `+` is written on, and an
 /// optional or result that gives a view (`m.get(k) ?? d`), whose clone
 /// is a copy of the view.
 fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
+    const join = cloneJoin(self, operand) orelse return;
     const Leaves = struct {
         c: *Checker,
+        /// The leaves take a path from the join (`(a if c else b).name`).
+        path: bool,
+        /// The path's first step is a field or an element, which takes
+        /// no view written on its base (`(!a).e`, `viewBase`).
+        part: bool,
         slots: std.ArrayList(*Sexp) = .empty,
+        /// Literals behind a `?` the check put on them.
+        bare: std.ArrayList(*Sexp) = .empty,
         whole: bool = false,
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
             if (v.whole) return;
-            if (!sema.spreadsTo(via)) {
+            // A path goes only on a branch's own value, not on an operand
+            // `??` unwraps or a result `catch` takes.
+            if (!sema.spreadsTo(via) or (v.path and via != .tail)) {
                 v.whole = true;
                 return;
             }
             const l = s.*;
+            // `+(!a if c else !b).e` stays whole: `+(!a).e` on a leaf
+            // would put the view on the path's base.
+            if (v.part and (l.isKind(.read) or l.isKind(.write)) and !v.c.madeRead(l)) {
+                v.whole = true;
+                return;
+            }
             // A `?` the check put on a leaf (`Checker.madeRead`).
             const at = if (v.c.madeRead(l)) ir.Read.operand(l) else l;
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
             if (at == .src) {
                 const text = v.c.text(at);
-                // A string literal has no `+` of its own (`+"lit"` is a
-                // Static), and bare beside the leaves' `+`s it is typed
-                // apart from the join they make: the whole is cloned.
-                if (sema.isStringLiteralText(text)) {
-                    v.whole = true;
+                // A literal takes no `+`: a number or a Bool is a value of
+                // its own already, and a string literal (`+"lit"` is a
+                // Static) is a `String` beside the `+`s on the others
+                // where they are (`Projection.textOfItsOwn`).
+                if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) {
+                    // A path from a literal stays on the whole join.
+                    if (v.path) v.whole = true;
+                    // Bare, as written beside the `+`s (`?"lit"` is a view).
+                    if (v.c.madeRead(l)) try v.bare.append(v.c.ctx.allocator, s);
                     return;
                 }
-                // A number or a Bool is a value of its own already.
-                if (sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
             }
             if (NeverCheck.callsNever(v.c, at)) return;
             const kind = hands(v.c, at).kind;
@@ -991,15 +1074,17 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self };
+    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join) };
     defer leaves.slots.deinit(self.ctx.allocator);
-    var at = operand;
+    defer leaves.bare.deinit(self.ctx.allocator);
+    var at = join;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
     if (leaves.whole or leaves.slots.items.len == 0) return;
     // A form that gives no part of itself (a loop with no `break` value).
     for (leaves.slots.items) |s| if (s == &at) return;
     const slots = try self.ctx.arena.allocator().dupe(*Sexp, leaves.slots.items);
-    try self.clone_spreads.append(self.ctx.allocator, .{ .clone = e.list.id, .leaves = slots });
+    const bare = try self.ctx.arena.allocator().dupe(*Sexp, leaves.bare.items);
+    try self.clone_spreads.append(self.ctx.allocator, .{ .clone = e.list.id, .leaves = slots, .bare = bare });
 }
 
 /// The name `+operand` would move instead, as `<name`: a name, read as
