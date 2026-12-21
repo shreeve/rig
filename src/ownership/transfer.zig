@@ -667,6 +667,10 @@ pub fn walkTailPartE(self: *Checker, e: lowered.Expr, t: ?Tail) Error!Value {
 pub fn consumeTailName(self: *Checker, node: Sexp, t: Tail) Error!void {
     const sink = t.sink;
     const ctx = self.sema;
+    // A name viewed where it stands (`ViewCheck.unmarkedView`), as a
+    // match payload is where its arm gives a `?T`, leaves as that view
+    // and stays bound: it neither moves nor copies, as `return x` there.
+    if (bareView(self, node) != null) return;
     const sym = ctx.symbolOf(node) orelse return;
     const id = self.find(node) orelse return;
     const v = self.vars.items[id];
