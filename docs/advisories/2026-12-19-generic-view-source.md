@@ -77,11 +77,14 @@ The workaround was checked on main: with the clause naming `mk`, all 58
 unsafe callers are rejected, and 58 safe callers are accepted and print the
 right values in debug and `--release` builds.
 
-**Still under investigation (2026-12-19):** a later sweep of closures
-found more programs of this kind: a generic function whose closure stores a
-captured view, or that passes the closure on or calls it through another
-function. They are in the same releases. The workaround above has been checked
-on six of them, not yet on all. This advisory will be updated.
+**Closures (updated 2026-12-21):** a later sweep of closures found more
+programs of this kind: a generic function whose closure stores a captured
+view, or that passes the closure on or calls it through another function.
+They are in the same releases; main accepts 420 of them. The workaround above
+covers them all. With the parameter named in `from` or `keeps`, all 280
+callers that would read freed memory are rejected. The other 560 callers are
+accepted, as they should be: the 140 that pass an `Int` hold no view, and the
+safe callers print the right values in debug and `--release` builds.
 
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
