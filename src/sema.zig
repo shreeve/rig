@@ -4625,7 +4625,8 @@ pub const SemContext = struct {
     /// one reached from two kept values is reported once.
     kept_reported: FastMap(NodeKey, void) = .empty,
     /// The names bound to a kept join that M1 reported (`keptViews`): a
-    /// write through one is that same mistake, not another error.
+    /// write through one, or a write view of it, is that same mistake,
+    /// not another error. A name assigned again leaves it (`checkSet`).
     m1_kept: FastMap(SymbolId, void) = .empty,
     /// The closure literals whose errors were reported by a check aloud
     /// given the parameter types their call gives them (`closureErrors`,

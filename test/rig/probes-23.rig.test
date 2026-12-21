@@ -3111,7 +3111,7 @@ fail "review-move-done-p30 mod", "cannot move function `geo.mk`: a function live
     pub fun mk() -> Int
       4
 
-fail "review-move-done-p46 branch copy leaf", "`<` here would copy `n` out without moving it; move it inside the branch: `<n if c else 5`"
+fail "review-move-done-p46 branch copy leaf", "`<` here would copy `n` out without moving it, and a name it would move is used later; remove the `<` to copy it"
   # `<` of a branching value whose leaf is a name or part that copies:
   # the source is left as it was.
   obj S
