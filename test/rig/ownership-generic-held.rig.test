@@ -29919,3 +29919,54 @@ fail "generic held f10 conservative plain function view", "20:3: `f` returns a v
     call(?fn)
   sub main()
     print(1)
+
+# Documented rejections of the instance rules: the body may not write
+# through `w` after the call, or the view may not outlive `jobs`, but the
+# compiler judges the instance by the call alone (as for `!@` on main).
+# Adding `Owned` to the type parameter says the same at the body.
+fail "generic held f11 conservative write view parameter, no write", "14:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(!P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(!P) -> T) -> T
+    r = f(!w)
+    r
+
+  fun get(q: !P) -> ?String
+    ?q.name
+
+  sub main()
+    p = P(name: String("abc"), n: 0)
+    r = go(!p, ?get)
+    print(r)
+    print(p.name.len)
+
+fail "generic held f12 conservative holder beside a view, safe order", "26:7: `bf[?String, Node]` cannot use `K = ?String`: the generic body passes a `?sub(!Lvl[?String, Node])` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  obj Node
+    s: String
+
+  obj Lvl[K, N]
+    ks: List[K]
+    src: ?List[N]
+
+  fun bf[K, N](start: N, prep: ?sub(!Lvl[K, N]), shw: ?sub(?List[K])) -> Int
+    jobs: List[N] = List()
+    !jobs.push(<start)
+    lvl = Lvl[K, N](ks: List(), src: ?jobs)
+    prep(!lvl)
+    level = swap(!lvl.ks, List())
+    shw(?level)
+    x = (!jobs).remove_at(0)
+    <x
+    1
+
+  sub prep1(l: !Lvl[?String, Node])
+    !l.ks.push(?l.src[0].s)
+
+  sub shw1(l: ?List[?String])
+    print(l[0])
+
+  sub main()
+    n = bf[?String, Node](Node(s: String("abc")), ?prep1, ?shw1)
+    print(n)
