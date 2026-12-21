@@ -8,6 +8,29 @@
 # one; test/cli/panic_trace.sh checks the note, `rig test`, and
 # RIG_ZIG_TRACE).
 
+# A trace reads the debug information once for each place, and a panic
+# raised again where one was reads what the first read
+# (`runtime.TraceMemo`); one from another call reads its own.
+test "a panic raised again where one was names the same places, and one from elsewhere its own", file: "again.rig", stderr: "panic: index out of bounds\n  again.rig:4:3 in pick\n  again.rig:11:29 in a closure in main\npanic: index out of bounds\n  again.rig:4:3 in pick\n  again.rig:11:29 in a closure in main\npanic: index out of bounds\n  again.rig:4:3 in pick\n  again.rig:7:3 in outer\n  again.rig:12:25 in a closure in main\npanic: index out of bounds\n  again.rig:4:3 in pick\n  again.rig:13:25 in a closure in main", '''
+  -1
+  -1
+  -2
+  -3
+'''
+  use std.task
+
+  fun pick(xs: [3]Int, i: Int) -> Int
+    xs[i]
+
+  fun outer(i: Int) -> Int
+    pick([1, 2, 3], i)
+
+  sub main()
+    for i in 3..5
+      print(task.isolate(|+i| pick([1, 2, 3], i)) catch -1)
+    print(task.isolate(|| outer(7)) catch -2)
+    print(task.isolate(|| pick([1, 2, 3], 9)) catch -3)
+
 bomb "a bounds panic three calls deep names each call out to main", "panic: index out of bounds", file: "deep.rig", prints: "6", stderr: "panic: index out of bounds\n  deep.rig:2:3 in c\n  deep.rig:5:7 in b\n  deep.rig:9:3 in a\n  deep.rig:16:9 in main", release: true
   fun c(xs: ?List[Int], i: Int) -> Int
     xs[i] + 1
