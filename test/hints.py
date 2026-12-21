@@ -477,7 +477,7 @@ def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), vie
     at the error's own place, or on the error's line where it rewrote none
     of it, or that names a name the fix binds (`named`), or that uses or
     drops after its move a name the fix moves (`takes`: `<b`, then `b`
-    used again), or whose view a later use of the name it views
+    used again), or whose own view a later use of the name it views
     conflicts with (`views`: `?w[..]`, then `w[0] = 5`), or that leaves
     the error it fixes; ('exposed', one) for an error only elsewhere;
     else ('ok', '')."""
@@ -667,7 +667,10 @@ def main():
                 return lines, [], ('crash', str(e))
             named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'^(\w+) =', g.get('bind', ''))
             takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
-            views = re.findall(r'(?<![\w.])[?!](\w+)', shown(how, g))
+            # A view the fix adds, not one the line already makes (a
+            # binding of `get(!h)` keeps the view the program made).
+            views = [n for v, n in re.findall(r'(?<![\w.])([?!](\w+))', shown(how, g))
+                     if not re.search(r'(?<![\w.])' + re.escape(v) + r'\b', base[at - 1])]
             return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes, views)
 
         for at, col, msg, how, g in offers(before, exact, src):
