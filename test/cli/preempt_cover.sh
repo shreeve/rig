@@ -9,9 +9,11 @@
 # hashing (the runtime's Zig), an iterator's `next`, an actor's method
 # (run inline, and from its mailbox by the actor's runner),
 # a `par` element function, a `raw` block, a std function written in
-# Zig (`text.width`), and the runtime's helpers
-# the program's code calls: `%` and `/`, a comparison of text, a
-# HashMap's hash of a long key, and a slice passed to a function. The
+# Zig (`text.width`), and the runtime's helpers the program's code
+# calls: appends to a String, of text and of an `Int`
+# (`String.addValueOf`, which formats through std's writer), `%` and
+# `/`, a comparison of text, a HashMap's hash of a long key, and a slice
+# passed to a function. The
 # program's section, where a signal stops a task, holds them, or calls
 # out only to what test/cli/preempt_calls.txt names
 # (test/cli/preempt_section.sh). Where preemption is not built, nothing
@@ -159,6 +161,12 @@ fun cpu_zig() -> Int
     w += text.width(?s)
   w
 
+fun cpu_format() -> Int
+  s = String()
+  for i in 0..3000000
+    !s.append(i)
+  s.len
+
 fun cpu_divrem() -> Int
   s = 1
   for i in 1..N
@@ -218,6 +226,7 @@ fun run(which: ?Static) -> Int
   return cpu_par() if which == "par"
   return cpu_raw() if which == "raw"
   return cpu_zig() if which == "zig"
+  return cpu_format() if which == "format"
   return cpu_divrem() if which == "divrem"
   return cpu_strcmp() if which == "strcmp"
   return cpu_hash() if which == "hash"
@@ -272,7 +281,7 @@ where() {
 # and goes on. The last run names where its declined signals were.
 # PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
 # second run and no excuse.
-kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
+kinds="closure sort intsort map iter actor mailbox par raw zig format divrem strcmp hash slice"
 rig build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do

@@ -124,6 +124,15 @@ fun work(n: Int) -> Int
   for 0..4000
     !b.append("ab")
   s += b.len
+  s += text.count(?b, "ba") + (b.index_of("bb") ?? 0)
+  s += 1 if b.contains("abc") else 0
+  for i in 0..100
+    !b.append(i)
+  ws: List[Int] = List()
+  for i in 0..100
+    !ws.push(i)
+  !ws.extend(?xs[0..50])
+  s += !ws.pop() ?? 0
   t = String("hello world")
   u = String("hello there")
   for 0..1000
