@@ -9805,8 +9805,10 @@ const PanicFrame = struct {
     calls: std.ArrayList(ZigPlace) = .empty,
     /// The unit's entries could not all be read: calls may be missing.
     cut: bool = false,
-    /// Read from `trace_memo`, an earlier panic's: no lookup is made.
+    /// Read from `trace_memo`, an earlier panic's, with its calls: no
+    /// lookup is made.
     known: bool = false,
+    known_calls: []const ZigPlace = &.{},
 };
 
 /// What the panics of a process have read of the debug information, by
@@ -9888,7 +9890,7 @@ fn writePanicTrace(w: *std.Io.Writer) void {
         f.* = .{ .addr = ret -| 1 };
         if (trace_memo.frames.get(f.addr)) |k| {
             f.at = k.at;
-            f.calls = .{ .items = @constCast(k.calls), .capacity = k.calls.len };
+            f.known_calls = k.calls;
             f.cut = k.cut;
             f.known = true;
             named = named or k.at != null;
@@ -9942,10 +9944,11 @@ fn writePanicTrace(w: *std.Io.Writer) void {
             if (shown) w.writeAll("  ...\n") catch {};
             continue;
         }
-        var k = f.calls.items.len;
+        const calls = if (f.known) f.known_calls else f.calls.items;
+        var k = calls.len;
         while (k > 0) {
             k -= 1;
-            _ = writeRigPlace(w, tables, &files, f.calls.items[k]);
+            _ = writeRigPlace(w, tables, files, calls[k]);
         }
     }
     if (st.skipped != .none) w.writeAll("  ...\n") catch {};
