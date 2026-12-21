@@ -143,19 +143,6 @@ test/reject/ownership/write_view_chain_past_the_checker_bound.rig main prod-reje
 # the options rewrite made of it, a bare name, which a result moves.
 test/reject/options/a_group's_owner_is_read_in_place,_as_an_object_parameter's_field_is.rig take_name prod-rejects ref-gap `j.name` of an owning group's field as a result
 
-# A by-value parameter of a type that holds a `T` carries, in an
-# instance, what its caller's argument viewed: a `T` read from what it
-# moved or was copied into is a view of it (Core sentence 7). The oracle
-# tracks no view in such a value and under-rejects; prod is right.
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p1 prod-rejects ref-gap `l = <mk`, then a `T` of `l.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p2 prod-rejects ref-gap `l2 = <l` of `l = <mk`, then a `T` of `l2.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p3 prod-rejects ref-gap `x = id(<mk)`, then a `T` of `x.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p4 prod-rejects ref-gap `x = W2(w: <mk)`, then a `T` of `x.w.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p5 prod-rejects ref-gap `!xs.push(<mk)` into a local List, then a `T` of `xs[0].o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p6 prod-rejects ref-gap `<l` of `l = <mk` returned whole, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p8 prod-rejects ref-gap `l = mk`, a copy, then a `T` of `l.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-test/reject/ownership/oracle_return_of_what_the_by-value_parameter_moved_into.rig p9 prod-rejects ref-gap `w = lv` of `lv = ?l`, `l = <mk`, then a `T` of `w.o` returned, `from d`; follow-up: oracle entry loan for by-value generic values; needs flow/keeps (C9) changes; see own/oracle-wip.patch
-
 # Every generic states its bounds (0.7, item 7): a body that copies a
 # `T`, or keeps one where no view is tracked, without a bound that
 # names it is rejected at the type parameter, whatever its instances.

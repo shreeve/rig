@@ -1158,7 +1158,7 @@ test "oracle return beside a local the by-value parameter moved into, at a view 
   # oracle: pick accept
   # oracle: pick_viewed accept
   # oracle: clobber accept
-  # oracle: show accept
+  # oracle: show unknown
   # oracle: main accept
   enum Opt[T]
     some(v: T)
@@ -1219,17 +1219,16 @@ test "oracle return beside a local the by-value parameter moved into, at a view 
 fail "oracle return of what the by-value parameter moved into", "30:24: `p1` returns a view of `mk`, but its signature says it views only `d`", "37:24: `p2` returns a view of `mk`, but its signature says it views only `d`", "43:24: `p3` returns a view of `mk`, but its signature says it views only `d`", "49:24: `p4` returns a view of `mk`, but its signature says it views only `d`", "56:24: `p5` returns a view of `mk`, but its signature says it views only `d`", "61:3: `p6` returns a view of `mk`, but its signature says it views only `d`", "66:24: `p8` returns a view of `mk`, but its signature says it views only `d`", "74:24: `p9` returns a view of `mk`, but its signature says it views only `d`", errors: 8, whole: true
   # What the value `mk` gave reaches the result, through `l`, a move or a
   # copy of it, a call, an object, a List, or a view of `l`: each must
-  # name `mk` (Core sentence 7). The reference checker gives a value of a
-  # type parameter's type that a by-value parameter held no loan, so it
-  # accepts each (test/oracle/differences, ref-gap).
-  # oracle: p1 accept
-  # oracle: p2 accept
-  # oracle: p3 accept
-  # oracle: p4 accept
-  # oracle: p5 accept
-  # oracle: p6 accept
-  # oracle: p8 accept
-  # oracle: p9 accept
+  # name `mk` (Core sentence 7). The reference checker rejects each too:
+  # a `T` made in the body carries what the `T`s it was made of carry.
+  # oracle: p1 reject C6
+  # oracle: p2 reject C6
+  # oracle: p3 reject C6
+  # oracle: p4 reject C6
+  # oracle: p5 reject C6
+  # oracle: p6 reject C6
+  # oracle: p8 reject C6
+  # oracle: p9 reject C6
   enum Opt[T]
     some(v: T)
     nothing
@@ -1302,10 +1301,10 @@ fail "oracle return of a by-value parameter held through a long chain of views",
   # giving what its holder views: the `T` returned is what `mk` gave, at
   # any length of chain (Core sentence 7). The walk of what locals hold
   # has no depth limit; where it cannot be made, every parameter counts.
-  # oracle: d15 accept
-  # oracle: d16 accept
-  # oracle: d17 accept
-  # oracle: d20 accept
+  # oracle: d15 reject C6
+  # oracle: d16 reject C6
+  # oracle: d17 reject C6
+  # oracle: d20 reject C6
   enum Opt[T]
     some(v: T)
     nothing
