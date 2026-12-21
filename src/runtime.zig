@@ -2356,8 +2356,9 @@ pub inline fn textGreater(a: []const u8, b: []const u8) bool {
 /// there ends the test at once; then to 64 bytes the next 16 and the
 /// last 32, which overlap; longer, 32 bytes a step, then the last 32.
 /// A plain function, which LLVM inlines into a hot caller and calls
-/// from a cold one.
-fn bytesEqlLong(p: [*]const u8, q: [*]const u8, n: usize) bool {
+/// from a cold one, in the program's section, where a signal may stop a
+/// long comparison.
+fn bytesEqlLong(p: [*]const u8, q: [*]const u8, n: usize) linksection(program_section) bool {
     if (anyByte(V16, loadUnaligned(V16, p) ^ loadUnaligned(V16, q))) return false;
     if (n <= 64) return !anyByte(V16, (loadUnaligned(V16, p + 16) ^ loadUnaligned(V16, q + 16)) | diff32(p + n - 32, q + n - 32));
     var i: usize = 16;
@@ -4457,8 +4458,10 @@ pub const String = struct {
     }
 
     /// Text of `n` bytes known at compile time, appended by the one
-    /// function of its length.
-    noinline fn appendFixed(self: *String, comptime n: usize, text: *const [n]u8) void {
+    /// function of its length. In the program's section, where a signal
+    /// may stop it: a loop of appends spends its time here, and outside
+    /// the section it held its worker past its slice.
+    noinline fn appendFixed(self: *String, comptime n: usize, text: *const [n]u8) linksection(program_section) void {
         self.appendBytes(text);
     }
 
