@@ -26,8 +26,8 @@ change, so that a program migrates once for each:
 - **0.7.7, technical debt and the last breaking syntax** (owner,
   2026-12-18). The two breaking items under "Language" below:
   options by name (326 call sites migrate) and the removal of
-  `task.select`'s closure arms. And six debt items, named on
-  2026-12-17, each fixed or decided before 0.9's freeze:
+  `task.select`'s closure arms. And seven debt items, named on
+  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the
@@ -52,6 +52,11 @@ change, so that a program migrates once for each:
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
+  7. std.json's instructions per byte rose 0.2-1.7% across 0.7 (owner
+     rule: never slower), cause unknown. Bisect with the new harness
+     between the last release where the old guard ran and main, to tell
+     the compiler from the std-module build path
+     ([slow-rows](internals/slow-rows.md) row 10).
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width
