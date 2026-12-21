@@ -3901,6 +3901,27 @@ fail "a move over a join of copies whose name a closure called later captures: r
     print(x)
     f()
 
+fail "a move over a join whose name a write view written later holds: no fix", "`<` here would copy `a` out without moving it, and a name it would move is used later"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    w = !a
+    c = b.name.len > 5
+    x = <(a if c else b)
+    w.name = String("w")
+    print(x.name)
+
+fail "a move over a join of copies whose name a closure called later writes: no fix", "`<` here would copy `n` out without moving it, and a name it would move is used later"
+  sub main()
+    n = 1
+    f = |!n| n += 1
+    x = <(n if true else 5)
+    print(x)
+    f()
+
 fail "a move over a join of a type with no clone, whose name is used later: no fix", "`<` here would copy `a` out without moving it, and a name it would move is used later", errors: 1
   obj R
     n: Int
