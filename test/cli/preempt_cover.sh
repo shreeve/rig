@@ -33,10 +33,16 @@ use std.time
 
 N = 20000000
 
-fun sleeper() -> Int!
+obj Wake
+  ms: Int
+  at: Int
+
+# How long the sleeper slept, and when it woke, in µs since the program
+# started.
+fun sleeper() -> Wake!
   t = time.Stopwatch.start()
   time.sleep(ms: 20)!
-  Int(t.elapsed().ms())
+  Wake(ms: Int(t.elapsed().ms()), at: Int(time.since_start().us()))
 
 fun cpu_closure() -> Int
   f = |n: Int|
@@ -233,13 +239,23 @@ fun run(which: ?Static) -> Int
   return cpu_slice() if which == "slice"
   0
 
+# When the computation ended, in µs since the program started, or -1.
+fun finish(which: ?Static) -> Int
+  r = run(which)
+  at = Int(time.since_start().us())
+  at if r > 0 else -1
+
+# On one worker the sleeper wakes before the computation ends (`mid`)
+# only if the computation was stopped: by a signal, or at a check a
+# signal left owed.
 sub main()!
   task.set_worker_count(1)
   which = os.args()[1]
   s = sleeper()&
-  c = run(?which)&
+  c = finish(?which)&
   w = >s!
-  print("woke", w, >c > 0)
+  end = >c
+  print("woke", w.ms, end > 0, "mid" if w.at < end else "after")
 RIG
 
 # where BIN: the functions the signals a run of BIN declined found its
@@ -273,12 +289,15 @@ where() {
 # with no computation beside it (`none`, three runs), or beside a
 # computation in `closure` (three runs; in `divrem` for `closure`
 # itself), a kind of code whose cover the other kinds are measured
-# against; and a signal did stop the computation in one of the five
-# (`RIG_SCHED_STATS=1`'s "preempted"), which one never stopped shows in
-# none. (On pup, with four busy loops on the program's two CPUs, a
-# sleeper alone woke on time while one beside any computation woke
-# after 26 to 31 ms.) Then the run says so on stderr
-# and goes on. The last run names where its declined signals were.
+# against; and the computation was stopped in one of the five: a signal
+# stopped it (`RIG_SCHED_STATS=1`'s "preempted"), or the sleeper woke
+# before it ended (`mid`), as it can on one worker only once the
+# computation yields at a check a signal left owed. A computation never
+# stopped shows neither. (On pup, with four busy loops on the program's
+# two CPUs, a sleeper alone woke on time, one beside a closure after up
+# to 26 ms, and one beside an append to a String, before the runtime's
+# appends ran in the section, after up to 74 ms.) Then the run says so
+# on stderr and goes on. The last run names where its declined signals were.
 # PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
 # second run and no excuse.
 kinds="closure sort intsort map iter actor mailbox par raw zig format divrem strcmp hash slice"
@@ -293,6 +312,7 @@ for k in $kinds; do
             [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
+            [ "$4" = mid ] && stopped=1
             grep -q 'preempted [1-9]' err.txt && stopped=1
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
         done
@@ -305,8 +325,8 @@ for k in $kinds; do
             set -- $out
             [ "$2" -gt 25 ] && late="$late $2 ($c)"
         done
-        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}; a signal stopped it: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
-        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation a signal stopped, and after$late ms: a loaded machine" >&2
+        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}; stopped: ${stopped:+yes}${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation that was stopped, and after$late ms: a loaded machine" >&2
     done
 done
 exit 0
