@@ -327,12 +327,37 @@ rejected them (C6), a DIFF no test held. The fix rejects all 8 in both
 checkers, and the `Int` instance too; naming `p` builds it and runs it
 right.
 
-**Pinned:** test/rig/ownership-generic-held.rig.test, 447 cases: 252
+**The view-route audit's closure family** (076/audit/gen.py, F10, 2,250
+programs, expectations written before the runs): a closure reading a
+`T` through a captured holder chain (depths 1, 3, 16, 17), `deep`
+calls, a List of views, or an owned closure; the `T` returned, stored
+through a write parameter or `!@`, or stored by the closure through a
+captured `!d` or `!@`; called at once, after a loop, through `call(?g)`
+or `run(?g)`, or inline. Main accepted 420 unsafe ones, the first gated
+head (d9efbbef7) 294, the closure-store fix 126 (every route through
+`call`, `run` or inline). With the callable fix: 0 unsafe accepted, 0
+safe rejected (1,690 rejected as expected, 560 accepted), and every
+accepted program prints right in debug and `--release` and is clean
+under the sanitizer. The oracle gives no wrong verdict on F10: it
+rejects 510 and abstains on or skips the rest; it also rejects the 112
+`Int`-instance stores main's oracle accepted. The whole audit (4,331
+programs) at this head: the F1-F9 findings are those of d9efbbef7 (4
+Cell/Signal, 12 match-arm false rejects, 2 wrong sites), none new.
+
+**Trig** had one body on the route: `breadth_first_search_parallel_ex`
+(core/bfs.rig) stores in `visited` nodes that `neighbors_of(?jobs, j,
+neighbors)` got by calling `neighbors`, which a direct `neighbors(n)`
+in that body would already have kept; its clause becomes `keeps
+neighbors, get_key`, which checks on main too. With it, emit-diff
+against e74c0e3b5 is identical (40 programs, 1,425 files).
+
+**Pinned:** test/rig/ownership-generic-held.rig.test, 480 cases: 277
 `fail` (the 68 hits, the 58 `+x` spellings, the 93 extra, the audit's 8
 and their 4 `Int` instances, the review's 6 closure stores and 8
-neighbours, 7 hint cases) and 195 `test` (the 75 safe neighbours, the 58
+neighbours, 7 hint cases, 20 F10 routes (a callable parameter passed on among them),
+5 documented rejections) and 203 `test` (the 75 safe neighbours, the 58
 named owned `T`s, the 45 safe extra, the 6 safe instances, the 4 named
-`Int` copies, the 7 hints applied). The oracle's rejections of them are in
+`Int` copies, the 7 hints applied, 8 safe F10 neighbours). The oracle's rejections of them are in
 test/oracle/rejections.
 
 **The allowlists.** The oracle now rejects 42 bodies the compiler
