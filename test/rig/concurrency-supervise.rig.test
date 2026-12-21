@@ -10,7 +10,9 @@ test "supervise restarts", seeds: 20, '''
 '''
   # `task.supervise` runs its function isolated, and runs it again when
   # it fails or panics, up to `restarts:` times within `per:`; past that
-  # it fails as the last run failed.
+  # it fails as the last run failed. The window is an hour, far longer
+  # than the runs: with `per: 1`, a loaded machine took more than a
+  # second for two runs that panic, and a third began a new window.
 
   error Flaky
     down
@@ -35,7 +37,7 @@ test "supervise restarts", seeds: 20, '''
   t3 = *Cell(0)
   print(task.supervise(|+t3| boom(+t3), restarts: 5) catch -3, t3.get())
   t4 = *Cell(0)
-  print(task.supervise(|+t4| boom(+t4), restarts: 1, per: 1) catch -4, t4.get())
+  print(task.supervise(|+t4| boom(+t4), restarts: 1, per: 3600) catch -4, t4.get())
 
 test "supervise stops", seeds: 20, "task.Error.timeout 1"
   # A deadline is no failure to start again from.
