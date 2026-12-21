@@ -126,7 +126,7 @@ fail "a type parameter clones only where its instance clones", "`dup[Res]` canno
   o = Once(n: 2)
   print(dup(?r).n, loose(?r).n, capl(?o))
 
-fail "another module's type with a drop body has no clone", "`+x` cannot clone a `lib.Res`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<x`, or pass a view of it"
+fail "another module's type with a drop body has no clone", "`+r` cannot clone a `lib.Res`: a value with a `drop` body, or holding a Signal or a write view, has no clone; move it with `<r`, or pass a view of it"
   use lib
 
   sub main()
@@ -140,7 +140,7 @@ fail "another module's type with a drop body has no clone", "`+x` cannot clone a
       drop(!@)
         print("drop", @id)
 
-fail "another module's unique type has no clone", "`+x` cannot clone a `lib.Once`: it is unique, and a copy would duplicate it; move it with `<x`"
+fail "another module's unique type has no clone", "`+o` cannot clone a `lib.Once`: it is unique, and a copy would duplicate it; move it with `<o`"
   use lib
 
   sub main()
@@ -407,3 +407,186 @@ test "objects nested by value deeper than inlining compare, hash, and clone", "t
   c = make11()
   !c.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.inner.s.append("y")
   print(a == b, a.hash() == b.hash(), a != c, b.v)
+
+# `+` of an optional of a view clones what the view reaches (Core
+# sentence 2: `+` always clones): `+o` of a `(?R)?` is an `R?`, its own
+# value, `none` staying `none`; a `((?R)?)?` gives an `(R?)?`, and a
+# `(?String)?` a `String?`. Before, `+cache.get(1)` copied the view, so
+# the Map stayed viewed, and `+o` kept the type `(?R)?`.
+test "`+` of a Map's `get` clones the value found, and the Map is written after", ''', release: true
+  one 0
+  true
+'''
+  obj Rec
+    name: String
+    tags: List[Int] = List()
+
+  sub main()
+    cache = Map[Int, Rec]()
+    !cache.put(1, Rec(name: String("one")))
+    c = +cache.get(1)
+    d = +cache.get(2)
+    !cache.put(1, Rec(name: String("new")))
+    !cache.clear()
+    if c as v
+      print(v.name, v.tags.len)
+    print(d == none)
+
+test "`+` of an optional of a view in each place gives an owned optional", ''', release: true
+  orig orig orig orig orig
+  orig orig
+  orig
+  s 7 REPLACED S2 8
+  none true
+'''
+  obj Rec
+    name: String
+
+  obj Hold
+    f: (?Rec)?
+
+  fun pick(o: (?Rec)?) -> Rec?
+    +o
+
+  fun back(o: (?Rec)?) -> Rec?
+    return +o
+
+  fun nest(o: ((?Rec)?)?) -> (Rec?)?
+    +o
+
+  fun viewed(o: ?((?Rec)?)) -> Rec?
+    +o
+
+  fun written(o: (!Rec)?) -> Rec?
+    +o
+
+  fun text(o: (?String)?) -> String?
+    +o
+
+  fun num(o: (?Int)?) -> Int?
+    +o
+
+  fun gen[T: Clone](o: (?T)?) -> T?
+    +o
+
+  fun take(r: Rec?) -> String
+    if r as v
+      return +v.name
+    String("none")
+
+  fun name(o: ?(Rec?)) -> String
+    if o as v
+      return +v.name
+    String("none")
+
+  sub main()
+    r = Rec(name: String("orig"))
+    s = String("s")
+    i = 7
+    h = Hold(f: ?r)
+    p = pick(?r)
+    q = back(?r)
+    n = nest(?r)
+    t = text(?s)
+    k = num(?i)
+    g = gen(?r)
+    a = take(+h.f)
+    o: (?Rec)? = ?r
+    f = |+o| name(?o)
+    vv = viewed(?o)
+    <h
+    ww = written(!r)
+    r = Rec(name: String("REPLACED"))
+    s = String("S2")
+    i = 8
+    print(name(?p), name(?q), name(?g), a, f())
+    print(name(?vv), name(?ww))
+    if n as w
+      print(name(?w))
+    print(t ?? String("none"), k ?? 0, r.name, s, i)
+    print(name(?pick(none)), nest(none) == none)
+
+fail "`+` of an optional of a view of a type with no clone", "`+o` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone"
+  obj U
+    n: Int
+    drop(!@)
+      print("drop")
+
+  fun pick(o: (?U)?) -> U?
+    +o
+
+  sub main()
+    u = U(n: 1)
+    print(pick(?u) == none)
+
+code "`+` of a Map's `get` clones through the optional", "c = rig.cloneThrough("
+  obj Rec
+    name: String
+    tags: List[Int] = List()
+
+  sub main()
+    cache = Map[Int, Rec]()
+    !cache.put(1, Rec(name: String("one")))
+    c = +cache.get(1)
+    d = +cache.get(2)
+    !cache.put(1, Rec(name: String("new")))
+    !cache.clear()
+    if c as v
+      print(v.name, v.tags.len)
+    print(d == none)
+
+test "`+` of a Map's `get` of a String gives a String of its own", ''', release: true
+  one
+  true
+'''
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("one"))
+    s: String? = +m.get(1)
+    n = +m.get(2)
+    !m.put(1, String("new"))
+    !m.clear()
+    if s as t
+      print(t)
+    print(n == none)
+
+code "`+` of a Map's `get` of a String makes a String", "s = rig.cloneThrough("
+  sub main()
+    m = Map[Int, String]()
+    !m.put(1, String("one"))
+    s = +m.get(1)
+    if s as t
+      print(t)
+
+# The clone of an optional of a view changes its type, so a read view
+# parameter of the new type takes it: `o` itself does not fit there, and
+# the clone is not a wasted one (review M1).
+test "`+o` of a `(?Rec)?` into a `?(Rec?)` parameter", "3 3"
+  obj Rec
+    name: String
+
+  fun peek(o: ?(Rec?)) -> Int
+    if o as v
+      return v.name.len
+    0
+
+  sub main()
+    r = Rec(name: String("abc"))
+    o: (?Rec)? = ?r
+    m = Map[Int, Rec]()
+    !m.put(1, Rec(name: String("xyz")))
+    print(peek(+o), peek(+m.get(1)))
+
+# `+m.get(1)` of a type with no clone says why: what it views has no
+# clone; the view is no value of its own (review L1).
+fail "`+` of a Map's `get` of a type with no clone gives the reason", "`+m.get(1)` cannot clone a `U`: a value with a `drop` body, or holding a Signal or a write view, has no clone; pass a view of it"
+  obj U
+    n: Int
+    drop(!@)
+      print("drop")
+
+  sub main()
+    m = Map[Int, U]()
+    !m.put(1, U(n: 1))
+    c = +m.get(1)
+    print(c == none)
