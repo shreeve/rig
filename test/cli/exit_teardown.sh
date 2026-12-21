@@ -1,3 +1,6 @@
+# timeout: 600
+# (Its time goes to its builds: on pup, on one CPU beside four busy
+# loops, its builds took 254 of 303 s and its 74 runs 7.)
 # On the Mac and Linux a release build's `os.exit` first stops the other
 # workers and gives back the program's Tables, segments and free fiber
 # stacks on all of them, when every other worker can be stopped (`sched.tearDown`;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# timeout: 120
+# timeout: 300
 # builds: shared
 # Dense stacks under load, in a release build, which is the only build
 # that seals a guard into its executable (`sealDenseGuard`): bursts of

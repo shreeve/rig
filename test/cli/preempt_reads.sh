@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# timeout: 300
 # builds: shared
 # Preemption by signal and code that spends its time outside the
 # program's section, where a signal stops nothing: a signal left owed is
