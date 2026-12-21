@@ -29686,6 +29686,98 @@ test "generic held f10 write view parameter owned", release: true, whole: true, 
     print(r)
     print(go(!p, ?cnt))
 
+# A function value given a write view of a value of the body's that
+# holds `K`s beside a view of the body's memory may put what that view
+# reaches in a `K` (`prepv` pushing `?l.src[0].s`), which leaves with
+# the `List[K]` taken out (`swap`) while `jobs` drops it: a view `K` is
+# refused at the call, as for a view beside the write view.
+fail "generic held f12 holder beside a view of the body", "38:7: `bf[?String, Node]` cannot use `K = ?String`: the generic body passes a `?sub(!Lvl[?String, Node])` a view beside a write view of a `K` it holds", errors: 1, release: true, whole: true
+  obj Node
+    s: String
+
+  obj Lvl[K, N]
+    ks: List[K]
+    src: ?List[N]
+
+  fun bf[K, N](start: N, prep: ?sub(!Lvl[K, N]), shw: ?sub(?List[K])) -> Int
+    jobs: List[N] = List()
+    !jobs.push(<start)
+    lvl = Lvl[K, N](ks: List(), src: ?jobs)
+    prep(!lvl)
+    level = swap(!lvl.ks, List())
+    x = (!jobs).remove_at(0)
+    <x
+    shw(?level)
+    1
+
+  sub prepv(l: !Lvl[?String, Node])
+    !l.ks.push(?l.src[0].s)
+
+  sub shwv(l: ?List[?String])
+    print(l[0])
+
+  sub prepo(l: !Lvl[String, Node])
+    !l.ks.push(String(l.src[0].s))
+
+  sub shwo(l: ?List[String])
+    print(l[0])
+
+  sub prepi(l: !Lvl[Int, Node])
+    !l.ks.push(l.src[0].s.len)
+
+  sub shwi(l: ?List[Int])
+    print(l[0])
+
+  sub main()
+    n = bf[?String, Node](Node(s: String("abcabcabcabcabcabcabcabcabcabc")), ?prepv, ?shwv)
+    print(n)
+
+test "generic held f12 holder beside a view of the body owned", release: true, whole: true, '''
+  abcabcabcabcabcabcabcabcabcabc
+  1
+  30
+  1
+'''
+  obj Node
+    s: String
+
+  obj Lvl[K, N]
+    ks: List[K]
+    src: ?List[N]
+
+  fun bf[K, N](start: N, prep: ?sub(!Lvl[K, N]), shw: ?sub(?List[K])) -> Int
+    jobs: List[N] = List()
+    !jobs.push(<start)
+    lvl = Lvl[K, N](ks: List(), src: ?jobs)
+    prep(!lvl)
+    level = swap(!lvl.ks, List())
+    x = (!jobs).remove_at(0)
+    <x
+    shw(?level)
+    1
+
+  sub prepv(l: !Lvl[?String, Node])
+    !l.ks.push(?l.src[0].s)
+
+  sub shwv(l: ?List[?String])
+    print(l[0])
+
+  sub prepo(l: !Lvl[String, Node])
+    !l.ks.push(String(l.src[0].s))
+
+  sub shwo(l: ?List[String])
+    print(l[0])
+
+  sub prepi(l: !Lvl[Int, Node])
+    !l.ks.push(l.src[0].s.len)
+
+  sub shwi(l: ?List[Int])
+    print(l[0])
+
+  sub main()
+    print(bf[String, Node](Node(s: String("abcabcabcabcabcabcabcabcabcabc")), ?prepo, ?shwo))
+    print(bf[Int, Node](Node(s: String("abcabcabcabcabcabcabcabcabcabc")), ?prepi, ?shwi))
+
 # Documented rejections: a closure value carries every capture's loans,
 # so a closure that also captures a holder of `p` gives a `T` counted as
 # `p`'s, whether called as `g()` or `call(?g)`, and a closure with a
