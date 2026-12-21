@@ -65,7 +65,7 @@ sub main()
   print(ok, t.elapsed().ns() / 1_000_000)
 RIG
 
-out=$(RIG_PREEMPT_SLICE_US=1000000 RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 120 "$RIG" run --release qsort.rig 2>err-qsort.txt) || fail $? "qsort.rig (timeout 120 s): $out $(cat err-qsort.txt)"
+out=$(RIG_PREEMPT_SLICE_US=1000000 RIG_SCHED_STATS=1 run_started 120 rig run --release qsort.rig 2>err-qsort.txt) || fail $? "qsort.rig (timeout 120 s): $out $(cat err-qsort.txt)"
 read -r ok ms <<<"$out"
 expect_eq "$ok" "1" "qsort.rig sorted"
 pre=$(awk '/rig: worker 0:/ { for (i = 1; i <= NF; i++) if ($i == "preempted") print $(i + 1) + 0 }' err-qsort.txt)
@@ -97,7 +97,7 @@ sub main()
   print(>t, spins > 0)
 RIG
 
-out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run --release turns.rig 2>err-turns.txt) || fail $? "turns.rig (timeout 60 s): $out $(cat err-turns.txt)"
+out=$(RIG_SCHED_STATS=1 run_started 60 rig run --release turns.rig 2>err-turns.txt) || fail $? "turns.rig (timeout 60 s): $out $(cat err-turns.txt)"
 expect_eq "$out" "1 true" "turns.rig"
 grep -q 'preempted [1-9]' err-turns.txt || fail $? "turns.rig: the maker was not stopped: $(cat err-turns.txt)"
 
@@ -131,7 +131,7 @@ sub main()
   xs = >ts
   print(>t + xs.len + spins % 1, fork_ms, held_ms)
 RIG
-out=$(RIG_PREEMPT_SLICE_US=200000 RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run --release held.rig 2>err-held.txt) || fail $? "held.rig (timeout 60 s): $out $(cat err-held.txt)"
+out=$(RIG_PREEMPT_SLICE_US=200000 RIG_SCHED_STATS=1 run_started 60 rig run --release held.rig 2>err-held.txt) || fail $? "held.rig (timeout 60 s): $out $(cat err-held.txt)"
 read -r two fork_ms held_ms <<<"$out"
 expect_eq "$two" "2" "held.rig"
 (( fork_ms >= 150 )) || fail $? "held.rig: the maker spinning on its fork's flag was stopped after $fork_ms ms, inside the slice of 200"
@@ -159,7 +159,7 @@ sub main()
   print(a == >t)
 RIG
 
-out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run --release spread.rig 2>err-spread.txt) || fail $? "spread.rig (timeout 60 s): $out $(cat err-spread.txt)"
+out=$(RIG_SCHED_STATS=1 run_started 60 rig run --release spread.rig 2>err-spread.txt) || fail $? "spread.rig (timeout 60 s): $out $(cat err-spread.txt)"
 expect_eq "$out" "true" "spread.rig"
 grep -q 'rig: worker 1: ran [1-9]' err-spread.txt || fail $? "spread.rig: the fork did not move to the other worker: $(cat err-spread.txt)"
 grep -q 'rig: worker 0: .* preempted 0,' err-spread.txt || fail $? "spread.rig: the maker was stopped: $(cat err-spread.txt)"

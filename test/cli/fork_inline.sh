@@ -51,23 +51,23 @@ count() { sed -n "s/.*[ ,]$1 \([0-9]*\).*/\1/p" "$2" | paste -sd+ - | bc; }
 
 for mode in debug release; do
     flag=""; [[ $mode == release ]] && flag="--release"
-    out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run $flag psum.rig 2>err-psum.txt) || fail $? "psum $mode (timeout 60 s): $out $(cat err-psum.txt)"
+    out=$(RIG_SCHED_STATS=1 run_started 60 rig run $flag psum.rig 2>err-psum.txt) || fail $? "psum $mode (timeout 60 s): $out $(cat err-psum.txt)"
     expect_eq "$out" "2147450880" "psum $mode"
     ran=$(count ran err-psum.txt); inlined=$(count inlined err-psum.txt)
     (( inlined >= 1000 )) || fail $? "psum $mode: $inlined of 1,023 forks ran inline: $(cat err-psum.txt)"
     (( ran <= 16 )) || fail $? "psum $mode: $ran fibers ran, past main's spine of 10: $(cat err-psum.txt)"
 
-    out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run $flag fat.rig 2>err-fat.txt) || fail $? "fat $mode (timeout 60 s): $out $(cat err-fat.txt)"
+    out=$(RIG_SCHED_STATS=1 run_started 60 rig run $flag fat.rig 2>err-fat.txt) || fail $? "fat $mode (timeout 60 s): $out $(cat err-fat.txt)"
     expect_eq "$out" "40" "fat $mode"
     ran=$(count ran err-fat.txt); inlined=$(count inlined err-fat.txt)
     (( ran >= 6 && inlined >= 15 )) || fail $? "fat $mode: ran $ran, inlined $inlined: no handoff once the room ran short, or no inline run below it: $(cat err-fat.txt)"
 done
 
-out=$(RIG_SANITIZE=1 RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run psum.rig 2>err-san.txt) || fail $? "psum sanitized (timeout 60 s): $out $(cat err-san.txt)"
+out=$(RIG_SANITIZE=1 RIG_SCHED_STATS=1 run_started 60 rig run psum.rig 2>err-san.txt) || fail $? "psum sanitized (timeout 60 s): $out $(cat err-san.txt)"
 expect_eq "$out" "2147450880" "psum sanitized"
 (( $(count inlined err-san.txt) >= 1000 )) || fail $? "psum sanitized ran no fork inline: $(cat err-san.txt)"
 
-out=$(RIG_SEED=7 RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 "$RIG" run psum.rig 2>err-seed.txt) || fail $? "psum seeded (timeout 60 s): $out $(cat err-seed.txt)"
+out=$(RIG_SEED=7 RIG_SCHED_STATS=1 run_started 60 rig run psum.rig 2>err-seed.txt) || fail $? "psum seeded (timeout 60 s): $out $(cat err-seed.txt)"
 expect_eq "$out" "2147450880" "psum seeded"
 inlined=$(count inlined err-seed.txt)
 expect_eq "${inlined:-0}" "0" "a deterministic run runs no fork inline"

@@ -58,6 +58,34 @@ rig() {
     RIG_OUT_DIR="$RIG_OUT_DIR/programs/$dir" "$RIG" "$@"
 }
 
+# run_started <seconds> <command>...: a command that builds a program and
+# runs it (`rig run`), whose time limit counts from when the program
+# starts (RIG_RUN_STARTED), not from the build: a build slowed by a loaded
+# machine counts against the script's limit, and a program that hangs
+# still fails, with status 124, as under $TIMEOUT_CMD. Its status and
+# output are the command's.
+run_started() {
+    local limit=$1 mark pid from="" rc
+    shift
+    mark=$(mktemp -u "$PWD/started.XXXXXX")
+    RIG_RUN_STARTED=$mark "$@" &
+    pid=$!
+    while [[ " $(jobs -rp | tr '\n' ' ') " == *" $pid "* ]]; do
+        [[ -z $from && -e $mark ]] && from=$SECONDS
+        if [[ -n $from ]] && ((SECONDS - from >= limit)); then
+            kill -TERM "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
+            rm -f "$mark"
+            return 124
+        fi
+        sleep 0.1
+    done
+    wait "$pid"
+    rc=$?
+    rm -f "$mark"
+    return "$rc"
+}
+
 # zig_once <output>... -- <input>... -- <zig> <args>...: a Zig command
 # whose point is what it writes, not the build: it is not run again when
 # every <output> is there and its last run here had the same command line,
