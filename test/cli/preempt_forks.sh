@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 300
+# builds: shared
 # Where preemption by signal is built, a fork-join is not stopped for its
 # own forks. A fork is a task bound by `t = f(x)&` that stays in its
 # maker's frame and is waited for there (`task_record`). Its forks wait

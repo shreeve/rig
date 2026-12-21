@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 120
+# builds: shared
 # Dense stacks under load, in a release build, which is the only build
 # that seals a guard into its executable (`sealDenseGuard`): bursts of
 # tasks that are all alive at once end together on every worker, so the
@@ -41,7 +42,7 @@ sub main()
 RIG
 "$RIG" check stress.rig >check.txt 2>&1 || fail $? "stress.rig: $(cat check.txt)"
 "$RIG" emit stress.rig 2>&1 | grep -q 'spawnDense(nap' || fail $? "stress.rig: nap is not on a dense stack"
-"$RIG" build --release -o stress stress.rig >build.txt 2>&1 || fail $? "build stress.rig: $(cat build.txt)"
+rig build --release -o stress stress.rig >build.txt 2>&1 || fail $? "build stress.rig: $(cat build.txt)"
 python3 - <<'PY' || fail $? "stress: no guard was written into the executable"
 import sys
 d = open("stress", "rb").read()
@@ -57,7 +58,7 @@ while (( run < 3 || $(date +%s) < end )); do
     expect_eq "$out" "$want" "stress run $run"
 done
 
-RIG_SANITIZE=1 "$RIG" build --release -o sanitized stress.rig >build-s.txt 2>&1 || fail $? "build stress.rig, sanitized: $(cat build-s.txt)"
+RIG_SANITIZE=1 rig build --release -o sanitized stress.rig >build-s.txt 2>&1 || fail $? "build stress.rig, sanitized: $(cat build-s.txt)"
 out=$(RIG_SANITIZE=1 "$TIMEOUT_CMD" 60 ./sanitized 2>err-s.txt) || fail $? "sanitized stress (status $?): $out $(tail -3 err-s.txt)"
 expect_eq "$out" "$want" "sanitized stress"
 echo ok

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 300
+# builds: shared
 # Where preemption by signal is built, a computation of any kind of code
 # is stopped for a timer that comes due: on one worker, a task that
 # sleeps 20 ms beside a task that computes for 70 to 300 ms wakes
@@ -267,7 +268,7 @@ where() {
 # PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
 # second run and no excuse.
 kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
-"$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
+rig build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do
         woke=

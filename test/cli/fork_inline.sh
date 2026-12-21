@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 300
+# builds: shared
 # A fork its waiter takes back unstarted runs on the waiter's own stack
 # and fiber (`sched.runHere`), when the room left there is at least what
 # the fork's own stack would give it: on one worker a fork-join's forks

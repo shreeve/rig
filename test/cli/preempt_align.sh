@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 300
+# builds: shared
 # A signal may stop a task where its stack pointer is not a multiple of
 # eight: on x86-64, a function that calls none may move it by any count of
 # bytes, as a debug build's `%` on a U32 does (`sub $20, %rsp` for its
@@ -36,10 +37,10 @@ RIG
 # The debug build: on x86-64 Linux, LLVM's (`-fllvm`), which preemption
 # is built for, and whose leaf functions leave the stack pointer
 # unaligned. One CPU, where it can be had.
-"$RIG" build -o align align.rig >build.txt 2>&1 || fail $? "build align.rig: $(cat build.txt)"
+rig build -o align align.rig >build.txt 2>&1 || fail $? "build align.rig: $(cat build.txt)"
 pin=env
 if command -v taskset >/dev/null 2>&1; then pin="taskset -c $(taskset -pc $$ | sed 's/.*: //; s/[-,].*//')"; fi
-want=$("$RIG" run --release align.rig 2>&1) || fail $? "align.rig, release: $want"
+want=$(rig run --release align.rig 2>&1) || fail $? "align.rig, release: $want"
 # Where a stop lands is chance: about one in five lands at an unaligned
 # stack pointer, and a run has 20 to 70 stops, fewer on a loaded machine.
 # One run in a hundred may see none (burst's gates, 12-18 and 12-19), so

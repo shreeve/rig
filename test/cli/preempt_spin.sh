@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# builds: shared
 # A task stopped by a signal, in a program with no local task: it hands
 # over the only worker, and each stop fits the room it is given.
 source "$ROOT/test/cli/_lib.sh"
