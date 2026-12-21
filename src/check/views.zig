@@ -934,7 +934,8 @@ fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
 /// itself, or the `if` with an `else` or the `match` a path from it
 /// starts at (`(a if c else b).name`, `.p.name`, `.label()`, `[i]`),
 /// which goes on each leaf with the `+` (`Checker.spreadClones`). A `?`
-/// the check put on the path is no step (`Checker.madeRead`).
+/// the check put on the path is no step (`Checker.madeRead`). A path
+/// whose argument or index opens a scope gives none (`opensScope`).
 pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
     if (sema.yieldsPart(operand)) return operand;
     var e = operand;
@@ -944,8 +945,10 @@ pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
             e = ir.Read.operand(e);
             if (steps == 0 and sema.yieldsPart(e)) return null;
         } else if (e.isKind(.member) or e.isKind(.index)) {
+            if (e.isKind(.index) and opensScope(self, e.items()[2])) return null;
             e = e.items()[1];
         } else if (e.isKind(.call) and ir.Call.task(e) == .nil and ir.Call.callee(e).isKind(.member)) {
+            for (e.items()[3..]) |arg| if (opensScope(self, arg)) return null;
             e = ir.Member.object(ir.Call.callee(e));
         } else if (e.isKind(.paren) and steps > 0) {
             e = ir.Paren.value(e);
@@ -953,6 +956,19 @@ pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
     }
     if (steps == 0) return null;
     return if (e.isKind(.match) or (e.isKind(.@"if") and ir.If.@"else"(e) != .nil)) e else null;
+}
+
+/// Whether the tree under `e` opens a scope: a closure, a block, or
+/// another node that declares names. A path's arguments and indices are
+/// copied onto each leaf with the original's leaves and scopes
+/// (`Checker.freshTree`), so a name one declares would be one symbol in
+/// every copy, typed as the last copy checked; such a path keeps its
+/// `+` on the whole join.
+fn opensScope(self: *const Checker, e: Sexp) bool {
+    if (e != .list) return false;
+    if (self.ctx.get(.scopes, e) != null) return true;
+    for (e.items()) |item| if (opensScope(self, item)) return true;
+    return false;
 }
 
 /// `+J` of a join `J` is `J` with a `+` on each leaf (CORE §3):

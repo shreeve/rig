@@ -16,7 +16,8 @@
 # Zig that fails once the package is written, as tools/emit-equal does. The forms whose
 # `+` stays over the whole join, since no `+` is written on one of their
 # leaves (`catch`, `e!`, an optional that gives a view, and a made value
-# holding views), are
+# holding views), and a path whose argument or index opens a scope (a
+# closure: its copy on each leaf would share the names it declares), are
 # pinned in test/rig/ownership-propagation-join.rig.test. A block `if`,
 # a `match` and a loop's `break` values take `+` once `+match` parses
 # (PR C).
@@ -166,7 +167,6 @@ pair "a nested path" P 'n = +(v if c else w).p.name' 'n = +v.p.name if c else +w
 pair "a path to an object" P 'x = +(v if c else w).p' 'x = +v.p if c else +w.p'
 pair "a method call on the path" P 'n = +(a if c else b).label()' 'n = +a.label() if c else +b.label()' 'P(name: <n)'
 pair "a method call on the path whose argument makes a temporary" String '+(a if c else b).tag(mk("m").name)' '+a.tag(mk("m").name) if c else +b.tag(mk("m").name)' ''
-pair "a method call on the path with a closure argument" String '+(a if c else b).run(|n| print(n))' '+a.run(|n| print(n)) if c else +b.run(|n| print(n))' ''
 pair "a path from an \`else if\`" P 'n = +(a if c else b if d else mk("n")).name' 'n = +a.name if c else +b.name if d else +mk("n").name' 'P(name: <n)'
 pair "a path as the last value" String '+(a if c else b).name' '+a.name if c else +b.name' ''
 echo "$n pairs"

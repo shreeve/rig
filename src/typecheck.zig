@@ -2941,11 +2941,10 @@ pub const Checker = struct {
     /// index copied whole (`freshTree`), so no node stands in two branches.
     /// A copy of `node` whose every list is a new node, of the same span
     /// and the same parse marks, as a second parse of the same text would
-    /// give it: a temporary, a closure, or any fact the check keeps of a
-    /// node is the copy's own. Its leaves are the original's, not renamed
-    /// as `Parser.copyTree` does, and a node that opens a scope opens the
-    /// original's, so a closure's parameter still binds the names its body
-    /// uses.
+    /// give it: a temporary, or any fact the check keeps of a node, is the
+    /// copy's own. Its leaves are the original's, not renamed as
+    /// `Parser.copyTree` does, so `node` opens no scope (`cloneJoin` keeps
+    /// such a path whole): no name it declares stands in two branches.
     fn freshTree(self: *Checker, node: Sexp) Error!Sexp {
         if (node != .list) return node;
         const p = self.ctx.parser.?;
@@ -2953,14 +2952,6 @@ pub const Checker = struct {
         for (items) |*item| item.* = try self.freshTree(item.*);
         const copy = try p.base.newList(items, p.span(node));
         inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, node)) try p.mark(mk, copy);
-        // A closure or a block in it opens the scope the original does, so
-        // a name in it is the symbol it names there. It stays, as a chain
-        // rewrite's do, inside a check an open mark may take back.
-        if (self.ctx.get(.scopes, node)) |scope| {
-            const open = self.ctx.pauseTrail();
-            defer self.ctx.resumeTrail(open);
-            try self.ctx.record(.scopes, copy, scope);
-        }
         return copy;
     }
 
