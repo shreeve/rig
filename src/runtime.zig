@@ -4476,6 +4476,10 @@ pub const String = struct {
     }
 
     noinline fn addValueOf(self: *String, value: anytype) void {
+        // Formatted out of line, through std's writer: a caller in the
+        // program's code pays a yield check a signal left owed meanwhile
+        // (`sched.settleAt`), as a loop of appends spends its time here.
+        defer if (preempt) sched.settleAt(@returnAddress());
         // The writer grows this String's bytes, which a heap profile
         // counts as the String's own growth does: as `u8`s.
         if (heap_profile) HeapProfile.within(u8);
