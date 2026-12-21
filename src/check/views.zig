@@ -958,6 +958,29 @@ pub fn cloneJoin(self: *const Checker, operand: Sexp) ?Sexp {
     return if (e.isKind(.match) or (e.isKind(.@"if") and ir.If.@"else"(e) != .nil)) e else null;
 }
 
+/// Whether the step of the path `operand` that `join` is the object of
+/// is a field or an element (`(a if c else b).e`, `[i]`), not a method
+/// call: the steps `cloneJoin` walks.
+fn joinPart(self: *const Checker, operand: Sexp, join: Sexp) bool {
+    var e = operand;
+    var part = false;
+    while (e.list.ptr != join.list.ptr) {
+        if (self.madeRead(e)) {
+            e = ir.Read.operand(e);
+        } else if (e.isKind(.member) or e.isKind(.index)) {
+            part = true;
+            e = e.items()[1];
+        } else if (e.isKind(.call)) {
+            part = false;
+            e = ir.Member.object(ir.Call.callee(e));
+        } else if (e.isKind(.paren)) {
+            e = ir.Paren.value(e);
+        } else return false;
+        if (e != .list) return false;
+    }
+    return part;
+}
+
 /// Whether the tree under `e` opens a scope: a closure, a block, or
 /// another node that declares names. A path's arguments and indices are
 /// copied onto each leaf with the original's leaves and scopes
@@ -988,6 +1011,9 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
         c: *Checker,
         /// The leaves take a path from the join (`(a if c else b).name`).
         path: bool,
+        /// The path's first step is a field or an element, which takes
+        /// no view written on its base (`(!a).e`, `viewBase`).
+        part: bool,
         slots: std.ArrayList(*Sexp) = .empty,
         /// Literals behind a `?` the check put on them.
         bare: std.ArrayList(*Sexp) = .empty,
@@ -1001,6 +1027,12 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 return;
             }
             const l = s.*;
+            // `+(!a if c else !b).e` stays whole: `+(!a).e` on a leaf
+            // would put the view on the path's base.
+            if (v.part and (l.isKind(.read) or l.isKind(.write)) and !v.c.madeRead(l)) {
+                v.whole = true;
+                return;
+            }
             // A `?` the check put on a leaf (`Checker.madeRead`).
             const at = if (v.c.madeRead(l)) ir.Read.operand(l) else l;
             if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
@@ -1042,7 +1074,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr };
+    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join) };
     defer leaves.slots.deinit(self.ctx.allocator);
     defer leaves.bare.deinit(self.ctx.allocator);
     var at = join;
