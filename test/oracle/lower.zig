@@ -4694,6 +4694,7 @@ const Lowerer = struct {
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(recv_held.?), .def = snap });
             held_at_call = snap;
         };
+        const made_result = if (elem_from == null and taken == null) if (result) |rv| try madeOfTypeVars(self, self.f.vars.items[rv]) else false else false;
         // A write view handed on lets the call store into what it sees.
         var through: std.ArrayList(VarId) = .empty;
         if (recv_view) |r| try through.append(self.a, r);
@@ -4712,7 +4713,7 @@ const Lowerer = struct {
             .access = access,
             .gains = gains.items,
             .caller_only = typed_gains and try callerOnly(self, gains.items, through.items),
-            .made = if (elem_from == null and taken == null) if (result) |rv| try madeOfTypeVars(self, self.f.vars.items[rv]) else false else false,
+            .made = made_result,
             .through = through.items,
             .no_loans = cell_store,
             .no_result = if (narrowed) try self.withAll(whole.no_result, recv_vars.items) else whole.no_result,
@@ -4737,14 +4738,18 @@ const Lowerer = struct {
         // holds holds no views: each item views the table's own storage.
         // Any other result reached through a named write view (`first(?hw)`)
         // counts as a view of it, and keeps its write loan live (Core s7;
-        // `heldLoans`); one made for the call (`f(!xs)`) is no such view.
-        if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) {
-            for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
+        // `heldLoans`); one made for the call (`f(!xs)`) is no such view,
+        // and neither is a made value of type-parameter type
+        // (`madeOfTypeVars`), which carries what the views' places hold.
+        if (!made_result) {
+            if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) {
+                for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+                    if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
+                };
+            } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
             };
-        } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
-        };
+        }
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
         // view, not one on all of self.
