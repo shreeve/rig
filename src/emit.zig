@@ -8147,6 +8147,9 @@ pub const Emitter = struct {
                 // place: `+(?r.name)` is `+r.name`.
                 const operand = self.clonedPlace(self.seeProjected(ir.Clone.operand(sexp)));
                 const ty = self.typeOf(operand).?;
+                // `+o` of an optional of a view (`(?R)?`) clones what the
+                // view reaches into an owned optional (`R?`).
+                if (self.typeOf(sexp)) |out| if (self.clonesThrough(ty, out)) return self.writeCloneThrough(out, operand);
                 switch (self.facts.layout(.cloneable, ty)) {
                     .bump => switch (self.facts.types.get(self.peelViews(ty))) {
                         .optional => {
@@ -12519,7 +12522,7 @@ pub const Emitter = struct {
             }
             const outer = c.outer orelse return self.unsupported(c.node, "a capture of a name that is not a local");
             switch (c.mode) {
-                .cap_clone => try self.writeCloneCapture(&outer, c.node),
+                .cap_clone => try self.writeCloneCapture(&outer, c.node, c.ty),
                 .cap_weak => {
                     try self.writeLocalPlace(&outer);
                     try self.w.writeAll(".weakRef()");
@@ -12538,8 +12541,15 @@ pub const Emitter = struct {
     /// `|+x|`: what `+x` gives of local `outer`, read through a view it
     /// holds (`sema.cloneable`): a handle counted again, an owner cloned
     /// part by part, or a copy of a value that copies.
-    fn writeCloneCapture(self: *Emitter, outer: *const Local, node: Sexp) Error!void {
+    fn writeCloneCapture(self: *Emitter, outer: *const Local, node: Sexp, captured: TypeId) Error!void {
         const ty = outer.ty orelse return self.unsupported(node, "a capture of a value of unknown type");
+        if (self.clonesThrough(ty, captured)) {
+            try self.w.writeAll(rt(.cloneThrough) ++ "(");
+            try self.emitTypeTy(captured);
+            try self.w.writeAll(", ");
+            try self.writeLocalPlace(outer);
+            return self.w.writeAll(")");
+        }
         switch (self.facts.layout(.cloneable, ty)) {
             .bump => switch (self.facts.types.get(self.peelViews(ty))) {
                 .optional => {
@@ -13082,6 +13092,23 @@ pub const Emitter = struct {
     fn known(self: *Emitter, ty: TypeId) ?TypeId {
         if (ty == self.facts.types.unknown_id or ty == self.facts.types.invalid_id) return null;
         return ty;
+    }
+
+    /// Whether `+x` of a `ty` giving an `out` clones through an optional
+    /// of a view: `out` is the optional of a clone of what it reaches
+    /// (`sema.clonedThrough`, `R?` of a `(?R)?`).
+    fn clonesThrough(self: *Emitter, ty: TypeId, out: TypeId) bool {
+        return out != self.peelViews(ty) and self.facts.types.get(out) == .optional;
+    }
+
+    /// `+x` of an optional of a view, `operand`, as the owned optional
+    /// `out` it gives (`rig.cloneThrough`).
+    fn writeCloneThrough(self: *Emitter, out: TypeId, operand: Sexp) Error!void {
+        try self.w.writeAll(rt(.cloneThrough) ++ "(");
+        try self.emitTypeTy(out);
+        try self.w.writeAll(", ");
+        try self.emitBare(operand);
+        try self.w.writeAll(")");
     }
 
     fn peelViews(self: *Emitter, ty: TypeId) TypeId {

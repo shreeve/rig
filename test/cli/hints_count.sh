@@ -117,3 +117,17 @@ RIG
 python3 "$ROOT/test/hints.py" "$RIG" moved.rig --case "c: moved" --allow /dev/null >moved.txt 2>&1
 expect_rc $? 1 "a move the fix makes, used after"
 expect_has "$(cat moved.txt)" "use of \`b\` after move" "the use after the fix's move"
+
+# A view the fix makes, of a name the program then writes while the view
+# is in use, is the fix's own error too: wrong, not exposed.
+cat >viewed.rig <<'RIG'
+sub main()
+  a = [1, 2]
+  w = !a[..]
+  t = +w
+  w[0] = 5
+  print(t)
+RIG
+python3 "$ROOT/test/hints.py" "$RIG" viewed.rig --case "c: viewed" --allow /dev/null >viewed.txt 2>&1
+expect_rc $? 1 "a view the fix makes, written after"
+expect_has "$(cat viewed.txt)" "while a read view of \`w\` is still in use" "the write under the fix's view"

@@ -16445,7 +16445,13 @@ pub fn cloneable(ctx: *const SemContext, ty: TypeId) Clone {
         .string, .string_view => return .text,
         .optional => |o| switch (ctx.types.get(o)) {
             .shared, .weak => return .bump,
-            else => {},
+            else => if (viewedThroughOptional(ctx, value)) |viewed| return switch (cloneable(ctx, viewed)) {
+                // `+o` of a `(?R)?` clones what the view reaches into an
+                // `R?` (`clonedThrough`).
+                .no => .no,
+                .depends => .depends,
+                .copy, .bump, .text, .deep => .deep,
+            },
         },
         else => {},
     }
@@ -16456,6 +16462,41 @@ pub fn cloneable(ctx: *const SemContext, ty: TypeId) Clone {
         .yes => if (deepCloneable(ctx, value, null, null)) .deep else .no,
         .depends => .depends,
     };
+}
+
+/// What the view inside an optional `ty` reaches (`R` of a `(?R)?`, a
+/// `((?R)?)?`, or a `(?String)?`'s String view), or null for an optional
+/// with no view inside. `+` of such an optional clones what the view
+/// reaches, into an owned optional (`clonedThrough`).
+pub fn viewedThroughOptional(ctx: *const SemContext, ty: TypeId) ?TypeId {
+    var id = ty;
+    var through = false;
+    while (true) switch (ctx.types.get(id)) {
+        .optional => |o| id = o,
+        .read_view, .write_view => |inner| {
+            id = inner;
+            through = true;
+        },
+        .string_view => return if (id != ty) id else null,
+        // A view of a function is a callable, copied as it is.
+        .function, .callable => return null,
+        else => return if (through) id else null,
+    };
+}
+
+/// The type the views inside optional `ty` are cloned into: `R?` of a
+/// `(?R)?`, `(R?)?` of a `((?R)?)?`, a `String?` of a `(?String)?`, and
+/// `ty` itself for an optional with no view inside.
+pub fn clonedThrough(ctx: *SemContext, ty: TypeId) error{OutOfMemory}!TypeId {
+    switch (ctx.types.get(ty)) {
+        .optional => |o| {
+            const inner = try clonedThrough(ctx, o);
+            return if (inner == o) ty else try ctx.intern(.{ .optional = inner });
+        },
+        .read_view, .write_view => |inner| return clonedThrough(ctx, inner),
+        .string_view => return ctx.types.string_id,
+        else => return ty,
+    }
 }
 
 /// The type arguments a generic type's field types are read with, the
@@ -20737,6 +20778,11 @@ test "type facts: moves, copies, cloneable" {
     const weak_p = try ctx.intern(.{ .weak = p });
     const opt_shared = try ctx.intern(.{ .optional = shared_p });
     const opt_t = try ctx.intern(.{ .optional = t });
+    // Optionals of a read view, `(?P)?` and `((?P)?)?`, and of a String
+    // view, `(?String)?`.
+    const opt_read = try ctx.intern(.{ .optional = read_p });
+    const opt_opt_read = try ctx.intern(.{ .optional = opt_read });
+    const opt_text = try ctx.intern(.{ .optional = ty.string_view_id });
     const int_slice = try ctx.intern(.{ .slice = .{ .elem = ty.int_id } });
     const write_slice = try ctx.intern(.{ .write_view = int_slice });
 
@@ -20749,7 +20795,13 @@ test "type facts: moves, copies, cloneable" {
         .{ .ty = read_p, .moves = .no, .copies = .yes, .clone = .copy },
         .{ .ty = write_p, .moves = .no, .copies = .no, .clone = .copy },
         .{ .ty = v, .moves = .no, .copies = .yes, .clone = .copy },
-        .{ .ty = w, .moves = .no, .copies = .no, .clone = .no },
+        // `+` of an optional of a view clones what the view reaches, into
+        // an owned optional (`clonedThrough`); the optional itself copies,
+        // unless its view writes.
+        .{ .ty = w, .moves = .no, .copies = .no, .clone = .deep },
+        .{ .ty = opt_read, .moves = .no, .copies = .yes, .clone = .deep },
+        .{ .ty = opt_opt_read, .moves = .no, .copies = .yes, .clone = .deep },
+        .{ .ty = opt_text, .moves = .no, .copies = .yes, .clone = .deep },
         .{ .ty = list_int, .moves = .yes, .copies = .no, .clone = .deep },
         .{ .ty = ty.string_id, .moves = .yes, .copies = .no, .clone = .text },
         .{ .ty = shared_p, .moves = .yes, .copies = .no, .clone = .bump },

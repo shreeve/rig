@@ -618,10 +618,10 @@ pub fn cloneCapture(self: *Checker, ty: TypeId, closure: bool, pos: u32) Error!?
             if (sema.copiedThrough(self.ctx, ty)) |value| return value;
             const value = sema.unwrapViews(self.ctx, ty);
             return switch (sema.cloneable(self.ctx, ty)) {
-                .bump, .text, .deep => value,
+                .bump, .text, .deep => try ViewCheck.clonedType(self, value),
                 .depends => {
                     try ViewCheck.requireOf(self, value, .clones, pos, "clones into a closure a value");
-                    return value;
+                    return try ViewCheck.clonedType(self, value);
                 },
                 .copy, .no => null,
             };
@@ -629,12 +629,15 @@ pub fn cloneCapture(self: *Checker, ty: TypeId, closure: bool, pos: u32) Error!?
         else => {},
     }
     return switch (sema.cloneable(self.ctx, ty)) {
-        .copy, .bump, .deep => ty,
+        .copy, .bump => ty,
+        // An optional of a view clones what the view reaches (`R?` of a
+        // `(?R)?`).
+        .deep => try ViewCheck.clonedType(self, ty),
         // A `?String` view clones into the `String` that owns its bytes.
         .text => if (ty == self.t().string_view_id) self.t().string_id else ty,
         .depends => {
             try ViewCheck.requireOf(self, ty, .clones, pos, "clones into a closure a value");
-            return ty;
+            return try ViewCheck.clonedType(self, ty);
         },
         .no => null,
     };

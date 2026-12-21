@@ -220,7 +220,7 @@ test "signal behind a handle", "4 1 4"
   !u.sig.set(4)
   print(look(?s), xs.len, u.sig.get())
 
-fail "cell holder no clone", "12:6: `+x` cannot clone a `Counter`: it is unique, and a copy would duplicate it; move it with `<x`", "13:6: `+x` cannot clone a `Cell[Int]`: it is unique, and a copy would duplicate it; move it with `<x`", "14:13: `[n of x]` copies its element into every slot, and a `Counter` is unique, so it cannot be copied, and it has no clone: write a loop that makes each element anew"
+fail "cell holder no clone", "12:6: `+h.c` cannot clone a `Counter`: it is unique, and a copy would duplicate it", "13:6: `+h.k` cannot clone a `Cell[Int]`: it is unique, and a copy would duplicate it", "14:13: `[n of x]` copies its element into every slot, and a `Counter` is unique, so it cannot be copied, and it has no clone: write a loop that makes each element anew"
   # A value that holds a Cell is unique, also as a field of a value behind
   # `*`: it has no `+x` clone, and `[n of x]` does not copy one.
 
