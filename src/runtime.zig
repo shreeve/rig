@@ -9839,10 +9839,10 @@ const TraceMemo = struct {
     fn keep(self: *TraceMemo, f: *const PanicFrame) void {
         if (self.frames.count() >= frames_most) return;
         const a = self.arena.allocator();
-        const at: ?ZigPlace = if (f.at) |p| self.place(p) orelse return else null;
+        const here: ?ZigPlace = if (f.at) |p| self.place(p) orelse return else null;
         const calls = a.alloc(ZigPlace, f.calls.items.len) catch return;
         for (f.calls.items, calls) |c, *to| to.* = self.place(c) orelse return;
-        self.frames.put(a, f.addr, .{ .at = at, .calls = calls, .cut = f.cut }) catch {};
+        self.frames.put(a, f.addr, .{ .at = here, .calls = calls, .cut = f.cut }) catch {};
     }
 
     /// The files of `tables`, read once (`fileAt`).
