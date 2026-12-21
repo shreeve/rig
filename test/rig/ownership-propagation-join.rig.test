@@ -3875,7 +3875,7 @@ test "`+` over a path whose argument or index holds a closure stays whole", ''',
     !zs.push(String("x222"))
     print(+(zs if k > 1 else ys)[zs.map(|x| x.len).sum() - 5])
     print(+(zs if k > 3 else ys)[ys.map(|x| x.len).sum() - 5])
-    print(+(a if k > 3 else b).num(ys.filter(|x| x.len > k).count() + k))
+    print(+(a if k > 3 else b).num(ys.filter(|+k, x| x.len > k).count() + k))
 
 # ---- `!` and `<` stay on each branch (the owner's merge condition 2)
 #
