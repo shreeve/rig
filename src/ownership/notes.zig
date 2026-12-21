@@ -1136,7 +1136,12 @@ fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
         if (!movesWhereItIs(self, leaf)) return null;
-        if (leaf.source == .binding and usedLater(self, leaf.node)) how = .none;
+        if (leaf.source == .binding and usedLater(self, leaf.node)) {
+            // A write view of it still in use leaves it unusable: no
+            // clone or copy of it can be read here either.
+            if (writtenLater(self, leaf.node)) return .{ .how = .none };
+            how = .none;
+        }
     }
     if (how == .none) {
         const ty = types.exprType(self, top);
@@ -1172,6 +1177,14 @@ fn usedLater(self: *Checker, name: Sexp) bool {
     const id = self.find(name) orelse return true;
     const sym = self.vars.items[id].sym orelse return true;
     return live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0);
+}
+
+/// Whether a write view of binding `name` (a capture's among them) is
+/// still in use after the statement (`live.liveViewer`).
+fn writtenLater(self: *Checker, name: Sexp) bool {
+    const id = self.find(name) orelse return true;
+    const v = live.liveViewer(self, id, self.stmt_out, 0) orelse return false;
+    return v.loan.kind == .write;
 }
 
 /// A branching value with the `<` (or, where a name is used later, the
