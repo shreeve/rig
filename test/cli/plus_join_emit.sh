@@ -20,9 +20,9 @@
 # closure: its copy on each leaf would share the names it declares), are
 # pinned in test/rig/ownership-propagation-join.rig.test. A chain on
 # the path itself (`+(xs if c else ys).map(f).sum()`) is elaborated over
-# the join first, so its `+` clones the chain's one result, as written. A block `if`,
-# a `match` and a loop's `break` values take `+` once `+match` parses
-# (PR C).
+# the join first, so its `+` clones the chain's one result, as written.
+# A block `if`, a `match` and a loop's `break` values take `+` once
+# `+match` parses (PR C).
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
