@@ -95,7 +95,7 @@ pub const Var = struct {
     /// A value the body made, a `+x` or a call's result, that may be of
     /// a type parameter's type: a new owner of what it was made of, never
     /// a view of the place it was made from (lower.zig
-    /// `ownedTypeVarValue`).
+    /// `madeOfTypeVars`).
     made_t: bool = false,
     /// In a closure's body: what the closure captured, which its
     /// environment holds for the closure's life.

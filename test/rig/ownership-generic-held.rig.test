@@ -29631,6 +29631,61 @@ fail "generic held f10 callable parameter passed on", "20:3: `f` returns a view 
     print(r)
     print(s.len)
 
+# A function value given a write view parameter: the body may write
+# what it sees while the `T` it gave lives, so an instance's `T` must
+# hold no view, as for memory the body owns.
+fail "generic held f10 write view parameter", "21:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(!P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(!P) -> T) -> T
+    r = f(!w)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  fun nm(q: !P) -> ?String
+    ?q.name
+
+  fun own(q: !P) -> String
+    String(q.name)
+
+  fun cnt(q: !P) -> Int
+    q.n + q.name.len
+
+  sub main()
+    p = P(name: String("abcabcabcabcabcabcabcabcabcabcabcabc"), n: 5)
+    r = go(!p, ?nm)
+    print(r)
+
+test "generic held f10 write view parameter owned", release: true, whole: true, '''
+  abcabcabcabcabcabcabcabcabcabcabcabc
+  45
+'''
+  obj P
+    name: String
+    n: Int
+
+  fun go[T](w: !P, f: ?fun(!P) -> T) -> T
+    r = f(!w)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  fun nm(q: !P) -> ?String
+    ?q.name
+
+  fun own(q: !P) -> String
+    String(q.name)
+
+  fun cnt(q: !P) -> Int
+    q.n + q.name.len
+
+  sub main()
+    p = P(name: String("abcabcabcabcabcabcabcabcabcabcabcabc"), n: 5)
+    r = go(!p, ?own)
+    print(r)
+    print(go(!p, ?cnt))
+
 # Documented rejections: a closure value carries every capture's loans,
 # so a closure that also captures a holder of `p` gives a `T` counted as
 # `p`'s, whether called as `g()` or `call(?g)`, and a closure with a

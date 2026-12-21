@@ -236,3 +236,8 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 #   g_q_plain  `for x in ?mkb(v).arr` / `_ = x`
 #   g_q_copy   `for x in ?mkb(v).arr` / `k = +x` kept past the loop
 #   (probes: misc/agents/builder/076/item6/held, matrix.rig)
+
+# A view of a plain function value given to a call (`call(?fn)` of
+# `fn: fun() -> T`) counts as a view of `fn`, whose result a `from`
+# naming only `a` does not cover (g25 F10, documented rejection).
+test/reject/ownership/generic_held_f10_conservative_plain_function_view.rig f prod-rejects prod-strict `call(?fn)` of a plain `fn: fun() -> T` counts as a view of `fn`

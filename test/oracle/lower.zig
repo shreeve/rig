@@ -5210,9 +5210,22 @@ const Lowerer = struct {
             // place here holds what it views, since a generic body makes
             // a `T` only of a `T` (Core s7): a copy of one out of a List
             // carries what the element carries, never a loan on the List.
-            if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or ownedTypeVarValue(v))) {
+            if (self.ctx.types.get(v.ty) == .type_var and kind.kind == .read_view) {
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    keep[vi * nl + li] = false;
+                }
+                continue;
+            }
+            // A value the body made that holds views only through type
+            // parameters (a `T`, a `List[N]`, a `Visit[R]` a call gives)
+            // views a place here, or what a view here sees, only at an
+            // instance whose type holds such a view, which the compiler
+            // rejects (`madeOfTypeVars`): it carries what those places
+            // hold, no loan on them.
+            if (madeOfTypeVars(self, v)) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.ty == sema.type_invalid) continue;
                     keep[vi * nl + li] = false;
                 }
                 continue;
@@ -5777,20 +5790,27 @@ fn sameErased(a: Sexp, b: Sexp) bool {
     };
 }
 
-/// Whether `v` is a value of a type parameter's type the body made, a
-/// `+x` or a call's result: a new owner of what it was made of, or for
-/// a `T` that is a view the same view, so like a `T` bounded `Copy`
-/// (`finish`) it carries what the `T`s it was made of carry and no loan
-/// on the place it was made from, since a generic body makes a `T` only
-/// of a `T` (Core s7). A callee given a view of a place here makes a `T`
-/// that views that place only at an instance whose `T` holds such a
-/// view, which the compiler rejects and the oracle abstains on
-/// (`plainInstance`). Not a copy: a binding that sees a payload where it
-/// stands (`return v` of a `match lv.o` binding), and a copy of it,
-/// still point into that payload (g25,
-/// docs/history/records/2026-12/g25-generic-view-param.md).
-fn ownedTypeVarValue(v: core.Var) bool {
-    return v.made_t and v.kind == .owning;
+/// Whether `v` is a value the body made, a `+x` or a call's result,
+/// whose type holds views only through type parameters: a `T`, or a
+/// `List[N]` or a `Visit[R]` a call gives. It is a new owner of what it
+/// was made of, or for a `T` that is a view the same view, so it carries
+/// what the `T`s it was made of carry, never a loan on the place it was
+/// made from: a generic body makes a `T` only of a `T` (Core s7). Not a
+/// copy: a binding that sees a payload where it stands (`return v` of a
+/// `match lv.o` binding), and a copy of it, still point into that
+/// payload (g25, docs/history/records/2026-12/g25-generic-view-param.md).
+/// A callee given a view of a place here, or a
+/// view through a write view parameter, which the body may write while
+/// the value lives, makes one that views that place only at an instance
+/// whose type holds a view: the compiler requires each instance's to
+/// hold none there ("cannot use `T = ?String`: the generic body holds as
+/// a `T` what a `?fun(!P) -> ?String` gives when passed a view"), and
+/// this checker abstains on such an instance (`plainInstance`).
+fn madeOfTypeVars(self: *Lowerer, v: core.Var) bool {
+    if (!v.made_t or !self.kinds.generic) return false;
+    if (self.ctx.types.get(v.ty) == .type_var) return true;
+    const ti = self.ctx.typeInfo(v.ty);
+    return ti.has_type_var and !ti.views.marked and !ti.views.string_view and !ti.views.write;
 }
 
 /// Whether a call's store into place `p` is one a generic body leaves to
