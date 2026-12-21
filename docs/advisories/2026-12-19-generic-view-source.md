@@ -86,5 +86,45 @@ callers that would read freed memory are rejected. The other 560 callers are
 accepted, as they should be: the 140 that pass an `Int` hold no view, and the
 safe callers print the right values in debug and `--release` builds.
 
+## Function values given a write view (added 2026-12-21)
+
+The fix's own testing found two more shapes in the same releases. A generic
+function passes a function value a write view, and the function value's
+result (or what it stores) is a `T` that views memory the body then
+changes or frees:
+
+```
+fun go[T](w: !P, f: ?fun(!P) -> T) -> T
+  r = f(!w)            # at T = ?String, r can view w.name
+  w.name = String("…") # the old name is freed
+  r
+```
+
+```
+fun bf[K, N](start: N, prep: ?sub(!Lvl[K, N]), shw: ?sub(?List[K])) -> Int
+  …
+  lvl = Lvl[K, N](ks: List(), src: ?jobs)
+  prep(!lvl)                   # at K = ?String, prep can push views of jobs
+  level = swap(!lvl.ks, List())
+  jobs = List()                # what level views is freed
+  shw(?level)
+```
+
+- **Affected:** 0.3.0 through 0.7.5 accept the first. The second is accepted
+  by 0.7.4 and 0.7.5, and in a form without `remove_at` by 0.3.0. At
+  `T = ?String` (or `K = ?String`) the caller reads freed memory. The
+  sanitizer reports it, and the programs print overwritten bytes.
+- **Not affected:** owned instances such as `String` or `Int`. Rig's own code
+  and Trig have no view instance of such a function.
+- **What to do until the fix ships:** add `Owned` to the type parameter the
+  function value's result or store reaches: `fun go[T: Owned](…)`,
+  `fun bf[K: Owned, N](…)`. The compiler then refuses a view instance at the
+  call, and owned instances build and run as before. This was checked on
+  0.3.0, 0.7.4, 0.7.5 and main, with the sanitizer clean for the safe callers.
+  Naming the write parameter in `from`/`keeps` does **not** help here.
+- **The fix** refuses the view instance at the call. A sweep of 48 programs
+  for these two shapes is now part of the release audit: main accepts 11
+  unsafe ones; the fixed compiler accepts none.
+
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
