@@ -8944,7 +8944,9 @@ counted again (a deep copy). A type with a `drop` body, a unique type
 clone. `+p.a` clones
 the value in a field, and `+v[i]` an element.
 `+e` only reads `e`: a value made there (`+make()`) is a temporary its
-statement drops, and `+(a if c else b)` reads `a` or `b` where it is.
+statement drops, and `+(a if c else b)` is `+a if c else +b`: it clones
+the leaf chosen, where it is, in its branch (`catch`, `e!`, and an
+optional of a view, `+(m.get(k) ?? d)`, clone the value they give, whole).
 `+` of a value made there of a type with no clone is rejected: it is a
 value of its own already, so drop the `+`.
 
@@ -9405,7 +9407,7 @@ name, inside the block too, a field, a `return`, the value of the `match` or
 | an owner by `?`: `for x in ?xs`, `match ?t`, `for line in ?t.lines()` | is a view | `x` |
 | a view: a `t: ?String`, a `xs: ?List[String]`, a `List[?String]`'s items, a payload declared `T` of a `G[?List[Int]]`, or of a `G[?T]` in a generic body, a part of a `p: ?P` | is a view | `x` |
 | a value it makes or takes: `match mk()`, `match mk().name`, `for x in <xs` | owns what it binds, or views a part of it until the header ends | `?x`, within the header |
-| plain data | is a copy for use; over a read view, `?x` views the slot, as `?xs[i]` does | `x`, or `?x` over a read view |
+| plain data | is a copy for use; `?x` views the slot, as `?xs[i]` does, over an owner read bare as over a view | `x`, or `?x` |
 
 The first two make the same program, with the same checks. A part of a name
 is held to the rule as the name is: `?line[1..]`, `?e.value` of a name for

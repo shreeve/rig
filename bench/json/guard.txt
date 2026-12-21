@@ -1,7 +1,7 @@
 # instructions retired per byte, rig-safe; bench/json/guard.py --update writes it
-twitter 6.2299
-twitterescaped 7.4059
-canada 14.7808
-citm_catalog 6.0371
-gsoc-2018 2.8970
-github_events 5.2556
+twitter 6.3236
+twitterescaped 7.4224
+canada 14.9774
+citm_catalog 6.1368
+gsoc-2018 2.9186
+github_events 5.3005

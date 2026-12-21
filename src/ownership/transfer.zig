@@ -667,6 +667,10 @@ pub fn walkTailPartE(self: *Checker, e: lowered.Expr, t: ?Tail) Error!Value {
 pub fn consumeTailName(self: *Checker, node: Sexp, t: Tail) Error!void {
     const sink = t.sink;
     const ctx = self.sema;
+    // A name viewed where it stands (`ViewCheck.unmarkedView`), as a
+    // match payload is where its arm gives a `?T`, leaves as that view
+    // and stays bound: it neither moves nor copies, as `return x` there.
+    if (bareView(self, node) != null) return;
     const sym = ctx.symbolOf(node) orelse return;
     const id = self.find(node) orelse return;
     const v = self.vars.items[id];
@@ -4608,7 +4612,9 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
         // A source reached through a name that is a read view (`for v in
         // ?r.ins` inside `for r in rs` of an `rs: ?List[R]`) is viewed as
         // that view views it, as `?r.ins[0]` is (`viewOn`, Core sentence 4).
-        const through_read = spec.source_loan == .read and viewTarget(self, self.vars.items[root]) == .read_view;
+        // So is an element a loop binds where it stands (`in_slot`): `for x
+        // in row` inside `for row in grid` views `grid`, as `?row[0]` does.
+        const through_read = spec.source_loan == .read and (viewTarget(self, self.vars.items[root]) == .read_view or self.vars.items[root].in_slot != null);
         elem_loans = if (through_read or throughBinding(self, root, on).deref) (try viewOn(self, root, on)).loans else try self.oneLoan(on);
         _ = try self.addVar(.{ .name = "", .decl = spec.source_pos, .kind = .hidden }, .{ .loans = elem_loans });
     };

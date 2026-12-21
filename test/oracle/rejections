@@ -1946,6 +1946,7 @@ test/reject/ownership/a_write_match_of_a_`G[?T]`_binds_a_view_of_the_field,_not_
 test/reject/ownership/generic_value_from.rig first
 test/reject/ownership/generic_value_from.rig mk
 test/reject/ownership/generic_value_from.rig payload
+test/reject/ownership/generic_match_arm's_payload_view_is_a_view_of_the_subject's_parameter.rig g
 test/reject/probes/rev215-a01_ret_object_view_and_t.rig mk
 test/reject/probes/rev215-a12_recursion_swap.rig g
 test/reject/probes/rev215-a13_method_box.rig Box.pick
@@ -3813,7 +3814,6 @@ test/reject/ownership/slice_copy_same_root.rig reslices
 test/reject/ownership/slice_diagnostics_ownership.rig captured
 test/reject/ownership/slice_diagnostics_ownership.rig looped
 test/reject/ownership/slice_diagnostics_ownership.rig stored
-test/reject/ownership/slice_of_copy_escapes.rig main
 test/reject/ownership/slice_of_write_view_text.rig box_add
 test/reject/ownership/slice_of_write_view_text.rig box_assign
 test/reject/ownership/slice_of_write_view_text.rig field_add
@@ -5585,7 +5585,6 @@ test/reject/ownership/names_h98_c_slice_slot.rig main
 test/reject/ownership/names_h98_d_choice.rig main
 test/reject/ownership/names_h98_d_fld.rig main
 test/reject/ownership/names_h98_d_fld2.rig main
-test/reject/ownership/names_h98_d_grid.rig main
 test/reject/ownership/names_h98_d_grid3.rig main
 test/reject/ownership/names_h98_d_guard.rig main
 test/reject/ownership/names_h98_d_list_arr.rig main
@@ -6055,6 +6054,9 @@ test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_l
 test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_left_of_any_type.rig p_catch_int_lit
 test/reject/ownership/a_view_of_a_join_kept_past_its_statement_outlives_a_made_left_of_any_type.rig p_qq_int_lit
 test/reject/ownership/written_`?`_leaves_of_plain_data_keep_the_view.rig main
+test/reject/ownership/rejected_`+J`:_a_method_on_a_temporary_is_one_error,_with_the_`+`.rig main
+test/reject/ownership/rejected_`+J`:_a_view_of_it_quotes_the_`+`.rig main
+test/reject/ownership/rejected_`+J`:_a_view_of_the_whole_`+J`_quotes_the_`+`.rig main
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig c_q_kept
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig c_q_nested
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig g_q_kept
@@ -6138,3 +6140,23 @@ test/reject/ownership/header_temporary_escape_g_for_ret_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_ret_q.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_b.rig probe
 test/reject/ownership/header_temporary_escape_g_for_store_q.rig probe
+test/reject/probes/r3-s36-reads-f06_for_array_write_in_body.rig main
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_local_array_scope
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_array
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_list
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_made_part
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_move_after_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_move_in_body
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_return_local_field
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_array_in_body
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_array_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_field_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_field_list_kept
+test/reject/ownership/loop_view_over_a_bare_owner_rejected_where_the_source_changes,_ends,_or_is_made.rig r_write_loop_kept
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_param_ret
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_reassign
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_ret
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_scope
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_after
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_inner
+test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_row

@@ -39,6 +39,8 @@ took on the monotonic clock and a checksum. MB/s is bytes * N / time,
 with MB = 10^6 bytes. Builds and runs use a temporary RIG_OUT_DIR,
 deleted afterwards. bench/json/bench-json.zig says what each Zig baseline does.
 Environment: RIG (the compiler), JSON (the parser; default std/json.rig).
+The parser builds as a std module: the copy of std/json.rig is read through
+$RIG_STD, in a directory that links the rest of std/.
 """
 import argparse, os, re, shutil, stat, subprocess, sys, tempfile
 
@@ -49,9 +51,8 @@ DATA = os.path.join(ROOT, "bench", "json", "check", "data", "simd-json")
 FILES = ["twitter", "twitterescaped", "canada", "citm_catalog", "gsoc-2018", "github_events"]
 DEFAULT = ["rig-safe", "zig-tape-safe", "zig-tape-fast", "zig-value-safe", "zig-value-fast"]
 
-MAIN = '''use json
+MAIN = '''use std.json
 use std.os
-use std.text
 use std.time
 
 SRC = "@SRC@"
@@ -69,7 +70,7 @@ sub warm()
 fun main() -> Int
   warm()
   src = String(SRC)
-  n = text.parse_int(os.args()[1]) catch 1
+  n = Int.parse(os.args()[1]) catch 1
   d = json.Doc()
   check = 0
   start = time.Stopwatch.start()
@@ -83,13 +84,19 @@ fun main() -> Int
 '''
 
 def rig_literal(data):
-    """`data` as the text of one Rig string literal."""
+    """`data` as the text of one Rig string literal: a rune above ASCII as
+    `\\u{...}`, since 0.7 reads a multi-byte `\\xNN` run as an error; a
+    byte of invalid UTF-8, which only a corpus of bytes has, as `\\xNN`."""
+    s = data.decode("utf-8", errors="surrogateescape")
     out = []
-    for b in data:
+    for ch in s:
+        b = ord(ch)
         if b == 0x22: out.append('\\"')
         elif b == 0x5C: out.append("\\\\")
-        elif 0x20 <= b < 0x7F: out.append(chr(b))
-        else: out.append("\\x%02x" % b)
+        elif 0x20 <= b < 0x7F: out.append(ch)
+        elif 0xDC80 <= b <= 0xDCFF: out.append("\\x%02x" % (b - 0xDC00))
+        elif b < 0x80: out.append("\\x%02x" % b)
+        else: out.append("\\u{%x}" % b)
     return "".join(out)
 
 def run(cmd, env=None, cwd=None):
@@ -146,10 +153,20 @@ def build(name, variant, data, tmp, zig):
             if k == "src": continue
             src, count = re.subn(r"^((?:type )?%s *(?::[^=]*)?)= .*$" % re.escape(k), r"\1= %s" % v, src, flags=re.M)
             if count != 1: sys.exit("no module constant %s in std/json.rig" % k)
-        open(os.path.join(d, "json.rig"), "w").write(src)
+        # The parser is std's code, so it builds as std's (a user module
+        # may not use the text operations std's own modules do): a copy of
+        # std/ in which json.rig is this one, read through $RIG_STD.
+        stdir = os.path.join(d, "std")
+        os.makedirs(stdir, exist_ok=True)
+        for name in os.listdir(os.path.join(ROOT, "std")):
+            if name != "json.rig":
+                link = os.path.join(stdir, name)
+                if not os.path.lexists(link):
+                    os.symlink(os.path.join(ROOT, "std", name), link)
+        open(os.path.join(stdir, "json.rig"), "w").write(src)
         open(os.path.join(d, "main.rig"), "w").write(MAIN.replace("@SRC@", rig_literal(data)))
         out = os.path.join(d, "out")
-        env = dict(os.environ, RIG_OUT_DIR=out, ZIG=zig)
+        env = dict(os.environ, RIG_OUT_DIR=out, RIG_STD=stdir, ZIG=zig)
         run([RIG, "build", "--release", "-o", exe + ".tmp", os.path.join(d, "main.rig")], env=env)
         if base == "rig-safeinl":
             inline_mask_first(os.path.join(out, "rig", "runtime.zig"))

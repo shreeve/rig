@@ -913,7 +913,97 @@ pub fn synthWeak(self: *Checker, e: Sexp) Error!TypeId {
 pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Clone.operand(e);
     if (try rejectSharedTemporary(self, operand)) return self.t().invalid_id;
-    const inner = try synthReadTemp(self, operand);
+    if (!spreadsClone(self, e, operand)) return cloneOf(self, operand, try synthReadTemp(self, operand));
+    // `+` over a join is `+` on each leaf: checked whole first, so a
+    // `+` no leaf may take is reported as written, over the join.
+    const before = self.ctx.diagnostics.items.len;
+    const ty = try cloneOf(self, operand, try synthReadTemp(self, operand));
+    if (!diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
+    return ty;
+}
+
+/// Whether `+operand`, `e`, may be a `+` over a join written again with
+/// a `+` on each leaf (`cloneEachLeaf`): a statement's, checked under a
+/// mark that takes back its check, not a quiet one.
+fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
+    if (!sema.projection or operand != .list or e.list.id == 0 or !sema.yieldsPart(operand)) return false;
+    return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null and !self.clone_whole.contains(e.list.id);
+}
+
+/// `+J` of a join `J` is `J` with a `+` on each leaf (CORE §3):
+/// `+(a if c else mk())` is `+a if c else +mk()`, and `+(o ?? b)` is
+/// `+o ?? +b`, so only the leaf chosen is cloned, once, as written so.
+/// Found here, once `+J` checks whole; the statement is checked again
+/// written so (`Checker.spreadClones`). A jump, `none`, a literal, and a
+/// call that never returns take no `+`. A join stays cloned whole where
+/// a leaf's `+` would clone something else than the value it gives: the
+/// result `catch` or `e!` takes, which no `+` is written on, and an
+/// optional or result that gives a view (`m.get(k) ?? d`), whose clone
+/// is a copy of the view.
+fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
+    const Leaves = struct {
+        c: *Checker,
+        slots: std.ArrayList(*Sexp) = .empty,
+        whole: bool = false,
+        pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
+            if (v.whole) return;
+            if (!sema.spreadsTo(via)) {
+                v.whole = true;
+                return;
+            }
+            const l = s.*;
+            // A `?` the check put on a leaf (`Checker.madeRead`).
+            const at = if (v.c.madeRead(l)) ir.Read.operand(l) else l;
+            if (rig.isHiddenLeaf(sema.pathRoot(at))) return;
+            if (at == .src) {
+                const text = v.c.text(at);
+                // A string literal has no `+` of its own (`+"lit"` is a
+                // Static), and bare beside the leaves' `+`s it is typed
+                // apart from the join they make: the whole is cloned.
+                if (sema.isStringLiteralText(text)) {
+                    v.whole = true;
+                    return;
+                }
+                // A number or a Bool is a value of its own already.
+                if (sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) return;
+            }
+            if (NeverCheck.callsNever(v.c, at)) return;
+            const kind = hands(v.c, at).kind;
+            if (kind == .jump) return;
+            const ty = v.c.ctx.typeOf(l) orelse {
+                v.whole = true;
+                return;
+            };
+            // An optional or result of a view (`m.get(k)`), read in place
+            // or through a view of it.
+            const value = sema.unwrapViews(v.c.ctx, ty);
+            const wrapped = switch (v.c.ctx.types.get(value)) {
+                .optional, .fallible => true,
+                else => false,
+            };
+            // A made value holding views (h18c): its clone is a temporary's
+            // view either way, rejected as the whole is, with its message.
+            const made_views = kind != .place and kind != .view and sema.mayHoldView(v.c.ctx, value);
+            if (v.c.isPoison(ty) or made_views or (wrapped and sema.givesView(v.c.ctx, value))) {
+                v.whole = true;
+                return;
+            }
+            try v.slots.append(v.c.ctx.allocator, s);
+        }
+    };
+    var leaves: Leaves = .{ .c = self };
+    defer leaves.slots.deinit(self.ctx.allocator);
+    var at = operand;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
+    if (leaves.whole or leaves.slots.items.len == 0) return;
+    // A form that gives no part of itself (a loop with no `break` value).
+    for (leaves.slots.items) |s| if (s == &at) return;
+    const slots = try self.ctx.arena.allocator().dupe(*Sexp, leaves.slots.items);
+    try self.clone_spreads.append(self.ctx.allocator, .{ .clone = e.list.id, .leaves = slots });
+}
+
+/// `+operand` of type `inner`: the clone of the value it reads.
+fn cloneOf(self: *Checker, operand: Sexp, inner: TypeId) Error!TypeId {
     if (self.isPoison(inner)) return inner;
     // A `![]T` reaches elements it does not own; a copy of the view
     // would be a second path to them.
