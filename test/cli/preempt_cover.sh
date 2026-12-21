@@ -260,10 +260,15 @@ where() {
 # load alone can delay a sleeper by a scheduling quantum, while a
 # computation that is never preempted delays it every time, by the
 # computation's whole length. Five late runs fail, unless the machine is
-# what held the timer back: a sleeper with no computation beside it
-# (`none`) is late too, in one of three runs, and a signal did stop the
-# computation in one of the five (`RIG_SCHED_STATS=1`'s "preempted"),
-# which one never stopped shows in none. Then the run says so on stderr
+# what held the timer back: in one of six runs a sleeper is late too
+# with no computation beside it (`none`, three runs), or beside a
+# computation in `closure` (three runs; in `divrem` for `closure`
+# itself), a kind of code whose cover the other kinds are measured
+# against; and a signal did stop the computation in one of the five
+# (`RIG_SCHED_STATS=1`'s "preempted"), which one never stopped shows in
+# none. (On pup, with four busy loops on the program's two CPUs, a
+# sleeper alone woke on time while one beside any computation woke
+# after 26 to 31 ms.) Then the run says so on stderr
 # and goes on. The last run names where its declined signals were.
 # PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
 # second run and no excuse.
@@ -284,13 +289,15 @@ for k in $kinds; do
         done
         [ "$2" -le 25 ] && continue
         late=
-        for try in 1 2 3; do
-            out=$("$TIMEOUT_CMD" 60 ./cover none 2>/dev/null) || fail $? "none, run $i (timeout 60 s): $out"
+        other=closure
+        [ "$k" = closure ] && other=divrem
+        for c in none none none "$other" "$other" "$other"; do
+            out=$("$TIMEOUT_CMD" 60 ./cover "$c" 2>/dev/null) || fail $? "$c, run $i (timeout 60 s): $out"
             set -- $out
-            [ "$2" -gt 25 ] && late="$late $2"
+            [ "$2" -gt 25 ] && late="$late $2 ($c)"
         done
-        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone, late after:${late:- none}; a signal stopped it: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
-        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation a signal stopped, and after$late ms alone: a loaded machine" >&2
+        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}; a signal stopped it: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation a signal stopped, and after$late ms: a loaded machine" >&2
     done
 done
 exit 0
