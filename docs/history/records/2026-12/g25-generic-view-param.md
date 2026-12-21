@@ -149,6 +149,27 @@ many locals, calls or holders the view passes through (CORE sentence 7).
     same body without generics, which is rejected the same way).
     Accepted: the same with `T: Owned`, a closure with no write
     capture, and a body without a closure that reads `h.r.n`.
+- **Compiler, a closure given to a call** (`origins.keepsCallable`,
+  `origins.callsForGeneric`). The view-route audit's closure family
+  (F10) found the rest of the class open: a closure whose result is a
+  `T`, called through a generic `call(?g)`, written inline as
+  `call(|?h1| h1.r.v)`, or given to a callee that stores what it
+  returns (`runStore(!d, ?g)`), and a callable parameter passed on
+  (`call(fn)` with `fn: ?fun() -> T`). A call kept a callable argument
+  only when its result's type may hold a view, which a `T` does not in
+  a generic body, so the closure's captures were dropped. A callable
+  whose result holds a type parameter is kept now, and its value joins
+  the call's result as the callee's own value does for `g()`: the
+  closure's own check (a body whose `T` is a read view) bounds what it
+  gives, so it is not a view of the body's memory given to an instance
+  (`requireCallable`), which would reject the safe full-clause programs
+  (84 in F10).
+  - Conservative, as `g()` already was and as the same body over
+    `?String` is: a closure value carries every capture's loans, so a
+    closure that also captures a holder of `p` gives a `T` counted as
+    `p`'s even if it gives `a`'s; a view of a plain function value,
+    `call(?fn)` of `fn: fun() -> T`, counts as a view of `fn` (over
+    `?String`: "cannot return a view of `fn`"). Pinned as rejected.
 - **No dependency lost to an allocation failure.** `recordResult`,
   `recordStore` and `recordParamStore` set the parameter's bit even
   when the table of message positions cannot grow; only where the

@@ -230,17 +230,38 @@ pub fn walkThroughView(self: *Checker, ex: lowered.Expr) Error!Value {
 /// Whether call `call` may keep what argument `arg` views. No value
 /// holds a callable view, so a callable view given to a call is kept
 /// only by a result that is one, or through what it returns when
-/// that can hold a view.
+/// that can hold a view: in a generic body, also a value of a type
+/// parameter's type, which an instance's may (`generic.holdsGeneric`),
+/// so `call(?g)` and `call(|?h| h.r.v)` carry what `g()` carries.
 pub fn keepsCallable(self: *const Checker, call: Sexp, arg: Sexp) bool {
+    const ctx = self.sema;
+    const returns = callableReturns(self, arg) orelse return true;
+    if (sema.holdsCallable(ctx, types.exprType(self, call) orelse return true)) return true;
+    return types.mayCarryLoan(self, returns) or generic.holdsGeneric(self, returns);
+}
+
+/// Whether argument `arg` is a callable whose result is a value of a
+/// type parameter's type, which carries no loan in a generic body
+/// (`generic.genericType`). The callee calls it as `g()` calls it here:
+/// what its result views, the closure's captures reach, which its own
+/// check bounds, so the call's result carries them as a call's
+/// carries its callee's (`walkCallBody`); they are not views of the
+/// body's memory given to an instance (`generic.requireCallable`).
+pub fn callsForGeneric(self: *const Checker, arg: Sexp) bool {
+    const returns = callableReturns(self, arg) orelse return false;
+    return generic.genericType(self, returns);
+}
+
+/// The result type of argument `arg` when it is a callable; else null.
+fn callableReturns(self: *const Checker, arg: Sexp) ?TypeId {
     const ctx = self.sema;
     const value = lowering.argValue(arg);
     const fn_ty = ctx.callableOf(value) orelse blk: {
-        const ty = types.exprType(self, value) orelse return true;
-        if (sema.callableFn(ctx, ty) == null) return true;
+        const ty = types.exprType(self, value) orelse return null;
+        if (sema.callableFn(ctx, ty) == null) return null;
         break :blk sema.callableFnTy(ctx, ty).?;
     };
-    if (sema.holdsCallable(ctx, types.exprType(self, call) orelse return true)) return true;
-    return types.mayCarryLoan(self, ctx.types.get(fn_ty).function.returns);
+    return ctx.types.get(fn_ty).function.returns;
 }
 
 /// The element type of a call of `copy_from`, a built-in element method

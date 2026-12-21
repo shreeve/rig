@@ -28460,3 +28460,1315 @@ test "generic held g25 hint keeps second owned", "6", release: true, whole: true
     xs: List[Int] = List()
     put(!xs, ?s, ?q)
     print(xs[0])
+
+# The audit's closure family F10 (misc audit, 2026-12-19): a closure that
+# reads a `T` through a captured view of a parameter (`g = |?h1| h1.r.v`
+# with `h1 = R(r: p)`, a chain of holders, a List of views, a direct
+# `?p`), called through a generic `call(?g)` or `run(?g)`, written inline
+# as their argument, or given to a callee that stores what it returns.
+# A callable view whose result is a value of a type parameter's type is
+# kept by the call as `g()` keeps its callee: the result carries what the
+# closure's captures reach (`origins.callsForGeneric`). Each unsafe
+# shape is rejected, and each safe neighbour runs right.
+
+fail "generic held f10 chain1 gencall ret", "35:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(r)
+    print(s.len)
+
+fail "generic held f10 chain1 inline ret", "34:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    call(|?h1| h1.r.v)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(r)
+    print(s.len)
+
+fail "generic held f10 chain16 gencall ret", "50:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    g = |?h16| h16.r.r.r.r.r.r.r.r.r.r.r.r.r.r.r.r.v
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(r.s)
+    print(s.len)
+
+fail "generic held f10 deep1 inline ret", "34:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    call(|?h1| deep(?h1).v)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: H(s: ?sa, k: 1), n: 0)
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    r = f(?wa, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(r.s)
+    print(s.len)
+
+fail "generic held f10 list gencall ret", "36:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    hs: List[?W[T]] = List()
+    !hs.push(p)
+    g = |?hs| hs[0].v
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(r)
+    print(s.len)
+
+fail "generic held f10 chain3 gencall store", "37:3: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    g = |?h3| h3.r.r.r.v
+    !d.push(call(?g))
+
+  sub main()
+    s = String("abc")
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    d: List[H] = List()
+    put(!d, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d[0].s)
+    print(s.len)
+
+fail "generic held f10 chain3 inline store", "36:3: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    !d.push(call(|?h3| h3.r.r.r.v))
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d: List[?String] = List()
+    put(!d, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d[0])
+    print(s.len)
+
+fail "generic held f10 chain1 gencall method", "38:5: `put` stores a view of `p` in `@`, which its caller reaches, but its signature does not keep `p`; say so: `keeps p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T])
+      h1 = R(r: p)
+      g = |?h1| h1.r.v
+      !@items.push(call(?g))
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d = Sink[?String](items: List())  # @call
+    !d.put(?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d.items[0])
+    print(s.len)
+
+fail "generic held f10 chain1 inline method int", "37:5: `put` stores a view of `p` in `@`, which its caller reaches, but its signature does not keep `p`; say so: `keeps p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T])
+      h1 = R(r: p)
+      !@items.push(call(|?h1| h1.r.v))
+
+
+  sub main()
+    w = W(v: 7, n: 0)
+    d = Sink[Int](items: List())  # @call
+    !d.put(?w)  # @call
+    w = W(v: 99, n: 0)  # @use
+    print(d.items[0])
+    print(w.n)
+
+fail "generic held f10 chain1 gencall cstore", "34:9: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    g = |!d, ?h1| !d.push(h1.r.v)
+    run(?g)
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d: List[?String] = List()
+    put(!d, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d[0])
+    print(s.len)
+
+fail "generic held f10 chain1 inline cstore", "34:9: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    run(|!d, ?h1| !d.push(h1.r.v))
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d: List[?String] = List()
+    put(!d, ?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d[0])
+    print(s.len)
+
+fail "generic held f10 chain1 gencall cself", "37:11: `put` stores a view of `p` in `@`, which its caller reaches, but its signature does not keep `p`; say so: `keeps p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T])
+      h1 = R(r: p)
+      g = |!@, ?h1| !@items.push(h1.r.v)
+      run(?g)
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    d = Sink[H](items: List())  # @call
+    !d.put(?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d.items[0].s)
+    print(s.len)
+
+fail "generic held f10 chain17 inline cself", "53:11: `put` stores a view of `p` in `@`, which its caller reaches, but its signature does not keep `p`; say so: `keeps p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T])
+      h1 = R(r: p)
+      h2 = R(r: ?h1)
+      h3 = R(r: ?h2)
+      h4 = R(r: ?h3)
+      h5 = R(r: ?h4)
+      h6 = R(r: ?h5)
+      h7 = R(r: ?h6)
+      h8 = R(r: ?h7)
+      h9 = R(r: ?h8)
+      h10 = R(r: ?h9)
+      h11 = R(r: ?h10)
+      h12 = R(r: ?h11)
+      h13 = R(r: ?h12)
+      h14 = R(r: ?h13)
+      h15 = R(r: ?h14)
+      h16 = R(r: ?h15)
+      h17 = R(r: ?h16)
+      run(|!@, ?h17| !@items.push(h17.r.r.r.r.r.r.r.r.r.r.r.r.r.r.r.r.r.v))
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d = Sink[?String](items: List())  # @call
+    !d.put(?w)  # @call
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(d.items[0])
+    print(s.len)
+
+fail "generic held f10 direct capture gencall", "21:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    g = |?p| p.v
+    call(?g)
+  sub main()
+    print(1)
+
+fail "generic held f10 direct capture inline", "20:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    call(|?p| p.v)
+  sub main()
+    print(1)
+
+fail "generic held f10 optional result", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T? from a
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    x: T? = call(?g)
+    x
+  sub main()
+    print(1)
+
+fail "generic held f10 callee stores result", "23:12: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    runStore(!d, ?g)
+  sub main()
+    print(1)
+
+fail "generic held f10 callee stores result inline", "22:12: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    h1 = R(r: p)
+    runStore(!d, |?h1| h1.r.v)
+  sub main()
+    print(1)
+
+fail "generic held f10 callee stores result direct", "22:12: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps d
+    g = |?p| p.v
+    runStore(!d, ?g)
+  sub main()
+    print(1)
+
+test "generic held f10 chain1 gencall ret safe", release: true, whole: true, '''
+  abc
+  32
+'''
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)  # @call
+    print(r)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(s.len)
+
+test "generic held f10 chain1 inline store safe", release: true, whole: true, '''
+  abc
+  32
+'''
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub put[T: Copy](d: !List[T], p: ?W[T]) keeps p
+    h1 = R(r: p)
+    !d.push(call(|?h1| h1.r.v))
+
+  sub main()
+    s = String("abc")
+    w = W(v: H(s: ?s, k: 1), n: 0)
+    d: List[H] = List()
+    put(!d, ?w)  # @call
+    print(d[0].s)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(s.len)
+
+test "generic held f10 chain3 gencall method safe", release: true, whole: true, '''
+  abc
+  32
+'''
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T]) keeps p
+      h1 = R(r: p)
+      h2 = R(r: ?h1)
+      h3 = R(r: ?h2)
+      g = |?h3| h3.r.r.r.v
+      !@items.push(call(?g))
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d = Sink[?String](items: List())  # @call
+    !d.put(?w)  # @call
+    print(d.items[0])
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")  # @use
+    print(s.len)
+
+test "generic held f10 list inline ret int", release: true, whole: true, '''
+  7
+  0
+'''
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    hs: List[?W[T]] = List()
+    !hs.push(p)
+    call(|?hs| hs[0].v)
+
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    r = f(?wa, ?w)  # @call
+    print(r)
+    w = W(v: 99, n: 0)  # @use
+    print(w.n)
+
+test "generic held f10 only named capture", "aaa", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    ha = R(r: a)
+    g = |?ha| ha.r.v
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?sp, n: 1)
+    r = f(?wa, ?w)
+    print(r)
+
+test "generic held f10 full clause", "ppp", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?sp, n: 1)
+    r = f(?wa, ?w)
+    print(r)
+
+test "generic held f10 owned", "7", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy + Owned](a: ?W[T], p: ?W[T]) -> T from a
+    h1 = R(r: p)
+    g = |?h1| h1.r.v
+    call(?g)
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 0)
+    print(f(?wa, ?w))
+
+test "generic held f10 int result", "3", release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> Int
+    h1 = R(r: p)
+    g = |?h1| h1.r.n
+    call(?g)
+  sub main()
+    wa = W(v: 5, n: 0)
+    w = W(v: 7, n: 3)
+    print(f(?wa, ?w))
+
+fail "generic held f10 callable parameter passed on", "20:3: `f` returns a view of `fn`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+  fun f[T: Copy](a: ?W[T], fn: ?fun() -> T) -> T from a
+    call(fn)
+  sub main()
+    sa = String("aaa")
+    wa = W(v: ?sa, n: 0)
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    h1 = R(r: ?w)
+    g = |?h1| h1.r.v
+    r = f(?wa, ?g)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r)
+    print(s.len)
+
+# Documented rejections: a closure value carries every capture's loans,
+# so a closure that also captures a holder of `p` gives a `T` counted as
+# `p`'s, whether called as `g()` or `call(?g)`, and a closure with a
+# write capture stores what every other capture reaches. A body over
+# `?String` in place of `T` is rejected the same way (`c1s`, `g1` in the
+# record), and so is a view of a plain function value given to a call
+# (`call(?fn)` of `fn: fun() -> T`), which counts as a view of `fn`.
+fail "generic held f10 conservative other capture", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    ha = R(r: a)
+    hp = R(r: p)
+    g = |?ha, ?hp| ha.r.v if hp.r.n > 0 else ha.r.v
+    call(?g)
+  sub main()
+    print(1)
+
+fail "generic held f10 conservative other capture direct", "24:3: `f` returns a view of `p`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    ha = R(r: a)
+    hp = R(r: p)
+    g = |?ha, ?hp| ha.r.v if hp.r.n > 0 else ha.r.v
+    g()
+  sub main()
+    print(1)
+
+fail "generic held f10 conservative write capture", "22:9: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, a, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  sub put[T: Copy](d: !List[T], a: ?W[T], p: ?W[T]) keeps d, a
+    h1 = R(r: p)
+    g = |!d, ?h1, ?a| !d.push(a.v) if h1.r.n > 0 else !d.push(a.v)
+    g()
+  sub main()
+    print(1)
+
+fail "generic held f10 conservative two holders", "23:9: `put` stores a view of `p` in `d`, which its caller reaches, but its signature does not keep `p`; say so: `keeps d, a, p`; or, if `T` never holds a view, add `Owned` to its bounds: `[T: Copy + Owned]`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  sub put[T: Copy](d: !List[T], a: ?W[T], p: ?W[T]) keeps d, a
+    ha = R(r: a)
+    hp = R(r: p)
+    g = |!d, ?ha, ?hp| !d.push(ha.r.v) if hp.r.n > 0 else !d.push(ha.r.v)
+    g()
+  sub main()
+    print(1)
+
+fail "generic held f10 conservative plain function view", "20:3: `f` returns a view of `fn`, but its signature says it views only `a`", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+  fun f[T: Copy](a: ?W[T], fn: fun() -> T) -> T from a
+    call(?fn)
+  sub main()
+    print(1)
