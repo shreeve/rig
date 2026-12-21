@@ -416,6 +416,7 @@ const Checker = struct {
         if (op.hole) |h| st.gone.set(h);
         if (op.def) |d| self.widen(d, st);
         self.flowOf(op, st, flow, op.no_result, op.result_loan);
+        if (op.made) self.callerLoans(st, flow);
         const stored = self.stored;
         self.flowOf(op, st, stored, op.no_store, op.store_loan);
         if (op.caller_only) self.callerLoans(st, stored);

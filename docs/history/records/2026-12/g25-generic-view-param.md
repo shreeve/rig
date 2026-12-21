@@ -181,16 +181,36 @@ many locals, calls or holders the view passes through (CORE sentence 7).
   parameter, which is the caller's memory and which the body may write
   while the `T` lives. It counts now: `go[?String]` is refused,
   `go[String]` and `go[Int]` run (tests "write view parameter").
+- **Compiler, a function value given a write view of a holder of a
+  `K` beside a view of the body's memory** (`walkCallBody`, after
+  `absorbThroughWrites`). Found through the oracle's rejection of Trig's
+  `breadth_first_search_parallel_ex`: `prep(!lvl)` with
+  `lvl = Lvl(ks: List(), src: ?jobs)`, then `level = swap(!lvl.ks,
+  List())` and `jobs` dropped before `level` is read. At `K = ?String`
+  a `prep` that pushes `?l.src[0].s` left `level` viewing freed bytes
+  (v0.3.0 through main; sanitizer). `heldStore` let the write argument's
+  own loans, on `jobs`, go into its `K`s untracked. Now a function value
+  given a write view of a value of the body's that holds a type
+  parameter's type, whose value carries a loan on memory the body owns,
+  requires each instance's to hold no view (`requireCallable`), as SPEC
+  "Generic bodies" says for a write view beside another view.
+  `bf[?String, Node]` is refused; `String` and `Int` run; Trig's
+  instances pass (emit-diff identical).
 - **Oracle, a made value of type-parameter type**
   (`madeOfTypeVars`). A call's result or a `+x` whose type holds views
-  only through type parameters (`T`, `List[N]`, `Visit[R]`) carries
-  what the places it was made from hold, no loan on them, through a
-  view or not: a callee makes one that views such a place only at an
+  only through type parameters (`T`, `List[N]`, `Visit[R]`), none an
+  associated type, carries what the places it was made from hold as it
+  is made, no loan on them, through a view or not (`Op.made`,
+  `flow.callerLoans`); so does what is taken out of such a place
+  (`swap`). A callee makes one that views such a place only at an
   instance the compiler refuses, and the oracle abstains on those
-  instances. Without it the oracle rejected seven Trig bodies the
+  instances; an associated type's item may view its base at any
+  instance, which `itemInstance` checks. A function value's call stores
+  none of its own loans in what it is given (SPEC §11 "Captures": a
+  closure stores captured views only through what it captured to
+  write). Without these the oracle rejected seven Trig bodies the
   compiler accepts (`for_each_ancestor_directory` and its three
-  variants, `do_in_context`, the two BFS searches), which the earlier
-  rule (`T` alone, no view loan) left over from `typed_views`.
+  variants, `do_in_context`, the two BFS searches).
 - **No dependency lost to an allocation failure.** `recordResult`,
   `recordStore` and `recordParamStore` set the parameter's bit even
   when the table of message positions cannot grow; only where the

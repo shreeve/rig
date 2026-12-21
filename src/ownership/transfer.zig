@@ -2803,6 +2803,17 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             defer self.held_store = saved_held;
             self.held_store = if (value_ty) |t| .{ .callable = t, .pos = notes.startOf(self, node), .own = (try self.valueUnion(v, passed_fns)).loans } else null;
             try origins.absorbThroughWrites(self, v, stored, notes.startOf(self, a), null, null);
+            // A function value given a write view of a value of the
+            // body's that holds a type parameter's type beside views of
+            // memory the body owns may put what those views reach in it
+            // (`prep(!lvl)` pushing what `lvl.src` views into `lvl.ks`),
+            // where the body tracks none (`swap(!lvl.ks, List())`): each
+            // instance's must keep no view there, as for a view beside it
+            // (`heldStore`).
+            if (value_ty) |t| for (v.loans) |l| {
+                if (l.kind != .write or !generic.holdsGeneric(self, types.pointee(self, self.vars.items[l.root].ty))) continue;
+                if (types.viewsOwned(self, live.varValue(self, l.root))) try generic.requireCallable(self, notes.startOf(self, node), t, false);
+            };
         }
     }
 
