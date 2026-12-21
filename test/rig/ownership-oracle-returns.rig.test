@@ -1217,3 +1217,125 @@ fail "oracle return of what the by-value parameter moved into", "30:24: `p1` ret
 
   sub main()
     print(1)
+
+fail "oracle return of a by-value parameter held through a long chain of views", "`d15` returns a view of `mk`, but its signature says it views only `a`", "`d16` returns a view of `mk`, but its signature says it views only `a`", "`d17` returns a view of `mk`, but its signature says it views only `a`", "`d20` returns a view of `mk`, but its signature says it views only `a`", errors: 4, whole: true
+  # `l = <mk` held through a chain of 15 to 20 local holders, each a
+  # view of the one before, then read through 16 calls that each give
+  # back what their holder views: the `T` returned is what `mk` gave, at
+  # any length of chain (Core sentence 7). The walk of what locals hold
+  # has no depth limit; where it cannot be made, every parameter counts.
+  # oracle: d15 accept
+  # oracle: d16 accept
+  # oracle: d17 accept
+  # oracle: d20 accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun d15[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h15))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d16[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d17[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d20[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    h18 = R(r: ?h17)
+    h19 = R(r: ?h18)
+    h20 = R(r: ?h19)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h20))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  sub main()
+    print(1)
