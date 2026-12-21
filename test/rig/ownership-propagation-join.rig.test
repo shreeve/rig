@@ -3867,6 +3867,40 @@ fail "a move over a join of copies whose name is used later: remove the `<`", "`
     x = <(n if c else 5)
     print(x, n)
 
+fail "a move over a join whose name a live view reads later: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    r = ?a
+    c = a.name.len > 5
+    x = <(a if c else b)
+    print(x.name, r.name)
+
+fail "a move over a join whose name a closure called later captures: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    f = |?a| print(a.name)
+    c = a.name.len > 5
+    x = <(a if c else b)
+    print(x.name)
+    f()
+
+fail "a move over a join of copies whose name a closure called later captures: remove the `<`", "`<` here would copy `n` out without moving it, and a name it would move is used later; remove the `<` to copy it"
+  sub main()
+    n = 1
+    f = |?n| print(n)
+    c = n > 0
+    x = <(n if c else 5)
+    print(x)
+    f()
+
 fail "a move over a join of a type with no clone, whose name is used later: no fix", "`<` here would copy `a` out without moving it, and a name it would move is used later", errors: 1
   obj R
     n: Int
