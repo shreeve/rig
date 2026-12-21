@@ -18,7 +18,9 @@
 # leaves (`catch`, `e!`, an optional that gives a view, and a made value
 # holding views), and a path whose argument or index opens a scope (a
 # closure: its copy on each leaf would share the names it declares), are
-# pinned in test/rig/ownership-propagation-join.rig.test. A block `if`,
+# pinned in test/rig/ownership-propagation-join.rig.test. A chain on
+# the path itself (`+(xs if c else ys).map(f).sum()`) is elaborated over
+# the join first, so its `+` clones the chain's one result, as written. A block `if`,
 # a `match` and a loop's `break` values take `+` once `+match` parses
 # (PR C).
 # timeout: 300
