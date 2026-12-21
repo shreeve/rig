@@ -170,6 +170,27 @@ many locals, calls or holders the view passes through (CORE sentence 7).
     `p`'s even if it gives `a`'s; a view of a plain function value,
     `call(?fn)` of `fn: fun() -> T`, counts as a view of `fn` (over
     `?String`: "cannot return a view of `fn`"). Pinned as rejected.
+- **Compiler, a function value given a write view parameter**
+  (`types.viewsOwnedOrWritten`). Found while triaging the oracle's
+  Trig differences: `fun go[T](w: !P, f: ?fun(!P) -> T) -> T` with
+  `r = f(!w)`, then `w.name = ...` while `r` lives. At `go[?String]`
+  with `f = nm` returning `?q.name`, `r` viewed the old name, which the
+  write freed (main and v0.7.5 accept it; the sanitizer stops it). The
+  instance requirement (`requireCallable`) covered a result given a view
+  of memory the body owns, `!@` among it, but not a write view
+  parameter, which is the caller's memory and which the body may write
+  while the `T` lives. It counts now: `go[?String]` is refused,
+  `go[String]` and `go[Int]` run (tests "write view parameter").
+- **Oracle, a made value of type-parameter type**
+  (`madeOfTypeVars`). A call's result or a `+x` whose type holds views
+  only through type parameters (`T`, `List[N]`, `Visit[R]`) carries
+  what the places it was made from hold, no loan on them, through a
+  view or not: a callee makes one that views such a place only at an
+  instance the compiler refuses, and the oracle abstains on those
+  instances. Without it the oracle rejected seven Trig bodies the
+  compiler accepts (`for_each_ancestor_directory` and its three
+  variants, `do_in_context`, the two BFS searches), which the earlier
+  rule (`T` alone, no view loan) left over from `typed_views`.
 - **No dependency lost to an allocation failure.** `recordResult`,
   `recordStore` and `recordParamStore` set the parameter's bit even
   when the table of message positions cannot grow; only where the
