@@ -56,6 +56,8 @@ don't move with the machine's load, so it can run on a busy machine.
 Any file more than 2% above its baseline in `guard.txt` fails the guard.
 A change meant to move the counts, such as a faster parser or a new Zig,
 commits a new baseline with `--update`.
+`guard-0.6.txt` keeps the baseline from before 0.7 (see
+[slow-rows](../../docs/internals/slow-rows.md) row 10).
 
 ## The string-scan sweep: `xbench.sh`
 

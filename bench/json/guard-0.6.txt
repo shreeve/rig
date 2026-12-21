@@ -1,0 +1,7 @@
+# instructions retired per byte, rig-safe, as recorded before 0.7 (guard.txt held these until 0.7.5; the guard did not run on main in between)
+twitter 6.2299
+twitterescaped 7.4059
+canada 14.7808
+citm_catalog 6.0371
+gsoc-2018 2.8970
+github_events 5.2556
