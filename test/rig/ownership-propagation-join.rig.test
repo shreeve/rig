@@ -3877,6 +3877,37 @@ test "`+` over a path whose argument or index holds a closure stays whole", ''',
     print(+(zs if k > 3 else ys)[ys.map(|x| x.len).sum() - 5])
     print(+(a if k > 3 else b).num(ys.filter(|+k, x| x.len > k).count() + k))
 
+# A field or element path from a join whose leaf has a view written on
+# it keeps its `+` on the whole join: on each leaf, `+(!a).e` would put
+# the view on the path's base, which a path takes no view on.
+test "`+` over a field or element path from a join of written views stays whole", ''', release: true
+  1
+  1
+  y
+  2
+  2
+  x
+'''
+  obj W
+    e: List[Int]
+
+  sub f(a: !W, b: !W, xs: ?List[String], ys: ?List[String], c: Bool)
+    t = +(!a if c else !b).e
+    print(t.len)
+    u = +(?a if c else ?b).e
+    print(u.len)
+    print(+(?xs if c else ?ys)[0])
+
+  sub main()
+    x = W(e: List([1, 2]))
+    y = W(e: List([3]))
+    xs = List[String]()
+    !xs.push(String("x"))
+    ys = List[String]()
+    !ys.push(String("y"))
+    f(!x, !y, ?xs, ?ys, false)
+    f(!x, !y, ?xs, ?ys, true)
+
 # ---- `!` and `<` stay on each branch (the owner's merge condition 2)
 #
 # Over a whole join, `!` and `<` are rejected, as on main: a write view
