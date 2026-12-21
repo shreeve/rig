@@ -92,6 +92,11 @@ pub const Var = struct {
     drop_reads: bool,
     hidden: bool = false,
     param: bool = false,
+    /// A value the body made, a `+x` or a call's result, that may be of
+    /// a type parameter's type: a new owner of what it was made of, never
+    /// a view of the place it was made from (lower.zig
+    /// `madeOfTypeVars`, `Op.made`).
+    made_t: bool = false,
     /// In a closure's body: what the closure captured, which its
     /// environment holds for the closure's life.
     capture: bool = false,
@@ -241,6 +246,17 @@ pub const Op = struct {
     /// loan that reaches it. The flow replaces each pointer loan on a
     /// place by the loans that place carries.
     unpoint: bool = false,
+    /// A generic body's call whose every write place holds views only
+    /// through type parameters: what it stores there carries only the
+    /// caller's loans, each loan on a place here standing for what that
+    /// place holds (`flow.callerLoans`); a store of a view of a place
+    /// here is left to the instance check (lower.zig `typeVarStores`).
+    caller_only: bool = false,
+    /// A call or `+x` in a generic body that makes a value holding views
+    /// only through type parameters (lower.zig `madeOfTypeVars`): each
+    /// loan flowing into `def` on a place here stands for what that
+    /// place holds (`flow.callerLoans`), as the value is made.
+    made: bool = false,
     /// A value taken out of a place (`<p.f`, `swap(!p, v)`), whose
     /// root is `reads[0]` (Core §5: `<` leaves its source done): it
     /// carries what the place's value held and no loan on the place. The

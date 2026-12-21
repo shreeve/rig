@@ -2685,6 +2685,10 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // carries no loan in a generic body (`noteGenericStore`).
     var stores_generic = (params == null or params.?.storesSelf()) and callee.isKind(.member) and generic.holdsGeneric(self, types.pointee(self, types.exprType(self, unsigiled(ir.Member.object(callee)))));
     var carried: Value = .{};
+    // What the callables the call is passed whose results are values of
+    // a type parameter's type hold, which its result carries as it
+    // carries its callee's (`origins.callsForGeneric`).
+    var called: Value = .{};
     // A closure literal passed to a call the type checker rejected
     // was reported there.
     const saved_rejected = self.in_rejected_call;
@@ -2730,10 +2734,12 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             stored = try self.valueUnion(stored, if (origins.copiedElem(self, callee)) |elem| try origins.carry(self, elem, v.*) else v.*);
             if (generic.holdsGeneric(self, types.exprType(self, av))) stores_generic = true;
         }
-        if (params == null or carry_all or params.?.resultCarries(i)) carried = try self.valueUnion(carried, v.*);
+        if (params == null or carry_all or params.?.resultCarries(i)) {
+            if (origins.callsForGeneric(self, a)) called = try self.valueUnion(called, v.*) else carried = try self.valueUnion(carried, v.*);
+        }
     }
-    result = try self.valueUnion(result, carried);
-    from_args = try self.valueUnion(from_args, carried);
+    result = try self.valueUnion(result, try self.valueUnion(carried, called));
+    from_args = try self.valueUnion(from_args, try self.valueUnion(carried, called));
     // A table's `update` and `retain` give views of their own entries
     // to the function value they are given (`Field.views_entries`).
     if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, callee)) for (args) |a| {
@@ -2797,6 +2803,17 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             defer self.held_store = saved_held;
             self.held_store = if (value_ty) |t| .{ .callable = t, .pos = notes.startOf(self, node), .own = (try self.valueUnion(v, passed_fns)).loans } else null;
             try origins.absorbThroughWrites(self, v, stored, notes.startOf(self, a), null, null);
+            // A function value given a write view of a value of the
+            // body's that holds a type parameter's type beside views of
+            // memory the body owns may put what those views reach in it
+            // (`prep(!lvl)` pushing what `lvl.src` views into `lvl.ks`),
+            // where the body tracks none (`swap(!lvl.ks, List())`): each
+            // instance's must keep no view there, as for a view beside it
+            // (`heldStore`).
+            if (value_ty) |t| for (v.loans) |l| {
+                if (l.kind != .write or !generic.holdsGeneric(self, types.pointee(self, self.vars.items[l.root].ty))) continue;
+                if (types.viewsOwned(self, live.varValue(self, l.root))) try generic.requireCallable(self, notes.startOf(self, node), t, false);
+            };
         }
     }
 
@@ -2804,12 +2821,13 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // result can carry them.
     if (!types.mayCarryLoan(self, types.exprType(self, node))) {
         // A function value's result, held as a value of a type
-        // parameter's type, given a view of memory the body owns: each
-        // instance's must hold no view, the value's own or the
-        // argument's, so what the value holds is not kept here.
-        if (value_ty) |t| if (generic.genericType(self, types.exprType(self, node)) and types.viewsOwned(self, carried)) {
+        // parameter's type, given a view of memory the body owns or may
+        // write (through a write view parameter): each instance's must
+        // hold no view, the value's own or the argument's, so what the
+        // value holds is not kept here.
+        if (value_ty) |t| if (generic.genericType(self, types.exprType(self, node)) and types.viewsOwnedOrWritten(self, carried)) {
             try generic.requireCallable(self, notes.startOf(self, node), t, true);
-            generic.taintGeneric(self, types.exprType(self, node), carried);
+            generic.taintGeneric(self, types.exprType(self, node), try self.valueUnion(carried, called));
             self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
             return .{};
         };

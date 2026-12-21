@@ -3251,6 +3251,7 @@ fail "apis iter an item that views its iterator", "`keep[Buf]` cannot use `I.Ite
   # a body of another module, or one a generic body reaches) is rejected
   # at each instance whose items may view memory the iterator owns, as a
   # loop over `Buf` itself would reject holding one.
+  # oracle: main reject C4
 
   use lib
 

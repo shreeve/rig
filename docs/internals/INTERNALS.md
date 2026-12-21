@@ -4665,9 +4665,8 @@ parameter by value (SPEC "Generic bodies"), which in an instance may hold
 a view. So where such a value is made from values carrying a
 parameter's loans, the loans are dropped but the parameter is recorded
 (`taintGeneric`: a call's result, a field or element read, a binding, a
-loop element, a match copy, a take, a variable of such a type read (a
-`match` payload's view of its subject), and a parameter taken by value
-read), and `checkOrigins` counts it as returned wherever the body
+loop element, a match copy, a take, and a variable of such a type read (a
+`match` payload's view of its subject)), and `checkOrigins` counts it as returned wherever the body
 returns a value whose type holds a type parameter (`P[T]` too, beside
 its views), and as stored in each parameter the body stores such a value
 in, past that parameter itself (`noteGenericStore`). A store into what a
@@ -4677,7 +4676,14 @@ local holds (`genericStoreIn`), but takes no loan; one into a value of
 the body's records them as reaching a type parameter's value
 (`taintLoans`), as a closure's making does when it stores what one
 capture views in a local another captures as a write view (`f = |!l,
-+u| !l.push(u[0])`). tools/generic-diff.py (test/cli/generic_diff.sh)
++u| !l.push(u[0])`). A parameter taken by value of such a type holds
+what its caller's argument viewed as an external loan on itself
+(`generic.heldByValue`), which goes where its value goes, moved or
+copied whole (`l = <mk`), and is recorded only where a value of a type
+parameter's type is made from what holds it, at the places above, or
+where a value viewing what holds it is read (`taintHeld`): a body that
+moves such a parameter into a name nothing returns may return a view
+of its other parameters alone. tools/generic-diff.py (test/cli/generic_diff.sh)
 checks the whole: each generic function and object of test/rig's cases,
 copied with its type parameters written as a view, may be refused only
 where the generic one is, or its callers at that instance are. This is coarser than

@@ -912,15 +912,13 @@ pub fn addTemp(self: *Checker, l: Loan) Error!void {
 pub fn varValue(self: *Checker, id: VarId) Value {
     const v = self.vars.items[id];
     if (!v.closure and !types.mayCarryLoan(self, v.ty)) {
+        // A value of a type parameter's type carries, in an instance,
+        // what its binding views (a match payload's view of the matched
+        // value), and a parameter taken by value what its caller's
+        // argument viewed, which goes on with the value (`genericValue`).
         if (generic.genericType(self, v.ty)) {
-            // A value of a type parameter's type carries, in an
-            // instance, what its binding views (a match payload's
-            // view of the matched value), and a parameter taken by
-            // value what its caller's argument viewed.
-            generic.taintGeneric(self, v.ty, .{ .loans = self.flows.items[id].loans });
-            if (v.kind == .param and v.ref == .none) if (v.param_index) |i| {
-                self.func.generic |= sema.paramBit(i);
-            };
+            if (v.kind == .param and v.ref == .none) return generic.paramHeld(self, id);
+            return generic.genericValue(self, self.flows.items[id].loans);
         }
         return .{};
     }
