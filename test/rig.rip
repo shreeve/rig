@@ -946,7 +946,7 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # tools/gate-flaky reads the folder; Swarm's init clears it.
 jobRuns = []
 # The job `perform` runs (`std-text.042r`, `cli.lsp`, `oracle.tests`),
-# whose name each of its tasks takes into its Ripsaw label (`caseLabel`);
+# whose name each of its tasks gives Ripsaw as its run's name (`caseLabel`);
 # `perform` sets the field, never the name.
 jobNow = { name: null }
 keptRuns = 3
@@ -988,16 +988,18 @@ keepFailure = (task, c, reason, started) ->
   catch err
     process.stderr.write("rig.rip: could not keep #{basename(task)}'s failure: #{err.message}\n")
 
-# A task's Ripsaw label names its job, `rig:unit/std-text.042r`, so
+# A task's Ripsaw run is named for its case (`--name std-text.042r`), so
 # `ripsaw status` and `ripsaw history` show which case a task is (a task
 # that ran away with memory, one that waits): the job's file in .swarm,
-# its line of .swarm/times, and its kept runs share that name. A launcher
-# with `--max-label` shares its label on purpose (rig:build, rig:views,
-# rig:oracle-trig), so its label stays as given.
+# its line of .swarm/times, and its kept runs share that name. The job
+# itself stays shared (`rig:unit`), so Ripsaw learns one memory need for
+# all the cases (before 12-21 each case was its own job, 6,500 of them on
+# pup, so every case reserved the full 2.5 GiB). A launcher with
+# `--max-label` gets no name, as before.
 caseLabel = (via) ->
   at = via.findIndex((a) -> a in ['-l', '--l'])
   return via if at < 0 or at + 1 >= via.length or not jobNow.name? or via.some((a) -> /^--?max-label(=|$)/.test(a))
-  [...via.slice(0, at + 1), "#{via[at + 1]}/#{jobNow.name}", ...via.slice(at + 2)]
+  [...via.slice(0, at + 2), '--name', jobNow.name, ...via.slice(at + 2)]
 
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
