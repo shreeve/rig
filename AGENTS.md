@@ -361,6 +361,9 @@ Machine-specific practice (the owner's machines):
   from a plain copy of Rig with no `.git` of its own, set `GIT_DIR` (or
   `RIG_BUILD_STORE`), never a repository that encloses the copy. While
   iterating, run single areas; the core suite runs once, before landing.
+- **dude** (`dude.local`) is an 18-CPU, 64 GiB Mac with its own Ripsaw pool
+  and toolchain (`. ~/Data/Ripsaw/env.sh`). Since 2026-12-19 it is the main
+  machine, and the core suite runs there in 8 to 22 minutes.
 - **pup** (`ssh pup`) is a 22-core x86-64 Linux machine. A change to the
   runtime or scheduler runs `zig build test` there with
   `-Doptimize=debug`, `safe`, and `fast`, and the benchmarks

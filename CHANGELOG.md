@@ -23,6 +23,10 @@ the `rig` to check with).
 > **Safety advisory (2026-12-19):** 0.7.2 through 0.7.5 accept a view of a
 > `for` loop's element that outlives a temporary the loop's header made
 > ([advisory](docs/advisories/2026-12-19-loop-temporary.md)). 0.7.6 fixes it.
+>
+> **Second safety advisory (2026-12-19):** 0.3.0 through 0.7.5 accept a
+> generic function whose `from` or `keeps` clause leaves out the parameter a
+> view-typed `T` comes from ([advisory](docs/advisories/2026-12-19-generic-view-source.md)).
 
 ### Added
 
@@ -45,6 +49,10 @@ the `rig` to check with).
 
 - **Soundness: a view of a loop's element in a temporary its header makes no longer leaves the loop** (affects v0.7.5 for plain data, `for x in ?mk(v).arr`, and v0.7.2 to v0.7.5 in a generic body, `for x in mkb(v).arr`): such a loop binds its elements in place in the header's temporary, and a view of one could be kept past the loop, returned (`return ?x`, `return ?x.l`), stored in a field or a List the caller reaches, given to a `keeps` call, or left with as a `break` value, each pointing into a temporary that had ended; a returned or stored one read another frame's memory (wrong values in debug and `--release`; the sanitizer sees only the heap). The elements now carry a loan on that temporary, which the loop's end drops, as a part of a held value's already did; a view used within the loop (by a holder declared before it too, which is not read after the loop or on its next pass), and a copy kept past it, are unchanged, and so is the emitted Zig. Found by the reference checker (C5, C6); the 19 cases of the escape grid that 0.7.5 accepted are tests now (test/rig/ownership-header-temp.rig.test). See the [advisory](docs/advisories/2026-12-19-loop-temporary.md).
 - **`+` of an optional of a view clones what the view reaches** (0.7.6, Core sentence 2: `+` always clones): `+cache.get(1)` on a `Map[Int, Rec]`, and `+o` of a `(?Rec)?` anywhere (a local, a parameter, a field, an argument, a return, a closure's `|+o|`), give a `Rec?` of their own, `none` staying `none`; a `((?Rec)?)?` gives a `(Rec?)?`, and a `(?String)?` a `String?`. Before, `+` copied the view and kept the type `(?Rec)?`, so the Map stayed viewed (`!cache.put` after it was rejected) and `fun pick(o: (?Rec)?) -> Rec?` with `+o` did not type-check. `+` of an optional of a view of a type with no clone is now rejected, as `+` of the view itself is.
+
+### Fixed
+
+- **A loop over a bare owner keeps `?x` as over `?xs`** (0.7.6 item 6, SPEC "Names a header binds": `for x in xs` and `for x in ?xs` make the same program): `for x in xs` over a local array or List, a field of a local, an array parameter taken by value, or an array field reached through a read view (`h.arr` of an `h: ?H`) binds a plain-data element where it stands when the body writes `?x` or a view of a part of it, so `k = ?x` or `best = ?b.hit()` kept past the loop views the source, as over `?xs`, where it was rejected ("`x` is dropped here … while a read view of it is still in use"). The source stays read-only while the view lives, and a view of a source the function owns still may not leave it; over a value the header makes (`for x in mk(v).arr`), the element carries the loan on that temporary that `?mk(v).arr` gets (#1594), so a view of it still cannot leave the loop. A view of a name a header binds of the element is a view of the element: `match row` then `[_, ..r] => k = ?r`, and `for x in row` then `k = ?x` inside `for row in grid` over a matrix, bare or `?` at either level, which every form rejected before; the inner loop's element views `grid`, which stays read-only while `k` lives. The emitted Zig is the `?xs` program's. A false rejection: nothing that built changes.
 
 ### Tools
 

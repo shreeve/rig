@@ -20777,6 +20777,11 @@ test "type facts: moves, copies, cloneable" {
     const weak_p = try ctx.intern(.{ .weak = p });
     const opt_shared = try ctx.intern(.{ .optional = shared_p });
     const opt_t = try ctx.intern(.{ .optional = t });
+    // Optionals of a read view, `(?P)?` and `((?P)?)?`, and of a String
+    // view, `(?String)?`.
+    const opt_read = try ctx.intern(.{ .optional = read_p });
+    const opt_opt_read = try ctx.intern(.{ .optional = opt_read });
+    const opt_text = try ctx.intern(.{ .optional = ty.string_view_id });
     const int_slice = try ctx.intern(.{ .slice = .{ .elem = ty.int_id } });
     const write_slice = try ctx.intern(.{ .write_view = int_slice });
 
@@ -20789,7 +20794,13 @@ test "type facts: moves, copies, cloneable" {
         .{ .ty = read_p, .moves = .no, .copies = .yes, .clone = .copy },
         .{ .ty = write_p, .moves = .no, .copies = .no, .clone = .copy },
         .{ .ty = v, .moves = .no, .copies = .yes, .clone = .copy },
-        .{ .ty = w, .moves = .no, .copies = .no, .clone = .no },
+        // `+` of an optional of a view clones what the view reaches, into
+        // an owned optional (`clonedThrough`); the optional itself copies,
+        // unless its view writes.
+        .{ .ty = w, .moves = .no, .copies = .no, .clone = .deep },
+        .{ .ty = opt_read, .moves = .no, .copies = .yes, .clone = .deep },
+        .{ .ty = opt_opt_read, .moves = .no, .copies = .yes, .clone = .deep },
+        .{ .ty = opt_text, .moves = .no, .copies = .yes, .clone = .deep },
         .{ .ty = list_int, .moves = .yes, .copies = .no, .clone = .deep },
         .{ .ty = ty.string_id, .moves = .yes, .copies = .no, .clone = .text },
         .{ .ty = shared_p, .moves = .yes, .copies = .no, .clone = .bump },
