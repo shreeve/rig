@@ -1526,7 +1526,7 @@ around the rule.
   - has an error of its own, in its view or after it;
   - is spread over lines or at module level;
   - meets a context no plain form fits.
-- **The suite enforces the hints.** `test/hints.py` applies each hint in every reject test, and fails if the program then draws an error it did not draw before, at the same place with the same text. The rewritten line's columns are mapped through the rewrite.
+- **The suite enforces the hints.** `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
 
 A branch is a value, never a place (Core §3), so every in-place read
 of one is a view of it, and a view of a branch views each branch.
@@ -1847,9 +1847,10 @@ the `?String`, and emit writes each as the String's `.bytes()`:
   the body: the loop walks the elements by address and binds each one's
   bytes (`lower.bindsStringBytes`, the loop's `element` storage);
 - `for x in xs` whose body writes `?x` or a view of a part of `x`, with `x`
-  of a type that only may copy (a `T`), or of plain data over a read view
-  (a source typed as a view, `?[3]Int`, `[]Int`, `?List[Int]`, or written
-  `?xs`), walks the elements by address
+  of a type that only may copy (a `T`), or of plain data over a source
+  read where it stands (typed as a view, `?[3]Int`, `[]Int`, `?List[Int]`,
+  or a place, written `?xs` or bare, the same program), walks the elements
+  by address
   (`lower.bindsInPlace`, the step's `in_place`), and the ownership checker
   gives `?x` the loans of a view of the slot (`Var.in_slot`), so the view
   may outlive the pass; a slice of such an element is stored in the
@@ -7762,7 +7763,15 @@ call's loans, never one on the header's temporary. In a generic body, a
 binding that sees a payload where it stands (`match lv.o` / `.some(v)
 => return v`, `v` a `T`) leaves by a `return` as the declared view
 (`?T`) does, so it carries the view's loans past the scopes the return
-leaves, as `k = v` then `return k` does.
+leaves, as `k = v` then `return k` does. One rule (`bareView`) covers
+every spot a bare place meets a declared read view of its type, alone or
+in an optional or a fallible: it is viewed there (sentence 4). The spots
+are a result, one of several results (`return v, d`), an object's or a
+payload's field by name or position (`Holder(x: v)`, `Holder(v)`), a
+field a type parameter declares where the instance gives a `?T`
+(`Box[?T]`'s `x: U`), a generic receiver's parameter (`Map[Int, ?T]`'s
+`put` value), a field or element stored, and a name declared or
+reassigned with that type (`k: ?T = s`).
 
 Sentence 7 it models on its own (`kinds.Reach`), from types it spells
 the same in every module: a call's result carries the arguments whose

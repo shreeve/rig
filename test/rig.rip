@@ -546,6 +546,7 @@ mirror = (parsed) ->
       put(join(tree, t.file), c.source)
       put(join(tree, t.dir, x.path), x.text) for x in c.files
       t.accepted = true if c.verb is 'fail' and c.opts.known is 'accepted'
+      t.case = "#{area}: #{c.name}" if c.verb is 'fail'
       list.push(t)
     mkdirSync(join(work, area), { recursive: true })
     writeFileSync(record, JSON.stringify({ key, list }))
@@ -553,7 +554,37 @@ mirror = (parsed) ->
   # The `fail` cases `rig check` accepts today (`known: "accepted"`), one
   # tree-relative path a line: the scripts that need a rejection skip them.
   put(join(tree, 'reject', 'known-accepted.txt'), listed.filter((t) -> t.accepted).map((t) -> t.file).sort().map((f) -> f + '\n').join(''))
+  # Each `fail` case's name and its program (`CASE<TAB>path` under reject/),
+  # for test/hints.py's check that each line of test/hints-allow has its case.
+  put(join(tree, 'reject', 'cases.tsv'), listed.filter((t) -> t.case?).map((t) -> "#{t.case}\t#{t.file.slice('reject/'.length)}\n").sort().join(''))
+  mirrorDocs()
   listed
+
+# The docs' ```rig reject blocks, each as a program of its own, beside the
+# mirror (not in it, which the scripts read whole): doc-reject/AREA/LINE/
+# main.rig, with the block's modules, for test/hints.py's ratchet
+# (test/cli/hints_count.sh) and sweeps.
+mirrorDocs = ->
+  out = join(work, 'doc-reject')
+  caseRows = []
+  for doc in docFiles()
+    key = Bun.CryptoHasher.new('sha256').update(runner + '\0').update(readFileSync(doc.file)).digest('hex')
+    record = join(work, doc.area, 'doc-tree.json')
+    last = if existsSync(record) then JSON.parse(readFileSync(record, 'utf8')) else null
+    if last?.key is key and last.list.every((d) -> existsSync(join(out, d, 'main.rig')))
+      caseRows.push(...last.list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
+      continue
+    rmSync(join(out, d), { recursive: true, force: true }) for d in (last?.list ?? [])
+    list = []
+    for c in docs(doc.file) when c.verb is 'fail'
+      d = join(doc.area, c.name)
+      put(join(out, d, 'main.rig'), c.source)
+      put(join(out, d, f.path), f.text) for f in c.files
+      list.push(d)
+    mkdirSync(join(work, doc.area), { recursive: true })
+    writeFileSync(record, JSON.stringify({ key, list }))
+    caseRows.push(...list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
+  put(join(out, 'cases.tsv'), caseRows.sort().join(''))
 
 # The areas with a case whose source matches `re` (any line of it, `m`),
 # each with the number of cases that match, in the runner's order: test
@@ -914,6 +945,10 @@ baseEnv = Object.fromEntries(Object.entries(process.env).filter((kv) -> !gitVars
 # so no other job's folder gets it; job.json says "no core" otherwise.
 # tools/gate-flaky reads the folder; Swarm's init clears it.
 jobRuns = []
+# The job `perform` runs (`std-text.042r`, `cli.lsp`, `oracle.tests`),
+# whose name each of its tasks takes into its Ripsaw label (`caseLabel`);
+# `perform` sets the field, never the name.
+jobNow = { name: null }
 keptRuns = 3
 coreMax = 512 * 1024 * 1024
 keptVars = (env) -> Object.fromEntries(Object.entries(env).filter((kv) -> /^(RIG_|ZIG|NEXUS$|TRIG$|TMPDIR$|PATH$|RIPSAW_ACTIVE$)/.test(kv[0])))
@@ -953,15 +988,28 @@ keepFailure = (task, c, reason, started) ->
   catch err
     process.stderr.write("rig.rip: could not keep #{basename(task)}'s failure: #{err.message}\n")
 
+# A task's Ripsaw label names its job, `rig:unit/std-text.042r`, so
+# `ripsaw status` and `ripsaw history` show which case a task is (a task
+# that ran away with memory, one that waits): the job's file in .swarm,
+# its line of .swarm/times, and its kept runs share that name. A launcher
+# with `--max-label` shares its label on purpose (rig:build, rig:views,
+# rig:oracle-trig), so its label stays as given.
+caseLabel = (via) ->
+  at = via.findIndex((a) -> a in ['-l', '--l'])
+  return via if at < 0 or at + 1 >= via.length or not jobNow.name? or via.some((a) -> /^--?max-label(=|$)/.test(a))
+  [...via.slice(0, at + 1), "#{via[at + 1]}/#{jobNow.name}", ...via.slice(at + 2)]
+
 queueSeconds = 3600
 run = (cmd, env, seconds, cwd = root, pooled = true, via = launcher, limits = {}) ->
   asked = cmd
   managed = pooled and isRipsaw(via)
   if managed
     throw Error.new('Ripsaw launcher must end in --') unless via.at(-1) is '--'
-    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need)
+    # An unmarked case caps at 4G but needs about 2.5G: on burst 12-19, 30
+    # units peaked at 1.65 GiB each while their 4G caps held 110 GiB back.
+    cap = if via.includes('--memory-max') or via.some((a) -> a.startsWith('--memory-max=')) then [] else memoryArgs(limits.memory ?? '4G', limits.need ?? (if limits.memory then undefined else '2560M'))
     cap.push('--disk-need', limits.disk) if limits.disk and not via.includes('--disk-need') and not via.some((a) -> a.startsWith('--disk-need='))
-    via = [...via.slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
+    via = [...caseLabel(via).slice(0, -1), ...cap, '-t', "#{Math.ceil(seconds * 1000)}ms", '--']
     cmd = [join(root, 'tools', 'no-swap'), ...cmd] if process.platform is 'linux'
   errFile = if pooled and via.length then join(tmpdir(), "rig-run-#{crypto.randomUUID()}.err") else null
   # An intentional failure is successful work for the pool. Keep its real
@@ -1017,6 +1065,10 @@ bodyAt = (c, file, line, col) ->
   [at, shift] = c.map[line - 1] ?? [0, 0]
   "#{at}:#{col - shift}"
 
+# A message that may offer a fix: code after a word that offers it, a
+# temporary to bind, or a join's fixes (test/hints.py's VERB, widened).
+hintOffer = /(?:\b(?:write|Write|use|declare the place|it is written|did you mean|name it|remove the|bind|with)\b|: |, )\s?`|to a name first|` may give /
+
 checkFail = (c) ->
   r = run([rig, 'check', c.path], { ...(c.env ?? {}) }, 120, root, true, launcher, { expect: 1 })
   all = r.scheduler + r.out + r.err
@@ -1042,10 +1094,11 @@ checkFail = (c) ->
   if c.opts.errors?
     got = all.split('\n').filter((l) -> /(^|\.rig:\d+:\d+: )error: /.test(l)).length
     throw Error.new("expected #{c.opts.errors} error(s), got #{got}") unless got is Number(c.opts.errors)
-  # A sigil on a path's base, and a join's fixes: every hint it gives,
-  # applied alone, draws no error the program did not draw at the same place.
-  if /put the sigil on the whole path, not its base|only reads the place it reaches|` may give /.test(all)
-    h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path], {}, 300)
+  # Every fix an error offers, applied alone, compiles, or
+  # test/hints-allow lists it (test/hints.py); the test below only skips
+  # the cases whose messages offer none.
+  if hintOffer.test(all)
+    h = run(['python3', join(root, 'test', 'hints.py'), rig, c.path, '--case', "#{c.file.replace(/\.rig\.test$/, '')}: #{c.name}"], { ...(c.env ?? {}) }, 300)
     throw Error.new("a hint does not compile: #{firstLine(h.out + h.err)}") unless h.code is 0
   checkFixesApply(c) if exactTexts().some((t) -> all.includes(t))
 
@@ -1673,6 +1726,7 @@ checkUnit = (c) ->
 perform = (task, ctx) ->
   c = JSON.parse(readFileSync(task, 'utf8'))
   jobRuns.length = 0
+  jobNow.name = basename(task)
   # Each job's time goes to .swarm/times, `MS<TAB>JOB` a line, so the
   # slowest are easy to find: `sort -rn .swarm/times | head`.
   started = Date.now()

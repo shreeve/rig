@@ -4589,3 +4589,36 @@ test "the drop hint applied: `match <w` with `<r` of a view field", 1
         <r
       .b => pass
     print(own.len)
+
+# The hints of a payload moved out of a read match, each applied by
+# test/hints.py; test/hints-allow lists the ones still wrong.
+fail "the take hint under `if w matches`", "14:21: cannot move `r` out of `w`"
+  fun lst(n: Int) -> List[Int]
+    v = List[Int]()
+    !v.push(n)
+    v
+
+  enum F
+    a(r: ?List[Int])
+    b
+
+  sub main()
+    own = lst(4)
+    w = F.a(r: ?own)
+    if w matches .a(r)
+      k: List[Int] = <r
+      print(k.len)
+
+fail "a String payload of a read match kept as a `String`", "9:19: type mismatch: expected `String`, got `?String`"
+  enum F
+    a(r: String)
+    b
+
+  sub main()
+    w = F.a(r: "hi")
+    match w
+      .a(r) =>
+        k: String = <r
+        print(k)
+      .b => pass
+    print("end")

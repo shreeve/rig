@@ -1,0 +1,12 @@
+== CHECK
+exit=0 (.018698000 s)
+== DEBUG+SAN
+K
+three
+other
+exit=0
+== RELEASE
+K
+three
+other
+exit=0

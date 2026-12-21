@@ -649,22 +649,52 @@ const Lowerer = struct {
         return self.resultTypeAs(ty, self.ret_ty);
     }
 
-    /// The type of the var a `return e` leaves by. A binding that sees a
-    /// payload where it stands (`match lv.o` / `.some(v) => return v` in
-    /// a generic body: an alias of a `T`, typed `T`) is a view of what
-    /// the subject views, so it leaves as the declared `?T` does, which
-    /// carries its loans past the regions the return leaves (Core s3,
-    /// s7), as `k = v` then `return k` does. A `T` var would carry none.
+    /// The type of the var a `return e` leaves by (`viewedAs`).
     fn viewedResultType(self: *Lowerer, e: Sexp) Error!TypeId {
-        const ty = try self.resultType(try self.typeOf(e));
-        const rt = self.ret_ty orelse return ty;
-        if (!self.isPlaceSyntax(e)) return ty;
-        const x = self.rootVar(e) orelse return ty;
-        const xv = self.f.vars.items[x];
-        if (!xv.alias or !xv.holds_views) return ty;
-        if ((try self.kinds.of(ty)).holds_views) return ty;
-        if (!(try self.kinds.of(rt)).holds_views) return ty;
-        return rt;
+        return self.viewedAs(e, try self.resultType(try self.typeOf(e)), self.ret_ty);
+    }
+
+    /// The type `e`, of type `ty`, leaves by where a result declared
+    /// `declared` goes: `declared` where `e` goes as a view there
+    /// (`bareView`), so the var carries the view's loans past the
+    /// regions the return leaves (Core s3, s7), as `k = v` then `return
+    /// k` does; a `T` var would carry none.
+    fn viewedAs(self: *Lowerer, e: Sexp, ty: TypeId, declared: ?TypeId) Error!TypeId {
+        const rt = declared orelse return ty;
+        return if (try self.bareView(e, rt) != null) rt else ty;
+    }
+
+    /// The read view a bare place `e` goes as where a value of type
+    /// `declared` goes, a read view of `e`'s type, alone or in an
+    /// optional or a fallible: a result, or a field of an object or a
+    /// payload a call makes (`fieldView`). A bare place where a view
+    /// goes is viewed there (Core s4), and a binding that sees a payload
+    /// where it stands (`match lv.o` / `.some(v)`, an alias that holds
+    /// views) goes as the view it is (s1), as `k = v` keeps it. Null for
+    /// a value that holds views itself, which is copied, and for a bare
+    /// `for`'s element over an owned value, which is for use.
+    fn bareView(self: *Lowerer, e: Sexp, declared: TypeId) Error!?TypeId {
+        if (!self.isPlaceSyntax(e)) return null;
+        const x = self.rootVar(e) orelse return null;
+        if (self.for_use.contains(x)) return null;
+        const ty = try self.typeOf(e);
+        if ((try self.kinds.of(ty)).holds_views) return null;
+        var w = declared;
+        while (true) switch (self.ctx.types.get(w)) {
+            .optional => |inner| w = inner,
+            .fallible => |f| w = f.ok,
+            else => break,
+        };
+        return switch (self.ctx.types.get(w)) {
+            .read_view => |inner| if (inner == ty) w else null,
+            else => null,
+        };
+    }
+
+    /// The bare place `e` viewed where `bareView` says it goes as `w`.
+    fn viewBare(self: *Lowerer, e: Sexp, w: TypeId) Error!VarId {
+        const p = try self.place(e) orelse return abstain("an unusual place viewed bare");
+        return self.viewPlace(p, .read, e, w);
     }
 
     /// `resultType` for a result declared `declared`: one of several.
@@ -1046,7 +1076,7 @@ const Lowerer = struct {
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
                 const lambda = rhs.isKind(.lambda);
-                const v = if (lambda) try self.closure(rhs, false) else try self.eval(rhs, .take, sym.ty);
+                const v = if (lambda) try self.closure(rhs, false) else try self.storedValue(rhs, sym.ty);
                 const x = try self.bind(target, 1);
                 if (lambda) {
                     try self.closure_bindings.put(self.a, x, {});
@@ -1083,7 +1113,7 @@ const Lowerer = struct {
                 try self.emit(.{ .pos = pos, .what = .assign, .reads = try self.list(v), .uses = try self.one(x), .weak = x, .through = try self.one(x), .access = .{ .root = x, .deref = true, .kind = .write } });
                 return;
             }
-            const v = try self.eval(rhs, .take, xv.ty);
+            const v = try self.storedValue(rhs, xv.ty);
             // Reassigning a name drops its old value after the new one
             // is made (Core §6): a `drop` body reads the views the old
             // value holds there (Core s6).
@@ -1100,7 +1130,7 @@ const Lowerer = struct {
         const target_ty = try self.typeOf(target);
         const write_in = self.isWriteRef(target_ty) and !try self.pointsAnew(rhs);
         const want = if (write_in) try self.innerOf(target_ty) else target_ty;
-        const v = try self.readWanted(try self.eval(rhs, .take, want), want, pos);
+        const v = if (try self.bareView(rhs, want)) |w| try self.viewBare(rhs, w) else try self.readWanted(try self.eval(rhs, .take, want), want, pos);
         const p = try self.place(target) orelse return abstain("an assignment to something not a place");
         if (p.via == .read) return abstain("a write through a read view");
         if (p.handle) return abstain("a write through a handle");
@@ -1128,6 +1158,14 @@ const Lowerer = struct {
     /// there, of a `want` that copies, is read there (SPEC §7
     /// "Second-class views"), and the view that reached it ends with the
     /// read (`v[1] = slot(!v, 0)` stores an `Int`).
+    /// The value `rhs` stored in a name of type `want`: a bare place
+    /// where a read view of it goes is viewed there (`bareView`), as
+    /// `k: ?T = s` views `s` (Core s4).
+    fn storedValue(self: *Lowerer, rhs: Sexp, want: TypeId) Error!?VarId {
+        if (try self.bareView(rhs, want)) |w| return try self.viewBare(rhs, w);
+        return self.eval(rhs, .take, want);
+    }
+
     fn readWanted(self: *Lowerer, v: ?VarId, want: TypeId, pos: u32) Error!?VarId {
         const x = v orelse return null;
         const ty = self.f.vars.items[x].ty;
@@ -2317,6 +2355,7 @@ const Lowerer = struct {
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
+                    if (try bareLoopView(self, p, source)) |view| break :blk view;
                     if ((try self.kinds.of(p.ty)).kind.copies()) break :blk try self.placeValue(p, .read, null, source);
                     // A bare place is read where it stands (Core s1, planned).
                     if (!self.planned) return abstain("a `for` over a bare place (Core s1, planned)");
@@ -2355,7 +2394,7 @@ const Lowerer = struct {
             if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
-            if (mode != .move and mode != .write and walks == .read_view and !for_use and (mode == .read or self.isViewTyped(source))) if (self.elementOf(src_ty)) |et| {
+            if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {
                 if (try self.slotElem(et, self.f.vars.items[elem])) try self.slot_elems.put(self.a, elem, {});
             };
             if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
@@ -2433,7 +2472,7 @@ const Lowerer = struct {
     fn retValue(self: *Lowerer, e: Sexp) Error!void {
         const r = try self.newVar("the result", try self.viewedResultType(e), true, self.posOf(e));
         try self.pushRegion();
-        try self.valueInto(e, .ret, r);
+        if (if (self.ret_ty) |rt| try self.bareView(e, rt) else null) |w| try self.store(r, try self.viewBare(e, w), self.posOf(e)) else try self.valueInto(e, .ret, r);
         try self.popRegion(self.posOf(e));
         if (self.cur == null) return;
         // The function fails when it returns an error value (SPEC
@@ -2455,8 +2494,8 @@ const Lowerer = struct {
         const rs = try self.a.alloc(VarId, values.len);
         try self.pushRegion();
         for (values, declared, rs) |v, d, *r| {
-            r.* = try self.newVar("a result", try self.resultTypeAs(try self.typeOf(v), d), true, self.posOf(v));
-            try self.valueInto(v, .ret, r.*);
+            r.* = try self.newVar("a result", try self.viewedAs(v, try self.resultTypeAs(try self.typeOf(v), d), d), true, self.posOf(v));
+            if (try self.bareView(v, d)) |w| try self.store(r.*, try self.viewBare(v, w), self.posOf(v)) else try self.valueInto(v, .ret, r.*);
         }
         try self.popRegion(pos);
         if (self.cur == null) return;
@@ -3346,7 +3385,7 @@ const Lowerer = struct {
                 // sentence 4): no copy is made. One a bare `for` binds over
                 // an owned value is for use, and keeping it is a copy.
                 // So does one a `return` leaves by where a `?T` goes
-                // (`viewedResultType`).
+                // (`bareView`).
                 // The view may be inside an optional or a fallible result,
                 // `(?T)?` or `(?T)!`, as `resultTypeAs` reads it.
                 if ((how == .take or how == .ret) and p.via == .read and !self.for_use.contains(p.root)) if (want) |w0| {
@@ -4145,6 +4184,10 @@ const Lowerer = struct {
         // Per parameter: the call stores the argument (a built-in
         // generic's `T`), even where it is a view.
         var stored: []const bool = &.{};
+        // Per parameter: the instance's type of one a generic receiver's
+        // type parameter declares (`Map[Int, ?T]`'s `put` value, a `?T`;
+        // `paramViews`).
+        var param_views: []const ?TypeId = &.{};
         var all_read = false;
         // `print`, `warn`, and `String`, whose arguments are views (Core
         // §6): a view handed over stays in use until the call returns.
@@ -4281,6 +4324,7 @@ const Lowerer = struct {
                 if (fn_params) |fp| {
                     try self.entryViews(callee, recv_ty, fp);
                     shapes = try self.shapesOf(fp.ctx, if (fp.ctx == self.ctx) try self.instParams(recv_ty, fp.params) else fp.params);
+                    param_views = try self.paramViews(recv_ty, fp);
                     // An arm's function is viewed by the select, which calls
                     // it (SPEC "Channels").
                     if (fp.arm) {
@@ -4459,11 +4503,13 @@ const Lowerer = struct {
             // carry this argument's loans, and whether a store may.
             var param_at: ?usize = null;
             var to_store = true;
+            var param_view: ?TypeId = null;
             if (!all_read and !is_ctor) {
                 const pi = if (slots) |sl| slotIndex(sl, i) orelse return abstain("an argument without a parameter") else i;
                 if (pi >= shapes.len) return abstain("an argument without a parameter");
                 shape = shapes[pi];
                 keeps = pi < stored.len and stored[pi];
+                if (pi < param_views.len) param_view = param_views[pi];
                 if (sig) |sg| {
                     const fi = pi + @intFromBool(sg.receiver);
                     if (fi < sg.f.params.len) {
@@ -4500,14 +4546,22 @@ const Lowerer = struct {
             // Where a write view goes, a bare one would be copied (SPEC §7).
             const wants_view = is_ctor and arg.isKind(.kwarg) and self.fieldIsWriteView(e, leafText(ir.Kwarg.name(arg), self.src));
             const named: ?Place = if (arg_how == .view) try self.plainPlace(val) else null;
+            // A bare place given to a field, or to a generic receiver's
+            // parameter, declared a read view of its type is viewed there
+            // (Core s4), and a binding seen in place goes as the view it is
+            // (s1): `Holder(x: v)`, `Holder(v)`, `!m.put(1, v)` of a
+            // `Map[Int, ?T]`.
+            const bare_view: ?TypeId = if (named != null or wants_view) null else if (is_ctor) (if (cell_store) null else try self.fieldView(e, callee, arg, i, val)) else if (param_view) |pv| try self.bareView(val, pv) else null;
             var v = if (named) |p|
                 // A bare place where a view goes is viewed there, plain
                 // data too, as `?x` is (Core s4).
                 try self.viewPlace(p, .read, val, p.ty)
+            else if (bare_view) |w|
+                try self.viewBare(val, w)
             else
                 try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
             const before = v;
-            if ((arg_how == .take and (!is_ctor or cell_store)) or all_read) v = try self.readThrough(v, self.posOf(val));
+            if (bare_view == null and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
             // stays in use, to read, until the call returns, so a later one
@@ -4976,6 +5030,31 @@ const Lowerer = struct {
         return out;
     }
 
+    /// Per parameter of method `fp` called on a value of `recv_ty`: where
+    /// a type parameter of the receiver's generic declares it (`put`'s
+    /// `value: V`), the instance's type there, which `bareView` reads
+    /// (a `Map[Int, ?T]`'s `?T`); else null.
+    fn paramViews(self: *Lowerer, recv_ty: TypeId, fp: MethodParams) Error![]const ?TypeId {
+        const pn = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, recv_ty))) {
+            .parameterized_nominal => |pn| pn,
+            else => return &.{},
+        };
+        const decl = sema.nominalDecl(self.ctx, recv_ty) orelse return &.{};
+        if (decl.ctx != fp.ctx) return &.{};
+        const tps = decl.symbol().type_params orelse return &.{};
+        const out = try self.a.alloc(?TypeId, fp.params.len);
+        for (fp.params, out) |pt, *o| {
+            o.* = null;
+            switch (fp.ctx.types.get(pt)) {
+                .type_var => |r| for (tps, 0..) |tp, k| {
+                    if (tp == r.sym and k < pn.args.len) o.* = pn.args[k];
+                },
+                else => {},
+            }
+        }
+        return out;
+    }
+
     /// Whether a call given a write view of `p` may store a view there:
     /// what the view reaches can hold one.
     fn storesViews(self: *Lowerer, p: Place) Error!bool {
@@ -5021,6 +5100,60 @@ const Lowerer = struct {
         const t = try self.temp(inner_ty, pos);
         try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(v), .def = t });
         return t;
+    }
+
+    /// The read view `val`, the `at`th argument of a call `ctor` that
+    /// makes an object or a payload, goes as (`bareView`): its field,
+    /// named (`Holder(x: v)`) or by position (`Holder(v)`), a variant's
+    /// payload its own, is declared a read view of `val`'s type, alone
+    /// or in an optional, or a type parameter the instance gives one
+    /// (`Box[?T]`'s `x: U`).
+    fn fieldView(self: *Lowerer, ctor: Sexp, callee: Sexp, arg: Sexp, at: usize, val: Sexp) Error!?TypeId {
+        if (!self.isPlaceSyntax(val)) return null;
+        const ty = self.ctx.typeOf(ctor) orelse return null;
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        const variant: ?[]const u8 = if (callee.isKind(.member)) leafText(ir.Member.name(callee), self.src) else if (callee.isKind(.enum_lit)) leafText(ir.get(callee, .name), self.src) else null;
+        const name: ?[]const u8 = if (arg.isKind(.kwarg)) leafText(ir.Kwarg.name(arg), self.src) else null;
+        var declared: ?TypeId = null;
+        var n: usize = 0;
+        for (decl.symbol().fields orelse &.{}) |*f| {
+            if (f.is_variant) if (variant) |vn| if (!std.mem.eql(u8, f.name, vn)) continue;
+            for (sema.dataFields(f)) |d| {
+                if (if (name) |nm| std.mem.eql(u8, d.name, nm) else n == at) {
+                    declared = d.ty;
+                    break;
+                }
+                n += 1;
+            }
+            if (declared != null) break;
+        }
+        const dt = declared orelse return null;
+        const inner = switch (decl.ctx.types.get(dt)) {
+            .optional => |t| t,
+            else => dt,
+        };
+        switch (decl.ctx.types.get(inner)) {
+            // The `?T` of `val`'s own type, which the module names
+            // wherever it reads one.
+            .read_view => {
+                const vt = try self.typeOf(val);
+                if ((try self.kinds.of(vt)).holds_views) return null;
+                const want = self.ctx.types.find(.{ .read_view = vt }) orelse return abstain("a field's view of a type the module never names");
+                return self.bareView(val, want);
+            },
+            .type_var => |r| {
+                const pn = switch (self.ctx.types.get(ty)) {
+                    .parameterized_nominal => |pn| pn,
+                    else => return null,
+                };
+                const params = decl.symbol().type_params orelse return null;
+                for (params, 0..) |tp, k| {
+                    if (tp == r.sym and k < pn.args.len) return self.bareView(val, pn.args[k]);
+                }
+                return null;
+            },
+            else => return null,
+        }
     }
 
     fn fieldIsWriteView(self: *Lowerer, ctor: Sexp, name: []const u8) bool {
@@ -5633,4 +5766,25 @@ fn sameErased(a: Sexp, b: Sexp) bool {
         .list => |l| b == .list and b.list.ptr == l.ptr,
         else => false,
     };
+}
+
+/// The read view a bare `for` over a place of plain data that is no view
+/// (`for x in a` of a local `[3]Int`, or of `h.arr`) reads it through:
+/// the place is read where it stands, as `for x in ?a` reads it, the same
+/// program (Core s4; SPEC "Names a header binds"), and stays read-only
+/// while the loop walks it. Null for any other place.
+fn bareLoopView(self: *Lowerer, p: Place, source: Sexp) Error!?VarId {
+    if (!self.planned or self.isViewTyped(source)) return null;
+    if (!(try self.kinds.of(p.ty)).kind.copies()) return null;
+    return try self.viewPlace(p, .read, source, p.ty);
+}
+
+/// Whether a `for` reads what it walks where it stands, so a copy of
+/// plain data it binds is a slot that `?x` views (`slotElem`): over a
+/// read view, `?xs` or a view by type, and over a place read bare, which
+/// is the same program as `?xs` (SPEC "Names a header binds"). Not over a
+/// value the header makes, which ends with the header.
+fn readsWhereItStands(self: *Lowerer, mode: anytype, source: Sexp) bool {
+    if (mode == .read or self.isViewTyped(source)) return true;
+    return mode == .iter and !source.isKind(.@"..") and !self.madeSubject(source);
 }
