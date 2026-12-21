@@ -64,13 +64,17 @@ Pass `-w` only with another launcher.
 - Leave `RIG_UNIT_LAUNCHER` unset. The driver submits each build and
   case separately. A cold pool starts on demand. A missing Ripsaw
   executable stops the suite. Start Swarm outside the pool.
-- The suite's cases run as `rig:unit/<JOB>` (`rig:unit/std-text.042r`,
-  `rig:unit/cli.lsp`), so `ripsaw status` and `ripsaw history` name the
-  case; builds, views shards, and the Trig oracle keep their shared
-  labels (`rig:build`, `rig:views`, `rig:oracle-trig`). `ripsaw set
-  --label` matches one exact label, never a prefix, so a `rig:unit`
-  label cap limits nothing: cap the pool's live tasks with `ripsaw set
-  --max` instead.
+- The suite's cases run in the shared job `rig:unit`, each named for
+  its case (`--name std-text.042r`, `--name cli.lsp`), so `ripsaw status`
+  and `ripsaw history` name the case and Ripsaw learns one memory need
+  for the job. Never put a case in the job's name: each case then
+  reserves its full declared memory, which jammed pup on 2026-12-21.
+  Builds, views shards, and the Trig oracle keep their shared jobs
+  (`rig:build`, `rig:views`, `rig:oracle-trig`) with no name.
+- `zig build` uses every CPU while Ripsaw counts it as one task: give
+  `-j6` on dude and pup and `-j8` on burst, and keep at most two builds
+  at once on dude (a job limit). A dozen builds at once took dude's
+  network down on 2026-12-21.
 
 - Check `uptime` before a suite; wait while the load is over 12. When
   the load is high, group `ps` by project before blaming Rig's jobs.
@@ -84,7 +88,8 @@ ripsaw run -l rig:timing --on 6 --solo --why 'instruction count' -t 15m -- perf 
 ```
 
 - Always give `-t`; label jobs `rig:JOB`. Kill only your own jobs. The
-  suite's cases run as `rig:unit/<JOB>` here too (the Mac's note above).
+  suite's cases run in the shared job `rig:unit`, named for the case,
+  here too (the Mac's note above).
 - For [timing on pup](#timing-on-pup), prebuild the binary. Use short
   solo intervals with gaps between them. Check the host outside the pool
   before and after each interval.
