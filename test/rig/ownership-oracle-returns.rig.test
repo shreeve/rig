@@ -1150,6 +1150,72 @@ test "oracle return beside a local the by-value parameter moved into", "1760\na 
     show(0)
     show(3)
 
+test "oracle return beside a local the by-value parameter moved into, at a view instance", "one z\n1760\none z XXX-heap\none z\n1760\none z XXX-heap", release: true, whole: true
+  # The same bodies at `W[?String]`: `mk` views `s2`, which the caller
+  # drops right after the call, then writes over the freed memory before
+  # it reads the result. The result views only what `a` and `d` view
+  # (`from a, d`), so it still reads `one` and `z` (REVIEW-B-1 F5).
+  # oracle: pick accept
+  # oracle: pick_viewed accept
+  # oracle: clobber accept
+  # oracle: show accept
+  # oracle: main accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun mks(s: Static) -> String
+    String(s, "-heap")
+
+  called fun pick[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick(a, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_viewed[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_viewed(a, d, <mk, n - 1)
+    l = <mk
+    lv = ?l
+    _ = lv
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub show(n: Int)
+    s1 = String("one")
+    z = String("z")
+    x: W[?String] = W(o: .some(v: ?s1))
+    zv = ?z
+    s2 = mks("two")
+    p = pick(?x, ?zv, W(o: .some(v: ?s2)), n)
+    s4 = mks("four")
+    q = pick_viewed(?x, ?zv, W(o: .some(v: ?s4)), n)
+    <s2
+    <s4
+    print(p, zv)
+    print(clobber(10))
+    s3 = mks("XXX")
+    print(q, zv, s3)
+
+  sub main()
+    show(0)
+    show(3)
+
 fail "oracle return of what the by-value parameter moved into", "30:24: `p1` returns a view of `mk`, but its signature says it views only `d`", "37:24: `p2` returns a view of `mk`, but its signature says it views only `d`", "43:24: `p3` returns a view of `mk`, but its signature says it views only `d`", "49:24: `p4` returns a view of `mk`, but its signature says it views only `d`", "56:24: `p5` returns a view of `mk`, but its signature says it views only `d`", "61:3: `p6` returns a view of `mk`, but its signature says it views only `d`", "66:24: `p8` returns a view of `mk`, but its signature says it views only `d`", "74:24: `p9` returns a view of `mk`, but its signature says it views only `d`", errors: 8, whole: true
   # What the value `mk` gave reaches the result, through `l`, a move or a
   # copy of it, a call, an object, a List, or a view of `l`: each must
@@ -1232,8 +1298,8 @@ fail "oracle return of what the by-value parameter moved into", "30:24: `p1` ret
 
 fail "oracle return of a by-value parameter held through a long chain of views", "`d15` returns a view of `mk`, but its signature says it views only `a`", "`d16` returns a view of `mk`, but its signature says it views only `a`", "`d17` returns a view of `mk`, but its signature says it views only `a`", "`d20` returns a view of `mk`, but its signature says it views only `a`", errors: 4, whole: true
   # `l = <mk` held through a chain of 15 to 20 local holders, each a
-  # view of the one before, then read through 16 calls that each give
-  # back what their holder views: the `T` returned is what `mk` gave, at
+  # view of the one before, then read back through as many calls, each
+  # giving what its holder views: the `T` returned is what `mk` gave, at
   # any length of chain (Core sentence 7). The walk of what locals hold
   # has no depth limit; where it cannot be made, every parameter counts.
   # oracle: d15 accept
@@ -1270,7 +1336,7 @@ fail "oracle return of a by-value parameter held through a long chain of views",
     h13 = R(r: ?h12)
     h14 = R(r: ?h13)
     h15 = R(r: ?h14)
-    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h15))))))))))))))))
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h15)))))))))))))))
     match w.o
       .some(x) => x
       .nothing => none
@@ -1317,7 +1383,7 @@ fail "oracle return of a by-value parameter held through a long chain of views",
     h15 = R(r: ?h14)
     h16 = R(r: ?h15)
     h17 = R(r: ?h16)
-    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17))))))))))))))))
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17)))))))))))))))))
     match w.o
       .some(x) => x
       .nothing => none
@@ -1344,7 +1410,7 @@ fail "oracle return of a by-value parameter held through a long chain of views",
     h18 = R(r: ?h17)
     h19 = R(r: ?h18)
     h20 = R(r: ?h19)
-    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h20))))))))))))))))
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h20))))))))))))))))))))
     match w.o
       .some(x) => x
       .nothing => none
