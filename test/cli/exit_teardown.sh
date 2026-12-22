@@ -7,7 +7,10 @@
 # `os.exit` as the workers start, and from another worker:
 # exit_teardown_early.sh.
 # builds: shared
-# timeout: 240
+# timeout: 600
+# (Their time goes to builds: on pup, on one CPU beside four busy loops,
+# this and exit_teardown_early.sh, then one script, took 303 s, 254 of
+# it in builds.)
 source "$ROOT/test/cli/_exit_teardown_lib.sh"
 
 # Tasks that never wait keep their workers from stopping. Main exits once

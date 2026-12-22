@@ -18,6 +18,7 @@ rig.runtime.*.growBy        a List's growth allocates
 rig.runtime.*.growInline    a List's growth allocates
 rig.runtime.String.ofPieces builds a String: allocates
 rig.runtime.String.ofText builds a String of text pieces: allocates
+rig.runtime.String.addValueOf  formats a value into a String through std's writer, which may allocate; settleAt pays a check a signal left owed as it returns
 rig.runtime.Counted(*).dropLast  the last handle of a shared value: frees it
 __rig_errors.Glue.*         an error's fields: their drop and clone free and allocate the block that holds them
 rig.ordered.*.reserveOne    a table's growth allocates

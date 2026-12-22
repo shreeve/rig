@@ -114,6 +114,25 @@ fun work(n: Int) -> Int
   s += m.len
   hm: HashMap[String, Int] = HashMap()
   !hm.put(String("k"), 1)
+  s += hm.get(?String("k")) ?? 0
+  s += m.get(7) ?? 0
+  st: Set[Int] = Set()
+  for i in 0..1000
+    !st.add(i % 300)
+  s += st.len
+  b = String()
+  for 0..4000
+    !b.append("ab")
+  s += b.len
+  s += text.count(?b, "ba") + (b.index_of("bb") ?? 0)
+  s += 1 if b.contains("abc") else 0
+  for i in 0..100
+    !b.append(i)
+  ws: List[Int] = List()
+  for i in 0..100
+    !ws.push(i)
+  !ws.extend(?xs[0..50])
+  s += !ws.pop() ?? 0
   t = String("hello world")
   u = String("hello there")
   for 0..1000
