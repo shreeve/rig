@@ -269,15 +269,15 @@ obj Name: Eq + Hash                            # Name gives Eq and Hash its own 
   text: String
 
   fun eq(?@, other: ?Name) -> Bool
-    a = ?@text[..]
-    b = ?other.text[..]
+    a = @text[..]
+    b = other.text[..]
     return false if a.len != b.len
     for i in 0..a.len
       return false if a[i].ascii_lower() != b[i].ascii_lower()
     true
 
   sub hash_into(?@, h: !Hasher)
-    s = ?@text[..]
+    s = @text[..]
     for i in 0..s.len
       !h.add(s[i].ascii_lower())
 

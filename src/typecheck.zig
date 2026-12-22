@@ -66,6 +66,7 @@ const ExprCheck = @import("check/expr.zig");
 const FlowCheck = @import("check/flow.zig");
 const NeverCheck = @import("check/never.zig");
 const PatternCheck = @import("check/patterns.zig");
+const Spread = @import("check/spread.zig");
 const StdFormCheck = @import("check/stdforms.zig");
 const StmtCheck = @import("check/stmt.zig");
 const ViewCheck = @import("check/views.zig");
@@ -415,11 +416,6 @@ pub const HeaderName = struct {
 /// `match !e` writes its fields in place, and `match <e` consumes it.
 pub const MatchMode = enum { read, write, consume };
 
-/// A `+J` over a join to be written with a `+` on each leaf
-/// (`Checker.spreadClones`): the node id of the `+`, and the slot of each
-/// leaf that takes one.
-pub const SpreadUndo = struct { clone: parser.NodeId, slot: *Sexp, was: Sexp };
-
 /// A `+J` to write on each leaf (`Checker.spreadClones`): `leaves` take
 /// the `+`, and `bare` are literals the check viewed (`madeRead`), which
 /// take no `+` and stand bare, as written so.
@@ -464,7 +460,7 @@ pub const Checker = struct {
     owned_strings: std.ArrayList(u32) = .empty,
     /// The positions of those already rewritten: one found again was
     /// checked from a copy the rewrite does not reach.
-    owned_done: std.AutoHashMapUnmanaged(u32, void) = .empty,
+    owned_done: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
     /// The calls of methods std's prelude declares on built-in types
@@ -474,7 +470,7 @@ pub const Checker = struct {
     /// the type found so (`CallCheck.makerCall`), and the calls written
     /// so, which are std's own and no program's spelling.
     maker_calls: std.ArrayList(rig.MakerCall) = .empty,
-    maker_nodes: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
+    maker_nodes: std.AutoArrayHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// Each `+J` over a join found so (`ViewCheck.cloneEachLeaf`): the
     /// statement is checked again with a `+` on each leaf and none over
     /// the join (`spreadClones`), as though written so.
@@ -483,10 +479,6 @@ pub const Checker = struct {
     /// `+J` to drop): checked whole from then on, so a statement is
     /// checked again a bounded number of times.
     clone_whole: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
-    /// The slots `spreadClones` wrote and what each held, to put back if
-    /// the statement checked again is rejected: it is then checked whole,
-    /// so its messages are the written form's.
-    spread_undo: std.ArrayList(SpreadUndo) = .empty,
     /// The uses of groups made parameters (`noteGroupUse`), and the
     /// spreads (`recordSpread`), found in the module's declaration being
     /// checked, which is checked again with them rewritten
@@ -607,11 +599,6 @@ pub const Checker = struct {
     loop_pairs: std.AutoHashMapUnmanaged(SymbolId, LoopPair) = .empty,
     /// The bindings of a `match <x` arm: each owns what it binds.
     owned_bindings: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
-    /// Whether the last closure whose result was inferred ends in a
-    /// `panic` or a call that never returns, so it gives no value to
-    /// join: a quiet check of one takes its `never_calls` back
-    /// (`ClosureCheck.checkLambdaGiven`).
-    never_gives: bool = false,
     /// Inside `argType`, whose argument the call checks again with the
     /// type it is expected to have: the generic instances found there
     /// are not recorded.
@@ -760,14 +747,12 @@ pub const Checker = struct {
             /// `Expect.under_poison` and `Expect.trial_take`, which the
             /// body keeps (`checkClosure`); whether a quiet argument check
             /// is open (`tentative`, of which only zero or not is read);
-            /// whether a closure around it has a parameter with no type
-            /// yet, where no rewrite is made (`untyped_params`); and
-            /// `never_gives` as the check found it.
+            /// and whether a closure around it has a parameter with no
+            /// type yet, where no rewrite is made (`untyped_params`).
             under_poison: bool,
             trial_take: bool,
             tentative: bool,
             untyped: bool,
-            never_before: bool,
         };
 
         pub const Entry = struct {
@@ -782,7 +767,6 @@ pub const Checker = struct {
             capture_types: []const TypeId,
             capture_origins: []const sema.SymbolId,
             ty: TypeId,
-            never_after: bool,
         };
 
         /// Called at every body and rewrite, where the memo is most often
@@ -1045,7 +1029,6 @@ pub const Checker = struct {
         self.maker_nodes.deinit(a);
         self.clone_spreads.deinit(a);
         self.clone_whole.deinit(a);
-        self.spread_undo.deinit(a);
         self.projections.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
@@ -1775,7 +1758,7 @@ pub const Checker = struct {
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
         try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
-        if (sema.projection) try self.boundErrorAlone(diag_start);
+        if (sema.projection()) try self.boundErrorAlone(diag_start);
     }
 
     /// With the projection on, a place of a `T` reached through a read
@@ -2725,7 +2708,7 @@ pub const Checker = struct {
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         // The projection rewrites the tree through the parser: a check
         // given none (a unit test's) checks the program as written.
-        if (sema.projection and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
+        if (sema.projection() and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
         if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
     }
@@ -2794,8 +2777,9 @@ pub const Checker = struct {
             self.group_uses.shrinkRetainingCapacity(uses);
             self.spreads.shrinkRetainingCapacity(spreads);
         };
-        const undo = self.spread_undo.items.len;
-        defer self.spread_undo.shrinkRetainingCapacity(undo);
+        // The statement before its `+J`s were spread, while they are.
+        var spread: ?*Spread = null;
+        defer if (spread) |s| s.deinit(self);
         while (true) {
             const m = self.ctx.mark();
             const bytes = self.bytes.items.len;
@@ -2813,22 +2797,25 @@ pub const Checker = struct {
             // pass that found other rewrites is checked again with them
             // first: a string literal beside the `+`s is a `String` once
             // it is made one (`Projection.literalsOwned`).
-            var respread = false;
             const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
-            if (!other and (self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
-                self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
-                if (self.spread_undo.items.len > undo) {
-                    try self.undoSpreads(undo);
-                    self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
-                    respread = true;
-                }
-            }
+            const failed = diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..]);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !respread) {
+            // A `+J` is spread in the statement that holds it, never in a
+            // declaration, so no group's rewrite, which binds names at its
+            // function's start, meets a tree a `Spread` puts back: every
+            // body is a block, checked a statement at a time, and what else
+            // a declaration holds (a constant, a default) is known at
+            // compile time, which no `+J` is, so one there has an error.
+            if (decl and @import("build_options").self_check and !failed and self.clone_spreads.items.len > clone_spreads) @panic("a declaration was accepted with a `+` over a join outside its body");
+            const rejected = !decl and !other and failed and (self.clone_spreads.items.len > clone_spreads or spread != null);
+            if (decl or rejected) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+            const back = spread != null and rejected;
+            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !back) {
                 self.ctx.commit(m);
                 return result;
             }
-            if (self.untyped_params > 0 and !options and !respread) {
+            if (self.untyped_params > 0 and !options and !back) {
                 self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
                 self.ctx.commit(m);
                 return result;
@@ -2840,6 +2827,12 @@ pub const Checker = struct {
             self.arg_typed.shrinkRetainingCapacity(typed);
             self.fallbacks.types.clearRetainingCapacity();
             self.closure_memo.clear();
+            if (back) {
+                try spread.?.restore(self);
+                spread.?.deinit(self);
+                spread = null;
+                continue;
+            }
             const p = self.ctx.parser.?;
             try p.byteLiterals(slot, self.bytes.items[bytes..]);
             self.bytes.shrinkRetainingCapacity(bytes);
@@ -2852,7 +2845,8 @@ pub const Checker = struct {
             try p.makerCalls(slot, self.maker_calls.items[maker_calls..]);
             self.maker_calls.shrinkRetainingCapacity(maker_calls);
             if (self.clone_spreads.items.len > clone_spreads) {
-                try self.spreadClones(@constCast(slot), self.clone_spreads.items[clone_spreads..]);
+                if (spread == null) spread = try .take(self, @constCast(slot));
+                try self.spreadClones(@constCast(slot), self.clone_spreads.items[clone_spreads..], &spread.?.clones, spread.?.arena.allocator());
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
             }
             if (self.chains.items.len > chains) {
@@ -2899,7 +2893,7 @@ pub const Checker = struct {
     /// `+` made has its leaf's span, which marks it made, not written,
     /// as `madeRead` tells a made `?`: a diagnostic quotes the source as
     /// written, and no hint or fix points at a `+` it lacks.
-    fn spreadClones(self: *Checker, slot: *Sexp, found: []const CloneSpread) Error!void {
+    fn spreadClones(self: *Checker, slot: *Sexp, found: []const CloneSpread, spread: *std.ArrayList(parser.NodeId), arena: std.mem.Allocator) Error!void {
         @branchHint(.cold);
         const p = self.ctx.parser.?;
         const a = self.ctx.allocator;
@@ -2914,19 +2908,15 @@ pub const Checker = struct {
                 try self.clone_whole.put(a, f.clone, {});
                 continue;
             };
-            try self.spread_undo.append(a, .{ .clone = f.clone, .slot = at, .was = at.* });
+            try spread.append(arena, f.clone);
             for (f.leaves) |s| {
-                try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
                 const leaf = if (self.madeRead(s.*)) ir.Read.operand(s.*) else s.*;
                 // A path from the join goes on each leaf: `+(a if c else
                 // b).name` is `+a.name if c else +b.name`.
                 const value = try self.onPath(operand, join, leaf);
                 s.* = try p.base.newNode(.clone, &.{value}, p.span(value));
             }
-            for (f.bare) |s| {
-                try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
-                s.* = ir.Read.operand(s.*);
-            }
+            for (f.bare) |s| s.* = ir.Read.operand(s.*);
             // The join takes the `+J`'s place and its span, so a message
             // about the value quotes and points at it as written.
             const spanned = try p.base.newList(join.list.items(), p.span(at.*));
@@ -2977,20 +2967,6 @@ pub const Checker = struct {
             if (path.isKind(.index)) items[2] = try self.freshTree(items[2]);
         }
         return p.base.newList(items, span);
-    }
-
-    /// Puts back the slots `spreadClones` wrote since `from`, last first,
-    /// and keeps their `+J`s whole from then on.
-    fn undoSpreads(self: *Checker, from: usize) Error!void {
-        @branchHint(.cold);
-        const undo = self.spread_undo.items[from..];
-        var i = undo.len;
-        while (i > 0) {
-            i -= 1;
-            undo[i].slot.* = undo[i].was;
-            try self.clone_whole.put(self.ctx.allocator, undo[i].clone, {});
-        }
-        self.spread_undo.shrinkRetainingCapacity(from);
     }
 
     /// Whether `e` is a `(read x)` the check made of a leaf, which no `?`
@@ -3420,8 +3396,7 @@ pub const Checker = struct {
     /// What a function value is where a call runs it: the one classifier
     /// for every call that runs a function on another task or on several
     /// at once (a task's or an actor's argument, `par.map` and
-    /// `par.each`, `http.serve`, `task.isolate` and `task.supervise`) and
-    /// for `task.select`'s arms.
+    /// `par.each`, `http.serve`, `task.isolate` and `task.supervise`).
     pub const FnArg = enum {
         /// A closure written in the call: its captures are checked
         /// where it goes.

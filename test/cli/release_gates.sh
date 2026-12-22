@@ -32,7 +32,7 @@ cp "$ROOT/tools/release-gates" tools/ && cp "$ROOT/tools/release/driver" tools/r
 cat >tools/release/gates <<'G'
 alpha | burst | - | ^alpha GREEN$ | ran ([0-9]+) | 10 | x
 beta | burst | alpha | ^beta GREEN$ | ran ([0-9]+) | 10 | x
-gamma | pup | - | ^gamma GREEN$ | ran ([0-9]+) | 10 | x
+gamma | pup | - | ^gamma GREEN$ | ([0-9]+)$ | 10 | x
 G
 for g in alpha beta gamma; do
     printf '#!/bin/bash\necho %s >>"$HOME/order"\n[ -f "$HOME/%s.sh" ] && . "$HOME/%s.sh"\necho "ran 12"; echo "%s GREEN"\n' $g $g $g $g >tools/release/run/$g
@@ -187,8 +187,79 @@ expect_has "$out" "a release lock with a dead driver" "a start beside a dead dri
 rm "$B/LOCK" burst/alpha.sh
 begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $out"
 
+# ---- --private: the commit is only in this clone. GitHub is never asked for it, and every gate's git finds it under Rig's address.
+(
+    mkdir priv && cp -R tools priv/ && cd priv || exit 1
+    g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+    printf '#!/bin/bash\n' >tools/burst-core
+    git init -q -b main . && git add . && g commit -qm public && git clone -q --bare . "$T/hub.git"
+    git remote add origin "$T/hub.git" && git fetch -q origin && echo secret >secret && git add secret && g commit -qm private
+)
+SHA=$(git -C priv rev-parse HEAD) S10=${SHA:0:10}
+cat >bin/sshp <<'S'
+#!/bin/bash
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$T/hub.git.insteadOf" GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git
+exec "$T/bin/ssh" "$@"
+S
+printf '#!/bin/bash\necho "$*" >>"$T/gh.log"\nexec "$T/bin/gh" "$@"\n' >bin/ghlog; mkdir binp; mv bin/ghlog binp/gh; chmod +x bin/sshp binp/gh
+cat >pup/gamma.sh <<'S'
+d=$(mktemp -d); git clone -q git@github.com:shreeve/rig.git "$d/a" && git -C "$d/a" fetch -q origin rel && git -C "$d/a" checkout -q --detach "$SHA" && cat "$d/a/secret" || exit 1
+git init -q "$d/b" && git -C "$d/b" fetch -q https://github.com/shreeve/rig.git "+refs/heads/*:refs/remotes/origin/*" && [ "$(git -C "$d/b" rev-parse origin/rel)" = "$SHA" ] || exit 1
+git -C "$d/b" rev-parse -q --verify origin/main >/dev/null || exit 1
+S
+cp pup/gamma.sh burst/alpha.sh
+prg() { RELEASE_SSH=$T/bin/sshp PATH=$T/binp:$PATH "$T/priv/tools/release-gates" "$@" 2>&1; }
+out=$(prg start $SHA rel --base v0.0.1 --private); expect_rc $? 0 "a private start: $out"
+out=$(prg wait $SHA); expect_rc $? 0 "private gates: $out"
+expect_has "$(cat "$P/$S10/gamma.log")" secret "a gate's clone holds the private commit"
+grep -q "$SHA" gh.log && fail "a private start named the commit to GitHub: $(cat gh.log)"
+git -C hub.git cat-file -e "$SHA" 2>/dev/null && fail "the private commit reached GitHub's stand-in"
+out=$(prg clean $SHA); [ ! -e "$P/$S10/rig.git" ] || fail "clean left the private copy: $out"
+rm -f pup/gamma.sh burst/alpha.sh
+SHA=0123456789abcdef0123456789abcdef01234567 S10=0123456789
+
 # ---- The Examples gate counts every difference, an emit that starts to fail too.
 mkdir -p ex/examples; echo x >ex/examples/a.rig
 printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || exit 1\n' >ex/head; chmod +x ex/base ex/head
-out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0;" "the same rig twice"
-out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1;" "an emit that starts to fail"
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0" "the same rig twice"
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "an emit that starts to fail"
+
+printf '#!/bin/sh\necho "zig $RIG_SELF_CHECK_PROJECTION"\n' >ex/both; chmod +x ex/both
+out=$(RIG_SELF_CHECK_PROJECTION=0 python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/both" "$PWD/ex/both" off); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "one rig, the projection on and off"
+
+# ---- wait-rig: release-check and gate-merge start on the Rig trig-unit builds, whole and of this commit, and not on its tests' end.
+W=$T/wr; mkdir -p "$W/d"; w=$W/home/cpuq/worktrees; mkdir -p "$w"
+git init -q "$W/seed" && git -C "$W/seed" -c user.name=x -c user.email=x@x commit -q --allow-empty -m x
+c=$(git -C "$W/seed" rev-parse HEAD)
+wr() { HOME=$W/home D=$W/d SHA=$1 bash "$ROOT/tools/release/run/wait-rig"; }
+(sleep 2; git clone -q "$W/seed" "$w/rig-${c:0:10}"; mkdir "$w/rig-${c:0:10}/bin"; sleep 1; touch "$W/built"
+ printf '#!/bin/sh\n' >"$W/rig"; chmod +x "$W/rig"; mv "$W/rig" "$w/rig-${c:0:10}/bin/rig") &
+wr "$c"; expect_rc $? 0 "wait-rig, a Rig built while it waits"
+[ -f "$W/built" ] || fail 1 "wait-rig: it did not wait for bin/rig"
+wait
+echo 1 >"$W/d/trig-unit.rc"
+out=$(wr "$SHA"); expect_rc $? 1 "wait-rig, trig-unit ended with no Rig: $out"
+expect_has "$out" "left no Rig" "wait-rig"
+# setup-burst takes away the Rig of an earlier start only when trig-unit is to run again.
+su() { HOME=$W/home D=$W/d SHA=$c bash "$ROOT/tools/release/run/setup-burst"; }
+touch "$W/d/made-rig"; su; [ -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst removed the Rig of a trig-unit that ended"
+rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst left a half-built Rig"
+
+# ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
+off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
+printf '{"id": "a", "src": ""}\n{"id": "b", "src": ""}\n' >c.jsonl
+printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res
+out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
+out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
+expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
+out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
+python3 - <<'P'
+import gzip, json, os
+for a, d in (("base", []), ("head", [["3", "fam:1", "safe, rejected"]])):
+    os.makedirs(f"v/{a}/out/full"); json.dump({"found": [x[:2] for x in d], "domain": {"oracle": ["fam:1"]}, "details": d}, gzip.open(f"v/{a}/out/full/0256-0001.json.gz", "wt"))
+P
+out=$(python3 "$off" views v 1); expect_rc $? 1 "a finding that differs: $out"
+expect_has "$out" "CHANGED fam:1" "a finding that differs"; expect_has "$out" "base: no finding: as wanted" "a finding that differs"; expect_has "$out" "head: 3 safe, rejected" "a finding that differs"
+cp v/base/out/full/* v/head/out/full/; out=$(python3 "$off" views v 1); expect_rc $? 0 "the same findings: $out"
+out=$(python3 "$off" views v 2); expect_rc $? 1 "a missing shard: $out"
+cd ..

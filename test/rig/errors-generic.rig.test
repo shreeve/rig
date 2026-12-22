@@ -436,7 +436,7 @@ test "a closure's set from the expected result", '''
         .big(m) => -m
     print(v)
 
-test "a fallible arm of `task.select`", '''
+test "a fallible body of `task.select`", '''
   7
   bad 9
 '''
@@ -452,15 +452,17 @@ test "a fallible arm of `task.select`", '''
     return Bad.big(n: n) if n > 8
     n
 
+  fun either(ch: *Chan[Int], quit: *Chan[Int]) -> Int!
+    match task.select(ch: !ch.on_recv(), quit: !quit.on_recv())!
+      .ch(v) => pick(v)!
+      .quit(v) => pick(v)!
+
   sub main()!
     ch = *Chan[Int](4)
     quit = *Chan[Int](1)
     for x in [7, 9]
       !ch.send(x)!
-      r = task.select(
-        (!ch).on_recv(pick),
-        (!quit).on_recv(|v| pick(v)!),
-      ) catch |e|
+      r = either(+ch, +quit) catch |e|
         match e
           Bad.big(n) => print("bad", n)
           _ => print("other")
