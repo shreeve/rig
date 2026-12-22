@@ -1170,8 +1170,23 @@ const Lowerer = struct {
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
                 const lambda = rhs.isKind(.lambda);
-                const v = if (lambda) try self.closure(rhs, false) else try self.storedValue(rhs, sym.ty);
+                const viewed = if (ir.Set.@"type"(s) == .nil) try self.viewedJoin(rhs) else null;
+                const v = if (lambda) try self.closure(rhs, false) else if (viewed) |ty| blk: {
+                    const t = try self.viewTemp(ty, .read_view, pos);
+                    try self.valueInto(rhs, .take, t);
+                    break :blk t;
+                } else try self.storedValue(rhs, sym.ty);
                 const x = try self.bind(target, 1);
+                // It holds the view, whatever type the compiler gave the name.
+                if (viewed) |ty| {
+                    const xv = &self.f.vars.items[x];
+                    const tv = self.f.vars.items[v.?];
+                    xv.ty = ty;
+                    xv.kind = tv.kind;
+                    xv.holds_views = tv.holds_views;
+                    xv.holds_pointers = tv.holds_pointers;
+                    xv.drop_reads = tv.drop_reads;
+                }
                 if (lambda) {
                     try self.closure_bindings.put(self.a, x, {});
                     // The binding holds the environment, and drops it.
@@ -1232,6 +1247,57 @@ const Lowerer = struct {
         const deref = p.via == .write or write_in;
         const through: []const VarId = if (deref) try self.one(p.root) else &.{};
         try self.emit(.{ .pos = pos, .what = .assign, .moves = try self.list(v), .uses = try self.one(p.root), .weak = p.root, .through = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = deref, .kind = .write } });
+    }
+
+    /// The type of the view a name bound to `e` holds where `e` is an
+    /// `if`, a `match`, or a loop each leaf of which has a `?` (Core §8:
+    /// `k = ?a if c else ?b`, and `k = ?match n` is a `?` on each arm's
+    /// value): `k` views the leaf taken, a number's or a Bool's too. Told
+    /// from the leaves, never from the type the compiler gave `k` or `e`,
+    /// so one it reads through to a copy is a difference. A `?` before a
+    /// method call is the self's, so its leaf is what the call gives. Null
+    /// for any other value; of a jump, `none` and a literal nothing is said.
+    fn viewedJoin(self: *Lowerer, e: Sexp) Error!?TypeId {
+        var leaves: std.ArrayList(Sexp) = .empty;
+        defer leaves.deinit(self.a);
+        if (!try self.joinLeaves(e, &leaves)) return null;
+        var ty: ?TypeId = null;
+        for (leaves.items) |leaf| {
+            if (leaf == .nil or self.givesNothing(leaf)) continue;
+            if (!leaf.isKind(.read)) return null;
+            const x = ir.Read.operand(leaf);
+            if (x.isKind(.call) and ir.Call.callee(x).isKind(.member)) return null;
+            if (ty == null) ty = self.ctx.typeOf(leaf) orelse return null;
+        }
+        return ty;
+    }
+
+    /// The leaves of `e`, an `if` with an `else`, a `match`, or a loop with
+    /// `break` values, or of one that is such a leaf; false for any other.
+    fn joinLeaves(self: *Lowerer, e: Sexp, out: *std.ArrayList(Sexp)) Error!bool {
+        var parts: std.ArrayList(Sexp) = .empty;
+        defer parts.deinit(self.a);
+        if (e.isKind(.@"if") and ir.If.@"else"(e) != .nil) {
+            try parts.append(self.a, blockTail(ir.If.then(e)));
+            try parts.append(self.a, blockTail(ir.If.@"else"(e)));
+        } else if (e.isKind(.match)) {
+            for (ir.Match.arms(e)) |arm| try parts.append(self.a, blockTail(ir.Arm.body(arm)));
+        } else if (self.valueLoop(e)) {
+            try self.breakValues(e, &parts);
+        } else return false;
+        for (parts.items) |p| if (!try self.joinLeaves(p, out)) try out.append(self.a, p);
+        return true;
+    }
+
+    /// Whether leaf `e` ends its path (`return`, `break`, a call that never
+    /// returns) or is `none`: no value a name bound to the join holds.
+    fn givesNothing(self: *Lowerer, e: Sexp) bool {
+        if (e == .src) return std.mem.eql(u8, leafText(e, self.src), "none");
+        return switch (e.kind() orelse return false) {
+            .@"return", .@"break", .@"continue" => true,
+            .call => self.ctx.neverReturns(e),
+            else => false,
+        };
     }
 
     /// The value `_ = e` wants of `e`: as `x = e` does (Core s1), a
@@ -2768,6 +2834,16 @@ const Lowerer = struct {
         return breaks.items.len > 0;
     }
 
+    /// The `break` values of `e`, a loop with some (`valueLoop`).
+    fn breakValues(self: *const Lowerer, e: Sexp, out: *std.ArrayList(Sexp)) Error!void {
+        const label: ?[]const u8 = if (e.isKind(.labeled)) leafText(ir.Labeled.label(e), self.src) else null;
+        const loop = if (e.isKind(.labeled)) ir.Labeled.stmt(e) else e;
+        var breaks: std.ArrayList(Sexp) = .empty;
+        defer breaks.deinit(self.a);
+        try self.loopBreaks(ir.get(loop, .body), label, true, &breaks);
+        for (breaks.items) |b| try out.append(self.a, ir.Break.value(b));
+    }
+
     /// The `break`s with a value in `e` that leave the loop whose body
     /// `e` is (labeled `label`), in source order: an unlabeled one not
     /// inside an inner loop (`top`), and one naming `label` from any
@@ -4196,12 +4272,7 @@ const Lowerer = struct {
         if (e.isKind(.match)) {
             for (ir.Match.arms(e)) |arm| try more.append(self.a, blockTail(ir.Arm.body(arm)));
         } else if (self.valueLoop(e)) {
-            const label: ?[]const u8 = if (e.isKind(.labeled)) leafText(ir.Labeled.label(e), self.src) else null;
-            const loop = if (e.isKind(.labeled)) ir.Labeled.stmt(e) else e;
-            var breaks: std.ArrayList(Sexp) = .empty;
-            defer breaks.deinit(self.a);
-            try self.loopBreaks(ir.get(loop, .body), label, true, &breaks);
-            for (breaks.items) |b| try more.append(self.a, ir.Break.value(b));
+            try self.breakValues(e, &more);
         }
         if (more.items.len > 0) return self.keptLeafOf(more.items);
         const leaves: [2]Sexp = switch (e.kind().?) {
