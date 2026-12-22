@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
-"""offcmp.py corpus CORPUS BASE.res HEAD.res | views DIR SHARDS: ruleoff.sh's comparisons. Each program that differs is
-printed with both sides, base first; exit 1 when one does, or when a row or a shard is missing."""
-import collections, glob, gzip, json, os, sys
+"""offcmp.py corpus CORPUS BASE.res HEAD.res | rows TREE DIR | plan DIR GONE SHARD... | views DIR SHARD...: ruleoff.sh's
+comparisons. Each program that differs is printed with both sides; exit 1 when one does, or when a row, a program or a shard is
+missing.
+
+A views-full program is held base against head when the base's own tree generates it, and otherwise (it is new) head with the
+projection off against head with it on. Only the two trees decide which: never what a compiler says of a program, so one that
+stops parsing is a difference.
+  rows   writes every program TREE's test/views generates to DIR/programs
+  plan   splits them (DIR/base/programs, DIR/head/programs), names the new ones, writes the shards that hold them to DIR/on.shards,
+         and fails for a program of the base that head's tree no longer has as it was, unless the file GONE lists it with a reason
+  views  compares the findings: DIR/ARM/out/full, ARM being base and head (both off) and on (head)"""
+import collections, gzip, json, os, shutil, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -23,23 +32,77 @@ def corpus(corpus, base, head):
     return 1 if diff or n != len(ids) else 0
 
 
-def views(top, want):
-    F, P, bad = {}, {}, 0
-    for a in ('base', 'head'):
-        fs = glob.glob(f'{top}/{a}/out/full/0256-*.json.gz'); F[a] = collections.defaultdict(dict); P[a] = 0
-        for f in fs:
-            x = json.load(gzip.open(f, 'rt')); P[a] += len(x['domain']['oracle'])
+def rows(tree, out):
+    """views.py's own list of its programs, whole."""
+    sys.dont_write_bytecode = True
+    os.makedirs(out, exist_ok=True)
+    os.environ['RIG_VIEWS_DIR'] = out + '/work'
+    sys.path.insert(0, tree + '/test/views')
+    import views as v
+    shutil.copyfile(v.prepare()[0], out + '/programs')
+    return 0
+
+
+def programs(top, arm):
+    """id: (its shard of 256, its family, its text)."""
+    out = {}
+    for l in open(f'{top}/{arm}/programs'):
+        key, _, js = l.partition('\t'); r = json.loads(js)
+        out[r['id']] = (zlib.crc32(key.encode()) % 256 + 1, r['fam'], r['src'])
+    return out
+
+
+def plan(top, gone, *shards):
+    B, H = programs(top, 'base'), programs(top, 'head'); bad = 0
+    new = [i for i in H if i not in B]
+    lost = {i: 'head has no such program' for i in B if i not in H}
+    lost.update({i: 'its text is another in head' for i in B if i in H and B[i][2] != H[i][2]})
+    listed = {}
+    for l in open(gone):
+        w = l.split(None, 1)
+        if not w or w[0].startswith('#'): continue
+        if len(w) != 2: print(f'  BAD LINE, no reason: {w[0]}'); bad = 1
+        if w[0] in listed: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
+        listed[w[0]] = w[-1].strip()
+        if w[0] not in lost: print(f'  STALE LINE, the program is in head as it was, or never was in the base: {w[0]}'); bad = 1
+    red = [i for i in lost if i not in listed]
+    print(f'  programs: base {len(B)}, head {len(H)}; {len(H) - len(new)} held base against head, {len(new)} new, held off against on; '
+          f'{len(lost)} of the base gone, {len(lost) - len(red)} of them listed')
+    for i in new: print(f'  NEW {i}')
+    for i in lost: print(f'  GONE {i}: {lost[i]}' + (f'; listed: {listed[i]}' if i in listed else '; NOT LISTED'))
+    with open(f'{top}/on.shards', 'w') as f:
+        f.writelines(f'{k}\n' for k in sorted({H[i][0] for i in new} & set(map(int, shards))))
+    return 1 if bad or red or not B or not H else 0
+
+
+def views(top, *shards):
+    B, H = programs(top, 'base'), programs(top, 'head'); shards = set(map(int, shards)); bad = 0
+    fams = {f for _, f, _ in B.values()}
+    F, seen = {}, {}
+    todo = {i for i, (k, _, _) in H.items() if k in shards}
+    want = {'base': (shards, todo), 'head': (shards, todo), 'on': ({H[i][0] for i in todo - set(B)}, todo - set(B))}
+    for a, (ks, ids) in want.items():
+        F[a] = collections.defaultdict(dict); seen[a] = set(); n = 0
+        for k in ks:
+            f = f'{top}/{a}/out/full/0256-{k:04d}.json.gz'
+            if not os.path.exists(f): print(f'  views-full {a}: no shard {k}'); continue
+            x = json.load(gzip.open(f, 'rt')); n += 1; seen[a] |= set(x['domain']['oracle'])
             for c, i, t in x['details']: F[a][i.split(' ')[0]][c, i] = t
-        print(f'  views-full {a}: {len(fs)} of {want} shards, {P[a]} programs, {sum(map(len, F[a].values()))} findings')
-        bad |= len(fs) != int(want) or not P[a]
-    diff = [i for i in sorted(set(F['base']) | set(F['head'])) if set(F['base'].get(i, ())) != set(F['head'].get(i, ()))]
+        print(f'  views-full {a}: {n} of {len(ks)} shards, {len(seen[a])} programs, {sum(map(len, F[a].values()))} findings')
+        miss = sorted(ids - seen[a])
+        if miss: print(f'  views-full {a}: {len(miss)} programs were not checked: {" ".join(miss[:5])}')
+        bad |= n != len(ks) or bool(miss) or (a != 'on' and not ids)
+    # A finding names a program, or a family.
+    old = lambda i: i in B or i in fams
+    diff = [('base', 'head', i) for i in sorted(set(F['base']) | set(F['head'])) if old(i) and set(F['base'].get(i, ())) != set(F['head'].get(i, ()))]
+    diff += [('on', 'head', i) for i in sorted(set(F['on']) | set(F['head'])) if not old(i) and set(F['on'].get(i, ())) != set(F['head'].get(i, ()))]
     print(f'  views-full: the findings of {len(diff)} programs or families differ')
-    for i in diff:
-        print(f'  CHANGED {i}')
-        for a in ('base', 'head'):
-            f = F[a].get(i, {})
-            print(f'      {a}: ' + ('; '.join(f'{c} {k[len(i):].strip()} {t}'.replace('  ', ' ') for (c, k), t in sorted(f.items())) or 'no finding: as wanted'))
-    return 1 if bad or diff or P['base'] != P['head'] else 0
+    for a, b, i in diff:
+        print(f'  CHANGED {i}' + (' (new: head with the projection on, then off)' if a == 'on' else ''))
+        for x in (a, b):
+            f = F[x].get(i, {})
+            print(f'      {x}: ' + ('; '.join(f'{c} {k[len(i):].strip()} {t}'.replace('  ', ' ') for (c, k), t in sorted(f.items())) or 'no finding: as wanted'))
+    return 1 if bad or diff else 0
 
 
-if __name__ == '__main__': sys.exit({'corpus': corpus, 'views': views}[sys.argv[1]](*sys.argv[2:]))
+if __name__ == '__main__': sys.exit({'corpus': corpus, 'rows': rows, 'plan': plan, 'views': views}[sys.argv[1]](*sys.argv[2:]))

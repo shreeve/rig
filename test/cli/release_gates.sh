@@ -253,13 +253,76 @@ out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same
 out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
 expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
 out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
-python3 - <<'P'
-import gzip, json, os
-for a, d in (("base", []), ("head", [["3", "fam:1", "safe, rejected"]])):
-    os.makedirs(f"v/{a}/out/full"); json.dump({"found": [x[:2] for x in d], "domain": {"oracle": ["fam:1"]}, "details": d}, gzip.open(f"v/{a}/out/full/0256-0001.json.gz", "wt"))
+# views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (ID or ID=TEXT each), the list of those gone, and findings
+# (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
+vw() {
+    rm -rf v; python3 - "$@" <<'P'
+import gzip, json, os, sys, zlib
+trees = dict(zip(("base", "head"), (dict((x.split("=") + ["text"])[:2] for x in a.split()) for a in sys.argv[1:3])))
+for t, ps in trees.items():
+    os.makedirs(f"tree.{t}/test/views", exist_ok=True)
+    json.dump(ps, open(f"tree.{t}/test/views/p.json", "w"))
+    open(f"tree.{t}/test/views/views.py", "w").write("""import json, os
+def prepare():
+    w = os.environ["RIG_VIEWS_DIR"]; os.makedirs(w, exist_ok=True)
+    with open(w + "/rows", "w") as f:
+        for i, s in json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/p.json")).items():
+            fam = i.rsplit(":", 1)[0]; f.write(fam + "\\t" + json.dumps(dict(id=i, fam=fam, src=s)) + "\\n")
+    return w + "/rows", None
+""")
+open("gone", "w").write("# a comment\n" + sys.argv[3])
+found = [x.split(" ", 1) for x in sys.argv[4:]]
+for arm in ("base", "head", "on"):
+    os.makedirs(f"v/{arm}/out/full")
+    for k in range(1, 257):
+        ids = [i for i in trees["head"] if zlib.crc32(i.rsplit(":", 1)[0].encode()) % 256 + 1 == k]
+        d = [["3", i, "safe, rejected"] for a, i in found if a == arm and (i in ids or i in {x.rsplit(":", 1)[0] for x in ids})]
+        json.dump({"domain": {"oracle": ids}, "details": d}, gzip.open(f"v/{arm}/out/full/0256-{k:04d}.json.gz", "wt"))
 P
-out=$(python3 "$off" views v 1); expect_rc $? 1 "a finding that differs: $out"
-expect_has "$out" "CHANGED fam:1" "a finding that differs"; expect_has "$out" "base: no finding: as wanted" "a finding that differs"; expect_has "$out" "head: 3 safe, rejected" "a finding that differs"
-cp v/base/out/full/* v/head/out/full/; out=$(python3 "$off" views v 1); expect_rc $? 0 "the same findings: $out"
-out=$(python3 "$off" views v 2); expect_rc $? 1 "a missing shard: $out"
+    for t in base head; do python3 "$off" rows "tree.$t" "v/$t" || fail $? "offcmp.py rows"; done
+    out=$(python3 "$off" plan v gone $(seq 256)); rc=$?
+    vw_only
+}
+vw_only() { local o r; o=$(python3 "$off" views v $(seq 256)); r=$?; out+=$'\n'$o; ((rc)) || rc=$r; }
+vw "f:1 f:2" "f:1 f:2" "" "base f:1" "head f:1"; expect_rc $rc 0 "the same findings: $out"
+expect_has "$out" "2 held base against head, 0 new" "the same findings"; expect_eq "$(cat v/on.shards)" "" "no new program, no shard to run on"
+vw "f:1 f:2" "f:1 f:2" "" "head f:1"; expect_rc $rc 1 "a finding that differs: $out"
+expect_has "$out" "CHANGED f:1" "a finding that differs"; expect_has "$out" "base: no finding: as wanted" "a finding that differs"; expect_has "$out" "head: 3 safe, rejected" "a finding that differs"
+vw "f:1" "f:1" "" "head f"; expect_rc $rc 1 "a family's finding that differs: $out"
+# A program both trees generate that stops parsing, on either side, is a difference: a rig's answer never makes it new.
+vw "f:1 f:2" "f:1 f:2" "" "base f:2"; expect_rc $rc 1 "a program only the head takes, in both trees: $out"; expect_has "$out" "CHANGED f:2" "a program only the head takes"
+# A new program: what the base says of it does not count; head, off against on, does.
+vw "f:1" "f:1 n:1 n:2" "" "base n:1" "base n"; expect_rc $rc 0 "a new program the base cannot parse: $out"
+expect_has "$out" "1 held base against head, 2 new" "a new program"; expect_has "$out" "NEW n:1" "a new program"; expect_has "$out" "NEW n:2" "a new program"
+expect_eq "$(grep -c . v/on.shards)" 1 "the shards a new family is in"
+vw "f:1" "f:1 n:1" "" "head n:1" "on n:1"; expect_rc $rc 0 "a new program, the same finding on and off: $out"
+vw "f:1" "f:1 n:1" "" "base n:1" "head n:1"; expect_rc $rc 1 "a new program, refused with the projection off alone: $out"; expect_has "$out" "CHANGED n:1 (new" "off alone"
+vw "f:1" "f:1 n:1" "" "on n:1"; expect_rc $rc 1 "a new program, refused with the projection on alone: $out"
+vw "f:1" "f:1 n:1" "" "on n"; expect_rc $rc 1 "a new family's finding, on alone: $out"
+# A program gone from head's tree, or with another text.
+vw "f:1 f:2" "f:1" ""; expect_rc $rc 1 "a program gone: $out"; expect_has "$out" "GONE f:2: head has no such program; NOT LISTED" "a program gone"
+vw "f:1 f:2" "f:1" "f:2 its form is no longer in the language
+"; expect_rc $rc 0 "a program gone, listed: $out"; expect_has "$out" "listed: its form is no longer" "a program gone, listed"
+vw "f:1 f:2" "f:1" "f:2
+"; expect_rc $rc 1 "a listed line with no reason: $out"; expect_has "$out" "no reason: f:2" "a listed line with no reason"
+vw "f:1 f:2" "f:1 f:2" "f:2 it went
+"; expect_rc $rc 1 "a stale line: $out"; expect_has "$out" "STALE LINE" "a stale line"
+vw "f:1 f:2" "f:1" "f:2 it went
+f:2 it went
+"; expect_rc $rc 1 "a line listed twice: $out"
+vw "f:1 f:2=old" "f:1 f:2=new" ""; expect_rc $rc 1 "a program with another text: $out"; expect_has "$out" "GONE f:2: its text is another in head" "a program with another text"
+vw "f:1 f:2=old" "f:1 f:2=new" "f:2 respelled
+" "head f:2"; expect_rc $rc 1 "another text, listed, and a finding that differs: $out"; expect_has "$out" "CHANGED f:2" "another text is still held base against head"
+vw "" "f:1" ""; expect_rc $rc 1 "a base with no program: $out"
+vw "f:1" "" "f:1 it went
+"; expect_rc $rc 1 "a head with no program: $out"
+# A shard, or a program in it, that no run checked: each arm.
+for a in base head on; do
+    vw "f:1" "f:1 n:1" ""; expect_rc $rc 0 "all there: $out"
+    k=$(python3 -c 'import sys, zlib; print("%04d" % (zlib.crc32(sys.argv[1].encode()) % 256 + 1))' "$([ $a = on ] && echo n || echo f)")
+    python3 -c 'import gzip, json, sys; json.dump({"domain": {"oracle": []}, "details": []}, gzip.open(sys.argv[1], "wt"))' "v/$a/out/full/0256-$k.json.gz"
+    out=; rc=0; vw_only; expect_rc $rc 1 "$a: a program not checked: $out"; expect_has "$out" "views-full $a: 1 programs were not checked" "$a: a program not checked"
+    rm "v/$a/out/full/0256-$k.json.gz"
+    out=; rc=0; vw_only; expect_rc $rc 1 "$a: a missing shard: $out"; expect_has "$out" "views-full $a: no shard" "$a: a missing shard"
+done
 cd ..
