@@ -1,0 +1,768 @@
+# ownership: the temporaries of a part of a statement that runs on some
+# paths only: the right side of `and`, `or`, and `??`, a value of a
+# one-line `if`, a `catch` handler. Each is the statement's, dropped where
+# it ends, the last made first (Core §3), as one made in any other part.
+
+fail "branch temporaries, one holding another", "a view of the temporary `mk(1)` is held by `mkh()`, a temporary its statement drops after it; bind the value to a name first", "a view of the temporary `mkp(\"p\")` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first", errors: 29
+  # The holder is made before what it views, so it is dropped after it,
+  # and its `drop` body would read it then.
+  # oracle: right_of_and reject C5
+  # oracle: right_of_or reject C5
+  # oracle: in_not reject C5
+  # oracle: fallback reject C5
+  # oracle: handler reject C5
+  # oracle: then_value reject C5
+  # oracle: else_value reject C5
+  # oracle: nested reject C5
+  # oracle: beside_a_name reject C5
+  # oracle: argument reject C5
+  # oracle: template reject C5
+  # oracle: assigned reject C5
+  # oracle: returned reject C5
+  # oracle: last reject C5
+  # oracle: propagated reject C5
+  # oracle: while_header reject C5
+  # oracle: for_header reject C5
+  # oracle: if_header reject C5
+  # oracle: subject reject C5
+  # oracle: guard reject C5
+  # oracle: arm reject C5
+  # oracle: left_loop reject C5
+  # oracle: deferred reject C5
+  # oracle: in_a_closure reject C5
+  # oracle: generic reject C5
+  # oracle: task reject C5
+  # oracle: nothing_to_drop reject C5
+  # oracle: nothing_to_drop_last reject C5
+  # oracle: picked_holder reject C5
+
+  error E
+    bad
+
+  error Told
+    told(why: String)
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v)
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+  obj P
+    v: ?String
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v.v)
+
+  fun mk(n: Int) -> T
+    T(t: String(`t{n}`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.vs.push(v)
+    h
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun optt(n: Int) -> T?
+    return none if n < 0
+    mk(n)
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun told(n: Int) -> Int!Told
+    return Told.told(why: String(`why{n}`)) if n < 0
+    n
+
+  fun why(e: ?Told) -> ?String from e
+    match e
+      .told(w) => w
+
+  fun eat(t: T) -> Int
+    t.n
+
+  fun change(t: !T) -> Int
+    t.t = String("new")
+    t.n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  sub right_of_and(k: Int)
+    print(yes(k) and !mkh().keep(?mk(1).t) > 0)
+
+  sub right_of_or(k: Int)
+    print(yes(k) or !mkh().keep(?mk(1).t) > 0)
+
+  sub in_not(k: Int)
+    print(not (yes(k) and !mkh().keep(?mk(1).t) > 0))
+
+  sub fallback(k: Int)
+    print(opt(k) ?? !mkh().keep(?mk(1).t))
+
+  sub handler(k: Int)
+    print(res(k) catch !mkh().keep(?mk(1).t))
+
+  sub then_value(k: Int)
+    print(!mkh().keep(?mk(1).t) if yes(k) else 0)
+
+  sub else_value(k: Int)
+    print(0 if yes(k) else !mkh().keep(?mk(1).t))
+
+  sub nested(k: Int)
+    print(0 if yes(k) else opt(k) ?? (res(k) catch !mkh().keep(?mk(1).t)))
+
+  sub beside_a_name(k: Int)
+    print(!mkh().keep(?mk(1).t) + v if opt(k) as v else 0)
+
+  sub argument(k: Int)
+    print(both(!mkh().keep(?mk(1).t) if yes(k) else 0, 1))
+
+  sub template(k: Int)
+    print(`n {!mkh().keep(?mk(1).t) if yes(k) else 0}`)
+
+  sub assigned(k: Int)
+    n = 1
+    n += opt(k) ?? !mkh().keep(?mk(1).t)
+    print(n)
+
+  fun returned(k: Int) -> Int
+    return opt(k) ?? !mkh().keep(?mk(1).t)
+
+  fun last(k: Int) -> Int
+    opt(k) ?? !mkh().keep(?mk(1).t)
+
+  fun propagated(k: Int) -> Int!
+    res(!mkh().keep(?mk(1).t) if yes(k) else 0)!
+
+  sub while_header(k: Int)
+    while yes(k) and !mkh().keep(?mk(1).t) > 1
+      print(k)
+
+  sub for_header(k: Int)
+    for i in 0..(!mkh().keep(?mk(1).t) if yes(k) else 0)
+      print(i)
+
+  sub if_header(k: Int)
+    if yes(k) and !mkh().keep(?mk(1).t) > 0
+      print(k)
+
+  sub subject(k: Int)
+    match opt(k) ?? !mkh().keep(?mk(1).t)
+      1 => print("one")
+      _ => print("more")
+
+  sub guard(k: Int)
+    match k
+      2 if yes(k) and !mkh().keep(?mk(1).t) > 0 => print("two")
+      _ => print("more")
+
+  sub arm(k: Int)
+    match k
+      2 => print(opt(k) ?? !mkh().keep(?mk(1).t))
+      _ => print("more")
+
+  sub left_loop(k: Int)
+    for i in 0..3
+      break if yes(i) and !mkh().keep(?mk(1).t) > 0
+      print(i)
+
+  sub deferred(k: Int)
+    defer print(opt(k) ?? !mkh().keep(?mk(1).t))
+    print(k)
+
+  sub in_a_closure(k: Int)
+    f = |+k| opt(k) ?? !mkh().keep(?mk(1).t)
+    print(f())
+
+  fun generic[U](u: U, k: Int) -> U
+    print(opt(k) ?? !mkh().keep(?mk(1).t))
+    u
+
+  sub task(k: Int)
+    t = both(opt(k) ?? !mkh().keep(?mk(1).t), 1)&
+    print(>t)
+
+  sub nothing_to_drop(k: Int)
+    print(yes(k) and !mkk().keep(?mkp("p")) > 0)
+
+  fun nothing_to_drop_last() -> Int
+    both(!mkk().keep(?mkp("p")), 0)
+
+  sub picked_holder(k: Int)
+    print(res(k) catch (!mkh() if yes(k) else !mkh()).keep(?mk(1).t))
+
+  right_of_and(1)
+
+fail "branch temporaries, a view of what moves or changes later", "cannot move `x` while a read view of `x.t` is still in use", "cannot change `x` while a read view of `x.t` is still in use", errors: 12
+  # The holder lives to the statement's end on the path that made it, so
+  # what it views may not move or change in the rest of the statement.
+  # oracle: move_after_and reject C4
+  # oracle: move_after_or reject C4
+  # oracle: move_after_fallback reject C4
+  # oracle: move_after_handler reject C4
+  # oracle: move_after_then reject C4
+  # oracle: move_after_else reject C4
+  # oracle: move_after_binding reject C4
+  # oracle: move_after_error reject C4
+  # oracle: move_after_made reject C4
+  # oracle: move_in_next_part reject C4
+  # oracle: change_after_and reject C4
+  # oracle: change_after_fallback reject C4
+
+  error E
+    bad
+
+  error Told
+    told(why: String)
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v)
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+  obj P
+    v: ?String
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v.v)
+
+  fun mk(n: Int) -> T
+    T(t: String(`t{n}`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.vs.push(v)
+    h
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun optt(n: Int) -> T?
+    return none if n < 0
+    mk(n)
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun told(n: Int) -> Int!Told
+    return Told.told(why: String(`why{n}`)) if n < 0
+    n
+
+  fun why(e: ?Told) -> ?String from e
+    match e
+      .told(w) => w
+
+  fun eat(t: T) -> Int
+    t.n
+
+  fun change(t: !T) -> Int
+    t.t = String("new")
+    t.n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  sub move_after_and(k: Int)
+    x = mk(7)
+    print(yes(k) and !mkh().keep(?x.t) > 0, eat(<x))
+
+  sub move_after_or(k: Int)
+    x = mk(7)
+    print(yes(k) or !mkh().keep(?x.t) > 0, eat(<x))
+
+  sub move_after_fallback(k: Int)
+    x = mk(7)
+    print(opt(k) ?? !mkh().keep(?x.t), eat(<x))
+
+  sub move_after_handler(k: Int)
+    x = mk(7)
+    print(res(k) catch !mkh().keep(?x.t), eat(<x))
+
+  sub move_after_then(k: Int)
+    x = mk(7)
+    print((!mkh().keep(?x.t) if yes(k) else 0), eat(<x))
+
+  sub move_after_else(k: Int)
+    x = mk(7)
+    print((0 if yes(k) else !mkh().keep(?x.t)), eat(<x))
+
+  sub move_after_binding(k: Int)
+    x = mk(7)
+    print((!mkh().keep(?x.t) + v if opt(k) as v else 0), eat(<x))
+
+  sub move_after_error(k: Int)
+    x = mk(7)
+    print((told(k) catch |err| !mkh().keep(?x.t) + why(?err).len), eat(<x))
+
+  sub move_after_made(k: Int)
+    x = mk(7)
+    print((hold(?x.t).vs.len + v if opt(k) as v else 0), eat(<x))
+
+  sub move_in_next_part(k: Int)
+    x = mk(7)
+    print(yes(k) and !mkh().keep(?x.t) > 0 and eat(<x) > 0)
+
+  sub change_after_and(k: Int)
+    x = mk(7)
+    print(yes(k) and !mkh().keep(?x.t) > 0, change(!x))
+
+  sub change_after_fallback(k: Int)
+    x = mk(7)
+    print(opt(k) ?? !mkh().keep(?x.t), change(!x))
+
+  move_after_and(1)
+
+fail "branch temporaries, a view of a name the part binds", "`v` is dropped here, at the end of its scope, while a read view of `v.t` is still in use", "to drop `mkh()` before `v`, write this part as an indented block and bind `mkh()` to a name in it", "`err` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 5
+  # The name's scope ends with the part; the temporary that views it is
+  # the statement's.
+  # oracle: kept reject C5
+  # oracle: made reject C5
+  # oracle: kept_in_else reject C5
+  # oracle: kept_beside_two reject C5
+  # oracle: kept_from_error reject C5
+
+  error E
+    bad
+
+  error Told
+    told(why: String)
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v)
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+  obj P
+    v: ?String
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v.v)
+
+  fun mk(n: Int) -> T
+    T(t: String(`t{n}`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.vs.push(v)
+    h
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun optt(n: Int) -> T?
+    return none if n < 0
+    mk(n)
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun told(n: Int) -> Int!Told
+    return Told.told(why: String(`why{n}`)) if n < 0
+    n
+
+  fun why(e: ?Told) -> ?String from e
+    match e
+      .told(w) => w
+
+  fun eat(t: T) -> Int
+    t.n
+
+  fun change(t: !T) -> Int
+    t.t = String("new")
+    t.n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  sub kept(k: Int)
+    print(!mkh().keep(?v.t) if optt(k) as v else 0)
+
+  sub made(k: Int)
+    print(hold(?v.t).vs.len if optt(k) as v else 0)
+
+  sub kept_in_else(k: Int)
+    print(0 if yes(k) else (!mkh().keep(?v.t) if optt(k) as v else 0))
+
+  sub kept_beside_two(k: Int)
+    print(!mkh().keep(?v.t) + n if optt(k) as v and opt(k) as n else 0)
+
+  sub kept_from_error(k: Int)
+    print(told(k) catch |err| !mkh().keep(why(?err)))
+
+  kept(1)
+
+test "branch temporaries, what they may hold", release: true, '''
+  true
+  drop 1
+  drop 2
+  1 2
+  drop 3
+  1
+  1
+  holds t1
+  drop 1
+  true
+  holds t2
+  holds t2
+  drop 2
+  1
+  holds t3
+  drop 4
+  4
+  drop 3
+  1
+  holds t5
+  1
+  holds t5
+  drop 6
+  drop 5
+  true
+  holds t7
+  7
+  1
+  holds new
+  drop 7
+  7
+  holds t8
+  drop 8
+  1 8
+  holds t9
+  holds t9
+  drop 9
+  9
+  holds t10
+  drop 10
+  1
+  holds t1
+  drop 1
+  holds why-1
+  1 1
+  1
+  holds t11
+  1
+  holds t11
+  drop 11
+  1
+  holds t12
+  drop 12
+'''
+  # Nothing goes before the holder's last use: its type has no `drop`
+  # body, it is dropped first, or what it views lives on.
+  # oracle: no_drop_body accept
+  # oracle: holder_made_last accept
+  # oracle: one_side accept
+  # oracle: both_sides accept
+  # oracle: next_statement accept
+  # oracle: ends_with_header accept
+  # oracle: leaves accept
+  # oracle: named accept
+  # oracle: named_result accept
+  # oracle: nested_handler accept
+
+  error E
+    bad
+
+  error Told
+    told(why: String)
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v)
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+  obj P
+    v: ?String
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v.v)
+
+  fun mk(n: Int) -> T
+    T(t: String(`t{n}`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.vs.push(v)
+    h
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun optt(n: Int) -> T?
+    return none if n < 0
+    mk(n)
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun told(n: Int) -> Int!Told
+    return Told.told(why: String(`why{n}`)) if n < 0
+    n
+
+  fun why(e: ?Told) -> ?String from e
+    match e
+      .told(w) => w
+
+  fun eat(t: T) -> Int
+    t.n
+
+  fun change(t: !T) -> Int
+    t.t = String("new")
+    t.n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  sub no_drop_body(k: Int)
+    print(yes(k) and !mkn().keep(?mk(1).t) > 0)
+    x = mk(2)
+    print(opt(-k) ?? !mkn().keep(?x.t), eat(<x))
+    print(!mkn().keep(?v.t) if optt(3) as v else 0)
+
+  sub holder_made_last(k: Int)
+    print(hold(?mk(1).t).vs.len if yes(k) else 0)
+    print(yes(k) and hold(?hold(?mk(2).t).vs[0]).vs.len > 0)
+
+  sub one_side(k: Int)
+    x = mk(3)
+    print(!mkh().keep(?x.t) if yes(k) else eat(<x))
+    y = mk(4)
+    print(!mkh().keep(?y.t) if yes(-k) else eat(<y))
+
+  sub both_sides(k: Int)
+    x = mk(5)
+    y = mk(6)
+    print(!mkh().keep(?x.t) if yes(k) else !mkh().keep(?y.t))
+    print(res(-k) catch (!mkh().keep(?y.t) if yes(-k) else !mkh().keep(?x.t)))
+
+  sub next_statement(k: Int)
+    x = mk(7)
+    print(yes(k) and !mkh().keep(?x.t) > 0)
+    print(change(!x))
+    print(opt(-k) ?? !mkh().keep(?x.t))
+    print(eat(<x))
+
+  sub ends_with_header(k: Int)
+    x = mk(8)
+    print((1 if yes(k) and !mkh().keep(?x.t) > 0 else 0), eat(<x))
+    y = mk(9)
+    while yes(k) and !mkh().keep(?y.t) > 1
+      print("not run")
+    if yes(k) and !mkh().keep(?y.t) > 0
+      print(eat(<y))
+
+  fun leaves(k: Int) -> Int
+    x = mk(10)
+    n = opt(-k) ?? return !mkh().keep(?x.t)
+    n + eat(<x)
+
+  sub named(k: Int)
+    n = if optt(k) as v
+      h = mkh()
+      !h.keep(?v.t)
+    else
+      0
+    m = told(-k) catch |err|
+      h = mkh()
+      !h.keep(why(?err))
+    print(n, m)
+
+  sub named_result(k: Int)
+    x = mk(11)
+    print((hold(?x.t) if yes(k) else hold("none")).vs.len)
+    print((res(-k) catch (hold(?x.t) if yes(k) else hold("none")).vs.len))
+
+  sub nested_handler(k: Int)
+    print((res(-k) catch (hold(?mk(12).t) if yes(k) else hold(?mk(13).t)).vs.len))
+
+  no_drop_body(1)
+  holder_made_last(1)
+  one_side(1)
+  both_sides(1)
+  next_statement(1)
+  ends_with_header(1)
+  print(leaves(1))
+  named(1)
+  named_result(1)
+  nested_handler(1)
