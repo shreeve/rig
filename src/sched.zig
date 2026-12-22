@@ -11016,8 +11016,12 @@ test "a busy worker's descriptors stay watched when the sleeper kicked to watch 
             // Pinned, so it holds the descriptors, registered here.
             home = pinHere();
             _ = workersRunning();
-            var rounds: u32 = 0;
-            while (rounds < 10 and !set.load(.seq_cst)) : (rounds += 1) round();
+            // A round sets up only when the kernel runs these threads in
+            // time: with 240 threads ready on 96 CPUs most rounds do not,
+            // and 11 of 400 runs of ten rounds had none that did. In the
+            // 389 others the byte was seen, within 19 ms.
+            const until = nowNs() + 30 * std.time.ns_per_s;
+            while (nowNs() < until and !set.load(.seq_cst)) round();
         }
         fn round() void {
             const fds = testPipe();
