@@ -1,0 +1,493 @@
+# What a generic method's body needs of its type's arguments is asked
+# however the program reaches the method. `T: Way` may hold a view, and
+# each body here passes `withv` a view of a String of its own and keeps
+# the `T` it gives, so `S`, which holds that view, is refused at every
+# route; the last cases run the same routes with an `S` that copies the
+# text.
+
+fail "generic reach through the type", "36:7: `G[S]` cannot use `T = S`", "41:7: `G[S]` cannot use `T = S`", "38:7: `G[S]` cannot use `T = S`", "43:7: `G[S]` cannot use `T = S`", "46:9: `G[S]` cannot use `T = S`", "47:14: `G[S]` cannot use `T = S`", errors: 6
+  # `G[S].go(x)` asks what `x.go()` does: written so, through an alias, with
+  # self given as an argument, as a task, under `defer`, and in a closure.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  obj G[T: Way]
+    n: Int = 0
+
+    # Its result is a `T` that `withv` passed a view of `s`.
+    fun go(x: T) -> T
+      s = text()
+      (<x).withv(?s)
+
+    fun me(?@, x: T) -> T
+      s = text()
+      print(@n)
+      (<x).withv(?s)
+
+  type A = G[S]
+
+  sub main()
+    a = G[S].go(S())
+    a.show()
+    b = A.go(S())
+    b.show()
+    g: G[S] = G(n: 1)
+    c = G[S].me(?g, S())
+    c.show()
+    t = G[S].go(S())&
+    d = >t
+    d.show()
+    defer G[S].go(S()).show()
+    f = |x: S| G[S].go(<x)
+    e = f(S())
+    e.show()
+
+fail "generic reach from another generic body", "44:7: `Q[S]` cannot use `U = S`", "42:7: `top[S]` cannot use `U = S`", errors: 2
+  # A call in a generic body passes the question on to its own instance.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  obj G[T: Way]
+    n: Int = 0
+
+    # Its result is a `T` that `withv` passed a view of `s`.
+    fun go(x: T) -> T
+      s = text()
+      (<x).withv(?s)
+
+    fun me(?@, x: T) -> T
+      s = text()
+      print(@n)
+      (<x).withv(?s)
+
+  obj Q[U: Way]
+    n: Int = 0
+
+    fun via(x: U) -> U
+      G[U].go(<x)
+
+  fun top[U: Way](x: U) -> U
+    G[U].go(<x)
+
+  sub main()
+    a = top(S())
+    a.show()
+    b = Q[S].via(S())
+    b.show()
+
+fail "generic reach through a handle or a box", "39:3: `H[S]` cannot use `T = S`", "43:5: `H[S]` cannot use `T = S`", "45:3: `H[S]` cannot use `T = S`", "40:3: `viewed[S]` cannot use `U = S`", errors: 4
+  # Self reached through `*`, a view of one, a weak handle and `^`.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub viewed[U: Way](h: ?*H[U])
+    h.hn()
+
+  sub main()
+    a = *H[S](f: make)
+    a.hn()
+    viewed(?a)
+    w = ~a
+    if *w as h
+      h.hn()
+    b = ^H[S](f: make)
+    b.hn()
+
+fail "generic reach through a table's type", "16:3: `Map[String, W]` cannot use `V = W`", "19:3: `Map[String, W]` cannot use `V = W`", "20:7: `Map[String, W]` cannot use `V = W`", "26:3: `HashMap[String, W]` cannot use `V = W`", "27:3: `HashMap[String, W]` cannot use `V = W`", "28:7: `HashMap[String, W]` cannot use `V = W`", "17:3: `Map[String, W]` cannot use `V = W`", "18:3: `Map[String, W]` cannot use `V = W`", errors: 8
+  # `Map[K, V].update(!m, f)` is `!m.update(f)`: `f` is given a view of a key
+  # the table holds beside a write view of its value.
+  obj W
+    v: ?String = ""
+
+  type A = Map[String, W]
+
+  fun marked(k: ?String, v: !W) -> Bool keeps k
+    v.v = k
+    true
+
+  sub main()
+    key = String("a text long enough ", 1)
+    m: Map[String, W] = Map()
+    !m.put(+key, W())
+    Map[String, W].update(!m, |k, v| v.v = k)
+    A.update(!m, |k, v| v.v = k)
+    Map.update(!m, |k, v| v.v = k)
+    Map[String, W].retain(!m, marked)
+    _ = Map[String, W].ensure_with(!m, +key, |k| W(v: k))
+    a = !m.remove(?key)
+    if <a as w
+      print(w.v)
+    h: HashMap[String, W] = HashMap()
+    !h.put(+key, W())
+    HashMap[String, W].update(!h, |k, v| v.v = k)
+    HashMap[String, W].retain(!h, marked)
+    _ = HashMap[String, W].ensure_with(!h, +key, |k| W(v: k))
+    b = !h.remove(?key)
+    if <b as w
+      print(w.v)
+
+fail "generic reach in another module", "9:7: `lib.G[lib.S]` cannot use `T = lib.S`", "11:7: `lib.G[lib.S]` cannot use `T = lib.S`", "13:7: `lib.G[lib.S]` cannot use `T = lib.S`", "15:11: `mid.pass[lib.S]` cannot use `U = lib.S`", errors: 4
+  # The type, or an alias of it here or there, and a function of a module
+  # between.
+  use lib
+  use mid
+
+  type A = lib.G[lib.S]
+
+  sub main()
+    a = lib.G[lib.S].go(lib.S())
+    a.show()
+    b = A.go(lib.S())
+    b.show()
+    c = lib.L.go(lib.S())
+    c.show()
+    d = mid.pass(lib.S())
+    d.show()
+
+  file "lib.rig"
+    pub api Way
+      fun withv(<@, v: ?String) -> Self from @, v
+
+      sub show(?@)
+
+    pub obj S: Way
+      pub v: ?String = "own"
+
+      pub fun withv(<@, v: ?String) -> Self from @, v
+        S(v: v)
+
+      pub sub show(?@)
+        print(@v)
+
+    pub fun text() -> String
+      String("a text long enough ", 1)
+
+    pub obj G[T: Way]
+      pub n: Int = 0
+
+      # Its result is a `T` that `withv` passed a view of `s`.
+      pub fun go(x: T) -> T
+        s = text()
+        (<x).withv(?s)
+
+      pub fun me(?@, x: T) -> T
+        s = text()
+        print(@n)
+        (<x).withv(?s)
+
+    pub type L = G[S]
+
+  file "mid.rig"
+    use lib
+
+    pub fun pass[U: lib.Way](x: U) -> U
+      lib.G[U].go(<x)
+
+test "generic reach through the type, owned", '''
+  a text long enough 1
+  a text long enough 1
+  1
+  a text long enough 1
+  a text long enough 1
+  a text long enough 1
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  obj G[T: Way]
+    n: Int = 0
+
+    # Its result is a `T` that `withv` passed a view of `s`.
+    fun go(x: T) -> T
+      s = text()
+      (<x).withv(?s)
+
+    fun me(?@, x: T) -> T
+      s = text()
+      print(@n)
+      (<x).withv(?s)
+
+  type A = G[S]
+
+  sub main()
+    a = G[S].go(S())
+    a.show()
+    b = A.go(S())
+    b.show()
+    g: G[S] = G(n: 1)
+    c = G[S].me(?g, S())
+    c.show()
+    t = G[S].go(S())&
+    d = >t
+    d.show()
+    defer G[S].go(S()).show()
+    f = |x: S| G[S].go(<x)
+    e = f(S())
+    e.show()
+
+test "generic reach from another generic body, owned", '''
+  a text long enough 1
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  obj G[T: Way]
+    n: Int = 0
+
+    # Its result is a `T` that `withv` passed a view of `s`.
+    fun go(x: T) -> T
+      s = text()
+      (<x).withv(?s)
+
+    fun me(?@, x: T) -> T
+      s = text()
+      print(@n)
+      (<x).withv(?s)
+
+  obj Q[U: Way]
+    n: Int = 0
+
+    fun via(x: U) -> U
+      G[U].go(<x)
+
+  fun top[U: Way](x: U) -> U
+    G[U].go(<x)
+
+  sub main()
+    a = top(S())
+    a.show()
+    b = Q[S].via(S())
+    b.show()
+
+test "generic reach through a handle or a box, owned", '''
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub viewed[U: Way](h: ?*H[U])
+    h.hn()
+
+  sub main()
+    a = *H[S](f: make)
+    a.hn()
+    viewed(?a)
+    w = ~a
+    if *w as h
+      h.hn()
+    b = ^H[S](f: make)
+    b.hn()
+
+test "generic reach through a table's type, owned", '''
+  a text long enough 1
+  a text long enough 1
+'''
+  obj W
+    v: String = ""
+
+  fun marked(k: ?String, v: !W) -> Bool
+    v.v = String(k)
+    true
+
+  sub main()
+    key = String("a text long enough ", 1)
+    m: Map[String, W] = Map()
+    !m.put(+key, W())
+    Map[String, W].update(!m, |k, v| v.v = String(k))
+    Map.update(!m, |k, v| v.v = String(k))
+    Map[String, W].retain(!m, marked)
+    _ = Map[String, W].ensure_with(!m, +key, |k| W(v: String(k)))
+    a = !m.remove(?key)
+    if <a as w
+      print(w.v)
+    h: HashMap[String, W] = HashMap()
+    !h.put(+key, W())
+    HashMap[String, W].update(!h, |k, v| v.v = String(k))
+    HashMap[String, W].retain(!h, marked)
+    _ = HashMap[String, W].ensure_with(!h, +key, |k| W(v: String(k)))
+    b = !h.remove(?key)
+    if <b as w
+      print(w.v)
+
+test "generic reach in another module, owned", '''
+  a text long enough 1
+  a text long enough 1
+  a text long enough 1
+  a text long enough 1
+'''
+  use lib
+  use mid
+
+  type A = lib.G[lib.S]
+
+  sub main()
+    a = lib.G[lib.S].go(lib.S())
+    a.show()
+    b = A.go(lib.S())
+    b.show()
+    c = lib.L.go(lib.S())
+    c.show()
+    d = mid.pass(lib.S())
+    d.show()
+
+  file "lib.rig"
+    pub api Way
+      fun withv(<@, v: ?String) -> Self from @, v
+
+      sub show(?@)
+
+    pub obj S: Way
+      pub own: String = "own"
+
+      pub fun withv(<@, v: ?String) -> Self
+        S(own: String(v))
+
+      pub sub show(?@)
+        print(@own)
+
+    pub fun text() -> String
+      String("a text long enough ", 1)
+
+    pub obj G[T: Way]
+      pub n: Int = 0
+
+      # Its result is a `T` that `withv` passed a view of `s`.
+      pub fun go(x: T) -> T
+        s = text()
+        (<x).withv(?s)
+
+      pub fun me(?@, x: T) -> T
+        s = text()
+        print(@n)
+        (<x).withv(?s)
+
+    pub type L = G[S]
+
+  file "mid.rig"
+    use lib
+
+    pub fun pass[U: lib.Way](x: U) -> U
+      lib.G[U].go(<x)

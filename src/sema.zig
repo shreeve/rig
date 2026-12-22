@@ -2678,6 +2678,7 @@ const CheckList = enum {
     generic_reaches,
     erase_reaches,
     body_reaches,
+    repeat_reaches,
     reach_set,
     generic_index,
     generic_requirements,
@@ -3989,6 +3990,9 @@ pub const BodyReach = struct {
     site: u32,
     via: ?InstanceRoot = null,
     erase: ?ApiRef = null,
+    /// Where the call that names it starts, for a call; null for one
+    /// reached through an API (`implReach`) or by erasing.
+    call: ?u32 = null,
 };
 
 /// A call `x.m(args)` a generic body makes on a value of a type
@@ -4859,6 +4863,10 @@ pub const SemContext = struct {
     /// each once (`reach_set`), and those reached over a generic body's
     /// parameters.
     body_reaches: std.ArrayList(BodyReach) = .empty,
+    /// The program's own calls that reach a method `body_reaches` holds
+    /// already, at the same arguments: each is refused where it is
+    /// (`ownership/generic.checkReaches`).
+    repeat_reaches: std.ArrayList(BodyReach) = .empty,
     /// The calls of generic functions a generic body makes at its own
     /// parameters (`spawn(?x)` in `outer[U]`): each callee parameter's
     /// argument, where, and the method of a generic type whose body makes
@@ -5213,6 +5221,7 @@ pub const SemContext = struct {
         self.api_calls.deinit(self.allocator);
         self.api_call_set.deinit(self.allocator);
         self.body_reaches.deinit(self.allocator);
+        self.repeat_reaches.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
@@ -7262,7 +7271,10 @@ pub const SemContext = struct {
         var key: std.ArrayList(u8) = .empty;
         try key.appendSlice(a, std.mem.asBytes(&r.fun));
         try key.appendSlice(a, std.mem.sliceAsBytes(r.args));
-        if (!try self.addNew(.reach_set, @as([]const u8, key.items))) return false;
+        if (!try self.addNew(.reach_set, @as([]const u8, key.items))) {
+            if (r.call != null and r.via == null) try self.add(.repeat_reaches, owned);
+            return false;
+        }
         try self.add(.body_reaches, owned);
         return true;
     }

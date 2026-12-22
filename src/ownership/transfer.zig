@@ -2691,7 +2691,6 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // in a value of a type parameter's type, each instance answers
     // (`requireCallable`).
     const value_ty = try generic.calledValueType(self, node, callee, field_call);
-    if (callee.isKind(.member) and !field_call) try generic.noteMethodCall(self, node, callee);
 
     // `print`, `String(...)`, and `!t.append(...)` only read their
     // arguments, and hold none of them past the call: a String keeps
@@ -2812,7 +2811,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     from_args = try self.valueUnion(from_args, try self.valueUnion(carried, called));
     // A table's `update` and `retain` give views of their own entries
     // to the function value they are given (`Field.views_entries`).
-    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, callee)) for (args) |a| {
+    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, node, callee)) for (args) |a| {
         const t = types.exprType(self, lowering.argValue(a)) orelse continue;
         const ctx = self.sema;
         if (sema.calledFn(ctx, t) != null) try generic.requireCallable(self, notes.startOf(self, node), t, false);

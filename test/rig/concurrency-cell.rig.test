@@ -136,6 +136,13 @@ fail "cell compare list", "`compare_swap` compares and stores at once, so it is 
   ok = (!a).compare_swap(List[Int](), List[Int]())
   print(ok)
 
+fail "cell compare text by type", "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[?String]`: change it with `set` or `swap`", "`add` counts, so it is a `Cell[Int]`'s; this is a `Cell[Float]`: change it with `set`, `swap`, or `compare_swap`", errors: 2
+  # `Cell[T].m(!c, x)` asks of `T` what `!c.m(x)` does.
+  a: *Cell[?String] = *Cell("a")
+  print(Cell[?String].compare_swap(!a, "a", "b"))
+  b = *Cell(1.5)
+  print(Cell.add(!b, 1.0))
+
 fail "cell read view counts", "cannot make a write view through a read view `?*Cell[Int]`", errors: 1
   # A read view only reads, a Cell's too.
   a = *Cell(0)

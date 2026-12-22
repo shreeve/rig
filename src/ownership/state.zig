@@ -571,19 +571,6 @@ pub const DroppedBefore = struct {
     }
 };
 
-/// A call of a method of a generic type (`Checker.method_calls`): where
-/// it is, the method it reaches, self's type and the arguments
-/// it gives the type's parameters, and the method of a generic type the
-/// call is made in, if any.
-pub const MethodCall = struct {
-    pos: u32,
-    target: sema.FnRef,
-    recv: TypeId,
-    params: []const sema.SymbolRef,
-    args: []const TypeId,
-    scope: ?u32,
-};
-
 /// A view a call kept (`kept_views`): the callee, the parameter its
 /// `keeps` names, and the var the call stored it in.
 pub const KeptView = struct { callee: []const u8, param: []const u8, holder: []const u8 };
@@ -666,10 +653,6 @@ pub const Checker = struct {
     /// where the call is, and that argument's own loans, which are the
     /// path, not something stored.
     held_store: ?struct { callable: TypeId, pos: u32, own: []const Loan } = null,
-    /// The calls of methods of generic types this module makes, whose
-    /// bodies' requirements are checked at self's type
-    /// (`checkMethodCalls`).
-    method_calls: std.ArrayList(MethodCall) = .empty,
     /// The match arm being bound: its read arm's hidden var
     /// (`Var.arm_of`), made when a binding first needs it; its subject,
     /// as written; and the owner's name that subject could take instead
@@ -897,7 +880,6 @@ pub const Checker = struct {
         self.written_reqs.deinit(self.gpa);
         self.old_nones.deinit(self.gpa);
         if (self_check) self.views_walked.deinit(self.gpa);
-        self.method_calls.deinit(self.gpa);
         self.items_seen.deinit(self.gpa);
         self.kept_views.deinit(self.gpa);
         self.once_uses.deinit(self.gpa);
@@ -920,7 +902,7 @@ pub const Checker = struct {
 
     pub fn check(self: *Checker, sexp: Sexp) Error!void {
         try transfer.walkDecl(self, sexp);
-        try generic.checkMethodCalls(self);
+        try generic.checkReaches(self);
         try generic.checkDefaults(self);
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
