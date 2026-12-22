@@ -4269,8 +4269,20 @@ value with `swap()` transfers ownership of the previous value to the
 caller.
 
 A `Signal[T]` requires `T: Copy` because reading its value and notifying
-subscribers copy it. A generic that names `Signal[T]` in its signature,
-fields, or body must declare this bound explicitly.
+subscribers copy it.
+
+Wherever `Signal[T]` appears, the compiler must be able to establish
+that `T` is `Copy`. If this is not already established by the
+surrounding context, the generic declaration must state the bound
+explicitly.
+
+The requirement is already satisfied when:
+
+- Another type in the signature or fields supplies the bound through
+  implied bounds.
+- The enclosing compile-time condition establishes `$plain(T)`.
+- The declaration extends `Signal[T]` itself, whose valid instances
+  already satisfy the requirement.
 
 Storing a value in either a `Cell` or a `Signal` requires `T: Owned`.
 
@@ -4341,6 +4353,10 @@ without saying it, whether or not it has bounds of its own, and so is
 the program's own is never implied: its witness is a compile-time
 parameter of the declaration, so the declaration writes it. An implied
 bound holds at each instance, as a written one does.
+
+Naming `Signal[T]` does not itself imply `T: Copy`. A generic type
+explicitly declared with that bound, such as `obj Hub[T: Copy]`,
+supplies the implied bound normally.
 
 **Generics state their bounds.** Every generic, `pub` or not, names by
 bounds everything its body does with each type parameter, so a reader

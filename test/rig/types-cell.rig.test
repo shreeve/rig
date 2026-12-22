@@ -564,3 +564,185 @@ test "generic signal of a value that copies", "3 true 4 a"
   h = Held(s: mk(3))
   t: Static = "a"
   print(h.s.get(), mk(true).get(), seen(?mk(4)), mk(t).get())
+
+fail "generic signal circular types make no bound", "`obj Fore[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Self1[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Grow[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Turn[K, V]` names `Signal[K]`, which needs `T: Copy`: write `[K: Copy]`", "`fun ping[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun pong[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 6
+  # A bound is implied only from one a declaration writes, so types that
+  # name each other, or themselves, never give each other one that none
+  # of them states: however they circle, the search ends, and the
+  # declaration that names the Signal is asked for it.
+  obj Back[T]
+    to: (*Fore[T])?
+
+  obj Fore[T]
+    to: (*Back[T])?
+    s: (*Signal[T])?
+
+  obj Self1[T]
+    next: (*Self1[T])?
+    s: (*Signal[T])?
+
+  obj Grow[T]
+    next: (*Grow[List[T]])?
+    s: (*Signal[T])?
+
+  obj Turn[K, V]
+    next: (*Turn[V, K])?
+    s: (*Signal[K])?
+
+  fun ping[T](n: Int, s: ?*Signal[T]) -> Int
+    return 0 if n == 0
+    pong(n - 1, s)
+
+  fun pong[T](n: Int, s: ?*Signal[T]) -> Int
+    ping(n, s)
+
+  print("none")
+
+test "generic signal circular types share a bound one states", '''
+  3 none
+  4
+  5 0
+'''
+  # Where one type on the circle writes `T: Copy`, each that names it has
+  # the bound, however far round and in whatever order they are declared.
+  obj A[T]
+    to: (*B[T])?
+    s: (*Signal[T])?
+
+  obj B[T]
+    to: (*C[T])?
+    s: (*Signal[T])?
+
+  obj C[T: Copy]
+    to: (*A[T])?
+
+  obj Node[T: Copy]
+    next: (*Node[T])?
+    s: (*Signal[T])?
+
+  obj Turn[K: Copy, V]
+    next: (*Turn[V, K])?
+    s: (*Signal[V])?
+
+  fun last[T](n: ?Node[T], s: ?*Signal[T]) -> T
+    if n.next as m
+      return last(m, s)
+    s.get()
+
+  a: A[Int] = A(to: *B(to: none, s: *Signal(3)), s: none)
+  if a.to as b
+    if b.s as s
+      print(s.get(), "none" if a.s == none else "some")
+  n: Node[Int] = Node(next: *Node(next: none, s: none), s: none)
+  print(last(?n, ?*Signal(4)))
+  t: Turn[Int, Int] = Turn(next: none, s: *Signal(5))
+  if t.s as s
+    print(s.get(), 0 if t.next == none else 1)
+
+fail "generic signal circular types hold a bound at each instance", "`A[String]` cannot use `T = String`: `String` cannot be copied"
+  # `A` writes no bound, and has `B`'s.
+  obj A[T]
+    to: (*B[T])?
+
+  obj B[T: Copy]
+    to: (*A[T])?
+
+  a: A[String] = A(to: none)
+  print("a" if a.to == none else "b")
+
+fail "generic signal `$plain` outside its own branch", "`fun before[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun in_else[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun after[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun after_return[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun either[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun other[T, U]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun closure_before[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun closure_after[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun named[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 9
+  # `$plain(T)` says that `T` copies only to the code that runs once the
+  # test has held: not before it, in its `else`, after its branch, or
+  # after an early return, beside an `or`, for another parameter, in a
+  # closure written outside the branch, or through a name.
+  fun before[T](x: ?T) -> Int
+    s: (*Signal[T])? = none
+    return 2 if s != none
+    return 1 if $plain(T)
+    0
+
+  fun in_else[T](x: ?T) -> Int
+    if $plain(T)
+      return 1
+    else
+      s: (*Signal[T])? = none
+      return 2 if s != none
+    0
+
+  fun after[T](x: ?T) -> Int
+    if $plain(T)
+      print("plain")
+    s: (*Signal[T])? = none
+    return 2 if s != none
+    0
+
+  fun after_return[T](x: ?T) -> Int
+    if not $plain(T)
+      return 0
+    s: (*Signal[T])? = none
+    return 2 if s != none
+    1
+
+  fun either[T](x: ?T, c: Bool) -> Int
+    if $plain(T) or c
+      s: (*Signal[T])? = none
+      return 2 if s != none
+    0
+
+  fun other[T, U](x: ?T, y: ?U) -> Int
+    if $plain(U)
+      s: (*Signal[T])? = none
+      return 2 if s != none
+    0
+
+  fun closure_before[T](x: ?T) -> Int
+    g = ||
+      s: (*Signal[T])? = none
+      return 2 if s != none
+      1
+    return g() if $plain(T)
+    0
+
+  fun closure_after[T](x: ?T) -> Int
+    g = ||
+      print("plain") if $plain(T)
+      s: (*Signal[T])? = none
+      return 2 if s != none
+      1
+    g()
+
+  fun named[T](x: ?T) -> Int
+    p = $plain(T)
+    if p
+      s: (*Signal[T])? = none
+      return 2 if s != none
+    0
+
+  print("none")
+
+test "generic signal `$plain` in its own branch", '''
+  0 1
+  none 7
+'''
+  # In the branch `T` copies, so `Signal[T]` needs no bound there. A
+  # closure written in the branch is made only where `T` is plain, so it
+  # may outlive the branch: no other instance has it.
+  fun held[T](x: ?T) -> Int
+    if $plain(T)
+      s: (*Signal[T])? = none
+      return 1 if s == none
+    0
+
+  fun mk[T](x: ?T) -> (*fun() -> Int)?
+    if $plain(T)
+      return *||
+        s: (*Signal[T])? = none
+        7 if s == none else 8
+    none
+
+  t = String("a")
+  print(held(?t), held(3))
+  g = mk(?t)
+  h = mk(3)
+  if h as f
+    print("none" if g == none else "some", f())

@@ -661,7 +661,10 @@ std, the docs, examples, bench, or Trig changes.
 A Signal's value copies, so a generic with a `Signal` of its type
 parameter in its signature, its fields, or its body writes the bound:
 `fun mk[T: Owned](v: T) -> *Signal[T]` is `fun mk[T: Copy + Owned](v:
-T) -> *Signal[T]`. The error gives the bounds to write, and its fix
+T) -> *Signal[T]`. It needs none where its surroundings already establish
+that `T` copies: where another type in the signature or fields has the
+bound (`obj Hub[T: Copy]`, so `fun f[T](h: ?Hub[T], s: ?*Signal[T])`), or
+inside `if $plain(T)`. The error gives the bounds to write, and its fix
 (`bounds.write`) writes them, so `tools/migrate-0.7.py` applies it where
 it is exact; on a `pub` declaration it is a suggestion. `Cell[T]` asks
 for no bound: a Cell may hold an owner.
