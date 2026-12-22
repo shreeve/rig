@@ -1,0 +1,477 @@
+# Bounds on one method, for every capability: the 0.7.9 spike's bar.
+# Written from the design (method-bounds.md) before the compiler change.
+
+test "method bounds Copy: the body copies, and an owner's instance stands", "1 a 3"
+  # `Bag[String]` is a type like any other; only `out` asks for `Copy`.
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun Bag[T: Copy].out(?@) -> T
+    x = @v
+    x
+
+  a = Bag(v: String("a"))
+  b = Bag(v: 3)
+  print(a.n(), a.v, b.out())
+
+test "method bounds Copy + Owned: a Signal of the type's parameter", "1 8 true"
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun Bag[T: Copy + Owned].sig(?@) -> *Signal[T]
+    *Signal(@v)
+
+  fun Bag[T: Copy].no_sig(?@) -> (*Signal[T])?
+    none
+
+  a = Bag(v: String("a"))
+  b = Bag(v: 8)
+  print(a.n(), b.sig().get(), b.no_sig() == none)
+
+test "method bounds Clone, Clone + Owned", "s 1"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].dup(?@) -> T
+    +@v
+
+  fun Bag[T: Clone + Owned].list(?@) -> List[T]
+    xs: List[T] = List()
+    !xs.push(+@v)
+    xs
+
+  a = Bag(v: String("s"))
+  print(a.dup(), a.list().len)
+
+test "method bounds Sends + Owned: the object moves to a task", "4"
+  obj Bag[T]
+    v: T
+
+  fun work[T](b: Bag[T]) -> Int
+    _ = <b
+    4
+
+  fun Bag[T: Sends + Owned].run(<@) -> Int
+    b = <@
+    t = work(<b)&
+    >t
+
+  a = Bag(v: String("s"))
+  print(<a.run())
+
+test "method bounds Syncs: a task reads the object", "1"
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun look[T: Syncs](b: ?Bag[T]) -> Int
+    b.n()
+
+  fun Bag[T: Syncs].run(?@) -> Int
+    t = look(@)&
+    >t
+
+  a = Bag(v: String("s"))
+  print(a.run())
+
+test "method bounds with a write self, and a view as the parameter", "4 s hello"
+  obj Bag[T]
+    v: T
+
+  sub Bag[T: Copy].put(!@, x: ?T) keeps x
+    @v = x
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  b = Bag(v: 3)
+  !b.put(4)
+  s = Bag(v: String("s"))
+  t = String("hello")
+  w = Bag(v: ?t)
+  print(b.v, s.v, w.out())
+
+fail "method bounds unmet: the error is at the call", "14:7: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  # The type stands, and so does its other method.
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  a = Bag(v: String("a"))
+  print(a.n())
+  # The call is where the bound is asked for.
+  _ = a.out()
+
+fail "method bounds unmet, each capability", "`Bag[File].dup` needs `T: Clone`", "`Bag[?String].hold` needs `T: Owned`", errors: 2
+  obj File
+    n: Int
+
+    drop(!@)
+      print("shut", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].dup(?@) -> T
+    +@v
+
+  fun Bag[T: Owned].hold(<@) -> List[T]
+    b = <@
+    xs: List[T] = List()
+    xs
+
+  f = Bag(v: File(n: 1))
+  _ = f.dup()
+  s = String("s")
+  g = Bag(v: ?s)
+  _ = <g.hold()
+
+fail "method bounds do what they name and no more", "`fun Bag[T: Clone].out` copies a `T`: write `[T: Copy]`", errors: 1
+  # A bound on one method is not another's.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].out(?@) -> T
+    x = @v
+    x
+
+  print(1)
+
+fail "method bounds never reach the type or its other methods", "`obj Bag[T]` copies a `T`: write `[T: Copy]`, or bound this method alone, `fun Bag[T: Copy].plain`", errors: 1
+  # `out`'s bound is its own: `plain`, which has none, still asks.
+  obj Bag[T]
+    v: T
+
+    fun plain(?@) -> T
+      @v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  print(Bag(v: 1).out())
+
+test "method bounds on one of two parameters", "1 b 1 2 x"
+  # Each method copies the one it bounds, and views the other.
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[T: Copy, U].left(?@) -> T
+    @a
+
+  fun Pair[T, U: Copy].right(?@) -> U
+    @b
+
+  fun Pair[T: Copy, U: Copy].both(?@) -> Pair[U, T]
+    Pair(a: @b, b: @a)
+
+  p = Pair(a: 1, b: String("b"))
+  q = Pair(a: String("x"), b: 2)
+  c = Pair(a: 2, b: 1).both()
+  print(p.left(), p.b, c.left(), q.right(), q.a)
+
+fail "method bounds on one of two parameters say nothing of the other", "`fun Pair[T: Copy, U].left` copies a `U`: write `[U: Copy]`", errors: 1
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[T: Copy, U].left(?@) -> U
+    @b
+
+  print(1)
+
+fail "method bounds ask the argument in the parameter's place", "`Pair[String, Int].left` needs `T: Copy`, and `String` cannot be copied", "`Pair[Int, String].right` needs `U: Copy`, and `String` cannot be copied", errors: 2
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[T: Copy, U].left(?@) -> T
+    @a
+
+  fun Pair[T, U: Copy].right(?@) -> U
+    @b
+
+  p = Pair(a: String("a"), b: 1)
+  q = Pair(a: 1, b: String("b"))
+  print(p.right(), q.left())
+  _ = p.left()
+  _ = q.right()
+
+fail "method bounds with the type's names swapped", "write `fun Pair[T, U].left`: a method names its type's parameters as `obj Pair[T, U]` declares them", errors: 1
+  # `Pair[U, T]` would make `T` mean the other parameter.
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[U: Copy, T].left(?@) -> U
+    @a
+
+  print(1)
+
+test "method bounds where a caller's own T is the type's other argument", "3 a 3"
+  # The caller's `T` and `U` stand for the type's `U` and `T`.
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[T: Copy, U].left(?@) -> T
+    @a
+
+  fun swap_left[T, U: Copy](p: ?Pair[U, T]) -> U
+    p.left()
+
+  p = Pair(a: 3, b: String("a"))
+  print(swap_left(?p), p.b, p.left())
+
+fail "method bounds where a caller's own T has the wrong bound", "`fun take[T: Copy, U]` calls `Pair[U, T].left`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  fun Pair[T: Copy, U].left(?@) -> T
+    @a
+
+  fun take[T: Copy, U](p: ?Pair[U, T]) -> U
+    p.left()
+
+  print(1)
+
+test "method bounds and Self", "5 6 a"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].twin(?@) -> Self
+    Bag(v: @v)
+
+  fun Bag[T: Copy].same(?@, o: ?Self) -> T
+    o.v
+
+  fun Bag[T: Copy].of(x: ?T) -> Self
+    Bag(v: x)
+
+  a = Bag(v: 5)
+  s = Bag(v: String("a"))
+  print(a.twin().v, a.same(?Bag(v: 6)), s.v)
+
+test "method bounds and recursion", "3 9"
+  # A bounded method that calls itself, at the same instance and through
+  # a second bounded method.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].down(?@, n: Int) -> T
+    return @v if n == 0
+    @down(n - 1)
+
+  fun Bag[T: Copy].ping(?@, n: Int) -> T
+    return @v if n == 0
+    @pong(n - 1)
+
+  fun Bag[T: Copy].pong(?@, n: Int) -> T
+    @ping(n)
+
+  print(Bag(v: 3).down(4), Bag(v: 9).ping(5))
+
+test "method bounds and calls between bounded methods", "2 2\na"
+  # The caller's bounds give the callee's, more or the same; an unbounded
+  # method is called from any.
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy + Print].show(?@) -> T
+    print(@n() + 1, @out())
+    @out()
+
+  s = Bag(v: String("a"))
+  _ = Bag(v: 2).show()
+  print(s.v) if s.n() == 1
+
+fail "method bounds and a call the caller's bounds do not give", "calls `Bag[T].out`, which needs `T: Copy`", errors: 1
+  # One bounded method calls another whose bound it does not state.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub Bag[T: Print].show(?@)
+    _ = @out()
+
+  print(1)
+
+fail "method bounds and a call from the type's own method", "`obj Bag[T]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`, or bound this method alone, `fun Bag[T: Copy].use_out`", errors: 1
+  obj Bag[T]
+    v: T
+
+    fun use_out(?@) -> Int
+      _ = @out()
+      1
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  print(1)
+
+test "method bounds at a nested instance of the type", "7 7 s"
+  # The method makes and calls its own type at another argument.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].wrap(?@) -> Bag[Bag[T]]
+    Bag(v: Bag(v: @v))
+
+  w = Bag(v: 7).wrap()
+  s = Bag(v: String("s"))
+  print(w.out().out(), w.v.out(), s.v)
+
+fail "method bounds at a nested instance the bound does not give", "`Bag[List[T]].out` needs `T: Copy`, and `List[T]` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].bad(?@) -> Int
+    b: Bag[List[T]] = Bag(v: List())
+    _ = b.out()
+    1
+
+  print(1)
+
+test "method bounds on an enum, and with the method's own parameter", "4 0 x 5"
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  fun Opt[T: Copy].or_else(?@, d: ?T) -> T
+    match @
+      .some(v) => v
+      .nothing => d
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].map[U](?@, f: fun(T) -> U) -> U
+    f(@v)
+
+  fun add_one(n: Int) -> Int
+    n + 1
+
+  o: Opt[Int] = .some(v: 4)
+  n: Opt[Int] = .nothing
+  s: Opt[String] = .some(v: String("x"))
+  match s
+    .some(v) => print(o.or_else(1), n.or_else(0), v, Bag(v: 4).map(add_one))
+    .nothing => pass
+
+test "method bounds with a closure over the parameter", "6 6"
+  # The closure's body has the method's bounds.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy + Owned].later(?@) -> *fun() -> T
+    v = @v
+    *|+v| v
+
+  fun Bag[T: Copy].now(?@) -> T
+    f = |?@| @v
+    f()
+
+  b = Bag(v: 6)
+  g = b.later()
+  print(g(), b.now())
+
+test "method bounds beside the type's own", "3\n3 3"
+  # The type's bounds and the method's are both the method's.
+  obj Bag[T: Print]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    print(@v)
+    @v
+
+  _ = Bag(v: 3).out()
+  print(Bag(v: 3).v, 3)
+
+fail "method bounds two of one name", "duplicate member `out` in `Bag`", errors: 1
+  # One name is one method: bounds never choose between two.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Clone].out(?@) -> T
+    +@v
+
+  print(1)
+
+test "method bounds by an API built on Copy", "2 a"
+  api Small: Copy
+    fun size(?@) -> Int
+
+  obj N: Small
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Small].twice(?@) -> Int
+    x = @v
+    y = @v
+    x.size() + y.size()
+
+  s = Bag(v: String("a"))
+  print(Bag(v: N(n: 1)).twice(), s.v)
+
+fail "method bounds by Copy meet no API on the header", "is declared under `T: Copy`", errors: 1
+  api Out
+    fun out(?@) -> Int
+
+  obj Bag[T]: Out
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> Int
+    1
+
+  print(1)
+
+fail "method bounds keep a view from outliving what it views", "cannot return a view of `t`", errors: 1
+  # `T: Copy` may be a view: the copy views what it did.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun lost() -> ?String
+    t = String("gone")
+    b = Bag(v: ?t)
+    ?b.out()
+
+  print(lost())

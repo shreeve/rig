@@ -69,12 +69,12 @@ pub fn noteTakeable(self: *Checker, e: Sexp, ty: TypeId) Error!void {
 
 /// The entries of the sets of what the type checker reported once
 /// (`SemContext.branch_views` to `m1_kept`, `stated_errors`,
-/// `owner_stated_errors`, `oversized`), which only grow but where a
+/// `oversized`), which only grow but where a
 /// check is taken back (`m1_kept` shrinks only in `checkSet`, never in
 /// a trial).
 fn reportedOnce(ctx: *const SemContext) usize {
     var n: usize = 0;
-    inline for (.{ &ctx.branch_views, &ctx.kept_reported, &ctx.m1_kept, &ctx.closures_reported, &ctx.closures_in_error, &ctx.uncaptured_reported, &ctx.stated_errors, &ctx.owner_stated_errors, &ctx.oversized }) |set| n += set.count();
+    inline for (.{ &ctx.branch_views, &ctx.kept_reported, &ctx.m1_kept, &ctx.closures_reported, &ctx.closures_in_error, &ctx.uncaptured_reported, &ctx.stated_errors, &ctx.oversized }) |set| n += set.count();
     return n;
 }
 
@@ -1009,7 +1009,6 @@ pub fn meetsTypeVar(self: *Checker, tv: TypeId, other: TypeId, req: Requirement)
 }
 
 pub fn require(self: *Checker, param: SymbolId, req: Requirement, pos: u32, op: []const u8) Error!void {
-    if (try decidedByOwnerBounds(self, param, req, pos)) return;
     var r: sema.GenericRequirement = .{ .param = param, .req = req, .pos = pos, .op = op };
     // What a method's body gives a task, or hides from the rules that
     // wait for one, is checked where the method is reached.
@@ -1040,26 +1039,8 @@ pub fn calledUnwritten(self: *Checker, pos: u32) bool {
     return sema.methodCalledUnwritten(self.ctx, self.nominal.sym, pos);
 }
 
-/// A requirement on a parameter that has the bounds of the method
-/// being checked (`sema.widenOwnerBounds`) is decided here, by those
-/// bounds and its type's, never left for the type's instances, which
-/// may not call the method. Copying, keeping, and crossing are the
-/// type's alone (`checkOwnerBounds`), so they are left as for any
-/// method of the type.
-pub fn decidedByOwnerBounds(self: *Checker, param: SymbolId, req: Requirement, pos: u32) Error!bool {
-    if (!sema.ownerWidened(self.ctx, param)) return false;
-    const api = GenericCheck.apiOf(req) orelse return false;
-    if (GenericCheck.ownershipApi(api)) return false;
-    if (!GenericCheck.boundsGive(self.ctx, self.ctx.symbols.items[param], req, api)) {
-        try GenericCheck.reportUnbounded(self.ctx, pos, param, api, try self.ctx.arena.allocator().print("{s}", .{req.describe()}));
-    }
-    return true;
-}
-
 /// What a method's own bounds (`fun Wrap[T: Print].show(?@)`) may add
-/// to its type's: none it names already, given or implied, and none of
-/// the facts of how a `T` is copied, kept, or crosses, which every
-/// method of the type shares and the type's bounds say.
+/// to its type's: none it names already, given or implied.
 pub fn checkOwnerBounds(self: *Checker, type_sym: SymbolId, node: Sexp, pos: u32, bounds: []const sema.OwnerBound) Error!void {
     const sym = self.ctx.symbols.items[type_sym];
     const tparams = sym.type_params orelse &.{};
@@ -1074,23 +1055,12 @@ pub fn checkOwnerBounds(self: *Checker, type_sym: SymbolId, node: Sexp, pos: u32
         const header = try boundedHeader(self, keyword, sym.name, tparams, std.math.maxInt(u32), "");
         var it = b.apis.iterator();
         while (it.next()) |api| {
-            if (GenericCheck.ownershipApi(api)) {
-                try self.err(pos, "`{s}.{s}` bounds `{s}` by `{s}`, which says how a `{s}` is copied, kept, or sent, the same in every method: bound the type, `{s}`", .{ sym.name, mname, param.name, @tagName(api), param.name, try boundedHeader(self, keyword, sym.name, tparams, b.param, @tagName(api)) });
-            } else if (has.contains(api)) {
+            if (has.contains(api)) {
                 try self.err(pos, "`{s}.{s}` repeats `{s}: {s}`, which `{s}` already gives: a method's bounds add to its type's", .{ sym.name, mname, param.name, @tagName(api), header });
             }
         }
         for (b.user_apis) |u| {
             const uname = try sema.apiName(self.ctx, u);
-            const builds = try sema.builtInSupers(self.ctx, &.{u});
-            var bit = builds.iterator();
-            const moves: ?sema.Api = while (bit.next()) |api| {
-                if (GenericCheck.ownershipApi(api)) break api;
-            } else null;
-            if (moves) |api| {
-                try self.err(pos, "`{s}.{s}` bounds `{s}` by `{s}`, which builds on `{s}`, which says how a `{s}` is copied, kept, or sent, the same in every method: bound the type, `{s}`", .{ sym.name, mname, param.name, uname, @tagName(api), param.name, try boundedHeader(self, keyword, sym.name, tparams, b.param, uname) });
-                continue;
-            }
             if (try sema.provides(self.ctx, try self.ctx.intern(.{ .type_var = self.ctx.ref(tparams[b.param]) }), u) != null) {
                 try self.err(pos, "`{s}.{s}` repeats `{s}: {s}`, which `{s}` already gives: a method's bounds add to its type's", .{ sym.name, mname, param.name, uname, header });
             }

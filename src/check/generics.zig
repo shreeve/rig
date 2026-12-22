@@ -906,16 +906,6 @@ pub fn boundsGive(ctx: *SemContext, sym: sema.Symbol, req: Requirement, api: sem
     return apis.contains(api) or (req == .ordered and apis.contains(.Num));
 }
 
-/// Whether `api` says how a value is copied, kept, or crosses to
-/// another task: a fact of a type's parts that every method of a generic
-/// type shares, never one a method's own bounds add.
-pub fn ownershipApi(api: sema.Api) bool {
-    return switch (api) {
-        .Copy, .Clone, .Owned, .Sends, .Syncs => true,
-        else => false,
-    };
-}
-
 /// The API that gives a body requirement `req` on a type parameter
 /// (docs/design/apis.md, "What a bound changes in a body"), or null for
 /// one each instance still decides with any bounds: a literal's fit, a

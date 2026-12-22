@@ -5491,13 +5491,14 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty))) orelse return skipCall(self, args);
     // The type's parameters are bound by the object self
     // reaches, through views, handles, and boxes, as the method was
     // found.
-    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)), sema.unwrapAccess(self.ctx, obj_ty), pos);
+    const recv = selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty));
+    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, recv.args, pos, false)) return skipCall(self, args);
+    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, try sema.methodSubst(self.ctx, resolved.field, resolved.module, selfArgs(self, obj_ty)))) orelse return skipCall(self, args);
+    try StdFormCheck.noteMethodTarget(self, resolved.field, resolved.owner_sym, resolved.module, recv, sema.unwrapAccess(self.ctx, obj_ty), pos);
     if (!try ViewCheck.meetsNeeds(self, resolved.field, resolved.nominal_sym, resolved.args, pos, args)) return skipCall(self, args);
-    if (!try ViewCheck.meetsOwnerBounds(self, resolved.field, resolved.owner_sym, resolved.module, selfArgs(self, sema.unwrapAccess(self.ctx, obj_ty)).args, pos, false)) return skipCall(self, args);
     if (sema.isGenericFn(self.ctx, resolved.fn_ty)) try StdFormCheck.noteCallee(self, f);
     const rest: FunctionType = .{
         .params = f.params[1..],

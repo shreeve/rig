@@ -2657,9 +2657,9 @@ fail "apis own method bounds repeated", "`Box.a` repeats `T: Shape`, which `obj 
 
   print(1)
 
-fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy`, which says how a `T` is copied, kept, or sent, the same in every method: bound the type, `obj Box[T: Copy]`", "`Box.d` bounds `T` by `Job`, which builds on `Sends`, which says how a `T` is copied, kept, or sent, the same in every method: bound the type, `obj Box[T: Job]`"
-  # Copying, keeping, and crossing are facts of the type's values, which
-  # every method shares: a method's bound names none of them.
+test "apis own method bounds of how a value moves", "1.0"
+  # Copying, keeping, and crossing are bounds as any other: `c` asks for
+  # `Copy` where it is called, and `Box[String]` is a type without it.
 
   api Job: Sends
     fun cost(?@) -> Int
@@ -2673,7 +2673,8 @@ fail "apis own method bounds of how a value moves", "`Box.c` bounds `T` by `Copy
   fun Box[T: Job].d(?@) -> Float
     1.0
 
-  print(1)
+  _ = Box(x: String("s"))
+  print(Box(x: 1).c())
 
 fail "apis own method bounds in the body", "7:10: `fun Pair[T: Print].same` compares `T`s with `==`: write `[T: Eq + Print]`"
   # A body under a bound does what its bounds name, as any bounded body.
