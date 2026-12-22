@@ -538,6 +538,7 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
         .strict = strict,
     };
     l.kinds.strict = strict;
+    l.kinds.strict_default = strict and c.owner.isKind(.api);
     var result: ItemCheck = .clean;
     l.run(.{ .name = "", .decl = c.decl, .owner = c.owner, .generic_owner = c.owner != .nil }) catch |err| switch (err) {
         error.Found => result = .{ .found = l.f.early.? },
@@ -3672,6 +3673,7 @@ const Lowerer = struct {
         };
         inner.kinds.generic = self.kinds.generic;
         inner.kinds.strict = self.kinds.strict;
+        inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);

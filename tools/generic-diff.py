@@ -32,9 +32,9 @@ function (or method) is refused for the same stores, or the wrapper's
 own call is refused at the copy's instance (`bf[?String]` cannot use
 `K = ?String`), or, for a copy refused only as it makes another
 generic's view instance (`inner[?String]`), at that one: the body
-leaves them to each call. The wrappers come before the program, so the
-instance check, which says an instance once, at its first call, says
-it at theirs.
+leaves them to each call. Each wrapper is checked alone, before the
+program, so the instance check, which says an instance once, at its
+first call, says it at the wrapper's.
 
 An API default method's body (one with a body in an `api`) is copied
 too, at each plain object of the file that provides the API and does
@@ -284,8 +284,10 @@ def defaults(lines):
                 for k, x in enumerate(body):
                     code, hash_, comment = x.partition("#") if '"' not in x else (x, "", "")
                     if k == 0:
-                        code = re.sub(r"\bfrom @", "from o", code)
-                        code = re.sub(r"(from [^#]*?)@", r"\1o", code)
+                        # The default's `from` names what `@` may give at
+                        # any type; the copy's result says only what its
+                        # body gives.
+                        code = re.sub(r"\s+from\s+[^#]*$", "", code)
                     code = re.sub(r"@(?=[A-Za-z_])", "o.", code)
                     code = code.replace("@", "o")
                     code = re.sub(r"\bSelf\b", t, code)
@@ -477,38 +479,33 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
     if not flagged:
         return ("refused" if refused else "accepted"), []
     # A copy refused for a store its generic body leaves to each call:
-    # the wrapper, at the same instance, is refused for the same. The
-    # wrappers come first, so that the instance check, which says an
-    # instance once, at its first call, says it at theirs.
-    wrapped = []
-    judged = []
-    for c, hit in flagged:
-        for w, h in units(c, hit):
-            at = None
-            if w:
-                at = (len(wrapped) + 1, len(wrapped) + len(w))
-                wrapped += w + [""]
-            judged.append((c, at, h))
-    werrs, _ = checked(rig, ws, wrapped + lines + [""], tail)
+    # the wrapper, at the same instance, is refused for the same. Each
+    # wrapper is checked alone, before the program, so the instance
+    # check, which says an instance once, at its first call, says it at
+    # the wrapper's.
     stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
     norm = lambda t: t.replace(" ", "")
     insts = lambda msgs: {norm(m.group(1)) for msg in msgs for m in [INSTANCE.search(msg)] if m}
     left = {}
-    for c, at, h in judged:
-        if werrs is not None and at:
-            said = [msg for ln, msg in werrs if at[0] <= ln <= at[1]]
-            if said and stores(m for _, m in h) <= stores(said):
-                continue
-            # The wrapper's own call refused at the copy's instance
-            # (`bf[?String]` cannot use `K = ?String`), or, where the
-            # copy is refused only as it makes another generic's view
-            # instance (`inner[?String]`), at that one.
-            by = insts(said)
-            if c["inst"] and norm(c["inst"]) in by:
-                continue
-            if all(INSTANCE.search(m) for _, m in h) and insts(m for _, m in h) <= by:
-                continue
-        left.setdefault(c["name"], []).extend(h)
+    for c, hit in flagged:
+        for w, h in units(c, hit):
+            if w:
+                werrs, _ = checked(rig, ws, w + [""] + lines + [""], tail)
+                if werrs is not None:
+                    said = [msg for ln, msg in werrs if 1 <= ln <= len(w)]
+                    if said and stores(m for _, m in h) <= stores(said):
+                        continue
+                    # The wrapper's own call refused at the copy's
+                    # instance (`bf[?String]` cannot use `K = ?String`),
+                    # or, where the copy is refused only as it makes
+                    # another generic's view instance (`inner[?String]`),
+                    # at that one.
+                    by = insts(said)
+                    if c["inst"] and norm(c["inst"]) in by:
+                        continue
+                    if all(INSTANCE.search(m) for _, m in h) and insts(m for _, m in h) <= by:
+                        continue
+            left.setdefault(c["name"], []).extend(h)
     if not left:
         return ("refused" if refused else "deferred"), []
     return "flag", sorted(left.items())
