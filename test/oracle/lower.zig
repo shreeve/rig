@@ -174,11 +174,13 @@ pub fn lowerUnit(a: std.mem.Allocator, m: *const lib.modules.Module, unit: Unit)
         .kinds = kinds.Kinds.init(a, m.sema, true),
         .planned = true,
         .module = m,
+        .may_defer = true,
     };
     l.run(unit) catch |err| switch (err) {
         error.Found => {},
         else => |e| return e,
     };
+    if (l.deferred) |why| if (!l.view_found) return abstain(why);
     try l.finish();
     return l.f;
 }
@@ -199,6 +201,8 @@ pub const Copies = enum { pending, none, some };
 /// `itemFinding`'s answers, by the body and the associated type.
 pub var item_memo: std.AutoHashMapUnmanaged(struct { u32, u32, sema.SymbolId }, ItemCheck) = .empty;
 pub const ItemCheck = union(enum) { pending, clean, unknown, found: core.Finding };
+/// `viewFinding`'s answers, by the body.
+pub var view_memo: std.AutoHashMapUnmanaged(struct { u32, u32 }, ItemCheck) = .empty;
 
 /// The parameters a function's `from` clause names (`-> T from a, b`),
 /// a bit each, read from the declaration in its module's IR: the
@@ -399,6 +403,24 @@ fn findDecl(m: *const lib.modules.Module, name: []const u8, pos: ?u32) ?Callee {
     return null;
 }
 
+/// The API default method declared at `pos` in module `m`, with its
+/// API as its owner.
+fn apiDefaultAt(m: *const lib.modules.Module, pos: u32) ?Callee {
+    if (m.ir == .nil) return null;
+    for (ir.Module.decls(m.ir)) |d0| {
+        const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+        if (!d.isKind(.api)) continue;
+        for (ir.rest(d, .members)) |c0| {
+            const c = if (c0.isKind(.@"pub")) ir.Pub.decl(c0) else c0;
+            if (!c.isKind(.fun) and !c.isKind(.sub)) continue;
+            const n = ir.get(c, .name);
+            if (n != .src or n.src.pos != pos or ir.get(c, .body) == .nil) continue;
+            return .{ .module = m, .decl = c, .owner = d };
+        }
+    }
+    return null;
+}
+
 /// Whether a generic body, and every generic body it calls at its own
 /// type parameters, never copies a value of a type parameter: the body
 /// lowers and checks clean in generic mode (SPEC "Generic bodies"). A
@@ -479,6 +501,60 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
     return result;
 }
 
+/// What a generic body does at an instance whose type arguments may
+/// hold views (a `?String`): lowered and checked again as such an
+/// instance (`Lowerer.strict`), where a value of a type parameter's type
+/// carries the loans of what it was made or stored from, as a `?String`
+/// does. `found` when that check finds a broken rule and the body's own
+/// check finds none: the body is right for an instance whose types own
+/// what they hold, and at this one may keep a view of memory that
+/// changes or ends (SPEC "Generic bodies"). This checks, rather than
+/// assumes, what the compiler's instance rules refuse (`requireCallable`:
+/// "the generic body holds as a `T` what a `?fun(?String) -> K` gives",
+/// "passes ... a view beside a write view of a `K` it holds"). `unknown`
+/// when either check abstains.
+fn viewFinding(a: std.mem.Allocator, c: Callee) Error!ItemCheck {
+    const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start };
+    if (view_memo.get(key)) |known| return if (known == .pending) .unknown else known;
+    try view_memo.put(a, key, .pending);
+    const plain = try bodyFinding(a, c, false);
+    const result: ItemCheck = if (plain != .clean) .unknown else try bodyFinding(a, c, true);
+    try view_memo.put(a, key, result);
+    return result;
+}
+
+/// The check of generic body `c` alone, as `viewFinding` runs it.
+fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
+    const saved_reason = abstain_reason;
+    defer abstain_reason = saved_reason;
+    var l: Lowerer = .{
+        .a = a,
+        .ctx = c.module.sema,
+        .parser = c.module.parser,
+        .src = c.module.source,
+        .kinds = kinds.Kinds.init(a, c.module.sema, true),
+        .planned = true,
+        .module = c.module,
+        .strict = strict,
+    };
+    l.kinds.strict = strict;
+    l.kinds.strict_default = strict and c.owner.isKind(.api);
+    var result: ItemCheck = .clean;
+    l.run(.{ .name = "", .decl = c.decl, .owner = c.owner, .generic_owner = c.owner != .nil }) catch |err| switch (err) {
+        error.Found => result = .{ .found = l.f.early.? },
+        error.Abstain => result = .unknown,
+        else => |x| return x,
+    };
+    if (result == .clean) if (l.f.early) |e| {
+        result = .{ .found = e };
+    };
+    if (result == .clean) {
+        try l.finish();
+        if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
+    }
+    return result;
+}
+
 const Lowerer = struct {
     a: std.mem.Allocator,
     ctx: *const sema.SemContext,
@@ -536,6 +612,18 @@ const Lowerer = struct {
     /// In a generic body: it copies a value whose type holds a type
     /// parameter somewhere, which an instance at an owner cannot allow.
     copies_t: bool = false,
+    /// Checking a generic body as an instance whose type parameters may
+    /// hold views (`viewFinding`): no store or made value is left to the
+    /// compiler's instance check (`typeVarOnly`, `typeVarHolds`), so a
+    /// `T` carries the loans of what it was made or stored from.
+    strict: bool = false,
+    /// A function's own check (`lowerUnit`) goes on past a generic
+    /// instance at a view, which it abstains on at the end (`deferred`)
+    /// unless the body's check as that instance found a broken rule
+    /// (`view_found`, `viewInstance`).
+    may_defer: bool = false,
+    deferred: ?[]const u8 = null,
+    view_found: bool = false,
     /// In a generic body: the generic functions it calls at its own type
     /// parameters, whose bodies its instances also run.
     t_calls: std.ArrayList(Callee) = .empty,
@@ -2879,10 +2967,11 @@ const Lowerer = struct {
             .clone => {
                 const operand = ir.Clone.operand(e);
                 const t = try self.temp(try self.typeOf(e), pos);
+                self.f.vars.items[t].made_t = true;
                 const p = try self.place(operand) orelse {
                     // `+mk()`: a new owner of what the temporary holds.
                     const m = try self.eval(operand, .read, null) orelse return abstain("a clone of a constant");
-                    try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(m), .def = t, .unpoint = self.isRef(self.f.vars.items[m].ty) });
+                    try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(m), .def = t, .unpoint = self.isRef(self.f.vars.items[m].ty), .made = try madeOfTypeVars(self, self.f.vars.items[t]) });
                     return t;
                 };
                 // `+x` reads `x` and makes a new owner of its value, part by
@@ -2891,7 +2980,7 @@ const Lowerer = struct {
                 // carries no loan on what `r` sees, and `+s` of a `?String` view
                 // makes a String that holds none.
                 const through = p.via != .own or self.isRef(p.ty) or sema.unwrapViews(self.ctx, p.ty) == self.ctx.types.string_view_id;
-                try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(p.root), .def = t, .unpoint = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write or p.under_write, .kind = .read } });
+                try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(p.root), .def = t, .unpoint = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write or p.under_write, .kind = .read }, .made = try madeOfTypeVars(self, self.f.vars.items[t]) });
                 return t;
             },
             .@"if", .block, .match, .@"??", .@"catch" => {
@@ -3270,7 +3359,7 @@ const Lowerer = struct {
         // (`v0.hv[1..]`), views what the field's view views (Core sentence
         // 4): it is a copy of that view too, not a view of the holder.
         const field_of_view = (k == .member and self.ctx.types.get(base.ty) == .read_view) or
-            (slice and base.field_of_view and self.declaresReadView(base.ty));
+            (slice and (base.field_of_view or try copiedThroughView(self, base, obj)) and self.declaresReadView(base.ty));
         return .{ .root = base.root, .path = path, .ty = try self.typeOf(e), .via = via, .slice = slice, .slice_of = if (slice) base.ty else 0, .carry = carry, .under_write = under_write, .handle = handle, .handle_at = handle_at, .cut = cut, .holder = holder, .holder_ty = holder_ty, .field_of_view = field_of_view };
     }
 
@@ -3330,7 +3419,7 @@ const Lowerer = struct {
         switch (kind) {
             // A field declared as a read view, reached through one, is a
             // copy of the view it holds (`storedCopy`).
-            .plain, .read_view => return try self.copyAs(p, p.ty, pos, storedCopy(p) and self.declaresReadView(p.ty)),
+            .plain, .read_view => return try self.copyAs(p, p.ty, pos, (storedCopy(p) and self.declaresReadView(p.ty)) or try copiedThroughView(self, p, e)),
             .write_view => {
                 // A write view read as its value copies what it reaches,
                 // a name, field, or element alike (Core s1, SPEC §7); a
@@ -3583,6 +3672,9 @@ const Lowerer = struct {
             .planned = self.planned,
         };
         inner.kinds.generic = self.kinds.generic;
+        inner.kinds.strict = self.kinds.strict;
+        inner.kinds.strict_default = self.kinds.strict_default;
+        inner.strict = self.strict;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
@@ -3611,7 +3703,7 @@ const Lowerer = struct {
         // to write, as a call's write arguments may (SPEC §11 "Captures";
         // what one call received it never stores there, as checked in
         // its body): those places hold the captures' loans from here on.
-        try self.emit(.{ .pos = pos, .what = .call, .reads = try self.one(t), .through = try self.one(t) });
+        try self.emit(.{ .pos = pos, .what = .call, .reads = try self.one(t), .through = try self.one(t), .caller_only = try closureCallerOnly(self, parts.items) });
         return t;
     }
 
@@ -4148,8 +4240,11 @@ const Lowerer = struct {
         const callee = self.ctx.calleeOf(e);
         const args = ir.Call.args(e);
         var reads: std.ArrayList(VarId) = .empty;
+        // The function value a call calls, read as a value (`callsOnly`).
+        var called: ?VarId = null;
         var moves: std.ArrayList(VarId) = .empty;
         var gains: std.ArrayList(VarId) = .empty;
+        var typed_gains = true;
         var uses: std.ArrayList(VarId) = .empty;
         var access: ?core.Access = null;
         var activation: ?core.LoanId = null;
@@ -4174,6 +4269,7 @@ const Lowerer = struct {
         // suits the instance is the instance's question (SPEC "Generic
         // bodies"), which the oracle does not answer.
         if (self.ctx.genericCallOf(e)) |gc| try self.genericCall(e, gc.type_args);
+        try self.defaultCall(e);
         try self.plainInstance(try self.typeOf(e));
 
         // A Cell or Signal made, or one a method stores into (Core s9).
@@ -4275,7 +4371,10 @@ const Lowerer = struct {
                         v
                     else
                         (try self.placeValue(self.rootPlace(v), .read, null, callee)).?;
-                    if (try self.callsOnly(v, try self.typeOf(e))) try uses.append(self.a, cv) else try reads.append(self.a, cv);
+                    if (try self.callsOnly(v, try self.typeOf(e))) try uses.append(self.a, cv) else {
+                        try reads.append(self.a, cv);
+                        called = cv;
+                    }
                 },
                 else => return abstain("an unusual callee"),
             };
@@ -4285,7 +4384,10 @@ const Lowerer = struct {
             const vf = self.fnTypeOf(try self.typeOf(callee)) orelse return abstain("an unusual callee");
             shapes = try self.shapesOf(self.ctx, vf.params);
             sig = .{ .ctx = self.ctx, .f = vf };
-            if (try self.callsOnly(v, try self.typeOf(e))) try uses.append(self.a, v) else try reads.append(self.a, v);
+            if (try self.callsOnly(v, try self.typeOf(e))) try uses.append(self.a, v) else {
+                try reads.append(self.a, v);
+                called = v;
+            }
         } else if (callee.isKind(.member)) {
             const obj = ir.Member.object(callee);
             const obj_sym: ?sema.Symbol = if (obj == .src) if (self.ctx.symbolOf(obj)) |id| self.ctx.symbols.items[id] else null else null;
@@ -4410,6 +4512,7 @@ const Lowerer = struct {
                         recv_place = p;
                         recv_deref = deref;
                         if (try self.storesViews(p)) try gains.append(self.a, p.root);
+                        typed_gains = typed_gains and try typeVarStores(self, p);
                         recv_root = p.root;
                         // Through a write view, the call may store into
                         // what that view sees (`!w[0].push(?t)`).
@@ -4540,6 +4643,7 @@ const Lowerer = struct {
                 // The call may store a view in what it was given a write
                 // view of (s6).
                 if (try self.storesViews(p)) try gains.append(self.a, p.root);
+                typed_gains = typed_gains and try typeVarStores(self, p);
                 continue;
             }
             const arg_how: How = if (all_read) .read else if (shape == .view) .view else .take;
@@ -4618,6 +4722,12 @@ const Lowerer = struct {
             if (!isArgVar(v, recv_vars.items, spans.items, reads.items, moves.items)) continue;
             if (std.mem.findScalar(VarId, kept.items, v) == null and std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
         };
+        if (sig == null and typed_gains and gains.items.len > 0) try untypedArgs(self, &no_store, recv_vars.items, spans.items, reads.items, moves.items);
+        // A function value stores what it captured only through what it
+        // captured to write (SPEC §11 "Captures"), which making it stored
+        // (`closure`), never in what its call is given: its call stores
+        // none of its own loans.
+        if (called) |cv| if (std.mem.findScalar(VarId, no_store.items, cv) == null) try no_store.append(self.a, cv);
         const rt = try self.typeOf(e);
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
@@ -4629,6 +4739,9 @@ const Lowerer = struct {
         };
         if (task_wait) if (result) |rv| {
             self.f.vars.items[rv].waited = true;
+        };
+        if (elem_from == null and taken == null) if (result) |rv| {
+            self.f.vars.items[rv].made_t = true;
         };
         // What the result carries, or each of several results (Core s7,
         // per result). A task keeps every loan its call was given, until
@@ -4652,8 +4765,13 @@ const Lowerer = struct {
         // `swap(!p, v)` is `t = <p; p = v` (Core §5): its result is
         // taken out of the place before the store, and carries what the
         // place's value held, no view of the place.
+        // What is taken out of a place whose type holds views only
+        // through type parameters (`swap(!lvl.ks, List())` of a
+        // `List[K]`) is as made (`madeOfTypeVars`): the caller's `T`s put
+        // it there, or a function value at an instance the compiler
+        // refuses (`generic.heldStore`).
         if (taken) |root| if (result) |r| {
-            try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(root), .def = r, .untake = true, .paths = swapped.items });
+            try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(root), .def = r, .untake = true, .paths = swapped.items, .made = try typeVarOnly(self, self.f.vars.items[r].ty) });
         };
         if (stored_value.items.len > 0) for (exchanged.items) |root| {
             try self.emit(.{ .pos = pos, .what = .assign, .reads = stored_value.items, .weak = root });
@@ -4668,6 +4786,7 @@ const Lowerer = struct {
             try self.emit(.{ .pos = pos, .what = .copy, .reads = try self.one(recv_held.?), .def = snap });
             held_at_call = snap;
         };
+        const made_result = if (elem_from == null and taken == null) if (result) |rv| try madeOfTypeVars(self, self.f.vars.items[rv]) else false else false;
         // A write view handed on lets the call store into what it sees.
         var through: std.ArrayList(VarId) = .empty;
         if (recv_view) |r| try through.append(self.a, r);
@@ -4685,6 +4804,8 @@ const Lowerer = struct {
             .loan = activation,
             .access = access,
             .gains = gains.items,
+            .caller_only = typed_gains and try callerOnly(self, gains.items, through.items),
+            .made = made_result,
             .through = through.items,
             .no_loans = cell_store,
             .no_result = if (narrowed) try self.withAll(whole.no_result, recv_vars.items) else whole.no_result,
@@ -4709,14 +4830,18 @@ const Lowerer = struct {
         // holds holds no views: each item views the table's own storage.
         // Any other result reached through a named write view (`first(?hw)`)
         // counts as a view of it, and keeps its write loan live (Core s7;
-        // `heldLoans`); one made for the call (`f(!xs)`) is no such view.
-        if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) {
-            for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
+        // `heldLoans`); one made for the call (`f(!xs)`) is no such view,
+        // and neither is a made value of type-parameter type
+        // (`madeOfTypeVars`), which carries what the views' places hold.
+        if (!made_result) {
+            if (result != null and (self.slicesOf(rt) or try self.walksOwnTable(e, rt))) {
+                for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+                    if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.ownLoans(result.?, v, pos);
+                };
+            } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
+                if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
             };
-        } else if (result) |r| if (self.f.vars.items[r].holds_views) for ([_][]const VarId{ reads.items, moves.items }) |g| for (g) |v| {
-            if (std.mem.findScalar(VarId, whole.no_result, v) == null) try self.heldLoans(r, v, pos);
-        };
+        }
         // A `from` that names paths of self (Core s7): the result carries
         // the loans self holds, and a loan on each path that is no read
         // view, not one on all of self.
@@ -4976,18 +5101,23 @@ const Lowerer = struct {
     /// for one reason is carried. A built-in's result carries every one.
     fn resultCarry(self: *Lowerer, reach: *kinds.Reach, sig: ?Sig, view: TypeId, recv_vars: []const VarId, spans: []const ArgSpan, reads: []const VarId, moves: []const VarId) Error!Carry {
         const sg = sig orelse return .{ .no_result = &.{}, .result_loan = true };
+        // Checked as an instance whose type parameters may be views
+        // (`strict`), a result of a type parameter's type may be any
+        // argument's view, as a `?String` result of a `?fun(?String) ->
+        // ?String` is.
+        const any = self.strict and sg.from == null and self.ctx.typeInfo(view).has_type_var;
         var carried: std.ArrayList(VarId) = .empty;
         var uncarried: std.ArrayList(VarId) = .empty;
         var result_loan = true;
         var by_paths = false;
         if (sg.receiver and sg.f.params.len > 0) {
-            const to = if (sg.from) |m| m & 1 != 0 else try reach.leads(sg.ctx, sg.f.params[0], view);
+            const to = if (sg.from) |m| m & 1 != 0 else any or try reach.leads(sg.ctx, sg.f.params[0], view);
             try (if (to) &carried else &uncarried).appendSlice(self.a, recv_vars);
             result_loan = to;
             by_paths = to and sg.paths.len > 0;
         }
         for (spans, 0..) |sp, si| {
-            const to = if (sp.param) |fi| (if (sg.from) |m| fi < 64 and m & (@as(u64, 1) << @intCast(fi)) != 0 else try reach.leads(sg.ctx, sg.f.params[fi], view)) else true;
+            const to = if (sp.param) |fi| (if (sg.from) |m| fi < 64 and m & (@as(u64, 1) << @intCast(fi)) != 0 else any or try reach.leads(sg.ctx, sg.f.params[fi], view)) else true;
             const r_end = if (si + 1 < spans.len) spans[si + 1].reads else reads.len;
             const m_end = if (si + 1 < spans.len) spans[si + 1].moves else moves.len;
             const into = if (to) &carried else &uncarried;
@@ -5201,10 +5331,34 @@ const Lowerer = struct {
             // place here holds what it views, since a generic body makes
             // a `T` only of a `T` (Core s7): a copy of one out of a List
             // carries what the element carries, never a loan on the List.
-            if (self.ctx.types.get(v.ty) == .type_var and kind.kind == .read_view) {
+            // Checked as an instance whose types may hold views
+            // (`strict`), a `T` a call made may view what the call was
+            // given (`mk(t)` of a `t: String`): it keeps a loan on a place
+            // of a type with no type parameter, and so does a `T` copied
+            // out of what such a call made (`mk(?t).k` of a `Pr[T]`, whose
+            // view field keeps the loan on `t`). A place whose type holds
+            // one (`h1: R[W[T]]`, a closure over `T`s) owns no memory a
+            // view `T` views at an instance of its own, so the loan stands
+            // for what that place holds, as for a copy, which carries
+            // only what the copied `T` carried.
+            if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
+                const made = self.strict;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    if (made and !self.ctx.typeInfo(l.ty).has_type_var) continue;
                     keep[vi * nl + li] = false;
+                }
+                continue;
+            }
+            // So does a value whose type holds a type parameter, checked
+            // as such an instance: a `T` in it views what it was made
+            // from, never a place of a type that holds a type parameter
+            // (`h1: R[W[T]]`, `g` over `T`s), whose loan stands for
+            // what that place holds (`closureCallerOnly` is off there).
+            if (self.strict and (info.holds_type_var or info.has_type_var) and !info.poison) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    if (self.ctx.typeInfo(l.ty).has_type_var) keep[vi * nl + li] = false;
                 }
                 continue;
             }
@@ -5300,8 +5454,67 @@ const Lowerer = struct {
         // where it is made.
         if (self.kinds.generic and self.ctx.typeInfo(t).has_type_var) return;
         if (self.ctx.types.get(t) == .ct_value) return;
-        if ((try self.kinds.of(t)).kind == .plain) return;
+        const info = try self.kinds.of(t);
+        if (info.kind == .plain) return;
+        if (info.holds_views and info.unsupported == null) return self.deferAbstain("a generic instance at an owner or a view");
         return abstain("a generic instance at an owner or a view");
+    }
+
+    /// Whether a type argument of call `e` that is no type parameter
+    /// gives one of the callee's associated types a type that may hold a
+    /// view (`itemOf`).
+    fn itemMayView(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!bool {
+        const gc = self.ctx.genericCallOf(e) orelse return false;
+        for (gc.params, 0..) |p, i| {
+            if (i >= type_args.len) break;
+            const t = type_args[i];
+            if (t == sema.type_invalid or self.ctx.typeInfo(t).has_type_var) continue;
+            const home = sema.homeOf(self.ctx, p);
+            for (home.symbols.items[p.sym].assoc) |a| {
+                const of = home.symbols.items[a].assoc_of orelse continue;
+                const item = (try self.itemOf(t, of)) orelse continue;
+                if ((try self.kinds.of(item.ty)).holds_views) return true;
+            }
+        }
+        return false;
+    }
+
+    /// A call that reaches an API's default at a type whose associated
+    /// type may hold a view (`d.dflt()` of a `Dv: Dm` with `Item =
+    /// ?String`, `sema.BodyReach`): a view instance for what the
+    /// default's body holds of that type, checked as one (`viewFinding`),
+    /// as a generic call's is.
+    fn defaultCall(self: *Lowerer, e: Sexp) Error!void {
+        const span = self.parser.span(e);
+        for (self.ctx.body_reaches.items) |r| {
+            if (r.site < span.start or r.site >= span.end or r.args.len != 1 or r.erase != null) continue;
+            const fm = moduleById(r.fun.module) orelse continue;
+            const c = apiDefaultAt(fm, r.fun.pos) orelse continue;
+            const api_sym = fm.sema.symbolOf(ir.Api.name(c.owner)) orelse continue;
+            const self_sym = (fm.sema.symbols.items[api_sym].type_params orelse continue)[0];
+            if (fm.sema != self.ctx) continue;
+            const views = for (self.ctx.symbols.items[self_sym].assoc) |a| {
+                const of = self.ctx.symbols.items[a].assoc_of orelse continue;
+                const item = (try self.itemOf(r.args[0], of)) orelse continue;
+                if ((try self.kinds.of(item.ty)).holds_views) break true;
+            } else false;
+            if (!views) continue;
+            switch (try viewFinding(self.a, c)) {
+                .clean, .pending => {},
+                .found => |x| {
+                    if (self.f.early == null) self.view_found = true;
+                    return self.found(x.rule, self.posOf(e), "at `{s}`, whose associated type may hold a view, the API's default breaks a rule ({s})", .{ try sema.formatTypeIn(self.ctx, self.a, r.recv), x.reason });
+                },
+                .unknown => try self.deferAbstain("an API default at a type whose associated type may hold a view"),
+            }
+        }
+    }
+
+    /// Abstain for `why`, or, in a function's own check, at its end
+    /// (`may_defer`).
+    fn deferAbstain(self: *Lowerer, why: []const u8) Error!void {
+        if (!self.may_defer) return abstain(why);
+        if (self.deferred == null) self.deferred = why;
     }
 
     /// A call of a generic function, checked by its signature at its
@@ -5313,6 +5526,18 @@ const Lowerer = struct {
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
         try self.boundFacts(e, type_args);
+        // An owner whose associated type may hold a view (`M = Mv` with
+        // `Item = ?String`) is a view instance for what the body holds of
+        // that type: checked as one (`viewFinding`), and where that check
+        // cannot answer, not answered here.
+        if (try self.itemMayView(e, type_args)) if (self.calleeDecl(e)) |c| switch (try viewFinding(self.a, c)) {
+            .clean, .pending => {},
+            .found => |x| {
+                if (self.f.early == null) self.view_found = true;
+                return self.found(x.rule, self.posOf(e), "at this instance, whose type may hold a view, the body breaks a rule ({s})", .{x.reason});
+            },
+            .unknown => try self.deferAbstain("a generic instance whose associated type may hold a view"),
+        };
         var owners = false;
         var own_params = false;
         for (type_args) |t| {
@@ -5327,7 +5552,10 @@ const Lowerer = struct {
             // does not show; the signature's types, read at a type
             // parameter as able to hold anything, carry them (Core s7).
             const task = sema.holdsCallLoans(self.ctx, t);
-            if (info.kind != .owning or (info.holds_views and !task) or info.unsupported != null or self.holdsCallable(t)) return abstain("a generic instance at a view");
+            if (info.kind != .owning or (info.holds_views and !task) or info.unsupported != null or self.holdsCallable(t)) {
+                if (info.holds_views and info.unsupported == null) if (self.calleeDecl(e)) |c| try self.viewInstance(e, c);
+                return self.deferAbstain("a generic instance at a view");
+            }
             owners = true;
         }
         if (!owners and !own_params) return;
@@ -5375,6 +5603,55 @@ const Lowerer = struct {
                 if (!item.views_base) continue;
                 return self.found(finding.rule, self.posOf(e), "the body holds an `{s}` past a change of its base, and at this instance it may view memory the base owns ({s})", .{ cctx.symbols.items[assoc].name, finding.reason });
             }
+        }
+    }
+
+    /// Method `mname` of a user generic type at `recv_ty`, a type
+    /// argument of which may hold a view (`viewInstance`); null for any
+    /// other.
+    fn viewMethod(self: *Lowerer, recv_ty: TypeId, mname: []const u8) Error!?Callee {
+        const pn = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, recv_ty))) {
+            .parameterized_nominal => |pn| pn,
+            else => return null,
+        };
+        if (sema.isBuiltinGeneric(self.ctx, pn.sym) or rigBuiltin(self.ctx, pn.sym)) return null;
+        const views = for (pn.args) |t| {
+            if (t == sema.type_invalid or self.ctx.types.get(t) == .ct_value) continue;
+            const info = try self.kinds.of(t);
+            if (info.holds_views and info.unsupported == null) break true;
+        } else false;
+        if (!views) return null;
+        const sym = sema.symbolAt(self.ctx, pn.sym).*;
+        const m = if (self.ctx.owns(pn.sym)) self.module orelse return null else moduleById(pn.sym.module_id) orelse return null;
+        if (m.ir == .nil) return null;
+        for (ir.Module.decls(m.ir)) |d0| {
+            const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+            if (!d.isKind(.generic_struct) and !d.isKind(.generic_enum)) continue;
+            const n = ir.get(d, .name);
+            if (n != .src or n.src.pos != sym.decl_pos) continue;
+            for (ir.rest(d, .members)) |mem0| {
+                const mem = if (mem0.isKind(.@"pub")) ir.Pub.decl(mem0) else mem0;
+                if (!mem.isKind(.fun) and !mem.isKind(.sub)) continue;
+                if (ir.get(mem, .body) == .nil) continue;
+                const mn = ir.get(mem, .name);
+                if (mn != .src or !std.mem.eql(u8, leafText(mn, m.source), mname)) continue;
+                return .{ .module = m, .decl = mem, .owner = d };
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /// A call of generic body `callee` at type arguments that may hold
+    /// views: a broken rule the body's check as such an instance finds
+    /// (`viewFinding`) is reported at the call.
+    fn viewInstance(self: *Lowerer, e: Sexp, callee: Callee) Error!void {
+        switch (try viewFinding(self.a, callee)) {
+            .found => |x| {
+                if (self.f.early == null) self.view_found = true;
+                return self.found(x.rule, self.posOf(e), "at this instance, whose type may hold a view, the body breaks a rule ({s})", .{x.reason});
+            },
+            else => {},
         }
     }
 
@@ -5643,7 +5920,11 @@ const Lowerer = struct {
             const mode: sema.SelfMode = if (obj.isKind(.write)) .write else if (obj.isKind(.move)) .value else .read;
             return .{ mode, .{ .ctx = self.ctx, .params = ft.function.params[1..], .full = ft.function, .builtin = false, .type_param = true } };
         }
-        try self.plainInstance(recv_ty);
+        self.plainInstance(recv_ty) catch |err| {
+            if (err == error.Abstain) if (try self.viewMethod(recv_ty, mname)) |c| try self.viewInstance(call_node, c);
+            return err;
+        };
+        if (self.deferred != null) if (try self.viewMethod(recv_ty, mname)) |c| try self.viewInstance(call_node, c);
         if (try self.selectArm(call_node, recv_ty, mname)) |arm| return arm;
         // `>ts` takes a set of tasks, as `>t` takes a task, and gives what
         // its tasks gave (SPEC "Sets of tasks"): a built-in's result,
@@ -5765,6 +6046,129 @@ fn sameErased(a: Sexp, b: Sexp) bool {
         .src => |x| b == .src and b.src.pos == x.pos,
         .list => |l| b == .list and b.list.ptr == l.ptr,
         else => false,
+    };
+}
+
+/// Whether a value read at place `p`, member path `e`, is a copy of views
+/// a holder reached through a read view holds (Core s7): each step a field
+/// of an object that copies, back to an object that is a read view
+/// (`k: H = r.h` of an `h: H` holding a `?String`, `r.h.hv`, and a slice
+/// of it), read through it alone (`Lowerer.storedCopy`'s conditions). Its pointer loans
+/// on the holder stand for what the holder holds (`core.Op.unpoint`), as
+/// for a field declared as a read view.
+fn copiedThroughView(self: *Lowerer, p: Place, e: Sexp) Error!bool {
+    if (p.via != .read or p.carry or p.under_write or p.handle) return false;
+    var m = e;
+    while (m.isKind(.member)) {
+        const obj = ir.get(m, .object);
+        const ot = try self.typeOf(obj);
+        if (self.ctx.types.get(ot) == .read_view) return true;
+        if (!(try self.kinds.of(ot)).kind.copies()) return false;
+        m = obj;
+    }
+    return false;
+}
+
+/// Whether `v` is a value the body made, a `+x` or a call's result,
+/// whose type holds views only through type parameters: a `T`, or a
+/// `List[N]` or a `Visit[R]` a call gives. It is a new owner of what it
+/// was made of, or for a `T` that is a view the same view, so it carries
+/// what the `T`s it was made of carry, never a loan on the place it was
+/// made from: a generic body makes a `T` only of a `T` (Core s7). Not a
+/// copy: a binding that sees a payload where it stands (`return v` of a
+/// `match lv.o` binding), and a copy of it, still point into that
+/// payload (g25, docs/history/records/2026-12/g25-generic-view-param.md).
+/// A callee given a view of a place here, or a
+/// view through a write view parameter, which the body may write while
+/// the value lives, makes one that views that place only at an instance
+/// whose type holds a view: the compiler requires each instance's to
+/// hold none there ("cannot use `T = ?String`: the generic body holds as
+/// a `T` what a `?fun(!P) -> ?String` gives when passed a view"), and
+/// this checker abstains on such an instance (`plainInstance`). Not an
+/// associated type's (`I.Item`), which may view its base at any instance
+/// (`itemInstance`). So as it
+/// is made each loan on a place here stands for what that place holds
+/// (`core.Op.made`); what is stored in it later carries its own loans.
+fn madeOfTypeVars(self: *Lowerer, v: core.Var) Error!bool {
+    return v.made_t and try typeVarOnly(self, v.ty);
+}
+
+/// Whether, in a generic body, a value of `ty` holds views only through
+/// type parameters, none an associated type (`madeOfTypeVars`).
+fn typeVarOnly(self: *Lowerer, ty: TypeId) Error!bool {
+    if (!self.kinds.generic or self.strict) return false;
+    const ti = self.ctx.typeInfo(ty);
+    if (self.ctx.types.get(ty) != .type_var and (!ti.has_type_var or ti.views.marked or ti.views.string_view or ti.views.write)) return false;
+    var reached: std.ArrayList(sema.SymbolId) = .empty;
+    try sema.reachedTypeVars(self.ctx, ty, &reached, self.a);
+    for (reached.items) |p| if (sema.symbolAt(self.ctx, self.ctx.ref(p)).assoc_of != null) return false;
+    return true;
+}
+
+/// Whether a call's store into place `p` is one a generic body leaves to
+/// the instance check (`core.Op.caller_only`): in a generic body, a place
+/// whose type holds views only through type parameters (`List[V]`, `V`),
+/// none of its own. What such a place holds is `T`s, and a `T` views only
+/// what the caller's `T`s viewed (a body makes a `T` only of a `T`), so
+/// the store carries the caller's loans. A callee that could put a view
+/// of a place here in it (`f: ?sub(?String, !V)` given `?s`) does so only
+/// at an instance whose `V` holds such a view, which the compiler rejects
+/// ("cannot use `V = List[?String]`: the generic body passes ...") and
+/// this checker abstains on (`plainInstance`); it does not model that
+/// instance check (g25, docs/history/records/2026-12/g25-generic-view-param.md).
+fn typeVarStores(self: *Lowerer, p: Place) Error!bool {
+    return typeVarHolds(self, p.ty);
+}
+
+/// Whether a call that stores into `gains` and through the write views
+/// `through` stores only where `typeVarStores` says: it stores somewhere,
+/// and each write view it stores through sees such a place.
+fn callerOnly(self: *Lowerer, gains: []const VarId, through: []const VarId) Error!bool {
+    if (gains.len == 0 and through.len == 0) return false;
+    for (through) |t| if (!try typeVarHolds(self, self.f.vars.items[t].ty)) return false;
+    return true;
+}
+
+/// Whether, in a generic body, a value of `ty0` (seen through a write
+/// view, or a slice's element) holds views only through type parameters.
+fn typeVarHolds(self: *Lowerer, ty0: TypeId) Error!bool {
+    if (!self.kinds.generic or self.strict) return false;
+    var ty = ty0;
+    if (self.ctx.types.get(ty) == .write_view) ty = try self.innerOf(ty);
+    if (self.ctx.types.get(ty) == .slice) ty = self.ctx.types.get(ty).slice.elem;
+    const ti = self.ctx.typeInfo(ty);
+    return ti.has_type_var and !ti.views.marked and !ti.views.string_view and !ti.views.write;
+}
+
+/// Whether a closure made in a generic body from captures `parts` stores
+/// only where `typeVarStores` says when called: each capture to write
+/// sees such a place, and one with none stores nowhere. Its calls may
+/// store a capture's loans only through what it captured to write (SPEC
+/// §11 "Captures"); a read capture of a write view's payload (`|?x|` of
+/// a `match !g` binding) carries that view's write loan, which is no
+/// capture to write.
+fn closureCallerOnly(self: *Lowerer, parts: []const VarId) Error!bool {
+    if (!self.kinds.generic or self.strict) return false;
+    for (parts) |v| {
+        const pv = self.f.vars.items[v];
+        if (pv.kind == .write_view and !try typeVarHolds(self, pv.ty)) return false;
+    }
+    return true;
+}
+
+/// Into `no_store`, a built-in's arguments whose type holds no type
+/// parameter, for a call that stores only where views come through type
+/// parameters (`typeVarStores`): such a place holds only `T`s, and a
+/// built-in stores there only what its signature gives as a `T`, so an
+/// argument of a view type of its own (`extend_from_bytes(s)` with
+/// `s: ?String`) is copied, not kept. A declared function, an API's
+/// method or a function value says what it keeps (`no_store`'s own
+/// list), and keeps that (`put[T: Sets](x: !T, t: ?String)`).
+fn untypedArgs(self: *Lowerer, no_store: *std.ArrayList(VarId), recv: []const VarId, spans: []const Lowerer.ArgSpan, reads: []const VarId, moves: []const VarId) Error!void {
+    for ([_][]const VarId{ reads, moves }) |g| for (g) |v| {
+        if (!Lowerer.isArgVar(v, recv, spans, reads, moves)) continue;
+        if (self.ctx.typeInfo(self.f.vars.items[v].ty).has_type_var) continue;
+        if (std.mem.findScalar(VarId, no_store.items, v) == null) try no_store.append(self.a, v);
     };
 }
 

@@ -43,7 +43,10 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
     for (self.plain_reqs.items[0..self.own_plain_reqs]) |r| {
         // A function value's requirement is no bound's: each instance,
         // or each call of the method, answers it (`checkCallables`).
-        if (r.item.len > 0 or r.callable != null) continue;
+        // So is a view a declared call keeps in the body's own value
+        // (`.kept`), as one a function value stores there is
+        // (`heldStore`).
+        if (r.item.len > 0 or r.callable != null or (r.view and r.home == .kept)) continue;
         const sym = ctx.symbols.items[r.param];
         if (!sema.checkedByBounds(sym)) continue;
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
@@ -183,6 +186,11 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
         if (!r.view) continue;
         if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
         const why = (try sema.objectLoanReason(ctx, self.arena(), arg)) orelse if (sema.holdsMarkedView(ctx, arg)) "a view keeps what it views read-only" else "a `?String` may view a String (a `Static` holds no view)";
+        if (r.home == .kept) {
+            try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body lets a call keep a view of memory it owns in a value of its own that holds `{s}`s, where it tracks no view, and {s}; use a `{s}` that owns what it holds", .{ shown, pname, try sema.formatTypeIn(ctx, self.arena(), arg), pname, why, pname });
+            try notes.noteIn(self, r.module_id, r.pos, "the call keeps the view here", .{});
+            return;
+        }
         try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body {s}, which holds no view, and {s}", .{ shown, pname, try sema.formatTypeIn(ctx, self.arena(), arg), try r.home.doing(self.arena(), pname), why });
         try notes.noteIn(self, r.module_id, r.pos, "`{s}` {s}", .{ pname, r.home.site() });
         return;
@@ -197,11 +205,14 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
 /// instance (`at_type`), a requirement a method's body makes is left
 /// to each call of the method (`checkMethodCalls`).
 pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, at_type: bool) Error!void {
-    if (!types.mayCarryLoan(self, arg)) return;
+    // An API method's result may hold a view though the argument holds
+    // none: `M = Mv` whose `Item` is a `?String`.
+    const carries = types.mayCarryLoan(self, arg);
     const on = reqsOf(self, param);
     for (on.list) |r0| {
         const r = on.on(self.sema, r0, param) orelse continue;
         if (r.callable == null) continue;
+        if (!carries and !r.api and !r.assoc) continue;
         if (at_type and r.method != null) continue;
         if (try callableRefuses(self, r, subst)) |inst| {
             try reportCallable(self, on.home, site, shown, r, arg, inst);
@@ -222,6 +233,7 @@ pub fn callableRefuses(self: *Checker, r: PlainRequirement, subst: sema.TypeSubs
     if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) return null;
     const inst = try sema.substituteType(interner, r.callable.?, subst);
     if (ctx.typeInfo(inst).has_type_var or sema.containsPoison(ctx, inst)) return null;
+    if (r.api) return if (sema.mayHoldView(ctx, inst)) inst else null;
     const f = sema.calledFn(ctx, inst) orelse return null;
     if (r.in_result) return if (sema.mayHoldView(ctx, f.returns)) inst else null;
     // The views it is passed, not the function values: what one of
@@ -245,7 +257,14 @@ pub fn reportCallable(self: *Checker, home: *const sema.SemContext, site: u32, s
     const pname = home.symbols.items[r.param].name;
     const aname = try sema.formatTypeIn(ctx, a, arg);
     const fname = try sema.formatTypeIn(ctx, a, inst);
-    if (r.in_result) {
+    if (r.api) {
+        try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `{s}` it is a `{s}`, which can hold the view; use a `{s}` whose method's result owns what it holds", .{ shown, pname, aname, aname, fname, pname });
+        try notes.noteIn(self, r.module_id, r.pos, "the method is passed the view here", .{});
+    } else if (r.assoc) {
+        // The argument holds no view; one of its associated types can.
+        try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body passes a `{s}` a view of memory it owns, and tracks no view in what the function value gives or writes, but at `{s}` that can hold the view; use a `{s}` whose associated types own what they hold", .{ shown, pname, aname, fname, aname, pname });
+        try notes.noteIn(self, r.module_id, r.pos, "the function value is passed the view here", .{});
+    } else if (r.in_result) {
         try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body holds as a `{s}` what a `{s}` gives when passed a view, and tracks no view in it, but a `{s}` can hold a view; use a `{s}` that owns what it holds", .{ shown, pname, aname, pname, fname, aname, pname });
         try notes.noteIn(self, r.module_id, r.pos, "the body holds the result as a `{s}` here", .{pname});
     } else {
@@ -265,23 +284,144 @@ pub fn requireCallable(self: *Checker, pos: u32, callable: TypeId, in_result: bo
     if (!ctx.typeInfo(callable).has_type_var) return;
     const f = sema.calledFn(ctx, callable) orelse return;
     var held: std.ArrayList(SymbolId) = .empty;
-    if (in_result) {
-        try sema.reachedTypeVars(ctx, f.returns, &held, self.arena());
+    // Each of several results (`-> (K, ?String)`), as one.
+    if (in_result) switch (ctx.types.get(f.returns)) {
+        .results => |parts| for (parts) |part| try sema.reachedTypeVars(ctx, part, &held, self.arena()),
+        else => try sema.reachedTypeVars(ctx, f.returns, &held, self.arena()),
     } else for (f.params) |pt| {
         if (types.carriesWriteView(self, pt)) try sema.reachedTypeVars(ctx, pt, &held, self.arena());
     }
-    for (held.items) |param| {
-        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = callable, .in_result = in_result, .method = self.method_pos };
+    for (held.items) |sym| {
+        // An associated type's instance is its base's (`M` of `M.Item`).
+        const of = ctx.symbols.items[sym].assoc_of;
+        const param = if (of) |o| o.base else sym;
+        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = callable, .in_result = in_result, .assoc = of != null, .method = self.method_pos };
         if (hasRequirement(self, req)) continue;
         try self.plain_reqs.append(self.gpa, req);
     }
 }
 
+/// `requireCallable` for a function value's result, held as a value of
+/// a type parameter's type, given `carried`: at once where it views
+/// memory the body owns, and where it views only what a write view
+/// parameter sees, at the body's end if the body writes through one
+/// (`requireWritten`): what it views changes only then.
+pub fn requireResult(self: *Checker, pos: u32, callable: TypeId, carried: state.Value) Error!void {
+    if (types.viewsOwned(self, carried)) return requireCallable(self, pos, callable, true);
+    try self.written_reqs.append(self.gpa, .{ .pos = pos, .callable = callable });
+}
+
+/// A call of a bound API method (`m.make(?t)`, `-> Item from s`) whose
+/// result `ty` carries a type parameter or an associated type the call
+/// makes (`sema.carriesUnownedParam`), given `carried`: the body tracks
+/// no view in it, so each instance's must hold none. At once where it
+/// views memory the body owns; where it views only what a write view
+/// parameter sees, at the body's end if the body writes through one
+/// (`requireWritten`), as for a function value's result.
+pub fn requireApiResult(self: *Checker, pos: u32, ty: TypeId, carried: state.Value) Error!void {
+    if (types.viewsOwned(self, carried)) return requireApiNow(self, pos, ty);
+    try self.written_reqs.append(self.gpa, .{ .pos = pos, .callable = ty, .api = true });
+}
+
+/// `requireApiResult`'s requirement, on each type parameter whose
+/// instance gives `ty`: an associated type's base (`M` of `M.Item`), or
+/// the parameter itself.
+pub fn requireApiNow(self: *Checker, pos: u32, ty: TypeId) Error!void {
+    const ctx = self.sema;
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    var held: std.ArrayList(SymbolId) = .empty;
+    switch (ctx.types.get(ty)) {
+        .results => |parts| for (parts) |part| try sema.reachedTypeVars(ctx, part, &held, self.arena()),
+        else => try sema.reachedTypeVars(ctx, ty, &held, self.arena()),
+    }
+    for (held.items) |sym| {
+        const param = if (ctx.symbols.items[sym].assoc_of) |of| of.base else sym;
+        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = ty, .in_result = true, .api = true, .method = self.method_pos };
+        if (hasRequirement(self, req)) continue;
+        try self.plain_reqs.append(self.gpa, req);
+    }
+}
+
+/// At the end of a body (a function's or a closure's), what its
+/// `requireResult` and `heldStore` calls deferred: required if it
+/// writes through a write view parameter anywhere.
+pub fn requireWritten(self: *Checker) Error!void {
+    const start = self.func.written_reqs_start;
+    // A closure's are the enclosing body's too, whose write view
+    // parameters its captures may view (`|?w, ?f| f(w)`), if it writes
+    // none of its own: they wait for that body's end.
+    if (!self.func.writes_param and self.func.in_closure) return;
+    defer self.written_reqs.shrinkRetainingCapacity(start);
+    if (!self.func.writes_param) return;
+    for (self.written_reqs.items[start..]) |r| {
+        if (r.api) try requireApiNow(self, r.pos, r.callable) else try requireCallable(self, r.pos, r.callable, r.in_result);
+    }
+}
+
 pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
     for (self.plain_reqs.items) |r| {
-        if (r.param == req.param and r.pos == req.pos and r.callable == req.callable and r.in_result == req.in_result and r.method == req.method and r.module_id == 0) return true;
+        if (r.param == req.param and r.pos == req.pos and r.callable == req.callable and r.in_result == req.in_result and r.api == req.api and r.assoc == req.assoc and r.method == req.method and r.module_id == 0) return true;
     }
     return false;
+}
+
+/// Whether an API of `home` declares a method at `pos`: a body there
+/// is the API's default.
+fn apiMethodAt(home: *const sema.SemContext, pos: u32) bool {
+    for (home.symbols.items) |s| {
+        if (s.kind != .api) continue;
+        for (s.fields orelse &.{}) |f| if (f.is_method and f.decl_pos == pos) return true;
+    }
+    return false;
+}
+
+/// What an API's default body requires of its `Self` (`@make(?t)` with
+/// `-> Item from s`, held as an `Item`): the type the program reaches
+/// the default on (`sema.BodyReach`) answers it with its own associated
+/// types (`Item = ?String` refuses), at the call. One a generic body
+/// reaches on its own parameters (`m.dflt()` of an `M: Dm`) is required
+/// of that body in turn, at its instances.
+pub fn checkDefaults(self: *Checker) Error!void {
+    const ctx = self.sema;
+    var reported: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    defer reported.deinit(self.gpa);
+    for ([_][]const sema.BodyReach{ ctx.body_reaches.items, ctx.generic_reaches.items }) |reaches| for (reaches) |reach| {
+        const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
+        const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
+        // The body's own walk adds to `plain_reqs` as it goes.
+        const count = if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len;
+        var ri: usize = 0;
+        while (ri < count) : (ri += 1) {
+            var r = if (home == ctx) self.plain_reqs.items[ri] else home.plainReqs()[ri];
+            if (!r.api and !r.assoc) continue;
+            const m = r.method orelse continue;
+            const module = if (r.module_id == 0) home.module_id else r.module_id;
+            if (m != reach.fun.pos or module != reach.fun.module) continue;
+            // A generic type's own method is `checkMethodCalls`'s.
+            if (!apiMethodAt(home, reach.fun.pos)) break;
+            if (home != ctx and r.module_id == 0) r.module_id = home.module_id;
+            _ = subst.lookup(home.ref(r.param)) orelse continue;
+            const inst = try sema.substituteType(self.interner, r.callable.?, subst);
+            if (sema.containsPoison(ctx, inst)) continue;
+            if (ctx.typeInfo(inst).has_type_var) {
+                // The reaching body's own parameters: its instances answer.
+                const saved = self.method_pos;
+                defer self.method_pos = saved;
+                self.method_pos = null;
+                if (r.api) try requireApiNow(self, reach.site, inst) else try requireCallable(self, reach.site, inst, r.in_result);
+                continue;
+            }
+            if (reported.contains(reach.site)) continue;
+            if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
+            if (try callableRefuses(self, r, subst)) |at| {
+                try reported.put(self.gpa, reach.site, {});
+                const a = self.arena();
+                const tname = try sema.formatTypeIn(ctx, a, reach.recv);
+                try notes.err(self, reach.site, "`{s}.{s}` is an API's default here, which holds what a call gives when passed a view of memory it owns, and tracks no view in it, but at `{s}` that is a `{s}`, which can hold the view; give `{s}` its own `{s}`, or associated types that own what they hold", .{ tname, reach.method, tname, try sema.formatTypeIn(ctx, a, at), tname, reach.method });
+                try notes.noteIn(self, r.module_id, r.pos, "the default's call is passed the view here", .{});
+            }
+        }
+    };
 }
 
 /// Each call of a method of a generic type (`method_calls`) meets what
@@ -327,14 +467,14 @@ pub fn checkMethodCalls(self: *Checker) Error!void {
                     defer self.method_pos = saved;
                     self.method_pos = mc.scope;
                     const before = self.plain_reqs.items.len;
-                    try requireCallable(self, mc.pos, inst, r.in_result);
+                    if (r.api) try requireApiNow(self, mc.pos, inst) else try requireCallable(self, mc.pos, inst, r.in_result);
                     if (self.plain_reqs.items.len > before) {
                         changed = true;
                         changed_at = mc.pos;
                     }
                     continue;
                 }
-                if (!types.mayCarryLoan(self, arg)) continue;
+                if (!r.api and !r.assoc and !types.mayCarryLoan(self, arg)) continue;
                 if (reported.contains(mc.pos)) continue;
                 if (try callableRefuses(self, r, subst)) |at| {
                     try reported.put(self.gpa, mc.pos, {});
@@ -530,8 +670,23 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
         };
         try heldStore(self, id, stored, true);
         var out: std.ArrayList(Loan) = .empty;
-        for (stored.loans) |l| if (l.root != id and !origins.isLocalLoan(self, l)) try out.append(self.arena(), l);
+        var locals: std.ArrayList(VarId) = .empty;
+        for (stored.loans) |l| if (l.root != id) {
+            if (!origins.isLocalLoan(self, l)) try out.append(self.arena(), l) else try locals.append(self.arena(), l.root);
+        };
         origins.recordStore(self, id, out.items, pos);
+        // A local stored here may hold a view of a parameter, through any
+        // number of locals (`h = R(r: mk)`): a `T` read out of it is
+        // read out of that parameter (`taintHeld`), so the parameter is
+        // stored here too. A closure made with a write capture of `id`
+        // stores each other capture's value here (`walkLambda`), so
+        // `|!dst, ?h| !dst.push(h.r.v)` stores `mk` in `dst`.
+        if (locals.items.len > 0) {
+            const held = heldParams(self, locals.items);
+            for (self.vars.items, 0..) |v, p| if (v.kind == .param and p != id and !(self.func.in_closure and p < self.func.closure_base)) if (v.param_index) |i| {
+                if (held & sema.paramBit(i) != 0) origins.recordParamStore(self, id, i, pos);
+            };
+        }
         return;
     }
     // A value of a type parameter's type this body owns: it tracks no
@@ -544,6 +699,14 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
     };
     if (c.ref == .none) {
         try heldStore(self, id, stored, false);
+        // A declared callee that keeps a view of memory the body owns in
+        // it (`rn.go(prep, !ks, ?g)` with `keeps g`, `g = |?t| t`): the
+        // body tracks no view there, so each instance's must hold none,
+        // as for a function value's store (`heldStore`).
+        if (self.held_store == null and !self.capturing) for (stored.loans) |l| if (l.root != id and types.ownsLoan(self, l, 0)) {
+            try requireNoView(self, pos, types.pointee(self, c.ty) orelse c.ty, .kept);
+            break;
+        };
         // What a value of the body's takes reaches a value of the type
         // parameter's type in it, as a value of that type does
         // (`taintGeneric`): a closure's capture stored in a captured
@@ -561,7 +724,9 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
 /// write argument's own and is on memory the body owns (for a view
 /// parameter `id`, the parameter itself or a value of the body's),
 /// each instance's type of the function value must keep none there
-/// (`requireCallable`), as for any other loan not on a parameter. A
+/// (`requireCallable`), as for any other loan not on a parameter. One
+/// on what a write view parameter sees is required so if the body
+/// writes through one (`requireWritten`), as for a result. A
 /// loan on another view parameter stays tracked, as any view is: a
 /// view parameter `id` records it
 /// (`recordStore`), and a value of the body's carries it as a value
@@ -570,8 +735,19 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
 pub fn heldStore(self: *Checker, id: VarId, stored: Value, viewed: bool) Error!void {
     const hs = self.held_store orelse return;
     var required = false;
+    var deferred = false;
     for (stored.loans) |l| {
         if (containsLoan(hs.own, l)) continue;
+        // A view of what a write view parameter sees (`prep(!ks,
+        // ?w.name)`), which the body may change while the value it is
+        // put in lives (`w.name = …`): required at the body's end if it
+        // writes through one (`requireWritten`), as for a result.
+        if (l.root != id and !types.ownsLoan(self, l, 0) and types.viewsOwnedOrWritten(self, .{ .loans = &.{l} })) {
+            if (!deferred) try self.written_reqs.append(self.gpa, .{ .pos = hs.pos, .callable = hs.callable, .in_result = false });
+            deferred = true;
+            if (origins.paramOf(self, l)) |i| self.func.generic |= sema.paramBit(i);
+            continue;
+        }
         if (viewed) {
             if (l.root != id and !origins.isLocalLoan(self, l)) continue;
         } else if (!types.ownsLoan(self, l, 0)) if (origins.paramOf(self, l)) |i| {
@@ -633,19 +809,178 @@ pub fn taintGeneric(self: *Checker, ty: ?TypeId, v: Value) void {
 
 /// The parameters `loans` are on, but for var `into`'s own, may be
 /// returned or stored wherever a value of a type parameter's type is
-/// (`taintGeneric`).
+/// (`taintGeneric`); so may a parameter a local a loan is on views,
+/// through any chain of locals (`taintHeld`).
 fn taintLoans(self: *Checker, loans: []const Loan, into: ?VarId) void {
-    for (loans) |l| if (l.root != into) if (origins.paramOf(self, l)) |i| {
-        self.func.generic |= sema.paramBit(i);
-        if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
+    for (loans) |l| if (l.root != into) {
+        if (origins.paramOf(self, l)) |i| taintParam(self, l, i) else taintHeld(self, l.root);
     };
 }
 
+/// Parameter `i`, which loan `l` is on, may be returned or stored
+/// wherever a value of a type parameter's type is; for self, where the
+/// loan is past the paths a method's `from @a.b` names, it is noted,
+/// unless the loan is what a by-value parameter holds (`heldByValue`),
+/// which stands for its whole value.
+fn taintParam(self: *Checker, l: Loan, i: u8) void {
+    self.func.generic |= sema.paramBit(i);
+    if (heldByValue(self, l)) return;
+    if (self.func.generic_self_path == null and origins.isSelfVar(self, l.root) and !origins.withinSelfPaths(self, l.path)) self.func.generic_self_path = .{ .path = l.path, .at = l.pos };
+}
+
+/// A value of a type parameter's type read through a view of local
+/// `root` is read out of what `root` holds: each parameter that `root`
+/// views, itself or through the locals its loans are on, any number of
+/// them (`o = R(r: ?mk)`, then `deep(?o)`), may be returned or stored
+/// wherever such a value is (Core sentence 7). Where the walk cannot be
+/// made, every parameter is.
+fn taintHeld(self: *Checker, root: VarId) void {
+    const Taint = struct {
+        c: *Checker,
+        fn param(t: @This(), h: Loan, i: u8) void {
+            taintParam(t.c, h, i);
+        }
+    };
+    if (!walkHeld(self, &.{root}, Taint{ .c = self })) taintEveryParam(self);
+}
+
+/// The one walk of what locals hold (`taintHeld`, `heldParams`): from
+/// `roots`, each local once, through the loans each one's flow holds,
+/// calling `visit.param` for each loan on a parameter. False where the
+/// walk could not be made (out of memory), which each caller answers
+/// by taking every parameter.
+fn walkHeld(self: *Checker, roots: []const VarId, visit: anytype) bool {
+    const n = self.vars.items.len;
+    const a = self.arena();
+    var seen = std.DynamicBitSetUnmanaged.initEmpty(a, n) catch return false;
+    var work: std.ArrayList(VarId) = .empty;
+    for (roots) |r| if (r < n and !seen.isSet(r)) {
+        seen.set(r);
+        work.append(a, r) catch return false;
+    };
+    while (work.pop()) |id| {
+        if (id >= self.flows.items.len) continue;
+        for (self.flows.items[id].loans) |h| {
+            if (h.root >= n or seen.isSet(h.root)) continue;
+            if (origins.paramOf(self, h)) |i| {
+                visit.param(h, i);
+                continue;
+            }
+            seen.set(h.root);
+            work.append(a, h.root) catch return false;
+        }
+    }
+    return true;
+}
+
+/// The parameters the locals `roots` view, through any number of locals
+/// (`walkHeld`); all of them where the walk cannot be made.
+fn heldParams(self: *Checker, roots: []const VarId) sema.ParamMask {
+    var mask: sema.ParamMask = 0;
+    const Collect = struct {
+        m: *sema.ParamMask,
+        fn param(c: @This(), _: Loan, i: u8) void {
+            c.m.* |= sema.paramBit(i);
+        }
+    };
+    if (!walkHeld(self, roots, Collect{ .m = &mask })) return ~@as(sema.ParamMask, 0);
+    return mask;
+}
+
+/// The second fix for a clause that leaves out parameter `param`,
+/// whose views reach a returned or stored value of type `dest` only
+/// through a type parameter: bounding that parameter `Owned`, which
+/// holds only where no instance is a view, so the hint says so (SPEC
+/// "Generic bodies": with `T: Owned` neither counts). Null unless
+/// exactly one such parameter is reached by both `param`'s type and
+/// `dest` (`p: ?Pair[A, B]` returned as `p.second: B` names `B`, never
+/// `A`), so that following the hint compiles.
+pub fn ownedAlternative(self: *Checker, param: Sexp, dest: ?TypeId) Error!?[]const u8 {
+    const ctx = self.sema;
+    const pn = sema.paramNameNode(param) orelse return null;
+    const from_ty = types.symType(self, pn) orelse return null;
+    const to_ty = dest orelse return null;
+    var from: std.ArrayList(sema.SymbolId) = .empty;
+    var to: std.ArrayList(sema.SymbolId) = .empty;
+    try sema.reachedTypeVars(ctx, from_ty, &from, self.arena());
+    try sema.reachedTypeVars(ctx, to_ty, &to, self.arena());
+    var found: ?sema.Symbol = null;
+    for (to.items) |id| {
+        if (std.mem.findScalar(sema.SymbolId, from.items, id) == null) continue;
+        const sym = sema.symbolAt(ctx, ctx.ref(id)).*;
+        if (sym.flags.set_param or sema.boundOwned(ctx, sym)) continue;
+        if (found != null) return null;
+        found = sym;
+    }
+    const sym = found orelse return null;
+    const bounds = try sema.formatBounds(ctx, self.arena(), sym, .Owned);
+    return try std.fmt.allocPrint(self.arena(), "; or, if `{s}` never holds a view, add `Owned` to its bounds: `[{s}: {s}]`", .{ sym.name, sym.name, bounds });
+}
+
+/// `taintHeld` with no walk: every parameter.
+fn taintEveryParam(self: *Checker) void {
+    for (self.vars.items, 0..) |v, id| if (v.kind == .param and !(self.func.in_closure and id < self.func.closure_base)) if (v.param_index) |i| {
+        self.func.generic |= sema.paramBit(i);
+    };
+}
+
+/// The value of var `id`, a parameter taken by value of a type that
+/// holds a type parameter, which may hold views in an instance: an
+/// external loan on itself (`heldByValue`), as one whose type may carry a
+/// loan holds from its binding (`transfer.bindParam`). A parameter is
+/// never assigned, so that is all it holds.
+pub fn paramHeld(self: *Checker, id: VarId) Value {
+    const loans = self.arena().alloc(Loan, 1) catch {
+        if (self.vars.items[id].param_index) |i| self.func.generic |= sema.paramBit(i);
+        return .{};
+    };
+    loans[0] = .{ .root = id, .kind = .read, .pos = self.vars.items[id].decl, .ext = true };
+    return .{ .loans = loans };
+}
+
+/// Whether `l` is what a parameter taken by value, of a type that holds
+/// a type parameter, holds from its caller (`paramHeld`): an
+/// external loan on the parameter, which goes where the parameter's value
+/// goes, and is taken where a value of a type parameter's type is read
+/// out of what holds it (`genericValue`, `taintGeneric`), not where the
+/// value only moves (`l = <mk`).
+pub fn heldByValue(self: *const Checker, l: Loan) bool {
+    if (!l.ext or l.root >= self.vars.items.len) return false;
+    const v = self.vars.items[l.root];
+    return v.kind == .param and v.ref == .none and genericType(self, v.ty);
+}
+
+/// The value of a var of a type that holds a type parameter
+/// (`genericType`), whose `loans` are its flow's: what its binding views
+/// (a match payload's view of the matched value) is taken here
+/// (`taintGeneric`), and what a parameter taken by value holds
+/// (`heldByValue`) goes on with the value.
+pub fn genericValue(self: *Checker, loans: []const Loan) Value {
+    var held: usize = 0;
+    for (loans) |l| {
+        if (heldByValue(self, l)) held += 1 else taintLoans(self, &.{l}, null);
+    }
+    if (held == 0) return .{};
+    if (held == loans.len) return .{ .loans = loans };
+    const out = self.arena().alloc(Loan, held) catch {
+        taintLoans(self, loans, null);
+        return .{};
+    };
+    var i: usize = 0;
+    for (loans) |l| if (heldByValue(self, l)) {
+        out[i] = l;
+        i += 1;
+    };
+    return .{ .loans = out };
+}
+
 /// No loans, for a value of `ty` that carries none, after `v`'s reach
-/// it (`taintGeneric`).
+/// it (`taintGeneric`), but for what a parameter taken by value holds
+/// (`heldByValue`), which a name the value is bound or assigned to keeps
+/// (`l = <mk`): it is taken where something is read out of that name.
 pub fn taintedNone(self: *Checker, ty: ?TypeId, v: Value) []const Loan {
-    taintGeneric(self, ty, v);
-    return &.{};
+    if (v.loans.len == 0 or !genericType(self, ty)) return &.{};
+    return genericValue(self, v.loans).loans;
 }
 
 /// The body stores, at `pos`, a value whose type mentions a type

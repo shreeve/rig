@@ -78,6 +78,12 @@ pub const Kinds = struct {
     /// the body for; each instance is checked against what the body
     /// does with it.
     generic: bool = false,
+    /// A generic body checked as at an instance whose types may hold
+    /// views (`Lowerer.strict`).
+    strict: bool = false,
+    /// An API's default body checked as at a type whose associated
+    /// type may hold a view (`Lowerer.defaultCall`).
+    strict_default: bool = false,
     /// In a generic body checked as at an instance whose associated type
     /// `item` (`S.Item`) may view memory its base owns: a value of a type
     /// that reaches it, `S.Item?` and `List[S.Item]` among them, may
@@ -134,6 +140,27 @@ pub const Kinds = struct {
         return info;
     }
 
+    /// Whether `ty` reaches a type parameter, not narrowed, whose bounds
+    /// let an instance be or hold a view: one without `Owned` that is no
+    /// associated type.
+    fn reachesViewVar(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!bool {
+        if (!self.ctx.typeInfo(ty).has_type_var) return false;
+        var reached: std.ArrayList(sema.SymbolId) = .empty;
+        defer reached.deinit(self.a);
+        try sema.reachedTypeVars(self.ctx, ty, &reached, self.a);
+        for (reached.items) |p| {
+            if (std.mem.findScalar(sema.SymbolId, self.narrowed.items, p) != null) continue;
+            const sym = sema.symbolAt(self.ctx, self.ctx.ref(p));
+            // An associated type's value views its base only at an
+            // instance whose associated type may (`item`); in an API's
+            // default checked as at such a type (`strict_default`),
+            // anything, as a type parameter's may.
+            if ((sym.assoc_of != null and !self.strict_default) or sema.boundOwned(self.ctx, sym.*)) continue;
+            return true;
+        }
+        return false;
+    }
+
     fn ofType(self: *Kinds, ty: TypeId) std.mem.Allocator.Error!Info {
         const ctx = self.ctx;
         if (callableInfo(ctx, ty)) |info| return info;
@@ -162,7 +189,10 @@ pub const Kinds = struct {
                     const copy = bounds.contains(.Copy);
                     // An associated type's value views its base only at
                     // an instance whose associated type may (`item`).
-                    const owned = bounds.contains(.Owned) or sema.symbolAt(ctx, sym).assoc_of != null;
+                    // Checked as an instance whose types may hold views
+                    // (`strict`), one may hold a view of anything, as a
+                    // type parameter's does (`M.Item = ?String`).
+                    const owned = bounds.contains(.Owned) or (!self.strict and sema.symbolAt(ctx, sym).assoc_of != null);
                     return .{
                         .kind = if (!copy) .owning else if (owned) .plain else .read_view,
                         .holds_views = !owned,
@@ -202,10 +232,15 @@ pub const Kinds = struct {
             else
                 .plain,
         };
+        // In a generic body a value reaching a type parameter that may
+        // be a view holds what that parameter's instance views: a `T`
+        // read through any view of it carries that view's loans (Core
+        // s7; docs/history/records/2026-12/g25-generic-view-param.md).
+        const typed_views = self.generic and !narrowed and kind != .plain and try self.reachesViewVar(ty);
         const info: Info = .{
             .kind = kind,
-            .holds_views = ti.views.marked or ti.views.string_view,
-            .holds_pointers = ti.views.marked,
+            .holds_views = ti.views.marked or ti.views.string_view or typed_views,
+            .holds_pointers = ti.views.marked or typed_views,
             .holds_writes = ti.views.write,
             .drop_reads = scan.drop_body and kind == .owning,
             .unsupported = if (ti.poison) "a type with an error" else scan.unsupported,

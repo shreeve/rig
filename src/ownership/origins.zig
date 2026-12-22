@@ -162,7 +162,9 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 /// carries of `obj`, the value of that view. A field declared as a read
 /// view (`?T`, `[]T`, `?String`, or an optional of one, `viewFieldOfView`)
 /// holds a copy of a view, which counts as that view, not as a view of
-/// its holder (Core sentence 7).
+/// its holder (Core sentence 7); so does a field whose value copies, read
+/// as a value (`k: H = r.h` of an `h: H` that holds a `?String`): its
+/// views are copies of views the holder holds (`copiedThroughView`).
 ///
 /// Each read loan of `obj` on a var of this function is on a value that
 /// may hold what the view views (`carry`). Any view stored in that value's
@@ -173,7 +175,7 @@ pub fn throughReadView(self: *const Checker, e: Sexp) bool {
 /// A loan the field is not read through (on the caller's value, a write
 /// view, a binding, or a frame) stays as it is.
 pub fn storedThroughView(self: *Checker, e: Sexp, obj: Value) Error!Value {
-    if (obj.loans.len == 0 or !viewFieldOfView(self, e)) return obj;
+    if (obj.loans.len == 0 or !copiedThroughView(self, e)) return obj;
     var out: std.ArrayList(Loan) = .empty;
     for (obj.loans) |l| {
         if (l.ext or l.frame or l.deref or l.kind != .read or l.root >= self.vars.items.len) {
@@ -192,6 +194,17 @@ pub fn viewFieldOfView(self: *const Checker, e: Sexp) bool {
     if (!e.isKind(.member) or !onReadView(self, e)) return false;
     const object_ty = types.exprType(self, ir.get(e, .object)) orelse return false;
     return sema.fieldDeclaresReadView(self.sema, object_ty, types.text(self, ir.Member.name(e)));
+}
+
+/// Whether member `e`, read as a value through a read view, is a copy of
+/// views its holder holds (`storedThroughView`): a field declared as a
+/// read view (`viewFieldOfView`), or one whose value copies, plain data
+/// and read views (`sema.copies`). A copy holds no view of the holder: a
+/// value that views itself is rejected where it is made.
+fn copiedThroughView(self: *const Checker, e: Sexp) bool {
+    if (viewFieldOfView(self, e)) return true;
+    if (!e.isKind(.member) or !onReadView(self, e)) return false;
+    return sema.copies(self.sema, types.exprType(self, e) orelse return false) == .yes;
 }
 
 /// Whether the object of member `e` is a read view (`?T`).
@@ -230,17 +243,38 @@ pub fn walkThroughView(self: *Checker, ex: lowered.Expr) Error!Value {
 /// Whether call `call` may keep what argument `arg` views. No value
 /// holds a callable view, so a callable view given to a call is kept
 /// only by a result that is one, or through what it returns when
-/// that can hold a view.
+/// that can hold a view: in a generic body, also a value of a type
+/// parameter's type, which an instance's may (`generic.holdsGeneric`),
+/// so `call(?g)` and `call(|?h| h.r.v)` carry what `g()` carries.
 pub fn keepsCallable(self: *const Checker, call: Sexp, arg: Sexp) bool {
+    const ctx = self.sema;
+    const returns = callableReturns(self, arg) orelse return true;
+    if (sema.holdsCallable(ctx, types.exprType(self, call) orelse return true)) return true;
+    return types.mayCarryLoan(self, returns) or generic.holdsGeneric(self, returns);
+}
+
+/// Whether argument `arg` is a callable whose result is a value of a
+/// type parameter's type, which carries no loan in a generic body
+/// (`generic.genericType`). The callee calls it as `g()` calls it here:
+/// what its result views, the closure's captures reach, which its own
+/// check bounds, so the call's result carries them as a call's
+/// carries its callee's (`walkCallBody`); they are not views of the
+/// body's memory given to an instance (`generic.requireCallable`).
+pub fn callsForGeneric(self: *const Checker, arg: Sexp) bool {
+    const returns = callableReturns(self, arg) orelse return false;
+    return generic.genericType(self, returns);
+}
+
+/// The result type of argument `arg` when it is a callable; else null.
+fn callableReturns(self: *const Checker, arg: Sexp) ?TypeId {
     const ctx = self.sema;
     const value = lowering.argValue(arg);
     const fn_ty = ctx.callableOf(value) orelse blk: {
-        const ty = types.exprType(self, value) orelse return true;
-        if (sema.callableFn(ctx, ty) == null) return true;
+        const ty = types.exprType(self, value) orelse return null;
+        if (sema.callableFn(ctx, ty) == null) return null;
         break :blk sema.callableFnTy(ctx, ty).?;
     };
-    if (sema.holdsCallable(ctx, types.exprType(self, call) orelse return true)) return true;
-    return types.mayCarryLoan(self, ctx.types.get(fn_ty).function.returns);
+    return ctx.types.get(fn_ty).function.returns;
 }
 
 /// The element type of a call of `copy_from`, a built-in element method
@@ -696,11 +730,12 @@ pub fn recordResult(self: *Checker, v: Value, expr: Sexp) void {
     for (v.loans) |l| if (!isLocalLoan(self, l)) if (paramOf(self, l)) |i| {
         if (self.func.self_escape == null and isSelfVar(self, l.root) and !withinSelfPaths(self, l.path)) self.func.self_escape = .{ .path = l.path, .at = resultPos(self, expr, "@") orelse notes.startOf(self, expr) };
         const bit = sema.paramBit(i);
-        if (self.func.returned & bit == 0) {
-            const at = self.paramSites() catch return;
+        // Out of memory, only where the message points is lost, never
+        // the parameter's dependency.
+        if (self.func.returned & bit == 0) if (self.paramSites()) |at| {
             at.returned_at[i] = notes.startOf(self, expr);
             at.returned_by[i] = expr;
-        }
+        } else |_| {};
         self.func.returned |= bit;
     };
 }
@@ -713,16 +748,26 @@ pub fn recordStore(self: *Checker, into: VarId, loans: []const Loan, pos: u32) v
     // `w: !Int` copies a number), unless an instance's may.
     const held = types.pointee(self, self.vars.items[into].ty);
     if (generic.holdsGeneric(self, held)) generic.noteGenericStore(self, into, pos);
-    if (!types.mayCarryLoan(self, held) and !generic.genericType(self, held)) return;
+    const viewing = types.mayCarryLoan(self, held);
+    if (!viewing and !generic.genericType(self, held)) return;
     for (loans) |l| if (l.root != into) if (paramOf(self, l)) |i| {
-        const bit = sema.paramBit(i);
-        if (self.func.stored & bit == 0) {
-            const at = self.paramSites() catch return;
-            at.stored_at[i] = pos;
-            at.stored_in[i] = self.vars.items[into].name;
-        }
-        self.func.stored |= bit;
+        if (viewing) self.func.stored_viewing |= sema.paramBit(i);
+        recordParamStore(self, into, i, pos);
     };
+}
+
+/// Record that the function stores parameter `i`'s loans in what
+/// parameter `into` leads to (`recordStore`, and a parameter a stored
+/// local views: `generic.genericStoreIn`).
+pub fn recordParamStore(self: *Checker, into: VarId, i: u8, pos: u32) void {
+    const bit = sema.paramBit(i);
+    // Out of memory, only where the message points is lost, never the
+    // parameter's dependency.
+    if (self.func.stored & bit == 0) if (self.paramSites()) |at| {
+        at.stored_at[i] = pos;
+        at.stored_in[i] = self.vars.items[into].name;
+    } else |_| {};
+    self.func.stored |= bit;
 }
 
 /// `net.timeout`, when `leaf` is a read of a group's field that the
@@ -757,12 +802,15 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     const o = self.func.origins;
     const items = params.items();
     // What reached a value of a type parameter's type is returned and
-    // stored wherever such a value is (`taintGeneric`).
+    // stored wherever such a value is (`taintGeneric`); a result only
+    // so may be bounded `Owned` instead (`via_generic`).
+    var via_generic: sema.ParamMask = 0;
     for (0..@min(items.len, @bitSizeOf(sema.ParamMask))) |i| {
         const bit = sema.paramBit(i);
         if (self.func.generic & bit == 0) continue;
         if (self.func.generic_returned_at) |at| if (self.func.returned & bit == 0) {
             self.func.returned |= bit;
+            via_generic |= bit;
             (try self.paramSites()).returned_at[i] = at;
         };
         if (self.func.stored & bit != 0) continue;
@@ -790,7 +838,12 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                     const all = try paramList(self, items, self.func.returned, false, name);
                     if (namesStatic(self, items, self.func.returned)) {
                         try notes.note(self, notes.startOf(self, d.returns), "`from static` means what lives for the whole program, not the parameter `static`; rename the parameter to name it in `from`", .{});
-                    } else try notes.note(self, notes.startOf(self, d.returns), "say so: `-> {s} from {s}`, or return a view of what it names only", .{ notes.spanText(self, d.returns), all });
+                    } else {
+                        // A result whose only views come through a type
+                        // parameter holds none once its bounds give `Owned`.
+                        const owned = if (via_generic & bit != 0 or generic.genericType(self, self.func.ret_ty)) try generic.ownedAlternative(self, items[i], self.func.ret_ty) else null;
+                        try notes.note(self, notes.startOf(self, d.returns), "say so: `-> {s} from {s}`, or return a view of what it names only{s}", .{ notes.spanText(self, d.returns), all, owned orelse "" });
+                    }
                 }
                 return;
             }
@@ -801,7 +854,8 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                 // A view parameter is kept only where `keeps` names it.
                 const into = (try self.paramSites()).stored_in[i];
                 const kept = try paramList(self, items, (o.stores & o.viewed) | (self.func.stored & o.viewed), false, .nil);
-                try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` in `{s}`, which its caller reaches, but its signature does not keep `{s}`; say so: `keeps {s}`", .{ what, pname, into, named.clause, kept });
+                const owned = if (self.func.stored_viewing & bit == 0) try generic.ownedAlternative(self, items[i], paramTypeNamed(self, items, into)) else null;
+                try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` in `{s}`, which its caller reaches, but its signature does not keep `{s}`; say so: `keeps {s}`{s}", .{ what, pname, into, named.clause, kept, owned orelse "" });
             } else try notes.err(self, (try self.paramSites()).stored_at[i], "{s} stores a view of `{s}` where its caller can reach it, but a call of it keeps no view of `{s}`: its type cannot hold what the write parameters hold", .{ what, pname, pname });
         }
     }
@@ -899,4 +953,14 @@ pub fn appendListName(self: *Checker, out: *std.ArrayList(u8), item: []const u8,
     if (quoted) try out.append(self.arena(), '`');
     try out.appendSlice(self.arena(), item);
     if (quoted) try out.append(self.arena(), '`');
+}
+
+/// The type of the parameter of `items` named `name`, where a store
+/// put what the hint's `Owned` alternative is about (`checkOrigins`).
+fn paramTypeNamed(self: *Checker, items: []const Sexp, name: []const u8) ?TypeId {
+    for (items) |p| {
+        const pn = sema.paramNameNode(p) orelse continue;
+        if (std.mem.eql(u8, types.text(self, pn), name)) return types.symType(self, pn);
+    }
+    return null;
 }

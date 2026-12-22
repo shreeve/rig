@@ -226,11 +226,26 @@ pub fn viewsOwned(self: *Checker, v: Value) bool {
     return false;
 }
 
+/// Whether `v` carries a loan on memory the body owns or may write
+/// (`viewsOwned`, and what a write view parameter sees): a value of a
+/// type parameter's type made from a view of it may view it only at an
+/// instance whose type holds a view, and the body may change what it
+/// views while the value lives, as with self's storage.
+pub fn viewsOwnedOrWritten(self: *Checker, v: Value) bool {
+    for (v.loans) |l| if (ownsLoanIn(self, l, 0, true)) return true;
+    return false;
+}
+
 /// Whether loan `l` is on memory the body owns (`viewsOwned`).
 pub fn ownsLoan(self: *Checker, l: Loan, depth: u32) bool {
-    if (l.ext or self.isGlobal(l.root)) return false;
+    return ownsLoanIn(self, l, depth, false);
+}
+
+fn ownsLoanIn(self: *Checker, l: Loan, depth: u32, writes: bool) bool {
+    if (self.isGlobal(l.root)) return false;
+    if (l.ext) return writes and writeParam(self, l.root);
     if (l.frame) return true;
-    return ownsVar(self, l.root, depth);
+    return ownsVarIn(self, l.root, depth, writes);
 }
 
 /// Whether var `id` is memory the body owns: self's storage, a value
@@ -238,17 +253,28 @@ pub fn ownsLoan(self: *Checker, l: Loan, depth: u32) bool {
 /// caller's; a loop element that views its collection's slot, and a
 /// local view, are what they view.
 pub fn ownsVar(self: *Checker, id: VarId, depth: u32) bool {
+    return ownsVarIn(self, id, depth, false);
+}
+
+/// As `ownsVar`, and with `writes` a write view parameter counts too.
+fn ownsVarIn(self: *Checker, id: VarId, depth: u32, writes: bool) bool {
     const r = self.vars.items[id];
     if (r.kind == .param and std.mem.eql(u8, r.name, "@")) return true;
-    if (r.kind == .param and r.ref != .none) return false;
+    if (r.kind == .param and r.ref != .none) return writes and r.ref == .write;
     if (self.isGlobal(id)) return false;
     if (depth > 8) return true;
-    if (r.elem_of) |c| if (r.elem_view or r.loop_view) return ownsVar(self, c, depth + 1);
+    if (r.elem_of) |c| if (r.elem_view or r.loop_view) return ownsVarIn(self, c, depth + 1, writes);
     const ctx = self.sema;
     const viewing = r.ref != .none or if (r.ty) |t| sema.viewParam(ctx, t) else false;
     if (!viewing) return true;
-    for (live.varValue(self, id).loans) |m| if (ownsLoan(self, m, depth + 1)) return true;
+    for (live.varValue(self, id).loans) |m| if (ownsLoanIn(self, m, depth + 1, writes)) return true;
     return false;
+}
+
+/// Whether var `id` is a write view parameter.
+fn writeParam(self: *Checker, id: VarId) bool {
+    const r = self.vars.items[id];
+    return r.kind == .param and r.ref == .write;
 }
 
 /// The type a value of type `ty` reaches through its views.

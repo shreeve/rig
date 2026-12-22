@@ -6,7 +6,7 @@
 # the same binding put in an object, a payload, or one of several
 # results (L2 of the review of #1534), with its controls.
 
-fail "oracle return of a match binding through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a view of a local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `lv = ?l` views the local `l`, so `v`, which `match lv.o` binds where
   # it stands, views `l` too: returning it outlives `l` (Core s3, s7).
   #
@@ -31,7 +31,7 @@ fail "oracle return of a match binding through a view of a local", "cannot retur
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a view of a branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a view of a branch", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `?(a if c else ?l).o` may be `l`'s, so `v` may view the local `l`.
   #
   # oracle: pick reject C5
@@ -54,7 +54,7 @@ fail "oracle return of a match binding through a view of a branch", "cannot retu
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a branch of views", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a branch of views", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `(?a if c else ?l).o`, each leaf a view: the same as `?(a if c else ?l).o`.
   #
   # oracle: pick reject C5
@@ -77,7 +77,7 @@ fail "oracle return of a match binding through a branch of views", "cannot retur
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`", errors: 2
+fail "oracle return of a match binding as an optional view", "cannot return a view of `l`, which belongs to this function", errors: 1
   # The result is `(?T)?`: the view inside the optional is still of `l`.
   #
   # oracle: pick reject C5
@@ -100,7 +100,7 @@ fail "oracle return of a match binding as an optional view", "cannot return a vi
     y: W[String] = W(o: .some(v: String("b")))
     print(pick(?x, <y) ?? "none")
 
-fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a branch of one local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # Both leaves are `?l`.
   #
   # oracle: pick reject C5
@@ -123,7 +123,7 @@ fail "oracle return of a match binding through a branch of one local", "cannot r
     z = String("z")
     print(pick(?x, false, ?z, <y))
 
-fail "oracle return of a match binding through a call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a call", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `getw(?l).o` is reached through the view of `l` the call returns.
   #
   # oracle: pick reject C5
@@ -149,7 +149,7 @@ fail "oracle return of a match binding through a call", "cannot return a view of
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding through a viewed call", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding through a viewed call", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `?getw(?l).o`: the same, marked.
   #
   # oracle: pick reject C5
@@ -175,7 +175,7 @@ fail "oracle return of a match binding through a viewed call", "cannot return a 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match value through a view of a local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # The `match` as the returned value: its arm's `v` leaves by the
   # `return` as `return v` does, as a view, never a copy of a `T`.
   #
@@ -200,7 +200,7 @@ fail "oracle return of a match value through a view of a local", "cannot return 
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding as the last value", "cannot return a view of `l`, which belongs to this function", errors: 1
   # The `match` as the body's last value.
   #
   # oracle: pick reject C5
@@ -224,7 +224,7 @@ fail "oracle return of a match binding as the last value", "cannot return a view
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding in a nested branch", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding in a nested branch", "cannot return a view of `l`, which belongs to this function", errors: 1
   # oracle: pick reject C5
   enum Opt[T]
     some(v: T)
@@ -296,7 +296,7 @@ fail "oracle return of a match binding through a call, not generic", "cannot ret
     z = String("z")
     print(pick(?x, ?z, <y))
 
-fail "oracle return of a match binding kept in a local", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding kept in a local", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `k = v` keeps the view `v` is, and `return k` returns it.
   #
   # oracle: pick reject C5
@@ -469,7 +469,7 @@ fail "oracle return of a match binding in an object kept in a local", "`Holder(x
     z = String("z")
     print(pick(?x, ?z, <y).x)
 
-fail "oracle return of a match binding as one of several results", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a match binding as one of several results", "cannot return a view of `l`, which belongs to this function", errors: 1
   # `return v, d`: each part leaves as `return v` does.
   #
   # oracle: pick reject C5
@@ -523,7 +523,7 @@ fail "oracle return of a match binding in an optional view field", "cannot retur
 # Their controls, which the oracle rejected before: the binding marked
 # `?v`, a push, and a body that is no generic.
 
-fail "oracle return of a marked match binding in an object", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a marked match binding in an object", "cannot return a view of `l`, which belongs to this function", errors: 1
   # oracle: pick reject C5
   enum Opt[T]
     some(v: T)
@@ -548,7 +548,7 @@ fail "oracle return of a marked match binding in an object", "cannot return a vi
     z = String("z")
     print(pick(?x, ?z, <y).x)
 
-fail "oracle return of a marked match binding in a payload", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a marked match binding in a payload", "cannot return a view of `l`, which belongs to this function", errors: 1
   # oracle: pick reject C5
   enum Opt[T]
     some(v: T)
@@ -576,7 +576,7 @@ fail "oracle return of a marked match binding in a payload", "cannot return a vi
       .got(v) => print(v)
       .empty => print("none")
 
-fail "oracle return of a marked match binding as one of several results", "cannot return a view of `l`, which belongs to this function", "`pick` returns a view of `mk`, but its signature says it views only `a`, `d`", errors: 2
+fail "oracle return of a marked match binding as one of several results", "cannot return a view of `l`, which belongs to this function", errors: 1
   # oracle: pick reject C5
   enum Opt[T]
     some(v: T)
@@ -861,7 +861,10 @@ fail "oracle return of a match binding kept in a local, then as one of several r
     print(p, q)
 
 fail "oracle return of a bare local in an object", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   obj Holder[T]
     x: ?T
 
@@ -874,7 +877,10 @@ fail "oracle return of a bare local in an object", "a view of `s` is kept here, 
     print(pick(?z, String("a")).x)
 
 fail "oracle return of a bare local as a view", "cannot return a view of `s`, which belongs to this function", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   fun pick[T](d: ?T, mk: T) -> ?T from d
     s = <mk
     return s
@@ -1018,7 +1024,10 @@ test "oracle return of a match binding of a parameter's view put into a Map", "a
 # one, is viewed there too (Core s4).
 
 fail "oracle return of a bare local stored in a field", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   obj Holder[T]
     x: ?T
 
@@ -1033,7 +1042,10 @@ fail "oracle return of a bare local stored in a field", "a view of `s` is kept h
     print(pick(?z, String("a")).x)
 
 fail "oracle return of a bare local kept in a name declared a view", "a view of `s` is kept here, so it is written `?s`", errors: 1
-  # oracle: pick reject C5
+  # The returned view of `s` breaks C5, and what `s` holds came from
+  # `mk`, which `from` leaves out: C6, which the oracle meets first at
+  # the return (g25: a `T` from `mk` carries its loans).
+  # oracle: pick reject C6
   fun pick[T](d: ?T, mk: T) -> ?T from d
     s = <mk
     k: ?T = s
@@ -1055,3 +1067,352 @@ test "oracle return of a parameter's view stored in a field", "z"
 
   z = String("z")
   print(pick(?z, ?z).x)
+
+test "oracle return beside a local the by-value parameter moved into", "1760\na z\na b z\na z\na z\n1760\na z\na b z\na z\na z", release: true, whole: true
+  # `l = <mk` moves the parameter's value whole into `l`, and nothing
+  # read from `l` is returned, viewed (`?l`, `lv = ?l`) or not: the result
+  # views `a` or `d` alone, so `from a, d` holds (Core sentence 7; #1587's
+  # review, o15, o14, o09).
+  # oracle: pick accept
+  # oracle: pick_results accept
+  # oracle: pick_viewed accept
+  # oracle: pick_unread accept
+  # oracle: clobber accept
+  # oracle: main accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called fun pick[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick(a, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_results[T](a: ?W[T], b: ?W[T], d: ?T, mk: W[T], n: Int) -> (?T, ?T) from a, b, d
+    if n > 0
+      return pick_results(a, b, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) =>
+        match b.o
+          .some(w) => return v, w
+          .nothing => return v, d
+      .nothing => return d, d
+
+  called fun pick_viewed[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_viewed(a, d, <mk, n - 1)
+    l = <mk
+    lv = ?l
+    _ = lv
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_unread[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_unread(a, d, <mk, n - 1)
+    l = <mk
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub show(n: Int)
+    x: W[String] = W(o: .some(v: String("a")))
+    y: W[String] = W(o: .some(v: String("b")))
+    z = String("z")
+    p = pick(?x, ?z, W(o: .some(v: String("m"))), n)
+    q, r = pick_results(?x, ?y, ?z, W(o: .some(v: String("m"))), n)
+    s = pick_viewed(?x, ?z, W(o: .some(v: String("m"))), n)
+    u = pick_unread(?x, ?z, W(o: .some(v: String("m"))), n)
+    print(clobber(10))
+    print(p, z)
+    print(q, r, z)
+    print(s, z)
+    print(u, z)
+
+  sub main()
+    show(0)
+    show(3)
+
+test "oracle return beside a local the by-value parameter moved into, at a view instance", "one z\n1760\none z XXX-heap\none z\n1760\none z XXX-heap", release: true, whole: true
+  # The same bodies at `W[?String]`: `mk` views `s2`, which the caller
+  # drops right after the call, then writes over the freed memory before
+  # it reads the result. The result views only what `a` and `d` view
+  # (`from a, d`), so it still reads `one` and `z` (REVIEW-B-1 F5).
+  # oracle: pick accept
+  # oracle: pick_viewed accept
+  # oracle: clobber accept
+  # oracle: show unknown
+  # oracle: main accept
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  fun mks(s: Static) -> String
+    String(s, "-heap")
+
+  called fun pick[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick(a, d, <mk, n - 1)
+    l = <mk
+    _ = ?l
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  called fun pick_viewed[T](a: ?W[T], d: ?T, mk: W[T], n: Int) -> ?T from a, d
+    if n > 0
+      return pick_viewed(a, d, <mk, n - 1)
+    l = <mk
+    lv = ?l
+    _ = lv
+    match a.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub show(n: Int)
+    s1 = String("one")
+    z = String("z")
+    x: W[?String] = W(o: .some(v: ?s1))
+    zv = ?z
+    s2 = mks("two")
+    p = pick(?x, ?zv, W(o: .some(v: ?s2)), n)
+    s4 = mks("four")
+    q = pick_viewed(?x, ?zv, W(o: .some(v: ?s4)), n)
+    <s2
+    <s4
+    print(p, zv)
+    print(clobber(10))
+    s3 = mks("XXX")
+    print(q, zv, s3)
+
+  sub main()
+    show(0)
+    show(3)
+
+fail "oracle return of what the by-value parameter moved into", "29:24: `p1` returns a view of `mk`, but its signature says it views only `d`", "36:24: `p2` returns a view of `mk`, but its signature says it views only `d`", "42:24: `p3` returns a view of `mk`, but its signature says it views only `d`", "48:24: `p4` returns a view of `mk`, but its signature says it views only `d`", "55:24: `p5` returns a view of `mk`, but its signature says it views only `d`", "60:3: `p6` returns a view of `mk`, but its signature says it views only `d`", "65:24: `p8` returns a view of `mk`, but its signature says it views only `d`", "73:24: `p9` returns a view of `mk`, but its signature says it views only `d`", errors: 8, whole: true
+  # What the value `mk` gave reaches the result, through `l`, a move or a
+  # copy of it, a call, an object, a List, or a view of `l`: each must
+  # name `mk` (Core sentence 7). The reference checker rejects each too:
+  # a `T` made in the body carries what the `T`s it was made of carry.
+  # oracle: p1 reject C6
+  # oracle: p2 reject C6
+  # oracle: p3 reject C6
+  # oracle: p4 reject C6
+  # oracle: p5 reject C6
+  # oracle: p6 reject C6
+  # oracle: p8 reject C6
+  # oracle: p9 reject C6
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj W2[T]
+    w: W[T]
+
+  fun id[T](x: T) -> T
+    x
+
+  fun p1[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    match l.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p2[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    l2 = <l
+    match l2.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p3[T: Copy](d: T, mk: W[T]) -> T from d
+    x = id(<mk)
+    match x.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p4[T: Copy](d: T, mk: W[T]) -> T from d
+    x = W2(w: <mk)
+    match x.w.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p5[T: Copy](d: T, mk: W[T]) -> T from d
+    xs = List[W[T]]()
+    !xs.push(<mk)
+    match xs[0].o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p6[T: Copy](d: T, mk: W[T]) -> W[T] from d
+    l = <mk
+    <l
+
+  fun p8[T: Copy](d: T, mk: W[T]) -> T from d
+    l = mk
+    match l.o
+      .some(v) => return v
+      .nothing => return d
+
+  fun p9[T: Copy](d: T, mk: W[T]) -> T from d
+    l = <mk
+    lv = ?l
+    w = lv
+    match w.o
+      .some(v) => return v
+      .nothing => return d
+
+  sub main()
+    print(1)
+
+fail "oracle return of a by-value parameter held through a long chain of views", "`d15` returns a view of `mk`, but its signature says it views only `a`", "`d16` returns a view of `mk`, but its signature says it views only `a`", "`d17` returns a view of `mk`, but its signature says it views only `a`", "`d20` returns a view of `mk`, but its signature says it views only `a`", errors: 4, whole: true
+  # `l = <mk` held through a chain of 15 to 20 local holders, each a
+  # view of the one before, then read back through as many calls, each
+  # giving what its holder views: the `T` returned is what `mk` gave, at
+  # any length of chain (Core sentence 7). The walk of what locals hold
+  # has no depth limit; where it cannot be made, every parameter counts.
+  # oracle: d15 reject C6
+  # oracle: d16 reject C6
+  # oracle: d17 reject C6
+  # oracle: d20 reject C6
+  enum Opt[T]
+    some(v: T)
+    nothing
+
+  obj W[T]
+    o: Opt[T]
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun d15[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h15)))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d16[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h16))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d17[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h17)))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  fun d20[T: Copy](a: ?W[T], mk: W[T]) -> T? from a
+    l = <mk
+    h1 = R(r: ?l)
+    h2 = R(r: ?h1)
+    h3 = R(r: ?h2)
+    h4 = R(r: ?h3)
+    h5 = R(r: ?h4)
+    h6 = R(r: ?h5)
+    h7 = R(r: ?h6)
+    h8 = R(r: ?h7)
+    h9 = R(r: ?h8)
+    h10 = R(r: ?h9)
+    h11 = R(r: ?h10)
+    h12 = R(r: ?h11)
+    h13 = R(r: ?h12)
+    h14 = R(r: ?h13)
+    h15 = R(r: ?h14)
+    h16 = R(r: ?h15)
+    h17 = R(r: ?h16)
+    h18 = R(r: ?h17)
+    h19 = R(r: ?h18)
+    h20 = R(r: ?h19)
+    w = deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(deep(?h20))))))))))))))))))))
+    match w.o
+      .some(x) => x
+      .nothing => none
+
+  sub main()
+    print(1)

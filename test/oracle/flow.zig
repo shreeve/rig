@@ -235,6 +235,28 @@ const Checker = struct {
         }
     }
 
+    /// What a generic body's call stores where only `T`s go
+    /// (`core.Op.caller_only`): each loan on a place here stands for what
+    /// that place holds, until only the caller's loans are left.
+    fn callerLoans(self: *Checker, st: State, out: Bits) void {
+        const work = self.work;
+        const seen = self.seen;
+        work.copyFrom(out);
+        seen.clear();
+        out.clear();
+        var pending = true;
+        while (pending) {
+            pending = false;
+            for (self.f.loans.items, 0..) |l, li| {
+                if (!work.has(li) or seen.has(li)) continue;
+                seen.set(li);
+                if (l.external) {
+                    out.set(li);
+                } else if (work.merge(st.holds[l.root])) pending = true;
+            }
+        }
+    }
+
     /// Add the flowing loans a var can carry: none if its type holds no
     /// view, and only those it keeps (`core.Func.keeps`): a `?String` read
     /// out through a `?String` carries the `?String`'s loans, not the loan
@@ -394,8 +416,10 @@ const Checker = struct {
         if (op.hole) |h| st.gone.set(h);
         if (op.def) |d| self.widen(d, st);
         self.flowOf(op, st, flow, op.no_result, op.result_loan);
+        if (op.made) self.callerLoans(st, flow);
         const stored = self.stored;
         self.flowOf(op, st, stored, op.no_store, op.store_loan);
+        if (op.caller_only) self.callerLoans(st, stored);
         // What a call hands back or stores is a read view of what it was
         // given write views of, unless it may itself be or hold a write
         // view (Core s7: a result that holds no write view carries its
@@ -628,6 +652,7 @@ const Checker = struct {
             const stored = self.stored;
             if (op.what == .call) {
                 self.flowOf(op, st, stored, op.no_store, op.store_loan);
+                if (op.caller_only) self.callerLoans(st, stored);
             } else self.flowOf(op, st, stored, op.no_result, op.result_loan);
             for (self.f.loans.items, 0..) |l, li| {
                 if (!stored.has(li) or l.external) continue;

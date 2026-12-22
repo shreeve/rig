@@ -39,9 +39,9 @@ Rig's own code (std, examples, bench) and Trig have no instance.
 
 ## What to do
 
-Upgrade to 0.7.6 when it ships. The compiler then rejects every such
-program: "cannot return a view of `mk(v)`, which belongs to this function".
-Until then, either:
+Upgrade to 0.7.6, which rejects every such program: "cannot return a
+view of `mk(v)`, which belongs to this function". On an earlier release,
+either:
 
 - **copy instead of view:** `return x` or `k = x` for plain data, `+x` to
   clone; or
