@@ -4655,7 +4655,7 @@ fn startWorkers() void {
 /// Once the program is ending (`programEnding`) it maps and starts no
 /// more, and no monitor: `main`'s end then waits on no thread start. An
 /// `os.exit` that tears down claims every worker whose thread has not
-/// yet run (`initWorker`), started or not, so its wait (`exit_stop_wait`)
+/// yet run (`initWorker`), started or not, so its wait (`exitStopWait`)
 /// is for the workers that run, not for threads still to start.
 fn startRest(n: usize) void {
     defer {
@@ -5522,8 +5522,14 @@ const exit_helpers = 4;
 const teardown_min_us = 400;
 
 /// How long `os.exit` waits for the other workers to stop before it ends
-/// the process as before.
-const exit_stop_wait: i96 = 2 * std.time.ns_per_ms;
+/// the process as before: 2 ms. A run that asks for the teardown's report
+/// (`RIG_SCHED_STATS=1`) may wait `RIG_EXIT_STOP_US` microseconds, so a
+/// test sees the teardown where the system is slow to run the workers.
+const exit_stop_wait_us = 2_000;
+
+fn exitStopWait() i96 {
+    return if (statsWanted()) envUs("RIG_EXIT_STOP_US", exit_stop_wait_us) else exit_stop_wait_us * std.time.ns_per_us;
+}
 
 /// The address space one page-table page maps: 32 MiB with the Mac's
 /// 16 KiB pages (2048 entries of 8 bytes), 2 MiB with 4 KiB ones. Pieces
@@ -5610,7 +5616,7 @@ fn tearDownAll() ?[]const u8 {
         wakeWorker(v);
     };
     _ = ex.stopped.fetchAdd(claimed, .seq_cst);
-    const until = nowReal() + exit_stop_wait;
+    const until = nowReal() + exitStopWait();
     while (ex.stopped.load(.seq_cst) < ws.len - 1) {
         if (othersRun(w, ws)) return giveUp("a task runs");
         if (nowReal() > until) return giveUp("the workers did not stop");
