@@ -18,11 +18,16 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased
+## Unreleased (0.7.8)
 
 ### Added
 
 - **`?` and `+` before a block that gives a value** (design "propagation"): `k = ?match n`, `?if c`, and `?loop` put the `?` on each value the block may give, and `+match n`, `+if c`, and `+loop` the `+`, as `?(a if c else b)` and `+(a if c else b)` do over the one-line forms. The Zig is the per-leaf spelling's. A kept block's message offers the short form (`` `match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it ``), and `<` or `!` before a block is an error that says to put it on each value.
+
+### Fixed
+
+- `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
+- A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.
 
 ## v0.7.7 (2026-12-22)
 

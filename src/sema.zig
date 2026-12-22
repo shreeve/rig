@@ -6330,10 +6330,10 @@ pub const SemContext = struct {
     pub fn removeIn(self: *SemContext, comptime p: Pass, comptime c: Column, key: MapKey(ColumnMap(c))) std.mem.Allocator.Error!void {
         self.writing(p, c);
         const map = self.columnMap(c);
-        if (!comptime specOf(c).kept and self.trail.open > 0) {
+        if (!comptime specOf(c).kept) if (self.trail.open > 0) {
             const old = map.get(key) orelse return;
             try self.trail.log(self.allocator, @backingInt(c), key, @as(?@TypeOf(old), old));
-        }
+        };
         mapRemove(map, key);
     }
 

@@ -2049,6 +2049,18 @@ rewrite of the tree, and the names and scopes of the nodes it makes,
 are written outside every mark (`pauseTrail`), since the tree keeps the
 rewrite; nothing is added to a `CheckList` then.
 
+**A rewrite taken back.** One rewrite may be: a `+J` over a join is
+written with a `+` on each leaf (`Checker.spreadClones`), and a statement
+rejected so is checked again with it whole. `check/spread.zig` copies the
+statement as it stood first: each node's children, marks, scope, and
+which `?`s the check wrote there, and what each scope and symbol of it
+holds. `Spread.restore` puts it all back, after the rollback, so nothing
+that check wrote stays: not a projection's `?`, a chain made its loop, or
+a closure moved into that loop's scope. A self-checking build digests the
+statement's tree and the module's marks, scopes, and symbols before and
+after, and panics where they differ. A group's rewrite, which binds names
+at its function's start, is made before any `+J` is spread.
+
 **Quiet checks.** A check run only to learn something, a type
 (`synthQuiet`), how many errors a closure has, or whether a place may
 be written, runs between `beginQuiet` and `endQuiet` (`check/flow.zig`):
