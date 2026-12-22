@@ -2069,6 +2069,17 @@ the check (`literal_results`). `RIG_QUIET_VERIFY=1`, in a self-checking
 build, digests the module's facts and the checker's state before and
 after each quiet check, and panics where either changed.
 
+What a quiet check rewrote in the tree (a place read as `?x`, a chain as
+its loop) stays, so the check that is kept meets it made. A self-checking
+build shows that it would have made each itself:
+`RIG_SELF_CHECK_QUIET_TREE=undo` takes the rewrite back too, and
+`tools/emit-equal --quiet-tree` compares the Zig and the frames of both
+ways, `test/cli/quiet_tree.sh` the messages and the tree. A rewrite only a
+quiet check can decide is made aloud or named: a closure is padded with
+`_` before it is tried (`StdFormCheck.chainFnResult`), and a place whose
+base a projection put stays as the quiet check left it
+(`Projection.madeBase`).
+
 **Storage questions.** A few questions about a node that emit,
 lowering, and the checkers all act on are each a pure function of
 the typing facts (`src/lower.zig`, "The storage deciders"), so every pass that asks one gets
