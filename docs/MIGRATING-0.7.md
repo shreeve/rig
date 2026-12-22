@@ -656,6 +656,16 @@ name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
 accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
 
+## An owner a value gives away is marked (0.7.7)
+
+An owner declared inside a value and named with no mark on the left of
+`??` or before `?`, or given by a `raw` block's last line, now needs
+`<` to move it or `+` to clone it; the error names both. 0.7.6 accepted
+it and could free what the result still used
+([advisory](advisories/2026-12-22-fallback-owner.md),
+[advisory](advisories/2026-12-22-raw-block-value.md)). Nothing in std,
+the examples, bench, or Trig changes.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

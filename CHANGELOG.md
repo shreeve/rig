@@ -20,6 +20,16 @@ the `rig` to check with).
 
 ## v0.7.7 (2026-12-22)
 
+> **Safety release.** 0.7.7 fixes three memory-safety bugs. Each let a program
+> that uses freed memory compile: a labeled `loop` at the end of a body that
+> gives a view of a local (0.4.0 through 0.7.6,
+> [advisory](docs/advisories/2026-12-22-labeled-loop-value.md)); an owner
+> declared inside a value and named with no mark on the left of `??` or before
+> `?` (0.3.0, the oldest tested, through 0.7.6,
+> [advisory](docs/advisories/2026-12-22-fallback-owner.md)); and an owner a
+> `raw` block's last line gives with no mark (the same releases,
+> [advisory](docs/advisories/2026-12-22-raw-block-value.md)).
+
 The summary is in [docs/releases/v0.7.7.md](docs/releases/v0.7.7.md).
 
 ### Key points
@@ -35,6 +45,9 @@ The summary is in [docs/releases/v0.7.7.md](docs/releases/v0.7.7.md).
 
 ### Fixed
 
+- **Soundness: a labeled loop that is a body's last line is checked as the body's value** (CORE §2, §3): `$out: loop` with `break $out ?b` may no longer return a view of the local `b`.
+- **Soundness: a name declared inside a value follows the copy rule where `??`, `e?`, and `catch` pass it through** (CORE §2): `.b(v) => v ?? x` of an owning `v` needs `<v` or `+v`, as `o ?? x` of an outer `o` does. The last line of a branch, an arm, or a block there still moves out, and a later use of it, a `defer`'s too, is reported.
+- **Soundness: what a `raw` block gives follows the copy rule** (CORE §2, SPEC §15).
 - **A long text computation stops where the scheduler asks** (#1619). `String`'s appends, a long comparison of bytes, and a large Map's or Set's rebuild ran where a signal stops nothing, so a loop of them could hold its worker until it ended: a 20 ms sleeper beside a loop that appends Ints woke up to 395 ms late on two loaded CPUs. They run in the program's section now, or pay the yield they owe as they return. What is left is a large allocation's page mapping on Linux, 6 to 13 ms.
 - **Scheduler tests that failed under heavy load but passed alone are reliable** (#1619).
 
