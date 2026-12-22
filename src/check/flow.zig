@@ -1066,12 +1066,17 @@ pub fn iteratorShape(self: *Checker, ty: TypeId) Error!Checker.IterShape {
 }
 
 /// What to write for a `for` over an iterator made here. One that
-/// holds no view is held by the loop (`for x in mk()`); one that views
-/// a place (`b.each()`) keeps it viewed, so it is bound first with the
-/// view written, then advanced in place.
-pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, source_ty: TypeId) Error![]const u8 {
+/// holds no view is held by the loop (`for x in mk()`), as is one of a
+/// view a call gives (`pass(m).values()`), where a `?` before it would
+/// view the iterator itself; one that views a place (`b.each()`) keeps
+/// it viewed, so it is bound first with the view written, then advanced
+/// in place.
+pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, source: Sexp, source_ty: TypeId) Error![]const u8 {
     const a = self.ctx.arena.allocator();
-    if (sema.holdsMarkedView(self.ctx, source_ty)) return a.print("it views a place it keeps read-only, so bind it first: `it = ?{s}`, then `{s}!it`", .{ shown, head });
+    var root = source;
+    while (root.isKind(.member) or root.isKind(.index) or (root.isKind(.call) and ir.Call.callee(root).isKind(.member)))
+        root = if (root.isKind(.call)) ir.Member.object(ir.Call.callee(root)) else ir.get(root, .object);
+    if (root == .src and sema.holdsMarkedView(self.ctx, source_ty)) return a.print("it views a place it keeps read-only, so bind it first: `it = ?{s}`, then `{s}!it`", .{ shown, head });
     return a.print("write `{s}{s}`, which holds it for the loop", .{ head, shown });
 }
 
@@ -1113,13 +1118,13 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     const how: rig.IterSource = switch (mode) {
         .read => {
             if (kind == .made) {
-                try self.errAt(source, "`{s}?{s}` would only read an iterator made here, which `next` cannot advance; {s}", .{ head, shown, try madeIteratorFix(self, head, shown, source_ty) });
+                try self.errAt(source, "`{s}?{s}` would only read an iterator made here, which `next` cannot advance; {s}", .{ head, shown, try madeIteratorFix(self, head, shown, source, source_ty) });
             } else try self.errAt(source, "`{s}?{s}` would only read an iterator, which `next` cannot advance; write `{s}!{s}` to advance it in place", .{ head, shown, head, shown });
             return .rejected;
         },
         .write => if (kind == .place) .place else {
             if (kind == .made) {
-                try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source_ty) });
+                try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source, source_ty) });
             } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
             return .rejected;
         },

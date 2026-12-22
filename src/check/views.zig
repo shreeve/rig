@@ -3286,7 +3286,8 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     // goes on the match.
     const by = if (try bareMatchOver(self, sema.pathRoot(of), n.by)) |m| m else n.by;
     const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
-    const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, by.at) });
+    const form = if (forWord(self, by) == null and by.header.form == .@"for") "chain" else try a.print("`{s}`", .{@tagName(by.header.form)});
+    const reads = try a.print("the {s} {s} reads `{s}` with no `?`", .{ form, if (binds) "that binds it" else "it comes from", try plainText(self, by.at) });
     const marked = try a.print("`?{s}`", .{shown});
     // A part of a view a call returns (`pass(xs)[0]`) is a place of what
     // the view views, which the header's `?` keeps as well.
@@ -3327,16 +3328,16 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
     var from = at;
     var to = self.ctx.span(u.at).end;
     switch (u.header.form) {
-        // Back to the keyword, over a `for`'s names. A loop's subject may
-        // be one a rewrite made, so its header ends where its line does,
-        // outside brackets.
-        .match, .@"for" => {
-            const word = @tagName(u.header.form);
-            while (from > 0) {
-                from -= 1;
-                if (std.mem.startsWith(u8, source[from..], word) and !rig.isIdentStart(source[from + word.len]) and (from == 0 or !rig.isIdentStart(source[from - 1]))) break;
-            }
-            to = if (u.header.form == .@"for") headerEnd(source, to) else self.ctx.span(u.header.subject).end;
+        // Back to the `for`, over its names; a chain no `for` walks
+        // starts at its source. A loop's subject may be one a rewrite
+        // made, so its header ends where its line does, outside brackets.
+        .@"for" => {
+            from = forWord(self, u) orelse at;
+            to = headerEnd(source, to);
+        },
+        .match => {
+            from = keywordBefore(source, at, "match") orelse at;
+            to = self.ctx.span(u.header.subject).end;
         },
         .as, .matches => {
             from = self.ctx.span(u.header.subject).start;
@@ -3361,6 +3362,29 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
         },
     }
     return self.ctx.arena.allocator().print("{s}?{s}", .{ source[from..at], source[at..to] });
+}
+
+/// Where the `for` that walks header `u`'s source is written; null for a
+/// chain, which a rewrite walks with a loop of its own
+/// (`if xs.find(f) as v`).
+fn forWord(self: *Checker, u: Unmarked) ?u32 {
+    return keywordBefore(self.ctx.source, self.ctx.span(u.at).start, "for");
+}
+
+/// Where the last `word` before `at` starts, in the lines of the
+/// statement that holds `at`: its own line, and those above it that end
+/// in an open bracket or a comma.
+fn keywordBefore(source: []const u8, at: u32, word: []const u8) ?u32 {
+    var i = at;
+    while (i > 0) {
+        i -= 1;
+        if (source[i] == '\n') {
+            const above = std.mem.trimEnd(u8, source[0..i], " \t\r");
+            if (above.len == 0 or std.mem.findScalar(u8, ",([{", above[above.len - 1]) == null) return null;
+        }
+        if (std.mem.startsWith(u8, source[i..], word) and !rig.isIdentCont(source[i + word.len]) and (i == 0 or !rig.isIdentCont(source[i - 1]))) return i;
+    }
+    return null;
 }
 
 /// The end of a loop's header that goes on from `start`: before its
@@ -3710,6 +3734,18 @@ fn ownLocal(self: *Checker, e: Sexp) Error!?*const sema.Symbol {
     }
     const id = self.ctx.symbolOf(p) orelse return null;
     const sym = &self.ctx.symbols.items[id];
+    // An element a `for` binds where it stands is a part of the place the
+    // loop walks, so what owns that place owns it.
+    if (self.header_names.get(id)) |h| if (h.form == .@"for" and !self.owned_bindings.contains(id)) {
+        const walked = if (h.subject.isKind(.read)) ir.Read.operand(h.subject) else h.subject;
+        if (hands(self, walked).kind == .place and !rig.isHiddenLeaf(sema.pathRoot(walked))) {
+            if (sema.isReadOrWriteView(self.ctx, self.ctx.typeOf(walked) orelse return null)) return null;
+            switch (self.ctx.types.get(self.ctx.typeOf(walked).?)) {
+                .slice, .string_view, .static => return null,
+                else => return ownLocal(self, walked),
+            }
+        }
+    };
     // A module's constant lasts.
     if ((sym.kind != .local and sym.kind != .param) or sym.scope == sema.module_scope) return null;
     // What views something else may be returned while that lives.
