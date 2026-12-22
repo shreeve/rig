@@ -53,26 +53,59 @@ UNDERSCORE = "`_` discards a value"
 MAIN = "module-level declaration `main`"
 DUPLICATE = "duplicate declaration of `main`"
 # Rig's own keywords (`type`, `drop`, `panic`) name nothing but a member
-# (docs/SYNTAX.md, "Keywords"); any diagnostic will do.
-KEYWORD = "error:"
+# (docs/SYNTAX.md, "Keywords"). The parser reads each as its keyword, so
+# what `rig check` says, and where, is what that keyword's form expects
+# at the site: for each site, its message and its place `L:C` in the
+# case's main.rig.
+KEYWORDS = {
+    # The parameter is read as a name, and the body's `type + 1` and
+    # `panic + 1` as a type and a panic with an operand `+1`.
+    "local": {"type": "12:8: a prefix `+` touches its operand",
+              "drop": "12:3: unexpected keyword `drop`; expected a statement or the end of the block",
+              "panic": "12:9: a prefix `+` touches its operand"},
+    "flag": {"type": "5:3: `type` is a keyword; choose another name",
+             "drop": "5:3: unexpected keyword `drop`; expected a statement or the end of the block",
+             "panic": "5:9: unexpected `=`; expected `(`"},
+    "method": {"type": "8:5: `type` is a keyword; choose another name",
+               "drop": "8:5: unexpected keyword `drop`; expected a statement or the end of the block",
+               "panic": "8:11: unexpected `=`; expected `(`"},
+    "variant": {n: f"3:3: `{n}` is a keyword, so it cannot name a variant; choose another name" for n in ("type", "drop", "panic")},
+    # `drop` opens a drop body, which expects its parameter list.
+    "error": {"type": "3:3: unexpected keyword `type`; expected a member",
+              "drop": "3:7: unexpected end of block; expected a parameter list",
+              "panic": "3:3: unexpected keyword `panic`; expected a member"},
+    "tparam": {n: f"1:9: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
+    "type": {n: f"1:5: unexpected keyword `{n}`" for n in ("type", "drop", "panic")},
+    "root_const": {"type": "1:1: `type` is a keyword; choose another name",
+                   "drop": "1:1: unexpected keyword `drop`; expected a statement or end of input",
+                   "panic": "1:7: unexpected `=`; expected `(`"},
+    "root_fun": {n: f"1:5: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
+    "module": {n: f"2:5: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
+    "alias": {n: f"1:14: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
+}
 CAPITAL = "a type parameter starts with a capital letter"
-BINDING = {"none": NONE, "_": UNDERSCORE, "type": KEYWORD, "drop": KEYWORD, "panic": KEYWORD, "main": MAIN}
+
+
+def binding(site):
+    return {"none": NONE, "_": UNDERSCORE, **KEYWORDS[site], "main": MAIN}
+
+
 REJECTED = {
-    "local": {**BINDING},
-    "flag": {**BINDING},
-    "method": {**BINDING},
+    "local": binding("local"),
+    "flag": binding("flag"),
+    "method": binding("method"),
     "field": {},
-    "variant": {"none": "none", "from_int": "from_int", "type": KEYWORD, "drop": KEYWORD, "panic": KEYWORD},
-    "error": {"none": "none", "type": KEYWORD, "drop": KEYWORD, "panic": KEYWORD},
+    "variant": {"none": "none", "from_int": "from_int", **KEYWORDS["variant"]},
+    "error": {"none": "none", **KEYWORDS["error"]},
     # A type parameter starts with a capital letter (SPEC, "Bounds").
-    "tparam": {**{n: CAPITAL for n in NAMES if n[0].islower()}, "type": KEYWORD, "drop": KEYWORD, "panic": KEYWORD, "_": None, "Self": "built-in type"},
-    "type": {**BINDING, "new": "new", "main": DUPLICATE},
-    "root_const": {**BINDING, "main": DUPLICATE},
-    "root_fun": {**BINDING, "main": DUPLICATE},
+    "tparam": {**{n: CAPITAL for n in NAMES if n[0].islower()}, **KEYWORDS["tparam"], "_": None, "Self": "built-in type"},
+    "type": {**binding("type"), "new": "new", "main": DUPLICATE},
+    "root_const": {**binding("root_const"), "main": DUPLICATE},
+    "root_fun": {**binding("root_fun"), "main": DUPLICATE},
     "static": {"from_int": "from_int"},
-    "module": {**BINDING, "_": None, "from_int": "from_int", "main": "cyclic import",
+    "module": {**binding("module"), "_": None, "from_int": "from_int", "main": "cyclic import",
                **{n: "reserved for the compiler" for n in NAMES if n.startswith("__rig")}},
-    "alias": {**BINDING, "_": None, "main": "`main` is a declaration of this module"},
+    "alias": {**binding("alias"), "_": None, "main": "`main` is a declaration of this module"},
 }
 
 
@@ -613,11 +646,11 @@ def cases():
     out = ["# names: each name a place where a name stands rejects, with the",
            "# diagnostic it gives. Written by test/cli/_name_grid.py --cases;",
            "# test/cli/name_grid.sh checks it is what that writes. A keyword of",
-           "# Rig's own may draw any diagnostic, \"\".", ""]
+           "# Rig's own draws what its form expects there, at the place pinned.", ""]
     for site in SITES:
         for n, why in rejected_of(site).items():
             files, _, _ = program([site], {site: [n]})
-            out.append(f'fail "name grid {site} {n}", "{"" if why == KEYWORD else why}"')
+            out.append(f'fail "name grid {site} {n}", "{why}"')
             for name in ["main.rig"] + sorted(f for f in files if f != "main.rig"):
                 if name != "main.rig":
                     out.append(f'  file "{name}"')
