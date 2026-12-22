@@ -2856,9 +2856,9 @@ fail "header loop over a temporary the header makes lets no element view escape"
   # oracle: c_keep reject C6
   # oracle: c_break reject C5
   # oracle: g_ret reject C5
-  # oracle: g_store reject C5
+  # oracle: g_store reject C6
   # oracle: g_push reject C6
-  # oracle: g_keep reject C5
+  # oracle: g_keep reject C6
   # oracle: g_break reject C5
   obj Large
     a: Int

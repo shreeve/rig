@@ -4787,6 +4787,7 @@ doc/learn-03-errors/a1bf4f2ba34f main
 doc/learn-07-generics/274f4dcba7fe largest
 doc/learn-08-apis/89c4a4a2aec8 main
 doc/learn-10-safety/cff47cdac207 main
+doc/learn-10-safety/583360ecb55b main
 error.arg_then_write.destructure run
 error.arg_then_write.destructure_branch run
 error.arg_then_write.destructure_view run
@@ -6516,6 +6517,15 @@ test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig fallen
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig held
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig looped
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig made
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig cast
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig field
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig payload
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig nested
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig last
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig returned
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig again
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig changed
+test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig escaped
 test/reject/probes/lead-s45-g1_push_loop_elem.rig copy_all
 test/reject/probes/lead-s45-g3_store_loop_elem.rig keep
 test/reject/probes/review-step1-p29_rng.rig dup
@@ -6545,6 +6555,9 @@ test/reject/ownership/labeled_loop_tail_of_a_method.rig W.f
 test/reject/ownership/labeled_loop_tail_of_an_if_branch.rig f
 test/reject/ownership/labeled_loop_tail_of_a_match_arm.rig f
 test/reject/ownership/labeled_loop_tail_views_a_local_for_writing.rig f
+test/reject/ownership/fallback_of_a_raw_block's_owner.rig f
+test/reject/ownership/raw_block_gives_a_field_out.rig f
+test/reject/ownership/raw_block_gives_an_owned_fallback_out.rig f
 test/reject/probes/rev215-a04_closure_local.rig pick
 test/reject/probes/rev255-f11_generic_mk_store.rig fill
 test/reject/probes/rev255-q07_generic_swap_self.rig Bag.take_all
