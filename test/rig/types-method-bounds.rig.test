@@ -475,3 +475,51 @@ fail "method bounds keep a view from outliving what it views", "cannot return a 
     ?b.out()
 
   print(lost())
+
+test "method bounds met in the branch of $plain", "2 1 3"
+  # In `if $plain(T)` a `T` copies, so a method that needs `T: Copy` is
+  # called there with no bound; the instance of an owner has no call.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy + Owned].twice(?@) -> *Signal[T]
+    *Signal(@v)
+
+  fun f[T](b: ?Bag[T]) -> Int
+    if $plain(T)
+      s = b.twice()
+      !s.set(b.v)
+      return 2
+    1
+
+  print(f(?Bag(v: 3)), f(?Bag(v: String("a"))), Bag(v: 3).twice().get())
+
+fail "method bounds not met outside the branch of $plain", "`fun f[T]` calls `Bag[T].twice`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].twice(?@) -> (T, T)
+    return @v, @v
+
+  fun f[T](b: ?Bag[T]) -> Int
+    if $plain(T)
+      return 1
+    _, _ = b.twice()
+    2
+
+  print(f(?Bag(v: 3)))
+
+test "method bounds with $plain tested only in the method", "2 1 1 2"
+  # The instance's answer reaches the method's own `T`, and its type's.
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].kind(?@) -> Int
+    if $plain(T)
+      return 1
+    2
+
+  fun g[T: Clone](b: ?Bag[T]) -> Int
+    b.kind()
+
+  print(Bag(v: String("a")).kind(), Bag(v: 3).kind(), g(?Bag(v: 3)), g(?Bag(v: String("b"))))

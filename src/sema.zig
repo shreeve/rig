@@ -4299,6 +4299,15 @@ pub fn guardLive(ctx: *SemContext, home: *const SemContext, guard: ?[]const Symb
     return true;
 }
 
+/// `guardLive` of the parameters narrowed at `site`, in module `home`.
+fn siteLive(ctx: *SemContext, home: *const SemContext, site: u32, params: []const SymbolRef, args: []const TypeId) std.mem.Allocator.Error!bool {
+    for (home.plain_regions.items) |r| {
+        if (r.module_id != 0 or site < r.start or site >= r.end) continue;
+        if (!try paramPlain(ctx, home.ref(r.param), params, args)) return false;
+    }
+    return true;
+}
+
 /// Whether `param` is plain data where `params` are `args`: true when
 /// the instance does not bind it, or binds it to a type that still holds
 /// a type parameter, which a later instance decides.
@@ -4359,6 +4368,12 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
         }
         for (ctx.generic_fn_uses.items) |use| {
             changed = (try passPlainBits(ctx, use.ownParams(), use.ownArgs(), &leaves)) or changed;
+        }
+        // A method's own parameter is its type's in the Zig emitted.
+        var own = ctx.stands_for.iterator();
+        while (own.next()) |e| {
+            if (needsPlainBit(ctx, e.key_ptr.*)) changed = (try markPlainBit(ctx, e.value_ptr.*)) or changed;
+            if (needsPlainBit(ctx, e.value_ptr.*)) changed = (try markPlainBit(ctx, e.key_ptr.*)) or changed;
         }
         if (!changed) break;
     }
@@ -8451,6 +8466,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
             const b = item.body orelse continue;
             if (b.module != in.module or b.pos != in.pos) continue;
         }
+        if (reached == null and !try siteLive(ctx, e.home, r.site, item.subst.params, item.subst.args)) continue;
         r.recv = try substituteType(ctx, r.recv, item.subst);
         const args = try ctx.arena.allocator().alloc(TypeId, r.args.len);
         for (r.args, args) |a, *out| out.* = try substituteType(ctx, a, item.subst);
