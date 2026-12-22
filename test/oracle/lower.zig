@@ -2065,6 +2065,23 @@ const Lowerer = struct {
         return !self.isPlaceSyntax(named) and !self.constRooted(named);
     }
 
+    /// Whether made subject `e` is a field or element the made value holds
+    /// itself (`mk().v`, `[a, b][0]`): no view is on its way, and it is
+    /// none, so what it names ends with the header (Core §3).
+    fn placeInMade(self: *Lowerer, e: Sexp) bool {
+        if (!e.isKind(.member) and !e.isKind(.index)) return false;
+        var x = e;
+        while (true) {
+            const ty = self.ctx.typeOf(x) orelse return false;
+            switch (self.ctx.types.get(ty)) {
+                .read_view, .write_view, .slice, .string_view => return false,
+                else => {},
+            }
+            if (!x.isKind(.member) and !x.isKind(.index)) return true;
+            x = ir.get(x, .object);
+        }
+    }
+
     /// The object a chain of fields and elements starts from: `mk()` in
     /// `mk().e[0]`.
     fn chainRoot(e: Sexp) Sexp {
@@ -2556,11 +2573,17 @@ const Lowerer = struct {
                 .read, .write => blk: {
                     // A view of a value the header makes is a view of the
                     // header's temporary, which ends with the header, before
-                    // the loop walks it; a viewed value of plain data is read
-                    // as its value, which carries no loan (Core §3, §4).
+                    // the loop walks it: a place in one is rejected, also
+                    // where the value copies. A whole value of plain data is
+                    // read as its value, which carries no loan (Core §3, §4).
                     if (self.madeSubject(source)) {
                         if (mode == .write) return abstain("a write view of a made value");
-                        if (isBranching(source)) break :blk try self.viewJoin(try self.typeOf(source), source, pos);
+                        if (self.placeInMade(source)) return self.found(.C5, pos, "a view of a part of a value the header makes, which ends with it", .{});
+                        if (isBranching(source)) {
+                            const whole = try self.typeOf(source);
+                            if (self.madeEverywhere(source) and (try self.kinds.of(whole)).kind.copies()) break :blk try self.eval(source, .take, null);
+                            break :blk try self.viewJoin(whole, source, pos);
+                        }
                         const p = try self.place(source) orelse blk2: {
                             const t = try self.eval(source, .take, null) orelse return abstain("a view of a constant");
                             break :blk2 Place{ .root = t, .path = &.{}, .ty = self.f.vars.items[t].ty };

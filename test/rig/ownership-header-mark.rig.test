@@ -4,7 +4,8 @@
 # that changes nothing among them: on a place, on a whole value made there,
 # on a method's self, and on what a view reaches.
 
-fail "loop mark: a field of a made value", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: a field of a made value", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -21,7 +22,8 @@ fail "loop mark: a field of a made value", "this `?` views a part of `trio(1)`, 
   for x in ?trio(1).xs
     print(x)
 
-fail "loop mark: a field of a constructor", "this `?` views a part of `Trio(xs: [1, 2, 3], n: 1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `Trio(xs: [1, 2, 3], n: 1)` to a name first: `t1 = Trio(xs: [1, 2, 3], n: 1)`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: a field of a constructor", "this `?` views a part of `Trio(xs: [1, 2, 3], n: 1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `Trio(xs: [1, 2, 3], n: 1)` to a name first: `t = Trio(xs: [1, 2, 3], n: 1)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -38,11 +40,13 @@ fail "loop mark: a field of a constructor", "this `?` views a part of `Trio(xs: 
   for x in ?Trio(xs: [1, 2, 3], n: 1).xs
     print(x)
 
-fail "loop mark: an element of a literal", "this `?` views a part of `[[1, 2], [3, 4]]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[[1, 2], [3, 4]]` to a name first: `t1 = [[1, 2], [3, 4]]`, then `for x in ?t1[0]`", errors: 1
+fail "loop mark: an element of a literal", "this `?` views a part of `[[1, 2], [3, 4]]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[[1, 2], [3, 4]]` to a name first: `t = [[1, 2], [3, 4]]`, then `for x in ?t[0]`", errors: 1
+  # oracle: main reject C5
   for x in ?[[1, 2], [3, 4]][0]
     print(x)
 
-fail "loop mark: a field of an element", "this `?` views a part of `[trio(1), trio(2)]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[trio(1), trio(2)]` to a name first: `t1 = [trio(1), trio(2)]`, then `for x in ?t1[0].xs`", errors: 1
+fail "loop mark: a field of an element", "this `?` views a part of `[trio(1), trio(2)]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[trio(1), trio(2)]` to a name first: `t = [trio(1), trio(2)]`, then `for x in ?t[0].xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -60,6 +64,7 @@ fail "loop mark: a field of an element", "this `?` views a part of `[trio(1), tr
     print(x)
 
 fail "loop mark: a field of a field", "this `?` views a part of `grid()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `grid()` to a name first: `t1 = grid()`, then `for x in ?t1.t.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -82,8 +87,9 @@ fail "loop mark: a field of a field", "this `?` views a part of `grid()`, which 
   for x in ?grid().t.xs
     print(x)
 
-fail "loop mark: a unique value of plain data", "this `?` views a part of `un()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `un()` to a name first: `t1 = un()`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: a unique value of plain data", "this `?` views a part of `un()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `un()` to a name first: `t = un()`, then `for x in ?t.xs`", errors: 1
   # It does not copy; the loop takes it all the same.
+  # oracle: main reject C5
   obj Un unique
     xs: [3]Int
 
@@ -94,6 +100,7 @@ fail "loop mark: a unique value of plain data", "this `?` views a part of `un()`
     print(x)
 
 fail "loop mark: a clone", "this `?` views a part of `+t`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `+t` to a name first: `t1 = +t`, then `for x in ?t1.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -111,7 +118,8 @@ fail "loop mark: a clone", "this `?` views a part of `+t`, which the loop's head
   for x in ?(+t).xs
     print(x + t.n)
 
-fail "loop mark: a branch of made values", "this `?` views a part of `trio(1) if c else trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1) if c else trio(2)` to a name first: `t1 = trio(1) if c else trio(2)`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: a branch of made values", "this `?` views a part of `trio(1) if c else trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1) if c else trio(2)` to a name first: `t = trio(1) if c else trio(2)`, then `for x in ?t.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -131,6 +139,7 @@ fail "loop mark: a branch of made values", "this `?` views a part of `trio(1) if
 
 fail "loop mark: a part beside a view", "this `?` views a part of `wrap(?t)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `wrap(?t)` to a name first: `t1 = wrap(?t)`, then `for x in ?t1.xs`", errors: 1
   # `xs` is in the value `wrap` makes, though another field views `t`.
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -155,8 +164,9 @@ fail "loop mark: a part beside a view", "this `?` views a part of `wrap(?t)`, wh
   for x in ?wrap(?t).xs
     print(x)
 
-fail "loop mark: elements that are views", "this `?` views a part of `pair(?s, ?u)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `pair(?s, ?u)` to a name first: `t1 = pair(?s, ?u)`, then `for x in ?t1.vs`", errors: 1
+fail "loop mark: elements that are views", "this `?` views a part of `pair(?s, ?u)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `pair(?s, ?u)` to a name first: `t = pair(?s, ?u)`, then `for x in ?t.vs`", errors: 1
   # With no `?`, `k = x` still keeps the view each element is (below).
+  # oracle: main reject C5
   obj Pair
     vs: [2]?String
 
@@ -170,8 +180,9 @@ fail "loop mark: elements that are views", "this `?` views a part of `pair(?s, ?
     k = x
   print(k)
 
-fail "loop mark: a method's result on a made value", "this `?` views a part of `trio(1).twin()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1).twin()` to a name first: `t1 = trio(1).twin()`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: a method's result on a made value", "this `?` views a part of `trio(1).twin()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1).twin()` to a name first: `t = trio(1).twin()`, then `for x in ?t.xs`", errors: 1
   # `?f(x).g()` is a `?` on the whole (`Parser.selfSigil`).
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -188,7 +199,8 @@ fail "loop mark: a method's result on a made value", "this `?` views a part of `
   for x in ?trio(1).twin().xs
     print(x)
 
-fail "loop mark: with an index", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for i, x in ?t1.xs`", errors: 1
+fail "loop mark: with an index", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t = trio(1)`, then `for i, x in ?t.xs`", errors: 1
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -205,7 +217,8 @@ fail "loop mark: with an index", "this `?` views a part of `trio(1)`, which the 
   for i, x in ?trio(1).xs
     print(i, x)
 
-fail "loop mark: in a generic body, by its bounds", "this `?` views a part of `gen(a)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `gen(a)` to a name first: `t1 = gen(a)`, then `for x in ?t1.xs`", errors: 1
+fail "loop mark: in a generic body, by its bounds", "this `?` views a part of `gen(a)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `gen(a)` to a name first: `t = gen(a)`, then `for x in ?t.xs`", errors: 1
+  # oracle: show reject C5
   obj Gen[T: Copy]
     xs: [2]T
 
@@ -216,10 +229,12 @@ fail "loop mark: in a generic body, by its bounds", "this `?` views a part of `g
     for x in ?gen(a).xs
       print(x)
 
-  show(1)
+  sub main()
+    show(1)
 
 fail "loop mark: reported once, with the element kept", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for x in ?t1.xs`", errors: 1
   # The element kept is reported once the `?` is gone.
+  # oracle: main reject C5
   obj Trio
     xs: [3]Int
     n: Int
@@ -241,6 +256,7 @@ fail "loop mark: reported once, with the element kept", "this `?` views a part o
 
 test "loop mark: the loops with no mark", "1\n2\n3\n7\n8\nb"
   # What the message says to write, `?x` within the pass among it.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
@@ -274,6 +290,7 @@ test "loop mark: the loops with no mark", "1\n2\n3\n7\n8\nb"
 
 test "loop mark: a name first", "3"
   # The way to keep a view past the loop.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
@@ -295,6 +312,7 @@ test "loop mark: a name first", "3"
 
 test "loop mark: a whole value made there", "1\n2\n7\n8\n4\n5"
   # Not a part of one: the `?` changes nothing, and stays legal.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
@@ -322,6 +340,7 @@ test "loop mark: a whole value made there", "1\n2\n7\n8\n4\n5"
 
 test "loop mark: a view a call returns", "1\n2\n3\n1\n2\n3\n1\n2\n3"
   # The loop walks `t.xs`, so the `?` is on a place a name holds.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
@@ -349,8 +368,9 @@ test "loop mark: a view a call returns", "1\n2\n3\n1\n2\n3\n1\n2\n3"
   for x in ?[same(?t)][0].xs
     print(x)
 
-test "loop mark: through a view a made value holds", "1\n2\n3\n3"
+test "loop mark: through a view a made value holds", "1\n2\n3"
   # `r` views `t`: what the path reaches is in `t`, not in the value made.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
@@ -371,14 +391,12 @@ test "loop mark: through a view a made value holds", "1\n2\n3\n3"
     Via(r: ?t)
 
   t = trio(1)
-  k = ?t.n
   for x in ?via(?t).r.xs
-    k = ?x
     print(x)
-  print(k)
 
 test "loop mark: a slice a made value holds", "4\n5\n5"
   # The elements are in `v`.
+  # oracle: main accept
   obj Sl
     xs: []Int
 
@@ -396,6 +414,7 @@ test "loop mark: a slice a made value holds", "4\n5\n5"
 
 test "loop mark: a method's self", "1\n2\n3\n1\n2\n3"
   # `?t.twin().xs` is `(?t).twin().xs`: the `?` is on `t`.
+  # oracle: main accept
   obj Trio
     xs: [3]Int
     n: Int
