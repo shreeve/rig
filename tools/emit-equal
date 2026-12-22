@@ -35,13 +35,29 @@ The projection changes which view a place is read through, never what the
 program does; emit writes a projected read as the bare place it was
 (`SemContext.isProjected`) and the inlining count counts it as the place
 (`accounts.zig`). So any other difference is a bug in one of them. Exit 0
-when equal, 1 when not, 2 on a usage or build error.
+when equal; 1 when not, the last line then `emit-equal: ... N differences`;
+2 on a usage or build error, or when it did not finish (a full disk, a fault
+of its own, a rig that a signal ended or that could not write its files),
+with `emit-equal: did not finish: WHY`.
 """
-import argparse, concurrent.futures, difflib, os, re, shutil, subprocess, sys, tempfile
+import argparse, concurrent.futures, difflib, os, re, shutil, subprocess, sys, tempfile, traceback
 
 def die(msg):
     print("emit-equal: " + msg, file=sys.stderr)
     sys.exit(2)
+
+class DidNotFinish(Exception):
+    """Something other than the Zig stopped the comparison."""
+
+def finished(p, what, stderr=""):
+    """Raises unless rig ended by itself with its files written: a package a
+    full disk or a kill cut short is no verdict, neither "rejected either
+    way" (which is not compared) nor "only one rule writes a package"."""
+    if p.returncode < 0:
+        raise DidNotFinish("%s: ended by signal %d" % (what, -p.returncode))
+    m = re.search(r"^error: cannot write .*", stderr, re.M)
+    if m:
+        raise DidNotFinish("%s: %s" % (what, m.group(0)))
 
 def is_program(path):
     if os.path.isdir(path):
@@ -80,6 +96,7 @@ class Runner:
             main = "__rig_test.zig"
         p = subprocess.run(cmd, cwd=os.path.dirname(os.path.abspath(target)), env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
+        finished(p, "rig %s %s, rule %s" % (" ".join(cmd[1:2] + rel), target, "on" if on else "off"), p.stderr)
         return out, os.path.isfile(os.path.join(out, main)), p.stderr
 
     def facts(self, root, on, extra_env=None):
@@ -95,6 +112,7 @@ class Runner:
         tests = [] if is_program(root) else ["--tests"]
         p = subprocess.run([self.rig, "check", "--facts=frames-all"] + tests + [target], cwd=os.path.dirname(os.path.abspath(target)),
                            env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
+        finished(p, "rig check --facts=frames-all %s, rule %s" % (target, "on" if on else "off"))
         if p.returncode != 0:
             return None
         lines, module = [], "?"
@@ -399,4 +417,11 @@ def main():
             shutil.rmtree(work, ignore_errors=True)
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except DidNotFinish as e:
+        die("did not finish: %s" % e)
+    except Exception as e:
+        # Python's own exit status for this is 1, which says "not equal".
+        traceback.print_exc()
+        die("did not finish: %s: %s" % (type(e).__name__, e))
