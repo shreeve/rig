@@ -26,8 +26,8 @@ change, so that a program migrates once for each:
   was gated by then ([release notes](releases/v0.7.6.md)).
 - **0.7.7, the smaller release: done** (owner, 2026-12-22). The
   rule-off mode is out of every build a user runs (debt item 5 below),
-  the closure arms of `task.select` are gone, two memory-safety bugs are
-  fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
+  the closure arms of `task.select` are gone, three memory-safety bugs
+  are fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
 - **0.7.8, the last 0.7.x release** (owner, 2026-12-22: what 0.7.7 did
   not carry). The block sigils, `?if`/`?match`/`?loop` and
   `+if`/`+match`/`+loop` (branches `prop-c` and `block-marks`); the

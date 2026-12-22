@@ -39,7 +39,7 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.7 holds** ([CHANGELOG](CHANGELOG.md)): `RIG_PROJECTION=0` gone
   (only a self-check build keeps the off mode, for `tools/emit-equal`);
-  `task.select`'s closure arms gone; two memory-safety fixes
+  `task.select`'s closure arms gone; three memory-safety fixes
   ([advisories](docs/advisories/)); the scheduler's tests and three preemption gaps
   (#1619); and a faster test suite and release (`tools/release-gates`,
   `tools/burst-core`'s kept builds).
