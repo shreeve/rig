@@ -1,0 +1,190 @@
+#!/bin/bash
+# tools/release-gates: every gate of a release (docs/internals/process/gates.md)
+# on one commit, on burst, pup, and dude, from one command on the Mac.
+#
+#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR] [--redo NAME]...
+#   tools/release-gates status SHA            one line a gate, then the verdict
+#   tools/release-gates wait SHA [-t HOURS]   poll each minute until all have ended (default 4)
+#   tools/release-gates clean SHA             remove what the gates left on the hosts
+#
+# SHA is the release commit, whole, on GitHub's BRANCH; --base the last
+# release's tag, for the projection gates; --pin Trig's pin PR, whose
+# tools/rig-pin is SHA (without it gate-merge and pup-suites are RED).
+#
+# `start` refuses when a Rig or Trig suite or gate driver is live or waiting
+# on a host, when a release holds one, or when a host does not answer.
+# Another project's jobs never stop it: they are printed and kept in
+# `others`. It then copies tools/release/ to ~/gate-logs/release/SHA10 on
+# each host and starts a driver there that holds the host's lock
+# (~/gate-logs/release/LOCK, which tools/burst-core honours) and runs its
+# gates (tools/release/gates). The Mac only polls, so a dropped link
+# stops nothing and is never a verdict. `start` on the same SHA again runs
+# what has no exit status yet; a gate that is RED runs again only when
+# --redo names it.
+#
+# A gate is GREEN when it exited 0, printed its own green line, and ran at
+# least as much as its floor. The last line is `RELEASE GATES PASS` (exit
+# 0) only when every line of tools/release/gates is GREEN, and else
+# `NOT A RELEASE PASS` with the names (exit 1; 2 is a refusal).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+ROOT=gate-logs/release   # under the home folder of each host
+HOSTS=${RELEASE_HOSTS:-burst pup dude}
+say() { echo "release-gates: $*"; }
+die() { say "$*" >&2; exit 2; }
+on() { # HOST SCRIPT [ARG...]: SCRIPT there with bash (the login shells are zsh)
+  local h=$1 s=$2; shift 2
+  [ "$h" = dude ] && h=dude.local
+  ${RELEASE_SSH:-ssh -o ConnectTimeout=20} "$h" "bash -c $(printf %q "$s") _ $(printf '%q ' "$@")"
+}
+
+# What is live on a host: `RIG ...` lines (a Rig or Trig suite or driver) and `OTHER ...` lines.
+LIVE='
+export PATH=$HOME/.local/bin:$HOME/Data/Ripsaw/tools/bin:$PATH
+ripsaw status --json 2>/dev/null | python3 -c "
+import json, sys
+t = sys.stdin.read()
+for j in json.loads(t)[\"jobs\"] if t.strip() else []:
+    n = j[\"waiting\"] + j[\"running\"]
+    if n: print(\"RIG\" if j[\"label\"].split(\":\")[0] in (\"rig\", \"trig\") else \"OTHER\", j[\"label\"], \"run\", j[\"id\"], n, \"live or waiting\")" || echo "RIG could not read ripsaw status"
+ps -ww -eo pid=,args= | grep -E "^ *[0-9]+ ([^ ]*/)?(bash|sh|bun|rip) .*(burst-core|gate-rig|gate-merge|gate-burst|release-check|swarm(\.rip)? .*(rig|trig)\.rip)" | grep -v "bash -c" | cut -c1-160 | sed "s/^ */RIG driver PID /"
+if [ -f "$HOME/$1/LOCK" ]; then
+  read -r sha pid dir <"$HOME/$1/LOCK"
+  if ps -ww -o args= -p "$pid" 2>/dev/null | grep -qF "driver run $dir"; then echo "RIG a release holds this host: $sha (driver $pid)"
+  else echo "RIG a release lock with a dead driver: $sha (driver $pid). To clear it: rm ~/$1/LOCK (on this host)"; fi
+fi
+exit 0'
+
+# Is the driver of this SHA live on the host? Prints "live" or "idle".
+MINE='
+d=$HOME/$1; p=$(cat "$d/driver.pid" 2>/dev/null)
+if [ -n "$p" ] && ps -ww -o args= -p "$p" 2>/dev/null | grep -qF "driver run $d"; then echo live; else echo idle; fi'
+
+launch() { # HOST TAR
+  on "$1" '
+    set -e
+    d=$HOME/$1; mkdir -p "$d"; cd "$d"; rm -rf bin; tar -xzf -
+    for n in $2; do [ "$n" = - ] || rm -f "$n.rc" "$n.start" "$n.end"; done
+    python3 -c "
+import subprocess, sys
+subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(\"driver.log\", \"a\"), stderr=subprocess.STDOUT)" bash "$d/bin/driver" run "$d"
+    sleep 1; tail -3 driver.log' "$ROOT/$S10" "${REDO:--}" <"$2"
+}
+
+start() {
+  local h t out bad=0 pin
+  PIN= PIN_BRANCH= PIN_SHA= BASE= REDO=
+  BRANCH=${1:-}; [ -n "$BRANCH" ] || die "start SHA BRANCH --base vX.Y.Z [--pin PR]"; shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --pin) PIN=${2:?} ;;
+    --base) BASE=${2:?} ;;
+    --redo) grep -qE "^$2 \|" "$here/release/gates" || die "no gate is named $2"; REDO="$REDO $2" ;;
+    *) die "unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [ -n "$BASE" ] || die "give the last release, --base vX.Y.Z (the projection gates compare with it)"
+  [ "$(gh api "repos/shreeve/rig/commits/$SHA" -q .sha 2>/dev/null)" = "$SHA" ] || die "$SHA is not on GitHub: push it first"
+  BASE_SHA=$(gh api "repos/shreeve/rig/commits/$BASE" -q .sha 2>/dev/null) || die "no $BASE on GitHub"
+  TRIG_SHA=$(gh api repos/shreeve/trig/commits/main -q .sha) || die "cannot read Trig's main"
+  if [ -n "$PIN" ]; then
+    read -r PIN_BRANCH PIN_SHA < <(gh pr view "$PIN" --repo shreeve/trig --json headRefName,headRefOid -q '.headRefName + " " + .headRefOid')
+    pin=$(gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/trig/contents/tools/rig-pin?ref=$PIN_SHA" | tr -d '[:space:]')
+    [ "$pin" = "$SHA" ] || die "Trig PR $PIN pins ${pin:-nothing}, not $SHA"
+  else
+    say "no --pin: gate-merge and pup-suites will be RED"
+  fi
+
+  # Every host is asked before anything starts on one.
+  t=$(mktemp -d); trap 'rm -rf -- "${t:?}"' EXIT
+  local todo=
+  for h in $HOSTS; do
+    out=$(on "$h" "$MINE" "$ROOT/$S10") || { say "$h does not answer (burst: ~/Data/Code/runbooks/host-gcp-burst/start)"; bad=1; continue; }
+    if [ "$out" = live ]; then say "$h: this release's driver is running; left alone"; continue; fi
+    out=$(on "$h" "$LIVE" "$ROOT") || { say "$h does not answer"; bad=1; continue; }
+    grep '^OTHER' <<<"$out" | sed "s/^OTHER/$h: another project's job (not in the way):/" | tee -a "$t/others"
+    if grep -q '^RIG' <<<"$out"; then grep '^RIG' <<<"$out" | sed "s/^RIG/$h is busy:/"; bad=1; fi
+    todo="$todo $h"
+  done
+  [ $bad = 0 ] || die "not started: nothing was launched"
+
+  # What each host gets: this folder, burst-core as the commit has it, Trig's tools, the Rust loc.
+  mkdir -p "$t/s/bin"; cp -R "$here/release/." "$t/s/bin/"
+  gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/rig/contents/tools/burst-core?ref=$SHA" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
+  cp "$t/others" "$t/s/others"
+  for h in $todo; do
+    { printf '%s=%q\n' HOST "$h"; for v in SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE_SHA TRIG_SHA; do printf '%s=%q\n' "$v" "${!v}"; done
+      echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'; } >"$t/s/env"
+    rm -rf -- "${t:?}/s/trig" "${t:?}/s/loc"
+    case $h in
+    burst) mkdir "$t/s/trig"; gh api "repos/shreeve/trig/tarball/$TRIG_SHA" >"$t/trig.tgz" && tar -xzf "$t/trig.tgz" -C "$t/s/trig" --strip-components 1 '*/tools' || die "cannot fetch Trig's tools" ;;
+    dude) cp "${LOC:-$HOME/Data/Code/loc/target/release/loc}" "$t/s/loc" || die "no Rust loc (LOC)" ;;
+    esac
+    COPYFILE_DISABLE=1 tar -czf "$t/$h.tgz" -C "$t/s" .
+    launch "$h" "$t/$h.tgz" || { say "$h: the driver did not start; run this start again"; bad=1; continue; }
+    say "$h: driver started (~/$ROOT/$S10)"
+  done
+  [ $bad = 0 ] || exit 2
+}
+
+# Each gate of the table: its line, and into $NOT the names that are not GREEN; $GOING when one may still end.
+status() {
+  local h out n state secs count why
+  NOT= GOING=0
+  for h in $HOSTS hand; do
+    if [ "$h" = hand ]; then
+      out=$(sed -E 's/ \| /|/g' "$here/release/gates" | awk -F'|' '$2 == "hand" {print $1 "|NOT RUN|0||by hand: gates.md says how"}')
+    elif ! out=$(on "$h" 'd=$HOME/$1; [ -d "$d" ] || { echo NONE; exit 0; }; bash "$d/bin/driver" status "$d"' "$ROOT/$S10"); then
+      say "$h does not answer: no verdict from it yet"; NOT="$NOT $h"; GOING=1; continue
+    elif [ "$out" = NONE ]; then
+      out=$(sed -E 's/ \| /|/g' "$here/release/gates" | awk -F'|' -v h="$h" '$2 == h {print $1 "|NOT RUN|0||never started"}')
+    fi
+    [ -n "$out" ] || [ "$h" = hand ] || { say "$h printed no gate"; NOT="$NOT $h"; }
+    while IFS='|' read -r n state secs count why; do
+      [ -n "$n" ] || continue
+      printf '%-14s %-5s %-8s %4d min  %s\n' "$n" "$h" "$state" $((secs / 60)) "${count:+ran $count  }$why"
+      case $state in GREEN) ;; running | waiting) NOT="$NOT $n"; GOING=1 ;; *) NOT="$NOT $n" ;; esac
+    done <<<"$out"
+  done
+}
+verdict() { if [ -z "$NOT" ]; then echo "RELEASE GATES PASS $SHA"; else echo "NOT A RELEASE PASS $SHA:$NOT"; return 1; fi; }
+
+CLEAN_burst='
+d=$HOME/cpuq/worktrees; p=$d/rg-proj-$2
+if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi
+ls "$d"'
+CLEAN_pup='
+w=$HOME/$1/pin-${2:0:9}
+if [ -d "$w" ]; then git -C "$HOME/Data/Code/trig" worktree remove --force "$w"; fi'
+CLEAN_dude='
+r=$HOME/Data/Ripsaw; w=$r/work/release-$2
+for x in rig bench; do if [ -d "$w/$x" ]; then git -C "$r/src/rig" worktree remove --force "$w/$x"; fi; done
+if [ -d "$w/trig" ]; then git -C "$r/src/trig" worktree remove --force "$w/trig"; fi
+if [ -d "$w" ]; then rm -rf -- "${w:?}"; fi'
+clean() { # the logs stay; Trig keeps its own ~/cpuq/worktrees/rig-SHA10 while it pins this Rig
+  local h v
+  for h in $HOSTS; do
+    [ "$(on "$h" "$MINE" "$ROOT/$S10")" = idle ] || { say "$h: its driver is running, or it does not answer; not cleaned"; continue; }
+    v=CLEAN_$h; on "$h" "${!v}" "$ROOT/$S10" "$S10" && say "$h: cleaned (logs stay in ~/$ROOT/$S10)"
+  done
+}
+
+cmd=${1:-} SHA=${2:-}
+[[ $SHA =~ ^[0-9a-f]{40}$ ]] || die "usage: tools/release-gates start|status|wait|clean FULL_SHA ..."
+S10=${SHA:0:10}; shift 2
+case $cmd in
+start) start "$@" ;;
+status) status; verdict ;;
+wait)
+  hours=4; [ "${1:-}" = -t ] && hours=${2:?}
+  end=$(($(date +%s) + hours * 3600))
+  while :; do
+    out=$(mktemp); status >"$out"
+    [ $GOING = 1 ] && [ "$(date +%s)" -lt $end ] || break
+    rm -f "$out"; sleep "${RELEASE_WAIT:-60}"
+  done
+  cat "$out"; rm -f "$out"; verdict ;;
+clean) clean ;;
+*) die "usage: tools/release-gates start|status|wait|clean FULL_SHA ..." ;;
+esac

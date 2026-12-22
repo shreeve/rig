@@ -34,7 +34,38 @@ release commit itself:
 - Trig's unit gate and release-check;
 - Trig's full gate, and **Trig's sign-off** before the tag;
 - loco's light gate and the bench guards;
-- for a change to the view rules, the projection gates.
+- the projection gates, with the last release as the base.
+
+One command runs them all, on burst, pup, and dude:
+
+```sh
+tools/release-gates start FULL_SHA BRANCH --base vX.Y.Z --pin PR   # the last release; Trig's pin PR
+tools/release-gates wait FULL_SHA        # a line a gate, then the verdict; `status` prints it at once
+tools/release-gates clean FULL_SHA       # after reading them: the hosts' worktrees go, the logs stay
+```
+
+The gates, and what makes each one GREEN, are `tools/release/gates`; its
+three checks are the exit status, the gate's own green line, and a floor
+under how much it ran. The release has passed only when the last line is
+`RELEASE GATES PASS`. A gate that did not run, died with its host, or is
+run by hand (`rule-off`, below) keeps the last line at `NOT A RELEASE
+PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
+host.
+
+- **It starts on idle hosts only:** a live or waiting Rig or Trig suite
+  or gate driver on any of the three stops it, and is printed. Other
+  projects' jobs do not. While it runs, `tools/burst-core` refuses to
+  start on burst.
+- **A dropped link to the Mac stops nothing.** Each host runs its own
+  gates; the Mac only asks.
+- **After a preemption or a fix to the setup,** run the same `start`
+  again: it runs the gates that have no result. A RED gate runs again only
+  with `--redo NAME`, once its first failure is understood.
+- **Projection gates:** the verdict checks their mechanical bars; the
+  judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
+- **`rule-off`, by hand:** the last release's rig against this one, both
+  with `RIG_PROJECTION=0`: the corpus verdicts, and the findings of all
+  views-full shards. Its line goes when the switch does (0.7.7).
 
 ## 3. Merge and tag
 

@@ -68,6 +68,20 @@ if [[ ${RIPSAW_ACTIVE:-} == 1 ]]; then
   echo "burst-core: run this driver outside Ripsaw so Swarm can submit each case" >&2
   return 2
 fi
+# A release's gates hold burst (tools/release-gates): only its own run,
+# RIG_RELEASE, starts beside them. A lock whose driver is gone is neither
+# honoured in silence nor ignored: it says how to clear it.
+L=$HOME/gate-logs/release/LOCK
+if [ -e "$L" ]; then
+  read -r lsha lpid ldir <"$L"
+  if ! ps -ww -o args= -p "${lpid:-0}" 2>/dev/null | grep -qF "driver run $ldir"; then
+    echo "burst-core: a release's lock is here but its driver is gone: $lsha (driver $lpid, $ldir). To clear it: rm $L" >&2
+    return 2
+  elif [ "${RIG_RELEASE:-}" != "$lsha" ]; then
+    echo "burst-core: a release's gates hold burst: $lsha (driver $lpid). Its state: tools/release-gates status $lsha" >&2
+    return 2
+  fi
+fi
 # Do not inherit a local opt-out or an override from the caller.
 unset RIG_UNIT_LAUNCHER RIPSAW_HOME
 export PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin

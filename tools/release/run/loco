@@ -1,0 +1,6 @@
+#!/bin/bash
+# loco's light gate over frozen exports of Rig and Trig, against the Rust loc.
+. "$HOME/Data/Ripsaw/env.sh"
+w=$HOME/Data/Ripsaw/work/release-${SHA:0:10}
+cd "$w/loc" && exec ripsaw run -l rig:loco-light -t 30m -- \
+  env LIGHT_NO_CPUQ=1 LIGHT_TREES="$w/frozen/trig $w/frozen/rig" rig/tools/light RIG="$w/rig/bin/rig"

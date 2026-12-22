@@ -1,0 +1,21 @@
+#!/bin/bash
+# Worktrees of Rig (one for the core, one for the guards) and Trig, loc's clone and frozen exports, one Rig build.
+set -eu
+. "$HOME/Data/Ripsaw/env.sh"
+r=$HOME/Data/Ripsaw w=$r/work/release-${SHA:0:10}
+mkdir -p "$w"
+git -C "$r/src/rig" fetch -q origin
+git -C "$r/src/trig" fetch -q origin
+for x in rig bench; do [ -d "$w/$x" ] || git -C "$r/src/rig" worktree add -q --detach "$w/$x" "$SHA"; done
+[ -d "$w/trig" ] || git -C "$r/src/trig" worktree add -q --detach "$w/trig" "$TRIG_SHA"
+[ "$(git -C "$w/rig" rev-parse HEAD)" = "$SHA" ] || { echo "$w/rig is not at $SHA"; exit 1; }
+mkdir -p "$w/bench/bench/json/check/data"
+cp -R "$r/cache/rig-json-data/simd-json" "$w/bench/bench/json/check/data/"
+[ -d "$w/loc" ] || git clone -q git@github.com:shreeve/loc.git "$w/loc"
+mkdir -p "$w/loc/target/release" "$w/frozen/rig" "$w/frozen/trig"
+cp "$D/loc" "$w/loc/target/release/loc"
+git -C "$r/src/rig" archive "$SHA" | tar -x -C "$w/frozen/rig"
+git -C "$r/src/trig" archive "$TRIG_SHA" | tar -x -C "$w/frozen/trig"
+cd "$w/rig"
+[ -x bin/rig ] || ripsaw run -l rig:build -t 30m -- zig build -j6
+bin/rig --version
