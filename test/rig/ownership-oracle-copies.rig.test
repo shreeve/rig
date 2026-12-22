@@ -103,3 +103,101 @@ test "oracle copy of a view of a `T`, returned as that view", "a b", release: tr
     o: String? = String("b")
     z = String("none")
     print(first(?l), maybe(?o) ?? ?z)
+
+fail "oracle copy of a `T` beside a view of one, returned", "8:16: `fun loop_first[T]` copies a `T`: write `[T: Copy]`", "14:15: `fun loop_last[T]` copies a `T`: write `[T: Copy]`", "20:15: `fun pay_first[T]` copies a `T`: write `[T: Copy]`", "26:14: `fun pay_last[T]` copies a `T`: write `[T: Copy]`", errors: 4
+  # Each result is judged by the part declared in its place: a `?T`
+  # beside it lets no `T` be copied.
+  #
+  # oracle: loop_first reject C2
+  # oracle: loop_last reject C2
+  # oracle: pay_first reject C2
+  # oracle: pay_last reject C2
+  fun loop_first[T](xs: ?List[T], ys: ?List[T]) -> (T, ?T)
+    for x in xs
+      for y in ys
+        return x, y
+    panic("none")
+
+  fun loop_last[T](xs: ?List[T], ys: ?List[T]) -> (?T, T)
+    for x in xs
+      for y in ys
+        return x, y
+    panic("none")
+
+  fun pay_first[T](a: ?T?, b: ?T?) -> (T, ?T)? from a, b
+    if a as v
+      if b as w
+        return v, w
+    none
+
+  fun pay_last[T](a: ?T?, b: ?T?) -> (?T, T)? from a, b
+    if a as v
+      if b as w
+        return v, w
+    none
+
+  sub main()
+    pass
+
+test "oracle copy of a `T` beside a view of one, each as declared", "1 1 1 1 a a 1 a b a a c", release: true
+  # A `T` that a bound lets copy, one that moves, and results that are
+  # all views copy nothing they may not.
+  #
+  # oracle: loop_first accept
+  # oracle: loop_last accept
+  # oracle: views accept
+  # oracle: count accept
+  # oracle: moved_first accept
+  # oracle: moved_last accept
+  # oracle: pay accept
+  fun loop_first[T: Copy](xs: ?List[T], ys: ?List[T]) -> (T, ?T)
+    for x in xs
+      for y in ys
+        return x, ?y
+    panic("none")
+
+  fun loop_last[T: Copy](xs: ?List[T], ys: ?List[T]) -> (?T, T)
+    for x in xs
+      for y in ys
+        return ?x, y
+    panic("none")
+
+  fun views[T](xs: ?List[T], ys: ?List[T]) -> (?T, ?T)
+    for x in xs
+      for y in ys
+        return x, y
+    panic("none")
+
+  fun count[T](xs: ?List[T]) -> (Int, ?T)
+    for x in xs
+      return xs.len, x
+    panic("none")
+
+  fun moved_first[T](a: T, ys: ?List[T]) -> (T, ?T)
+    for y in ys
+      return a, y
+    panic("none")
+
+  fun moved_last[T](a: T, ys: ?List[T]) -> (?T, T)
+    for y in ys
+      return y, a
+    panic("none")
+
+  fun pay[T](a: ?T?, b: ?T?) -> (?T, ?T)? from a, b
+    if a as v
+      if b as w
+        return v, w
+    none
+
+  sub main()
+    l: List[Int] = List()
+    !l.push(1)
+    s = List[String]()
+    !s.push(String("a"))
+    a, b = loop_first(?l, ?l)
+    c, d = loop_last(?l, ?l)
+    e, f = views(?s, ?s)
+    n, g = count(?s)
+    h, i = moved_first(String("b"), ?s)
+    j, k = moved_last(String("c"), ?s)
+    print(a, b, c, d, e, f, n, g, h, i, j, k)
