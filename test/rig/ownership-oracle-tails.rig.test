@@ -148,7 +148,7 @@ fail "oracle tail in a branch's condition or an argument", "25:21: `yes` takes o
     print(cond(true, true).n, subject(true, true).n, binding(true, true).n)
     print(fallback_arg(true, true).n, propagated_arg(true, true) == none)
 
-fail "oracle tail of a name declared outside the branch", "18:7: `if c` may give `v`: write `<v` to move it", "25:7: `if c` may give `v`: write `<v` to move it", "33:4: `v` owns an `R?`, which can't be copied out by `return`", "38:10: `v` owns an `R?`, which can't be copied by `=`", errors: 4
+fail "oracle tail of a name declared outside the branch", "26:7: `if c` may give `v`: write `<v` to move it", "33:7: `if c` may give `v`: write `<v` to move it", "41:4: `v` owns an `R?`, which can't be copied out by `return`", "46:10: `v` owns an `R?`, which can't be copied by `=`", errors: 4
   # `v` outlives the branch (`outer`, `param`), or a binding takes the
   # value (`kept`): it takes `<v`.
   #

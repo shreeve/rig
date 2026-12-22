@@ -6556,10 +6556,8 @@ test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig bound_twice
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig fallen
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig held
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig made
-test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig loop_first
-test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig loop_last
-test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig pay_first
-test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig pay_last
+test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pick.loop_first
+test/reject/ownership/oracle_copy_of_a_`T`_beside_a_view_of_one,_returned.rig Pick.loop_last
 test/reject/ownership/oracle_copy_of_a_list's_`T`s_no_bound_says_copy.rig looped
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig cast
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig field
@@ -6600,6 +6598,7 @@ test/reject/ownership/labeled_loop_tail_of_an_if_branch.rig f
 test/reject/ownership/labeled_loop_tail_of_a_match_arm.rig f
 test/reject/ownership/labeled_loop_tail_views_a_local_for_writing.rig f
 test/reject/ownership/fallback_of_a_raw_block's_owner.rig f
+test/reject/ownership/a_raw_block's_value_that_views_the_block's_own_name.rig hold
 test/reject/ownership/raw_block_gives_a_field_out.rig f
 test/reject/ownership/raw_block_gives_an_owned_fallback_out.rig f
 test/reject/probes/rev215-a04_closure_local.rig pick
