@@ -27,6 +27,7 @@ the `rig` to check with).
 ### Fixed
 
 - `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
+- A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.
 
 ## v0.7.7 (2026-12-22)
 
