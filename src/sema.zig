@@ -19301,7 +19301,9 @@ pub fn spreadsTo(via: ?ValuePart.Via) bool {
 /// of its last step, or `.result` for any leaf of a result `catch` or
 /// `e!` takes; null for the value itself. A visitor that has a `join`
 /// is called with each value the walk goes through to its parts, before
-/// them. The one walk `yieldedLeaves` and `Projection.spread` share.
+/// them; one that has a `whole` is asked first of each fallback (`o ?? d`,
+/// `e catch h`, `e!`, `e?`), and takes one it says yes to as a leaf. The
+/// one walk `yieldedLeaves` and `Projection.spread` share.
 pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, via: ?ValuePart.Via, visitor: anytype) std.mem.Allocator.Error!void {
     const node = slot.*;
     switch (node.kind() orelse return visitor.leaf(slot, via)) {
@@ -19324,6 +19326,9 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
         .raw_block => if (tailSlot(childSlot(node, ir.slot(.raw_block, .body)))) |s| {
             if (@hasDecl(@TypeOf(visitor.*), "join")) try visitor.join(node);
             return eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
+        },
+        .@"??", .@"catch", .propagate, .propagate_none => if (@hasDecl(@TypeOf(visitor.*), "whole")) {
+            if (visitor.whole(node)) return visitor.leaf(slot, via);
         },
         else => {},
     }

@@ -1050,20 +1050,27 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
         slots: std.ArrayList(*Sexp) = .empty,
         /// Literals behind a `?` the check put on them.
         bare: std.ArrayList(*Sexp) = .empty,
-        whole: bool = false,
+        stays: bool = false,
+        /// The `+` is a block form's, which goes on a fallback whole,
+        /// `+(o ?? d)`, as one written there does: it is spread over that,
+        /// or stays whole there, when it is checked again.
+        block: bool,
+        pub fn whole(v: *@This(), _: Sexp) bool {
+            return v.block;
+        }
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
-            if (v.whole) return;
+            if (v.stays) return;
             // A path goes only on a branch's own value, not on an operand
             // `??` unwraps or a result `catch` takes.
             if (!sema.spreadsTo(via) or (v.path and via != .tail)) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             const l = s.*;
             // `+(!a if c else !b).e` stays whole: `+(!a).e` on a leaf
             // would put the view on the path's base.
             if (v.part and (l.isKind(.read) or l.isKind(.write)) and !v.c.madeRead(l)) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             // A `?` the check put on a leaf (`Checker.madeRead`).
@@ -1077,7 +1084,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 // where they are (`Projection.textOfItsOwn`).
                 if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) {
                     // A path from a literal stays on the whole join.
-                    if (v.path) v.whole = true;
+                    if (v.path) v.stays = true;
                     // Bare, as written beside the `+`s (`?"lit"` is a view).
                     if (v.c.madeRead(l)) try v.bare.append(v.c.ctx.allocator, s);
                     return;
@@ -1087,7 +1094,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             const kind = hands(v.c, at).kind;
             if (kind == .jump) return;
             const ty = v.c.ctx.typeOf(l) orelse {
-                v.whole = true;
+                v.stays = true;
                 return;
             };
             // An optional or result of a view (`m.get(k)`), read in place
@@ -1103,18 +1110,18 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             // one, and its clone is a `String` (`cloneOf`).
             const made_views = kind != .place and kind != .view and value != v.c.t().string_view_id and sema.mayHoldView(v.c.ctx, value);
             if (v.c.isPoison(ty) or made_views or (wrapped and sema.givesView(v.c.ctx, value))) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join) };
+    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join), .block = Projection.blockSigil(self, e) };
     defer leaves.slots.deinit(self.ctx.allocator);
     defer leaves.bare.deinit(self.ctx.allocator);
     var at = join;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
-    if (leaves.whole or leaves.slots.items.len == 0) return;
+    if (leaves.stays or leaves.slots.items.len == 0) return;
     // A form that gives no part of itself (a loop with no `break` value).
     for (leaves.slots.items) |s| if (s == &at) return;
     const slots = try self.ctx.arena.allocator().dupe(*Sexp, leaves.slots.items);

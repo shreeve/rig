@@ -898,7 +898,9 @@ pub fn synthBlockView(self: *Checker, e: Sexp) Error!TypeId {
     const block = ir.Read.operand(e);
     try spread(self, block, true, true);
     if (self.rewrites_open > 0 and self.ctx.quiet == 0 and self.tentative == 0) try self.block_views.append(self.ctx.allocator, e.list.id);
-    return PatternCheck.synthExpr(self, block);
+    const ty = try PatternCheck.synthExpr(self, block);
+    try spreadResults(self, block);
+    return ty;
 }
 
 /// `<J` and `!J` of a block form `J`, rejected: each changes its source,
@@ -1204,6 +1206,8 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
         slots: std.ArrayList(*Sexp) = .empty,
         unwraps: std.ArrayList(Sexp) = .empty,
         held: bool = false,
+        /// The `?` is a block form's.
+        block: bool,
         pub fn join(v: *@This(), node: Sexp) Error!void {
             if (node.isKind(.@"??") or node.isKind(.propagate_none)) try v.unwraps.append(v.c.ctx.allocator, node);
         }
@@ -1215,7 +1219,7 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var parts: Parts = .{ .c = self };
+    var parts: Parts = .{ .c = self, .block = written and made_alone };
     defer parts.slots.deinit(self.ctx.allocator);
     defer parts.unwraps.deinit(self.ctx.allocator);
     var at = root;
@@ -1228,7 +1232,7 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
         s.* = read;
         // `?x.f()` is a `?` on `x`, a method's self, so a block's `?` is
         // too; a module's or a type's function has none.
-        if (made_alone and written and !calledOnNoValue(self, chainHead(ir.Read.operand(read)))) {
+        if (parts.block and !calledOnNoValue(self, chainHead(ir.Read.operand(read)))) {
             s.* = try p.selfSigil(read);
             read = chainHead(s.*);
         }
@@ -1236,6 +1240,40 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
             try self.projected.put(self.ctx.allocator, read.list.id, {});
             if (made_alone) try p.mark(.leaf_viewed, read);
         } else try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
+    }
+}
+
+/// A block's `?` on each `e catch h` and `e!` that gives no view, whole,
+/// as `?(e catch h)` puts it: no `?` goes on the result it takes
+/// (`sema.spreadsTo`), so `spread` left it a value made there that nothing
+/// views. `block` was just checked, so each has its type. A
+/// method's `x.f()!` is not one: a `?` before it is on `x`.
+fn spreadResults(self: *Checker, block: Sexp) Error!void {
+    const Results = struct {
+        c: *Checker,
+        slots: std.ArrayList(*Sexp) = .empty,
+        pub fn whole(v: *@This(), e: Sexp) bool {
+            if (!e.isKind(.@"catch") and !e.isKind(.propagate)) return false;
+            const ty = v.c.ctx.typeOf(e) orelse return false;
+            if (v.c.isPoison(ty) or sema.givesView(v.c.ctx, ty)) return false;
+            if (e.isKind(.@"catch")) return true;
+            const call = ir.get(e, .value);
+            return !(call.isKind(.call) and ir.Call.callee(call).isKind(.member)) or calledOnNoValue(v.c, chainHead(call));
+        }
+        pub fn leaf(v: *@This(), s: *Sexp, _: ?sema.ValuePart.Via) Error!void {
+            if (v.whole(s.*)) try v.slots.append(v.c.ctx.allocator, s);
+        }
+    };
+    var results: Results = .{ .c = self };
+    defer results.slots.deinit(self.ctx.allocator);
+    var at = block;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &results);
+    const p = self.ctx.parser orelse return;
+    for (results.slots.items) |s| {
+        const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
+        s.* = read;
+        try self.projected.put(self.ctx.allocator, read.list.id, {});
+        try p.mark(.leaf_viewed, read);
     }
 }
 
