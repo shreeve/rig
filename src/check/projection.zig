@@ -1089,7 +1089,8 @@ pub fn meetsAsView(self: *Checker, node: Sexp) Error!bool {
 /// Whether the leaves of join `node` may meet as a read view: one may be
 /// a view (a `?x` or `!x`, text, a call, or a name or path from a name
 /// whose type is a view or not known yet), and another an owner (a value
-/// made there, or a name or path from a name whose type is not a view).
+/// made there, a name whose type is not a view, a path from a name but one
+/// of text, or a `!String`, which meets a `?String` as a `String` does).
 /// By the names' types alone, before the join is checked.
 fn mayMeet(self: *Checker, node: Sexp) Error!bool {
     const Leaves = struct {
@@ -1167,7 +1168,12 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
                         return;
                     }
                     switch (v.c.ctx.types.get(ty)) {
-                        .read_view, .write_view, .string_view, .static => v.view = true,
+                        .read_view, .write_view => |inner| {
+                            v.view = true;
+                            // A part of what it views may be an owner.
+                            if (e != .src or inner == v.c.t().string_id) v.owner = true;
+                        },
+                        .string_view, .static => v.view = true,
                         else => {
                             // A value that copies, and every part of it, meets nothing as a view.
                             if (sema.copies(v.c.ctx, ty) == .yes) return;
