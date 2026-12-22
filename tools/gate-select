@@ -252,7 +252,10 @@ def selection(files):
                 family = area.split("-")[0]
                 sel |= {"area:" + area, "pack:" + family, "id:generated." + area}
             elif x == "cli-of-file":
-                sel.add("id:cli." + os.path.basename(path)[:-3])
+                # A `_NAME_lib.sh` is no job: the scripts that source it are
+                # selected by `refs`.
+                if not os.path.basename(path).startswith("_"):
+                    sel.add("id:cli." + os.path.basename(path)[:-3])
             elif x == "generated-of-file":
                 sel |= generated_of(path)
             else:
