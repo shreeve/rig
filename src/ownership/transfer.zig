@@ -2839,9 +2839,24 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // (`mk(?t).k`) carries none: the same holds of it, inside a closure
     // or out. Only a `K` the result makes, not one it views
     // (`sema.carriesUnownedParam`): a view type's `K` is what it views.
-    if (value_ty) |t| if (types.exprType(self, node)) |rty| {
+    // A static call of an API's method (`Maker.make(?m, ?t)`) is the
+    // API's, below.
+    if (value_ty) |t| if (!self.api_call) if (types.exprType(self, node)) |rty| {
         if ((self.func.in_closure or types.mayCarryLoan(self, rty)) and sema.carriesUnownedParam(self.sema, rty) and types.viewsOwnedOrWritten(self, carried))
             try generic.requireResult(self, notes.startOf(self, node), t, carried);
+    };
+    // A bound API method's result (`m.make(?t)` with `-> Item from s`)
+    // is the same: what the method gives at each instance is its
+    // implementation's, which may be a view of what it is passed
+    // (`M.Item = ?String`).
+    // Called as `Maker.make(?m, ?t)`, self is the first argument, and
+    // every argument counts.
+    if (self.api_call) if (types.exprType(self, node)) |rty| if (sema.carriesUnownedParam(self.sema, rty)) {
+        var given = carried;
+        if (self.sema.dispatchOf(node)) |d| if (d == .static and d.static.self_arg) for (arg_values) |v| {
+            given = try self.valueUnion(given, v);
+        };
+        if (types.viewsOwnedOrWritten(self, given)) try generic.requireApiResult(self, notes.startOf(self, node), rty, given);
     };
     if (!types.mayCarryLoan(self, types.exprType(self, node))) {
         // A function value's result, held as a value of a type
