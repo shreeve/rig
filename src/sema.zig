@@ -1613,7 +1613,13 @@ pub const StatedError = struct {
     /// the error adds to say so (`apis.checkMethodMeets`), and its fix is
     /// a suggestion.
     api: ?[]const u8 = null,
+    /// The method the note after it offers to bound alone (`noteAlone`).
+    alone: ?Alone = null,
 };
+
+/// A method of a generic type that could state for itself what the error
+/// asks of the type: its declaration, the type's, and the bounds.
+const Alone = struct { method: Sexp, type: Sexp, adds: Symbol };
 
 /// `sym` with `add` among its bounds: those written and `add`, less one
 /// another implies.
@@ -1665,13 +1671,12 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     const users = shown.user_apis[sym.user_apis.len..];
     shown = try statedHere(ctx, a, param, shown);
     const either = add == null or (if (prior) |p| p.either else false);
-    const alone = try boundAlone(ctx, a, param, add, at);
-    const says = try a.print("{s}{s}", .{ try statedSays(ctx, a, sym.name, shown, either), alone orelse "" });
+    const says = try statedSays(ctx, a, sym.name, shown, either);
     // A `pub` declaration's bounds are a contract with importers this
     // check does not see, which a bound added may break: the writer
     // decides, as where no one bound fits every instance.
     const api_says: ?[]const u8 = if (prior) |p| p.api else null;
-    const kind: fixits.Kind = if (either or alone != null or api_says != null or std.mem.startsWith(u8, decl, "pub ")) .suggestion else .exact;
+    const kind: fixits.Kind = if (either or api_says != null or std.mem.startsWith(u8, decl, "pub ") or statedByMethod(ctx, param, shown)) .suggestion else .exact;
     const bounds = try formatBounds(ctx, a, shown, null);
     if (prior) |p| {
         const d = &ctx.diagnostics.items[p.index];
@@ -1682,6 +1687,11 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
         if (!seen) now.does = try std.mem.concat(a, []const u8, &.{ p.does, &.{does} });
         now.users = users;
         now.either = either;
+        // The same method asks for more: its note names all of it.
+        if (p.alone) |of| if (add) |bound| if (try methodAt(ctx, a, param, at)) |m| if (ir.get(m.method, .name).src.pos == ir.get(of.method, .name).src.pos) {
+            now.alone = .{ .method = of.method, .type = of.type, .adds = try withBound(a, of.adds, bound) };
+            ctx.diagnostics.items[p.index + 2].message = try aloneSays(ctx, a, param, now.alone.?);
+        };
         try ctx.putIn(.check, .stated_errors, param, now);
         d.message = try a.print("`{s}` {s}{s}{s}", .{ decl, try joinDoes(a, now.does), says, api_says orelse "" });
         d.fix = try boundsFix(a, ctx.source, sym, bounds, users.len == 0, kind);
@@ -1691,49 +1701,65 @@ fn reportStatedBound(ctx: *SemContext, at: u32, param: SymbolId, add: ?StatedBou
     try ctx.err(sym.decl_pos, "`{s}` {s}{s}", .{ decl, does, says });
     if (ctx.diagnostics.items.len <= n) return true;
     ctx.diagnostics.items[n].fix = try boundsFix(a, ctx.source, sym, bounds, users.len == 0, kind);
-    try ctx.putIn(.check, .stated_errors, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either });
+    const alone: ?Alone = if (add) |bound| if (try methodAt(ctx, a, param, at)) |m| .{
+        .method = m.method,
+        .type = m.type,
+        .adds = try withBound(a, .{ .name = sym.name, .kind = sym.kind, .ty = sym.ty, .decl_pos = sym.decl_pos, .scope = sym.scope }, bound),
+    } else null else null;
+    try ctx.putIn(.check, .stated_errors, param, .{ .index = n, .does = try a.dupe([]const u8, &.{does}), .users = users, .either = either, .alone = alone });
     try ctx.note(at, "here", .{});
+    if (alone) |of| try ctx.note(ir.get(of.method, .name).src.pos, "{s}", .{try aloneSays(ctx, a, param, of)});
     return true;
 }
 
-/// Where `add` is asked of `param`, a type's parameter, by its method at
-/// `at`, and another of its methods states that bound for itself
-/// (`OwnerMethod`), which the type's own would repeat: the end of the
-/// error that offers to bound this method alone.
-fn boundAlone(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, add: ?StatedBound, at: u32) std.mem.Allocator.Error!?[]const u8 {
-    const bound = add orelse return null;
-    const stated = blk: {
-        var it = ctx.stands_for.iterator();
-        while (it.next()) |e| if (e.value_ptr.* == param) {
-            const own = ctx.symbols.items[e.key_ptr.*];
-            switch (bound) {
-                .api => |api| if (own.apis.contains(api)) break :blk true,
-                .user => |u| for (own.user_apis) |o| if (o.eql(u)) break :blk true,
-            }
-        };
-        break :blk false;
-    };
-    if (!stated) return null;
-    for (ctx.symbols.items) |sym| {
-        const i = std.mem.findScalar(SymbolId, sym.type_params orelse continue, param) orelse continue;
-        var in: ?Field = null;
-        for (sym.fields orelse &.{}) |f| {
-            if (f.is_method and f.decl_pos <= at and (in == null or f.decl_pos > in.?.decl_pos)) in = f;
-        }
-        var params: std.ArrayList(u8) = .empty;
-        for (sym.type_params.?, 0..) |p, n| {
-            if (n > 0) try params.appendSlice(a, ", ");
-            try params.appendSlice(a, ctx.symbols.items[p].name);
-            if (n == i) try params.print(a, ": {s}", .{switch (bound) {
-                .api => |api| @tagName(api),
-                .user => |u| try apiName(ctx, u),
-            }});
-        }
-        const f = in orelse return null;
-        const is_sub = ctx.types.get(f.ty) == .function and ctx.types.get(f.ty).function.is_sub;
-        return try a.print(", or bound this method alone, `{s} {s}[{s}].{s}`", .{ if (is_sub) "sub" else "fun", sym.name, params.items, f.name });
+/// Whether a method of the type `param` belongs to states a bound of
+/// `shown` for itself (`OwnerMethod`), which the type's own would repeat.
+fn statedByMethod(ctx: *const SemContext, param: SymbolId, shown: Symbol) bool {
+    var it = ctx.stands_for.iterator();
+    while (it.next()) |e| {
+        if (e.value_ptr.* != param) continue;
+        const own = ctx.symbols.items[e.key_ptr.*];
+        if (own.apis.intersectWith(shown.apis).count() > 0) return true;
+        for (own.user_apis) |o| for (shown.user_apis) |u| if (o.eql(u)) return true;
     }
-    return null;
+    return false;
+}
+
+/// The method of `param`'s type, a type of this module, whose
+/// declaration holds `at`, when bounds of its own may stand on it: not
+/// one an API of the type's header or a loop calls, which are met by the
+/// type's bounds alone. Null elsewhere, as in a field.
+fn methodAt(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, at: u32) std.mem.Allocator.Error!?struct { method: Sexp, type: Sexp } {
+    const node = ctx.generic_types.get(param) orelse return null;
+    const m = for (ir.rest(node, .members)) |m| {
+        if (!m.isKind(.fun) and !m.isKind(.sub)) continue;
+        const span = ctx.span(m);
+        if (at >= span.start and at < span.end) break m;
+    } else return null;
+    const name = diag.textOf(ctx.source, ctx.span(ir.get(m, .name)));
+    if (std.mem.eql(u8, name, "next")) return null;
+    const sym = ctx.symbols.items[ctx.symbolOf(ir.get(node, .name)) orelse return null];
+    var it = sym.apis.iterator();
+    while (it.next()) |api| if (apiMethodName(api)) |n| if (std.mem.eql(u8, n, name)) return null;
+    for (sym.user_apis) |r| for (try apiClosure(ctx, a, r)) |api| {
+        for ((apiSymbol(ctx, api) orelse continue).fields orelse &.{}) |f| if (std.mem.eql(u8, f.name, name)) return null;
+    };
+    return .{ .method = m, .type = node };
+}
+
+/// The note that offers to bound a method alone, declared outside its
+/// type's body: `fun Bag[T: Copy].out`.
+fn aloneSays(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, of: Alone) std.mem.Allocator.Error![]const u8 {
+    const type_sym = ctx.symbols.items[ctx.symbolOf(ir.get(of.type, .name)).?];
+    var params: std.ArrayList(u8) = .empty;
+    for (type_sym.type_params.?, 0..) |p, n| {
+        if (n > 0) try params.appendSlice(a, ", ");
+        try params.appendSlice(a, ctx.symbols.items[p].name);
+        if (p == param) try params.print(a, ": {s}", .{try formatBounds(ctx, a, of.adds, null)});
+    }
+    const name = ir.get(of.method, .name);
+    const says: []const u8 = if (ir.get(of.method, .outside) == .nil) "declared outside the type's body: " else "";
+    return a.print("or bound this method alone, {s}`{s}{s} {s}[{s}].{s}`", .{ says, if (rig.Parser.inNames(ir.get(of.type, .pubs), name)) "pub " else "", if (of.method.isKind(.sub)) "sub" else "fun", type_sym.name, params.items, diag.textOf(ctx.source, ctx.span(name)) });
 }
 
 /// `sym`, parameter `param` with the bounds an error shows, less those
@@ -4774,6 +4800,9 @@ pub const SemContext = struct {
     owner_methods: FastMap(u32, OwnerMethod) = .empty,
     /// Each such parameter -> its type's, which it stands for.
     stands_for: FastMap(SymbolId, SymbolId) = .empty,
+    /// Each type parameter of a generic type this module declares -> the
+    /// type's declaration (`methodAt`).
+    generic_types: FastMap(SymbolId, Sexp) = .empty,
     /// Each type parameter of a declaration of this module
     /// (`SymbolFlags.states_bounds`) -> the declaration as written, `fun
     /// sum[T]` or `pub fun sum[T]`, as the error that it states its
@@ -5173,6 +5202,7 @@ pub const SemContext = struct {
         self.type_witnesses.deinit(self.allocator);
         self.owner_methods.deinit(self.allocator);
         self.stands_for.deinit(self.allocator);
+        self.generic_types.deinit(self.allocator);
         self.stated.deinit(self.allocator);
         self.stated_errors.deinit(self.allocator);
         self.object_tables.deinit(self.allocator);

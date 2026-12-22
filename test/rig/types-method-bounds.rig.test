@@ -1,5 +1,5 @@
-# Bounds on one method, for every capability: the 0.7.9 spike's bar.
-# Written from the design (method-bounds.md) before the compiler change.
+# Bounds on one method (SPEC "APIs"): a method declared outside its
+# type's body may ask more of the type's parameters than the type does.
 
 test "method bounds Copy: the body copies, and an owner's instance stands", "1 a 3"
   # `Bag[String]` is a type like any other; only `out` asks for `Copy`.
@@ -150,7 +150,7 @@ fail "method bounds do what they name and no more", "`fun Bag[T: Clone].out` cop
 
   print(1)
 
-fail "method bounds never reach the type or its other methods", "`obj Bag[T]` copies a `T`: write `[T: Copy]`, or bound this method alone, `fun Bag[T: Copy].plain`", errors: 1
+fail "method bounds never reach the type or its other methods", "`obj Bag[T]` copies a `T`: write `[T: Copy]`", "or bound this method alone, declared outside the type's body: `fun Bag[T: Copy].plain`", errors: 1
   # `out`'s bound is its own: `plain`, which has none, still asks.
   obj Bag[T]
     v: T
@@ -318,7 +318,7 @@ fail "method bounds and a call the caller's bounds do not give", "calls `Bag[T].
 
   print(1)
 
-fail "method bounds and a call from the type's own method", "`obj Bag[T]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`, or bound this method alone, `fun Bag[T: Copy].use_out`", errors: 1
+fail "method bounds and a call from the type's own method", "`obj Bag[T]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`", "or bound this method alone, declared outside the type's body: `fun Bag[T: Copy].use_out`", errors: 1
   obj Bag[T]
     v: T
 
@@ -523,3 +523,64 @@ test "method bounds with $plain tested only in the method", "2 1 1 2"
     b.kind()
 
   print(Bag(v: String("a")).kind(), Bag(v: 3).kind(), g(?Bag(v: 3)), g(?Bag(v: String("b"))))
+
+fail "method bounds offered where a method of the body needs one", "1:9: `obj Bag[T]` copies a `T` and prints a `T`: write `[T: Copy + Print]`", "7:11: or bound this method alone, declared outside the type's body: `pub fun Bag[T: Copy + Print].out`", errors: 1
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+    pub fun out(?@) -> T
+      print(@v)
+      @v
+
+  print(Bag(v: 1).out())
+
+fail "method bounds offered for a method outside the body already", "1:13: `obj Pair[T, U]` prints a `U`: write `[U: Print]`", "5:16: or bound this method alone, `sub Pair[T, U: Print].show`", errors: 1
+  obj Pair[T, U]
+    a: T
+    b: U
+
+  sub Pair[T, U].show(?@)
+    print(@b)
+
+  print(1)
+
+fail "method bounds are written, never implied by the signature", "`fun Bag[T: Owned].x` names `Hold[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`"
+  obj Hold[T: Copy]
+    v: T
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Owned].x(?@, h: Hold[T]?) -> T
+    @v
+
+  print(1)
+
+fail "method bounds Sends: an instance that stays on one thread", "`Bag[*Node].run` needs `T: Sends`, and `*Node` cannot be sent to another task", errors: 1
+  # Under `Sends` the task may run on another core, which `*Node` may not
+  # reach; with no bound it is local, and any `T` may go.
+  obj Node
+    v: Int
+
+  obj Bag[T]
+    v: T
+
+  fun eat[T](b: Bag[T]) -> Int
+    _ = <b
+    1
+
+  fun Bag[T: Sends].run(<@) -> Int
+    b = <@
+    t = eat(<b)&
+    >t
+
+  fun Bag[T].stay(<@) -> Int
+    b = <@
+    t = eat(<b)&
+    >t
+
+  print(Bag(v: 3).run(), Bag(v: *Node(v: 1)).stay())
+  print(Bag(v: *Node(v: 1)).run())

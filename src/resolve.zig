@@ -898,6 +898,7 @@ const SymbolResolver = struct {
         }
         try self.ctx.setTypeParams(id, try self.ctx.arena.allocator().dupe(SymbolId, ids.items));
         try self.markStated(node, params, ids.items, public);
+        for (ids.items) |pid| try self.ctx.generic_types.put(self.ctx.allocator, pid, node);
         const header = try self.headerApis(node);
         self.ctx.symbols.items[id].apis = header.apis;
         self.ctx.symbols.items[id].user_apis = header.user;
