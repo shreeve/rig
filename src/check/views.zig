@@ -3287,7 +3287,7 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     const by = if (try bareMatchOver(self, sema.pathRoot(of), n.by)) |m| m else n.by;
     const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
     const form = if (forWord(self, by) == null and by.header.form == .@"for") "chain" else try a.print("`{s}`", .{@tagName(by.header.form)});
-    const reads = try a.print("the {s} {s} reads `{s}` with no `?`", .{ form, if (binds) "that binds it" else "it comes from", try plainText(self, by.at) });
+    const reads = try a.print("the {s} {s} reads `{s}` with no `?`", .{ form, if (binds) "that binds it" else "it comes from", try CompatCheck.oneLine(a, try CompatCheck.withoutComments(a, try plainText(self, by.at))) });
     const marked = try a.print("`?{s}`", .{shown});
     // A part of a view a call returns (`pass(xs)[0]`) is a place of what
     // the view views, which the header's `?` keeps as well.
@@ -3332,8 +3332,8 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
         // starts at its source. A loop's subject may be one a rewrite
         // made, so its header ends where its line does, outside brackets.
         .@"for" => {
-            from = forWord(self, u) orelse at;
-            to = headerEnd(source, to);
+            from = forWord(self, u) orelse @min(at, self.ctx.span(u.header.subject).start);
+            to = @max(to, headerEnd(source, from));
         },
         .match => {
             from = keywordBefore(source, at, "match") orelse at;
@@ -3361,7 +3361,9 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
             }
         },
     }
-    return self.ctx.arena.allocator().print("{s}?{s}", .{ source[from..at], source[at..to] });
+    const a = self.ctx.arena.allocator();
+    const text = try a.print("{s}?{s}", .{ source[from..at], source[at..to] });
+    return CompatCheck.oneLine(a, try CompatCheck.withoutComments(a, text));
 }
 
 /// Where the `for` that walks header `u`'s source is written; null for a
@@ -3371,33 +3373,93 @@ fn forWord(self: *Checker, u: Unmarked) ?u32 {
     return keywordBefore(self.ctx.source, self.ctx.span(u.at).start, "for");
 }
 
-/// Where the last `word` before `at` starts, in the lines of the
-/// statement that holds `at`: its own line, and those above it that end
-/// in an open bracket or a comma.
+/// Where the last `word` before `at` is written in the statement that
+/// holds `at`, over all its lines: one in a comment, a string, a bracket
+/// closed before `at`, or a statement above is not its own. The text is
+/// read from the file's top, which knows where each of those ends.
 fn keywordBefore(source: []const u8, at: u32, word: []const u8) ?u32 {
-    var i = at;
-    while (i > 0) {
-        i -= 1;
-        if (source[i] == '\n') {
-            const above = std.mem.trimEnd(u8, source[0..i], " \t\r");
-            if (above.len == 0 or std.mem.findScalar(u8, ",([{", above[above.len - 1]) == null) return null;
+    // What each bracket open at `i` holds, the file itself first: its
+    // last `word`, and whether it holds a closure's body, whose lines are
+    // statements, as the file's are.
+    const Level = struct { word: ?u32 = null, body: bool };
+    var levels: [64]Level = undefined;
+    levels[0] = .{ .body = true };
+    var depth: usize = 0;
+    var last: u8 = 0;
+    var i: u32 = 0;
+    while (i < at) {
+        const c = source[i];
+        const top = &levels[@min(depth, levels.len - 1)];
+        switch (c) {
+            '#' => {
+                while (i < at and source[i] != '\n') i += 1;
+                continue;
+            },
+            '"', '\'', '`' => {
+                i = stringEnd(source, i);
+                last = c;
+                continue;
+            },
+            '(', '[', '{' => {
+                depth += 1;
+                if (depth < levels.len) levels[depth] = .{ .body = false };
+            },
+            ')', ']', '}' => depth -|= 1,
+            '\n' => {
+                // A line that ends in a closure's `|` opens its body.
+                if (last == '|') top.body = true;
+                if (top.body) top.word = null;
+            },
+            else => if (std.mem.startsWith(u8, source[i..], word) and !rig.isIdentCont(source[i + word.len]) and (i == 0 or !rig.isIdentCont(source[i - 1]))) {
+                top.word = i;
+            },
         }
-        if (std.mem.startsWith(u8, source[i..], word) and !rig.isIdentCont(source[i + word.len]) and (i == 0 or !rig.isIdentCont(source[i - 1]))) return i;
+        if (!std.ascii.isWhitespace(c)) last = c;
+        i += 1;
+    }
+    var d = @min(depth, levels.len - 1) + 1;
+    while (d > 0) {
+        d -= 1;
+        if (levels[d].word) |w| return w;
+        if (levels[d].body) return null;
     }
     return null;
 }
 
-/// The end of a loop's header that goes on from `start`: before its
+/// The end of the string that opens at `start`: past its closing quote,
+/// or a block's three, or the end of the line of one left open.
+fn stringEnd(source: []const u8, start: u32) u32 {
+    const q = source[start];
+    for ([_][]const u8{ "'''", "\"\"\"" }) |block| if (std.mem.startsWith(u8, source[start..], block)) {
+        const close = std.mem.findPos(u8, source, start + 3, block) orelse return @intCast(source.len);
+        return @intCast(close + 3);
+    };
+    var i = start + 1;
+    while (i < source.len) : (i += 1) switch (source[i]) {
+        '\\' => i += 1,
+        '\n' => if (q != '`') return i,
+        else => |c| if (c == q) return i + 1,
+    };
+    return @intCast(source.len);
+}
+
+/// The end of the loop's header that starts at `start`: before its
 /// `=>`, its comment, or the end of its line, outside brackets.
 fn headerEnd(source: []const u8, start: u32) u32 {
     var i = start;
     var depth: u32 = 0;
-    while (i < source.len) : (i += 1) switch (source[i]) {
-        '(', '[', '{' => depth += 1,
-        ')', ']', '}' => depth -|= 1,
-        '\n', '#' => if (depth == 0) break,
-        '=' => if (depth == 0 and std.mem.startsWith(u8, source[i..], "=>")) break,
-        else => {},
+    while (i < source.len) switch (source[i]) {
+        '"', '\'', '`' => i = stringEnd(source, i),
+        '#' => {
+            if (depth == 0) break;
+            while (i < source.len and source[i] != '\n') i += 1;
+        },
+        else => |c| {
+            if (depth == 0 and (c == '\n' or std.mem.startsWith(u8, source[i..], "=>"))) break;
+            if (std.mem.findScalar(u8, "([{", c) != null) depth += 1;
+            if (std.mem.findScalar(u8, ")]}", c) != null) depth -|= 1;
+            i += 1;
+        },
     };
     return @intCast(std.mem.trimEnd(u8, source[0..i], " \r").len);
 }

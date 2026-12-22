@@ -3027,6 +3027,102 @@ fail "D1 a view kept from a header over a chain inside a `for`", "`v` is for use
       print(i)
   print(k)
 
+# The keyword is found whatever its header holds over its lines, and
+# never in a string.
+fail "D1 a `for` header with a comment inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(?m, 1,).values()`", errors: 1
+  fun two(m: ?Map[Int, String], n: Int) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+    # the map
+    m,
+    1,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `for` header with a blank line inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(?m, 1,).values()`", errors: 1
+  fun two(m: ?Map[Int, String], n: Int) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+
+    m,
+    1,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `for` header with a call over lines inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(one(1), ?m,).values()`", errors: 1
+  fun one(n: Int) -> Int
+    n
+
+  fun two(n: Int, m: ?Map[Int, String]) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+    one(
+      1
+    ), m,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `match` header with a comment inside quotes from the `match`", "`v` is for use: the `match` that binds it reads `two(xs, 1,)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?two(xs, 1,)[0]`", errors: 1
+  fun two(xs: ?List[String], n: Int) -> ?List[String] from xs
+    _ = n
+    xs
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  k: ?String = "x"
+  match two(
+    # the list
+    xs,
+    1,
+  )[0]
+    v => k = v
+  print(k)
+
+fail "D1 a `for` in a string of the header is no keyword", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `has(\"ask for it\", ?m).values().max() as v`", errors: 1
+  fun has(s: ?String, m: ?Map[Int, String]) -> ?Map[Int, String] from m
+    _ = s
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  if has("ask for it", m).values().max() as v
+    k = v
+  print(k)
+
+fail "D1 a `for` in a closure's body above is not the header's", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `?m.values().max() as v`", errors: 1
+  sub run(f: ?sub())
+    f()
+
+  run(||
+    m: Map[Int, String] = Map()
+    !m.put(1, String("a"))
+    k: ?String = "x"
+    for i in 0..2
+      print(i)
+    if m.values().max() as v
+      k = v
+    print(k)
+  )
+
 test "D1 both fixes of a view kept from a header over a chain", "a a"
   # What the messages above offer.
   m: Map[Int, String] = Map()
