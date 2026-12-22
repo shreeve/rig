@@ -42,7 +42,7 @@
 //! unchanged. Everything else is in this file and `pgo_dump.c`: the
 //! feature is removed by deleting them, `writeProfile` in the runtime,
 //! the `--pgo` and `--pgo-profile` flags in main.zig, and
-//! test/cli/pgo.sh.
+//! test/cli/pgo.sh and pgo_strip.sh.
 
 const std = @import("std");
 const builtin = @import("builtin");
