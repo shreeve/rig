@@ -61,7 +61,7 @@ pub fn recordLoan(self: *Checker, e: Sexp, view: TypeId) Error!void {
 
 pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId {
     const operand = ir.get(e, .operand);
-    if (sema.projection) try Projection.distribute(self, operand, kind);
+    try Projection.distribute(self, operand, kind);
     try recordUse(self, operand, .view);
     const saved_in_place = self.expect.in_place;
     defer self.expect.in_place = saved_in_place;
@@ -929,7 +929,7 @@ pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
 /// a `+` on each leaf (`cloneEachLeaf`): a statement's, checked under a
 /// mark that takes back its check, not a quiet one.
 fn spreadsClone(self: *Checker, e: Sexp, operand: Sexp) bool {
-    if (!sema.projection or operand != .list or e.list.id == 0 or cloneJoin(self, operand) == null) return false;
+    if (operand != .list or e.list.id == 0 or cloneJoin(self, operand) == null) return false;
     return self.rewrites_open > 0 and self.untyped_params == 0 and self.ctx.quiet == 0 and self.tentative == 0 and self.ctx.parser != null and !self.clone_whole.contains(e.list.id);
 }
 
@@ -1575,10 +1575,10 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
     const base = if (hands(self, operand).hasStorage()) StmtCheck.placeOf(self, operand).base else operand;
     if (base != .list) return;
     const ty = self.ctx.typeOf(base) orelse return;
-    // With the projection, a join that is a read view already
+    // A join that is a read view already
     // (`?(a if c else b)` of `a, b: ?String`) views what each branch
     // views, as `?a if c else ?b` does (Rule J): no slot holds it.
-    if (sema.projection and Projection.spreads(base)) switch (self.ctx.types.get(ty)) {
+    if (Projection.spreads(base)) switch (self.ctx.types.get(ty)) {
         .read_view, .string_view => return,
         else => {},
     };
@@ -1731,13 +1731,13 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     const obj = ir.Member.object(e);
     // The place the projection made `?e` of, its object typed as found,
     // where it was found no module, number type, or type to name.
-    if (sema.projection) if (Projection.typedObject(self, obj)) |obj_ty| {
+    if (Projection.typedObject(self, obj)) |obj_ty| {
         const saved = self.expect.in_place;
         defer self.expect.in_place = saved;
         self.expect.in_place = obj;
         self.expect.view_used = obj;
         return CallCheck.memberOf(self, e, obj, obj_ty);
-    };
+    }
     const field_node = ir.Member.name(e);
     const field = self.text(field_node);
     const pos = srcPos(field_node, self.startOf(obj));
@@ -1764,7 +1764,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     if (!hands(self, obj).hasStorage()) {
         const obj_ty = try synthReadTemp(self, obj);
         self.expect.path_object = saved_path_object;
-        if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+        if (try Projection.place(self, e, obj_ty)) |ty| return ty;
         return CallCheck.memberOf(self, e, obj, obj_ty);
     }
     // A field read of a group as written reads the field's parameter
@@ -1781,7 +1781,7 @@ pub fn synthMember(self: *Checker, e: Sexp) Error!TypeId {
     };
     const obj_ty = try synthOperand(self, obj);
     self.expect.path_object = saved_path_object;
-    if (sema.projection) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+    if (try Projection.place(self, e, obj_ty)) |ty| return ty;
     return CallCheck.memberOf(self, e, obj, obj_ty);
 }
 
@@ -3401,12 +3401,10 @@ fn keptLeaf(self: *Checker, e: Sexp, kept: Checker.Kept, names: *std.ArrayList(K
                 if (params) |p| if (!p.resultCarries(i)) continue;
                 const arg = if (a.isKind(.kwarg)) ir.Kwarg.value(a) else a;
                 if (implicitArgument(self, arg)) return reportKept(self, e, arg, kept);
-                if (sema.projection) {
-                    var parts: std.ArrayList(Sexp) = .empty;
-                    defer parts.deinit(self.ctx.allocator);
-                    try Projection.bareParts(self, arg, &parts);
-                    if (parts.items.len > 0) return reportKeptParts(self, e, parts.items, kept);
-                }
+                var parts: std.ArrayList(Sexp) = .empty;
+                defer parts.deinit(self.ctx.allocator);
+                try Projection.bareParts(self, arg, &parts);
+                if (parts.items.len > 0) return reportKeptParts(self, e, parts.items, kept);
                 try keptLeaf(self, arg, kept, names);
             }
         },

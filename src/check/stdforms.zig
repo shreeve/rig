@@ -3959,7 +3959,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     };
     if (elem) |e| {
         if (stages == 0 and (std.mem.eql(u8, method, "sum") or std.mem.eql(u8, method, "reduce"))) return null;
-        if (sema.projection) try Projection.chainRoot(self, root);
+        try Projection.chainRoot(self, root);
         return .{ .kind = .elements, .copies = sema.copies(self.ctx, e) == .yes, .ty = ty };
     }
     switch (try sema.iterItem(self.ctx, peeled)) {
@@ -3967,7 +3967,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         else => return null,
     }
     if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
-    if (sema.projection) try Projection.chainRoot(self, root);
+    try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }
 

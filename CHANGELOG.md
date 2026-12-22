@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.7)
+
+### Removed
+
+- **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for one release, to compare and to bisect. A place reached through a read view is always a read view; the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. `tools/drop-redundant-views` no longer keeps a mark only the rule-off build needed.
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of

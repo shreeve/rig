@@ -105,6 +105,34 @@ class Runner:
                 lines.append("%s %s" % (module, l))
         return "\n".join(lines)
 
+# Checks only with the projection on: `k` keeps what a header reads
+# through `b` with no `?`.
+NEEDS_RULE = """obj B
+  xs: List[String]
+
+fun f(b: ?B) -> ?String
+  k: ?String = "none"
+  if b.xs.find(|q| q.len > 2) as v
+    k = v
+  k
+
+sub main()
+  b = B(xs: List[String]())
+  print(f(?b))
+"""
+
+def require_rule_off(r):
+    """Dies unless the rig has a rule-off mode: one that does not read
+    RIG_PROJECTION=0 emits every program twice alike, so the comparison
+    would be of the rig with itself, and always EQUAL."""
+    p = os.path.join(r.work, "needs_rule.rig")
+    with open(p, "w") as f:
+        f.write(NEEDS_RULE)
+    if r.facts(p, True) is None:
+        die("the program that needs the projection does not check with it on")
+    if r.facts(p, False) is not None:
+        die("%s has no rule-off mode (RIG_PROJECTION=0 changes nothing), so nothing was compared" % r.rig)
+
 def files_of(top):
     found = {}
     for d, dirs, names in os.walk(top):
@@ -292,6 +320,7 @@ def main():
     work = tempfile.mkdtemp(prefix="emit-equal.")
     try:
         r = Runner(rig, work)
+        require_rule_off(r)
         envs = {}
         if a.trig:
             t, env = trig_root(os.path.abspath(a.trig), work, rig)

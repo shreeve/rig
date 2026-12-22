@@ -12,9 +12,8 @@ twins. Anything under docs/history or docs/releases is skipped too
 (superseded), however the PATH names it (`docs`, `.`, `docs/history`),
 as are hidden folders, `.zig-cache`, and `zig-out`.
 
-Which marks: the compiler says. With RIG_PROJECTION=1 and
-RIG_PROJECTION_STATS=1, checking a program prints each written `?` the
-rule makes redundant (src/check/projection.zig, `noteWritten`):
+Which marks: the compiler says. With RIG_PROJECTION_STATS=1, checking a
+program prints each written `?` the rule makes redundant (src/check/projection.zig, `noteWritten`):
 
     projection: redundant ? LEN:LINE:COL: TEXT
 
@@ -23,8 +22,8 @@ where its `?` is, TEXT the line. A line is matched to the one file of the
 run's trees with that length, that `?` there, and that line.
 
 How it checks (the guarantee): every tree is copied to a work folder and
-edited there. Each program that reads it (a root) is emitted, flag on,
-before and after: debug (`rig emit`, or `rig test` for a root with no
+edited there. Each program that reads it (a root) is emitted before and
+after: debug (`rig emit`, or `rig test` for a root with no
 `sub main`) and --release (`rig build --release`, or `rig test
 --release`, with ZIG set to a stand-in that fails, so Rig writes its
 package and nothing is compiled). That is the real release Zig: `rig
@@ -35,11 +34,8 @@ byte-identical, with one exception that is checked exactly, not loosely:
 a debug package's site table, and any `FILE.rig:LINE:COL` text, name Rig
 columns, and a removed `?` moves the columns after it on its line one to
 the left. The old package is first rewritten by exactly that move; then
-the two must be equal byte for byte. While RIG_PROJECTION=0 is kept (to
-compare and to bisect), each root that checks with the rule off before
-any edit must still check so after it (`rig emit`, rule off). A file whose
-edit changes anything else, or makes a program fail either check, is put
-back whole (found by
+the two must be equal byte for byte. A file whose edit changes anything
+else, or makes a program fail to check, is put back whole (found by
 halving the set of edited files), and reported with why. Removing marks
 can make others redundant: rounds repeat until none is found (at most
 --rounds).
@@ -203,11 +199,9 @@ class Runner:
         os.chmod(self.fake, 0o755)
         self.n = 0
 
-    def env(self, tree, out, fake, off=False):
+    def env(self, tree, out, fake):
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_STD", "RIG_BUILD_STORE", "ZIG", "RIG_SEED")}
-        env.update(RIG_PROJECTION="1", RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
-        if off:
-            env.update(RIG_PROJECTION="0", RIG_PROJECTION_STATS="0")
+        env.update(RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
         if fake:
             env["ZIG"] = self.fake
         if tree.std:
@@ -215,9 +209,8 @@ class Runner:
         return env
 
     def one(self, tree, root, mode):
-        """Emit `root` of `tree` in `mode` (debug or release; off: debug
-        with the rule off, RIG_PROJECTION=0) into a new folder: (folder,
-        the package's root file was written, stderr)."""
+        """Emit `root` of `tree` in `mode` (debug or release) into a new
+        folder: (folder, the package's root file was written, stderr)."""
         how, target = root
         self.n += 1
         out = os.path.join(self.work, "out", "%d" % self.n)
@@ -229,13 +222,13 @@ class Runner:
             cmd = [self.rig, "test"] + (["--release"] if mode == "release" else []) + [target]
             main = "__rig_test.zig"
         cwd = tree.work if how == "test" and tree.std else os.path.dirname(target)
-        p = subprocess.run(cmd, cwd=cwd, env=self.env(tree, out, how == "test" or mode == "release", mode == "off"),
+        p = subprocess.run(cmd, cwd=cwd, env=self.env(tree, out, how == "test" or mode == "release"),
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, errors="replace")
         written = os.path.isfile(os.path.join(out, main))
         return out, written, p.stderr
 
     def check(self, tree, path):
-        """`rig check` of `path`, flag on: its stderr."""
+        """`rig check` of `path`: its stderr."""
         self.n += 1
         out = os.path.join(self.work, "out", "%d" % self.n)
         os.makedirs(out)
@@ -483,15 +476,12 @@ def process(tree, runner, rounds, log):
     why = {}
     outside = set()
 
-    base = runner.run(tree, ["debug", "off"])
+    base = runner.run(tree, ["debug"])
     for r in tree.roots:
         out, written, err = base[r]["debug"]
         if not written:
             tree.refused.append((r, "does not check before any edit: %s" % "; ".join(errors_of(err)[:2])))
     tree.roots = [r for r in tree.roots if base[r]["debug"][1]]
-    # The roots that check with the rule off before any edit, which every
-    # edit must leave so; one that already needs the rule is not held to it.
-    offs = {r for r in tree.roots if base[r]["off"][1]}
     if not tree.roots:
         return found, removed, reverted, why, set(tree.files), outside
     reached = reached_by(tree, base)
@@ -544,15 +534,10 @@ def process(tree, runner, rounds, log):
             for p in tree.files:
                 with open(p, "wb") as f:
                     f.write(render(tree.text[p], cand[p]) if p in files else tree.text[p])
-            res = runner.run(tree, ["debug", "release", "off"])
+            res = runner.run(tree, ["debug", "release"])
             shift = Shift(tree, {p: cand[p] for p in files})
             reason = None
             for r in tree.roots:
-                # While RIG_PROJECTION=0 is kept to compare and to
-                # bisect, an edit must leave the program checking with
-                # the rule off too.
-                if r in offs and not res[r]["off"][1]:
-                    reason = reason or "the program no longer checks with RIG_PROJECTION=0: %s" % "; ".join(errors_of(res[r]["off"][2])[:2])
                 for m in ("debug", "release"):
                     out, written, err = res[r][m]
                     if not written:

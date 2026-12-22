@@ -2042,7 +2042,7 @@ code "a written `+(?place)` through a call's view clones the place", "var b: rig
 test "an element of a call's slice view, read through the projection, in a comparison, a method's self and a clone", "0 classic"
   # A call's result that is a view of a place passed in (`[]Pragma from @`)
   # has nothing to keep alive or drop: the projected read of its element
-  # holds no temporary, as rule off holds none (slow-rows row 9b; Trig's
+  # holds no temporary (slow-rows row 9b; Trig's
   # `get_pragma_from_source_file` and `get_pragma_argument`).
   obj Arg
     name: String

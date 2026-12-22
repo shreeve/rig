@@ -219,8 +219,7 @@ Each gate script fails, with one line saying why, rather than compare nothing. `
 | **Traps** | the same over `traps.jsonl` (172) and `traps-m1.jsonl` (260) | 0 new rejections; judge unchanged (two known MARK-vs-twin-OWN rows) |
 | **run.py** | every accepted row built debug with `RIG_SANITIZE=1` and `--release`, and run | 0 failed, and every bare form prints what its `?` twin prints (62,210 rows, 0 differ) |
 | **zig.py** | each equivalent pair's Zig, debug and the real release package | identical but the 135 twins that hold a call's result in a temporary first (34,235 of 34,370 identical) |
-| **Examples and bench** | `rig check` and `rig emit` of every program under `examples/` and `bench/`, base and head | 0 verdict changes; the same Zig, rule on and off (0.7.5 item 10 removed the `bench/shared` `+s[i]` difference) |
-| **Rule off** | core and views-full with `RIG_PROJECTION=0` | equal to the base |
+| **Examples and bench** | `rig check` and `rig emit` of every program under `examples/` and `bench/`, base and head | 0 verdict changes; the same Zig |
 | **Verify** | `vchk.py` (`RIG_PROJECTION_VERIFY=1`) over every 10th corpus row | 0 reports |
 
 `zig.py`'s release arm builds with `rig build --release` and a stand-in

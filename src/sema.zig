@@ -5265,14 +5265,13 @@ pub const SemContext = struct {
         self.arena.deinit();
     }
 
-    /// With the projection on, whether this module's only errors are
+    /// Whether this module's only errors are
     /// stated bounds a body's copies asked for, each a resolved fix (and
     /// lints): the check went on as though the bounds were written, so
     /// the types are settled, and the ownership checker still runs, so
     /// that each function's own errors show beside the bound
     /// (`ModuleGraph.check`).
     pub fn onlyCopyBoundErrors(self: *const SemContext) bool {
-        if (!projection) return false;
         var any = false;
         for (self.diagnostics.items, 0..) |d, i| {
             if (d.severity != .@"error" or d.lint) continue;
@@ -16122,18 +16121,13 @@ pub fn maybeDropGlue(ctx: *const SemContext, ty: TypeId) bool {
     return !info.glue and info.holds_type_var;
 }
 
-/// An answer about a type that may hold a type parameter by value:
-/// `depends` when each instance answers for itself.
-/// The implicit read-view projection (`check/projection.zig`): on unless
-/// `RIG_PROJECTION=0` turns it off for the process (kept for one release,
-/// to compare and to bisect).
-pub var projection: bool = true;
-/// With the projection on, `RIG_PROJECTION_STATS=1` prints each written
-/// `?` it makes redundant (`Projection.noteWritten`): a count, no more.
+/// `RIG_PROJECTION_STATS=1` prints each written `?` the read-view
+/// projection (`check/projection.zig`) makes redundant
+/// (`Projection.noteWritten`): a count, no more.
 pub var projection_stats: bool = false;
-/// With the projection on, `RIG_PROJECTION_VERIFY=1` checks each place it
-/// decides against the rule as the whole statement finds it, and prints
-/// each that disagrees (`Projection.verify`).
+/// `RIG_PROJECTION_VERIFY=1` checks each place the projection decides
+/// against the rule as the whole statement finds it, and prints each that
+/// disagrees (`Projection.verify`).
 pub var projection_verify: bool = false;
 /// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
 /// kept quiet check would answer (`Checker.ClosureMemo`), and prints a
@@ -16141,6 +16135,8 @@ pub var projection_verify: bool = false;
 /// `never_gives` differ from the kept one.
 pub var closure_memo_verify: bool = false;
 
+/// An answer about a type that may hold a type parameter by value:
+/// `depends` when each instance answers for itself.
 pub const Answer = enum { no, yes, depends };
 
 /// Whether dropping a value of `ty` may run a user `drop` body: one of

@@ -54,7 +54,7 @@ the compiler's:
 | `RIG_STD` | read `std/` from this folder instead of the copy built into `bin/rig` |
 | `NEXUS`, `ZIG`, `TRIG` | the Nexus binary, the Zig binary `rig` runs, a Trig checkout |
 | `RIG_SANITIZE=1`, `RIG_LEAK_TRACE=1`, `RIG_SEED=N` | crash on freed memory, leaks with stacks, a test seed |
-| `RIG_PROJECTION=0`, `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection off, checked, or its redundant `?`s printed |
+| `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection checked, or its redundant `?`s printed |
 | `RIG_NO_CRASH_REPORT=1` | no crash report (scripts that expect crashes) |
 | `RIG_SUITE_W` | `tools/burst-core`'s worker count (64) |
 

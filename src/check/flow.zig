@@ -377,7 +377,7 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
     // `if` holds (`Header.held`).
     const saved_held = self.expect.held_base;
     defer self.expect.held_base = saved_held;
-    if (!self.expect.no_hold) self.expect.held_base = if (sema.projection) try Projection.madeBase(self, expr) else PatternCheck.madeBase(self, expr);
+    if (!self.expect.no_hold) self.expect.held_base = try Projection.madeBase(self, expr);
     const saved_as = self.expect.as_call;
     self.expect.as_call = CompatCheck.resultCall(expr) orelse .nil;
     const ty = try PatternCheck.synthExpr(self, expr);
@@ -663,17 +663,13 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         const saved_held = self.expect.held_base;
         defer self.expect.held_base = saved_held;
         if (mode == .iter) {
-            if (!sema.projection) {
-                self.expect.held_base = PatternCheck.madeBase(self, source);
-            } else {
-                const base = try Projection.madeBase(self, source);
-                // Read as `for v in ?x`, the source is no part of a value
-                // the loop holds.
-                if (ir.For.mode(node).tag == .read) {
-                    mode = .read;
-                    eff = .read;
-                } else self.expect.held_base = base;
-            }
+            const base = try Projection.madeBase(self, source);
+            // Read as `for v in ?x`, the source is no part of a value
+            // the loop holds.
+            if (ir.For.mode(node).tag == .read) {
+                mode = .read;
+                eff = .read;
+            } else self.expect.held_base = base;
         }
         // `for x in ?xs[a..b]` walks a slice of `xs`.
         const saved_chain_for = self.expect.chain_for;
@@ -697,7 +693,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             try PatternCheck.synthExpr(self, source);
         // A source the projection reads as a view is walked as `for v in
         // ?x` is: it made the loop's mode `read` (`Projection.place`).
-        if (sema.projection and mode == .iter and ir.For.mode(node).tag == .read) {
+        if (mode == .iter and ir.For.mode(node).tag == .read) {
             mode = .read;
             eff = .read;
         }
@@ -710,7 +706,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             .no => {},
             .rejected => source_ty = self.t().invalid_id,
             .rewrite => {
-                const projected = sema.projection and Projection.made(self, source);
+                const projected = Projection.made(self, source);
                 try self.ctx.rollbackRewritten(mark);
                 const open = self.ctx.pauseTrail();
                 try self.ctx.parser.?.tableLoop(node, (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) == .map);
@@ -1596,7 +1592,7 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
     // reads ends with it.
     // A part of a value made here is matched in that value, which the
     // match holds (`Header.held`).
-    if (mode == .read) self.expect.held_base = if (sema.projection) try Projection.madeBase(self, subject) else PatternCheck.madeBase(self, subject);
+    if (mode == .read) self.expect.held_base = try Projection.madeBase(self, subject);
     // A header's subject is matched where it stands, which
     // `headerViewsBranch` decides for a branch.
     self.expect.in_place = subject;
