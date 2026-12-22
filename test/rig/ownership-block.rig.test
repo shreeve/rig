@@ -500,7 +500,7 @@ fail "labeled loop tail of a match arm", "7:18: cannot return a view of `b`, whi
   sub main()
     print(f(1))
 
-fail "labeled loop tail views a local for writing", "5:14: cannot return a view of `b`, which belongs to this function", errors: 1
+fail "labeled loop tail views a local for writing", "5:15: cannot return a view of `b`, which belongs to this function", errors: 1
   # A write view of a local may not leave either.
   fun f(n: Int) -> !String
     b = String("a string long enough to live on the heap, not inline")
