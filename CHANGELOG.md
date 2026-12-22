@@ -24,6 +24,43 @@ the `rig` to check with).
 
 - **`?` and `+` before a block that gives a value** (design "propagation"): `k = ?match n`, `?if c`, and `?loop` put the `?` on each value the block may give, and `+match n`, `+if c`, and `+loop` the `+`, as `?(a if c else b)` and `+(a if c else b)` do over the one-line forms. The Zig is the per-leaf spelling's. A kept block's message offers the short form (`` `match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it ``), and `<` or `!` before a block is an error that says to put it on each value.
 
+## v0.7.7 (2026-12-22)
+
+> **Safety release.** 0.7.7 fixes three memory-safety bugs. Each let a program
+> that uses freed memory compile: a labeled `loop` at the end of a body that
+> gives a view of a local (0.4.0 through 0.7.6,
+> [advisory](docs/advisories/2026-12-22-labeled-loop-value.md)); an owner
+> declared inside a value and named with no mark on the left of `??` or before
+> `?` (0.3.0, the oldest tested, through 0.7.6,
+> [advisory](docs/advisories/2026-12-22-fallback-owner.md)); and an owner a
+> `raw` block's last line gives with no mark (the same releases,
+> [advisory](docs/advisories/2026-12-22-raw-block-value.md)).
+
+The summary is in [docs/releases/v0.7.7.md](docs/releases/v0.7.7.md).
+
+### Key points
+
+- `task.select` takes named arms alone; `tools/migrate-select.py` rewrites the old closure arms.
+- `RIG_PROJECTION=0` is gone; no program's verdict or Zig changes.
+- A loop of text appends, a long comparison, or a large Map's rebuild no longer holds its worker past its turn.
+
+### Breaking
+
+- **`task.select` takes named arms alone.** An arm that gives a function, `!ch.on_recv(f)` or `!ch.on_send(<v, f)`, the old spelling, is rejected; the error names the arm and the `match` that runs what `f` did (`x = match task.select(a: !a.on_recv(), b: !b.on_send(<s))!` with `.a(v) => f(v)` and `.b => 0`). `tools/migrate-select.py` rewrites a program ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the examples, bench, Trig, or loco used it.
+
+### Removed
+
+- **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for users to compare and to bisect. A place reached through a read view is now always a read view, and the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. The off mode is only in a self-check build of the compiler (`-Dself-check=true`, which a debug build is by default; a plain or release build never is), under the internal name `RIG_SELF_CHECK_PROJECTION=0`: Rig's own suite compares the Zig, the frame accounts, and the `inline` decisions of both modes with it (`tools/emit-equal`).
+
+### Fixed
+
+- **Soundness: a labeled loop that is a body's last line is checked as the body's value** (CORE §2, §3): `$out: loop` with `break $out ?b` may no longer return a view of the local `b`.
+- **Soundness: a name declared inside a value follows the copy rule where `??`, `e?`, and `catch` pass it through** (CORE §2): `.b(v) => v ?? x` of an owning `v` needs `<v` or `+v`, as `o ?? x` of an outer `o` does. The last line of a branch, an arm, or a block there still moves out, and a later use of it, a `defer`'s too, is reported.
+- **Soundness: what a `raw` block gives follows the copy rule** (CORE §2, SPEC §15).
+- **An error between two named arms of `task.select` or `task.poll` says why.** Two arms that each make a write view of one place, or one that takes what another views, are reported with the select, which makes every arm before it runs one, as two closure arms were; named arms gave only "still used here, by the call".
+- **A long text computation stops where the scheduler asks** (#1619). `String`'s appends, a long comparison of bytes, and a large Map's or Set's rebuild ran where a signal stops nothing, so a loop of them could hold its worker until it ended: a 20 ms sleeper beside a loop that appends Ints woke up to 395 ms late on two loaded CPUs. They run in the program's section now, or pay the yield they owe as they return. What is left is a large allocation's page mapping on Linux, 6 to 13 ms.
+- **Scheduler tests that failed under heavy load but passed alone are reliable** (#1619).
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of

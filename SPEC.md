@@ -7575,7 +7575,7 @@ obj Bag
   xs: List[Int]
 
   fun each(?@) -> Cur from @
-    Cur(xs: ?@xs, i: 0)
+    Cur(xs: @xs, i: 0)
 
 sub main()
   b = Bag(xs: List())
@@ -8518,8 +8518,8 @@ fun inner(e: ?E) -> ?Res
 
 fun name(e: ?E) -> ?String
   match e
-    .a(r) => ?r.t
-    .b(r) => ?r.t
+    .a(r) => r.t
+    .b(r) => r.t
 
 sub main()
   e = E.a(r: Res(n: 1, t: String("hi")))
@@ -10255,7 +10255,7 @@ obj S
   t: String
 
   fun name(?@) -> ?String
-    ?@t
+    @t
 
 sub main()
   a = S(t: String("aa"))
@@ -17474,17 +17474,25 @@ sub main()!
     none => print("nothing yet")
 ```
 
-The old spelling of a select, still accepted, gives each arm a
-function instead of a name, and the select gives what the winner's
-function gives: `!ch.on_recv(f)`, whose `f` takes the value as
-`T?`, and `!ch.on_send(<v, f)`, whose `f` takes nothing. Each `f` is
-a closure written in the arm, a closure's view (`?g`), or a function's
-name, and all give the same type, an arm that can fail meeting one
-that cannot as a `T` meets a `T!`, in any order; the select calls it
-on its own task. What an arm's closure views (`|?x|` or `|!x|`) stays
-limited until the select returns: one arm may not take or write what
-another arm's closure views. `tools/migrate-select.py` rewrites it to
-named arms ([MIGRATING-0.3](docs/MIGRATING-0.3.md)).
+An arm takes no function: `!ch.on_recv(f)` and `!ch.on_send(<v, f)`,
+the spelling before 0.7.7, are rejected, and the error names the arm
+and the `match` that runs what `f` did. `tools/migrate-select.py`
+rewrites one to named arms ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
+```rig reject
+use std.task
+
+sub main()!
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !a.send(7)!
+  x = task.select((!a).on_recv(|v| v ?? 0), (!b).on_send(1, || -1))!
+  print(x)
+```
+
+```error
+an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`, and `match` on the select's value, whose `.a(v) => ...` runs when it wins
+```
 
 ### Frozen values
 

@@ -4,6 +4,7 @@
 const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
+const lowering = @import("../lower.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
 const fixits = @import("../fixits.zig");
@@ -514,7 +515,8 @@ pub fn selectWith(self: *const Checker, node: Sexp, a: u32, b: u32) ?Sexp {
     if (node.isKind(.call)) {
         var arm_a: ?usize = null;
         var arm_b: ?usize = null;
-        for (ir.Call.args(node), 0..) |arg, i| {
+        for (ir.Call.args(node), 0..) |named, i| {
+            const arg = lowering.argValue(named);
             if (!arg.isKind(.call) or ctx.selectArmOf(arg) == null) continue;
             const x = extent(self, arg);
             if (a >= x.lo and a <= x.hi) arm_a = i;
@@ -1278,7 +1280,8 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
         try fixes.append(a, try a.print("`<{s}` where it is matched, so its fields are owned, then `<{s}` to move this one", .{ subject, what }));
     }
     if (is_name) {
-        try fixes.append(a, try a.print("`<{s}` to move it", .{what}));
+        // `<v?` would move what `v?` gives, not `v`.
+        try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
     } else if (types.typeData(self, t) == .optional and if (part) |p| sema.moveSource(ctx, p) == .part else false) {
         try fixes.append(a, try a.print("`<{s}` to move it out", .{what}));
     } else if (types.typeData(self, t) == .optional and !(if (part) |p| ctx.untakeableAt(p) else true)) {
@@ -1289,7 +1292,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
         .bump => try fixes.append(a, try a.print("`+{s}` for another handle", .{what})),
         else => try fixes.append(a, try a.print("`+{s}` to {s}", .{ what, if (sink == .argument) "pass a clone" else "clone it" })),
     }
-    if (sink == .binding) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
+    if (sink == .binding and self.inner_name == .no) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
     const callee = if (sink == .argument) try ownerCallee(self, pos) else null;
     var msg: std.ArrayList(u8) = .empty;
     if (callee) |f| {
@@ -1301,7 +1304,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
             else => try a.print("owns {s} `{s}`", .{ article(shown), shown }),
         };
         const into = switch (sink) {
-            .binding => "by `=`",
+            .binding => if (self.inner_name != .no) "out" else "by `=`",
             .argument => "into an argument",
             .field => "into a field",
             .element => "into an array",

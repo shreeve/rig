@@ -188,6 +188,7 @@ test/reject/ownership/cell_vec_element_view.rig main prod-rejects ref-gap cannot
 test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_over_?p_does.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move `y`, an element of the List the loop walks
 test/reject/ownership/an_element_of_a_List_is_not_taken_out_of_it.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
+test/reject/ownership/fallback_of_a_generic_payload_with_no_bound.rig pick prod-rejects ref-gap `fun pick[T]` copies a `T`: write `[T: Copy]`
 test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use

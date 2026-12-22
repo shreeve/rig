@@ -153,7 +153,7 @@ declares = (line) -> /^(pub )?(open )?(inline )?(fun|sub|obj|enum|error|type|use
 # left margin that are `use` declarations belong to every case. A line
 # `# env: NAME=VALUE ...` before the first case gives the environment
 # every case of the file is checked, built, and run in, such as the cases
-# of a rule with its compiler switch set (`RIG_PROJECTION=0`).
+# of a rule with its compiler switch set (`RIG_SELF_CHECK_PROJECTION=0`).
 cases = (file) ->
   lines = readFileSync(file, 'utf8').split('\n')
   shared = []

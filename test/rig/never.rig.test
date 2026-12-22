@@ -470,8 +470,8 @@ fail "an actor's call goes on", "8:4: `f` is declared `-> Never`, but it returns
 
   f(*Actor(Door(n: 1)))
 
-test "a select arm that ends in a call joins nothing", seeds: 20, "7 7 7"
-  # An arm that never returns gives no value, so it decides no type,
+test "a select body that ends in a call joins nothing", seeds: 20, "7 7 7"
+  # A body that never returns gives no value, so it decides no type,
   # wherever it stands and however its paths end.
   use std.os
   use std.task
@@ -486,28 +486,24 @@ test "a select arm that ends in a call joins nothing", seeds: 20, "7 7 7"
 
   a = *Chan[Int](1)
   b = ready()!
-  x = task.select(
-    (!a).on_recv(|v| fail("no")),
-    (!b).on_recv(|v| v ?? 0),
-  )!
+  x = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => fail("no")
+    .b(v) => v ?? 0
   c = ready()!
-  y = task.select(
-    (!c).on_recv(|v| v ?? 0),
-    (!a).on_recv(|v| os.exit(3)),
-  )!
+  y = match task.select(c: !c.on_recv(), a: !a.on_recv())!
+    .c(v) => v ?? 0
+    .a => os.exit(3)
   d = ready()!
-  z = task.select(
-    (!a).on_recv(|v|
+  z = match task.select(a: !a.on_recv(), d: !d.on_recv())!
+    .a(v) =>
       if v == none
         os.exit(4)
       else
         panic("no")
-    ),
-    (!d).on_recv(|v| v ?? 0),
-  )!
+    .d(v) => v ?? 0
   print(x, y, z)
 
-bomb "a select arm that ends in a call runs it", "got 7", prints: "before"
+bomb "a select body that ends in a call runs it", "got 7", prints: "before"
   use std.task
 
   fun fail(n: Int) -> Never
@@ -517,71 +513,70 @@ bomb "a select arm that ends in a call runs it", "got 7", prints: "before"
   b = *Chan[Int](1)
   !a.send(7)!
   print("before")
-  x = task.select(
-    (!a).on_recv(|v| fail(v ?? 0)),
-    (!b).on_recv(|v| v ?? 0),
-  )!
+  x = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => fail(v ?? 0)
+    .b(v) => v ?? 0
   print(x)
 
-test "a select whose arms all end in a call takes its value from a return", seeds: 20, "3 4 5"
+test "a select whose bodies all end in a call gives by return", seeds: 20, "3 4 5"
   use std.task
   fun fail(msg: ?String) -> Never
     panic(msg)
+  fun one(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a => fail("a")
+      .b(v) =>
+        return 3 if v == 7
+        fail("x")
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a => panic("a")
+      .b(v) =>
+        return 4 if v == 7
+        panic("x")
+  fun three(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(b: !b.on_recv(), a: !a.on_recv())!
+      .b(v) =>
+        return 5 if v == 7
+        fail("x")
+      .a => panic("a")
   sub main()!
     a = *Chan[Int](1)
     b = *Chan[Int](1)
     !b.send(7)!
-    x = task.select(
-      (!a).on_recv(|v| fail("a")),
-      (!b).on_recv(|v|
-        return 3 if v == 7
-        fail("x")
-      ),
-    )!
+    x = one(+a, +b)!
     !b.send(7)!
-    y = task.select(
-      (!a).on_recv(|v| panic("a")),
-      (!b).on_recv(|v|
-        return 4 if v == 7
-        panic("x")
-      ),
-    )!
+    y = two(+a, +b)!
     !b.send(7)!
-    z = task.select(
-      (!b).on_recv(|v|
-        return 5 if v == 7
-        fail("x")
-      ),
-      (!a).on_recv(|v| panic("a")),
-    )!
+    z = three(+a, +b)!
     print(x, y, z)
 
-# An arm whose last line goes on says what the value is, wherever it stands.
-test "a select arm that returns none beside a call takes another arm's type", seeds: 20, "none 8"
+# A body whose last line goes on says what the value is, wherever it stands.
+test "a select body that returns none beside a call takes another's type", seeds: 20, "none 8"
   use std.task
   fun fail(msg: ?String) -> Never
     panic(msg)
   fun maybe(n: Int?) -> Int?
     n
+  fun one(a: *Chan[Int], b: *Chan[Int]) -> Int?!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        return none if v == 7
+        fail("x")
+      .b(v) => maybe(v)
+  fun two(a: *Chan[Int], b: *Chan[Int]) -> Int?!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) =>
+        return none if v == 7
+        panic("x")
+      .b(v) => maybe(v)
   sub main()!
     a = *Chan[Int](1)
     b = *Chan[Int](1)
     !a.send(7)!
-    x = task.select(
-      (!a).on_recv(|v|
-        return none if v == 7
-        fail("x")
-      ),
-      (!b).on_recv(|v| maybe(v)),
-    )!
+    x = one(+a, +b)!
     !b.send(8)!
-    y = task.select(
-      (!a).on_recv(|v|
-        return none if v == 7
-        panic("x")
-      ),
-      (!b).on_recv(|v| maybe(v)),
-    )!
+    y = two(+a, +b)!
     print(x, y ?? 0)
 
 # ---- The body ---------------------------------------------------------------

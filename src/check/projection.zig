@@ -1,13 +1,13 @@
-//! The implicit read-view projection, on unless `RIG_PROJECTION=0`
-//! (`sema.projection`): a place reached through a read view is itself a
-//! read view, and plain data is still copied. It is a spelling only:
-//! such a place `x` is read as if written `?x`. It is decided in one
-//! pass, where the place is checked: once its object is typed, and
-//! before anything of the place itself (`place`, `slicePlace`), from
-//! the place's type, its path, and where it stands in its statement
-//! (`contextOf`, the slots a `?x` could be written in). A place found
-//! so is made `?x` where it stands, in the node every holder of it
-//! has, and checked as that `?x` is (`project`): its object's type is
+//! The implicit read-view projection, always on but where a self-check
+//! build turns it off to compare (`sema.projection`): a place reached
+//! through a read view is itself a read view, and plain data is still
+//! copied. It is a spelling only: such a place `x` is read as if written
+//! `?x`. It is decided in one pass, where the place is checked: once its
+//! object is typed, and before anything of the place itself (`place`,
+//! `slicePlace`), from the place's type, its path, and where it stands in
+//! its statement (`contextOf`, the slots a `?x` could be written in). A
+//! place found so is made `?x` where it stands, in the node every holder
+//! of it has, and checked as that `?x` is (`project`): its object's type is
 //! taken as it was found, and nothing is checked twice. Every later
 //! pass, the loan check and emit among them, sees the `?x` a program
 //! could have written, so the two mean one program: the same verdict,
@@ -412,7 +412,7 @@ pub fn noteTableLoop(self: *Checker, loop: Sexp) Error!void {
 /// when the slice is of a place reached through a read view, as for the
 /// `?` written (`made`).
 pub fn noteSource(self: *Checker, source: Sexp) Error!void {
-    if (!sema.projection or source != .list or source.list.id == 0) return;
+    if (!sema.projection() or source != .list or source.list.id == 0) return;
     if (try through(self, source)) try self.projected.put(self.ctx.allocator, source.list.id, {});
 }
 
@@ -873,7 +873,7 @@ fn redundant(self: *Checker, read: Sexp, operand: Sexp, ty: TypeId) Error!bool {
 /// (`ExprCheck.unwrapThrough`). `kind` is the view's: a write view takes
 /// its `!` on each branch as written.
 pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!void {
-    if (!sema.projection or kind != .read or operand != .list) return;
+    if (!sema.projection() or kind != .read or operand != .list) return;
     const root = branchRoot(operand);
     if (root == .nil or made(self, operand)) return;
     try spread(self, root, true, false);
@@ -963,7 +963,7 @@ fn usesIn(self: *Checker, e: Sexp, end: usize, out: *std.ArrayList(Use)) Error!v
 /// `values` whose parameter in `params` is a read view, before it is
 /// checked.
 pub fn distributeArgs(self: *Checker, values: []const Sexp, params: []const TypeId) Error!void {
-    if (!sema.projection) return;
+    if (!sema.projection()) return;
     for (values, params) |v, param| {
         if (!spreads(v) or v.list.id == 0) continue;
         // A view of plain data takes a branch of it as a copy, as today.
@@ -1007,7 +1007,7 @@ pub fn meetJoin(self: *Checker, node: Sexp) Error!void {
 /// back, each leaf is viewed (or its literals made `String`s), and it is
 /// checked again. A join whose leaves meet as a value is checked once.
 pub fn checkJoin(self: *Checker, node: Sexp, comptime check: anytype, args: anytype) Error!TypeId {
-    if (self.ctx.quiet != 0 or self.tentative != 0 or !sema.projection or node != .list or node.list.id == 0 or !try mayMeet(self, node)) return @call(.auto, check, args);
+    if (self.ctx.quiet != 0 or self.tentative != 0 or !sema.projection() or node != .list or node.list.id == 0 or !try mayMeet(self, node)) return @call(.auto, check, args);
     const outer = self.join_meets;
     const before = self.recorded();
     const quiet_meets = self.view_meets;
@@ -1079,7 +1079,7 @@ pub fn textOfItsOwn(self: *Checker, node: Sexp, lits: *std.ArrayList(Sexp)) Erro
 /// Whether the leaves of join `node` meet only as a read view
 /// (`BuiltinCheck.viewMeet`), which a quiet check learns.
 pub fn meetsAsView(self: *Checker, node: Sexp) Error!bool {
-    if (!sema.projection or node != .list or node.list.id == 0) return false;
+    if (!sema.projection() or node != .list or node.list.id == 0) return false;
     if (!try mayMeet(self, node)) return false;
     const before = self.view_meets;
     _ = try FlowCheck.synthQuiet(self, node);
@@ -1280,7 +1280,7 @@ fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
 /// branch, or of a part of it, then views what that view does, not a
 /// copy of a value a name holds, as `?a` of a `?R` is `a`.
 pub fn viewLeaf(self: *Checker, leaf: Sexp) bool {
-    if (!sema.projection) return false;
+    if (!sema.projection()) return false;
     const ty = self.ctx.typeOf(leaf) orelse return false;
     if (self.isPoison(ty)) return false;
     const viewed = sema.unwrapOptionals(self.ctx, ty);

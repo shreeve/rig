@@ -406,10 +406,12 @@ pub fn baseOf(self: *const Checker, e: Expr, base: Sexp) Expr {
 
 /// Construct `inner` of labeled construct `e` (what a label names): a
 /// statement of its own, its region the last step of `e`'s; else run
-/// by `e`'s region, or, for a value, by the region its expression runs.
+/// by `e`'s region, or, for a value, by the region its expression runs,
+/// which the region of a last statement yields.
 pub fn within(self: *const Checker, e: Expr, inner: Sexp) Expr {
     const b = self.lir_body orelse return uncovered(self, inner);
     const r = e.r orelse return .{ .node = inner, .id = e.id };
+    if (e.id != null) return .{ .node = inner, .id = e.id, .r = r };
     if (lastRegion(b.f.regions.items[r].steps.items)) |sub|
         if (b.f.regions.items[sub].kind == .stmt and sema.decisionKeyOf(b.f.regions.items[sub].node) == sema.decisionKeyOf(inner)) return stmtAt(self, sub);
     return .{ .node = inner, .r = r };
