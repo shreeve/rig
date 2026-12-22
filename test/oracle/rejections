@@ -6510,8 +6510,8 @@ test/reject/ownership/generic_payload_view_moved.rig returned
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig bound_twice
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig fallen
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig held
-test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig looped
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig made
+test/reject/ownership/oracle_copy_of_a_list's_`T`s_no_bound_says_copy.rig looped
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig cast
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig field
 test/reject/ownership/oracle_raw_block_that_breaks_a_rule.rig payload

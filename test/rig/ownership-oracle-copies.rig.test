@@ -2,10 +2,9 @@
 # checker's own verdicts (`# oracle:`) on a generic body that copies a
 # `T`. A type parameter the function declares must say it copies (SPEC
 # "Generic bodies"), whatever its instances are.
-fail "oracle copy of a `T` no bound says copies", "13:17: `fun bound_twice[T]` copies a `T`: write `[T: Copy]`", "18:12: `fun fallen[T]` copies a `T`: write `[T: Copy]`", "23:12: `fun looped[T]` copies a `T`: write `[T: Copy]`", "29:10: `fun made[T]` copies a `T`: write `[T: Copy]`", "33:10: `fun held[T]` copies a `T`: write `[T: Copy]`", errors: 5
+fail "oracle copy of a `T` no bound says copies", "12:17: `fun bound_twice[T]` copies a `T`: write `[T: Copy]`", "17:12: `fun fallen[T]` copies a `T`: write `[T: Copy]`", "22:10: `fun made[T]` copies a `T`: write `[T: Copy]`", "26:10: `fun held[T]` copies a `T`: write `[T: Copy]`", errors: 4
   # oracle: bound_twice reject C2
   # oracle: fallen reject C2
-  # oracle: looped reject C2
   # oracle: made reject C2
   # oracle: held reject C2
   obj Pair[T]
@@ -25,12 +24,6 @@ fail "oracle copy of a `T` no bound says copies", "13:17: `fun bound_twice[T]` c
     y = w ?? <d
     <y
 
-  fun looped[T](xs: ?List[T]) -> List[T]
-    out = List[T]()
-    for x in xs
-      !out.push(x)
-    <out
-
   fun made[T](x: T, d: T) -> Pair[T]
     y = <x
     Pair(a: y, b: <d)
@@ -41,19 +34,27 @@ fail "oracle copy of a `T` no bound says copies", "13:17: `fun bound_twice[T]` c
     <r
 
   sub main()
-    l = List[Int]()
-    print(bound_twice(1), fallen(1, 2), looped(?l).len, made(1, 2).a, held(made(1, 2)).b)
+    print(bound_twice(1), fallen(1, 2), made(1, 2).a, held(made(1, 2)).b)
 
-test "oracle copy of a `T` its signature lets it copy", "1 2 4 a b c", release: true
+fail "oracle copy of a list's `T`s no bound says copy", "2:12: `fun looped[T]` copies a `T`: write `[T: Copy]`"
+  # oracle: looped reject C2
+  fun looped[T](xs: ?List[T]) -> List[T]
+    out = List[T]()
+    for x in xs
+      !out.push(x)
+    <out
+
+  sub main()
+    l = List[Int]()
+    print(looped(?l).len)
+
+test "oracle copy of a `T` its signature lets it copy", "1 2 4 c", release: true
   # A bound; a generic type in the signature that asks its argument to
-  # copy; a name that sees a `T` through a view, returned as that view;
-  # and a move, which is no copy.
+  # copy; and a move, which is no copy.
   #
   # oracle: bounded accept
   # oracle: asked accept
   # oracle: zipped accept
-  # oracle: first accept
-  # oracle: maybe accept
   # oracle: moved accept
   obj Wrap[T: Copy]
     v: T
@@ -73,6 +74,19 @@ test "oracle copy of a `T` its signature lets it copy", "1 2 4 a b c", release: 
   fun zipped[A, B](a: ?Wrap[A], b: ?Wrap[B]) -> Both[A, B]
     Both(a: a.v, b: b.v)
 
+  fun moved[T](x: T) -> T
+    y = <x
+    z = <y
+    <z
+
+  sub main()
+    print(bounded(1), asked(2).v, zipped(?asked(3), ?asked(4)).b, moved(String("c")))
+
+test "oracle copy of a view of a `T`, returned as that view", "a b", release: true
+  # A name that sees a `T` through a view is no copy of the `T`.
+  #
+  # oracle: first accept
+  # oracle: maybe accept
   fun first[T](xs: ?List[T]) -> ?T
     for x in xs
       return x
@@ -83,14 +97,9 @@ test "oracle copy of a `T` its signature lets it copy", "1 2 4 a b c", release: 
       return v
     none
 
-  fun moved[T](x: T) -> T
-    y = <x
-    z = <y
-    <z
-
   sub main()
     l = List[String]()
     !l.push(String("a"))
     o: String? = String("b")
     z = String("none")
-    print(bounded(1), asked(2).v, zipped(?asked(3), ?asked(4)).b, first(?l), maybe(?o) ?? ?z, moved(String("c")))
+    print(first(?l), maybe(?o) ?? ?z)
