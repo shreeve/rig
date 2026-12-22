@@ -86,6 +86,21 @@ got=$("$RIG" run taken.rig 2>&1) || fail $? "taken.rig after: $got"
 expect_eq "$got" "v
 13 104 15" "taken.rig prints what its functions gave"
 
+# A test case's expected text, between '''s, is a string whole: an
+# apostrophe in it opens none, so the local `v` after it is seen.
+cat >block.rig.test <<'EOF'
+test "an apostrophe", '''
+  it's 3
+'''
+  a = *Chan[Int](1)
+  !a.send(2)!
+  v = 1
+  x = task.select((!a).on_recv(twice))!
+  print("it's", x + v)
+EOF
+python3 "$ROOT/tools/migrate-select.py" block.rig.test >out.txt 2>&1 || fail $? "migrate block.rig.test: $(cat out.txt)"
+expect_has "$(cat block.rig.test)" ".a(v2) => twice(v2)" "a name that is not the case's \`v\`"
+
 before_ok=$("$RIG" check ok.rig 2>&1) && fail 1 "ok.rig: a select of closure arms was accepted"
 expect_has "$before_ok" "tools/migrate-select.py rewrites the old form" "the error names the script"
 cp copy.rig copy.orig
