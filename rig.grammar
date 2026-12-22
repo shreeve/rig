@@ -1122,6 +1122,23 @@ expr     = value
          | match
          | value:logic CATCH_BLOCK BAR_CAPTURE name:name BAR_CAPTURE handler:block → (catch)
          | closure
+         | "?" operand:bform                        → (read)    # `k = ?match n` ...: `?` on each leaf
+         | "+" operand:bform                        → (clone)   # `k = +if c` ...: `+` on each leaf
+         | "<" operand:bform                        → (move)    # rejected: `<` goes on each leaf
+         | "!" operand:bform                        → (write)   # rejected: `!` goes on each leaf
+
+# A block form that gives a value, after a prefix sigil: the sigil goes on
+# each of its leaves, each branch's or arm's value and each `break` value
+# of the loop (`?match`, `+if`, `?loop`). `?` and `+` distribute
+# (`Projection.distribute`, `Checker.spreadClones`); `<` and `!` parse so
+# that the checker can name the fix, the sigil on each leaf. Not inside
+# parentheses, where lines are joined, as for any block form. A labeled
+# loop's leaves are its `break $out v` values, an inner loop's included;
+# an inner loop's unlabeled `break` is that loop's.
+bform    = if
+         | match
+         | loop
+         | LABEL label:name LABEL_COLON stmt:loop   → (labeled)
 
 # `catch` with a jump or a block for its handler takes the whole
 # expression before it, as `??` before a jump does; the rewriter marks

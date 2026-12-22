@@ -33,6 +33,8 @@
 #   join-block-m1           a block `if` or `match` join kept bare gets M1
 #                           at its header, not at the leaf the generator
 #                           marks; PR C's `?if` and `?match` move it
+#   prop-c-grammar          a trap written before PR C's code (spec first):
+#                           `?match` does not parse yet; PR C removes it
 3 kp/tm/mw:sview:call:fld:none:----  # baseline-0.7.4
 3 kp/tm/mw:sview:call:fld:none:---?  # baseline-0.7.4
 3 kp/tm/mw:sview:call:fld:none:--?-  # baseline-0.7.4
@@ -1495,6 +1497,9 @@
 3 rs:sview:sub:val:none:-?  # baseline-0.7.4
 3 rs:sview:sub:val:none:?-  # baseline-0.7.4
 3 rs:sview:sub:val:none:??  # baseline-0.7.4
+3 trap:pc_double  # prop-c-grammar
+3 trap:pc_double_sub  # prop-c-grammar
+3 trap:pc_leaf  # prop-c-grammar
 4 fd/ic/mw.sl:slc:call:ret:none:----  # baseline-0.7.4
 4 fd/ic:call:call:ret:none:---  # baseline-0.7.4
 4 fd/ic:fld:trim:ret:none:---  # baseline-0.7.4
