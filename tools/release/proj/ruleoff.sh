@@ -1,8 +1,8 @@
 #!/bin/bash
 # ruleoff.sh BASE_SHA HEAD_SHA [SHARDS]: the last release against this commit, both with the read-view projection off
-# (gates.md, "Rule off"): the verdicts of the projection corpus, and the findings of every views-full shard. A program
-# whose verdict, message place, Zig, or run changed with the rule off changed outside the rule. Run ON burst, outside
-# Ripsaw, from the folder it was copied to beside cmp.py. SHARDS (a list, "3 77") runs those shards of 256 alone.
+# (gates.md, "Rule off"): the verdicts of the projection corpus, and the findings of every views-full shard. It prints
+# each program that differs with both sides' verdicts, for a person to read: any difference is RED. Run ON burst,
+# outside Ripsaw, from the folder it was copied to, beside offcmp.py. SHARDS (a list, "3 77") runs those shards of 256 alone.
 #
 # Only a self-check build has the off mode, so it builds one of each (rig-oracle is this commit's for both, so a
 # finding that differs is the compiler's), and stops unless tools/no-projection-switch refuses both.
@@ -50,11 +50,8 @@ for a in base head; do
   [ "$(cat "$O/corpus.$a.rc")" = 0 ] || { echo "corpus: $a failed: $(tail -1 "$O/corpus.$a.log")"; red+=" corpus-$a"; }
   cat "$O/corpus.$a"/c.[0-9]* >"$O/corpus.$a.res"
 done
-python3 "$HERE/cmp.py" "$AL" "$O/corpus.base.res" "$O/corpus.head.res" >"$O/corpus.report"
-n=$(sed -n 's/^rows //p' "$O/corpus.report"); c=$(sed -n 's/^changed \([0-9]*\) .*/\1/p' "$O/corpus.report")
-echo "  corpus: ${n:-0} rows, ${c:-?} verdicts differ"
-[ "${n:-0}" = "$(wc -l <"$AL")" ] || red+=" corpus-rows"
-[ "${c:-x}" = 0 ] || { red+=" corpus"; grep '^  ' "$O/corpus.report" | head -40; }
+python3 "$HERE/offcmp.py" corpus "$AL" "$O/corpus.base.res" "$O/corpus.head.res" | tee "$O/corpus.report"
+[ "${PIPESTATUS[0]}" = 0 ] || red+=" corpus"
 
 step views-full
 shards=${SOME:-$(seq 256)}
@@ -70,21 +67,8 @@ python3 "$D/head/test/views/views.py" --set full --shard "$k/256" --rig "$D/$a/b
 S
 export V D
 ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label 72 --memory-max 8G -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
-python3 - "$V" "$(wc -w <<<"$shards")" <<'P' >"$O/views.report" || red+=" views"
-import glob, gzip, json, sys
-V, want = sys.argv[1], int(sys.argv[2]); F = {}; P = {}
-for a in ("base", "head"):
-    fs = glob.glob(f"{V}/{a}/out/full/0256-*.json.gz"); F[a] = set(); P[a] = 0
-    for f in fs:
-        x = json.load(gzip.open(f, "rt")); F[a] |= {tuple(l) for l in x["found"]}; P[a] += len(x["domain"]["oracle"])
-    print(f"  views-full {a}: {len(fs)} of {want} shards, {P[a]} programs, {len(F[a])} findings")
-    if len(fs) != want: sys.exit(1)
-d = sorted(F["base"] ^ F["head"])
-for l in d: print("  only", "base" if l in F["base"] else "head", *l)
-print(f"  views-full: {len(d)} findings differ")
-sys.exit(bool(d) or P["base"] != P["head"] or P["head"] == 0)
-P
-grep -v "^  only" "$O/views.report"; grep "^  only" "$O/views.report" | head -40
+python3 "$HERE/offcmp.py" views "$V" "$(wc -w <<<"$shards")" | tee "$O/views.report"
+[ "${PIPESTATUS[0]}" = 0 ] || red+=" views"
 grep -ho "CPU [0-9.]* s" "$O/views.log" | awk '{s += $2} END {printf "  views-full: %d CPU seconds\n", s}'
 step end
 [ -z "$red" ] && { echo "rule-off GREEN"; exit 0; }

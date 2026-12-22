@@ -1,6 +1,7 @@
 #!/bin/bash
 # wait-rig: wait until trig-unit has built its Rig, ~/cpuq/worktrees/rig-SHA10/bin/rig (zig build puts it there whole,
-# last), so release-check and gate-merge need not wait for trig-unit's tests. setup-burst removed a half-built one.
+# last), so release-check and gate-merge need not wait for trig-unit's tests. burst's other gates wait too: alone,
+# that build is quickest. setup-burst removed a half-built one.
 w=$HOME/cpuq/worktrees/rig-${SHA:0:10}
 for ((i = 0; i < 2700; i++)); do
   [ -x "$w/bin/rig" ] && [ "$(git -C "$w" rev-parse HEAD 2>/dev/null)" = "$SHA" ] && exit 0

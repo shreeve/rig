@@ -210,3 +210,22 @@ expect_has "$out" "left no Rig" "wait-rig"
 su() { HOME=$W/home D=$W/d SHA=$c bash "$ROOT/tools/release/run/setup-burst"; }
 touch "$W/d/made-rig"; su; [ -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst removed the Rig of a trig-unit that ended"
 rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst left a half-built Rig"
+
+# ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
+off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
+printf '{"id": "a", "src": ""}\n{"id": "b", "src": ""}\n' >c.jsonl
+printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res
+out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
+out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
+expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
+out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
+python3 - <<'P'
+import gzip, json, os
+for a, d in (("base", []), ("head", [["3", "fam:1", "safe, rejected"]])):
+    os.makedirs(f"v/{a}/out/full"); json.dump({"found": [x[:2] for x in d], "domain": {"oracle": ["fam:1"]}, "details": d}, gzip.open(f"v/{a}/out/full/0256-0001.json.gz", "wt"))
+P
+out=$(python3 "$off" views v 1); expect_rc $? 1 "a finding that differs: $out"
+expect_has "$out" "CHANGED fam:1" "a finding that differs"; expect_has "$out" "base: no finding: as wanted" "a finding that differs"; expect_has "$out" "head: 3 safe, rejected" "a finding that differs"
+cp v/base/out/full/* v/head/out/full/; out=$(python3 "$off" views v 1); expect_rc $? 0 "the same findings: $out"
+out=$(python3 "$off" views v 2); expect_rc $? 1 "a missing shard: $out"
+cd ..
