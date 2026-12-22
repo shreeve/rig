@@ -1997,6 +1997,31 @@ view flows through the reads after it: with `p: ?Person`, `k = p.name`
 keeps a view with no other `?` ([CORE](CORE.md) sentence 4).
 [SPEC §7](../SPEC.md#7-ownership) says what each does.
 
+`?` and `+` also go before a block that gives a value (`if`, `match`,
+`loop`, or a labeled `loop`), touching its keyword, and mean the same
+sigil on each value the block may give: `k = ?match n` is `k = match n`
+with `?` on each arm's value, and `k = +loop` clones what each `break`
+gives. `<` and `!` go on each value instead:
+
+```rig
+sub main()
+  a = String("ay")
+  b = String("bee")
+  n = 1
+  k = ?match n
+    1 => a
+    _ => b
+  c = +if n > 1
+    a
+  else
+    b
+  print(k, c)
+```
+
+```output
+ay bee
+```
+
 ### Closures
 
 A closure is a bar list and a body, with no keyword. The bar list holds

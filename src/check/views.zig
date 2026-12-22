@@ -937,11 +937,20 @@ fn blockCloneFails(self: *Checker, block: Sexp, ty: TypeId) Error!bool {
     defer leaves.deinit(self.ctx.allocator);
     try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, block, &leaves);
     const before = self.ctx.diagnostics.items.len;
+    // `?match n` views each where every value is a place's or a view.
+    const text = CallCheck.sourceText(self, block);
+    const head: ?[]const u8 = for (leaves.items) |l| {
+        const leaf = if (self.madeRead(l)) ir.Read.operand(l) else l;
+        switch (hands(self, leaf).kind) {
+            .place, .view, .jump => {},
+            else => break null,
+        }
+    } else std.mem.trimEnd(u8, text[0 .. std.mem.indexOfScalar(u8, text, '\n') orelse text.len], " :");
     for (leaves.items) |l| {
         const leaf = if (self.madeRead(l)) ir.Read.operand(l) else l;
         const leaf_ty = self.ctx.typeOf(leaf) orelse continue;
         if (hands(self, leaf).kind == .jump or NeverCheck.callsNever(self, leaf)) continue;
-        _ = try cloneOf(self, leaf, leaf, leaf_ty);
+        _ = try cloneOfLeaf(self, leaf, leaf, leaf_ty, head);
     }
     return diag.hasErrorsIn(self.ctx.diagnostics.items[before..]);
 }
@@ -1138,6 +1147,14 @@ fn cloneText(self: *Checker, e: Sexp, operand: Sexp) Error![]const u8 {
 /// `+operand`, the clone `e`, of type `inner`: the clone of the value it
 /// reads.
 fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
+    return cloneOfLeaf(self, e, operand, inner, null);
+}
+
+/// `cloneOf`, of a leaf of a block whose `+` is written before it
+/// (`+match n`): `block` is the block's first line where a `?` there views
+/// each leaf, which a value with no clone is told instead of a fix on the
+/// one leaf, whose `+` is not written there.
+fn cloneOfLeaf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId, block: ?[]const u8) Error!TypeId {
     if (self.isPoison(inner)) return inner;
     // A `![]T` reaches elements it does not own; a copy of the view
     // would be a second path to them.
@@ -1201,7 +1218,9 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
                 .{ "a value with a `drop` body, or holding a Signal or a write view, has no clone", true };
             const viewed = why[1];
             const n = if (what == value) moveName(self, operand, inner) else null;
-            if (n) |name| {
+            if (viewed and block != null) {
+                try self.errAt(operand, "`{s}` cannot clone a `{s}`: {s}; write `?{s}` to view each", .{ plus, shown, why[0], block.? });
+            } else if (n) |name| {
                 if (viewed)
                     try self.errAt(operand, "`{s}` cannot clone a `{s}`: {s}; move it with `<{s}`, or pass a view of it", .{ plus, shown, why[0], name })
                 else

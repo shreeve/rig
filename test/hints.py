@@ -117,6 +117,10 @@ def template(code, src, at):
 ROWS = [
     # A join's fixes (CORE §3): the whole join, or each leaf, viewed or cloned.
     (r'^`(?P<shown>[^`]+)` may give .*?: write (?P<fixes>.*)$', 'join'),
+    # A block join under a sigil: its leaves rewritten and its `?` taken
+    # away, or the sigil before it changed.
+    (r'write (?P<fixes>`[^`]+`(?: and `[^`]+`)*) in (?:its arm|their arms), and no `\?` before `(?P<shown>[^`]+)`', 'bare'),
+    (r'write `(?P<over>\?(?:match|if|loop|\$\w+: )[^`]*)` to view each', 'over'),
     # Code that takes more than one edit: a statement moved or split, a
     # value the writer gives.
     (r'write `(?P<code>[^`]+)` (?:as a statement|on its own line)', 'none'),
@@ -174,9 +178,11 @@ def fixes(msg):
 def shown(how, g):
     if how == 'join':
         return ' and '.join(g['tokens']) if 'tokens' in g else g['fixes']
+    if how == 'bare':
+        return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'tail', 'use', 'subject', 'sigil', 'fix', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -305,6 +311,14 @@ def apply(lines, at, col, how, g, msg=''):
     if how == 'expr':
         if not put(at, quoted(text, col, msg, g['code']) or replace(text, col, g['code']) or replace(text, col, g['code'], anywhere=True)):
             return None
+        # The value written for a view of a temporary takes the place of
+        # the view: a `?` left over it would view a temporary again.
+        if msg.startswith('a view of the temporary') and msg.endswith('for a value of its own'):
+            t, (s, e) = lines[at - 1], edit[at]
+            if t[max(s - 2, 0):s] == '?(' and t[e:e + 1] == ')':
+                put(at, (t[:s - 2] + t[s:e] + t[e + 1:], (s - 2, e - 2)))
+            elif t[max(s - 1, 0):s] == '?':
+                put(at, (t[:s - 1] + t[s:], (s - 1, e - 1)))
     elif how == 'bind':
         if g.get('temp', '').startswith('.'):
             return None  # a bare variant bound takes the type the writer names
@@ -369,12 +383,27 @@ def apply(lines, at, col, how, g, msg=''):
         if i < 0:
             return None
         put(at, (text[:i] + g['fix'] + text[i + len(g['old']):], (i, i + len(g['fix']))))
-    elif how == 'join':
+    elif how in ('join', 'bare'):
+        if how == 'bare':
+            g = {'shown': g['shown'], 'tokens': re.findall(r'`([^`]+)`', g['fixes'])}
+            # The block is the one the `?` stands before.
+            at = next((k for k in range(at, 0, -1) if '?' + g['shown'] in lines[k - 1]), 0)
+            if not at:
+                return None
         done = apply_join(lines, at, g)
         if done is None:
             return None
         lines, rows = done
+        if how == 'bare':
+            lines[rows[0] - 1] = lines[rows[0] - 1].replace('?' + g['shown'], g['shown'], 1)
         edit = {r: (0, len(lines[r - 1])) for r in rows}
+    elif how == 'over':
+        # The sigil before the block the error's line is in.
+        r = next((r for r in headers(lines, at) if '+' + g['over'][1:] in lines[r - 1]), None)
+        if r is None:
+            return None
+        i = lines[r - 1].index('+' + g['over'][1:])
+        put(r, (lines[r - 1][:i] + g['over'] + lines[r - 1][i + len(g['over']):], (i, i + len(g['over']))))
     return lines, edit
 
 
@@ -415,7 +444,10 @@ def apply_join(lines, at, g):
     while end < len(lines) and inside(lines[end]):
         end += 1
     rows = list(range(start, end + 1))
-    if len(tokens) == 1 and tokens[0][1:] == shown and tokens[0][0] in '?+':
+    # The sigil over the whole join takes the place of a `?` written on a
+    # leaf: `(?a if c else b)` as `?(a if c else b)`.
+    unmarked = re.sub(r'(?<![\w)\]?])\?(?=[\w@(])', '', shown)
+    if len(tokens) == 1 and tokens[0][1:] in (shown, unmarked) and tokens[0][0] in '?+':
         text = lines[start - 1]
         if shown in text:
             lines[start - 1] = text.replace(shown, tokens[0], 1)
@@ -429,11 +461,12 @@ def apply_join(lines, at, g):
         if not m:
             return None
         pre, sigil, leaf = m.groups()
-        pat = re.compile((re.escape(pre) if pre else LEAF_AT) + re.escape(leaf) + LEAF_END)
+        # A `?` written on the leaf already goes.
+        pat = re.compile(('()' + re.escape(pre) if pre else LEAF_AT) + r'\??' + re.escape(leaf) + LEAF_END)
         hit = False
         for r in rows:
             body = lines[r - 1]
-            new = pat.sub(lambda x: x.group(0)[:len(x.group(0)) - len(leaf)] + sigil + leaf, body.lstrip())
+            new = pat.sub(lambda x: x.group(1) + pre + sigil + leaf, body.lstrip())
             if new != body.lstrip():
                 lines[r - 1] = body[:indent(body)] + new
                 hit = True
@@ -539,7 +572,7 @@ def offers(before, exact, src):
             key = (at, how, shown(how, g))
             if key not in seen:
                 seen.add(key)
-                if how not in ('join', 'remove') and template(shown(how, g), src, at):
+                if how not in ('join', 'bare', 'over', 'remove') and template(shown(how, g), src, at):
                     yield at, col, msg, 'template', shown(how, g)
                 else:
                     yield at, col, msg, how, g

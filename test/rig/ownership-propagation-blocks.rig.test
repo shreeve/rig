@@ -5,23 +5,12 @@
 # byte for byte (test/cli/view_blocks_emit.sh). A jump is no leaf. A
 # prefix sigil marks the one operand it touches: `match ?r` views `r`,
 # `?match r` views what the match gives. `<` and `!` before a block parse
-# and are rejected with the per-leaf fix. Spec, in order:
-# misc/agents/builder/076/prop-c/panel/FINAL.md (items 1, 3, 4, 5 and the
-# builder's checklist in SUMMARY.md; `+` before a block is the owner's
-# change of 12-19); DESIGN-propagation.md sections 2.2, 2.4 (M1's block
-# forms, M3), 3 and 10; ACCEPTANCE.md, PR C; the soundness review's
-# required cases b1/h1, b11/q8 and b7b/q5. The cases' sources are listed
-# in misc/agents/builder/076/prop-c/TESTS.md.
+# and are rejected with the per-leaf fix.
 #
 # Written from the approved spec before the code (spec first, for safety).
-# A case marked `known: "TEXT"` is the contract PR C must meet: TEXT is
-# how main fails it today (most are parse errors); PR C takes the mark
-# off. A case with no mark passes on main today and must keep passing: a
-# guard (the per-leaf twins, and the forms that stay errors). Each case's
-# first comment line names the PR it waits for. Every accepted case also
-# runs, in PR C, under RIG_SANITIZE=1 (as the suite always does) and with
-# --release (its `release: true`), and its emit is diffed against its
-# per-leaf twin (the `code` cases below pin the twin's Zig).
+# Every accepted case also runs under RIG_SANITIZE=1 (as the suite always
+# does) and with --release (its `release: true`), and its emit is diffed
+# against its per-leaf twin (the `code` cases below pin the twin's Zig).
 
 use std.os
 
@@ -236,7 +225,12 @@ test "M1's fix: `?if` over two owners chosen by a comparison", "b", release: tru
 # PR C. Design 2.2 (the per-leaf twin's emit): `?match` emits the per-arm
 # spelling's Zig (no temporary slot). The Zig pinned is what main emits
 # for `1 => ?a` / `_ => ?b`.
-code "`?match` emits the per-arm spelling's Zig", "const k: []const u8 = switch (rig.rt(@as(i64, n))) { 1 => @as([]const u8, a.bytes()), else => @as([]const u8, b.bytes()), };"
+code "`?match` emits the per-arm spelling's Zig", '''
+  const k: []const u8 = switch (rig.rt(@as(i64, n))) {
+    1 => @as([]const u8, a.bytes()),
+    else => @as([]const u8, b.bytes()),
+  };
+'''
   sub main()
     a = String("ay")
     b = String("bee")
@@ -259,7 +253,18 @@ code "`?if` emits the per-branch spelling's Zig", "const k: []const u8 = if (n =
     print(k)
 
 # PR C. The same for `?loop`: the whole binding, so no slot can wrap it.
-code "`?loop` emits the per-`break` spelling's Zig", "var k: []const u8 = @as([]const u8, __rig_loop_1: { while (true) { { i += 1; if (i > 2) { break :__rig_loop_1 @as([]const u8, a.bytes()); } } } }); _ = &k;"
+code "`?loop` emits the per-`break` spelling's Zig", '''
+  var k: []const u8 = @as([]const u8, __rig_loop_1: {
+    while (true) {
+      {
+        i += 1;
+        if (i > 2) {
+          break :__rig_loop_1 @as([]const u8, a.bytes());
+        }
+      }
+    }
+  }); _ = &k;
+'''
   sub main()
     a = String("ay")
     i = 0
@@ -1510,3 +1515,93 @@ test "a `?loop` carrying a view of a header's temporary, used inside the `for`",
 
   sub main()
     print(f(3))
+
+# ---- where the statement is checked more than once
+
+# A closure whose parameter takes its type from the call: its body is
+# checked again once the type is known, and the `?` is on each leaf then.
+test "`?match` and `+match` in a closure whose parameter's type the call gives", "2 3 2", release: true
+  obj P
+    s: String
+
+  fun ap[T, U](x: ?T, f: ?fun(?T) -> U) -> U
+    f(x)
+
+  sub main()
+    a = P(s: String("ay"))
+    b = P(s: String("bee"))
+    n = 1
+    r = ap(?a, |?b, +n, x|
+      k = ?match n
+        1 => x.s
+        _ => b.s
+      k.len
+    )
+    m = ap(?a, |?b, +n, x|
+      k = +match n
+        1 => b.s
+        _ => x.s
+      k.len
+    )
+    q = ap(?a, |?b, +n, x|
+      ap(?b, |?x, +n, y|
+        k = ?if n == 1
+          x.s
+        else
+          y.s
+        k.len
+      )
+    )
+    print(r, m, q)
+
+fail "`?match` in such a closure loans each leaf", "cannot change `t.s` while a read view of it is still in use", errors: 1
+  obj P
+    s: String
+
+  fun ap[T, U](x: ?T, f: ?fun(?T) -> U) -> U
+    f(x)
+
+  sub main()
+    a = P(s: String("ay"))
+    n = 1
+    r = ap(?a, |+n, x|
+      t = P(s: String("tee"))
+      k = ?match n
+        1 => t.s
+        _ => x.s
+      !t.s.append("z")
+      k.len
+    )
+    print(r)
+
+test "`?loop` and `+if` in a generic body", "x y", release: true
+  obj Box[T]
+    v: T
+
+  fun g[T](a: ?Box[T], b: ?Box[T], n: Int) -> ?T
+    k = ?loop
+      break a.v if n == 1
+      break b.v
+    k
+
+  fun h[T: Clone](a: ?Box[T], b: ?Box[T], n: Int) -> T
+    +if n == 1
+      a.v
+    else
+      b.v
+
+  sub main()
+    c = Box(v: String("x"))
+    d = Box(v: String("y"))
+    print(g(?c, ?d, 1), h(?c, ?d, 2))
+
+fail "a `?match` leaf of an arm's own value", "`t` does not live long enough", errors: 1
+  sub main()
+    a = String("ay")
+    n = 1
+    k = ?match n
+      1 =>
+        t = String("tee")
+        t
+      _ => a
+    print(k)

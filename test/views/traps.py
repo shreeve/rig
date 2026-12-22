@@ -407,7 +407,7 @@ t('pc_leaf', 'OK', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break +u\
 t('pc_leaf_own', 'OWN', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break ?u\n  print(k)\n  n += 1\nclr(!u)\nprint(x)', 'clr(!u)')
 t('pc_double', 'OK', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nprint(k)')
 t('pc_double_own', 'OWN', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nclr(!t)\nprint(k)', 'clr(!t)')
-t('pc_double_sub', 'OK', L + 'tok = Tok.name(s: mk())\nk = ?match ?tok\n  .name(s) => s\n  _ => t\nprint(k)')
+t('pc_double_sub', 'OK', 't = mk()\ntok = Tok.name(s: mk())\nk = ?match ?tok\n  .name(s) => s\n  _ => t\nprint(k)')
 def rows():
     """Every trap, in gen.py's row shape."""
     return list(T)

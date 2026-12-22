@@ -1022,8 +1022,9 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp_whole: []const u8, m: MadeLeaf)
     const nl = std.mem.indexOfScalar(u8, shown, '\n');
     if (nl) |n| shown = std.mem.trimEnd(u8, shown[0..n], " :") else if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
     const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
-    // `+` before a block does not parse: the made leaf stays, and each
-    // other leaf is cloned (errata 3), as M1 on a block clones it.
+    // The made leaf stays, and each other leaf is cloned (errata 3): `+`
+    // before the block would clone the made value too. A `?` before the
+    // block goes: over a leaf cloned it views a temporary again.
     if (nl != null) {
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.gpa);
@@ -1038,8 +1039,12 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp_whole: []const u8, m: MadeLeaf)
             try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", spanText(self, x) });
         }
         const clones = if (types.exprType(self, m.join)) |ty| sema.cloneable(self.sema, sema.unwrapViews(self.sema, ty)) != .no else false;
+        const viewed = blockViewed(self, m.join);
+        if (each.items.len == 0 and viewed) return err(self, pos, "{s}: drop the `?` before `{s}` for a value of its own", .{ fix, shown });
         if (each.items.len == 0 or !clones) return err(self, pos, "{s}", .{fix});
-        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ fix, each.items, if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms" });
+        const where = if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms";
+        if (viewed) return err(self, pos, "{s}: write {s} in {s}, and no `?` before `{s}`, for a value of its own", .{ fix, each.items, where, shown });
+        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ fix, each.items, where });
     }
     const ty = types.exprType(self, m.join) orelse return err(self, pos, "{s}", .{fix});
     const value = sema.unwrapViews(self.sema, ty);

@@ -914,5 +914,5 @@ sub main()
 RIG
 same p_tern
 
-for line in "${bad[@]}"; do echo "DIFFERS: $line"; done
+for line in ${bad[@]+"${bad[@]}"}; do echo "DIFFERS: $line"; done
 ((${#bad[@]} == 0)) || fail "${#bad[@]} of the block forms do not emit their per-leaf twin's Zig (above)"
