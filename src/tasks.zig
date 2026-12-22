@@ -2065,7 +2065,7 @@ pub fn Chan(comptime T: type) type {
 
         /// `!ch.send(<v)!`: wait for room, and send `v`.
         pub fn send(self: *Self, v: T) anyerror!void {
-            var arms = .{SendArm(T, void){ .chan = self, .value = v, .f = {} }};
+            var arms = .{SendArm(T){ .chan = self, .value = v }};
             _ = try selectArms(&arms);
         }
 
@@ -2073,7 +2073,7 @@ pub fn Chan(comptime T: type) type {
         /// closed and empty, as Rig's `T?` (`rt.Opt`), which holds `none`
         /// in a niche of `T` where it has one.
         pub fn recv(self: *Self) anyerror!rt.Opt(T) {
-            var arms = .{RecvArm(T, void){ .chan = self, .f = {} }};
+            var arms = .{RecvArm(T){ .chan = self }};
             _ = try selectArms(&arms);
             return arms[0].got;
         }
@@ -2122,14 +2122,13 @@ const Sel = struct {
     }
 };
 
-/// A receiving arm: `(!ch).on_recv(f)`, or `recv` alone (`F` void).
-pub fn RecvArm(comptime T: type, comptime F: type) type {
+/// A receiving arm: `!ch.on_recv()`, or `recv` alone.
+pub fn RecvArm(comptime T: type) type {
     return struct {
         chan: *Chan(T),
-        f: F,
         node: Chan(T).Node = undefined,
         /// What it received, as Rig's `T?` (`rt.Opt`), the type the
-        /// arm's function takes and the select's variant carries.
+        /// select's variant carries.
         got: rt.Opt(T) = rt.pack(rt.Opt(T), null),
 
         pub const Value = rt.Opt(T);
@@ -2163,12 +2162,11 @@ pub fn RecvArm(comptime T: type, comptime F: type) type {
     };
 }
 
-/// A sending arm: `(!ch).on_send(<v, f)`, or `send` alone (`F` void).
-pub fn SendArm(comptime T: type, comptime F: type) type {
+/// A sending arm: `!ch.on_send(<v)`, or `send` alone.
+pub fn SendArm(comptime T: type) type {
     return struct {
         chan: *Chan(T),
         value: T,
-        f: F,
         node: Chan(T).Node = undefined,
         /// It found the channel closed, or a close claimed it.
         closed: bool = false,
@@ -2313,14 +2311,14 @@ fn afterDue(arms: anytype) ?u32 {
     return null;
 }
 
-/// `rig.recvArm(handle, f)` and `rig.sendArm(handle, v, f)`: the arms
+/// `rig.recvArm(handle, {})` and `rig.sendArm(handle, v, {})`: the arms
 /// `task.select` takes.
-pub fn recvArm(handle: anytype, f: anytype) RecvArm(ChanItem(@TypeOf(handle)), @TypeOf(f)) {
-    return .{ .chan = &chanBox(handle).value, .f = f };
+pub fn recvArm(handle: anytype, _: void) RecvArm(ChanItem(@TypeOf(handle))) {
+    return .{ .chan = &chanBox(handle).value };
 }
 
-pub fn sendArm(handle: anytype, v: anytype, f: anytype) SendArm(ChanItem(@TypeOf(handle)), @TypeOf(f)) {
-    return .{ .chan = &chanBox(handle).value, .value = v, .f = f };
+pub fn sendArm(handle: anytype, v: anytype, _: void) SendArm(ChanItem(@TypeOf(handle))) {
+    return .{ .chan = &chanBox(handle).value, .value = v };
 }
 
 fn chanBox(handle: anytype) ChanBox(@TypeOf(handle)) {
@@ -2490,28 +2488,6 @@ fn unlockAt(arms: anytype, key: usize) void {
     };
 }
 
-/// `task.select(arm, ...)`: wait until one arm's channel operation
-/// completes, commit that one alone, and give what its function gives:
-/// for `on_recv`, called with the value received, or none once the
-/// channel is closed and empty; for `on_send`, called once the value is
-/// sent. The values of the sending arms that lose are dropped. A
-/// fallible arm's function takes the slot `out` its `!` or `catch` gives,
-/// or one of the call's own where it gives none (`rt.no_slot`).
-pub fn selectInto(arms_in: anytype, out: anytype) SelectOut(@TypeOf(arms_in)) {
-    var own: rt.ErrData = undefined;
-    const slot: rt.ErrSlot = if (comptime @TypeOf(out) == rt.ErrSlot) out else rt.failSlot(&own);
-    var arms = arms_in;
-    const n = @typeInfo(@TypeOf(arms)).@"struct".field_types.len;
-    const winner = try selectArms(&arms);
-    inline for (0..n) |k| if (k == winner) {
-        const A = @TypeOf(arms[k]);
-        const F = @TypeOf(arms[k].f);
-        if (@hasDecl(A, "Value")) return arms[k].f.call(rt.argsWithSlot(F, .{arms[k].got}, slot));
-        return arms[k].f.call(rt.argsWithSlot(F, .{}, slot));
-    };
-    unreachable;
-}
-
 /// `task.select(name: arm, ...)`: wait until one of `arms_in`
 /// completes, commit it alone, and give the value of `U`, the select's
 /// union (`Select`), whose variant is the winner's: a receive's value,
@@ -2572,12 +2548,6 @@ pub fn Select(comptime names: []const []const u8, comptime types: []const type) 
     const Tag = @Enum(u32, .exhaustive, names, &values);
     const attrs: [names.len]std.lang.Type.Union.FieldAttributes = @splat(.{});
     return @Union(.auto, Tag, names, &fields, &attrs);
-}
-
-fn SelectOut(comptime Arms: type) type {
-    const F = @typeInfo(Arms).@"struct".field_types[0];
-    const R = ReturnOf(@FieldType(F, "f"));
-    return anyerror!(if (@typeInfo(R) == .error_union) @typeInfo(R).error_union.payload else R);
 }
 
 // -----------------------------------------------------------------------------

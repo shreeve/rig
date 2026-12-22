@@ -9,3 +9,54 @@
 # is far from the size limit). Not slow-rows 9b's call slot: the walker's
 # count of a read inside a branch, kept for 0.8 with the written-`?` count.
 trig	module	frames	1	`try_load_input_file_for_path` 148 vs 146 ops: `"." if entry == "" else entry` read leaf by leaf; the same Zig both ways
+# `Float(x)` of a BigInt place reads it in place, but the count takes the
+# projected `?` for an operation: `takesInPlace` (accounts.zig) knows String's
+# conversions and not a number's. The Zig is the same both ways. The count is
+# one high for each such conversion, as in 0.7.6, which can only keep a body
+# at the size limit out of line. The fix is planned for 0.7.8.
+bigint/bench.rig	bench	frames	1	`Float(a[j])` of a BigInt: 16 vs 15 ops; the same Zig both ways
+# These tests of the projection give a view a place written with no `?`, which
+# only the rule accepts, so there is no rule-off package to compare. Nothing
+# else may stop checking with the rule off: a line here names a program whose
+# subject is the bare place.
+projection/a_Cell_reached_through_a_read_view_and_a_field_held_by_a_handle_(`s.i.c`)_is_a_read_view_of_it.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Cell_reached_through_a_read_view_is_a_read_view_of_it,_as_`?s.c`_is:_a_change_through_the_handle_shows.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_List_of_Cells_reached_through_a_read_view_is_a_read_view:_no_Cell_is_copied,_and_a_change_shows.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Map's_value_through_a_read_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Map_loop_over_a_read_view,_or_with_its_`?`_written,_binds_views.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Map_loop_over_a_read_view_held_in_a_field_of_an_owner_or_a_write_view_binds_views_(Q2).rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Map_loop_over_an_owner_with_its_`?`_written_binds_views.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_Map_of_Cells_reached_through_a_read_view_is_a_read_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_`?`_written_over_a_join_of_an_owner_and_a_read_view_views_each.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_`?`_written_over_a_join_of_owners_is_a_`?`_on_each_branch.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_call's_from-view_over_a_parameter,_projected_and_returned_from_a_function_`from`_it.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_call's_from-view_over_self's_field,_projected_and_returned_from_a_method_`from_@`.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_clone_of_a_projected_slice.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_closure_and_a_task_capture_a_projected_place.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_closure_returns_a_projected_part_of_a_call's_from-view_over_a_place_it_views.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_field_given_to_a_call,_and_a_method_on_a_field,_kept.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_field_kept_in_a_binding,_then_the_owner_changes_after_its_last_use.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_field_of_a_call's_result_that_views_a_read_view's_element_is_a_read_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_field_of_a_join_of_read_views_kept_takes_no_`?`:_each_branch's_view_is_kept.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_field_of_a_read_view_parameter,_returned.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_generic_body_over_a_read_view_of_a_Box.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_handle_of_a_Cell_in_a_List_reached_through_a_read_view_is_a_read_view_of_it.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_handle_of_a_Cell_reached_through_a_read_view_is_a_read_view_of_it,_as_`?s.h`_is.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_header_over_a_found_element_read_with_a_`?`_binds_a_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_header_over_a_projected_place_binds_views.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_join_in_a_loop_over_a_read_view,_and_one_with_a_name_a_`match`_binds_from_read_views.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_join_of_joins_of_read_views,_a_join_given_to_a_call,_and_a_call's_view_of_one_kept.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_join_of_owners_given_bare_where_a_read_view_goes_is_viewed_branch_by_branch,_for_the_call.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_join_of_read_views_in_a_generic_body.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_loop_over_a_List_of_read_views_binds_views_(Q2),_as_its_elements_are.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_loop_over_a_Map,_a_slice,_and_a_chain,_each_reached_through_a_read_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_match_arm's_value_holds_a_projected_part_of_a_call's_from-view_over_a_named_place.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_method_of_a_field_of_self,_in_a_read_method.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_projected_String_ordered_against_a_text_view_or_a_literal.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_view_held_in_a_field_starts_a_path_with_that_view's_loans.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/a_view_of_a_join_of_`?String`_views_is_the_join,_as_a_`?`_on_each_branch_is.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/an_array_of_projected_places.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/an_element's_field_through_a_loop_over_a_read_view.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/an_index_then_a_field,_and_a_slice_of_a_field.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/an_optional_handle_of_a_Cell_reached_through_a_read_view_is_a_read_view_of_it.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view
+projection/one_generic_body_projects_at_T_=_Int_and_T_=_String,_in_either_order,_and_through_a_nested_generic.rig	-	rule-on-only	2	its subject is a bare place kept, returned, or passed as a view

@@ -40,6 +40,7 @@ One command runs them all, on burst, pup, and dude:
 
 ```sh
 tools/release-gates start FULL_SHA BRANCH --base vX.Y.Z --pin PR   # the last release; Trig's pin PR
+# ... --private: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own copy
 tools/release-gates wait FULL_SHA        # a line a gate, then the verdict; `status` prints it at once
 tools/release-gates clean FULL_SHA       # after reading them: the hosts' worktrees go, the logs stay
 ```
@@ -51,9 +52,8 @@ under how much it ran. The release has passed only when the verdict is
 list, from its own host. The line before it names the inputs: the branch,
 the base, the pin PR and its head, and Trig's commit. The line after it
 says what a person still does before the tag: Trig's sign-off, and reading
-the judge diffs. A gate that did not run, died with its host, or is
-run by hand (`rule-off`, below) keeps the verdict at `NOT A RELEASE
-PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
+the judge diffs. A gate that did not run, or died with its host, keeps
+the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
 
 - **It starts on idle hosts only:** a live or waiting Rig or Trig suite
@@ -77,9 +77,17 @@ host.
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
   one too: there is no list of expected differences.
-- **`rule-off`, by hand:** the last release's rig against this one, both
-  with `RIG_PROJECTION=0`: the corpus verdicts, and the findings of all
-  views-full shards. Its line goes when the switch does (0.7.7).
+- **`rule-off`** (`tools/release/proj/ruleoff.sh`) holds the last
+  release's rig against this one, both self-check builds
+  (`-Dself-check=true`) with the projection off: the corpus verdicts, and
+  the findings of all 256 views-full shards. It sets
+  `RIG_SELF_CHECK_PROJECTION=0`, the name since 0.7.7, and
+  `RIG_PROJECTION=0`, which 0.7.4 to 0.7.6 read, and stops unless
+  `tools/no-projection-switch` refuses both rigs: else the rule is still
+  on. `projection_emit` does not cover this row: it reads neither the
+  corpus nor views-full. It also holds this rig with the projection on
+  against itself with it off, over `examples/` and `bench/`. Any
+  difference turns it red, and each program is printed with both verdicts.
 
 ## 3. Merge and tag
 

@@ -10849,8 +10849,8 @@ pub const Emitter = struct {
                 // run needs (`Actor.claim`).
                 return self.w.print(" }}, {})", .{self.facts.callDepth(sexp) orelse 0});
             },
-            // `task.select(arm, ...)` with named arms: the value of the
-            // select's own type (`rig.Select`), the winner's variant.
+            // `task.select(name: arm, ...)`: the value of the select's own
+            // type (`rig.Select`), the winner's variant.
             .select_value => {
                 // The runtime's own call, which takes no slot.
                 _ = self.takeFailSlot(sexp);
@@ -10875,25 +10875,13 @@ pub const Emitter = struct {
                 }
                 return self.w.writeAll(" })");
             },
-            // `task.select(arm, ...)`: each arm a channel operation and the
-            // function the runtime calls with the slot when it is the one
-            // that commits.
-            .select_into => {
-                const out = self.slotOf(sexp);
-                try self.w.writeAll(rt(.selectInto) ++ "(.{ ");
-                for (args, 0..) |arm, i| {
-                    if (i > 0) try self.w.writeAll(", ");
-                    try self.emitExpr(arm);
-                }
-                return self.w.print(" }}, {s})", .{out});
-            },
             .arm_after => {
                 try self.w.writeAll(rt(.afterArm) ++ "(");
                 try self.emitArgs(sexp);
                 return self.w.writeAll(")");
             },
-            // An arm of `task.select`: the channel, the value an arm sends,
-            // and the function the runtime calls.
+            // An arm of `task.select`: the channel, and the value an arm
+            // sends.
             .arm_recv, .arm_send, .arm_end => {
                 const handle = ir.get(ir.Member.object(callee), .operand);
                 try self.w.writeAll(switch (kind) {
@@ -10924,9 +10912,9 @@ pub const Emitter = struct {
                 if (kind == .arm_end) return self.w.writeAll(")");
                 try self.w.writeAll(", ");
                 try self.emitArgs(sexp);
-                // A named arm calls no function (`selectValue`).
-                if (args.len == @as(usize, if (kind == .arm_recv) 0 else 1)) try self.w.writeAll(if (kind == .arm_recv) "{}" else ", {}");
-                return self.w.writeAll(")");
+                // The place of the function an arm took before 0.7.7: kept
+                // so that this release changes no program's Zig.
+                return self.w.writeAll(if (kind == .arm_recv) "{})" else ", {})");
             },
             // `http.serve(<listener, f)`, `io.copy(!from, !to)`: the
             // runtime's own calls, which fill the slot as they fail.
@@ -11667,8 +11655,8 @@ pub const Emitter = struct {
     /// The self and the arguments of `call`, a call whose arguments are
     /// evaluated first, each into its storage in the block being
     /// emitted, which `emitCallDirect` then reads (`hoisted`). Those of
-    /// `task.select` are its arms' own, which live until the arm the
-    /// select commits has run.
+    /// `task.select` are its arms' own, which live until the select
+    /// returns.
     fn hoistParts(self: *Emitter, call: Sexp, id: u32) Error!void {
         if (self.facts.node(.isSelect, call)) {
             for (ir.Call.args(call)) |arm| try self.hoistParts(argValue(arm), self.nextId());
@@ -13905,8 +13893,8 @@ test "every runtime call of a function value passes the slot it takes" {
     };
     try std.testing.expectEqual(0, unlisted);
     // The scan sees the calls that pass a slot: par.map, par.each,
-    // par.workers, reduce, isolate, and select.
-    try std.testing.expect(through_slot >= 7);
+    // par.workers, reduce, and isolate.
+    try std.testing.expect(through_slot >= 5);
 }
 
 test "placeSites takes the marks out and names the line and column after each" {
