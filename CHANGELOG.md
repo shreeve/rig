@@ -31,6 +31,7 @@ the `rig` to check with).
 ### Fixed
 
 - Text reached through a write view meets a `?String` in a join: with `w: !P` and `v: ?String`, `+(w.name if c else v)` and `print(w.name if c else v)` compile, as with a `w: P`, where they were "incompatible types `String` and `?String`". So does a `!String` itself.
+- **A method written outside its type may use its option group or a spread:** `fun Bag.opt(?@, ..o: Opts)` that reads `o.add`, or a body that calls `f(..x)`, stopped the build with an internal or a Zig error, where the same method written inside `obj Bag` built.
 - **A `raw` block's name moves out of a branch that is a value:** `y = if c`, then a `raw` block whose last line is a name it declares, stopped the compiler with an internal error. A `raw` block gives what its last statement gives, as any block does (SPEC §15), so the name now moves out.
 - `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
 - A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.

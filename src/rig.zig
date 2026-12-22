@@ -6553,6 +6553,9 @@ pub const Parser = struct {
                 try self.detached.append(a, d);
                 continue;
             }
+            // Its type's declaration is now the one that holds what is
+            // rewritten in it: a group's uses, a spread.
+            if (self.marked(.rewrite, d)) try self.mark(.rewrite, decls[at]);
             const items = @constCast(method.items());
             const fun = method.isKind(.fun);
             items[if (fun) ir.slot(.fun, .owner) else ir.slot(.sub, .owner)] = .nil;

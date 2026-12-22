@@ -553,6 +553,65 @@ test "a method takes a group", "cl /p 1 4\ncl /q 30 3"
   c.get("/p", ..n, retries: 4)
   c.get("/q")
 
+test "a method written outside its type takes a group, or spreads one", '''
+  7 true 0
+  8 false 2
+  9 7
+  3 4
+  5 true
+  81 12
+'''
+  # Its type gains the method, and with it the rewrite of a group's uses
+  # and of a spread in its body.
+  obj Opts
+    twice: Bool = false
+    add: Int = 0
+
+  obj Wide
+    pub width: Int = 80
+
+  fun sum(n: Int, ..o: Opts) -> Int
+    n * 2 if o.twice else n + o.add
+
+  obj Bag
+    v: Int
+
+  sub Bag.opt(?@, k: Int, ..o: Opts)
+    print(k, o.twice, o.add)
+
+  fun Bag.forward(?@, x: Opts) -> Int
+    sum(@v, ..x)
+
+  fun Bag.whole(?@, ..o: Opts) -> Int
+    @forward(o)
+
+  obj Box[T]
+    v: T
+
+  sub Box[T].show(?@, n: Int, ..w: Wide)
+    print(n, w.width)
+
+  sub Box[T: Print + Ord].least(?@, y: T, ..w: Wide)
+    print(w.width, @v < y)
+
+  enum Side
+    left
+    right
+
+  fun Side.name(?@, ..w: Wide) -> Int
+    w.width + (1 if @ == .left else 2)
+
+  b = Bag(v: 7)
+  b.opt(7, twice: true)
+  b.opt(8, add: 2)
+  print(b.forward(Opts(add: 2)), b.whole())
+  x = Box(v: 1)
+  x.show(3, width: 4)
+  x.least(2, width: 5)
+  l: Side = .left
+  r: Side = .right
+  print(l.name(), r.name(width: 10))
+
 test "a generic function and a generic type's method take a group", "3 80 5"
   obj Opts
     width: Int = 80
