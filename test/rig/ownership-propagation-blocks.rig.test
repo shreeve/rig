@@ -478,6 +478,33 @@ test "`+match` over two owners, kept, then the owners changed", ''', release: tr
     pick(1)
     pick(2)
 
+# The `+(s if d else t)` is accepted only whole, for a `?String`; the
+# block's `+` still goes on each arm.
+test "`+match` with an arm whose argument is a `+` over a join", ''', release: true
+  1 4 b 5
+  b 1 b 5
+'''
+  obj Item
+    name: String
+    n: Int
+
+    fun tag(?@, s: ?String, n: Int) -> Item
+      Item(name: +s, n: @n + n)
+
+  sub pick(n: Int, d: Bool)
+    b = Item(name: String("b"), n: 1)
+    s = String("1")
+    t = String("2")
+    k = +match n
+      1 => b.tag(+(s if d else t), 3)
+      _ => b
+    b.n = 5
+    print(k.name, k.n, b.name, b.n)
+
+  sub main()
+    pick(1, true)
+    pick(2, false)
+
 # PR C (owner 12-19): `+if`, used and kept.
 test "`+if` over two owners, used and kept", ''', release: true
   3
