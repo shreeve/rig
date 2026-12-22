@@ -1572,7 +1572,12 @@ marks the node (`Mark.block_sigil`). `Projection.synthBlockView` puts the
 for the messages), and checks the statement again. So the loan and keep
 checks, the ownership checker, and emit see the program with a `?` on
 each leaf and no other, and `src/lower.zig` panics on a sigil left over a
-block. `+` before a block goes the way of any `+` over a join
+block. The `?` put on a leaf has none in the source, so it is marked
+(`Mark.leaf_viewed`) and counts as written (`Checker.writtenRead`): a name
+bound to the block holds the view of a number too. Before a method call
+it goes on the self, as `?x.f()` does (`Parser.selfSigil`), but for a
+module's or a type's function, which has none.
+`+` before a block goes the way of any `+` over a join
 (`ViewCheck.cloneEachLeaf`, `Checker.spreadClones`).
 `Projection.rejectBlockSigil` rejects `<` and `!` and names each leaf to
 write it on.
