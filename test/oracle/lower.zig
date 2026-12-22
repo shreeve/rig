@@ -780,6 +780,12 @@ const Lowerer = struct {
         if (self.for_use.contains(x)) return null;
         const ty = try self.typeOf(e);
         if ((try self.kinds.of(ty)).holds_views) return null;
+        return self.viewUnder(declared, ty);
+    }
+
+    /// The read view of a `ty` that `declared` is, alone or in an optional
+    /// or a fallible; else null.
+    fn viewUnder(self: *Lowerer, declared: TypeId, ty: TypeId) ?TypeId {
         var w = declared;
         while (true) switch (self.ctx.types.get(w)) {
             .optional => |inner| w = inner,
@@ -1532,13 +1538,7 @@ const Lowerer = struct {
     fn resultViews(self: *Lowerer, ty: TypeId) bool {
         const rt = self.ret_ty orelse return false;
         for (sema.resultsOf(self.ctx, rt) orelse &.{rt}) |part| {
-            var w = part;
-            while (true) switch (self.ctx.types.get(w)) {
-                .optional => |inner| w = inner,
-                .fallible => |f| w = f.ok,
-                .read_view => |inner| if (inner == ty) return true else break,
-                else => break,
-            };
+            if (self.viewUnder(part, ty) != null) return true;
         }
         return false;
     }
@@ -4828,8 +4828,17 @@ const Lowerer = struct {
                 try self.viewPlace(p, .read, val, p.ty)
             else if (bare_view) |w|
                 try self.viewBare(val, w)
-            else
-                try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+            else blk: {
+                const uncopied = self.f.uncopied;
+                const got = try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+                // A `T`, which may hold views, is no `bareView`, yet goes
+                // as a view of its place all the same: no `T` is copied.
+                const goes = if (is_ctor) (if (cell_store) null else try self.fieldType(e, callee, arg, i, val)) else param_view;
+                if (goes) |g| if (self.isPlaceSyntax(val) and self.viewUnder(g, try self.typeOf(val)) != null) {
+                    self.f.uncopied = uncopied;
+                };
+                break :blk got;
+            };
             const before = v;
             // A view given to a parameter that is one at this instance
             // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
@@ -5409,6 +5418,12 @@ const Lowerer = struct {
     /// or in an optional, or a type parameter the instance gives one
     /// (`Box[?T]`'s `x: U`).
     fn fieldView(self: *Lowerer, ctor: Sexp, callee: Sexp, arg: Sexp, at: usize, val: Sexp) Error!?TypeId {
+        return self.bareView(val, try self.fieldType(ctor, callee, arg, at, val) orelse return null);
+    }
+
+    /// The type of the field `fieldView` finds, where it is a view of
+    /// `val`'s type or a type parameter's: at this instance.
+    fn fieldType(self: *Lowerer, ctor: Sexp, callee: Sexp, arg: Sexp, at: usize, val: Sexp) Error!?TypeId {
         if (!self.isPlaceSyntax(val)) return null;
         const ty = self.ctx.typeOf(ctor) orelse return null;
         const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
@@ -5437,9 +5452,10 @@ const Lowerer = struct {
             // wherever it reads one.
             .read_view => {
                 const vt = try self.typeOf(val);
-                if ((try self.kinds.of(vt)).holds_views) return null;
-                const want = self.ctx.types.find(.{ .read_view = vt }) orelse return abstain("a field's view of a type the module never names");
-                return self.bareView(val, want);
+                return self.ctx.types.find(.{ .read_view = vt }) orelse {
+                    if ((try self.kinds.of(vt)).holds_views) return null;
+                    return abstain("a field's view of a type the module never names");
+                };
             },
             .type_var => |r| {
                 const pn = switch (self.ctx.types.get(ty)) {
@@ -5448,7 +5464,7 @@ const Lowerer = struct {
                 };
                 const params = decl.symbol().type_params orelse return null;
                 for (params, 0..) |tp, k| {
-                    if (tp == r.sym and k < pn.args.len) return self.bareView(val, pn.args[k]);
+                    if (tp == r.sym and k < pn.args.len) return pn.args[k];
                 }
                 return null;
             },
