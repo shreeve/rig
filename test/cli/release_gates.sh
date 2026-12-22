@@ -193,6 +193,9 @@ printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || 
 out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0" "the same rig twice"
 out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "an emit that starts to fail"
 
+printf '#!/bin/sh\necho "zig $RIG_SELF_CHECK_PROJECTION"\n' >ex/both; chmod +x ex/both
+out=$(RIG_SELF_CHECK_PROJECTION=0 python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/both" "$PWD/ex/both" off); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "one rig, the projection on and off"
+
 # ---- wait-rig: release-check and gate-merge start on the Rig trig-unit builds, whole and of this commit, and not on its tests' end.
 W=$T/wr; mkdir -p "$W/d"; w=$W/home/cpuq/worktrees; mkdir -p "$w"
 git init -q "$W/seed" && git -C "$W/seed" -c user.name=x -c user.email=x@x commit -q --allow-empty -m x

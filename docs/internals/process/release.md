@@ -84,7 +84,9 @@ host.
   `RIG_PROJECTION=0`, which 0.7.4 to 0.7.6 read, and stops unless
   `tools/no-projection-switch` refuses both rigs: else the rule is still
   on. `projection_emit` does not cover this row: it reads neither the
-  corpus nor views-full. Any difference turns it red.
+  corpus nor views-full. It also holds this rig with the projection on
+  against itself with it off, over `examples/` and `bench/`. Any
+  difference turns it red, and each program is printed with both verdicts.
 
 ## 3. Merge and tag
 

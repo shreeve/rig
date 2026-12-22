@@ -53,6 +53,13 @@ done
 python3 "$HERE/offcmp.py" corpus "$AL" "$O/corpus.base.res" "$O/corpus.head.res" | tee "$O/corpus.report"
 [ "${PIPESTATUS[0]}" = 0 ] || red+=" corpus"
 
+step "examples and bench, on against off"
+# One rig, the projection on and off: the check's exit status, and `rig emit`'s status and text, byte for byte.
+ripsaw run -l rig:proj -t 30m --memory-max 4G --memory-need 1G -- python3 "$HERE/ex.py" "$H" "$O/ex.log" "$H/bin/rig" "$H/bin/rig" off </dev/null >"$O/ex.report" 2>&1
+sed 's/^/  /' "$O/ex.report" | tail -45
+n=$(sed -n 's/^programs \([0-9]*\); check verdict changes 0; emit diffs base\/head 0$/\1/p' "$O/ex.report")
+[ "${n:-0}" -ge 30 ] || red+=" examples"
+
 step views-full
 shards=${SOME:-$(seq 256)}
 for a in base head; do for k in $shards; do echo "$a $k"; done; done >"$V/jobs"
