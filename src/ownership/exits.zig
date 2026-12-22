@@ -164,13 +164,16 @@ pub fn checkDeferBody(self: *Checker, body: Sexp, r: ?lir.RegionId, report_chang
     const snap = try self.here();
     const saved_loop = self.loop;
     const saved_in_defer = self.in_defer;
+    const saved_scope = self.defer_scope;
     const saved_point = self.point;
     self.loop = null;
     self.in_defer = true;
+    self.defer_scope = self.scopes.items.len;
     _ = try transfer.walkStmtValueE(self, lowered.bodyStmt(self, body, r orelse lowered.uncovered(self, body)), null);
     self.point = saved_point;
     self.loop = saved_loop;
     self.in_defer = saved_in_defer;
+    self.defer_scope = saved_scope;
     if (!report_changes) return;
     // A body that moves an outer binding and assigns it again
     // (`defer x = f(<x)`) leaves it as it was, and still moved it.
@@ -216,14 +219,15 @@ pub fn runDefers(self: *Checker, scope_idx: usize, fails: bool, result: []const 
     const saved = self.hidden;
     self.hidden = .{ .lo = scope_idx, .hi = self.scopes.items.len - 1 };
     defer self.hidden = saved;
-    const saved_floor = self.defer_floor;
-    defer self.defer_floor = saved_floor;
+    const outer = self.dropped_before;
+    defer self.dropped_before = outer;
     var i = self.scopes.items[scope_idx].defers.items.len;
     while (i > 0) {
         i -= 1;
         const d = self.scopes.items[scope_idx].defers.items[i];
         if (d.err_only and !fails) continue;
-        self.defer_floor = d.vars;
+        const dropped: state.DroppedBefore = .{ .from = d.vars, .to = @intCast(self.vars.items.len), .outer = outer };
+        self.dropped_before = &dropped;
         const held = self.temps.items.len;
         if (!d.err_only) for (result) |l| if (!l.ext) try live.addTemp(self, l);
         try checkDeferBody(self, d.body, d.r, false);
@@ -235,10 +239,10 @@ pub fn runDefers(self: *Checker, scope_idx: usize, fails: bool, result: []const 
 /// index `scope_depth` or above, up to the enclosing function), and
 /// check the order their vars are dropped in.
 pub fn runDefersTo(self: *Checker, scope_depth: usize, fails: bool, result: []const Loan) Error!void {
-    // An exit from inside a deferred body leaves only that body.
-    if (self.in_defer) return;
+    // An exit inside a deferred body leaves scopes of that body only.
+    const first = @max(scope_depth, self.defer_scope);
     var si = self.scopes.items.len;
-    while (si > scope_depth) {
+    while (si > first) {
         si -= 1;
         if (self.scopes.items[si].defers.items.len > 0) try runDefers(self, si, fails, result);
         if (self.scopes.items[si].kind != .block) break;

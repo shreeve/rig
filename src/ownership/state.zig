@@ -547,6 +547,22 @@ pub const Tail = struct {
 
 pub const PlainRequirement = sema.PlainRequirement;
 
+/// The vars dropped before deferred code runs at an exit: those declared
+/// after its `defer`, from `from` on, and before the exit, below `to`; a
+/// var from `to` on is the deferred code's own. A `defer` in deferred code
+/// runs with those of the code it is in dropped too (`outer`).
+pub const DroppedBefore = struct {
+    from: u32,
+    to: u32,
+    outer: ?*const DroppedBefore,
+
+    pub fn has(d: *const DroppedBefore, id: VarId) bool {
+        var at: ?*const DroppedBefore = d;
+        while (at) |x| : (at = x.outer) if (id >= x.from and id < x.to) return true;
+        return false;
+    }
+};
+
 /// A call of a method of a generic type (`Checker.method_calls`): where
 /// it is, the method it reaches, self's type and the arguments
 /// it gives the type's parameters, and the method of a generic type the
@@ -781,9 +797,12 @@ pub const Checker = struct {
     hidden: ?struct { lo: usize, hi: usize } = null,
     /// Walking a deferred body.
     in_defer: bool = false,
-    /// Re-checking a deferred body at a scope exit: vars from this one on
-    /// were declared after the `defer`, so they are dropped before it runs.
-    defer_floor: ?u32 = null,
+    /// The index the first scope of that body has: an exit in it leaves
+    /// scopes from there on only. 0 outside deferred code.
+    defer_scope: usize = 0,
+    /// Re-checking a deferred body at a scope exit: the vars dropped before
+    /// it runs.
+    dropped_before: ?*const DroppedBefore = null,
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,

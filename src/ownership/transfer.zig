@@ -2240,7 +2240,8 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
         return storeInViewed(self, id, pos, value, 1);
     }
     // The old value is dropped (if still owned) and the binding is
-    // live again with the new value.
+    // live again with the new value. Its `drop` body reads what it views.
+    if (v.ty) |ty| if (sema.dropRunsBody(self.sema, ty) != .no) try rules.checkDeferredReach(self, id, pos);
     try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else generic.taintedNone(self, v.ty, value) });
 }
 
@@ -2371,7 +2372,7 @@ pub fn noteOldNone(self: *Checker, set: Sexp, place: Place) Error!void {
 /// out, or into a moved var, is reported. Returns whether the store
 /// goes on.
 pub fn fillParts(self: *Checker, id: VarId, place: Place, pos: u32) Error!bool {
-    if (self.defer_floor) |floor| try rules.checkDeferredReach(self, id, floor, pos);
+    try rules.checkDeferredReach(self, id, pos);
     if (!self.flowLive(id)) return rules.checkLive(self, id, pos);
     const f = self.flows.items[id];
     if (f.parts.len == 0) return true;
