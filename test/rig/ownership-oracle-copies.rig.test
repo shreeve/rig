@@ -1,0 +1,208 @@
+# ownership: tests whose names start `oracle copy`: the reference
+# checker's own verdicts (`# oracle:`) on a generic body that copies a
+# `T`. A type parameter the function declares must say it copies (SPEC
+# "Generic bodies"), whatever its instances are.
+fail "oracle copy of a `T` no bound says copies", "12:17: `fun bound_twice[T]` copies a `T`: write `[T: Copy]`", "17:12: `fun fallen[T]` copies a `T`: write `[T: Copy]`", "22:10: `fun made[T]` copies a `T`: write `[T: Copy]`", "26:10: `fun held[T]` copies a `T`: write `[T: Copy]`", errors: 4
+  # oracle: bound_twice reject C2
+  # oracle: fallen reject C2
+  # oracle: made reject C2
+  # oracle: held reject C2
+  obj Pair[T]
+    a: T
+    b: T
+
+  fun opt[T](x: T) -> T?
+    <x
+
+  fun bound_twice[T](x: T) -> T
+    y = <x
+    z = y
+    <z
+
+  fun fallen[T](x: T, d: T) -> T
+    w = opt(<x)
+    y = w ?? <d
+    <y
+
+  fun made[T](x: T, d: T) -> Pair[T]
+    y = <x
+    Pair(a: y, b: <d)
+
+  fun held[T](p: Pair[T]) -> Pair[T]
+    q = <p
+    r = q
+    <r
+
+  sub main()
+    print(bound_twice(1), fallen(1, 2), made(1, 2).a, held(made(1, 2)).b)
+
+fail "oracle copy of a list's `T`s no bound says copy", "2:12: `fun looped[T]` copies a `T`: write `[T: Copy]`"
+  # oracle: looped reject C2
+  fun looped[T](xs: ?List[T]) -> List[T]
+    out = List[T]()
+    for x in xs
+      !out.push(x)
+    <out
+
+  sub main()
+    l = List[Int]()
+    print(looped(?l).len)
+
+test "oracle copy of a `T` its signature lets it copy", "1 2 4 c", release: true
+  # A bound; a generic type in the signature that asks its argument to
+  # copy; and a move, which is no copy.
+  #
+  # oracle: bounded accept
+  # oracle: asked accept
+  # oracle: zipped accept
+  # oracle: moved accept
+  obj Wrap[T: Copy]
+    v: T
+
+  obj Both[A, B]
+    a: A
+    b: B
+
+  fun bounded[T: Copy](x: T) -> T
+    y = x
+    y
+
+  fun asked[T](x: T) -> Wrap[T]
+    y = x
+    Wrap(v: y)
+
+  fun zipped[A, B](a: ?Wrap[A], b: ?Wrap[B]) -> Both[A, B]
+    Both(a: a.v, b: b.v)
+
+  fun moved[T](x: T) -> T
+    y = <x
+    z = <y
+    <z
+
+  sub main()
+    print(bounded(1), asked(2).v, zipped(?asked(3), ?asked(4)).b, moved(String("c")))
+
+test "oracle copy of a view of a `T`, returned as that view", "a b", release: true
+  # A name that sees a `T` through a view is no copy of the `T`.
+  #
+  # oracle: first accept
+  # oracle: maybe accept
+  fun first[T](xs: ?List[T]) -> ?T
+    for x in xs
+      return x
+    panic("none")
+
+  fun maybe[T](o: ?T?) -> (?T)? from o
+    if o as v
+      return v
+    none
+
+  sub main()
+    l = List[String]()
+    !l.push(String("a"))
+    o: String? = String("b")
+    z = String("none")
+    print(first(?l), maybe(?o) ?? ?z)
+
+fail "oracle copy of a `T` beside a view of one, returned", "13:18: `fun loop_first[T]` copies a `T`: write `[T: Copy]`", "19:17: `fun loop_last[T]` copies a `T`: write `[T: Copy]`", "25:17: `fun pay_first[T]` copies a `T`: write `[T: Copy]`", "31:16: `fun pay_last[T]` copies a `T`: write `[T: Copy]`", errors: 4
+  # Each result is judged by the part declared in its place: a `?T`
+  # beside it lets no `T` be copied. Methods, as tools/generic-diff.py
+  # can write no view instance of a function that gives a `T` out of a
+  # view of one, and counts each such program.
+  #
+  # oracle: Pick.loop_first reject C2
+  # oracle: Pick.loop_last reject C2
+  # oracle: Pick.pay_first reject C2
+  # oracle: Pick.pay_last reject C2
+  obj Pick
+    n: Int
+
+    fun loop_first[T](?@, xs: ?List[T], ys: ?List[T]) -> (T, ?T) from xs, ys
+      for x in xs
+        for y in ys
+          return x, y
+      panic("none")
+
+    fun loop_last[T](?@, xs: ?List[T], ys: ?List[T]) -> (?T, T) from xs, ys
+      for x in xs
+        for y in ys
+          return x, y
+      panic("none")
+
+    fun pay_first[T](?@, a: ?T?, b: ?T?) -> (T, ?T)? from a, b
+      if a as v
+        if b as w
+          return v, w
+      none
+
+    fun pay_last[T](?@, a: ?T?, b: ?T?) -> (?T, T)? from a, b
+      if a as v
+        if b as w
+          return v, w
+      none
+
+  sub main()
+    print(Pick(n: 1).n)
+
+test "oracle copy of a `T` beside a view of one, each as declared", "1 1 1 1 a a 1 a b a a c", release: true
+  # A `T` that a bound lets copy, one that moves, and results that are
+  # all views copy nothing they may not.
+  #
+  # oracle: loop_first accept
+  # oracle: loop_last accept
+  # oracle: views accept
+  # oracle: count accept
+  # oracle: moved_first accept
+  # oracle: moved_last accept
+  # oracle: pay accept
+  fun loop_first[T: Copy](xs: ?List[T], ys: ?List[T]) -> (T, ?T)
+    for x in xs
+      for y in ys
+        return x, ?y
+    panic("none")
+
+  fun loop_last[T: Copy](xs: ?List[T], ys: ?List[T]) -> (?T, T)
+    for x in xs
+      for y in ys
+        return ?x, y
+    panic("none")
+
+  fun views[T](xs: ?List[T], ys: ?List[T]) -> (?T, ?T)
+    for x in xs
+      for y in ys
+        return x, y
+    panic("none")
+
+  fun count[T](xs: ?List[T]) -> (Int, ?T)
+    for x in xs
+      return xs.len, x
+    panic("none")
+
+  fun moved_first[T](a: T, ys: ?List[T]) -> (T, ?T)
+    for y in ys
+      return a, y
+    panic("none")
+
+  fun moved_last[T](a: T, ys: ?List[T]) -> (?T, T)
+    for y in ys
+      return y, a
+    panic("none")
+
+  fun pay[T](a: ?T?, b: ?T?) -> (?T, ?T)? from a, b
+    if a as v
+      if b as w
+        return v, w
+    none
+
+  sub main()
+    l: List[Int] = List()
+    !l.push(1)
+    s = List[String]()
+    !s.push(String("a"))
+    a, b = loop_first(?l, ?l)
+    c, d = loop_last(?l, ?l)
+    e, f = views(?s, ?s)
+    n, g = count(?s)
+    h, i = moved_first(String("b"), ?s)
+    j, k = moved_last(String("c"), ?s)
+    print(a, b, c, d, e, f, n, g, h, i, j, k)
