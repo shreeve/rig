@@ -2311,13 +2311,13 @@ fn afterDue(arms: anytype) ?u32 {
     return null;
 }
 
-/// `rig.recvArm(handle)` and `rig.sendArm(handle, v)`: the arms
+/// `rig.recvArm(handle, {})` and `rig.sendArm(handle, v, {})`: the arms
 /// `task.select` takes.
-pub fn recvArm(handle: anytype) RecvArm(ChanItem(@TypeOf(handle))) {
+pub fn recvArm(handle: anytype, _: void) RecvArm(ChanItem(@TypeOf(handle))) {
     return .{ .chan = &chanBox(handle).value };
 }
 
-pub fn sendArm(handle: anytype, v: anytype) SendArm(ChanItem(@TypeOf(handle))) {
+pub fn sendArm(handle: anytype, v: anytype, _: void) SendArm(ChanItem(@TypeOf(handle))) {
     return .{ .chan = &chanBox(handle).value, .value = v };
 }
 

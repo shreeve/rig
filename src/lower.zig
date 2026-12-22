@@ -2949,7 +2949,6 @@ fn isAliasCallee(ctx: *const SemContext, callee: Sexp) bool {
     return ctx.symbols.items[id].kind == .type_alias;
 }
 
-
 /// Whether `ty`, through its views, is an instance of built-in `sym`.
 fn isBuiltinInstance(ctx: *const SemContext, ty: TypeId, sym: sema.SymbolRef) bool {
     return switch (ctx.types.get(sema.unwrapViews(ctx, ty))) {

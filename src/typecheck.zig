@@ -607,11 +607,6 @@ pub const Checker = struct {
     loop_pairs: std.AutoHashMapUnmanaged(SymbolId, LoopPair) = .empty,
     /// The bindings of a `match <x` arm: each owns what it binds.
     owned_bindings: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
-    /// Whether the last closure whose result was inferred ends in a
-    /// `panic` or a call that never returns, so it gives no value to
-    /// join: a quiet check of one takes its `never_calls` back
-    /// (`ClosureCheck.checkLambdaGiven`).
-    never_gives: bool = false,
     /// Inside `argType`, whose argument the call checks again with the
     /// type it is expected to have: the generic instances found there
     /// are not recorded.
@@ -760,14 +755,12 @@ pub const Checker = struct {
             /// `Expect.under_poison` and `Expect.trial_take`, which the
             /// body keeps (`checkClosure`); whether a quiet argument check
             /// is open (`tentative`, of which only zero or not is read);
-            /// whether a closure around it has a parameter with no type
-            /// yet, where no rewrite is made (`untyped_params`); and
-            /// `never_gives` as the check found it.
+            /// and whether a closure around it has a parameter with no
+            /// type yet, where no rewrite is made (`untyped_params`).
             under_poison: bool,
             trial_take: bool,
             tentative: bool,
             untyped: bool,
-            never_before: bool,
         };
 
         pub const Entry = struct {
@@ -782,7 +775,6 @@ pub const Checker = struct {
             capture_types: []const TypeId,
             capture_origins: []const sema.SymbolId,
             ty: TypeId,
-            never_after: bool,
         };
 
         /// Called at every body and rewrite, where the memo is most often

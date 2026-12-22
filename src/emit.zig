@@ -10908,11 +10908,13 @@ pub const Emitter = struct {
                     try self.emitExpr(ir.Member.object(callee));
                 } else try self.emitMemberBase(handle, handle_ty);
                 if (of_chan) try self.w.writeAll(")))");
-                if (kind == .arm_send) {
-                    try self.w.writeAll(", ");
-                    try self.emitArgs(sexp);
-                }
-                return self.w.writeAll(")");
+                // A task's end: the task alone, read where it is held.
+                if (kind == .arm_end) return self.w.writeAll(")");
+                try self.w.writeAll(", ");
+                try self.emitArgs(sexp);
+                // The place of the function an arm took before 0.7.7: kept
+                // so that this release changes no program's Zig.
+                return self.w.writeAll(if (kind == .arm_recv) "{})" else ", {})");
             },
             // `http.serve(<listener, f)`, `io.copy(!from, !to)`: the
             // runtime's own calls, which fill the slot as they fail.

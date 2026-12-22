@@ -5107,12 +5107,12 @@ pub fn taskSelectNamed(self: *Checker, form: SelectForm, pos: u32, args: []const
             // A task's end: the arm makes a read view of the task, so
             // the select neither waits it nor takes its value, which
             // the winner's body takes with `>t`.
-            if (!obj.isKind(.read)) return try badArms(self, args, obj, "an arm on a task's end makes a read view of the task, and leaves it to its holder: `{s}: ?{s}.on_end()`", .{ name.*, CallCheck.sourceText(self, CompatCheck.stripSigil(obj)) });
+            if (!obj.isKind(.read)) return try badArms(self, args, obj, "an arm on a task's end makes a read view of the task, and leaves it to its holder: `{s}: ?{s}.on_end()`", .{ name.*, try armObject(self, CompatCheck.stripSigil(obj)) });
             const task_node = ir.get(obj, .operand);
             const task_ty = try PatternCheck.synthExpr(self, task_node);
             if (self.isPoison(task_ty)) return try skipArms(self, args);
             if (!sema.isTask(self.ctx, sema.unwrapViews(self.ctx, task_ty))) return try badArms(self, args, task_node, "`{s}` is a `{s}`, not a task; {s}", .{ CallCheck.sourceText(self, task_node), try self.tyName(task_ty), shape });
-            if (arm_args.len != 0) return try badArms(self, args, arm, "a task arm takes nothing: `{s}: ?{s}.on_end()`", .{ name.*, CallCheck.sourceText(self, task_node) });
+            if (arm_args.len != 0) return try badArms(self, args, arm, "a task arm takes nothing: `{s}: ?{s}.on_end()`", .{ name.*, try armObject(self, task_node) });
             const f: FunctionType = .{ .params = &.{}, .returns = self.t().void_id, .is_sub = true };
             try noteCallee(self, f);
             try self.ctx.recordType(arm, self.t().void_id);
@@ -5122,14 +5122,14 @@ pub fn taskSelectNamed(self: *Checker, form: SelectForm, pos: u32, args: []const
         }
         const recv = std.mem.eql(u8, method, "on_recv");
         if (!recv and !std.mem.eql(u8, method, "on_send")) return try badArms(self, args, arm, "{s}", .{shape});
-        if (!obj.isKind(.write)) return try badArms(self, args, obj, "an arm receives or sends, which changes the channel: mark it, `!{s}.{s}(...)`", .{ CallCheck.sourceText(self, obj), method });
+        if (!obj.isKind(.write)) return try badArms(self, args, obj, "an arm receives or sends, which changes the channel: mark it, `!{s}.{s}(...)`", .{ try armObject(self, CompatCheck.stripSigil(obj)), method });
         const handle = ir.get(obj, .operand);
         const handle_ty = try armHandle(self, obj);
         if (self.isPoison(handle_ty)) return try skipArms(self, args);
         const elem = sema.chanOfHandle(self.ctx, handle_ty) orelse return try badArms(self, args, handle, "`{s}` is a `{s}`, not a channel; {s}", .{ CallCheck.sourceText(self, handle), try self.tyName(handle_ty), shape });
         if (arm_args.len != @as(usize, if (recv) 0 else 1)) {
-            if (recv) return try badArms(self, args, arm, "a named arm gives what it receives to the `match` on the {s}'s value, and takes no function: `{s}: !{s}.on_recv()`", .{ if (poll) "poll" else "select", name.*, CallCheck.sourceText(self, handle) });
-            return try badArms(self, args, arm, "a named arm sends one value and takes no function: `{s}: !{s}.on_send(<v)`", .{ name.*, CallCheck.sourceText(self, handle) });
+            if (recv) return try badArms(self, args, arm, "a named arm gives what it receives to the `match` on the {s}'s value, and takes no function: `{s}: !{s}.on_recv()`", .{ if (poll) "poll" else "select", name.*, try armObject(self, handle) });
+            return try badArms(self, args, arm, "a named arm sends one value and takes no function: `{s}: !{s}.on_send(<v)`", .{ name.*, try armObject(self, handle) });
         }
         const f: FunctionType = .{ .params = if (recv) &.{} else try self.ctx.dupeIds(&.{elem}), .returns = self.t().void_id, .is_sub = true };
         try noteCallee(self, f);
@@ -5211,12 +5211,27 @@ pub fn functionArm(self: *Checker, call_name: []const u8, arm: Sexp) Error!?[]co
     const recv = std.mem.eql(u8, method, "on_recv");
     if (!(recv and args.len == 1) and !(std.mem.eql(u8, method, "on_send") and args.len == 2)) return null;
     const name = try armName(self, arm);
-    const handle = CallCheck.sourceText(self, CompatCheck.stripSigil(ir.Member.object(callee)));
+    const handle = try armObject(self, CompatCheck.stripSigil(ir.Member.object(callee)));
     const poll = std.mem.eql(u8, call_name, "task.poll");
+    // What a send sends: the argument given as `value`, else the first
+    // given by place (`value` comes before `f`).
+    const sent = if (recv) "" else for (args) |a| {
+        if (!a.isKind(.kwarg)) break CallCheck.sourceText(self, a);
+        if (std.mem.eql(u8, self.text(ir.Kwarg.name(a)), "value")) break CallCheck.sourceText(self, ir.Kwarg.value(a));
+    } else CallCheck.sourceText(self, args[0]);
     return try self.ctx.arena.allocator().print("an arm of `{s}` takes no function: name the arm, `{s}: !{s}.{s}({s})`, and `match` on the {s}'s value, whose `.{s}{s} => ...` runs when it wins{s}", .{
-        call_name,                      name, handle,                  method,                                                               if (recv) "" else CallCheck.sourceText(self, args[0]),
+        call_name,                      name, handle,                  method,                                                               sent,
         if (poll) "poll" else "select", name, if (recv) "(v)" else "", if (poll) "" else " (tools/migrate-select.py rewrites the old form)",
     });
+}
+
+/// The channel or task of an arm, without its sigil, as an arm that
+/// names it writes it after one: in parentheses unless it is a name or a
+/// path (`!(a if k else b).on_recv()`, `!(ch()!).on_recv()`).
+pub fn armObject(self: *Checker, object: Sexp) Error![]const u8 {
+    const text = CallCheck.sourceText(self, object);
+    if (object != .list or object.isKind(.member) or object.isKind(.index) or object.isKind(.call)) return text;
+    return std.fmt.allocPrint(self.ctx.arena.allocator(), "({s})", .{text});
 }
 
 /// A name for an unnamed arm, which its diagnostic suggests: its

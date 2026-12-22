@@ -5126,9 +5126,8 @@ form's function tried as one that cannot fail and then as one that can
 this for every closure inside it, so a closure nested k deep would be
 checked 2^k to 6^k times. `Checker.ClosureMemo` keeps each quiet check
 of a closure body that reported nothing, and answers the next quiet
-check of the same body with the same inputs with its type, the
-`never_gives` it left, and the type and origin it gave each capture's
-own symbol, which code after the closure's check reads; a check that
+check of the same body with the same inputs with its type, and the type
+and origin it gave each capture's own symbol, which code after the closure's check reads; a check that
 is not quiet always runs, so every
 fact and diagnostic comes from a walk. Its key is everything the body's
 check reads from outside the body:
@@ -5143,9 +5142,9 @@ check reads from outside the body:
   that captures a field path, or more than eight names, is never kept;
 - of the context: `under_poison` and `trial_take`, the two fields of
   `Expect` the body keeps; whether a quiet argument check is open
-  (`tentative`, read only as zero or not); whether a closure around it
-  has a parameter with no type yet (`untyped_params`, under which no
-  rewrite is made); and `never_gives` as the check finds it.
+  (`tentative`, read only as zero or not); and whether a closure around
+  it has a parameter with no type yet (`untyped_params`, under which no
+  rewrite is made).
 
 The memo is used only while the module has no diagnostic: a quiet
 check's errors are counted against what was reported before it (the
@@ -6486,8 +6485,7 @@ program-wide mode.
   and defers, then runs `rig.finish`; `rig.runTests` gives each test a
   slot. A runtime wait takes the waiter's slot, or `rig.no_slot` where
   none is viewed (`waitInto`, `wait_allInto`, `waitTasksInto`,
-  `parMapInto`, `selectInto`, `isolateInto`, `superviseInto`,
-  `reduceInto`), and a spawned call that takes a slot is given its
+  `parMapInto`, `isolateInto`, `superviseInto`, `reduceInto`), and a spawned call that takes a slot is given its
   task's (`takesSlot`).
 - **Batches.** A batch has one root, so `rig batch build` leaves out a
   program with glue, to be built alone.
