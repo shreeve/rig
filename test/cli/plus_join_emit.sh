@@ -4,16 +4,25 @@
 # nested joins, `??` (each side, chained, a join on each side), `e?`, a
 # made leaf of a type that clones (cloned, as written on it), a
 # never-returning leaf and a `return` (no `+`), `none` (no `+`),
-# optional results, and the join where a call, a field, or a function's
-# last value takes it. Each pair is one program written two ways, in a
-# folder of its own with the same file name, built with a Zig that fails
-# once the package is written, as tools/emit-equal does. The forms whose
+# optional results, a string literal leaf (no `+`: a `String` beside the
+# others), and the join where a call, a field, or a function's last value
+# takes it. A debug build's site table may differ by a place where the
+# two spellings start a statement at different columns: as a function's
+# last value, `+("lit" if c else s)` marks the literal's `String` at its
+# own column, where `"lit" if c else +s` starts the statement, so shares
+# its mark (`Emitter.enterLine`); the code and a release build are the
+# same, and a binding (`t = …`), which starts both, is the same throughout. Each pair is one program written
+# two ways, in a folder of its own with the same file name, built with a
+# Zig that fails once the package is written, as tools/emit-equal does. The forms whose
 # `+` stays over the whole join, since no `+` is written on one of their
-# leaves (`catch`, `e!`, an optional that gives a view, a string literal
-# leaf, since `+"lit"` is a Static, and a made value holding views), are
-# pinned in test/rig/ownership-propagation-join.rig.test. A block `if`,
-# a `match` and a loop's `break` values take `+` once `+match` parses
-# (PR C).
+# leaves (`catch`, `e!`, an optional that gives a view, and a made value
+# holding views), and a path whose argument or index opens a scope (a
+# closure: its copy on each leaf would share the names it declares), are
+# pinned in test/rig/ownership-propagation-join.rig.test. A chain on
+# the path itself (`+(xs if c else ys).map(f).sum()`) is elaborated over
+# the join first, so its `+` clones the chain's one result, as written.
+# A block `if`, a `match` and a loop's `break` values take `+` once
+# `+match` parses (PR C).
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
@@ -31,10 +40,13 @@ chmod +x "$fake"
 # gives USE.
 program() {
     local ret=$1 stmt=$2 use=$3 call
+    local args='true, false, ?a, ?b, ?o, ?q, ?s, 1, 2, ?v, ?w, k'
     if [[ $ret == "P?" ]]; then
-        call=$'  if f(true, false, ?a, ?b, ?o, ?q, ?s, 1, 2) as r\n    print(r.name)'
+        call=$'  if f('"$args"$') as r\n    print(r.name)'
+    elif [[ $ret == String || $ret == Static ]]; then
+        call="  print(f($args))"
     else
-        call='  print(f(true, false, ?a, ?b, ?o, ?q, ?s, 1, 2).name)'
+        call="  print(f($args).name)"
     fi
     cat <<EOF
 error E
@@ -42,6 +54,19 @@ error E
 
 obj P
   name: String
+
+  fun label(?@) -> ?String
+    ?@name
+
+  fun tag(?@, x: ?String) -> String
+    +x
+
+  fun run(?@, g: ?sub(Int)) -> String
+    g(1)
+    +@name
+
+obj W
+  p: P
 
 fun mk(t: ?String) -> P
   P(name: +t)
@@ -56,7 +81,7 @@ fun id(p: P) -> P
 fun die() -> Never
   panic("die")
 
-fun f(c: Bool, d: Bool, a: ?P, b: ?P, o: ?(P?), q: ?(P?), s: ?String, i: Int, j: Int) -> $ret
+fun f(c: Bool, d: Bool, a: ?P, b: ?P, o: ?(P?), q: ?(P?), s: ?String, i: Int, j: Int, v: ?W, w: ?W, k: Static) -> $ret
   $stmt${use:+
   $use}
 
@@ -66,6 +91,9 @@ sub main()
   o: P? = P(name: String("o"))
   q: P? = none
   s = String("s")
+  v = W(p: P(name: String("v")))
+  w = W(p: P(name: String("w")))
+  k: Static = "k"
 $call
 EOF
 }
@@ -122,5 +150,25 @@ pair "an optional result with \`none\`" "P?" 'x = +(mko(c) if d else none)' 'x =
 pair "a field's join" P 'x = P(name: +(s if c else a.name))' 'x = P(name: +s if c else +a.name)'
 pair "a call's argument" P 'x = id(+(a if c else b))' 'x = id(+a if c else +b)'
 pair "a function's last value" P '+(a if c else b)' '+a if c else +b' ''
-pair "plain data" P 'k = +(i if c else j)' 'k = +i if c else +j' 'mk("n") if k > 1 else +a'
+pair "plain data" P 'n = +(i if c else j)' 'n = +i if c else +j' 'mk("n") if n > 1 else +a'
+# A string literal leaf takes no `+` (`+"lit"` is a Static), and beside
+# `+` on the others it is a `String` where they are.
+pair "a string literal leaf beside a \`?String\`" P 't = +(s if c else "lit")' 't = +s if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf beside a field" P 't = +(a.name if c else "lit")' 't = +a.name if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf in a field" P 'x = P(name: +(s if c else "lit"))' 'x = P(name: +s if c else "lit")'
+pair "a string literal leaf beside a \`Static\`" Static '+(k if c else "lit")' '+k if c else "lit"' ''
+pair "a string literal leaf as the last value" String '+(s if c else "lit")' '+s if c else "lit"' ''
+pair "a string literal leaf beside an owned local" P 'u = String("u")'$'\n  ''t = +(u if c else "lit")' 'u = String("u")'$'\n  ''t = +u if c else "lit"' 'P(name: <t)'
+pair "a string literal leaf first" P 't = +("lit" if c else s)' 't = "lit" if c else +s' 'P(name: <t)'
+pair "string literal leaves nested" P 't = +((s if d else "m") if c else "lit")' 't = (+s if d else "m") if c else "lit"' 'P(name: <t)'
+# A path from a join goes on each leaf: `+(a if c else b).name` is
+# `+a.name if c else +b.name`.
+pair "a field path" P 'n = +(a if c else b).name' 'n = +a.name if c else +b.name' 'P(name: <n)'
+pair "a field path in a field" P 'x = P(name: +(a if c else b).name)' 'x = P(name: +a.name if c else +b.name)'
+pair "a nested path" P 'n = +(v if c else w).p.name' 'n = +v.p.name if c else +w.p.name' 'P(name: <n)'
+pair "a path to an object" P 'x = +(v if c else w).p' 'x = +v.p if c else +w.p'
+pair "a method call on the path" P 'n = +(a if c else b).label()' 'n = +a.label() if c else +b.label()' 'P(name: <n)'
+pair "a method call on the path whose argument makes a temporary" String '+(a if c else b).tag(mk("m").name)' '+a.tag(mk("m").name) if c else +b.tag(mk("m").name)' ''
+pair "a path from an \`else if\`" P 'n = +(a if c else b if d else mk("n")).name' 'n = +a.name if c else +b.name if d else +mk("n").name' 'P(name: <n)'
+pair "a path as the last value" String '+(a if c else b).name' '+a.name if c else +b.name' ''
 echo "$n pairs"

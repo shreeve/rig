@@ -754,6 +754,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     // A copy: resolving the annotation may add symbols (`sema.proxyOf`).
     const sym = self.ctx.symbols.items[sym_id];
     const is_decl = sym.decl_pos == target.src.pos;
+    // Assigned again, the name no longer holds the join M1 reported:
+    // a write through it after is its own mistake.
+    if (!is_decl and kind == .default and self.ctx.m1_kept.contains(sym_id)) try self.ctx.removeIn(.check, .m1_kept, sym_id);
 
     // Assigning a view to a `!T` local points it at another place;
     // assigning a value writes the value it views (Core §6). A
