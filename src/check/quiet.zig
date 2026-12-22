@@ -172,6 +172,10 @@ pub fn end(c: *Checker, m: Mark) Error!usize {
     c.ctx.quiet -= 1;
     const made = c.ctx.diagnostics.items.len - m.facts.diagnostics;
     try c.ctx.rollback(m.facts);
+    if (c.notes.entries.items.len > m.entries) try takeBack(c, m);
+    c.rewraps.shrinkRetainingCapacity(m.rewraps);
+    c.byte_loops.shrinkRetainingCapacity(m.byte_loops);
+    inline for (left_names) |n| @field(c.expect, n) = @field(m.left, n);
     if (facts.self_check) if (m.before) |s| s.expect(c);
     return made;
 }
