@@ -205,11 +205,14 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
 /// instance (`at_type`), a requirement a method's body makes is left
 /// to each call of the method (`checkMethodCalls`).
 pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, at_type: bool) Error!void {
-    if (!types.mayCarryLoan(self, arg)) return;
+    // An API method's result may hold a view though the argument holds
+    // none: `M = Mv` whose `Item` is a `?String`.
+    const carries = types.mayCarryLoan(self, arg);
     const on = reqsOf(self, param);
     for (on.list) |r0| {
         const r = on.on(self.sema, r0, param) orelse continue;
         if (r.callable == null) continue;
+        if (!carries and !r.api and !r.assoc) continue;
         if (at_type and r.method != null) continue;
         if (try callableRefuses(self, r, subst)) |inst| {
             try reportCallable(self, on.home, site, shown, r, arg, inst);
@@ -230,6 +233,7 @@ pub fn callableRefuses(self: *Checker, r: PlainRequirement, subst: sema.TypeSubs
     if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) return null;
     const inst = try sema.substituteType(interner, r.callable.?, subst);
     if (ctx.typeInfo(inst).has_type_var or sema.containsPoison(ctx, inst)) return null;
+    if (r.api) return if (sema.mayHoldView(ctx, inst)) inst else null;
     const f = sema.calledFn(ctx, inst) orelse return null;
     if (r.in_result) return if (sema.mayHoldView(ctx, f.returns)) inst else null;
     // The views it is passed, not the function values: what one of
@@ -253,7 +257,14 @@ pub fn reportCallable(self: *Checker, home: *const sema.SemContext, site: u32, s
     const pname = home.symbols.items[r.param].name;
     const aname = try sema.formatTypeIn(ctx, a, arg);
     const fname = try sema.formatTypeIn(ctx, a, inst);
-    if (r.in_result) {
+    if (r.api) {
+        try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `{s}` it is a `{s}`, which can hold the view; use a `{s}` whose method's result owns what it holds", .{ shown, pname, aname, aname, fname, pname });
+        try notes.noteIn(self, r.module_id, r.pos, "the method is passed the view here", .{});
+    } else if (r.assoc) {
+        // The argument holds no view; one of its associated types can.
+        try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body passes a `{s}` a view of memory it owns, and tracks no view in what the function value gives or writes, but at `{s}` that can hold the view; use a `{s}` whose associated types own what they hold", .{ shown, pname, aname, fname, aname, pname });
+        try notes.noteIn(self, r.module_id, r.pos, "the function value is passed the view here", .{});
+    } else if (r.in_result) {
         try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body holds as a `{s}` what a `{s}` gives when passed a view, and tracks no view in it, but a `{s}` can hold a view; use a `{s}` that owns what it holds", .{ shown, pname, aname, pname, fname, aname, pname });
         try notes.noteIn(self, r.module_id, r.pos, "the body holds the result as a `{s}` here", .{pname});
     } else {
@@ -280,8 +291,11 @@ pub fn requireCallable(self: *Checker, pos: u32, callable: TypeId, in_result: bo
     } else for (f.params) |pt| {
         if (types.carriesWriteView(self, pt)) try sema.reachedTypeVars(ctx, pt, &held, self.arena());
     }
-    for (held.items) |param| {
-        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = callable, .in_result = in_result, .method = self.method_pos };
+    for (held.items) |sym| {
+        // An associated type's instance is its base's (`M` of `M.Item`).
+        const of = ctx.symbols.items[sym].assoc_of;
+        const param = if (of) |o| o.base else sym;
+        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = callable, .in_result = in_result, .assoc = of != null, .method = self.method_pos };
         if (hasRequirement(self, req)) continue;
         try self.plain_reqs.append(self.gpa, req);
     }
@@ -297,6 +311,37 @@ pub fn requireResult(self: *Checker, pos: u32, callable: TypeId, carried: state.
     try self.written_reqs.append(self.gpa, .{ .pos = pos, .callable = callable });
 }
 
+/// A call of a bound API method (`m.make(?t)`, `-> Item from s`) whose
+/// result `ty` carries a type parameter or an associated type the call
+/// makes (`sema.carriesUnownedParam`), given `carried`: the body tracks
+/// no view in it, so each instance's must hold none. At once where it
+/// views memory the body owns; where it views only what a write view
+/// parameter sees, at the body's end if the body writes through one
+/// (`requireWritten`), as for a function value's result.
+pub fn requireApiResult(self: *Checker, pos: u32, ty: TypeId, carried: state.Value) Error!void {
+    if (types.viewsOwned(self, carried)) return requireApiNow(self, pos, ty);
+    try self.written_reqs.append(self.gpa, .{ .pos = pos, .callable = ty, .api = true });
+}
+
+/// `requireApiResult`'s requirement, on each type parameter whose
+/// instance gives `ty`: an associated type's base (`M` of `M.Item`), or
+/// the parameter itself.
+pub fn requireApiNow(self: *Checker, pos: u32, ty: TypeId) Error!void {
+    const ctx = self.sema;
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    var held: std.ArrayList(SymbolId) = .empty;
+    switch (ctx.types.get(ty)) {
+        .results => |parts| for (parts) |part| try sema.reachedTypeVars(ctx, part, &held, self.arena()),
+        else => try sema.reachedTypeVars(ctx, ty, &held, self.arena()),
+    }
+    for (held.items) |sym| {
+        const param = if (ctx.symbols.items[sym].assoc_of) |of| of.base else sym;
+        const req: PlainRequirement = .{ .param = param, .pos = pos, .callable = ty, .in_result = true, .api = true, .method = self.method_pos };
+        if (hasRequirement(self, req)) continue;
+        try self.plain_reqs.append(self.gpa, req);
+    }
+}
+
 /// At the end of a body (a function's or a closure's), what its
 /// `requireResult` and `heldStore` calls deferred: required if it
 /// writes through a write view parameter anywhere.
@@ -308,12 +353,14 @@ pub fn requireWritten(self: *Checker) Error!void {
     if (!self.func.writes_param and self.func.in_closure) return;
     defer self.written_reqs.shrinkRetainingCapacity(start);
     if (!self.func.writes_param) return;
-    for (self.written_reqs.items[start..]) |r| try requireCallable(self, r.pos, r.callable, r.in_result);
+    for (self.written_reqs.items[start..]) |r| {
+        if (r.api) try requireApiNow(self, r.pos, r.callable) else try requireCallable(self, r.pos, r.callable, r.in_result);
+    }
 }
 
 pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
     for (self.plain_reqs.items) |r| {
-        if (r.param == req.param and r.pos == req.pos and r.callable == req.callable and r.in_result == req.in_result and r.method == req.method and r.module_id == 0) return true;
+        if (r.param == req.param and r.pos == req.pos and r.callable == req.callable and r.in_result == req.in_result and r.api == req.api and r.assoc == req.assoc and r.method == req.method and r.module_id == 0) return true;
     }
     return false;
 }
@@ -361,14 +408,14 @@ pub fn checkMethodCalls(self: *Checker) Error!void {
                     defer self.method_pos = saved;
                     self.method_pos = mc.scope;
                     const before = self.plain_reqs.items.len;
-                    try requireCallable(self, mc.pos, inst, r.in_result);
+                    if (r.api) try requireApiNow(self, mc.pos, inst) else try requireCallable(self, mc.pos, inst, r.in_result);
                     if (self.plain_reqs.items.len > before) {
                         changed = true;
                         changed_at = mc.pos;
                     }
                     continue;
                 }
-                if (!types.mayCarryLoan(self, arg)) continue;
+                if (!r.api and !r.assoc and !types.mayCarryLoan(self, arg)) continue;
                 if (reported.contains(mc.pos)) continue;
                 if (try callableRefuses(self, r, subst)) |at| {
                     try reported.put(self.gpa, mc.pos, {});

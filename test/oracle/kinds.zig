@@ -78,6 +78,9 @@ pub const Kinds = struct {
     /// the body for; each instance is checked against what the body
     /// does with it.
     generic: bool = false,
+    /// A generic body checked as at an instance whose types may hold
+    /// views (`Lowerer.strict`).
+    strict: bool = false,
     /// In a generic body checked as at an instance whose associated type
     /// `item` (`S.Item`) may view memory its base owns: a value of a type
     /// that reaches it, `S.Item?` and `List[S.Item]` among them, may
@@ -179,7 +182,10 @@ pub const Kinds = struct {
                     const copy = bounds.contains(.Copy);
                     // An associated type's value views its base only at
                     // an instance whose associated type may (`item`).
-                    const owned = bounds.contains(.Owned) or sema.symbolAt(ctx, sym).assoc_of != null;
+                    // Checked as an instance whose types may hold views
+                    // (`strict`), one may hold a view of anything, as a
+                    // type parameter's does (`M.Item = ?String`).
+                    const owned = bounds.contains(.Owned) or (!self.strict and sema.symbolAt(ctx, sym).assoc_of != null);
                     return .{
                         .kind = if (!copy) .owning else if (owned) .plain else .read_view,
                         .holds_views = !owned,

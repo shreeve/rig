@@ -519,6 +519,7 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
         .module = c.module,
         .strict = strict,
     };
+    l.kinds.strict = strict;
     var result: ItemCheck = .clean;
     l.run(.{ .name = "", .decl = c.decl, .owner = c.owner, .generic_owner = c.owner != .nil }) catch |err| switch (err) {
         error.Found => result = .{ .found = l.f.early.? },
@@ -3652,6 +3653,7 @@ const Lowerer = struct {
             .planned = self.planned,
         };
         inner.kinds.generic = self.kinds.generic;
+        inner.kinds.strict = self.kinds.strict;
         inner.strict = self.strict;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
@@ -5437,6 +5439,25 @@ const Lowerer = struct {
         return abstain("a generic instance at an owner or a view");
     }
 
+    /// Whether a type argument of call `e` that is no type parameter
+    /// gives one of the callee's associated types a type that may hold a
+    /// view (`itemOf`).
+    fn itemMayView(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!bool {
+        const gc = self.ctx.genericCallOf(e) orelse return false;
+        for (gc.params, 0..) |p, i| {
+            if (i >= type_args.len) break;
+            const t = type_args[i];
+            if (t == sema.type_invalid or self.ctx.typeInfo(t).has_type_var) continue;
+            const home = sema.homeOf(self.ctx, p);
+            for (home.symbols.items[p.sym].assoc) |a| {
+                const of = home.symbols.items[a].assoc_of orelse continue;
+                const item = (try self.itemOf(t, of)) orelse continue;
+                if ((try self.kinds.of(item.ty)).holds_views) return true;
+            }
+        }
+        return false;
+    }
+
     /// Abstain for `why`, or, in a function's own check, at its end
     /// (`may_defer`).
     fn deferAbstain(self: *Lowerer, why: []const u8) Error!void {
@@ -5453,6 +5474,18 @@ const Lowerer = struct {
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
         try self.boundFacts(e, type_args);
+        // An owner whose associated type may hold a view (`M = Mv` with
+        // `Item = ?String`) is a view instance for what the body holds of
+        // that type: checked as one (`viewFinding`), and where that check
+        // cannot answer, not answered here.
+        if (try self.itemMayView(e, type_args)) if (self.calleeDecl(e)) |c| switch (try viewFinding(self.a, c)) {
+            .clean, .pending => {},
+            .found => |x| {
+                if (self.f.early == null) self.view_found = true;
+                return self.found(x.rule, self.posOf(e), "at this instance, whose type may hold a view, the body breaks a rule ({s})", .{x.reason});
+            },
+            .unknown => try self.deferAbstain("a generic instance whose associated type may hold a view"),
+        };
         var owners = false;
         var own_params = false;
         for (type_args) |t| {

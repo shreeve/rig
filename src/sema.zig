@@ -4436,6 +4436,18 @@ pub const PlainRequirement = struct {
     /// can hold a view.
     callable: ?TypeId = null,
     in_result: bool = false,
+    /// With `callable` the result type, in the body's terms, of a call
+    /// of a bound API method (`m.make(?t)`, `-> Item from s`) given a
+    /// view of memory the body owns, which the body holds as a value it
+    /// tracks no view in (`M.Item`, or one that holds it): refused at an
+    /// instance where that type can hold a view (`M.Item = ?String`).
+    /// Recorded on the parameter whose instance gives it: an associated
+    /// type's base (`M`).
+    api: bool = false,
+    /// Recorded on the base of an associated type the requirement's type
+    /// reaches (`M` of a `-> M.Item`): checked at every instance, as
+    /// the argument (`Mv`) may hold no view while its `Item` does.
+    assoc: bool = false,
     /// The method of a generic type whose body makes the requirement, by
     /// its declaration's position (a call's `CallTarget`): checked at
     /// each call of the method, where self's type gives the

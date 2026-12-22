@@ -506,6 +506,50 @@ holes in the same classes. Each was accepted there, on main and on
   field, a generic method body, a chain, a kept function value), where
   the compiler rejects.
 
+## The third review (12-21)
+
+The re-review at 00e3ef8be found N1 and N2 closed for their whole
+classes (28 fresh boundary attacks). It found one more hole, Q1, which
+is on main, 0.7.5 and 0.7.4 too:
+
+- **Q1, a bound API method's result.** `m.make(?t)` with `api Maker`
+  declaring `type Item` and `fun make(?@, s: ?String) -> Item from s`.
+  At `M = Mv`, whose `make` returns `s` itself (`Item = ?String`), the
+  result views the body local `t`, which the body returned. The result
+  rules asked only of a function value's call. Now a call through an API
+  whose result carries a type parameter or an associated type the call
+  makes (`sema.carriesUnownedParam`), given a view of memory the body
+  owns, is required of each instance, as a function value's result is
+  (`requireApiResult`, `PlainRequirement.api`). The requirement is on
+  the parameter whose instance gives the type: an associated type's base
+  (`M` of `M.Item`). An instance is refused where that type, at its
+  arguments, can hold a view (`M.Item = ?String`), though the argument
+  itself (`Mv`) holds none. A view of a write view parameter is deferred
+  as before. This covers a method on `@` of a generic type, an API built
+  on another, a chain of generic bodies, a closure, a result holding the
+  item beside a view, and the static form `Maker.make(?m, ?t)`, where
+  every argument counts (it had gone the function value's way, whose
+  requirement landed on `M.Item` itself, which no instance checks).
+- **A function value giving an associated type** (found attacking Q1;
+  a12). `f: ?fun(?String) -> M.Item`, called with `?t`: N2's rule
+  recorded its requirement on the associated type's symbol, never on
+  `M`, and the instance check skipped an argument (`Mv`) that holds no
+  view. A requirement reaching an associated type is now on its base
+  and checked at every instance (`PlainRequirement.assoc`); so are
+  `List[M.Item]` results (a14).
+- **The oracle** checked an instance at an owner (`bf[Mv]`) by the
+  signature alone. An instance whose associated type may hold a view is
+  now checked as a view instance (`viewFinding`), and in that strict
+  check an associated type's value may hold a view, as a type
+  parameter's does.
+- **Documented conservatism.** A body that uses the method's result
+  only inside itself (a11, printed there) is refused at a view
+  instance all the same, as for a function value's result (L2).
+- **p09s, documented.** The beside rule's write check is
+  flow-insensitive, as L2's is. A body that writes through the write
+  view parameter only after the value that holds the views is done
+  (`n = ks.len`, then `w.n = 2`) is still refused at a view instance.
+
 ## Lessons
 
 1. **Agreement with the oracle can't catch a gap both share.** The oracle
