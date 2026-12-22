@@ -58,7 +58,7 @@ previous agents' private notes: what was decided is in this repository.
 - **0.7.6 is a safety release** (the owner, 2026-12-22: "Tag safety,
   defer rest"). Moved to 0.7.7: the block sigils (`?if`, `?match`,
   `?loop` and `+if`, `+match`, `+loop`, branch `prop-c`), removing
-  `RIG_PROJECTION=0` (ACCEPTANCE §9), the §7 loop case below, and the
+  `RIG_PROJECTION=0` (ACCEPTANCE §9, done), the §7 loop case below, and the
   other open [ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
   boxes, which stay open there.
 - **Trig** moves onto the release commit by its pin PR
@@ -83,7 +83,6 @@ merged ones (`release-0.7.6`, `g25-held`, `g25-api`,
 
 | Branch | PR | State |
 |---|---|---|
-| `sched-load-tests` | #1619 | Scheduler tests reliable under load; three preemption gaps closed (0.7.7 debt item 4). |
 | `prop-c` | none | Block sigils: tests, grammar and oracle done; the checker side not started. |
 | `bind-first` | #1595 draft | Bind-first hints. Changes requested: a hint must never suggest code that is rejected **or behaves differently**. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
@@ -100,11 +99,10 @@ merged ones (`release-0.7.6`, `g25-held`, `g25-api`,
    §7, last box; [weak-spots.md](docs/internals/weak-spots.md)). Then the
    reference checker's remaining generic abstentions go
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-2. **The seven debt items** in ROADMAP, with #1619 for item 4 and the
-   `RIG_PROJECTION=0` removal for item 5.
+2. **The seven debt items** in ROADMAP, items 4 (but its prefault part), 5 and 7 done.
 3. **The block sigils** (`prop-c`) and the remaining diagnostics.
-4. **Options by name** and the removal of `task.select`'s closure arms,
-   the two breaking items, each with its migration script.
+4. **The removal of `task.select`'s closure arms,** the breaking item,
+   with its migration script (`tools/migrate-select.py`).
 5. **The release gates and the 0.7.7 tag,** then Trig's pin. 0.8 is the
    standard library.
 
