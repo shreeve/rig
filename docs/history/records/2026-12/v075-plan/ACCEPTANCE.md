@@ -602,9 +602,9 @@ Out of scope: changes to the compiler.
       (`core.Op.made`, test/oracle/lower.zig). The oracle rejects #1596's
       p1-p9 and the chain cases d15-d20 with C6, so they are in
       `test/oracle/rejections`, not `differences`; the 8 `gen.*` lines
-      (4 pairs) are gone, and `differences` went from main's 170 entries
-      to 129. The oracle rejects `|<mk|` and `|?x|` (probes nb_q6, and
-      ret1's g6 and g7).)
+      (4 pairs) are gone, and `differences` went from 170 entries
+      (main d39040cc2, before #1604) to 129. The oracle rejects `|<mk|`
+      and `|?x|` (probes nb_q6, and ret1's g6 and g7).)
 - [ ] Generic bare loop views over a header's made value
       (check/flow.zig ~820): prod accepts, safe because emit keeps the
       temporary alive, but CORE and the oracle reject. The cases are
