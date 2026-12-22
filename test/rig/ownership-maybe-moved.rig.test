@@ -1,0 +1,1101 @@
+# ownership: a value moved on some paths only. Its scope's end still
+# drops it on the others, so what its `drop` body reads must be there
+# then (Core §3), whichever of the two was moved, and however the paths
+# meet.
+
+fail "a holder moved on some paths only", "89:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "96:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "106:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "114:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "123:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "132:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "139:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "146:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "153:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "160:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "167:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "177:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "188:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "197:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "210:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "219:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "230:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "240:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "246:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "257:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "266:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "275:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "286:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "299:9: cannot move `s` while a read view of it is still in use", "297:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "307:3: cannot reassign `s` while a read view of it is still in use", "305:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "313:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "325:11: `s` is dropped before `h`, whose `drop` body could still read it through this view", "334:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "343:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "352:16: `s` is dropped before `h`, whose `drop` body could still read it through this view", "360:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "369:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "377:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "386:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", errors: 36
+  # Where `h` is kept, `s` is dropped before it.
+  # oracle: on_if reject C5
+  # oracle: on_else reject C5
+  # oracle: on_drop reject C5
+  # oracle: on_match reject C5
+  # oracle: enum_arms reject C5
+  # oracle: on_and reject C5
+  # oracle: on_or reject C5
+  # oracle: qq reject C5
+  # oracle: on_catch reject C5
+  # oracle: ternary reject C5
+  # oracle: loop_break reject C5
+  # oracle: while_once reject C5
+  # oracle: for_break reject C5
+  # oracle: nested reject C5
+  # oracle: in_block_let reject C5
+  # oracle: return_if reject C5
+  # oracle: loopexit_if reject C5
+  # oracle: set_view_if reject C5
+  # oracle: both_match reject C5
+  # oracle: move_then_return_kept reject C5
+  # oracle: viewed_both_moved reject C5
+  # oracle: viewed_both_else reject C5
+  # oracle: viewed_both_match reject C5
+  # oracle: viewed_moved_after reject C4
+  # oracle: viewed_set_after reject C4
+  # oracle: viewed_set_again reject C5
+  # oracle: middle reject C5
+  # oracle: optional reject C5
+  # oracle: box reject C5
+  # oracle: list reject C5
+  # oracle: obj reject C5
+  # oracle: in_closure reject C5
+  # oracle: fail_exit reject C5
+  # oracle: absent_exit reject C5
+
+  error E
+    bad
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  obj Box
+    k: K
+    o: K?
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun fl(k: Int) -> Int!
+    return E.bad if k > 0
+    3
+
+  fun op(k: Int) -> Int?
+    return none if k > 0
+    3
+
+  fun yes(k: Int) -> Bool
+    k > 0
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  fun ate(h: K) -> Bool
+    _ = <h
+    true
+
+  fun ate_n(h: K) -> Int
+    _ = <h
+    1
+
+  sub eats(s: String)
+    _ = <s
+
+  sub on_if(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    print("end")
+
+  sub on_else(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      print("kept")
+    else
+      eat(<h)
+    print("end")
+
+  sub on_drop(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      <h
+    print("end")
+
+  sub on_match(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match k
+      0 => print("kept")
+      _ => eat(<h)
+    print("end")
+
+  sub enum_arms(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match yes(k)
+      true => eat(<h)
+      false => print("kept")
+    print("end")
+
+  sub on_and(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(yes(k) and ate(<h))
+    print("end")
+
+  sub on_or(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(yes(k) or ate(<h))
+    print("end")
+
+  sub qq(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(op(k) ?? ate_n(<h))
+    print("end")
+
+  sub on_catch(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(fl(k) catch ate_n(<h))
+    print("end")
+
+  sub ternary(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(ate(<h) if yes(k) else false)
+    print("end")
+
+  sub loop_break(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    loop
+      break if yes(k)
+      eat(<h)
+      break
+    print("end")
+
+  sub while_once(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    i = 0
+    while i < k
+      i += 1
+      eat(<h)
+      break
+    print("end")
+
+  sub for_break(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    for _ in 0..k
+      eat(<h)
+      break
+    print("end")
+
+  sub nested(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      if k > 5
+        print("kept")
+      else
+        eat(<h)
+    else
+      eat(<h)
+    print("end")
+
+  sub in_block_let(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      g = <h
+      print(g.ss.len)
+    print("end")
+
+  sub return_if(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    return if k > 7
+    print("end")
+    h = mkk()
+    print(h.ss.len)
+
+  sub loopexit_if(k: Int)
+    for _ in 0..1
+      h = mkk()
+      s = mks()
+      !h.keeps_(?s)
+      eat(<h) if yes(k)
+      continue
+
+  sub set_view_if(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    h = mkk()
+    !h.keeps_(?s)
+    print("end")
+
+  sub both_match(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match k
+      0 => print("kept")
+      _ => eat(<h)
+    if k > 3
+      h = mkk()
+    print("end")
+
+  sub move_then_return_kept(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      return
+    print("end")
+
+  sub viewed_both_moved(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      eats(<s)
+    print("end")
+
+  sub viewed_both_else(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      print("kept")
+    else
+      eat(<h)
+      eats(<s)
+    print("end")
+
+  sub viewed_both_match(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match k
+      0 => print("kept")
+      _ =>
+        eat(<h)
+        eats(<s)
+    print("end")
+
+  sub viewed_moved_after(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    eats(<s)
+    print("end")
+
+  sub viewed_set_after(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    s = mks()
+    print(s.len)
+
+  sub viewed_set_again(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      eats(<s)
+      s = mks()
+      print(s.len)
+    print("end")
+
+  sub middle(k: Int)
+    h = mkk()
+    s = mks()
+    p: List[?String] = List()
+    !p.push(?s)
+    !h.keeps_(p[0])
+    eat(<h) if yes(k)
+    print("end")
+
+  sub optional(k: Int)
+    h: K? = mkk()
+    s = mks()
+    if !h as g
+      !g.keeps_(?s)
+    if yes(k)
+      if <h as g
+        eat(<g)
+    print("end")
+
+  sub box(k: Int)
+    h = ^mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      <h
+    print("end")
+
+  sub list(k: Int)
+    h = List[K]()
+    !h.push(mkk())
+    s = mks()
+    !h[0].keeps_(?s)
+    if yes(k)
+      <h
+    print("end")
+
+  sub obj(k: Int)
+    h = Box(k: mkk(), o: none)
+    s = mks()
+    !h.k.keeps_(?s)
+    if yes(k)
+      <h
+    print("end")
+
+  sub in_closure(k: Int)
+    f = |a: Int|
+      h = mkk()
+      s = mks()
+      !h.keeps_(?s)
+      eat(<h) if a > 0
+      print("end")
+    f(k)
+
+  fun fail_exit(k: Int) -> Int!
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    n = fl(k - 1)!
+    h = mkk()
+    n + h.ss.len
+
+  fun absent_exit(k: Int) -> Int?
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    n = op(k)?
+    h = mkk()
+    n + h.ss.len
+
+  sub main()
+    on_if(1)
+    on_else(1)
+    on_drop(1)
+    on_match(1)
+    enum_arms(1)
+    on_and(1)
+    on_or(1)
+    qq(1)
+    on_catch(1)
+    ternary(1)
+    loop_break(1)
+    while_once(1)
+    for_break(1)
+    nested(1)
+    in_block_let(1)
+    return_if(1)
+    loopexit_if(1)
+    set_view_if(1)
+    both_match(1)
+    move_then_return_kept(1)
+    viewed_both_moved(1)
+    viewed_both_else(1)
+    viewed_both_match(1)
+    viewed_moved_after(1)
+    viewed_set_after(1)
+    viewed_set_again(1)
+    middle(1)
+    optional(1)
+    box(1)
+    list(1)
+    obj(1)
+    in_closure(1)
+    print(fail_exit(1) catch -1)
+    print(absent_exit(1) ?? -1)
+
+test "a holder moved on every path", release: true, '''
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  a
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  true
+  end
+  drop text on the heap, 12345
+  false
+  end
+  drop text on the heap, 12345
+  true
+  end
+  drop text on the heap, 12345
+  true
+  end
+  0
+  eat
+  drop text on the heap, 12345
+  end
+  3
+  eat
+  drop text on the heap, 12345
+  end
+  0
+  eat
+  drop text on the heap, 12345
+  end
+  3
+  eat
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  true
+  end
+  drop text on the heap, 12345
+  true
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  1
+  end
+  eat
+  drop text on the heap, 12345
+  1
+  end
+  n
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  1
+  eat
+  drop text on the heap, 12345
+  end
+  1
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  end
+  drop text on the heap, 12345
+  eat
+  drop text on the heap, 12345
+  end
+  kept
+  end
+  drop text on the heap, 12345
+  23 0
+  eat
+  end
+  23 0
+  end
+  eat
+  drop text on the heap, 12345
+  0
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  0
+  kept
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  end
+  end
+  drop text on the heap, 12345
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  0
+  drop text on the heap, 12345
+  0
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  end
+  drop text on the heap, 12345
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  drop text on the heap, 12345
+  end
+  end
+  end
+  eat
+  drop text on the heap, 12345
+  3
+  eat
+  drop text on the heap, 12345
+  3
+  eat
+  drop text on the heap, 12345
+  1
+  eat
+  drop text on the heap, 12345
+  0
+'''
+  # Nothing is left to drop, or what is viewed is dropped last.
+  # oracle: every_if accept
+  # oracle: every_else accept
+  # oracle: every_drop accept
+  # oracle: every_match accept
+  # oracle: every_enum_arms accept
+  # oracle: every_and accept
+  # oracle: every_or accept
+  # oracle: every_qq accept
+  # oracle: every_catch accept
+  # oracle: every_ternary accept
+  # oracle: every_loop_break accept
+  # oracle: every_while_once accept
+  # oracle: every_for_break accept
+  # oracle: every_nested accept
+  # oracle: every_in_block_let accept
+  # oracle: older_if accept
+  # oracle: older_match accept
+  # oracle: unviewed_if accept
+  # oracle: set_if accept
+  # oracle: set_match accept
+  # oracle: set_every_arm accept
+  # oracle: move_then_return accept
+  # oracle: viewed_both_moved_older accept
+  # oracle: viewed_moved_every accept
+  # oracle: viewed_moved_after_every accept
+  # oracle: set_viewed_moved accept
+  # oracle: middle_every accept
+  # oracle: optional_every accept
+  # oracle: box_every accept
+  # oracle: box_older accept
+  # oracle: list_every accept
+  # oracle: obj_every accept
+  # oracle: no_body accept
+  # oracle: fail_exit_every accept
+  # oracle: last_value accept
+
+  error E
+    bad
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  obj Box
+    k: K
+    o: K?
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun fl(k: Int) -> Int!
+    return E.bad if k > 0
+    3
+
+  fun op(k: Int) -> Int?
+    return none if k > 0
+    3
+
+  fun yes(k: Int) -> Bool
+    k > 0
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  fun ate(h: K) -> Bool
+    _ = <h
+    true
+
+  sub eats(s: String)
+    _ = <s
+
+  sub every_if(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+    else
+      eat(<h)
+    print("end")
+
+  sub every_else(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      print("a")
+      eat(<h)
+    else
+      eat(<h)
+    print("end")
+
+  sub every_drop(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      <h
+    else
+      <h
+    print("end")
+
+  sub every_match(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match k
+      0 => eat(<h)
+      _ => eat(<h)
+    print("end")
+
+  sub every_enum_arms(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match yes(k)
+      true => eat(<h)
+      false => eat(<h)
+    print("end")
+
+  sub every_and(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    b = ate(<h) and yes(k)
+    print(b)
+    print("end")
+
+  sub every_or(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    b = ate(<h) or yes(k)
+    print(b)
+    print("end")
+
+  sub every_qq(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(op(k) ?? 0)
+    eat(<h)
+    print("end")
+
+  sub every_catch(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(fl(k) catch 0)
+    eat(<h)
+    print("end")
+
+  sub every_ternary(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print(ate(<h) if yes(k) else ate(<h))
+    print("end")
+
+  sub every_loop_break(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    loop
+      eat(<h)
+      break
+    print("end")
+
+  sub every_while_once(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    i = 0
+    loop
+      i += 1
+      eat(<h)
+      break
+    print(i)
+    print("end")
+
+  sub every_for_break(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    for _ in 0..k
+      print("n")
+    eat(<h)
+    print("end")
+
+  sub every_nested(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      if k > 5
+        eat(<h)
+      else
+        eat(<h)
+    else
+      eat(<h)
+    print("end")
+
+  sub every_in_block_let(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    g = <h
+    print(g.ss.len)
+    eat(<g)
+    print("end")
+
+  sub older_if(k: Int)
+    s = mks()
+    h = mkk()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    print("end")
+
+  sub older_match(k: Int)
+    s = mks()
+    h = mkk()
+    !h.keeps_(?s)
+    match k
+      0 => print("kept")
+      _ => eat(<h)
+    print("end")
+
+  sub unviewed_if(k: Int)
+    h = mkk()
+    s = mks()
+    print(s.len, h.ss.len)
+    eat(<h) if yes(k)
+    print("end")
+
+  sub set_if(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    h = mkk()
+    print(h.ss.len)
+
+  sub set_match(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    match k
+      0 => print("kept")
+      _ => eat(<h)
+    h = mkk()
+    print(h.ss.len)
+
+  sub set_every_arm(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h)
+    match yes(k)
+      true => h = mkk()
+      false => h = mkk()
+    print(h.ss.len)
+
+  sub move_then_return(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      return
+    h = mkk()
+    print(h.ss.len)
+
+  sub viewed_both_moved_older(k: Int)
+    s = mks()
+    h = mkk()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      eats(<s)
+    print("end")
+
+  sub viewed_moved_every(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+      eats(<s)
+    else
+      eat(<h)
+    print("end")
+
+  sub viewed_moved_after_every(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h)
+    eats(<s)
+    print("end")
+
+  sub set_viewed_moved(k: Int)
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      h = mkk()
+      eats(<s)
+    else
+      h = mkk()
+    print(h.ss.len)
+
+  sub middle_every(k: Int)
+    h = mkk()
+    s = mks()
+    p: List[?String] = List()
+    !p.push(?s)
+    !h.keeps_(p[0])
+    eat(<h)
+    print("end")
+
+  sub optional_every(k: Int)
+    h: K? = mkk()
+    s = mks()
+    if !h as g
+      !g.keeps_(?s)
+    if <h as g
+      eat(<g)
+    print("end")
+
+  sub box_every(k: Int)
+    h = ^mkk()
+    s = mks()
+    !h.keeps_(?s)
+    <h
+    print("end")
+
+  sub box_older(k: Int)
+    s = mks()
+    h = ^mkk()
+    !h.keeps_(?s)
+    if yes(k)
+      <h
+    print("end")
+
+  sub list_every(k: Int)
+    h = List[K]()
+    !h.push(mkk())
+    s = mks()
+    !h[0].keeps_(?s)
+    <h
+    print("end")
+
+  sub obj_every(k: Int)
+    h = Box(k: mkk(), o: none)
+    s = mks()
+    !h.k.keeps_(?s)
+    <h
+    print("end")
+
+  sub no_body(k: Int)
+    p: List[?String] = List()
+    s = mks()
+    !p.push(?s)
+    if yes(k)
+      <p
+    print("end")
+
+  fun fail_exit_every(k: Int) -> Int!
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h)
+    n = fl(k - 1)!
+    h = mkk()
+    n + h.ss.len
+
+  fun last_value(k: Int) -> Int
+    h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    if yes(k)
+      eat(<h)
+    else
+      eat(<h)
+    k
+
+  sub main()
+    every_if(1)
+    every_if(0)
+    every_else(1)
+    every_else(0)
+    every_drop(1)
+    every_drop(0)
+    every_match(1)
+    every_match(0)
+    every_enum_arms(1)
+    every_enum_arms(0)
+    every_and(1)
+    every_and(0)
+    every_or(1)
+    every_or(0)
+    every_qq(1)
+    every_qq(0)
+    every_catch(1)
+    every_catch(0)
+    every_ternary(1)
+    every_ternary(0)
+    every_loop_break(1)
+    every_loop_break(0)
+    every_while_once(1)
+    every_while_once(0)
+    every_for_break(1)
+    every_for_break(0)
+    every_nested(1)
+    every_nested(0)
+    every_in_block_let(1)
+    every_in_block_let(0)
+    older_if(1)
+    older_if(0)
+    older_match(1)
+    older_match(0)
+    unviewed_if(1)
+    unviewed_if(0)
+    set_if(1)
+    set_if(0)
+    set_match(1)
+    set_match(0)
+    set_every_arm(1)
+    set_every_arm(0)
+    move_then_return(1)
+    move_then_return(0)
+    viewed_both_moved_older(1)
+    viewed_both_moved_older(0)
+    viewed_moved_every(1)
+    viewed_moved_every(0)
+    viewed_moved_after_every(1)
+    viewed_moved_after_every(0)
+    set_viewed_moved(1)
+    set_viewed_moved(0)
+    middle_every(1)
+    middle_every(0)
+    optional_every(1)
+    optional_every(0)
+    box_every(1)
+    box_every(0)
+    box_older(1)
+    box_older(0)
+    list_every(1)
+    list_every(0)
+    obj_every(1)
+    obj_every(0)
+    no_body(1)
+    no_body(0)
+    print(fail_exit_every(1) catch -1)
+    print(fail_exit_every(0) catch -1)
+    print(last_value(1))
+    print(last_value(0))

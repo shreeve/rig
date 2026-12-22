@@ -253,14 +253,15 @@ pub fn runDefersTo(self: *Checker, scope_depth: usize, fails: bool, result: []co
 /// Leaving scopes drops vars `>= start`, youngest first. A value whose
 /// drop runs a user `drop` body must not view, directly or through
 /// what it views, a younger value dropped (or out of scope) before
-/// it: the body could read it after.
+/// it: the body could read it after. A value moved on some paths here is
+/// dropped on the others (`Checker.mayDrop`).
 pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
     const len: u32 = @intCast(self.vars.items.len);
     var reach: std.ArrayList(VarId) = .empty;
     for (start..len) |i| {
         const h = self.vars.items[i];
-        if (!self.flowLive(@intCast(i)) or h.payload_view or h.loop_view or h.ref != .none) continue;
+        if (!self.mayDrop(@intCast(i)) or h.payload_view or h.loop_view or h.ref != .none) continue;
         if (sema.dropRunsBody(ctx, h.ty orelse continue) != .yes) continue;
         reach.clearRetainingCapacity();
         try reach.append(self.arena(), @intCast(i));
@@ -270,7 +271,7 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
                 if (l.ext or l.root < start or std.mem.findScalar(VarId, reach.items, l.root) != null) continue;
                 try reach.append(self.arena(), l.root);
                 const x = self.vars.items[l.root];
-                if (l.root < i or !self.flowLive(l.root)) continue;
+                if (l.root < i or !self.mayDrop(l.root)) continue;
                 const glue = if (x.ty) |t| sema.typeHasDropGlue(ctx, t) else true;
                 // A local with nothing to drop keeps its storage to its
                 // scope's end; a temporary's slot ends with its drop.

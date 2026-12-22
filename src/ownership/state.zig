@@ -175,6 +175,9 @@ pub const Part = struct { path: PathId, at: u32 };
 /// loop fixpoint.
 pub const Flow = struct {
     status: Status = .live,
+    /// Of a var moved or dropped on some paths here: another path still
+    /// holds its value, which its scope's end drops there.
+    kept: bool = false,
     /// Position of the move or drop that produced `status`.
     at: u32 = 0,
     /// Loans held by the var's current value. Arena-owned, immutable.
@@ -187,6 +190,11 @@ pub const Flow = struct {
     /// (`noneAt`). An assignment to one drops no old value
     /// (`SemContext.old_nones`). Arena-owned, immutable.
     nones: []const PathId = &.{},
+
+    /// Whether some path here still holds the var's value.
+    pub fn held(f: Flow) bool {
+        return f.status == .live or f.kept;
+    }
 };
 
 pub const VarKind = enum { local, param, capture, pattern, loop_elem, hidden };
@@ -1153,6 +1161,12 @@ pub const Checker = struct {
         return self.flows.items[id].status == .live;
     }
 
+    /// Whether leaving var `id`'s scope here may drop its value: some path
+    /// here still holds it. A use asks `flowLive`, that every path does.
+    pub fn mayDrop(self: *const Checker, id: VarId) bool {
+        return self.flows.items[id].held();
+    }
+
     /// Add (or remove) `loans` to (from) `loan_counts`.
     pub fn countLoans(self: *Checker, loans: []const Loan, add: bool) void {
         for (loans) |l| {
@@ -1317,7 +1331,8 @@ pub const Checker = struct {
     }
 
     /// The single merge operator of the analysis: moved or dropped on
-    /// either path is moved or dropped, and loans are unioned. `a` and `b`
+    /// either path is moved or dropped, and `kept` where the other still
+    /// holds the value, and loans are unioned. `a` and `b`
     /// are relative to one point, which must be the current state.
     pub fn join(self: *Checker, a: State, b: State) Error!State {
         if (!a.reachable) return b;
@@ -1335,6 +1350,7 @@ pub const Checker = struct {
         const status: Status = @fromBackingInt(@intCast(@max(@backingInt(fa.status), @backingInt(fb.status))));
         return .{
             .status = status,
+            .kept = status != .live and (fa.held() or fb.held()),
             .at = if (fa.status == status) fa.at else fb.at,
             .loans = try self.unionLoans(fa.loans, fb.loans),
             .parts = try self.unionParts(fa.parts, fb.parts),
@@ -1509,7 +1525,7 @@ pub fn containsLoan(set: []const Loan, l: Loan) bool {
 /// Two flows agree for the analysis (the position of a move is only
 /// for messages).
 pub fn flowEql(a: Flow, b: Flow) bool {
-    return a.status == b.status and loanSetEql(a.loans, b.loans) and partSetEql(a.parts, b.parts) and pathSetEql(a.nones, b.nones);
+    return a.status == b.status and a.kept == b.kept and loanSetEql(a.loans, b.loans) and partSetEql(a.parts, b.parts) and pathSetEql(a.nones, b.nones);
 }
 
 pub fn pathSetEql(a: []const PathId, b: []const PathId) bool {

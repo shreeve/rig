@@ -4071,10 +4071,9 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
         if (failed) |f| start = try self.join(start, f);
     }
     if (!outlived) if (subject.dropped) |l| try readsDropped(self, match, l);
-    // Without a catch-all arm, no arm may run, unless every arm leaves
-    // and sema found that they cover every value: nothing goes on then.
-    const all_leave = if (acc) |a| !a.reachable and self.sema.isExhaustive(match) else false;
-    if (!catch_all and !all_leave) acc = if (acc) |a| try self.join(a, start) else start;
+    // Without a catch-all arm, no arm may run, unless sema found that
+    // they cover every value.
+    if (!catch_all and !(acc != null and self.sema.isExhaustive(match))) acc = if (acc) |a| try self.join(a, start) else start;
     try self.apply(acc orelse start);
     if (self.flows.items[hold].loans.len > 0) try self.setFlow(hold, .{});
     // The value the match held ends with it.
