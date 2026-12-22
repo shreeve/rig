@@ -509,8 +509,11 @@ def apply_join(lines, at, g):
         if not m:
             return None
         pre, sigil, leaf = m.groups()
+        # A leaf that is `e catch h` or `o ?? d` is quoted in parentheses
+        # it may not be written with.
+        text = re.escape(leaf) + ('|' + re.escape(leaf[1:-1]) if leaf.startswith('(') and leaf.endswith(')') else '')
         # A `?` written on the leaf already goes.
-        pat = re.compile(('()' + re.escape(pre) if pre else LEAF_AT) + r'\??' + re.escape(leaf) + LEAF_END)
+        pat = re.compile(('()' + re.escape(pre) if pre else LEAF_AT) + r'\??(?:' + text + ')' + LEAF_END)
         hit = False
         for r in rows:
             body = lines[r - 1]
