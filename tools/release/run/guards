@@ -1,0 +1,5 @@
+#!/bin/bash
+# The bench guards count instructions: they run before anything loads the machine.
+. "$HOME/Data/Ripsaw/env.sh"
+w=$HOME/Data/Ripsaw/work/release-${SHA:0:10}
+cd "$w/bench" && exec ripsaw run -l rig:guards -t 60m -- bash "$D/bin/guards.sh" "$w/rig/bin/rig"

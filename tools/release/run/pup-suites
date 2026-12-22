@@ -1,0 +1,10 @@
+#!/bin/bash
+# Trig's ten suites on pup with this Rig (docs/TESTS.md there, "A Rig version change").
+[ -n "$PIN" ] || { echo "pup-suites: no pin PR (tools/release-gates start ... --pin PR)"; exit 2; }
+export PATH=$D/shim:$HOME/.local/bin:$PATH
+cd "$D/pin-${SHA:0:9}" || exit 2
+tools/pup-rig "$SHA" || exit 1
+r=/zfs/trig-pup/rig-${SHA:0:9}/bin/rig
+[ -x "$r" ] || { echo "pup-suites: no $r"; exit 1; }
+PUP_RIG=$r TRIG_RIG_OVERRIDE=1 tools/pup parser binder ast cases lexer tspath jsnum diagnostics unit check || exit 1
+echo "pup-suites GREEN"

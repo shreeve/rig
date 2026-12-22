@@ -1,0 +1,3 @@
+#!/bin/bash
+# A release Trig built by this Rig, 26 projects against tsc. It reuses trig-unit's Rig.
+exec bash "$D/trig/tools/release-check" "$SHA" "$BRANCH"

@@ -1,0 +1,97 @@
+#!/bin/bash
+# tools/release/driver: one host's part of tools/release-gates. That command
+# copies this folder to ~/gate-logs/release/SHA10/bin on each host and starts
+# `driver run DIR` detached, so a dropped link to the Mac stops nothing.
+#
+#   driver run DIR      take the host's lock, run bin/run/setup-HOST, then every
+#                       gate of bin/gates for this host that has no NAME.rc yet,
+#                       each once the gates it comes after have ended
+#   driver status DIR   one line a gate: NAME|STATE|SECONDS|COUNT|WHY
+#   driver lock ROOT    who holds ROOT/LOCK: nothing (0), a live driver (1), or
+#                       a dead one, with the command that clears it (2)
+#
+# DIR holds `env` (SHA, HOST, and what the gates read) and, for each gate,
+# NAME.log, NAME.start, NAME.end, and NAME.rc. macOS's bash 3.2 runs this too.
+set -u
+
+live() { # PID DIR: a driver of DIR runs as PID (a reboot may give the PID away)
+  [ -n "${1:-}" ] && ps -ww -o args= -p "$1" 2>/dev/null | grep -qF "driver run $2"
+}
+
+lock() { # ROOT
+  local sha pid dir
+  [ -e "$1/LOCK" ] || return 0
+  read -r sha pid dir <"$1/LOCK"
+  if live "$pid" "$dir"; then
+    echo "a release holds this host: $sha (driver $pid, $dir)"
+    return 1
+  fi
+  echo "a release's lock is here but its driver is gone: $sha (driver ${pid:-?}, ${dir:-?}). To clear it: rm $1/LOCK"
+  return 2
+}
+
+rows() { # HOST: NAME|HOST|AFTER|GREEN|COUNT|FLOOR|DOC with the padding gone
+  sed -E '/^#/d; /^[[:space:]]*$/d; s/ \| /|/g' "$D/bin/gates" | awk -F'|' -v h="$1" '$2 == h'
+}
+
+one() { # NAME: run it, its status last and whole
+  local n=$1 rc
+  date +%s >"$n.start"
+  rm -f "$n.end"
+  bash "$D/bin/run/$n" >"$n.log" 2>&1 </dev/null
+  rc=$?
+  date +%s >"$n.end"
+  echo $rc >"$n.rc.new" && mv "$n.rc.new" "$n.rc"
+}
+
+run() {
+  local n host after rest a
+  root=$(dirname "$D") # not local: the EXIT trap reads it
+  if ! (set -C; echo "$SHA $$ $D" >"$root/LOCK") 2>/dev/null; then lock "$root"; exit 2; fi
+  trap 'rm -f "$root/LOCK"' EXIT
+  trap 'exit 130' INT TERM HUP
+  echo $$ >driver.pid
+  rm -f setup.failed
+  if [ -f "bin/run/setup-$HOST" ] && ! bash "bin/run/setup-$HOST" >setup.log 2>&1 </dev/null; then
+    tail -1 setup.log >setup.failed
+    exit 1
+  fi
+  while IFS='|' read -r n host after rest; do
+    [ -f "$n.rc" ] && continue
+    ( [ "$after" = - ] || for a in $after; do while [ ! -f "$a.rc" ]; do sleep "${RELEASE_POLL:-5}"; done; done
+      one "$n" ) &
+  done < <(rows "$HOST")
+  wait
+}
+
+status() {
+  local n host after green count floor doc rc got s e now up=0
+  now=$(date +%s)
+  live "$(cat driver.pid 2>/dev/null)" "$D" && up=1
+  while IFS='|' read -r n host after green count floor doc; do
+    s=$(cat "$n.start" 2>/dev/null || echo "$now") e=$(cat "$n.end" 2>/dev/null || echo "$now")
+    if [ -f "$n.rc" ]; then
+      rc=$(cat "$n.rc")
+      got=$(grep -aoE "$count" "$n.log" | tail -1 | sed -E "s/.*$count.*/\1/")
+      if [ "$rc" != 0 ]; then echo "$n|RED|$((e - s))|${got:-0}|exit $rc: $(tail -1 "$n.log" | tr '|' ' ' | cut -c1-200)"
+      elif ! grep -qaE "$green" "$n.log"; then echo "$n|RED|$((e - s))|${got:-0}|exit 0, but it did not print its green line ($green)" | tr '\n' ' '; echo
+      elif [ "${got:-0}" -lt "$floor" ]; then echo "$n|RED|$((e - s))|${got:-0}|ran ${got:-0}, fewer than its floor of $floor"
+      else echo "$n|GREEN|$((e - s))|$got|"; fi
+    elif [ $up = 1 ] && [ -f "$n.start" ]; then echo "$n|running|$((now - s))||"
+    elif [ $up = 1 ]; then echo "$n|waiting|0||"
+    elif [ -f setup.failed ]; then echo "$n|DIED|0||setup failed: $(tr '|' ' ' <setup.failed | cut -c1-200)"
+    elif [ -f "$n.start" ]; then echo "$n|DIED|$((now - s))||its driver is gone and it left no exit status"
+    else echo "$n|DIED|0||it never started, and its driver is gone"; fi
+  done < <(rows "$HOST")
+}
+
+case ${1:-} in
+lock) lock "${2:?ROOT}" ;;
+run | status)
+  D=${2:?DIR}
+  cd "$D" || exit 2
+  . ./env
+  "$1"
+  ;;
+*) echo "usage: driver run|status DIR, driver lock ROOT" >&2; exit 2 ;;
+esac
