@@ -386,6 +386,71 @@ fail "apis look-alike methods", "7:7: `P.eq` has the signature `Eq` fixes, but `
 
   print(1)
 
+fail "apis look-alike methods under a bound", "6:21: `Stack.print` has the signature `Print` fixes, but `Stack` does not name `Print`, so `print` does not use it: name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method", "13:16: `Opt.eq` has the signature `Eq` fixes, but `Opt` does not name `Eq`, so `==` does not use it: name it on the header, with the method's bounds, `enum Opt[T: Eq]: Eq`, and declare it as `Opt[T].eq`, or rename the method", "20:21: `Pair.order` has the signature `Ord` fixes, but `Pair` does not name `Ord`, so `<` does not use it: name it on the header, with the method's bounds, `obj Pair[A: Eq, B: Ord]: Ord`, and declare it as `Pair[A, B].order`, or rename the method", "32:18: `Bag.hash_into` has the signature `Hash` fixes, but `Bag` does not name `Hash`, so hashing does not use it: name it on the header, with the method's bounds, `obj Bag[T: Hash]: Shape + Hash`, and declare it as `Bag[T].hash_into`, or rename the method", "38:23: `Ring.print` has the signature `Print` fixes, but `Ring` does not name `Print`, so `print` does not use it: name it on the header, with the method's bounds, `obj Ring[T: Shape + Copy, n: Int]: Print`, and declare it as `Ring[T, n].print`, or rename the method", errors: 5
+  # The same outside the type under a bound: `print(s)` would show the
+  # fields while `Stack.print` said otherwise.
+  obj Stack[T]
+    x: T
+
+  sub Stack[T: Print].print(?@, out: !Printer)
+    !out.value(@x)
+
+  enum Opt[T]
+    some(x: T)
+    nothing
+
+  fun Opt[T: Eq].eq(?@, other: ?Self) -> Bool
+    true
+
+  obj Pair[A: Eq, B]
+    a: A
+    b: B
+
+  fun Pair[A, B: Ord].order(?@, other: ?Self) -> Order
+    @b.order(?other.b)
+
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]: Shape
+    x: T
+
+    fun area(?@) -> Int
+      1
+
+  sub Bag[T: Hash].hash_into(?@, h: !Hasher)
+    !h.add(@x)
+
+  obj Ring[T: Copy, n: Int]
+    xs: [n]T
+
+  sub Ring[T: Shape, n].print(?@, out: !Printer)
+    !out.text("ring")
+
+  print(1)
+
+test "apis look-alike methods under a bound, as the error says", "<1> true 2"
+  # The header names the API and has the bound; another signature under
+  # one of these names is an ordinary method, under a bound too.
+  obj Stack[T: Print]: Print
+    x: T
+
+  sub Stack[T].print(?@, out: !Printer)
+    !out.text("<")
+    !out.value(@x)
+    !out.text(">")
+
+  obj Box[T]
+    x: T
+
+  fun Box[T: Eq].eq(?@, other: ?T) -> Bool
+    @x == other
+
+  sub Box[T: Print].print(?@)
+    print(@x)
+
+  print(Stack(x: 1), Box(x: 2).eq(?2), 2)
+
 test "apis look-alike neighbors", '''
   true false true
   false true false
