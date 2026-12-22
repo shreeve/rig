@@ -74,6 +74,29 @@ pub fn checkLambda(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
     return checkLambdaGiven(self, node, expected, &.{}, false);
 }
 
+/// Closure literal `node`, whose type or call passes it `known` values,
+/// with a `_` for each trailing one it does not name, declared in its
+/// scope: the resolver ran before the padding, so each is declared as it
+/// declares the written ones.
+pub fn pad(self: *Checker, node: Sexp, known: usize) Error!void {
+    if (known <= ir.Lambda.params(node).items().len) return;
+    if (self.ctx.parser) |p| try p.padLambda(node, known);
+    const scope = self.ctx.scopeOf(node) orelse self.scope;
+    for (ir.Lambda.params(node).items()) |p| {
+        if (self.ctx.symbolOf(p) != null) continue;
+        const id = try self.ctx.addSymbol(.{
+            .name = "_",
+            .kind = .param,
+            .ty = self.ctx.types.unknown_id,
+            .decl_pos = srcPos(p, 0),
+            .scope = scope,
+            .flags = .{},
+        });
+        try self.ctx.addToScope(scope, id);
+        try self.ctx.recordName(p, id);
+    }
+}
+
 /// `checkLambda`, where without an `expected` type the parameters
 /// may take types from `given` (`type_invalid` for none), and the
 /// result can fail when `fails`. A quiet check is answered from the
@@ -245,24 +268,7 @@ fn checkClosure(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []c
     // parameter it leaves out (docs/internals/INTERNALS.md, "Closures with
     // fewer parameters").
     const known: usize = if (want) |w| w.params.len else given_params.len;
-    if (known > ir.Lambda.params(node).items().len and (want != null or known > 0)) {
-        if (self.ctx.parser) |p| try p.padLambda(node, known);
-        // The resolver ran before the padding: declare the new `_`s as
-        // it declares the written ones.
-        for (ir.Lambda.params(node).items()) |p| {
-            if (self.ctx.symbolOf(p) != null) continue;
-            const id = try self.ctx.addSymbol(.{
-                .name = "_",
-                .kind = .param,
-                .ty = self.ctx.types.unknown_id,
-                .decl_pos = srcPos(p, 0),
-                .scope = self.scope,
-                .flags = .{},
-            });
-            try self.ctx.addToScope(self.scope, id);
-            try self.ctx.recordName(p, id);
-        }
-    }
+    if (want != null or known > 0) try pad(self, node, known);
     const param_nodes = ir.Lambda.params(node).items();
     if (want) |w| if (param_nodes.len > w.params.len) {
         try self.errAt(node, "this closure takes {d} parameter{s}, but its type `{s}` passes {d}; a closure may take fewer, never more", .{ param_nodes.len, CompatCheck.plural(param_nodes.len), try self.tyName(expected.?), w.params.len });

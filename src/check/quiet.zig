@@ -9,6 +9,7 @@ const parser = @import("../parser.zig");
 const sema = @import("../sema.zig");
 const facts = @import("../facts.zig");
 const typecheck = @import("../typecheck.zig");
+const Spread = @import("spread.zig");
 
 const Sexp = parser.Sexp;
 const Checker = typecheck.Checker;
@@ -150,10 +151,37 @@ pub const Mark = struct {
     byte_loops: usize,
     left: Left,
     before: if (facts.self_check) ?*Shot else void,
+    /// The statement as it stood, where its tree is taken back too
+    /// (`sema.quiet_tree_undone`).
+    tree: Tree,
+
+    /// The statement as it stood, for the caller to `putBack` itself.
+    pub fn takeTree(m: *Mark) Tree {
+        defer if (can_undo) {
+            m.tree = null;
+        };
+        return m.tree;
+    }
 };
 
-pub fn begin(c: *Checker) Mark {
+const Tree = if (can_undo) ?*Spread else void;
+
+/// Take back what the check that made `tree` rewrote, or leave it unless
+/// `undo`.
+pub fn putBack(c: *Checker, tree: Tree, undo: bool) Error!void {
+    if (!can_undo) return;
+    const t = tree orelse return;
+    defer t.deinit(c);
+    if (!undo or !t.rewritten()) return;
+    if (sema.quiet_tree_count) std.debug.print("quiet-tree: taken back\n", .{});
+    try t.restore(c, false);
+}
+
+const can_undo = sema.projection_can_be_off;
+
+pub fn begin(c: *Checker) Error!Mark {
     const before = if (facts.self_check) (if (sema.quiet_verify) Shot.make(c) else null);
+    const tree = if (can_undo) (if (sema.quiet_tree_undone and c.stmt_root != null) try Spread.take(c, c.stmt_root.?) else null);
     c.ctx.quiet += 1;
     return .{
         .facts = c.ctx.mark(),
@@ -163,6 +191,7 @@ pub fn begin(c: *Checker) Mark {
         .byte_loops = c.byte_loops.items.len,
         .left = .of(c),
         .before = before,
+        .tree = if (can_undo) tree else {},
     };
 }
 
@@ -176,6 +205,7 @@ pub fn end(c: *Checker, m: Mark) Error!usize {
     c.rewraps.shrinkRetainingCapacity(m.rewraps);
     c.byte_loops.shrinkRetainingCapacity(m.byte_loops);
     inline for (left_names) |n| @field(c.expect, n) = @field(m.left, n);
+    try putBack(c, m.tree, true);
     if (facts.self_check) if (m.before) |s| s.expect(c);
     return made;
 }

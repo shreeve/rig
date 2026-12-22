@@ -494,6 +494,11 @@ pub fn main(init: std.process.Init) !void {
     // The read-view projection is the rule. Only a self-check build can
     // turn it off, for its own comparison (`sema.projection`).
     if (sema.projection_can_be_off) sema.projection_off = std.mem.eql(u8, env.get("RIG_SELF_CHECK_PROJECTION") orelse "1", "0");
+    if (sema.projection_can_be_off) {
+        const tree = env.get("RIG_SELF_CHECK_QUIET_TREE") orelse "";
+        sema.quiet_tree_count = std.mem.eql(u8, tree, "undo-count");
+        sema.quiet_tree_undone = sema.quiet_tree_count or std.mem.eql(u8, tree, "undo");
+    }
     sema.projection_stats = sema.projection() and env.flag("RIG_PROJECTION_STATS");
     sema.projection_verify = sema.projection() and env.flag("RIG_PROJECTION_VERIFY");
     sema.closure_memo_verify = env.flag("RIG_CLOSURE_MEMO_VERIFY");

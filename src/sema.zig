@@ -16148,6 +16148,15 @@ pub var projection_verify: bool = false;
 /// differ from the kept one.
 pub var closure_memo_verify: bool = false;
 
+/// Whether a quiet check's rewrites of the tree are taken back with its
+/// facts, so the check that keeps them makes each itself: only a
+/// self-check build can (`RIG_SELF_CHECK_QUIET_TREE=undo`), to compare
+/// what it accepts and emits with the tree the quiet checks leave
+/// (`tools/emit-equal --quiet-tree`). `undo-count` also prints a line for
+/// each quiet check whose rewrites it took back.
+pub var quiet_tree_undone: if (projection_can_be_off) bool else void = if (projection_can_be_off) false else {};
+pub var quiet_tree_count = false;
+
 /// `RIG_QUIET_VERIFY=1`, in a self-checking build: digest the module's
 /// facts and the checker's state before and after each quiet check, and
 /// panic where it left either changed (`check/quiet.zig`).

@@ -1414,7 +1414,7 @@ pub fn handleWritable(self: *Checker, place: Checker.Place, operand: Sexp) Error
     const saved = self.expect.handle_exempt;
     self.expect.handle_exempt = false;
     defer self.expect.handle_exempt = saved;
-    const m = FlowCheck.beginQuiet(self);
+    const m = try FlowCheck.beginQuiet(self);
     const writable = try requireAccess(self, place, .write_viewed, operand);
     _ = try FlowCheck.endQuiet(self, m);
     return writable;

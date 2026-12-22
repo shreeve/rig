@@ -30,7 +30,7 @@ const Quiet = @import("quiet.zig");
 
 /// `e`'s type, checked only to learn it (`beginQuiet`).
 pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
-    const m = beginQuiet(self);
+    const m = try beginQuiet(self);
     const ty = try PatternCheck.synthExpr(self, e);
     _ = try endQuiet(self, m);
     return ty;
@@ -39,7 +39,7 @@ pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
 /// Start a quiet check, one run only to learn something: what it
 /// records, notes, and reports is taken back at `endQuiet` (`quiet.zig`),
 /// so the check that keeps them decides every fact.
-pub fn beginQuiet(self: *Checker) Quiet.Mark {
+pub fn beginQuiet(self: *Checker) Error!Quiet.Mark {
     return Quiet.begin(self);
 }
 

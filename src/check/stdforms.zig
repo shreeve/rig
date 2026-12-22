@@ -3904,7 +3904,7 @@ fn unusedChain(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, co
     if (consumer) return self.errAt(call, "nothing uses the value of `{s}`: bind it to a name, or delete the line", .{shown});
     const callee = ir.Call.callee(call);
     if (std.mem.eql(u8, self.text(ir.Member.name(callee)), "reverse") and kind == .elements) {
-        const m = FlowCheck.beginQuiet(self);
+        const m = try FlowCheck.beginQuiet(self);
         _ = try PatternCheck.synthExpr(self, root);
         const place = StmtCheck.placeOf(self, root);
         const named = place.named();
@@ -4188,7 +4188,10 @@ pub fn chainArity(self: *Checker, f: Sexp, name: []const u8, what: []const u8, n
 pub fn chainFnResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?TypeId {
     var ty: TypeId = undefined;
     if (f.isKind(.lambda)) {
-        const m = FlowCheck.beginQuiet(self);
+        // Only here is it known how many values the stage passes: the loop
+        // the chain becomes calls the closure as it is written.
+        try ClosureCheck.pad(self, f, params.len);
+        const m = try FlowCheck.beginQuiet(self);
         self.tentative += 1;
         const fn_ty = try ClosureCheck.checkLambdaGiven(self, f, null, params, false);
         self.tentative -= 1;
@@ -4231,7 +4234,7 @@ pub fn noOrder(self: *Checker, ty: TypeId) Error!?sema.Lack {
 /// How many errors closure literal `f` has against function type
 /// `want`, checked quietly.
 pub fn lambdaErrorsQuietly(self: *Checker, f: Sexp, want: TypeId) Error!usize {
-    const m = FlowCheck.beginQuiet(self);
+    const m = try FlowCheck.beginQuiet(self);
     self.tentative += 1;
     _ = try ClosureCheck.checkLambda(self, f, want);
     self.tentative -= 1;
@@ -5466,7 +5469,7 @@ pub fn closureErrors(self: *Checker, f: Sexp, params: []const TypeId, sub: bool)
 /// Closure literal `f` checked quietly as `closureType` checks it, as
 /// one that can fail when `fails`: its type, and how many errors it has.
 pub fn closureQuietly(self: *Checker, f: Sexp, params: []const TypeId, sub: bool, fails: bool) Error!struct { TypeId, usize } {
-    const m = FlowCheck.beginQuiet(self);
+    const m = try FlowCheck.beginQuiet(self);
     self.tentative += 1;
     const ty = try closureAs(self, f, params, sub, fails);
     self.tentative -= 1;

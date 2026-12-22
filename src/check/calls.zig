@@ -3976,7 +3976,7 @@ pub fn viewedLambdaType(self: *Checker, inf: *Checker.Inference, pattern: TypeId
     // with `!`: `?fun() -> R!` makes the body's `!` send its failure
     // to the caller, and `R` the type of the body's value.
     const fails = self.ctx.types.get(f.returns) == .fallible;
-    const m = FlowCheck.beginQuiet(self);
+    const m = try FlowCheck.beginQuiet(self);
     self.tentative += 1;
     const ty = try ClosureCheck.checkLambdaGiven(self, lambda, null, given, fails);
     self.tentative -= 1;
@@ -4120,7 +4120,7 @@ pub fn argFound(self: *Checker, e: Sexp) Error!Checker.ArgFound {
 /// `FlowCheck.synthQuiet` of `e`, with what its leaves are, whose types
 /// the check records until it is taken back.
 fn synthLeaves(self: *Checker, e: Sexp) Error!Checker.ArgFound {
-    const m = FlowCheck.beginQuiet(self);
+    const m = try FlowCheck.beginQuiet(self);
     var found: Checker.ArgFound = .{ .ty = try PatternCheck.synthExpr(self, e) };
     if (sema.yieldsThroughParts(e)) {
         var leaves: std.ArrayList(Sexp) = .empty;

@@ -11,6 +11,14 @@ its package and nothing is compiled. With --trig DIR (a Trig checkout), Trig's
 release program is one more root, laid out as Trig's tools/bench/burst-build
 lays it out, with its libtrees made once by the projection-on Rig.
 
+With --quiet-tree the two modes are other ones: a check run only to learn
+something may rewrite the tree (a place read as `?x`, a chain as its loop),
+and the rewrite stays, though the check's facts go. "off" is then
+RIG_SELF_CHECK_QUIET_TREE=undo, which takes the rewrite back too, so the check
+that is kept makes each itself. A rewrite it makes otherwise, or never makes,
+is a difference. No program may check in one mode alone, and the run fails
+unless some rewrite was taken back.
+
 Only a self-check build of rig (`zig build -Dself-check=true`, as the suite's
 is; a debug build is one by default) can turn the projection off
 (RIG_SELF_CHECK_PROJECTION=0; `sema.projection`): the off mode is kept for
@@ -78,7 +86,8 @@ def is_program(path):
         return re.search(r"^sub main\(", f.read(), re.M) is not None
 
 class Runner:
-    def __init__(self, rig, work):
+    def __init__(self, rig, work, quiet_tree=False):
+        self.quiet_tree = quiet_tree
         self.rig = rig
         self.work = work
         self.fake = os.path.join(work, "fakezig")
@@ -89,13 +98,18 @@ class Runner:
                     % (shutil.which("zig") or "zig"))
         os.chmod(self.fake, 0o755)
 
+    def mode(self, on):
+        if self.quiet_tree:
+            return {"RIG_SELF_CHECK_PROJECTION": "1", "RIG_SELF_CHECK_QUIET_TREE": "" if on else "undo-count"}
+        return {"RIG_SELF_CHECK_PROJECTION": "1" if on else "0", "RIG_SELF_CHECK_QUIET_TREE": ""}
+
     def emit(self, root, on, release, key, extra_env=None):
         """The package of `root`, rule `on` or off, debug or `release`, in
         a folder of its own: (folder, main file written, stderr)."""
         out = os.path.join(self.work, "out", key, ("on" if on else "off") + ("-release" if release else "-debug"))
         os.makedirs(out)
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "ZIG", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
+        env.update(self.mode(on), RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -117,7 +131,7 @@ class Runner:
         operations, bytes and reach, a line `MODULE L:C owner ...` each (or
         None when it does not check)."""
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
+        env.update(self.mode(on), RIG_NO_CRASH_REPORT="1")
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -333,6 +347,7 @@ def main():
     ap.add_argument("--rig", default=os.environ.get("RIG") or "rig")
     ap.add_argument("--allow")
     ap.add_argument("--trig")
+    ap.add_argument("--quiet-tree", action="store_true", help="compare the tree quiet checks leave with it taken back")
     ap.add_argument("--keep", action="store_true", help="keep the work folder and print its path")
     ap.add_argument("--inline-dump", metavar="DIR", help="write each root's inline status, rule on and off, to DIR")
     a = ap.parse_args()
@@ -349,8 +364,9 @@ def main():
     allow = load_allow(a.allow)
     work = tempfile.mkdtemp(prefix="emit-equal.")
     try:
-        r = Runner(rig, work)
-        require_rule_off(r)
+        r = Runner(rig, work, a.quiet_tree)
+        if not a.quiet_tree:
+            require_rule_off(r)
         envs = {}
         if a.trig:
             t, env = trig_root(os.path.abspath(a.trig), work, rig)
@@ -459,6 +475,11 @@ def main():
                 if x["count"] != only_on:
                     bad += 1
                     print("%s: %s lists %d packages that only the rule on writes; %d are" % (shown, x["where"], x["count"], only_on))
+        if a.quiet_tree:
+            taken = sum(f.result()[2].count("quiet-tree: taken back\n") for (_, on, rel), f in jobs.items() if not on and rel != "facts")
+            print("emit-equal: %d quiet checks' rewrites taken back" % taken)
+            if not taken or not written:
+                die("no rewrite was taken back (is %s a self-check build?), so nothing was compared" % rig)
         print("emit-equal: %d roots, %d packages compared (%d check only with the rule on, %d rejected either way, not compared), %s"
               % (len(roots), written, needs, rejected, "EQUAL" if not bad else "%d differences" % bad))
         return 1 if bad else 0

@@ -39,6 +39,7 @@ const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
 const StdFormCheck = @import("stdforms.zig");
 const PatternCheck = @import("patterns.zig");
+const Quiet = @import("quiet.zig");
 
 /// A place the rule finds to be a read view as the whole statement is
 /// checked (`RIG_PROJECTION_VERIFY=1`): as a value, or as the self of a
@@ -385,8 +386,15 @@ pub fn madeBase(self: *Checker, subject: Sexp) Error!Sexp {
     const saved = self.expect.held_base;
     defer self.expect.held_base = saved;
     self.expect.held_base = .nil;
-    _ = try FlowCheck.synthQuiet(self, subject);
-    return PatternCheck.madeBase(self, subject);
+    var m = try FlowCheck.beginQuiet(self);
+    const tree = m.takeTree();
+    _ = try PatternCheck.synthExpr(self, subject);
+    _ = try FlowCheck.endQuiet(self, m);
+    const kept = PatternCheck.madeBase(self, subject);
+    // With a base, the check that is kept leaves its places as written, so
+    // what is rewritten here is decided here, and stays in every mode.
+    try Quiet.putBack(self, tree, kept == .nil);
+    return kept;
 }
 
 /// Whether the projection reads `e`, just typed, as a view: a `?x` it

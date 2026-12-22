@@ -107,6 +107,15 @@ fn keepScope(self: *Spread, c: *Checker, id: sema.ScopeId) Error!void {
     for (s.symbols.items) |sym| try self.symbols.put(a, sym, c.ctx.symbols.items[sym]);
 }
 
+/// Whether the tree was written since.
+pub fn rewritten(self: *const Spread) bool {
+    if (!std.meta.eql(self.slot.*, self.root)) return true;
+    for (self.nodes.items) |n| for (n.list.items(), n.was) |a, b| {
+        if (!std.meta.eql(a, b)) return true;
+    };
+    return false;
+}
+
 /// Put the statement back as it stood. Its `+J`s stay whole from then on
 /// when `whole`; else a later check may spread them again.
 pub noinline fn restore(self: *Spread, c: *Checker, whole: bool) Error!void {
