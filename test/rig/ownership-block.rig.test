@@ -682,7 +682,7 @@ test "labeled loop tail gives a value", '''
       8
     print(x)
 
-fail "raw block gives a field out", "14:5: `b.s` owns a `String`, which can't be copied out by `return`: write `+b.s` to clone it", errors: 1
+fail "raw block gives a field out", "13:5: `b.s` owns a `String`, which can't be copied out by `return`: write `+b.s` to clone it", errors: 1
   # What a `raw` block gives is checked as any block's value is: a field
   # of an owner stays where it is.
   obj B
