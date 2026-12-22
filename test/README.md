@@ -366,7 +366,8 @@ lists a safety finding, `0`, `1`, `1b`, `run`, or `out`: `--update` and
 `--apply` refuse one, which is fixed, or the generator or the spec
 changes with review.
 
-The core runs a sample, in shards (`views.1`, `views.2`): every trap,
+The core runs a sample, in shards (`check-views.1`, `check-views.2`: Swarm starts
+jobs in the order of their ids, and these run over a minute): every trap,
 then the fewest families that show every feature (each header, depth,
 source, part, keep, next step, and part of a loop: 290), then those
 that show the most new pairs of them, a `part.*` family always with its

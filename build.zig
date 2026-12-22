@@ -168,6 +168,18 @@ pub fn build(b: *std.Build) void {
     const oracle_bin = b.addUpdateSourceFiles();
     oracle_bin.addCopyFileToSource(oracle_exe.getEmittedBin(), "bin/rig-oracle");
     b.step("oracle", "Build bin/rig-oracle, the reference ownership checker").dependOn(&oracle_bin.step);
+
+    // `zig build ready test -Dready=FILE` creates FILE as soon as both
+    // are in bin/, while the unit tests still compile: test/rig.rip
+    // starts its cases then.
+    const ready_step = b.step("ready", "Build bin/rig and bin/rig-oracle, then create the file -Dready names");
+    if (b.option([]const u8, "ready", "The file `zig build ready` creates")) |file| {
+        const touch = b.addSystemCommand(&.{ "touch", file });
+        touch.has_side_effects = true;
+        touch.step.dependOn(&checkout_bin.step);
+        touch.step.dependOn(&oracle_bin.step);
+        ready_step.dependOn(&touch.step);
+    } else ready_step.dependOn(&b.addFail("give the file to create: -Dready=FILE").step);
 }
 
 /// The Nexus binary named by the environment variable NEXUS (the suite's
