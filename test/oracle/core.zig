@@ -315,6 +315,9 @@ pub const Func = struct {
     holes: std.ArrayList(Hole) = .empty,
     /// The first finding the lowering made (C2, C3, C7).
     early: ?Finding = null,
+    /// A copy no bound allows (SPEC "Generic bodies"), which rejects the
+    /// function where no other rule does.
+    uncopied: ?Finding = null,
     /// What a `from` clause says the result views (Core s7), a bit per
     /// parameter in `params`' order; null when the function writes none.
     from: ?u64 = null,

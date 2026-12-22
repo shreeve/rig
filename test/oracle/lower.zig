@@ -636,6 +636,9 @@ const Lowerer = struct {
     module: ?*const lib.modules.Module = null,
     /// The result type the function or closure declares.
     ret_ty: ?TypeId = null,
+    /// The type parameters the function declares that nothing says copy
+    /// (`uncopiedParams`).
+    uncopied: []const sema.SymbolId = &.{},
     /// While a destructure binds a target: the var holding its result,
     /// which the target's `(result_part)` names.
     part: ?VarId = null,
@@ -659,6 +662,9 @@ const Lowerer = struct {
             self.ret_ty = self.declaredReturn(ir.get(decl, .name));
         };
         if ((kind == .fun or kind == .sub) and ir.get(decl, .name) == .src) {
+            if (ir.get(decl, .tparams) != .nil) if (self.declaredType(ir.get(decl, .name))) |f| {
+                self.uncopied = try self.uncopiedParams(f);
+            };
             // What a call of it keeps of its view parameters (Core s7).
             self.f.keeps_named = declaredKeeps(self.ctx, ir.get(decl, .name).src.pos) orelse 0;
             for (self.f.params.items, 0..) |p, i| {
@@ -719,6 +725,11 @@ const Lowerer = struct {
 
     /// The result type of the function or method named at `name`.
     fn declaredReturn(self: *Lowerer, name: Sexp) ?TypeId {
+        return if (self.declaredType(name)) |f| f.returns else null;
+    }
+
+    /// The type of the function or method `name` declares.
+    fn declaredType(self: *Lowerer, name: Sexp) ?sema.FunctionType {
         const pos = name.src.pos;
         const fn_ty = if (self.ctx.symbolOf(name)) |id| self.ctx.symbols.items[id].ty else method: {
             for (self.ctx.symbols.items) |sym| {
@@ -727,7 +738,7 @@ const Lowerer = struct {
             return null;
         };
         return switch (self.ctx.types.get(fn_ty)) {
-            .function => |f| f.returns,
+            .function => |f| f,
             else => null,
         };
     }
@@ -1459,6 +1470,89 @@ const Lowerer = struct {
         return info.generic_copy;
     }
 
+    /// A generic body copies a value of `ty`, which holds a `T`: a type
+    /// parameter the function declares must say it copies (SPEC "Generic
+    /// bodies": "a copy of a `T`" is one of what "its bounds must name").
+    /// One its type declares is that type's to state, and each instance
+    /// answers for it (`copies_t`).
+    fn copiesT(self: *Lowerer, ty: TypeId, pos: u32, what: []const u8) Error!void {
+        self.copies_t = true;
+        var held: std.ArrayList(sema.SymbolId) = .empty;
+        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
+        for (held.items) |sym| {
+            if (std.mem.findScalar(sema.SymbolId, self.uncopied, sym) == null) continue;
+            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, self.ctx.symbols.items[sym].name }) };
+        }
+    }
+
+    /// The type parameters `f`, a function's type, declares and says
+    /// nothing of that makes them copy: no bound, and no type in its
+    /// signature that asks it of its argument (`Wrap[T]` of an `obj
+    /// Wrap[T: Copy]`).
+    fn uncopiedParams(self: *Lowerer, f: sema.FunctionType) Error![]const sema.SymbolId {
+        var asked: std.ArrayList(sema.SymbolId) = .empty;
+        for (f.params) |p| try self.askedToCopy(p, &asked);
+        try self.askedToCopy(f.returns, &asked);
+        var out: std.ArrayList(sema.SymbolId) = .empty;
+        for (f.ct_params) |p| {
+            const sym = switch (self.ctx.types.get(p)) {
+                .type_var => |ref| if (self.ctx.owns(ref)) ref.sym else continue,
+                else => continue,
+            };
+            if (sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) continue;
+            if (std.mem.findScalar(sema.SymbolId, asked.items, sym) == null) try out.append(self.a, sym);
+        }
+        return out.items;
+    }
+
+    /// Add to `out` the type parameters a generic type in `ty` asks to
+    /// copy, as an argument for a parameter it bounds `Copy`.
+    fn askedToCopy(self: *Lowerer, ty: TypeId, out: *std.ArrayList(sema.SymbolId)) Error!void {
+        switch (self.ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| {
+                const home = sema.homeOf(self.ctx, pn.sym);
+                const tps = home.symbols.items[pn.sym.sym].type_params orelse &.{};
+                for (pn.args, 0..) |arg, i| {
+                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) try sema.heldTypeVars(self.ctx, arg, out, self.a);
+                    try self.askedToCopy(arg, out);
+                }
+            },
+            .read_view, .write_view, .optional, .shared, .weak => |inner| try self.askedToCopy(inner, out),
+            .fallible => |f| try self.askedToCopy(f.ok, out),
+            .slice => |sl| try self.askedToCopy(sl.elem, out),
+            .array => |arr| try self.askedToCopy(arr.elem, out),
+            .results => |rs| for (rs) |x| try self.askedToCopy(x, out),
+            else => {},
+        }
+    }
+
+    /// Whether a result the function declares is a read view of a `ty`,
+    /// alone or in an optional or a fallible: a name that sees a `ty`
+    /// through a view leaves by it as that view, and copies nothing.
+    fn resultViews(self: *Lowerer, ty: TypeId) bool {
+        const rt = self.ret_ty orelse return false;
+        for (sema.resultsOf(self.ctx, rt) orelse &.{rt}) |part| {
+            var w = part;
+            while (true) switch (self.ctx.types.get(w)) {
+                .optional => |inner| w = inner,
+                .fallible => |f| w = f.ok,
+                .read_view => |inner| if (inner == ty) return true else break,
+                else => break,
+            };
+        }
+        return false;
+    }
+
+    /// Whether every type parameter `ty` holds is bounded `Copy`.
+    fn boundedCopy(self: *Lowerer, ty: TypeId) Error!bool {
+        var held: std.ArrayList(sema.SymbolId) = .empty;
+        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
+        for (held.items) |sym| {
+            if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
+        }
+        return true;
+    }
+
     /// Whether, in a generic body, the made value `source` is, or is a field
     /// or element of, copies because every type parameter it holds is bounded
     /// `Copy`. A slice is a view, not a part, so a slice of one is not.
@@ -1469,11 +1563,7 @@ const Lowerer = struct {
             if (isSlice(e)) return false;
             const ty = try self.typeOf(e);
             if (!(try self.kinds.of(ty)).generic_copy) return false;
-            var held: std.ArrayList(sema.SymbolId) = .empty;
-            try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-            for (held.items) |sym| {
-                if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
-            }
+            if (!try self.boundedCopy(ty)) return false;
             if (!e.isKind(.member) and !e.isKind(.index)) return true;
             e = ir.get(e, .object);
         }
@@ -1551,7 +1641,7 @@ const Lowerer = struct {
         // Dropping a generic loop element ends a copy (SPEC "Generic
         // bodies").
         if (self.loop_elems.contains(x) and (try self.kinds.of(xv.ty)).generic_copy) {
-            self.copies_t = true;
+            try self.copiesT(xv.ty, self.posOf(s), xv.name);
             try self.emit(.{ .pos = self.posOf(s), .what = .use, .uses = try self.one(x) });
             return;
         }
@@ -3564,7 +3654,7 @@ const Lowerer = struct {
                     }
                 };
                 if (info.generic_copy and !payload) {
-                    self.copies_t = true;
+                    if (how == .ret and p.via != .own and self.resultViews(p.ty)) self.copies_t = true else try self.copiesT(p.ty, pos, self.textOf(e));
                     return try self.copy(p, p.ty, pos);
                 }
                 return self.found(.C2, pos, "a bare `{s}` owns a resource and would be copied; write `<` or `+`", .{self.textOf(e)});
@@ -3638,7 +3728,7 @@ const Lowerer = struct {
         // loop reads is a copy, which each instance must allow (SPEC
         // "Generic bodies").
         if (self.loop_elems.contains(root) and (try self.kinds.of(self.f.vars.items[root].ty)).generic_copy) {
-            self.copies_t = true;
+            try self.copiesT(self.f.vars.items[root].ty, pos, self.f.vars.items[root].name);
             return try self.copy(self.rootPlace(root), self.f.vars.items[root].ty, pos);
         }
         if (self.f.vars.items[root].alias) return self.found(.C7, pos, "a payload seen through a view does not move out; take the subject with `<`", .{});
@@ -3749,6 +3839,7 @@ const Lowerer = struct {
         inner.kinds.strict = self.kinds.strict;
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
+        inner.uncopied = self.uncopied;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
@@ -3757,6 +3848,7 @@ const Lowerer = struct {
             else => |x| return x,
         };
         if (inner.copies_t) self.copies_t = true;
+        if (self.f.uncopied == null) self.f.uncopied = inner.f.uncopied;
         try self.t_calls.appendSlice(self.a, inner.t_calls.items);
         if (inner.f.early == null) try inner.finish();
         const finding = inner.f.early orelse try flow.check(self.a, &inner.f);
