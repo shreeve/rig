@@ -289,9 +289,10 @@ where() {
 # with no computation beside it (`none`, three runs), or beside a
 # computation in `closure` (three runs; in `divrem` for `closure`
 # itself), a kind of code whose cover the other kinds are measured
-# against, and the fastest of the five was no more than 5 ms later than
+# against, and the median of the five was no more than 5 ms later than
 # the slowest of those six, so a slow control excuses only a delay of its
-# own size; and the computation was stopped in one of the five: a signal
+# own size, and one lucky run among four far later ones excuses nothing;
+# and the computation was stopped in one of the five: a signal
 # stopped it (`RIG_SCHED_STATS=1`'s "preempted"), or the sleeper woke
 # before it ended (`mid`), as it can on one worker only once the
 # computation yields at a check a signal left owed. A computation never
@@ -307,7 +308,6 @@ rig build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.r
 for k in $kinds; do
     for i in $(seq 1 20); do
         woke=
-        fastest=
         stopped=
         for try in 1 2 3 4 5; do
             out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail $? "$k, run $i (timeout 60 s): $out"
@@ -315,12 +315,12 @@ for k in $kinds; do
             [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
-            [ -z "$fastest" ] || [ "$2" -lt "$fastest" ] && fastest=$2
             [ "$4" = mid ] && stopped="in run $try"
             grep -q 'preempted [1-9]' err.txt && stopped="in run $try"
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
         done
         [ "$2" -le 25 ] && continue
+        median=$(printf '%s\n' $woke | sort -n | sed -n 3p)
         late=
         slowest=0
         other=closure
@@ -331,7 +331,7 @@ for k in $kinds; do
             [ "$2" -gt 25 ] && late="$late $2 ($c)"
             [ "$2" -gt "$slowest" ] && slowest=$2
         done
-        [ -n "$late" ] && [ -n "$stopped" ] && [ "$fastest" -le $((slowest + 5)) ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}, at most $slowest ms; stopped: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        [ -n "$late" ] && [ -n "$stopped" ] && [ "$median" -le $((slowest + 5)) ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}, at most $slowest ms, against a median of $median; stopped: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
         echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation that was stopped, and after$late ms: a loaded machine" >&2
     done
 done
