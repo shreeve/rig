@@ -784,7 +784,7 @@ const Lowerer = struct {
         const list: []const Sexp = if (body.isKind(.block)) ir.Block.stmts(body) else &.{body};
         var value: ?ExprId = null;
         for (list, 0..) |s, i| {
-            if (yields and i == list.len - 1 and sema.yieldsValue(l.ctx.source, s) and !s.isKind(.labeled)) {
+            if (yields and i == list.len - 1 and sema.yieldsValue(l.ctx.source, s)) {
                 value = try l.valueStmt(s);
             } else try l.stmt(s, into);
         }
@@ -2041,7 +2041,7 @@ const Lowerer = struct {
         // The body is a statement of its own (`sema.isArmBody`).
         if (body.isKind(.block)) {
             try l.branch(body, b, value);
-        } else if (value and sema.yieldsValue(l.ctx.source, body) and !body.isKind(.labeled)) {
+        } else if (value and sema.yieldsValue(l.ctx.source, body)) {
             const v = try l.valueStmt(body);
             l.region(b).value = v;
         } else try l.stmt(body, b);
