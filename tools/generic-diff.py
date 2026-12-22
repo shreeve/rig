@@ -33,9 +33,10 @@ function (or method) is refused for the same stores (at least one), or
 the wrapper's own call is refused at the copy's instance (`bf[?String]`
 cannot use `K = ?String`), or, for a copy refused only as it makes another
 generic's view instance (`inner[?String]`), at that one: the body
-leaves them to each call. Each wrapper is checked alone, before the
-program, so the instance check, which says an instance once, at its
-first call, says it at the wrapper's.
+leaves them to each call. A wrapper moves a value its call must move
+(`<mk`). Each wrapper is checked alone, before the program, so the
+instance check, which says an instance once, at its first call, says
+it at the wrapper's.
 
 An API default method's body (one with a body in an `api`) is copied
 too, at each plain object of the file that provides the API and does
@@ -80,7 +81,9 @@ TAIL = ("error GdErr__", "  oops", "", "obj GdView__: Ord + Hash", "  s: ?String
 # value that copies at `?String`, and a copy of one that does not at
 # `GdHold__` (a `$plain(T)` branch the copy does not narrow).
 IGNORE = re.compile(r"never read|it copies, so `<`|which can't be copied")
-STORE = re.compile(r"stores a view of `(\w+)` in `(\w+)`")
+STORE = re.compile(r"stores a view of `(\w+)` in `(@|\w+)`")
+# A wrapper's call that passes a value it must move (`pick(mk)`).
+MOVE = re.compile(r"and `(\w+)` can't be copied: write `<\1`")
 INSTANCE = re.compile(r"`([\w.]+\[[^`]*\])` cannot use `[\w.]+ = ")
 # A call of an API's default refused at a type whose associated type
 # may hold a view (`Dv.dflt` is an API's default here, ...).
@@ -301,11 +304,12 @@ def defaults(lines):
     return out
 
 
-def wrapper(head, callee, new_name, inst=None):
+def wrapper(head, callee, new_name, inst=None, moves=()):
     """A function with the signature of `head`, a copy's function or
     method (on `inst`), that only calls the generic one, `callee`: what
-    the generic body tells its callers it keeps at `?String`; None for
-    a header it cannot read."""
+    the generic body tells its callers it keeps at `?String`, moving
+    the parameters `moves` names (`<mk`); None for a header it cannot
+    read."""
     m = HEAD.match(head)
     if not m:
         return None
@@ -326,7 +330,7 @@ def wrapper(head, callee, new_name, inst=None):
         if not re.fullmatch(r"[a-z_]\w*", pname) or not ty:
             return None
         params.append(p)
-        args.append(("!" if ty.startswith("!") else "") + pname)
+        args.append(("!" if ty.startswith("!") else "<" if pname in moves else "") + pname)
     if inst and recv is None:
         return None
     rest = head[j + 1:]
@@ -341,10 +345,10 @@ def wrapper(head, callee, new_name, inst=None):
 
 def units(copy, hit):
     """The wrappers that judge the copy's errors `hit`: the function's,
-    or for an `obj`, each method's with an error, with its errors."""
+    or for an `obj`, each method's with an error, with its errors; each
+    a function of the parameters it moves (`wrapper`), or None."""
     if not copy["obj"]:
-        w = wrapper(copy["body"][0], copy["generic"], copy["generic"] + "__W")
-        return [(w, hit)]
+        return [(lambda moves: wrapper(copy["body"][0], copy["generic"], copy["generic"] + "__W", moves=moves), hit)]
     by = {}
     for ln, msg in hit:
         k = ln - 1
@@ -357,7 +361,7 @@ def units(copy, hit):
             out.append((None, h))
             continue
         callee = HEAD.match(copy["body"][k]).group(2)
-        out.append((wrapper(copy["body"][k], callee, "gdw_%s__" % callee, copy["inst"]), h))
+        out.append((lambda moves, k=k, callee=callee: wrapper(copy["body"][k], callee, "gdw_%s__" % callee, copy["inst"], moves), h))
     return out
 
 
@@ -540,6 +544,8 @@ SELF_TESTS = (
     ("bf[?String]", ["cannot return a view of `t`, which belongs to this function"], ["`o: ?Dv` cannot hold a view of memory it does not own"], False),
     ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], ["stores a view of `y` in `o`, which its caller reaches"], False),
     ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], [], False),
+    # A method's store into `@` is the wrapper's into `o`.
+    ("Map[?String]", ["`put` stores a view of `k` in `@`, which its caller reaches"], ["`gdw_put__` stores a view of `k` in `o`, which its caller reaches"], True),
     ("bf[?String]", ["`inner[?String]` cannot use `T = ?String`: ..."], ["`bf[Int]` cannot use `K = Int`: ..."], False),
 )
 
@@ -568,10 +574,19 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
     # the wrapper's.
     left = {}
     for c, hit in flagged:
-        for w, h in units(c, hit):
+        for make, h in units(c, hit):
+            w = make(()) if make else None
             if w:
                 werrs, _ = checked(rig, ws, w + [""] + lines + [""], tail)
-                if werrs is not None and excused(c["inst"], [m for _, m in h], [msg for ln, msg in werrs if 1 <= ln <= len(w)]):
+                said = [msg for ln, msg in werrs or () if 1 <= ln <= len(w)]
+                # A value the call must move is moved (`<mk`), so the
+                # wrapper's own call is what its errors say.
+                moves = {m.group(1) for msg in said for m in [MOVE.search(msg)] if m}
+                if moves:
+                    w = make(moves)
+                    werrs, _ = checked(rig, ws, w + [""] + lines + [""], tail)
+                    said = [msg for ln, msg in werrs or () if 1 <= ln <= len(w)]
+                if werrs is not None and excused(c["inst"], [m for _, m in h], said):
                     continue
             left.setdefault(c["name"], []).extend(h)
     if not left:
