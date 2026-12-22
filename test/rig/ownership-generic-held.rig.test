@@ -30331,3 +30331,343 @@ test "generic held f13 generic method keeps the callable view, owned", release: 
   sub main()
     n = bf[String](|ks, g| !ks.push(+g()), |ks| print(ks[0]))
     print(n)
+
+# The second final review (12-21), N1: a view of what a write view
+# parameter sees, beside a write view of a value of the body's that holds
+# `K`s, is required of each instance if the body writes through one.
+
+# prep(!ks, ?w.name), then w.name = …
+fail "generic held n1 a write view parameter field beside", "13:7: `bf[?String]` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?String)` a view beside a write view", errors: 1, release: true, whole: true
+  obj P
+    name: String
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w.name)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[?String](!p, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+test "generic held n1 a write view parameter field beside, owned", release: true, whole: true, '''
+  abc
+  1
+'''
+  obj P
+    name: String
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w.name)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[String](!p, |ks, s| !ks.push(+s), |ks| print(ks[0]))
+    print(n)
+
+# a field of a field of the write view parameter
+fail "generic held n1 a field of a field", "16:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj In
+    name: String
+
+  obj P
+    inner: In
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w.inner.name)
+    w.inner.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(inner: In(name: String("abc")))
+    n = bf[?String](!p, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+# the whole write view parameter, written through a method
+fail "generic held n1 the whole parameter, written by a method", "16:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj P
+    name: String
+
+    sub reset(!@)
+      @name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?P), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w)
+    !w.reset()
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[?String](!p, |ks, q| !ks.push(q.name), |ks| print(ks[0]))
+    print(n)
+
+# an element of a write view List parameter, then cleared
+fail "generic held n1 an element, then cleared", "12:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  fun bf[K](ws: !List[String], prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?ws[0])
+    !ws.clear()
+    !ws.push(String("ZZZZZZZZZZZZZZZZZZZZZZZZZ"))
+    shw(?ks)
+    ks.len
+
+  sub main()
+    ws: List[String] = List()
+    !ws.push(String("abc"))
+    n = bf[?String](!ws, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+# the K holder is a field of a body local
+fail "generic held n1 the holder a field of a local", "16:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj P
+    name: String
+
+  obj H[K]
+    ks: List[K]
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    h = H[K](ks: List())
+    prep(!h.ks, ?w.name)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?h.ks)
+    h.ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[?String](!p, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+test "generic held n1 a read view parameter beside", release: true, whole: true, '''
+  abc
+  1
+'''
+  obj P
+    name: String
+
+  fun bf[K](w: ?P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w.name)
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[?String](?p, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+test "generic held n1 a write view parameter beside, never written", release: true, whole: true, '''
+  abc
+  1
+'''
+  obj P
+    name: String
+
+  fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+    ks: List[K] = List()
+    prep(!ks, ?w.name)
+    shw(?ks)
+    ks.len
+
+  sub main()
+    p = P(name: String("abc"))
+    n = bf[?String](!p, |ks, s| !ks.push(s), |ks| print(ks[0]))
+    print(n)
+
+# N2: a function value's result that holds a view of its own beside a
+# `K` it makes (`Pr[K]` with `s: ?String`, `(K, ?String)`, `E[K]`): a `K`
+# read out of it carries no loan, so each instance's must hold no view.
+
+# mk(?t) is a Pr[K]; pr.k returned
+fail "generic held n2 a result with a view field and a K", "11:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> Pr[?String]` gives", errors: 1, release: true, whole: true
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    t = String("abc")
+    pr = mk(?t)
+    pr.k
+
+  sub main()
+    r = bf[?String](|t| Pr[?String](s: "", k: t))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held n2 a result with a view field and a K, owned", release: true, whole: true, '''
+  3
+'''
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    t = String("abc")
+    pr = mk(?t)
+    pr.k
+
+  sub main()
+    r = bf[Int](|t| Pr[Int](s: "", k: t.len))
+    print(r)
+
+# the same in a closure
+fail "generic held n2 in a closure", "11:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    t = String("abc")
+    g = |?mk, ?t| mk(t).k
+    g()
+
+  sub main()
+    r = bf[?String](|t| Pr[?String](s: "", k: t))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# a field of a field
+fail "generic held n2 a field of a field", "13:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj In[K]
+    k: K
+
+  obj Pr[K]
+    s: ?String
+    i: In[K]
+
+  fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    t = String("abc")
+    mk(?t).i.k
+
+  sub main()
+    r = bf[?String](|t| Pr[?String](s: "", i: In[?String](k: t)))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# two results, a K and a view
+fail "generic held n2 two results", "10:7: `bf[?String]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> (?String, ?String)` gives", errors: 1, release: true, whole: true
+  fun bf[K: Copy](mk: ?fun(?String) -> (K, ?String)) -> K
+    t = String("abc")
+    k, s = mk(?t)
+    print(s)
+    k
+
+  sub main()
+    f: fun(?String) -> (?String, ?String) = |t|
+      return t, t
+    r = bf[?String](?f)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# a variant: one arm holds a K, another a view
+fail "generic held n2 a variant arm", "13:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  enum E[K]
+    a(k: K)
+    b(s: ?String)
+
+  fun bf[K: Copy](mk: ?fun(?String) -> E[K], d: K) -> K
+    t = String("abc")
+    e = mk(?t)
+    match e
+      .a(k) => k
+      .b => d
+
+  sub main()
+    r = bf[?String](|t| E[?String].a(k: t), "d")
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# K reached through another generic body
+fail "generic held n2 through another generic", "13:7: `inner[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun inner[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    t = String("abc")
+    mk(?t).k
+
+  fun outer[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+    inner[K](mk)
+
+  sub main()
+    r = outer[?String](|t| Pr[?String](s: "", k: t))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Pr[Box[K]]
+fail "generic held n2 one generic deeper", "13:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj Box[K]
+    k: K
+
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun bf[K: Copy](mk: ?fun(?String) -> Pr[Box[K]]) -> K
+    t = String("abc")
+    mk(?t).k.k
+
+  sub main()
+    r = bf[?String](|t| Pr[Box[?String]](s: "", k: Box[?String](k: t)))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# a function value a generic holder keeps
+fail "generic held n2 a kept function value", "14:7: `bf[?String]` cannot use `K = ?String`", errors: 1, release: true, whole: true
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  obj W[K]
+    mk: *fun(?String) -> Pr[K]
+
+  fun bf[K: Copy](w: ?W[K]) -> K
+    t = String("abc")
+    w.mk(?t).k
+
+  sub main()
+    w = W[?String](mk: *|t| Pr[?String](s: "", k: t))
+    r = bf[?String](?w)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held n2 given a read view parameter", release: true, whole: true, '''
+  abc
+'''
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  fun bf[K: Copy](src: ?String, mk: ?fun(?String) -> Pr[K]) -> K
+    mk(src).k
+
+  sub main()
+    u = String("abc")
+    r = bf[?String](?u, |t| Pr[?String](s: "", k: t))
+    print(r)
+
+test "generic held n2 a view-typed result", release: true, whole: true, '''
+  abc
+'''
+  obj H[K]
+    k: K
+
+  fun bf[K: Copy](k0: K, deep: ?fun(?H[K]) -> ?H[K]) -> K
+    h = H[K](k: k0)
+    r = deep(?h)
+    r.k
+
+  sub main()
+    r = bf[?String]("abc", |h| h)
+    print(r)

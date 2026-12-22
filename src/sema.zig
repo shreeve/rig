@@ -9835,6 +9835,24 @@ pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
     return false;
 }
 
+/// Whether a value of `ty` may carry a value of a type parameter that
+/// may hold a view in an instance (`holdsUnownedParam`) other than
+/// through a view: one it makes, not one it views (`Pr[K]` with a view
+/// field beside its `K`, `(K, ?String)`, `List[K]`, `K?`; not `?H[K]`,
+/// whose `K` is what it views).
+pub fn carriesUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
+    if (!ctx.typeInfo(ty).has_type_var) return false;
+    const t = ctx.types.get(ty);
+    switch (t) {
+        .type_var => return holdsUnownedParam(ctx, ty),
+        .function, .ct_param, .read_view, .write_view => return false,
+        else => {},
+    }
+    var it: TypeChildren = .{ .ty = t };
+    while (it.next()) |c| if (carriesUnownedParam(ctx, c)) return true;
+    return false;
+}
+
 /// Whether type parameter `sym`'s bounds, those its signature implies
 /// included, give `Owned`: no instance holds a view (SPEC "Bounds").
 pub fn boundOwned(ctx: *const SemContext, sym: Symbol) bool {
