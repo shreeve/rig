@@ -1888,6 +1888,10 @@ fail "generic value in a method's element", "13:2: `Pairs[String, List[?String]]
   !p.vs.push(List())
   !p.upd(|k, v| !v.push(k))
   print(p.vs.len)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pairs.upd accept
+  # oracle: main unknown
 
 fail "generic value through a generic function that keeps", "`Pairs[String, List[?String]]` cannot use `V = List[?String]`: the generic body passes a `sub(?String, !List[?String], ?sub(?String, !List[?String]))`"
   # `apply` keeps `k` in `v`, which its caller tracks; here both are
@@ -1907,6 +1911,10 @@ fail "generic value through a generic function that keeps", "`Pairs[String, List
   !p.vs.push(List())
   !p.upd(|k, v| !v.push(k))
   print(p.vs.len)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pairs.upd accept
+  # oracle: main unknown
 
 fail "generic value in a method's field", "`Pair[String, (?String)?]` cannot use `V = (?String)?`"
   obj Pair[K, V]
@@ -1918,6 +1926,10 @@ fail "generic value in a method's field", "`Pair[String, (?String)?]` cannot use
   p = Pair[String, (?String)?](k: String("a"), v: none)
   !p.upd(|k, v| v = k)
   print(1)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pair.upd accept
+  # oracle: main unknown
 
 fail "generic value in a local", "`mk[String, List[?String]]` cannot use `V = List[?String]`: the generic body passes"
   # A body's own locals: the view of `a` that `f` may put in `b` would
@@ -1943,6 +1955,10 @@ fail "generic value from a local into self", "`Pairs[List[?String]]` cannot use 
   !p.vs.push(List())
   !p.upd(|k, v| !v.push(k))
   print(p.vs.len)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pairs.upd accept
+  # oracle: main unknown
 
 fail "generic value from a viewed parameter through a local into self", "10:5: `upd` stores a view of `xs` in `@`, which its caller reaches, but its signature does not keep `xs`; say so: `keeps xs`"
   # A view of what the caller passed, put in the body's own `b`, stays
@@ -2002,6 +2018,10 @@ fail "generic value through a field holding an owned closure", "`Pairs[String, L
   !p.vs.push(List())
   !p.upd()
   print(p.vs.len)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pairs.upd accept
+  # oracle: main unknown
 
 fail "generic value through two write views", "`Two[Node]` cannot use `V = Node`: the generic body passes a `?sub(!Node, !Node)` a view beside a write view"
   # A write view is a view too: `f` may store a view of `y` in `x`.
@@ -2034,6 +2054,10 @@ fail "generic value from a result kept in self", "`Pairs[String, (?String)?]` ca
   !p.ks.push(String("a"))
   !p.mk(|k| k)
   print(p.vs.len)
+  # The compiler rejects this instance; the oracle does not model
+  # instance checks (g25 record): the body is decided, the instance not.
+  # oracle: Pairs.mk accept
+  # oracle: main unknown
 
 fail "generic value from a parameter given by value", "`key_of[?String, Person]` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?Person) -> ?String` gives when passed a view"
   # `item` is the body's: a key that views it would outlive it.
