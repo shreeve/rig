@@ -5397,6 +5397,8 @@ pub const TypeResolver = struct {
     /// the declaration, its witness, so it is written.
     fn implyBounds(self: *TypeResolver, generic: SymbolRef, tparams: []const SymbolId, args: []const TypeId) Error!void {
         if (self.implying.len == 0) return;
+        // A Signal's bound is stated where it is named, never implied.
+        if (generic == self.ctx.builtins.signal) return;
         for (args, 0..) |arg, i| {
             if (i >= tparams.len) break;
             const p = switch (self.ctx.types.get(arg)) {
@@ -5985,6 +5987,9 @@ pub fn registerBuiltins(ctx: *SemContext, module_scope: ScopeId) Error!void {
         const g = try addGeneric(ctx, module_scope, module_scope, "Signal", &.{"T"});
         b.signal = ctx.ref(g.sym);
         const t = g.params[0];
+        // Its `get` and each round of `set` copy the value: a generic that
+        // names `Signal[T]` states `T: Copy` (SPEC "Bounds").
+        ctx.symbols.items[ctx.localSym(ctx.types.get(t).type_var)].apis.insert(.Copy);
         const self_ty = try ctx.intern(.{ .read_view = g.self_ty });
         const write_self = try ctx.intern(.{ .write_view = g.self_ty });
         // Subscribers are owned closures `*sub()`.

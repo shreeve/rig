@@ -327,8 +327,10 @@ capabilities a type may give its own meaning.
 | `Num`, `Integer: Num`, `Signed: Num` | arithmetic and `<` and its kin (IEEE 754's for a float); `%`, bits, shifts; negation | never: built-in numbers only |
 
 `Copy` never implies `Owned`: `[T: Copy]` with `T = ?String` keeps its
-view. A Cell's elements need both, written `Copy + Owned`; there is no
-shorter name. `Iter` comes with Stage 3, since its useful bound names
+view. A Signal's value copies and one stored in it holds no view, so a
+generic that stores a `T` in a Signal needs both, written `Copy +
+Owned`; there is no shorter name. A Cell may hold an owner, so storing
+in one needs `Owned` alone. `Iter` comes with Stage 3, since its useful bound names
 its item type, `[I: Iter, I.Item: Ord]`.
 
 **Which types provide which.** Numbers, `Bool`, text (`String`,
