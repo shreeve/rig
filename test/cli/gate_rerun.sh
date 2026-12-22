@@ -42,7 +42,7 @@ stub "$bin/python3" <<EOF2
 echo views >>"$PWD/ran"
 (( \$(grep -c views "$PWD/ran") > DIES )) || { echo "+ dangling made-up"; exit 1; }
 EOF2
-cp "$ROOT/test/rig.rip" "$F/rig/test/"
+git -C "$ROOT" show 5e327bfd3:test/rig.rip >"$F/rig/test/rig.rip"
 cp "$ROOT/tools/gate-flaky" "$F/rig/tools/"
 printf '#!/bin/sh\nexec "$@"\n' | stub "$F/rig/tools/no-swap"
 printf '#!/bin/sh\nexit 0\n' | stub "$F/rig/bin/rig"

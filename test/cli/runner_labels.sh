@@ -8,7 +8,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p r/test/rig r/test/cli r/docs r/examples r/fake r/bin r/tools
-cp "$ROOT/test/rig.rip" r/test/
+git -C "$ROOT" show 5e327bfd3:test/rig.rip >"r/test/rig.rip"
 printf '#!/bin/sh\nexit 0\n' >r/fake/zig
 printf '#!/bin/sh\nexit 0\n' >r/bin/rig-oracle
 cat >r/bin/rig <<'EOF2'

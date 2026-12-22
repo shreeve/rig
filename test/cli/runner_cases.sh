@@ -5,7 +5,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p r/test/rig r/docs r/examples
-cp "$ROOT/test/rig.rip" r/test/
+git -C "$ROOT" show 5e327bfd3:test/rig.rip >"r/test/rig.rip"
 export RIG_BUILD_STORE="$PWD/store"
 tree() { (cd r && swarm test/rig.rip tree 2>&1); }
 

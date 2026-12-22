@@ -57,12 +57,19 @@ rig = debugRig
 # TRIAL: the cases run on a Debug rig; these on the ReleaseSafe one, once
 # it is built: what needs rig-oracle or bin/rig itself, the long
 # comparisons, what measures time or memory, and one case or pack in 20.
-onSafe = /^(oracle\.|check-views\.|cli\.(projection_emit|projection_emit_trig|pgo\w*|agree|gate_\w+|migrate_\w+|oracle_\w+|runner_\w+|release_checks|big_source|dense_stress|embed|hang_limit|overflow_report|raise_workers|read_room|std_http|table_reserve|inline_budget|frame_\w+|heap_profile|check_time|thread_memory|memo\w*|generic_diff|terminal_ghostty|zig_next)$)/
+onSafe = /^(oracle\.|check-views\.|cli\.(not_run|not_run_evidence|deep_calls|projection_emit|projection_emit_trig|pgo\w*|agree|gate_\w+|migrate_\w+|oracle_\w+|runner_\w+|release_checks|big_source|dense_stress|embed|hang_limit|overflow_report|raise_workers|read_room|std_http|table_reserve|inline_budget|frame_\w+|heap_profile|check_time|thread_memory|memo\w*|generic_diff|terminal_ghostty|zig_next)$)/
 sampled = (id, c) ->
   return false if c.verb in ['script', 'unit', 'views', 'oracle', 'oracle-trig', 'matrix', 'lint']
   packDir = c.pack ?? (if c.verb is 'pack' then c.dir else null)
   Number(Bun.hash(if packDir then packDir.slice(work.length) else id) % 20n) is 0
-queue = (id, data) -> todo((if sampled(id, JSON.parse(data)) then 'zz.' else '') + id, data)
+# Two programs, nested 900 and 990 deep, overflow the Debug rig's stack: they and their whole pack are on the
+# other (a pack queued after its own cases would leave every worker waiting for it).
+safePacks = Set.new()
+queue = (id, data) ->
+  c = JSON.parse(data)
+  deep = /audit_typecheck_chain9[09]0\.rig/.test(data)
+  safePacks.add(c.dir) if deep and c.verb is 'pack'
+  todo((if deep or safePacks.has(c.pack) or sampled(id, c) then 'zz.' else '') + id, data)
 work = join(root, '.zig-cache', 'rig-tests')
 
 # The git directory of this Rig checkout, which its worktrees share,
