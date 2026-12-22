@@ -174,7 +174,7 @@ pub fn putBack(c: *Checker, tree: Tree, undo: bool) Error!void {
     defer t.deinit(c);
     if (!undo or !t.rewritten()) return;
     if (sema.quiet_tree_count) std.debug.print("quiet-tree: taken back\n", .{});
-    try t.restore(c, false);
+    try t.restore(c);
 }
 
 const can_undo = sema.projection_can_be_off;

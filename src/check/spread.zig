@@ -116,9 +116,8 @@ pub fn rewritten(self: *const Spread) bool {
     return false;
 }
 
-/// Put the statement back as it stood. Its `+J`s stay whole from then on
-/// when `whole`; else a later check may spread them again.
-pub noinline fn restore(self: *Spread, c: *Checker, whole: bool) Error!void {
+/// Put the statement back as it stood. Its `+J`s stay whole from then on.
+pub noinline fn restore(self: *Spread, c: *Checker) Error!void {
     @branchHint(.cold);
     const ctx = c.ctx;
     const p = ctx.parser.?;
@@ -160,7 +159,7 @@ pub noinline fn restore(self: *Spread, c: *Checker, whole: bool) Error!void {
     for (self.symbols.keys(), self.symbols.values()) |id, was| ctx.symbols.items[id] = was;
     c.owned_done.shrinkRetainingCapacity(self.owned_done);
     c.maker_nodes.shrinkRetainingCapacity(self.maker_nodes);
-    if (whole) for (self.clones.items) |id| try c.clone_whole.put(ctx.allocator, id, {});
+    for (self.clones.items) |id| try c.clone_whole.put(ctx.allocator, id, {});
     if (facts.self_check) self.before.expect(.of(c, self.slot.*, self.before));
 }
 

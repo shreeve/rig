@@ -27,7 +27,7 @@ the `rig` to check with).
 
 ### Internal
 
-- A check run only to learn something (a closure tried before its call's types are known, a fallback's type) takes back the checker's own notes as it takes back its facts, and `RIG_QUIET_VERIFY=1`, in a self-checking build, panics where one leaves anything changed. No program's verdict changes.
+- A check run only to learn something (a closure tried before its call's types are known, a fallback's type) takes back the checker's own notes as it takes back its facts, and `RIG_QUIET_VERIFY=1`, in a self-checking build, panics where one leaves anything changed. No program's verdict changes. What such a check rewrites in the tree stays, and is now compared with what the check that is kept writes itself (`tools/emit-equal --quiet-tree`, `test/cli/quiet_tree.sh`).
 
 ## v0.7.7 (2026-12-22)
 
