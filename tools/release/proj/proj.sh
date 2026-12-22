@@ -6,7 +6,6 @@
 # ~/cpuq/worktrees/rg-proj-HEAD10/{base,head}, builds both (rig:build, -j8), then runs, each through Ripsaw:
 # Corpus (tools/proj-corpus), Traps, Join shapes, Examples and bench, Verify, zig.py, run.py. "dry" runs the
 # same steps on small slices (corpus -k 3, verify every 1000th row, zig.py and run.py on what 3 slices accepted).
-# Rule off (core and views-full with RIG_PROJECTION=0) is not here: tools/release/gates, rule-off.
 # Last line: "proj GREEN" or "proj RED: <gates>". Exit 0 GREEN, 1 RED, 2 setup.
 set -u
 BS=${1:?base sha}; HS=${2:?head sha}; MODE=${3:-full}
@@ -107,7 +106,9 @@ import json
 for l in open('$HR'):
     i, e = json.loads(l)
     if e == []: print(i)" > "$O/run/ids"
-  $R -l rig:proj -n $RN -t 60m -- python3 "$T/run.py" "$AL" "$O/run/ids" "$O/run/r" "$H" </dev/null > "$O/run.log" 2>&1
+  # 105 programs a pack, so a shard is one pack a mode: a third of the CPU time of run.py's 30, the same results.
+  # Each program still runs by itself, and a build error still names its row.
+  $R -l rig:proj -n $RN -t 60m -- env PACK=105 python3 "$T/run.py" "$AL" "$O/run/ids" "$O/run/r" "$H" </dev/null > "$O/run.log" 2>&1
   echo "exit $?" >> "$O/run.log"
   python3 "$HERE/runcmp.py" "$AL" "$O/run/r" > "$O/run.report" 2>&1 ) &
 wait

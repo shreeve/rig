@@ -2,6 +2,8 @@
 # Trig's full gate on the pin PR, with trig-unit's Rig under the name Trig's own clone has.
 [ -n "$PIN" ] || { echo "gate-merge: no pin PR (tools/release-gates start ... --pin PR)"; exit 2; }
 w=$HOME/cpuq/worktrees
-[ -x "$w/rig-${SHA:0:10}/bin/rig" ] || { echo "gate-merge: trig-unit left no Rig at $w/rig-${SHA:0:10}"; exit 1; }
+bash "$D/bin/run/wait-rig" || exit 1
 [ -e "$w/rig-${SHA:0:9}-trig" ] || ln -s "$w/rig-${SHA:0:10}" "$w/rig-${SHA:0:9}-trig"
+# The checker suite's driver, a test program, in 32 units: its one-unit build was most of this gate's 55 minutes.
+export TRIG_CHECKER_UNITS=32
 exec bash "$D/trig/tools/gate-merge" "pin-${SHA:0:9}" "$PIN_BRANCH" "$PIN"
