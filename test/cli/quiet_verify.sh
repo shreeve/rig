@@ -2,9 +2,12 @@
 # and the checker's own state as they were (`check/quiet.zig`): with
 # `RIG_QUIET_VERIFY=1` a self-checking build digests them before and after
 # each one, and panics where one is changed. Every 40th case of the
-# suite's behavior and reject programs, and two programs written for the
-# notes a quiet check writes: closures tried before their call's types are
-# known, with headers, chains, and matches in them.
+# suite's behavior and reject programs, and a program written for the notes
+# a quiet check writes: closures tried before their call's types are known,
+# with headers, chains, and matches in them. A note that stays on purpose
+# (`projected`) has a case of its own, whose message needs it:
+# reject/projection, "a generic call given a projected place: the error
+# offers a clone".
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
@@ -41,7 +44,7 @@ sub main()
   s = [r.name.len, 9].map(|y| [1, 2].filter(|+y, z| z < y).count()).sum()
   print(n, m, k, s)
 EOF2
-out=$(RIG_QUIET_VERIFY=1 rig run notes.rig 2>&1) || fail $? "notes.rig: $out"
+out=$(RIG_QUIET_VERIFY=1 "$RIG" run notes.rig 2>&1) || fail $? "notes.rig: $out"
 expect_eq "$out" "19 10 12 4" "notes.rig"
 
 n=0

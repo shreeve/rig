@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased (0.7.8)
 
+### Fixed
+
+- `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
+
 ### Internal
 
 - A check run only to learn something (a closure tried before its call's types are known, a fallback's type) takes back the checker's own notes as it takes back its facts, and `RIG_QUIET_VERIFY=1`, in a self-checking build, panics where one leaves anything changed. No program's verdict changes.
