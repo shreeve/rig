@@ -573,7 +573,16 @@ is on main, 0.7.5 and 0.7.4 too:
   no store is no longer excused by the store test: the empty set of
   stores passed it, so any wrapper error, even one in the wrapper's own
   signature, excused the copy (pre-existing; now `excused()`, checked
-  by `--self-test` in cli.generic_diff).
+  by `--self-test` in cli.generic_diff). That fix surfaced 42 copies
+  the empty set had hidden, and two more tool bugs: a store into `@`
+  never matched STORE, and a wrapper passed a by-value parameter
+  without `<`, so its only error was its own. With both fixed, 34
+  remain, each concrete-stricter and listed in test/oracle/generic-diff:
+  31 `pick` copies, which take a value read out of a holder as viewing
+  the holder, and 3 that check a `$plain(T)` branch a view instance
+  does not compile. Each runs sanitizer-clean at its view instance in
+  debug and release, or is refused as written at the caller and runs
+  clean in the safe order; none is a hole.
 - **Oracle gaps, listed as such** (`ref-gap` in test/oracle/differences):
   a01, a04, a06 and a14 are use-after-frees the oracle does not find.
 - **Documented conservatism.** A body that uses the method's result
