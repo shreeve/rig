@@ -97,7 +97,6 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
         .trial_take = self.expect.trial_take,
         .tentative = self.tentative != 0,
         .untyped = self.untyped_params != 0,
-        .never_before = self.never_gives,
     };
     var h = std.hash.Wyhash.init(0);
     std.hash.autoHash(&h, key);
@@ -108,7 +107,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
     if (memo.entries.get(hash)) |kept| if (std.meta.eql(kept.key, key) and std.mem.eql(TypeId, kept.given, given_params) and std.mem.eql(u64, kept.captures, captures)) {
         if (sema.closure_memo_verify) {
             const ty = try checkClosure(self, node, expected, given_params, fails);
-            var same = ty == kept.ty and self.ctx.diagnostics.items.len == 0 and self.never_gives == kept.never_after;
+            var same = ty == kept.ty and self.ctx.diagnostics.items.len == 0;
             for (sema.captureList(ir.Lambda.captures(node)), kept.capture_types, kept.capture_origins) |cap, cty, origin| {
                 const sym = self.ctx.symbols.items[self.ctx.symbolOf(sema.captureNameNode(cap).?).?];
                 same = same and sym.ty == cty and sym.origin == origin;
@@ -129,7 +128,6 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
             sym.origin = origin;
             try self.ctx.recordType(name_node, cty);
         }
-        self.never_gives = kept.never_after;
         return kept.ty;
     };
     const ty = try checkClosure(self, node, expected, given_params, fails);
@@ -145,7 +143,7 @@ pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_par
             cty.* = sym.ty;
             origin.* = sym.origin;
         }
-        try memo.entries.put(self.ctx.allocator, hash, .{ .key = key, .given = try a.dupe(TypeId, given_params), .captures = try a.dupe(u64, captures), .capture_types = capture_types, .capture_origins = capture_origins, .ty = ty, .never_after = self.never_gives });
+        try memo.entries.put(self.ctx.allocator, hash, .{ .key = key, .given = try a.dupe(TypeId, given_params), .captures = try a.dupe(u64, captures), .capture_types = capture_types, .capture_origins = capture_origins, .ty = ty });
     }
     return ty;
 }
@@ -372,7 +370,6 @@ fn checkClosure(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []c
         if (self.ctx.diagnostics.items.len == mark) try ViewCheck.keptViews(self, body, .returned);
     }
     ret = ExprCheck.canonical(self, ret);
-    const never = ret == self.t().noreturn_id or CompatCheck.lastStmt(body).isKind(.panic);
     if (ret == self.t().noreturn_id) ret = self.t().void_id;
     // A closure whose value is a write view it captured, of a value
     // that copies (`|!n| ... n`), gives that value, as a `-> Int`
@@ -385,7 +382,6 @@ fn checkClosure(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []c
     };
     ret = try reconcileReturns(self, sites.items, ret, ends_in_return, body);
     if (fails and !self.isPoison(ret) and self.ctx.types.get(ret) != .fallible) ret = try self.ctx.intern(.{ .fallible = .{ .ok = ret } });
-    self.never_gives = never;
 
     return self.ctx.intern(.{ .function = .{ .params = try self.ctx.dupeIds(params.items), .returns = ret, .is_sub = sema.returnsNothing(self.ctx, ret) } });
 }

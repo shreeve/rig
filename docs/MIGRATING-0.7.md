@@ -677,6 +677,41 @@ The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
 
+## `task.select` takes named arms alone (0.7.7)
+
+An arm that gives a function, a closure, a closure's view, or a
+function's name, is rejected. Each arm is named, and a `match` on the
+select's value runs the winner's body in the enclosing scope:
+
+| 0.7.6 | 0.7.7 |
+|---|---|
+| `x = task.select((!a).on_recv(\|v\| f(v)), (!b).on_send(<s, \|\| 0))!` | `x = match task.select(a: !a.on_recv(), b: !b.on_send(<s))!` with the arms `.a(v) => f(v)` and `.b => 0` |
+
+```sh
+python3 tools/migrate-select.py --dry-run src/   # what it would change
+python3 tools/migrate-select.py src/             # rewrite in place
+```
+
+It prints each file it changes, and `MANUAL path:line` with the reason
+for a select it leaves: a closure over several lines, a copy captured in
+(`|+k, v|`) that another arm names, a `catch` after the select, a select
+in an expression. Of those, move each closure's body into its `match`
+arm by hand; a capture goes, since the body reads the scope itself. A
+failure in a body (`f(v)!`) leaves the function that holds the `match`,
+where a `catch` after the old select caught it: put the `match` in a
+function of its own and `catch` its call. Nothing in std, the docs,
+examples, bench, Trig, or loco used the old arms.
+
+## An owner a value gives away is marked (0.7.7)
+
+An owner declared inside a value and named with no mark on the left of
+`??` or before `?`, or given by a `raw` block's last line, now needs
+`<` to move it or `+` to clone it; the error names both. 0.7.6 accepted
+it and could free what the result still used
+([advisory](advisories/2026-12-22-fallback-owner.md),
+[advisory](advisories/2026-12-22-raw-block-value.md)). Nothing in std,
+the examples, bench, or Trig changes.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

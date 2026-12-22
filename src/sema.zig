@@ -5272,7 +5272,7 @@ pub const SemContext = struct {
     /// that each function's own errors show beside the bound
     /// (`ModuleGraph.check`).
     pub fn onlyCopyBoundErrors(self: *const SemContext) bool {
-        if (!projection) return false;
+        if (!projection()) return false;
         var any = false;
         for (self.diagnostics.items, 0..) |d, i| {
             if (d.severity != .@"error" or d.lint) continue;
@@ -13878,9 +13878,9 @@ pub fn mayHoldView(ctx: *const SemContext, ty: TypeId) bool {
     return b.marked or b.string_view;
 }
 
-/// An arm of `task.select`: a receive, `!ch.on_recv()` (or the old
-/// `(!ch).on_recv(f)`), a send, `!ch.on_send(<v)` (or `(!ch).on_send(<v,
-/// f)`), a deadline, `time.after(ms: 50)`, or a task's end, `?t.on_end()`.
+/// An arm of `task.select`: a receive, `!ch.on_recv()`, a send,
+/// `!ch.on_send(<v)`, a deadline, `time.after(ms: 50)`, or a task's end,
+/// `?t.on_end()`.
 pub const SelectArm = enum { recv, send, after, end };
 
 /// The type of the value `task.select(name: arm, ...)` gives: an enum
@@ -16125,12 +16125,19 @@ pub fn maybeDropGlue(ctx: *const SemContext, ty: TypeId) bool {
     return !info.glue and info.holds_type_var;
 }
 
-/// An answer about a type that may hold a type parameter by value:
-/// `depends` when each instance answers for itself.
-/// The implicit read-view projection (`check/projection.zig`): on unless
-/// `RIG_PROJECTION=0` turns it off for the process (kept for one release,
-/// to compare and to bisect).
-pub var projection: bool = true;
+/// Whether the implicit read-view projection (`check/projection.zig`) is
+/// on: always, but in a self-check build (`-Dself-check=true`, which a
+/// debug build is by default), whose own checks turn it off
+/// (`RIG_SELF_CHECK_PROJECTION=0`) to compare the Zig, the frame accounts,
+/// and the `inline` decisions of a bare place with a projected one's
+/// (`tools/emit-equal`). In any other build this is `true` at compile
+/// time, so neither the off mode nor a switch for it is there
+/// (`test/plain_build.zig`, `tools/no-projection-switch`).
+pub inline fn projection() bool {
+    return if (comptime projection_can_be_off) !projection_off else true;
+}
+pub const projection_can_be_off = @import("build_options").self_check;
+pub var projection_off: if (projection_can_be_off) bool else void = if (projection_can_be_off) false else {};
 /// With the projection on, `RIG_PROJECTION_STATS=1` prints each written
 /// `?` it makes redundant (`Projection.noteWritten`): a count, no more.
 pub var projection_stats: bool = false;
@@ -16140,10 +16147,12 @@ pub var projection_stats: bool = false;
 pub var projection_verify: bool = false;
 /// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
 /// kept quiet check would answer (`Checker.ClosureMemo`), and prints a
-/// line for each: `same`, or `MISMATCH` where its type, diagnostics, or
-/// `never_gives` differ from the kept one.
+/// line for each: `same`, or `MISMATCH` where its type or diagnostics
+/// differ from the kept one.
 pub var closure_memo_verify: bool = false;
 
+/// An answer about a type that may hold a type parameter by value:
+/// `depends` when each instance answers for itself.
 pub const Answer = enum { no, yes, depends };
 
 /// Whether dropping a value of `ty` may run a user `drop` body: one of
