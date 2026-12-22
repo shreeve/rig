@@ -224,7 +224,11 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
                 try notes.err(self, pos, "bare use of `{s}` in {s} would copy the write view it holds; use `<{s}` to move it", .{ name, sink.text(), name });
             }
         },
-        .list => switch (types.hands(self, expr).kind) {
+        // A `raw` block's value is its last statement's, checked as any
+        // other (SPEC "raw").
+        .list => if (expr.isKind(.raw_block)) {
+            return checkNoImplicitCopy(self, ir.RawBlock.body(expr), sink, top_return);
+        } else switch (types.hands(self, expr).kind) {
             .place, .part_of_made => {
                 // `Enum.variant` is a new value, not a field.
                 if (namesType(self, ir.get(expr, .object))) return;

@@ -697,3 +697,30 @@ test "labeled loop tail gives a value", '''
     else
       8
     print(x)
+
+fail "raw block gives a field out", "14:5: `b.s` owns a `String`, which can't be copied out by `return`: write `+b.s` to clone it", errors: 1
+  # What a `raw` block gives is checked as any block's value is: a field
+  # of an owner stays where it is.
+  obj B
+    s: String
+
+  fun mb() -> B
+    B(s: String("a string long enough to live on the heap, not inline"))
+
+  fun f() -> String
+    b = mb()
+    print(b.s)
+    raw
+      b.s
+
+  sub main()
+    print(f())
+
+fail "raw block gives an owned fallback out", "4:5: `o` owns a `String?`, which can't be copied out by `return`: write `<o` to move it or `+o` to clone it", errors: 1
+  # And the left of `??` there is moved or cloned as written.
+  fun f(o: String?) -> String
+    raw
+      o ?? String("none")
+
+  sub main()
+    print(f(String("a string long enough to live on the heap, not inline")))
