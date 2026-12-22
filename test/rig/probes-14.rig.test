@@ -229,7 +229,7 @@ test "r3-s36-n24 needless view counter", "5 2"
   n += 1
   print(r, n)
 
-fail "r3-s36-n25 match value bare owner", "`match k` may give `a` or `b`: write `?a` and `?b` to view it"
+fail "r3-s36-n25 match value bare owner", "`match k` may give `a` or `b`: write `?match k` to view it"
   obj R
     n: Int
 
