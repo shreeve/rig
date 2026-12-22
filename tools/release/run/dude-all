@@ -1,0 +1,12 @@
+#!/bin/bash
+# `all` on a Mac, the oracle over Trig too (TRIG set). Swarm runs outside the pool.
+. "$HOME/Data/Ripsaw/env.sh"
+unset RIG_UNIT_LAUNCHER
+w=$HOME/Data/Ripsaw/work/release-${SHA:0:10}
+cd "$w/rig" || exit 2
+TRIG=$w/trig swarm test/rig.rip all -q
+rc=$?
+died=$(ls .swarm/died 2>/dev/null | tr '\n' ' ')
+[ -z "$died" ] || { mkdir -p "$D/dude-all.died" && cp -R .swarm/. "$D/dude-all.died/"; echo "died: $died(kept in $D/dude-all.died)"; rc=1; }
+echo "swarm exit $rc"
+exit $rc

@@ -1,0 +1,247 @@
+#!/bin/bash
+# tools/release-gates: every gate of a release (docs/internals/process/gates.md)
+# on one commit, on burst, pup, and dude, from one command on the Mac.
+#
+#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR] [--trig SHA] [--redo NAME]... [--afresh]
+#   tools/release-gates status SHA            one line a gate, then the verdict
+#   tools/release-gates wait SHA [-t HOURS]   poll each minute until all have ended (default 4)
+#   tools/release-gates clean SHA             remove what the gates left on the hosts
+#
+# SHA is the release commit, whole, on GitHub's BRANCH; --base the last
+# release's tag, for the projection gates; --pin Trig's pin PR, whose
+# tools/rig-pin is SHA (without it gate-merge and pup-suites are RED);
+# --trig the commit of Trig to test with (Trig's main when not given).
+#
+# `start` refuses when a Rig or Trig suite or gate driver is live or waiting
+# on a host, when a release holds one, or when a host does not answer.
+# Another project's jobs never stop it: they are printed and kept in
+# `others`. It then copies tools/release/ to ~/gate-logs/release/SHA10 on
+# each host and starts a driver there that holds the host's lock
+# (~/gate-logs/release/LOCK, which tools/burst-core honours) and runs its
+# gates (tools/release/gates). The Mac only polls, so a dropped link
+# stops nothing and is never a verdict. `start` on the same SHA again runs
+# what has no exit status yet; a gate that is RED runs again only when
+# --redo names it. The first start records its inputs on each host (the
+# branch, the base, the pin PR and its head, Trig's commit), and a later
+# one with others is refused, so no result outlives what it was run on;
+# --afresh sets the old results aside (SHA10.TIME) and runs every gate.
+#
+# A gate is GREEN when it exited 0, printed its own green line, and ran at
+# least as much as its floor. The verdict is `RELEASE GATES PASS` (exit 0)
+# only when every line of tools/release/gates has exactly one GREEN row,
+# from its own host, on every host the same table and the same inputs;
+# else `NOT A RELEASE PASS` with the names (exit 1; 2 is a refusal).
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+ROOT=gate-logs/release   # under the home folder of each host
+rows() { sed -E '/^#/d; /^[[:space:]]*$/d; s/ \| /|/g' "$here/release/gates"; }
+HOSTS=$(rows | awk -F'|' '$2 != "hand" && !seen[$2]++ {print $2}')
+say() { echo "release-gates: $*"; }
+die() { say "$*" >&2; exit 2; }
+on() { # HOST SCRIPT [ARG...]: SCRIPT there with bash (the login shells are zsh)
+  local h=$1 s=$2; shift 2
+  [ "$h" = dude ] && h=dude.local
+  ${RELEASE_SSH:-ssh -o ConnectTimeout=20} "$h" "bash -c $(printf %q "$s") _ $(printf '%q ' "$@")"
+}
+
+# What is live on a host: `RIG ...` lines (a Rig or Trig suite or driver) and `OTHER ...` lines.
+LIVE='
+export PATH=$HOME/.local/bin:$HOME/Data/Ripsaw/tools/bin:$PATH
+# With no pool running it prints {\"running\": false, ...} and no jobs. Printing nothing is a failure, so busy.
+ripsaw status --json 2>/dev/null | python3 -c "
+import json, sys
+t = json.load(sys.stdin)
+for j in t[\"jobs\"] if t[\"running\"] else []:
+    n = j[\"waiting\"] + j[\"running\"]
+    if n: print(\"RIG\" if j[\"label\"].split(\":\")[0] in (\"rig\", \"trig\") else \"OTHER\", j[\"label\"], \"run\", j[\"id\"], n, \"live or waiting\")" || echo "RIG could not read ripsaw status"
+ps -ww -eo pid=,args= | grep -E "^ *[0-9]+ ([^ ]*/)?(bash|sh|bun|rip) .*(burst-core|gate-rig|gate-merge|gate-burst|release-check|swarm(\.rip)? .*(rig|trig)\.rip|-s (--bisect )?[0-9a-f]{40}( |$))" | grep -v "bash -c" | cut -c1-160 | sed "s/^ */RIG driver PID /"
+if [ -f "$HOME/$1/LOCK" ]; then
+  read -r sha pid dir <"$HOME/$1/LOCK"
+  if ps -ww -o args= -p "$pid" 2>/dev/null | grep -qF "driver run $dir"; then echo "RIG a release holds this host: $sha (driver $pid)"
+  else echo "RIG a release lock with a dead driver: $sha (driver $pid). To clear it: rm ~/$1/LOCK (on this host)"; fi
+fi
+exit 0'
+
+# Is the driver of this SHA live on the host? Prints "live" or "idle".
+MINE='
+d=$HOME/$1; p=$(cat "$d/driver.pid" 2>/dev/null)
+if [ -n "$p" ] && ps -ww -o args= -p "$p" 2>/dev/null | grep -qF "driver run $d"; then echo live; else echo idle; fi'
+
+# The inputs a host's results were run on; "none recorded" for results without them.
+INPUTS='
+d=$HOME/$1; if [ -f "$d/inputs" ]; then cat "$d/inputs"; elif ls "$d"/*.rc >/dev/null 2>&1; then echo "none recorded"; fi'
+
+# The old results of a SHA, set aside. trig-unit removes only a Rig it made, so its mark stays.
+ASIDE='
+d=$HOME/$1; [ -d "$d" ] || exit 0
+old=$d.$(date +%Y%m%d-%H%M%S); mv "$d" "$old" && mkdir "$d" || exit 1
+if [ -f "$old/made-rig" ]; then touch "$d/made-rig"; fi
+echo "the old results are in ~/${old#$HOME/}"'
+
+launch() { # HOST TAR
+  on "$1" '
+    set -e
+    d=$HOME/$1; mkdir -p "$d"; cd "$d"; rm -rf bin; tar -xzf -
+    for n in $2; do [ "$n" = - ] || rm -f "$n.rc" "$n.start" "$n.end"; done
+    python3 -c "
+import subprocess, sys
+subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL, stdout=open(\"driver.log\", \"a\"), stderr=subprocess.STDOUT)" bash "$d/bin/driver" run "$d"
+    sleep 1; tail -3 driver.log' "$ROOT/$S10" "${REDO:--}" <"$2"
+}
+
+start() {
+  local h t out was bad=0 pin inputs afresh=
+  PIN= PIN_BRANCH= PIN_SHA= BASE= REDO= TRIG_SHA=
+  BRANCH=${1:-}; [ -n "$BRANCH" ] || die "start SHA BRANCH --base vX.Y.Z [--pin PR]"; shift
+  while [ $# -gt 0 ]; do
+    case $1 in
+    --afresh) afresh=1; shift; continue ;;
+    --trig) TRIG_SHA=${2:?} ;;
+    --pin) PIN=${2:?} ;;
+    --base) BASE=${2:?} ;;
+    --redo) grep -qE "^$2 \|" "$here/release/gates" || die "no gate is named $2"; REDO="$REDO $2" ;;
+    *) die "unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [ -n "$BASE" ] || die "give the last release, --base vX.Y.Z (the projection gates compare with it)"
+  [ "$(gh api "repos/shreeve/rig/commits/$SHA" -q .sha 2>/dev/null)" = "$SHA" ] || die "$SHA is not on GitHub: push it first"
+  BASE_SHA=$(gh api "repos/shreeve/rig/commits/$BASE" -q .sha 2>/dev/null) || die "no $BASE on GitHub"
+  TRIG_SHA=$(gh api "repos/shreeve/trig/commits/${TRIG_SHA:-main}" -q .sha) || die "cannot read Trig's commit"
+  if [ -n "$PIN" ]; then
+    read -r PIN_BRANCH PIN_SHA < <(gh pr view "$PIN" --repo shreeve/trig --json headRefName,headRefOid -q '.headRefName + " " + .headRefOid')
+    pin=$(gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/trig/contents/tools/rig-pin?ref=$PIN_SHA" | tr -d '[:space:]')
+    [ "$pin" = "$SHA" ] || die "Trig PR $PIN pins ${pin:-nothing}, not $SHA"
+  else
+    say "no --pin: gate-merge and pup-suites will be RED"
+  fi
+
+  inputs="branch $BRANCH; base $BASE $BASE_SHA; pin PR ${PIN:-none} $PIN_SHA; Trig $TRIG_SHA"
+
+  # Every host is asked before anything starts on one.
+  t=$(mktemp -d); trap 'rm -rf -- "${t:?}"' EXIT
+  local todo=
+  for h in $HOSTS; do
+    out=$(on "$h" "$MINE" "$ROOT/$S10") || { say "$h does not answer (burst: ~/Data/Code/runbooks/host-gcp-burst/start)"; bad=1; continue; }
+    was=$(on "$h" "$INPUTS" "$ROOT/$S10") || { say "$h does not answer"; bad=1; continue; }
+    if [ -n "$was" ] && [ "$was" != "$inputs" ] && [ -z "$afresh" ]; then
+      say "$h has results of this SHA on other inputs; --afresh sets them aside and runs every gate"
+      say "  there: $was"; say "  now:   $inputs"; bad=1; continue
+    fi
+    if [ "$out" = live ] && [ -n "$afresh" ]; then say "$h: this release's driver is running; --afresh must wait for its end"; bad=1; continue; fi
+    if [ "$out" = live ]; then say "$h: this release's driver is running; left alone"; continue; fi
+    out=$(on "$h" "$LIVE" "$ROOT") || { say "$h does not answer"; bad=1; continue; }
+    grep '^OTHER' <<<"$out" | sed "s/^OTHER/$h: another project's job (not in the way):/" | tee -a "$t/others"
+    if grep -q '^RIG' <<<"$out"; then grep '^RIG' <<<"$out" | sed "s/^RIG/$h is busy:/"; bad=1; fi
+    todo="$todo $h"
+  done
+  [ $bad = 0 ] || die "not started: nothing was launched"
+
+  if [ -n "$afresh" ]; then
+    clean
+    for h in $todo; do out=$(on "$h" "$ASIDE" "$ROOT/$S10") || die "$h: the old results could not be set aside"; say "$h: ${out:-no old results}"; done
+  fi
+
+  # What each host gets: this folder, burst-core as the commit has it, Trig's tools, the Rust loc.
+  mkdir -p "$t/s/bin"; cp -R "$here/release/." "$t/s/bin/"
+  gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/rig/contents/tools/burst-core?ref=$SHA" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
+  cp "$t/others" "$t/s/others"; echo "$inputs" >"$t/s/inputs"
+  for h in $todo; do
+    { printf '%s=%q\n' HOST "$h"; for v in SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE_SHA TRIG_SHA; do printf '%s=%q\n' "$v" "${!v}"; done
+      echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'; } >"$t/s/env"
+    rm -rf -- "${t:?}/s/trig" "${t:?}/s/loc"
+    case $h in
+    burst) mkdir "$t/s/trig"; gh api "repos/shreeve/trig/tarball/$TRIG_SHA" >"$t/trig.tgz" && mkdir -p "$t/trig" && tar -xzf "$t/trig.tgz" -C "$t/trig" --strip-components 1 && cp -R "$t/trig/tools" "$t/s/trig/" || die "cannot fetch Trig's tools" ;;
+    dude) cp "${LOC:-$HOME/Data/Code/loc/target/release/loc}" "$t/s/loc" || die "no Rust loc (LOC)" ;;
+    esac
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "$t/$h.tgz" -C "$t/s" .
+    launch "$h" "$t/$h.tgz" || { say "$h: the driver did not start; run this start again"; bad=1; continue; }
+    say "$h: driver started (~/$ROOT/$S10)"
+  done
+  [ $bad = 0 ] || exit 2
+}
+
+# Each gate of the table: its line, and into $NOT what keeps this from a pass; $GOING when a gate may still end.
+# The table decides, not what the hosts print: a gate with no row, two rows, or another host's is not GREEN, and
+# a host whose table or inputs are not this one's is no pass.
+STATUS='
+d=$HOME/$1; [ -d "$d/bin" ] || { echo NONE; exit 0; }
+echo "TABLE $(cksum <"$d/bin/gates")"; echo "INPUTS $(cat "$d/inputs" 2>/dev/null)"
+bash "$d/bin/driver" status "$d"'
+status() {
+  local h out got= n host rest state secs count why k in mine
+  NOT= GOING=0 INPUT=
+  mine=$(cksum <"$here/release/gates")
+  for h in $HOSTS; do
+    out=$(on "$h" "$STATUS" "$ROOT/$S10") || { say "$h does not answer: no verdict from it yet"; NOT="$NOT $h"; GOING=1; continue; }
+    [ "$out" != NONE ] || continue
+    [ "$(sed -n 's/^TABLE //p' <<<"$out")" = "$mine" ] || { say "$h ran another tools/release/gates than this one"; NOT="$NOT $h:table"; }
+    in=$(sed -n 's/^INPUTS //p' <<<"$out")
+    if [ -z "$in" ]; then say "$h recorded no inputs"; NOT="$NOT $h:inputs"
+    elif [ "${INPUT:=$in}" != "$in" ]; then say "$h ran on other inputs: $in"; NOT="$NOT $h:inputs"; fi
+    got="$got$(sed -E "/^(TABLE|INPUTS) /d; /^$/d; s/^/$h|/" <<<"$out")
+"
+  done
+  while IFS='|' read -r n host rest; do
+    k=$(awk -F'|' -v h="$host" -v n="$n" '$1 == h && $2 == n' <<<"$got" | grep -c .)
+    if [ "$host" = hand ]; then state="NOT RUN" secs=0 count= why="by hand: gates.md says how"
+    elif [ "$k" = 0 ]; then state="NOT RUN" secs=0 count= why="$host has no row for it"
+    elif [ "$k" != 1 ]; then state=REPEATED secs=0 count= why="$host printed $k rows for it"
+    else IFS='|' read -r state secs count why < <(awk -F'|' -v OFS='|' -v h="$host" -v n="$n" '$1 == h && $2 == n {print $3, $4, $5, $6}' <<<"$got"); fi
+    printf '%-14s %-5s %-8s %4d min  %s\n' "$n" "$host" "$state" $((secs / 60)) "${count:+ran $count  }$why"
+    case $state in GREEN) ;; running | waiting) NOT="$NOT $n"; GOING=1 ;; *) NOT="$NOT $n" ;; esac
+  done < <(rows)
+  while IFS='|' read -r h n rest; do
+    [ -n "$n" ] || continue
+    rows | awk -F'|' -v h="$h" -v n="$n" '$1 == n && $2 == h {f = 1} END {exit !f}' ||
+      { say "$h printed a gate that is not its own here: $n"; NOT="$NOT $n@$h"; }
+  done <<<"$got"
+  k=$(rows | cut -d'|' -f1 | sort | uniq -d | tr '\n' ' ')
+  [ -z "$k" ] || { say "tools/release/gates names a gate twice: $k"; NOT="$NOT $k"; }
+  [ -n "$(rows)" ] || { say "tools/release/gates names no gate"; NOT="$NOT table"; }
+}
+verdict() {
+  echo "on: ${INPUT:-no recorded inputs}"
+  if [ -n "$NOT" ]; then echo "NOT A RELEASE PASS $SHA:$NOT"; return 1; fi
+  echo "RELEASE GATES PASS $SHA"
+  echo "still for a person, before the tag: Trig's sign-off, and reading the judge diffs (burst: ~/cpuq/worktrees/rg-proj-$S10/out/)"
+}
+
+CLEAN_burst='
+d=$HOME/cpuq/worktrees; p=$d/rg-proj-$2
+if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi
+ls "$d"'
+CLEAN_pup='
+w=$HOME/$1/pin-${2:0:9}
+if [ -d "$w" ]; then git -C "$HOME/Data/Code/trig" worktree remove --force "$w"; fi'
+CLEAN_dude='
+r=$HOME/Data/Ripsaw; w=$r/work/release-$2
+for x in rig bench; do if [ -d "$w/$x" ]; then git -C "$r/src/rig" worktree remove --force "$w/$x"; fi; done
+if [ -d "$w/trig" ]; then git -C "$r/src/trig" worktree remove --force "$w/trig"; fi
+if [ -d "$w" ]; then rm -rf -- "${w:?}"; fi'
+clean() { # the logs stay; Trig keeps its own ~/cpuq/worktrees/rig-SHA10 while it pins this Rig
+  local h v
+  for h in $HOSTS; do
+    [ "$(on "$h" "$MINE" "$ROOT/$S10")" = idle ] || { say "$h: its driver is running, or it does not answer; not cleaned"; continue; }
+    v=CLEAN_$h; on "$h" "${!v}" "$ROOT/$S10" "$S10" && say "$h: cleaned (logs stay in ~/$ROOT/$S10)"
+  done
+}
+
+cmd=${1:-} SHA=${2:-}
+[[ $SHA =~ ^[0-9a-f]{40}$ ]] || die "usage: tools/release-gates start|status|wait|clean FULL_SHA ..."
+S10=${SHA:0:10}; shift 2
+case $cmd in
+start) start "$@" ;;
+status) status; verdict ;;
+wait)
+  hours=4; [ "${1:-}" = -t ] && hours=${2:?}
+  end=$(($(date +%s) + hours * 3600))
+  while :; do
+    out=$(mktemp); status >"$out"
+    [ $GOING = 1 ] && [ "$(date +%s)" -lt $end ] || break
+    rm -f "$out"; sleep "${RELEASE_WAIT:-60}"
+  done
+  cat "$out"; rm -f "$out"; verdict ;;
+clean) clean ;;
+*) die "usage: tools/release-gates start|status|wait|clean FULL_SHA ..." ;;
+esac

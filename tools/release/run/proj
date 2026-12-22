@@ -1,0 +1,5 @@
+#!/bin/bash
+# The projection gates, the last release against this commit.
+d=$HOME/cpuq/worktrees/rg-proj-${SHA:0:10}
+mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$d/bin/" || exit 2
+exec bash "$d/bin/proj.sh" "$BASE" "$SHA" full

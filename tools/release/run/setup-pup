@@ -1,0 +1,22 @@
+#!/bin/bash
+# Trig at the pin PR's head, in a worktree of pup's own clone, and stand-ins for ssh and rsync: Trig's tools/pup
+# and tools/pup-rig drive pup from the Mac, and here they run on pup itself, so a dropped link stops nothing.
+set -eu
+[ -n "$PIN" ] || exit 0
+t=$HOME/Data/Code/trig w=$D/pin-${SHA:0:9}
+git -C "$t" fetch -q origin "$PIN_SHA"
+[ -d "$w" ] || git -C "$t" worktree add -q --detach "$w" "$PIN_SHA"
+[ "$(git -C "$w" rev-parse HEAD)" = "$PIN_SHA" ] || { echo "$w is not at $PIN_SHA"; exit 1; }
+mkdir -p "$D/shim"
+cat >"$D/shim/ssh" <<'SH'
+#!/bin/bash
+[ "$1" = pup ] || exec /usr/bin/ssh "$@"
+shift
+exec "$SHELL" -c "$*"
+SH
+cat >"$D/shim/rsync" <<'SH'
+#!/bin/bash
+a=(); for x in "$@"; do a+=("${x#pup:}"); done
+exec /usr/bin/rsync "${a[@]}"
+SH
+chmod +x "$D/shim/ssh" "$D/shim/rsync"

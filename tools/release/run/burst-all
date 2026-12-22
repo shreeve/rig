@@ -1,0 +1,3 @@
+#!/bin/bash
+# Core, the matrix, views-full: burst-core as the release commit has it, every build cold.
+RIG_RELEASE=$SHA RIG_GATE_CACHE= exec bash "$D/bin/burst-core" "$SHA" all
