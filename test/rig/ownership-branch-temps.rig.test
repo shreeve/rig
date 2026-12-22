@@ -99,6 +99,11 @@ fail "branch temporaries, one holding another", "a view of the temporary `mk(1)`
   fun mkp(v: ?String) -> P from v
     P(v: v)
 
+  fun hold_plain(p: ?P) -> K from p
+    k = mkk()
+    !k.vs.push(p)
+    k
+
   fun hold(v: ?String) -> H from v
     h = mkh()
     !h.vs.push(v)
@@ -340,6 +345,11 @@ fail "branch temporaries, a view of what moves or changes later", "cannot move `
   fun mkp(v: ?String) -> P from v
     P(v: v)
 
+  fun hold_plain(p: ?P) -> K from p
+    k = mkk()
+    !k.vs.push(p)
+    k
+
   fun hold(v: ?String) -> H from v
     h = mkh()
     !h.vs.push(v)
@@ -501,6 +511,11 @@ fail "branch temporaries, a view of a name the part binds", "`v` is dropped here
   fun mkp(v: ?String) -> P from v
     P(v: v)
 
+  fun hold_plain(p: ?P) -> K from p
+    k = mkk()
+    !k.vs.push(p)
+    k
+
   fun hold(v: ?String) -> H from v
     h = mkh()
     !h.vs.push(v)
@@ -628,6 +643,11 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
 
   fun mkp(v: ?String) -> P from v
     P(v: v)
+
+  fun hold_plain(p: ?P) -> K from p
+    k = mkk()
+    !k.vs.push(p)
+    k
 
   fun hold(v: ?String) -> H from v
     h = mkh()
@@ -757,12 +777,20 @@ test "branch temporaries, what they may hold", release: true, '''
   holds t18
   drop 18
   18 t18
+  true
+  holds a name
+  1
+  holds a name
+  1
+  holds made
   1
   holds t12
   drop 12
 '''
   # Nothing goes before the holder's last use: its type has no `drop`
-  # body, it is dropped first, or what it views lives on.
+  # body, it is dropped first, or what it views lives on. What each
+  # `drop` body reads is printed, so a view of storage that has ended,
+  # which the sanitizer does not report, shows (`plain_viewed`).
   # oracle: no_drop_body accept
   # oracle: holder_made_last accept
   # oracle: one_side accept
@@ -775,6 +803,7 @@ test "branch temporaries, what they may hold", release: true, '''
   # oracle: named_before accept
   # oracle: joined accept
   # oracle: in_a_block accept
+  # oracle: plain_viewed accept
   # oracle: nested_handler accept
 
   error E
@@ -836,6 +865,11 @@ test "branch temporaries, what they may hold", release: true, '''
 
   fun mkp(v: ?String) -> P from v
     P(v: v)
+
+  fun hold_plain(p: ?P) -> K from p
+    k = mkk()
+    !k.vs.push(p)
+    k
 
   fun hold(v: ?String) -> H from v
     h = mkh()
@@ -961,6 +995,12 @@ test "branch temporaries, what they may hold", release: true, '''
       x.t
     print(eat(<x), c)
 
+  sub plain_viewed(k: Int)
+    p = mkp("a name")
+    print(yes(k) and !mkk().keep(?p) > 0)
+    print(opt(-k) ?? !mkk().keep(?p))
+    print((hold_plain(?mkp("made")).vs.len if yes(k) else 0))
+
   sub nested_handler(k: Int)
     print((res(-k) catch (hold(?mk(12).t) if yes(k) else hold(?mk(13).t)).vs.len))
 
@@ -976,4 +1016,5 @@ test "branch temporaries, what they may hold", release: true, '''
   print(named_before(1) catch -1)
   joined(1)
   in_a_block(1)
+  plain_viewed(1)
   nested_handler(1)

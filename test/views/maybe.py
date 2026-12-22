@@ -4,7 +4,8 @@
 rows(): gen.py's row shape. The verdict is from CORE: a temporary drops where its statement ends, the last made first (section 3),
 wherever in the statement it was made, and its `drop` body is a last use of what it views (sentence 6).
 want OWN: the `drop` body would read a value dropped, moved, or changed before it. OK: nothing the temporary views goes first, or
-its type has no `drop` body, or it kept no view."""
+its type has no `drop` body, or it kept no view. Each `drop` body checks what it reads and stops the program if it is not what was put there:
+the sanitizer reports what was freed, not a view of plain data whose storage has ended."""
 import json, sys
 HEAD = '''error E
   bad
@@ -29,6 +30,7 @@ obj H
   drop(!@)
     for v in ?@vs
       print("holds", v)
+      sound(v)
 
 obj N
   vs: List[?String]
@@ -43,9 +45,11 @@ obj W
 
   drop(!@)
     print("views", @v)
+    sound(@v)
 
 obj P
   v: ?String
+  n: Int
 
 obj K
   vs: List[?P]
@@ -56,10 +60,25 @@ obj K
 
   drop(!@)
     for v in ?@vs
-      print("holds", v.v)
+      whole(v)
+
+obj Q
+  p: ?P
+  n: Int
+
+  drop(!@)
+    whole(@p)
+
+sub sound(v: ?String)
+  # What the family's texts share: a view of a slot that has ended reads what is there, and nothing else stops the program.
+  panic("read what is gone") if v.len < 30 or not v.starts_with("a ")
+
+sub whole(p: ?P)
+  panic("read what is gone") if p.n != 41
+  print("holds", p.v)
 
 fun mk(n: Int) -> T
-  T(t: String("a text long enough for the heap {n}"), n: n)
+  T(t: String(`a text long enough for the heap {n}`), n: n)
 
 fun mkh() -> H
   H(vs: List[?String]())
@@ -74,7 +93,10 @@ fun mkk() -> K
   K(vs: List[?P]())
 
 fun mkp(v: ?String) -> P from v
-  P(v: v)
+  P(v: v, n: 41)
+
+fun mkq(p: ?P) -> Q from p
+  Q(p: p, n: 3)
 
 fun yes(n: Int) -> Bool
   n > 0
@@ -101,7 +123,7 @@ fun optt(n: Int) -> T?
   mk(n)
 
 fun change(t: !T) -> Int
-  t.t = String("another text, long enough for the heap")
+  t.t = String("a newer text, long enough for the heap")
   t.n
 
 '''
@@ -114,7 +136,7 @@ fun tell(e: ?Told) -> Int
     .told(why) => why.len
 
 fun rest(n: Int) -> Int!Told
-  return Told.told(why: String("a reason long enough for the heap {n}")) if n < 0
+  return Told.told(why: String(`a reason long enough for the heap {n}`)) if n < 0
   n
 
 '''
@@ -129,6 +151,8 @@ MAKE = {
  'plain': ('!mkk().keep(?mkp("p"))', False, True),       # what it views has nothing to drop, and its slot ends all the same
  'joined': ('mkw(?(optt(m) ?? mk(1)).t).n', False, False), # one of two made values, dropped after the holder
  'joinedold': ('!mkh().keep(?(optt(m) ?? mk(1)).t)', False, True),
+ 'plainlast': ('mkq(?mkp("p")).n', False, False),        # the same, viewed by one made last
+ 'plainold': ('!mkk().keep(?z)', False, False),         # and one of a name, which lives on
  'x': ('!mkh().keep(?x.t)', True, False),
  'xpick': ('(!mkh() if yes(k) else !mkh()).keep(?x.t)', True, False),
  'xmade': ('mkw(?x.t).n', True, False),
@@ -168,6 +192,7 @@ for name, sigil in (('v', '?'), ('c', '+')):
     STMT[name + 'loop'] = f'y = mk(8)\nr = {sigil}loop\n  break seen(P, ?y.t)\nprint(r)'
 def ind(s, n=1): return ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def program(st, sn):
+    if '?z' in st: st = 'z = mkp("p")\n' + st.replace('?x|', '?x, ?z|')
     return HEAD + (TOLD if 'rest(' in st else '') + (SEEN if 'seen(' in st else '') + 'fun bit(b: Bool) -> Int\n  return 1 if b\n  0\n\n' + f'fun go(k: Int, m: Int) -> Int!\n  x = mk(7)\n' + ind(st) + ('' if sn in ('return', 'last') else '  9\n') + '\nsub main()\n  print(go(2, -1) catch -5)\n'
 def rows():
     r = []

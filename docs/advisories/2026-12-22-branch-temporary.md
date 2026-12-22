@@ -1,4 +1,4 @@
-# Safety advisory: a temporary made in a part that runs only sometimes can read freed memory
+# Safety advisory: a temporary's `drop` body can read memory that is no longer valid
 
 **Published:** 2026-12-22. **Affects:** Rig 0.3.0 (the oldest tested) through 0.7.7. **Fixed
 in:** 0.7.8. **Severity:** memory safety. An accepted program can read memory
@@ -8,9 +8,12 @@ that is no longer valid.
 
 A value made and used within a statement is dropped where the statement ends,
 the last made first (CORE §3). Its `drop` body may read what it views, so what
-it views must last until then. The compiler checked that in a statement's
-plain parts, but forgot the views of a temporary made in a part that runs only
-sometimes.
+it views must last until then. In two places the compiler did not check that:
+
+- for a temporary made in a part of a statement that runs only sometimes, whose
+  views it forgot where the part ends;
+- for a temporary in the last value of a function or a closure, where what it
+  views has nothing to drop.
 
 Below, `!mkh().keep(v)` makes an object, stores the view `v` in it, and
 the object's `drop` body reads that view.
@@ -20,21 +23,27 @@ print(yes(k) and !mkh().keep(?mk(1).t) > 0)            # `mk(1)` is dropped befo
 print(o ?? !mkh().keep(?x.t), eat(<x))                 # `x` is moved while `mkh()` views it
 print(o ?? !mkh().keep(?x.t), change(!x))              # or changed
 print(!mkh().keep(?v.t) if first() as v else 0)        # `v` ends with the part, `mkh()` later
+
+fun last() -> Int
+  both(!mkk().keep(?mkp(3)), 0)                        # `mkp(3)`, plain data, ends before `mkk()`
 ```
 
 - **Affected parts:** the right side of `and`, `or`, and `??`; either value of a
   one-line `if`, with or without `as`; a one-line `catch` handler, whose error
   can also be what is viewed. In any statement.
-- **One form with no such part:** the last value of a function or a closure,
-  whose temporary keeps a view of a younger one that has nothing to drop
-  (`both(!mkk().keep(?mkp("p")), 0)`).
+- **The last value of a function or a closure**, with no such part: affected
+  where the viewed temporary has nothing to drop.
 - **Affected values:** one whose `drop` body reads a view it holds: stored
   through a method or function whose signature says `keeps`, or, where the
   part binds a name (`if ... as v`, `catch |err|`), also a call's result
   (`hold(?v.t)`). Lists, Maps, optionals, boxes, and shared handles of such a value too.
 - **What happens:** the `drop` body reads a value that was moved, changed,
-  or freed, or, for a viewed value with nothing to drop, one whose storage has
-  ended. The sanitizer stops the program ("use of freed memory").
+  or freed. With the sanitizer on, a read of freed memory stops the program.
+- **Where the sanitizer does not help:** a viewed value with nothing to drop
+  (plain data, as `mkp(3)` above) is not freed; its storage ends. The `drop`
+  body then reads whatever is in that storage, and the sanitizer does not report it:
+  the program goes on with wrong values. This is every case of the last-value
+  form, and the first form where what is viewed is plain data.
 
 ## Not affected
 
@@ -68,7 +77,8 @@ Until then, write those forms yourself.
 
 By reviewing a change to how the compiler orders temporaries, with the sanitizer on.
 More than 9,000 generated programs then covered the parts, statements, and
-holders, each accepted one run with the sanitizer. The reference ownership
+holders. Each accepted one ran with the sanitizer on, and its `drop` bodies
+check the values they read. The reference ownership
 checker rejected all but one form (the names a part binds), and was corrected
 for that one.
 
