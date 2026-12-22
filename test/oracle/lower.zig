@@ -583,8 +583,10 @@ const Lowerer = struct {
     /// its var, and the region of the statement that reads it.
     read_leaves: std.AutoHashMapUnmanaged(VarId, usize) = .empty,
     /// While lowering a value block's last value, through the branches
-    /// of `if`s in tail position: the block's region. A bare binding of
-    /// that block or a deeper one leaves with the value.
+    /// of `if`s in tail position and what `e!` and `e?` give of one: the
+    /// block's region. A bare binding of that block or a deeper one
+    /// leaves with the value. What a branch only reads or calls on the
+    /// way (a condition, a subject, an argument) is no last value.
     tail_floor: ?usize = null,
     /// While a header finds the place its subject names in a value it
     /// made: that value's node, and the var holding it.
@@ -634,6 +636,12 @@ const Lowerer = struct {
     module: ?*const lib.modules.Module = null,
     /// The result type the function or closure declares.
     ret_ty: ?TypeId = null,
+    /// While lowering a value the function returns: the result declared
+    /// in its place, `ret_ty` or, of several, its part.
+    ret_part: ?TypeId = null,
+    /// The type parameters the function declares that nothing says copy
+    /// (`uncopiedParams`).
+    uncopied: []const sema.SymbolId = &.{},
     /// While a destructure binds a target: the var holding its result,
     /// which the target's `(result_part)` names.
     part: ?VarId = null,
@@ -657,6 +665,9 @@ const Lowerer = struct {
             self.ret_ty = self.declaredReturn(ir.get(decl, .name));
         };
         if ((kind == .fun or kind == .sub) and ir.get(decl, .name) == .src) {
+            if (ir.get(decl, .tparams) != .nil) if (self.declaredType(ir.get(decl, .name))) |f| {
+                self.uncopied = try self.uncopiedParams(f);
+            };
             // What a call of it keeps of its view parameters (Core s7).
             self.f.keeps_named = declaredKeeps(self.ctx, ir.get(decl, .name).src.pos) orelse 0;
             for (self.f.params.items, 0..) |p, i| {
@@ -717,6 +728,11 @@ const Lowerer = struct {
 
     /// The result type of the function or method named at `name`.
     fn declaredReturn(self: *Lowerer, name: Sexp) ?TypeId {
+        return if (self.declaredType(name)) |f| f.returns else null;
+    }
+
+    /// The type of the function or method `name` declares.
+    fn declaredType(self: *Lowerer, name: Sexp) ?sema.FunctionType {
         const pos = name.src.pos;
         const fn_ty = if (self.ctx.symbolOf(name)) |id| self.ctx.symbols.items[id].ty else method: {
             for (self.ctx.symbols.items) |sym| {
@@ -725,7 +741,7 @@ const Lowerer = struct {
             return null;
         };
         return switch (self.ctx.types.get(fn_ty)) {
-            .function => |f| f.returns,
+            .function => |f| f,
             else => null,
         };
     }
@@ -767,6 +783,12 @@ const Lowerer = struct {
         if (self.for_use.contains(x)) return null;
         const ty = try self.typeOf(e);
         if ((try self.kinds.of(ty)).holds_views) return null;
+        return self.viewUnder(declared, ty);
+    }
+
+    /// The read view of a `ty` that `declared` is, alone or in an optional
+    /// or a fallible; else null.
+    fn viewUnder(self: *Lowerer, declared: TypeId, ty: TypeId) ?TypeId {
         var w = declared;
         while (true) switch (self.ctx.types.get(w)) {
             .optional => |inner| w = inner,
@@ -776,6 +798,16 @@ const Lowerer = struct {
         return switch (self.ctx.types.get(w)) {
             .read_view => |inner| if (inner == ty) w else null,
             else => null,
+        };
+    }
+
+    /// Whether `ty` is a view, alone or in an optional or a fallible.
+    fn isViewUnder(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .optional => |inner| self.isViewUnder(inner),
+            .fallible => |f| self.isViewUnder(f.ok),
+            .read_view, .write_view => true,
+            else => false,
         };
     }
 
@@ -842,6 +874,10 @@ const Lowerer = struct {
             .labeled => self.loopValueType(ir.Labeled.stmt(s)) != null,
             .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer" => false,
             .@"if" => ir.If.@"else"(s) != .nil,
+            .raw_block => blk: {
+                const stmts = ir.Block.stmts(ir.RawBlock.body(s));
+                break :blk stmts.len > 0 and self.isValue(stmts[stmts.len - 1]);
+            },
             else => true,
         };
     }
@@ -1113,7 +1149,8 @@ const Lowerer = struct {
             .labeled => {
                 const inner = ir.Labeled.stmt(s);
                 if (inner.isKind(.block)) return self.labeledBlock(leafText(ir.Labeled.label(s), self.src), inner);
-                if (!inner.isKind(.@"while") and !inner.isKind(.@"for") and !inner.isKind(.match)) return abstain("a labeled `raw` block");
+                if (inner.isKind(.raw_block)) return self.labeledBlock(leafText(ir.Labeled.label(s), self.src), ir.RawBlock.body(inner));
+                if (!inner.isKind(.@"while") and !inner.isKind(.@"for") and !inner.isKind(.match)) return abstain("an unusual labeled statement");
                 self.label = leafText(ir.Labeled.label(s), self.src);
                 try self.stmtIn(inner);
             },
@@ -1123,7 +1160,10 @@ const Lowerer = struct {
                 const scope = &self.regions.items[self.regions.items.len - 2];
                 try scope.defers.append(self.a, .{ .body = ir.get(s, .body), .err = k == .@"errdefer", .at = scope.vars.items.len });
             },
-            .raw_block => return abstain("`raw`"),
+            // What a `raw` block may do besides is call a builtin of Zig's
+            // or an `extern` function; everything else in it is checked
+            // as in any block (SPEC §15).
+            .raw_block => try self.blockStmts(ir.RawBlock.body(s)),
             // Several results a statement discards, each dropped with it.
             else => if (self.givesResults(s)) {
                 _ = try self.resultsValue(s, self.regions.items.len - 1);
@@ -1447,6 +1487,97 @@ const Lowerer = struct {
         return info.generic_copy;
     }
 
+    /// A generic body copies a value of `ty`, which holds a `T`: a type
+    /// parameter the function declares must say it copies (SPEC "Generic
+    /// bodies": "a copy of a `T`" is one of what "its bounds must name").
+    /// One its type declares is that type's to state, and each instance
+    /// answers for it (`copies_t`).
+    fn copiesT(self: *Lowerer, ty: TypeId, pos: u32, what: []const u8) Error!void {
+        self.copies_t = true;
+        var held: std.ArrayList(sema.SymbolId) = .empty;
+        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
+        for (held.items) |sym| {
+            if (std.mem.findScalar(sema.SymbolId, self.uncopied, sym) == null) continue;
+            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, self.ctx.symbols.items[sym].name }) };
+        }
+    }
+
+    /// The type parameters `f`, a function's type, declares and says
+    /// nothing of that makes them copy: no bound, and no type in its
+    /// signature that asks it of its argument (`Wrap[T]` of an `obj
+    /// Wrap[T: Copy]`).
+    fn uncopiedParams(self: *Lowerer, f: sema.FunctionType) Error![]const sema.SymbolId {
+        var asked: std.ArrayList(sema.SymbolId) = .empty;
+        for (f.params) |p| try self.askedToCopy(p, &asked);
+        try self.askedToCopy(f.returns, &asked);
+        var out: std.ArrayList(sema.SymbolId) = .empty;
+        for (f.ct_params) |p| {
+            const sym = switch (self.ctx.types.get(p)) {
+                .type_var => |ref| if (self.ctx.owns(ref)) ref.sym else continue,
+                else => continue,
+            };
+            if (sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) continue;
+            if (std.mem.findScalar(sema.SymbolId, asked.items, sym) == null) try out.append(self.a, sym);
+        }
+        return out.items;
+    }
+
+    /// Add to `out` the type parameters a generic type in `ty` asks to
+    /// copy, as an argument for a parameter it bounds `Copy`.
+    fn askedToCopy(self: *Lowerer, ty: TypeId, out: *std.ArrayList(sema.SymbolId)) Error!void {
+        switch (self.ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| {
+                const home = sema.homeOf(self.ctx, pn.sym);
+                const tps = home.symbols.items[pn.sym.sym].type_params orelse &.{};
+                for (pn.args, 0..) |arg, i| {
+                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) try sema.heldTypeVars(self.ctx, arg, out, self.a);
+                    try self.askedToCopy(arg, out);
+                }
+            },
+            .read_view, .write_view, .optional, .shared, .weak => |inner| try self.askedToCopy(inner, out),
+            .fallible => |f| try self.askedToCopy(f.ok, out),
+            .slice => |sl| try self.askedToCopy(sl.elem, out),
+            .array => |arr| try self.askedToCopy(arr.elem, out),
+            .results => |rs| for (rs) |x| try self.askedToCopy(x, out),
+            else => {},
+        }
+    }
+
+    /// Whether the result declared where the value being returned goes
+    /// (`ret_part`) is a read view of a `ty`, alone or in an optional or
+    /// a fallible: a name that sees a `ty` through a view leaves by it as
+    /// that view, and copies nothing. Another result's view says nothing
+    /// of this one (`return x, y` of a `(T, ?T)` copies `x`).
+    fn resultViews(self: *Lowerer, ty: TypeId) bool {
+        return self.viewUnder(self.ret_part orelse return false, ty) != null;
+    }
+
+    /// Whether every type parameter `ty` holds is bounded `Copy`.
+    fn boundedCopy(self: *Lowerer, ty: TypeId) Error!bool {
+        var held: std.ArrayList(sema.SymbolId) = .empty;
+        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
+        for (held.items) |sym| {
+            if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
+        }
+        return true;
+    }
+
+    /// Whether, in a generic body, the made value `source` is, or is a field
+    /// or element of, copies because every type parameter it holds is bounded
+    /// `Copy`. A slice is a view, not a part, so a slice of one is not.
+    fn copiesByBounds(self: *Lowerer, source: Sexp) Error!bool {
+        if (!self.kinds.generic) return false;
+        var e = source;
+        while (true) {
+            if (isSlice(e)) return false;
+            const ty = try self.typeOf(e);
+            if (!(try self.kinds.of(ty)).generic_copy) return false;
+            if (!try self.boundedCopy(ty)) return false;
+            if (!e.isKind(.member) and !e.isKind(.index)) return true;
+            e = ir.get(e, .object);
+        }
+    }
+
     /// Whether a value of `ty` is a `?T` or `!T` itself, which `+`
     /// clones what it sees through.
     fn isRef(self: *Lowerer, ty: TypeId) bool {
@@ -1519,7 +1650,7 @@ const Lowerer = struct {
         // Dropping a generic loop element ends a copy (SPEC "Generic
         // bodies").
         if (self.loop_elems.contains(x) and (try self.kinds.of(xv.ty)).generic_copy) {
-            self.copies_t = true;
+            try self.copiesT(xv.ty, self.posOf(s), xv.name);
             try self.emit(.{ .pos = self.posOf(s), .what = .use, .uses = try self.one(x) });
             return;
         }
@@ -1531,6 +1662,9 @@ const Lowerer = struct {
     /// An `if`, as a statement (`j` null) or a value stored in `j`.
     fn ifInto(self: *Lowerer, e: Sexp, how: How, j: ?VarId) Error!void {
         const cond = ir.If.cond(e);
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         var held: ?Held = null;
         var held_parts: ?[]const VarId = null;
         if (cond.isKind(.as)) {
@@ -1538,8 +1672,10 @@ const Lowerer = struct {
         } else if (cond.isKind(.as_results)) {
             held_parts = try self.resultsHeader(cond);
         } else if (rig.bindsInCondition(cond)) {
+            self.tail_floor = floor;
             return self.ifChain(e, how, j);
         } else try self.header(cond);
+        self.tail_floor = floor;
         const t = try self.newBlock();
         const x = try self.newBlock();
         const els = ir.If.@"else"(e);
@@ -1577,7 +1713,11 @@ const Lowerer = struct {
         if (els == .nil and j != null) return abstain("an `if` value without `else`");
         const el = if (els == .nil) x else try self.newBlock();
         const mark = self.kinds.narrowed.items.len;
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         const pushed = try self.condChain(ir.If.cond(e), el, self.narrows(e, j == null));
+        self.tail_floor = floor;
         if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
         for (0..pushed) |_| try self.popRegion(self.posOf(e));
@@ -2069,6 +2209,9 @@ const Lowerer = struct {
         const label = self.label;
         self.label = null;
         const pos = self.posOf(e);
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         try self.pushRegion();
         const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
@@ -2101,7 +2244,9 @@ const Lowerer = struct {
                 try self.goto(next);
                 self.cur = held_blk;
             }
+            self.tail_floor = floor;
             if (j) |jv| try self.armValue(ir.Arm.body(arm), how, jv) else try self.blockStmts(ir.Arm.body(arm));
+            self.tail_floor = null;
             try self.popRegion(self.posOf(arm));
             try self.goto(x);
             self.cur = next;
@@ -2439,7 +2584,10 @@ const Lowerer = struct {
                 .iter => if (source.isKind(.@"..")) try self.eval(source, .read, null) else if (self.madeSubject(source)) blk: {
                     // A value the header makes is taken, and so is the made
                     // value the source is a part of; a branching value is
-                    // taken leaf by leaf (Core §3).
+                    // taken leaf by leaf (Core §3). A part that copies is
+                    // taken alone, as `k = mk().v` takes it, with the loans
+                    // of the views it holds and none of the whole's.
+                    if (try self.copiesByBounds(source)) break :blk try self.eval(source, .take, null);
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
@@ -2559,6 +2707,9 @@ const Lowerer = struct {
     /// left, then the return (Core s3, s7).
     fn retValue(self: *Lowerer, e: Sexp) Error!void {
         const r = try self.newVar("the result", try self.viewedResultType(e), true, self.posOf(e));
+        const part = self.ret_part;
+        self.ret_part = self.ret_ty;
+        defer self.ret_part = part;
         try self.pushRegion();
         if (if (self.ret_ty) |rt| try self.bareView(e, rt) else null) |w| try self.store(r, try self.viewBare(e, w), self.posOf(e)) else try self.valueInto(e, .ret, r);
         try self.popRegion(self.posOf(e));
@@ -2580,8 +2731,11 @@ const Lowerer = struct {
         const values = ir.Results.values(e);
         if (values.len != declared.len) return abstain("a `return` of as many results as are not declared");
         const rs = try self.a.alloc(VarId, values.len);
+        const part = self.ret_part;
+        defer self.ret_part = part;
         try self.pushRegion();
         for (values, declared, rs) |v, d, *r| {
+            self.ret_part = d;
             r.* = try self.newVar("a result", try self.viewedAs(v, try self.resultTypeAs(try self.typeOf(v), d), d), true, self.posOf(v));
             if (try self.bareView(v, d)) |w| try self.store(r.*, try self.viewBare(v, w), self.posOf(v)) else try self.valueInto(v, .ret, r.*);
         }
@@ -2709,6 +2863,9 @@ const Lowerer = struct {
             .@"if" => try self.ifInto(e, how, j),
             .match => try self.matchInto(e, how, j),
             .@"??", .@"catch" => try self.fallback(e, how, j),
+            // A `raw` block gives its last statement's value as any block
+            // does (SPEC §15: "A `raw` block can yield a value").
+            .raw_block => try self.valueInto(ir.RawBlock.body(e), how, j),
             .block => {
                 const stmts = ir.Block.stmts(e);
                 if (stmts.len == 0) return abstain("an empty block value");
@@ -2741,7 +2898,7 @@ const Lowerer = struct {
         const slot = if (e.isKind(.@"catch")) try self.errorSlot(left, pos) else null;
         // The left value is unwrapped, not the value itself: a bare name
         // there never moves (SPEC §7: `(<o)?`, not `<o?`).
-        const v = try self.eval(left, if (how == .ret) .take else how, self.f.vars.items[j].ty);
+        const v = try self.evalPassed(left, if (how == .ret) .take else how, self.f.vars.items[j].ty);
         const ok = try self.newBlock();
         const other = try self.newBlock();
         const x = try self.newBlock();
@@ -2845,7 +3002,13 @@ const Lowerer = struct {
 
     fn storeValue(self: *Lowerer, e: Sexp, how: How, j: VarId) Error!void {
         const floor = self.tail_floor;
-        self.tail_floor = null;
+        // In a value block, `(v if c else w)?` gives its branches' last
+        // values as it would without the `?` (`eval`). As the function's
+        // own last value it does not: a bare `v` there is C2. Core s1
+        // ("the last value of the function or block that declares `x`")
+        // does not tell the two places apart: this follows the compiler
+        // for now, and the rule is open.
+        if (!e.isKind(.propagate) and !e.isKind(.propagate_none)) self.tail_floor = null;
         defer self.tail_floor = floor;
         if (how == .take and floor != null and e == .src) if (self.varOf(e)) |x| {
             // A block's own binding, as its last value, leaves with it
@@ -2902,6 +3065,36 @@ const Lowerer = struct {
         try self.read_leaves.put(self.a, t, self.regions.items.len - 1);
         try self.valueInto(operand, .view, t);
         return t;
+    }
+
+    /// A call of a builtin of Zig's (`$intCast(n)`, in `raw`): it reads
+    /// its operands where they stand and keeps none of them. A result
+    /// that may hold a view or own something says nothing of where it
+    /// came from (`$bitCast` to a `?T`): only that is left unchecked.
+    fn zigBuiltin(self: *Lowerer, e: Sexp) Error!?VarId {
+        const pos = self.posOf(e);
+        var reads: std.ArrayList(VarId) = .empty;
+        for (ir.Builtin.args(e)) |arg| {
+            // An operand that names a type (`$sizeOf(Int)`).
+            if (self.ctx.typeOf(arg) == null) continue;
+            if (try self.eval(arg, .read, null)) |v| try reads.append(self.a, v);
+        }
+        try self.emit(.{ .pos = pos, .what = .use, .uses = reads.items });
+        const ty = self.ctx.typeOf(e) orelse return null;
+        if (ty == self.ctx.types.void_id) return null;
+        if ((try self.kinds.of(ty)).kind != .plain) return abstain("a builtin's result that is no plain data");
+        return null;
+    }
+
+    /// `e`, what `e!`, `e?`, `e ?? d`, or `e catch h` unwraps: a
+    /// branching value's own leaves are last values (`tail_floor`); any
+    /// other operand (`f(v)?`, a bare `v?`) is unwrapped where it is
+    /// (SPEC §7), and hands on no name.
+    fn evalPassed(self: *Lowerer, e: Sexp, how: How, want: ?TypeId) Error!?VarId {
+        const floor = self.tail_floor;
+        defer self.tail_floor = floor;
+        if (!isBranching(e)) self.tail_floor = null;
+        return self.eval(e, how, want);
     }
 
     /// Lower an expression in a context; the var holding its value, or
@@ -2983,7 +3176,7 @@ const Lowerer = struct {
                 try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(p.root), .def = t, .unpoint = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write or p.under_write, .kind = .read }, .made = try madeOfTypeVars(self, self.f.vars.items[t]) });
                 return t;
             },
-            .@"if", .block, .match, .@"??", .@"catch" => {
+            .@"if", .block, .raw_block, .match, .@"??", .@"catch" => {
                 // A branching value read where it stands is copied there;
                 // a Cell of an owner in the copy shares what a later read
                 // view of its place may change (Core s9), which the oracle
@@ -3012,8 +3205,9 @@ const Lowerer = struct {
             .propagate, .propagate_none => {
                 // `e!` and `e?` leave the function on failure or absence,
                 // dropping every temporary and binding so far (Core s10, §3).
-                const slot = if (k == .propagate) try self.errorSlot(ir.get(e, .value), pos) else null;
-                const v = try self.eval(ir.get(e, .value), if (how == .ret) .take else how, want);
+                const inner = ir.get(e, .value);
+                const slot = if (k == .propagate) try self.errorSlot(inner, pos) else null;
+                const v = try self.evalPassed(inner, if (how == .ret) .take else how, want);
                 const exit = try self.newBlock();
                 const on = try self.newBlock();
                 try self.branch(on, exit);
@@ -3130,8 +3324,7 @@ const Lowerer = struct {
             },
             // `$plain(T)`: a `Bool` each instance knows when it compiles,
             // which views nothing.
-            .builtin => if (self.plainTestOf(e) != null or self.isPlainBuiltin(e)) return null else return abstain("`raw`"),
-            .raw_block => return abstain("`raw`"),
+            .builtin => return if (self.plainTestOf(e) != null or self.isPlainBuiltin(e)) null else try self.zigBuiltin(e),
             .inst => return abstain("compile-time arguments"),
             .kwarg => return abstain("a keyword argument out of place"),
             .@"while", .@"for" => {
@@ -3181,7 +3374,7 @@ const Lowerer = struct {
     fn isBranching(e: Sexp) bool {
         const k = e.kind() orelse return false;
         return switch (k) {
-            .@"if", .@"??", .@"catch", .propagate, .propagate_none, .match, .block => true,
+            .@"if", .@"??", .@"catch", .propagate, .propagate_none, .match, .block, .raw_block => true,
             else => false,
         };
     }
@@ -3490,7 +3683,7 @@ const Lowerer = struct {
                     }
                 };
                 if (info.generic_copy and !payload) {
-                    self.copies_t = true;
+                    if (how == .ret and p.via != .own and self.resultViews(p.ty)) self.copies_t = true else try self.copiesT(p.ty, pos, self.textOf(e));
                     return try self.copy(p, p.ty, pos);
                 }
                 return self.found(.C2, pos, "a bare `{s}` owns a resource and would be copied; write `<` or `+`", .{self.textOf(e)});
@@ -3564,7 +3757,7 @@ const Lowerer = struct {
         // loop reads is a copy, which each instance must allow (SPEC
         // "Generic bodies").
         if (self.loop_elems.contains(root) and (try self.kinds.of(self.f.vars.items[root].ty)).generic_copy) {
-            self.copies_t = true;
+            try self.copiesT(self.f.vars.items[root].ty, pos, self.f.vars.items[root].name);
             return try self.copy(self.rootPlace(root), self.f.vars.items[root].ty, pos);
         }
         if (self.f.vars.items[root].alias) return self.found(.C7, pos, "a payload seen through a view does not move out; take the subject with `<`", .{});
@@ -3675,6 +3868,7 @@ const Lowerer = struct {
         inner.kinds.strict = self.kinds.strict;
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
+        inner.uncopied = self.uncopied;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
@@ -3683,6 +3877,7 @@ const Lowerer = struct {
             else => |x| return x,
         };
         if (inner.copies_t) self.copies_t = true;
+        if (self.f.uncopied == null) self.f.uncopied = inner.f.uncopied;
         try self.t_calls.appendSlice(self.a, inner.t_calls.items);
         if (inner.f.early == null) try inner.finish();
         const finding = inner.f.early orelse try flow.check(self.a, &inner.f);
@@ -3862,6 +4057,7 @@ const Lowerer = struct {
             .@"??" => self.madeEverywhere(ir.get(e, .left)) and self.madeEverywhere(ir.get(e, .right)),
             .@"catch" => self.madeEverywhere(ir.Catch.value(e)) and self.madeEverywhere(ir.Catch.handler(e)),
             .propagate, .propagate_none => self.madeEverywhere(ir.get(e, .value)),
+            .raw_block => self.madeEverywhere(ir.RawBlock.body(e)),
             .block => blk: {
                 const stmts = ir.Block.stmts(e);
                 break :blk stmts.len > 0 and self.isValue(stmts[stmts.len - 1]) and self.madeEverywhere(stmts[stmts.len - 1]);
@@ -4349,6 +4545,10 @@ const Lowerer = struct {
                     const at = if (home != self.ctx) home.symbols.items[s.from.sym].decl_pos else s.decl_pos;
                     sig = .{ .ctx = self.ctx, .f = ft.function, .from = declaredFrom(home, at), .keeps = declaredKeeps(home, at) orelse 0 };
                 },
+                // Only integers, floats and `Bool` cross the C boundary
+                // (SPEC §15): its arguments are read, and its result is
+                // plain.
+                .@"extern" => all_read = true,
                 .nominal_type, .generic_type, .type_alias => {
                     is_ctor = true;
                     // An actor's value is a shared home too (SPEC "Actors").
@@ -4653,10 +4853,23 @@ const Lowerer = struct {
                 try self.viewPlace(p, .read, val, p.ty)
             else if (bare_view) |w|
                 try self.viewBare(val, w)
-            else
-                try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+            else blk: {
+                const uncopied = self.f.uncopied;
+                const got = try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
+                // A `T`, which may hold views, is no `bareView`, yet goes
+                // as a view of its place all the same: no `T` is copied.
+                const goes = if (is_ctor) (if (cell_store) null else try self.fieldType(e, callee, arg, i, val)) else param_view;
+                if (goes) |g| if (self.isPlaceSyntax(val) and self.viewUnder(g, try self.typeOf(val)) != null) {
+                    self.f.uncopied = uncopied;
+                };
+                break :blk got;
+            };
             const before = v;
-            if (bare_view == null and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
+            // A view given to a parameter that is one at this instance
+            // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
+            // its loans (Core s7), and is no read of what it sees.
+            const takes_view = if (param_view) |pv| self.isViewUnder(pv) else false;
+            if (bare_view == null and !takes_view and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
             // stays in use, to read, until the call returns, so a later one
@@ -5230,6 +5443,12 @@ const Lowerer = struct {
     /// or in an optional, or a type parameter the instance gives one
     /// (`Box[?T]`'s `x: U`).
     fn fieldView(self: *Lowerer, ctor: Sexp, callee: Sexp, arg: Sexp, at: usize, val: Sexp) Error!?TypeId {
+        return self.bareView(val, try self.fieldType(ctor, callee, arg, at, val) orelse return null);
+    }
+
+    /// The type of the field `fieldView` finds, where it is a view of
+    /// `val`'s type or a type parameter's: at this instance.
+    fn fieldType(self: *Lowerer, ctor: Sexp, callee: Sexp, arg: Sexp, at: usize, val: Sexp) Error!?TypeId {
         if (!self.isPlaceSyntax(val)) return null;
         const ty = self.ctx.typeOf(ctor) orelse return null;
         const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
@@ -5258,9 +5477,10 @@ const Lowerer = struct {
             // wherever it reads one.
             .read_view => {
                 const vt = try self.typeOf(val);
-                if ((try self.kinds.of(vt)).holds_views) return null;
-                const want = self.ctx.types.find(.{ .read_view = vt }) orelse return abstain("a field's view of a type the module never names");
-                return self.bareView(val, want);
+                return self.ctx.types.find(.{ .read_view = vt }) orelse {
+                    if ((try self.kinds.of(vt)).holds_views) return null;
+                    return abstain("a field's view of a type the module never names");
+                };
             },
             .type_var => |r| {
                 const pn = switch (self.ctx.types.get(ty)) {
@@ -5269,7 +5489,7 @@ const Lowerer = struct {
                 };
                 const params = decl.symbol().type_params orelse return null;
                 for (params, 0..) |tp, k| {
-                    if (tp == r.sym and k < pn.args.len) return self.bareView(val, pn.args[k]);
+                    if (tp == r.sym and k < pn.args.len) return pn.args[k];
                 }
                 return null;
             },
@@ -5331,8 +5551,9 @@ const Lowerer = struct {
             // one (`h1: R[W[T]]`, a closure over `T`s) owns no memory a
             // view `T` views at an instance of its own, so the loan stands
             // for what that place holds, as for a copy, which carries
-            // only what the copied `T` carried.
-            if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
+            // only what the copied `T` carried. An array of such `T`s,
+            // held and not viewed, is as many of them.
+            if (try self.copiesOfTypeVar(v) or self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
                 const made = self.strict;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
@@ -5375,6 +5596,18 @@ const Lowerer = struct {
         }
         self.f.keep = keep;
         self.f.keep_loans = nl;
+    }
+
+    /// Whether `v` holds an array of `T`s, `T` bounded `Copy`, itself: not
+    /// a view of one, which points at the array.
+    fn copiesOfTypeVar(self: *Lowerer, v: core.Var) Error!bool {
+        if (v.kind != .owning) return false;
+        var ty = v.ty;
+        while (true) switch (self.ctx.types.get(ty)) {
+            .array => |arr| ty = arr.elem,
+            .type_var => return ty != v.ty and (try self.kinds.of(ty)).kind == .read_view,
+            else => return false,
+        };
     }
 
     fn shapesOf(self: *Lowerer, ctx: *const sema.SemContext, params: []const TypeId) Error![]const Shape {

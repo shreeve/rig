@@ -30,6 +30,7 @@ the `rig` to check with).
 - **A `raw` block's name moves out of a branch that is a value:** `y = if c`, then a `raw` block whose last line is a name it declares, stopped the compiler with an internal error. A `raw` block gives what its last statement gives, as any block does (SPEC §15), so the name now moves out.
 - `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
 - A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.
+- The reference ownership checker, which checks the compiler's own ownership checker in the test suite, decides `raw` blocks, rejects a generic body that copies a `T` no bound says copies, keeps the loan of a view stored in a generic value (`!m.put(1, ?x)` of a `Map[Int, ?Int]`), and lets a branch's own name leave through `?` and `!`. 17 listed differences from the compiler are gone. The compiler is unchanged: no program's result changes.
 
 ### Changed
 
