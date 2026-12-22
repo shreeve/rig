@@ -4011,6 +4011,11 @@ pub const Parser = struct {
         bits.set(id);
     }
 
+    /// Take mark `m` from `node`.
+    pub fn unmark(self: *Parser, m: Mark, node: Sexp) void {
+        if (self.marked(m, node)) self.marks.getPtr(m).unset(node.list.id);
+    }
+
     /// Whether `node` has mark `m`.
     pub fn marked(self: *const Parser, m: Mark, node: Sexp) bool {
         const bits = self.marks.getPtrConst(m);
@@ -7156,7 +7161,7 @@ pub const Parser = struct {
             }
             // Self is now an argument: a sigil before it is the
             // argument's, no self's.
-            if (self.marked(.self_sigil, recv)) self.marks.getPtr(.self_sigil).unset(recv.list.id);
+            self.unmark(.self_sigil, recv);
             const arg = if (c.read_self) try self.base.newNode(.read, &.{recv}, self.span(recv)) else recv;
             const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), member, arg }, ir.Call.args(old) });
             slot.* = .{ .list = parser.List.withId(items, id) };

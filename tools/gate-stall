@@ -1,24 +1,51 @@
 #!/usr/bin/env python3
 """tools/gate-stall DIR PID [--every S] [--after S]: while process PID lives,
-save why a gate's cases wait on an idle host.
+save why a gate's cases wait on an idle host. Run it in the gate's checkout.
+tools/gate-stall --report DIR: one line for each status saved in DIR.
 
-Every 15 s it reads `ripsaw status --json`. When this project's runs
-(`rig:`) have waited for 60 s with under half the host's CPUs busy, it saves
-that status whole as DIR/stall-HHMMSS.json, once for each such stall: its
-`memory_turn` names the run whose memory the others wait behind, each run's
-`held` says what holds it, and `memory_set_aside_bytes` who has the memory.
-On 2026-12-22 a gate stood for 15 minutes with 396 cases waiting and about
-five tasks live, and nothing had recorded why. tools/burst-core starts it
-and prints the files it saved. A status that cannot be read is no stall.
+Every 15 s it reads `ripsaw status --json`. When this checkout's cases (its
+`rig:` runs but the compiler build's) have waited for 60 s with under half
+the host's CPUs busy, it saves that status whole as DIR/stall-HHMMSS.json,
+once for each such stall: its `memory_turn` names the run whose memory the
+others wait behind, each run's `held` says what holds it, and
+`memory_set_aside_bytes` who has the memory. When only its build
+(`rig:build`) waits, behind other checkouts' builds, that is no stall of the
+pool, and the file is DIR/build-wait-HHMMSS.json. On 2026-12-22 a gate stood
+for 15 minutes with 396 cases waiting and about five tasks live, and nothing
+had recorded why. tools/burst-core starts it and prints its report. A status
+that cannot be read is no stall.
 """
-import argparse, json, os, subprocess, time
+import argparse, glob, json, os, subprocess, time
 
-def waiting(status):
-    """The waiting tasks of `rig:` runs, 0 when the host is busy."""
-    host = status["host"]
-    if host["busy"] * 2 >= host["cpus"]:
-        return 0
-    return sum(j["waiting"] for j in status["jobs"] if j["label"].startswith("rig:"))
+def waits(status, root):
+    """(cases, build): the runs of `root` with waiting tasks. One that names
+    no directory counts as root's."""
+    mine = [j for j in status["jobs"] if j["waiting"] and j["label"].startswith("rig:")
+            and (os.path.realpath(j.get("dir", root)) + "/").startswith(root + "/")]
+    return [j for j in mine if j["label"] != "rig:build"], [j for j in mine if j["label"] == "rig:build"]
+
+def kind(status, root):
+    """What waits: "stall" (cases), "build-wait" (only the build), or None
+    (nothing, or the host is busy)."""
+    if status["host"]["busy"] * 2 >= status["host"]["cpus"]:
+        return None
+    cases, build = waits(status, root)
+    return "stall" if cases else "build-wait" if build else None
+
+def held(runs):
+    return ", ".join(sorted({j.get("held") or "no reason given" for j in runs}))
+
+def report(dir, root):
+    for f in sorted(glob.glob(os.path.join(glob.escape(dir), "*-*.json"))):
+        name = os.path.basename(f)
+        if not name.startswith(("stall-", "build-wait-")):
+            continue
+        with open(f) as h:
+            cases, build = waits(json.load(h), root)
+        if name.startswith("stall-"):
+            print(f"STALL: {sum(j['waiting'] for j in cases)} cases waited over a minute on an idle host, held by: {held(cases)}; the pool's status then is in {f}")
+        else:
+            print(f"waiting for the build: {held(build)}; the pool's status then is in {f}")
 
 def alive(pid):
     try:
@@ -32,26 +59,30 @@ def alive(pid):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
-    ap.add_argument("pid", type=int)
+    ap.add_argument("pid", type=int, nargs="?")
+    ap.add_argument("--report", action="store_true")
     ap.add_argument("--every", type=float, default=15)
     ap.add_argument("--after", type=float, default=60)
     a = ap.parse_args()
-    since, saved = None, False
+    root = os.path.realpath(".")
+    if a.report:
+        return report(a.dir, root)
+    if a.pid is None:
+        ap.error("PID is missing")
+    now, since, saved = None, 0, False
     while alive(a.pid):
         try:
             text = subprocess.run(["ripsaw", "status", "--json"], capture_output=True, timeout=30).stdout
-            n = waiting(json.loads(text))
+            k = kind(json.loads(text), root)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            n = 0
-        if not n:
-            since, saved = None, False
-        else:
-            since = time.monotonic() if since is None else since
-            if not saved and time.monotonic() - since >= a.after:
-                os.makedirs(a.dir, exist_ok=True)
-                with open(os.path.join(a.dir, time.strftime("stall-%H%M%S.json", time.gmtime())), "wb") as f:
-                    f.write(text)
-                saved = True
+            k = None
+        if k != now:
+            now, since, saved = k, time.monotonic(), False
+        if k and not saved and time.monotonic() - since >= a.after:
+            os.makedirs(a.dir, exist_ok=True)
+            with open(os.path.join(a.dir, time.strftime(k + "-%H%M%S.json", time.gmtime())), "wb") as f:
+                f.write(text)
+            saved = True
         time.sleep(a.every)
 
 if __name__ == "__main__":
