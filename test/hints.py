@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """test/hints.py RIG FILE [--case NAME] [--allow FILE] [--run EXPECT]
-[--list] [--show], or RIG --count TREE[,TREE] [--allow FILE]: every fix
-an error's message offers compiles.
+[--list] [--show], or RIG --count TREE[,TREE] [--allow FILE]: a hint
+never suggests code that is rejected or that behaves differently. Every
+fix an error's message offers compiles, and a binding that compiles
+runs and ends.
 
 A message offers a fix as backticked code after a word that offers it
 (`write`, `use`, `declare the place`, `bind`, ...), after a clause that
@@ -35,7 +37,9 @@ the fix-it table are applied by test/rig.rip's `checkFixesApply`, and
 only counted here.
 
 With --run, each fix that compiles must also run sanitizer-clean, in
-debug and with --release, and print EXPECT; --show prints each fix's
+debug and with --release, and print EXPECT (test/rig.rip passes the
+output of a case's fixed twin, `test "NAME fixed"`); a binding that
+compiles must end within RUN_LIMIT seconds, or it is wrong; --show prints each fix's
 rewritten lines. `test/rig.rip` runs this on every `fail` case whose
 message offers a fix; with RIG_HINTS_LOG set, each run appends its
 counts and items to that file as a JSON line. Exits 1, listing each
@@ -79,6 +83,11 @@ def offered(msg):
 # Code that is no fix of its own: a template (`...`), a lone sigil or
 # keyword; or code that names a placeholder the program does not have
 # (`?T`, `!c.set(v)`, `Type.x`, `value`, a name of a letter or two).
+# How long a fixed program may run (--run, and each binding): one that
+# runs longer never ends, as a `while` whose header's value is bound
+# before it may not.
+RUN_LIMIT = 60
+
 TEMPLATE = re.compile(r'\.\.\.|…|^[?!*^~<+>&%-]+$|^(catch|not|and|or|raw|pub|else)$')
 PLACEHOLDER = re.compile(r'[A-Z]|[a-z]{1,2}|Type|value|key')
 KEYWORDS = set('if else for in as match matches and or not fun sub obj enum error api type use pub return break '
@@ -101,7 +110,7 @@ def template(code, src, at):
     word = lambda w, text: re.search(rf'(?<![\w.]){w}\b', text)
     # The names the fix binds: before its `=`, after `as` or `for`, in a
     # closure's bars, and a parameter's or field's name before its `:`.
-    binds = re.findall(r'^([\w, ]+?) *=(?!=)|\bas (\w+(?:, \w+)*)|\bfor (\w+(?:, \w+)*) in\b|\|([\w, ]+)\||\b(\w+): ', code)
+    binds = re.findall(r'(?:^|, then )([\w, ]+?) *=(?!=)|\bas (\w+(?:, \w+)*)|\bfor (\w+(?:, \w+)*) in\b|\|([\w, ]+)\||\b(\w+): ', code)
     bound = {w for g in binds for part in g for w in re.findall(r'\w+', part)}
     return any(PLACEHOLDER.fullmatch(w) and w not in bound and w not in KEYWORDS
                and not (re.search(rf'^(?:pub )?(?:obj|enum|type|api|error) {w}\b', '\n'.join(src), re.M) if w[0].isupper() else word(w, around))
@@ -117,6 +126,10 @@ def template(code, src, at):
 ROWS = [
     # A join's fixes (CORE §3): the whole join, or each leaf, viewed or cloned.
     (r'^`(?P<shown>[^`]+)` may give .*?: write (?P<fixes>.*)$', 'join'),
+    # A temporary bound first, the binding given (each one inside it
+    # bound before it; a template's between double backticks), before
+    # the rows that would read its statement alone.
+    (r'(?:bind `[^`]+` )?to a name first: (?P<bind>(?:(?:`` .+? ``|`\w+(?:: [^`=]+)? = [^`]+`), )+)then (?P<fix>`` .+? ``|`[^`]+`)', 'bind'),
     # Code that takes more than one edit: a statement moved or split, a
     # value the writer gives.
     (r'write `(?P<code>[^`]+)` (?:as a statement|on its own line)', 'none'),
@@ -124,10 +137,9 @@ ROWS = [
     (r'(?:unwrap it|take (?:the value|the handle|it) out) first, `(?P<code>[^`]+)`(?:,? (?:and|then) (?:use|match) `(?P<then>[^`]+)`)?', 'none'),
     (r'write a loop that [^`]*`(?P<code>[^`]+)`', 'none'),
     (r'`(?P<code>if [?!]?[\w.]+ as \w+)`$', 'none'),  # the block moves under it
-    # A temporary bound first, the binding given; or named by the message.
-    (r'bind it to a name first: `(?P<bind>\w+ = [^`]+)`, then `(?P<fix>[^`]+)`', 'bind'),
-    (r'bind `(?P<temp>[^`]+)` to a name first', 'bind'),
-    (r'temporary `(?P<temp>[^`]+)`[^;`]*; bind (?:the value|it) to a name first', 'bind'),
+    # A temporary the message names, bound first.
+    (r'bind `(?P<temp>[^`]+)` to a name first(?!:)', 'bind'),
+    (r'temporary `(?P<temp>[^`]+)`[^;`]*; bind (?:the value|it) to a name first(?!:)', 'bind'),
     # A declaration's type; a generic's bound; the function's header.
     (r'declare the place `(?P<type>[^`]+)`', 'decl'),
     (r'write `\[(?P<param>\w+): (?P<bound>[^`\]]+)\]`', 'bound'),
@@ -159,6 +171,9 @@ def fixes(msg):
                 continue
             taken.update(spans)
             g = {k: v for k, v in m.groupdict().items() if v is not None}
+            if how == 'bind' and 'bind' in g:
+                g['bind'] = ', then '.join(unquote(c) for c in re.findall(r'`` .+? ``|`[^`]+`', g['bind']))
+                g['fix'] = unquote(g['fix'])
             code = shown(how, g)
             if how == 'none':
                 skipped.append(('none', code))
@@ -169,6 +184,11 @@ def fixes(msg):
             continue
         out.append(('expr', {'code': msg[s + 1:e - 1]}))
     return out, skipped
+
+
+def unquote(quoted):
+    """The code between a message's backticks, single or double."""
+    return quoted[3:-3] if quoted.startswith('`` ') else quoted[1:-1]
 
 
 def shown(how, g):
@@ -308,16 +328,36 @@ def apply(lines, at, col, how, g, msg=''):
     elif how == 'bind':
         if g.get('temp', '').startswith('.'):
             return None  # a bare variant bound takes the type the writer names
-        if re.match(r'\s*(else|elif)\b', text) or '=>' in text:
-            return None  # a branch or an arm, which nothing goes before
-        lines.insert(at - 1, lead + (g['bind'] if 'bind' in g else 'hint_tmp = ' + g['temp']))
-        edit[at] = (0, len(lines[at - 1]))
         if 'bind' in g:
-            # The statement written again, the temporary's name in it.
-            ok = put(at + 1, (lead + g['fix'], (len(lead), len(lead) + len(g['fix']))))
+            # The line the temporary is on, where the error may be on one
+            # after it (an arm's): the one at or above it that holds the
+            # first value bound.
+            first = g['bind'].split(', then ')[0].split(' = ', 1)[1]
+            at = next((r for r in range(at, max(at - 20, 0), -1) if first in lines[r - 1]), None)
+            if at is None:
+                return None
+            text = lines[at - 1]
+            lead = text[:indent(text)]
+        if 'bind' not in g and (re.match(r'\s*(else|elif)\b', text) or '=>' in text):
+            return None  # a branch or an arm, which nothing goes before
+        # A binding the message wrote goes before the line as written,
+        # an `else` or an arm's too, where the check finds it wrong.
+        # Each binding on a line of its own, the innermost first.
+        binds = g['bind'].split(', then ') if 'bind' in g else ['hint_tmp = ' + g['temp']]
+        for k, b in enumerate(binds):
+            lines.insert(at - 1 + k, lead + b)
+            edit[at + k] = (0, len(lead + b))
+        row = at + len(binds)
+        if 'bind' in g:
+            # The statement written again, the temporary's name in it:
+            # what it rewrote is what differs from the line.
+            new = lead + g['fix']
+            i = len(os.path.commonprefix([text, new]))
+            j = len(os.path.commonprefix([text[i:][::-1], new[i:][::-1]]))
+            ok = put(row, (new, (i, max(len(new) - j, i + 1))))
         else:
             i = text.find(g['temp'])
-            ok = put(at + 1, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
+            ok = put(row, (text[:i] + 'hint_tmp' + text[i + len(g['temp']):], (i, i + 8)) if i >= 0 else None)
         if not ok:
             return None
     elif how == 'decl':
@@ -472,6 +512,10 @@ def column_map(old, new):
     return out
 
 
+# A binding fix at the end of an error: `: `t = mk()`, then `keep(?t)``.
+BOUND = re.compile(r': (?:(?:`` .+? ``|`\w+(?:: [^`=]+)? = [^`]+`), )+then (?:`` .+? ``|`[^`]+`)$')
+
+
 def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), views=()):
     """('wrong', the error) for a fix that draws an error where it wrote,
     at the error's own place, or on the error's line where it rewrote none
@@ -480,7 +524,11 @@ def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), vie
     used again), or whose own view a later use of the name it views
     conflicts with (`views`: `?w[..]`, then `w[0] = 5`), or that leaves
     the error it fixes; ('exposed', one) for an error only elsewhere;
-    else ('ok', '')."""
+    else ('ok', ''). An error's binding fix, which quotes its line, is
+    left out when errors are compared."""
+    msg = BOUND.sub('', msg)
+    before = [(l, c, BOUND.sub('', t)) for l, c, t in before]
+    after = [(l, c, BOUND.sub('', t)) for l, c, t in after]
     moved = {}
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, src, lines, autojunk=False).get_opcodes():
         for k in range(i2 - i1):
@@ -539,7 +587,10 @@ def offers(before, exact, src):
             key = (at, how, shown(how, g))
             if key not in seen:
                 seen.add(key)
-                if how not in ('join', 'remove') and template(shown(how, g), src, at):
+                # A binding's statement is the program's own line, written
+                # again: only the code bound is new.
+                new = g['bind'] if how == 'bind' and 'fix' in g else shown(how, g)
+                if how not in ('join', 'remove') and template(new, src, at):
                     yield at, col, msg, 'template', shown(how, g)
                 else:
                     yield at, col, msg, how, g
@@ -665,7 +716,7 @@ def main():
                 after, _ = check(rig, target)
             except Crash as e:
                 return lines, [], ('crash', str(e))
-            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'^(\w+) =', g.get('bind', ''))
+            named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'(?:^|, then )(\w+)(?:: [^=]+)? =', g.get('bind', ''))
             takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
             # A view the fix adds, not one the line already makes (a
             # binding of `get(!h)` keeps the view the program made).
@@ -700,13 +751,20 @@ def main():
                     then = attempt(lines, after, int(l), int(c), *nxt, t.strip())
                     if then is not None and then[2][0] == 'ok':
                         why += f' (it compiles with `{shown(*nxt)}` too)'
-            if verdict == 'ok' and expect is not None:
+            # A fix that compiles runs as the program would: where the case
+            # says what that prints (--run), it prints it; a binding, which
+            # moves where a value is made, at least ends.
+            if verdict == 'ok' and (expect is not None or (how == 'bind' and not after)):
                 env = dict(os.environ, RIG_SANITIZE='1', RIG_OUT_DIR=os.path.join(work, 'out'))
                 with open(target, 'w') as out:
                     out.write('\n'.join(lines))
-                for mode in ([], ['--release']):
-                    r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
-                    if r.returncode != 0 or r.stdout != expect:
+                for mode in ([], ['--release']) if expect is not None else ([],):
+                    try:
+                        r = subprocess.run([rig, 'run'] + mode + [target], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=RUN_LIMIT)
+                    except subprocess.TimeoutExpired:
+                        verdict, why = 'wrong', f'runs {mode or "debug"}: still running after {RUN_LIMIT} s'
+                        break
+                    if expect is not None and (r.returncode != 0 or r.stdout != expect):
                         verdict, why = 'wrong', f'runs {mode or "debug"}: status {r.returncode}, {r.stdout!r}, want {expect!r}: {r.stderr[-300:]}'
                         break
             if verdict == 'wrong' and shown(how, g) in allow:

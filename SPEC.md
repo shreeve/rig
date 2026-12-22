@@ -7497,7 +7497,7 @@ sub main()
 
 ```error
 cannot make a view of `a if a.len > 0 else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if a.len > 0 else ?b`
-a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first
+a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in ?t1.items`
 ```
 
 An iterator is a value whose type declares `next(!@) -> T?`. A
@@ -9372,7 +9372,7 @@ sub main()
 ```
 
 ```error
-a view of the temporary `Wrap(n: 1)` outlives its statement, which drops it; bind the value to a name first
+a view of the temporary `Wrap(n: 1)` outlives its statement, which drops it; bind the value to a name first: `t = Wrap(n: 1)`, then `w = first(!t)`
 ```
 
 A view of a place is never the base of a path: `(!p).x`, `(?arr)[0]`,
@@ -9535,7 +9535,7 @@ sub main()
 ```
 
 ```error
-a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
+a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first: `t = mk()`, then `match ?t.name`
 ```
 
 #### Write views
@@ -10203,8 +10203,8 @@ sub main()
 ```
 
 ```error
-a view of the temporary `S(n: 1)` outlives its statement, which drops it; bind the value to a name first
-a view of the temporary `String(" a ")` outlives its statement
+a view of the temporary `S(n: 1)` outlives its statement, which drops it; bind the value to a name first: `t = S(n: 1)`, then `r = ?t`
+a view of the temporary `String(" a ")` outlives its statement, which drops it; bind the value to a name first: `t = String(" a ")`, then `s = ?t.trim()`
 ```
 
 A header that makes a temporary is evaluated before that temporary
