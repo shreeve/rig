@@ -14,6 +14,7 @@ const SymbolRef = sema.SymbolRef;
 const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const transfer = @import("transfer.zig");
+const rules = @import("rules.zig");
 const origins = @import("origins.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
@@ -1024,6 +1025,26 @@ pub fn calledValueType(self: *Checker, node: Sexp, callee: Sexp, field_call: boo
 pub fn callsFunctionField(self: *const Checker, call: Sexp, callee: Sexp) bool {
     const ctx = self.sema;
     return !lowering.isTypeCallee(ctx, ir.Member.object(callee)) and !lowering.hasSelf(ctx, call);
+}
+
+/// Whether `call` reaches the method `callee` of a built-in type through
+/// the type, self its first argument: `Cell[T].set(!c, v)` for
+/// `!c.set(v)`. A function of the program's own has a declaration
+/// (`CallTarget`), whose body its own check judges.
+pub fn builtinThroughType(self: *const Checker, call: Sexp, callee: Sexp) bool {
+    const ctx = self.sema;
+    if (ctx.callTargetOf(call)) |t| if (t == .function) return false;
+    return rules.namesType(self, ir.Member.object(callee)) and !lowering.hasSelf(ctx, call);
+}
+
+/// The type of what the method call `call` of `callee` runs on, its
+/// views and handles kept: what is written before the method, or the
+/// method's first parameter where that names the type
+/// (`builtinThroughType`).
+pub fn selfType(self: *const Checker, call: Sexp, callee: Sexp) ?TypeId {
+    if (!builtinThroughType(self, call, callee)) return types.exprType(self, ir.Member.object(callee));
+    const f = sema.calledFn(self.sema, types.exprType(self, callee) orelse return null) orelse return null;
+    return if (f.params.len > 0) f.params[0] else null;
 }
 
 /// Whether method call `callee` reaches a built-in table's method

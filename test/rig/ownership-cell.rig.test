@@ -964,3 +964,151 @@ test "cell Signal takes an addition", seeds: 20, "1"
 
   s = *Signal(1)
   print(look(?s))
+
+fail "cell stores a view through its type", "10:25: cannot store a view of `v` in a `Cell`", "16:25: cannot store a view of `s` in a `Cell`", "17:16: cannot store a view of `s` in a `Cell`", "18:13: cannot store a view of `s` in a `Cell`", "19:32: cannot store a view of `s` in a `Cell`", "21:27: cannot store a view of `s` in a `Cell`", "22:46: cannot store a view of `x` in a `Cell`", errors: 7
+  # A `Cell`'s own method is asked the same whether self stands before it or
+  # is passed to it through the type: written out, inferred, by an alias,
+  # and from a function, a closure, and a field.
+  type A = Cell[?String]
+
+  obj Q
+    c: *Cell[?String]
+
+  sub put(c: !Cell[?String], v: ?String)
+    Cell[?String].set(!c, v)
+
+  sub main()
+    s = String("a text long enough ", 1)
+    e: ?String = "lit"
+    c = *Cell(e)
+    Cell[?String].set(!c, ?s)
+    Cell.set(!c, ?s)
+    A.set(!c, ?s)
+    print(Cell[?String].swap(!c, ?s))
+    q = Q(c: +c)
+    Cell[?String].set(!q.c, ?s)
+    f = |+c, x: ?String| Cell[?String].set(!c, x)
+    f(?s)
+    put(!c, ?s)
+    <s
+    print(c.get())
+
+fail "signal stores a view through its type", "10:27: cannot store a view of `v` in a `Signal`", "16:27: cannot store a view of `s` in a `Signal`", "17:18: cannot store a view of `s` in a `Signal`", "18:13: cannot store a view of `s` in a `Signal`", "20:29: cannot store a view of `s` in a `Signal`", "21:48: cannot store a view of `x` in a `Signal`", errors: 6
+  # A `Signal`'s own method is asked the same whether self stands before it or
+  # is passed to it through the type: written out, inferred, by an alias,
+  # and from a function, a closure, and a field.
+  type A = Signal[?String]
+
+  obj Q
+    c: *Signal[?String]
+
+  sub put(c: !Signal[?String], v: ?String)
+    Signal[?String].set(!c, v)
+
+  sub main()
+    s = String("a text long enough ", 1)
+    e: ?String = "lit"
+    c = *Signal(e)
+    Signal[?String].set(!c, ?s)
+    Signal.set(!c, ?s)
+    A.set(!c, ?s)
+    q = Q(c: +c)
+    Signal[?String].set(!q.c, ?s)
+    f = |+c, x: ?String| Signal[?String].set(!c, x)
+    f(?s)
+    put(!c, ?s)
+    <s
+    print(c.get())
+
+fail "generic stores through a built-in type", "5:19: cannot store a view of `v` in a `Cell`", "8:21: cannot store a view of `v` in a `Signal`", "4:9: `sub put[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "7:10: `sub send[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "10:10: `sub more[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", errors: 5
+  # In a generic body the instance answers, so the body asks for `Owned`,
+  # as the method call does. `extend` copies elements whose views no loan
+  # tracks.
+  sub put[T: Copy](c: !Cell[T], v: T)
+    Cell[T].set(!c, v)
+
+  sub send[T: Copy](c: !Signal[T], v: T)
+    Signal[T].set(!c, v)
+
+  sub more[T: Copy](l: !List[T], xs: ?List[T])
+    List[T].extend(!l, xs)
+
+  sub main()
+    c = *Cell(1)
+    put(!c, 2)
+    d = *Signal(1)
+    send(!d, 2)
+    l = List([1])
+    more(!l, ?l2())
+    print(c.get(), d.get(), l)
+
+  fun l2() -> List[Int]
+    List([2])
+
+fail "cell stores a view through another module's alias", "9:17: cannot store a view of `s` in a `Cell`", "10:13: cannot store a view of `s` in a `Cell`", errors: 2
+  use lib
+
+  type A = lib.K
+
+  sub main()
+    s = String("a text long enough ", 1)
+    e: ?String = "lit"
+    c = *Cell(e)
+    lib.K.set(!c, ?s)
+    A.set(!c, ?s)
+    <s
+    print(c.get())
+
+  file "lib.rig"
+    pub type K = Cell[?String]
+
+test "cell methods through the type", '''
+  b c c
+  a text long enough 1
+  q
+  true 6 -1
+  told
+  9 7
+  [1, 2, 2]
+'''
+  # What holds no view is stored so, and self, a view, is no value stored.
+  # A program's own function whose first parameter is a Cell stores nothing
+  # but what its body does.
+  type A = Cell[?String]
+
+  obj Q
+    n: Int = 0
+
+    sub look(c: !Cell[?String], v: ?String)
+      print(v)
+      !c.set("q")
+
+  sub put[T: Copy + Owned](c: !Cell[T], v: T)
+    Cell[T].set(!c, v)
+
+  sub more[T: Copy + Owned](l: !List[T], xs: ?List[T])
+    List[T].extend(!l, xs)
+
+  sub main()
+    s = String("a text long enough ", 1)
+    e: ?String = "lit"
+    c = *Cell(e)
+    Cell[?String].set(!c, "a")
+    Cell.set(!c, "b")
+    print(A.swap(!c, "c"), Cell.get(?c), A.get(?c))
+    Q.look(!c, ?s)
+    <s
+    print(c.get())
+    n = *Cell(3)
+    k = 7
+    print(Cell[Int].compare_swap(!n, 3, 4), Cell[Int].add(!n, 2), Cell.sub(!n, ?k))
+    put(!n, 9)
+    d = *Signal(n.get())
+    Signal[Int].subscribe(!d, *|~d| print("told"))
+    Signal.set(!d, ?k)
+    print(n.get(), Signal.get(?d))
+    l = List([1])
+    m = List([2])
+    more(!l, ?m)
+    List.extend(!l, ?m)
+    print(l)
