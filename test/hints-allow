@@ -57,8 +57,6 @@ errors-data: a set that holds itself	^E	hint: the box fix `^error` drops the fie
 format-specs: zero padding and an align	0	hint: the format fix gives the slot a bare `0`; family "`…`"
 modules-imported: imported bare method	Q.get	tool: the fix names a path whole (`Shape.area(c)`), and the applier keeps the receiver; family "method `…` must be called"
 modules-misc: write view through module	!	hint: dropping the sigil leaves `bump` changing a temporary; the hint must keep `!` on the parenthesized value; family "`…` here reaches `…`, a module, not the value `…` makes"
-names-name-grid: name grid local panic	+1	hint: the fix touches the sigil after a keyword (`panic +1`), which does not parse; family "a prefix `…` touches its operand"
-names-name-grid: name grid local type	+1	hint: the fix touches the sigil after a keyword (`panic +1`), which does not parse; family "a prefix `…` touches its operand"
 names-name-grid: name grid static from_int	from_int3	tool: the fix names a path whole (`Shape.area(c)`), and the applier keeps the receiver; family "no method `…` on type `…`"
 names-name-grid: name grid type none	noneE	hint: the suggested name is an enum or a type, not a value the place can take; family "use of unbound name `…`"
 options-groups: the shorthand never hides a move	+buf	tool: the shorthand `buf:` takes its sigil inside, `buf: <buf`, which the applier does not spell; family "`…` takes ownership of a `…`, and `…` can't be copied"
