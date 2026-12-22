@@ -156,7 +156,7 @@ ROWS = [
     (r'(?:or|with|write|, ) ?`(?P<subject>(?:match|if|while|for) [^`]+|[^`]+ as \w+)`', 'subject'),
     (r'(?:\b[Ww]rite|: |, ) ?`(?P<subject>(?:pub )?(?:fun|sub|obj|enum|add|use) [^`]+)`', 'subject'),
     # A sigil taken away; a name replaced.
-    (r'remove the `(?P<sigil>[^`]+)`', 'remove'),
+    (r'remove the `(?P<sigil>[^`]+)`(?P<block> before the block)?', 'remove'),
     (r'^`(?P<old>\w+)` is (?:bound|assigned)[^;]*; name it `(?P<fix>_)`', 'rename'),
     (r'unbound (?:name|type) `(?P<old>[^`]+)`; did you mean `(?P<fix>[^`]+)`', 'rename'),
 ]
@@ -413,6 +413,14 @@ def apply(lines, at, col, how, g, msg=''):
             return None
         if 'fix' in g and not put(at, replace(lines[at - 1], col, g['fix'])):
             return None
+    elif how == 'remove' and g.get('block'):
+        # The sigil before the block the error's line is in.
+        form = re.compile(re.escape(g['sigil']) + r'(?=(?:if|match|loop)\b|\$\w+: )')
+        r = next((r for r in headers(lines, at) if form.search(lines[r - 1])), None)
+        if r is None:
+            return None
+        i = form.search(lines[r - 1]).start()
+        put(r, (lines[r - 1][:i] + lines[r - 1][i + len(g['sigil']):], (i, i)))
     elif how == 'remove':
         i = text.rfind(g['sigil'], 0, col + 1)
         if i < 0:
