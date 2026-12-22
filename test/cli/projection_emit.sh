@@ -11,7 +11,7 @@
 # test/cli/projection_emit.allow.
 # timeout: 900
 # memory: 8G
-# memory-need: 5G
+# memory-need: 1G
 # cpus: 4
 source "$ROOT/test/cli/_projection_emit_lib.sh"
 
