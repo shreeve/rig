@@ -2,7 +2,7 @@
 # ownership tests that dies on the first pass is rerun, under its area's
 # name, and the gate is GREEN when it passes then; one that dies twice
 # leaves the gate red. The shards (`check-views.K`) start before the
-# scripts. The real runner and tools/gate-flaky run; git, Ripsaw, zig,
+# scripts. The real runner, tools/gate-flaky, and tools/gate-stall run; git, Ripsaw, zig,
 # nexus, bin/rig, and test/views/views.py are stand-ins, and HOME is a
 # folder of the test's own.
 source "$ROOT/test/cli/_lib.sh"
@@ -23,6 +23,7 @@ exit 0
 EOF2
 stub "$bin/ripsaw" <<'EOF2'
 #!/bin/bash
+[[ $1 == run ]] || { echo '{"jobs":[],"host":{"cpus":2,"busy":0}}'; exit 0; }
 while [[ $1 != -- ]]; do shift; done; shift
 exec "$@"
 EOF2
@@ -43,7 +44,7 @@ echo views >>"$PWD/ran"
 (( \$(grep -c views "$PWD/ran") > DIES )) || { echo "+ dangling made-up"; exit 1; }
 EOF2
 cp "$ROOT/test/rig.rip" "$F/rig/test/"
-cp "$ROOT/tools/gate-flaky" "$F/rig/tools/"
+cp "$ROOT"/tools/gate-{flaky,stall} "$F/rig/tools/"
 printf '#!/bin/sh\nexec "$@"\n' | stub "$F/rig/tools/no-swap"
 printf '#!/bin/sh\nexit 0\n' | stub "$F/rig/bin/rig"
 cp "$F/rig/bin/rig" "$F/rig/bin/rig-oracle"
@@ -56,6 +57,7 @@ gate() { rm -f ran; HOME=$H DIES=$1 RIG_SUITE_W=1 RIG_GATE_CACHE= RIPSAW_ACTIVE=
 out=$(gate 0); expect_rc $? 0 "a gate whose shards pass: $out"
 expect_has "$out" "burst-core: GREEN" "a gate whose shards pass"
 expect_eq "$(tr '\n' ' ' <ran)" "views small " "the shard starts before the script"
+expect_eq "$(cat "$H"/gate-logs/runs/*/done | tr '\n' ' ')" "check-views.1 check-views.2 cli.small " "the first pass's record"
 
 out=$(gate 1); expect_rc $? 0 "a shard that dies once: $out"
 expect_has "$out" "check-views.1: test/views/views.py" "the first death is shown"
