@@ -101,7 +101,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
     // instance calls would only repeat it (`sort[F32]` of `!xs.sort()`
     // and each of the bounded helpers it reaches). In a later module, so
     // is one made by an instance whose check failed in an earlier one.
-    var failed: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty;
+    var failed: FailedInstances = .empty;
     defer failed.deinit(ctx.allocator);
     var i: usize = 0;
     while (i < ctx.fn_instances.items.len) : (i += 1) {
@@ -116,7 +116,7 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
         if (!try checkFnInstance(ctx, &reqs, f)) try failed.put(ctx.allocator, f.inst, {});
         sema.noteInstanceChecked(ctx, k, mark);
     }
-    try checkReaches(ctx);
+    try checkReaches(ctx, &failed);
 }
 
 /// What an earlier module found checking the instance `key` names
@@ -531,16 +531,22 @@ pub fn reportTaskReq(ctx: *SemContext, req: sema.GenericRequirement, at: u32, in
     }
 }
 
+/// The generic functions' instances whose bounds failed.
+const FailedInstances = std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80);
+
 /// The methods the program reaches (`sema.BodyReach`), each checked
 /// against what its body requires of its type's parameters
 /// (`GenericRequirement.body`): at the call that reaches it, or that
-/// makes the instance of the body whose call does.
-pub fn checkReaches(ctx: *SemContext) Error!void {
+/// makes the instance of the body whose call does. One whose own instance
+/// `failed` its bounds was reported there (a method under bounds,
+/// `Checker.noteMethodTarget`).
+pub fn checkReaches(ctx: *SemContext, failed: *const FailedInstances) Error!void {
     var key: sema.InstanceKey = .{};
     defer key.deinit(ctx.allocator);
     var i: usize = 0;
     while (i < ctx.body_reaches.items.len) : (i += 1) {
         const r = ctx.body_reaches.items[i];
+        if (failed.count() > 0 and failed.contains(try sema.reachInstance(ctx, r))) continue;
         const k = try key.ofReach(ctx, r);
         if (try checkedBefore(ctx, k) != null) continue;
         const mark = ctx.diagnostics.items.len;

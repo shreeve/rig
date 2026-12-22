@@ -584,3 +584,31 @@ fail "method bounds Sends: an instance that stays on one thread", "`Bag[*Node].r
 
   print(Bag(v: 3).run(), Bag(v: *Node(v: 1)).stay())
   print(Bag(v: *Node(v: 1)).run())
+
+fail "method bounds a type that wrongly claims an API is reported once at a call", "7:5: `H` provides `Job`, which builds on `Sends`", "26:12: `Bag[H].spin` cannot use `T = H`: `H` cannot be sent to another task", errors: 2
+  api Job: Sends + Owned
+    fun size(?@) -> Int
+
+  obj Node
+    n: Int
+
+  obj H: Job
+    n: *Node
+
+    fun size(?@) -> Int
+      1
+
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun Bag[T: Job].spin(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    a = Bag(v: H(n: *Node(n: 1)))
+    print(<a.spin())

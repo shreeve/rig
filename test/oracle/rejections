@@ -6552,6 +6552,8 @@ test/reject/ownership/generic_for_takes_element.rig dropall
 test/reject/ownership/generic_for_takes_element.rig first
 test/reject/ownership/generic_for_takes_element.rig steal
 test/reject/ownership/generic_payload_view_moved.rig returned
+test/reject/ownership/oracle_copy_of_a_`T`_a_method's_own_bound_does_not_copy.rig Bag.plain
+test/reject/ownership/oracle_copy_of_a_`T`_a_method's_own_bound_does_not_copy.rig Two.second
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig bound_twice
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig fallen
 test/reject/ownership/oracle_copy_of_a_`T`_no_bound_says_copies.rig held
