@@ -13,6 +13,7 @@
 # memory: 8G
 # memory-need: 1G
 # cpus: 4
+# disk: 11G
 source "$ROOT/test/cli/_projection_emit_lib.sh"
 
 # A body near the size rule's limit (inlining.max_size) that reads

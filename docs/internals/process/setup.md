@@ -56,6 +56,9 @@ the compiler's:
 | `RIG_SANITIZE=1`, `RIG_LEAK_TRACE=1`, `RIG_SEED=N` | crash on freed memory, leaks with stacks, a test seed |
 | `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection checked, or its redundant `?`s printed |
 | `RIG_NO_CRASH_REPORT=1` | no crash report (scripts that expect crashes) |
+| `RIG_GATE_CACHE` | `tools/burst-core`'s caches kept between gates (`~/cpuq/caches/rig-gate`; empty: none) |
+| `RIG_GATE_ZIG_CACHE_GB` | the size at which `tools/burst-core` starts Zig's cache afresh (24) |
+| `RIG_GATE_RUNS` | where `tools/burst-core` keeps each gate's first-pass record (`~/gate-logs/runs`) |
 | `RIG_SUITE_W` | `tools/burst-core`'s worker count (64) |
 
 `RIG_NO_CPUQ` is still set by older scripts (`tools/generic-diff.py`

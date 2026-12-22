@@ -18,7 +18,8 @@
 #   swarm test/rig.rip full        by hand: every script with its sweeps whole
 #                                  (`full cli.NAME`: one script's)
 #   swarm test/rig.rip unit        the compiler's Zig tests alone (also `oracle`,
-#                                  `generated`: those jobs alone)
+#                                  `generated`: those jobs alone; `oracle.docs`,
+#                                  one oracle job: tests, docs, matrix, trig, lint)
 #   swarm test/rig.rip --grep RE   every area with a case whose source matches the
 #                                  regex RE (any line of it), and those alone; with
 #                                  names, those too; `--list` only prints the areas
@@ -44,7 +45,7 @@
 # .swarm/errors.log.
 
 import { swarm, init, todo, args } from 'rip/swarm'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync, realpathSync, utimesSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
 import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg } from 'os'
 import { isMainThread } from 'worker_threads'
@@ -668,7 +669,7 @@ setup = ->
   for doc in docFiles()
     sources.push({ area: doc.area, label: doc.rel, inputs: [doc.file], read: ((file) -> -> docs(file))(doc.file) }) if wanted(doc.area) or names.includes('doc')
   scripts = readdirSync(join(root, 'test', 'cli')).filter((f) -> f.endsWith('.sh') and not f.startsWith('_')).map((f) -> "cli.#{f.slice(0, -3)}")
-  unknown = names.filter((n) -> n not in ['all', 'core', 'cli', 'probes', 'matrix', 'views', 'views-full', 'unit', 'oracle', 'generated', 'doc', 'full', 'proofs', 'proofs-all'] and n not in scripts and not sources.some((s) -> s.area is n))
+  unknown = names.filter((n) -> n not in ['all', 'core', 'cli', 'probes', 'matrix', 'views', 'views-full', 'unit', 'oracle', 'oracle.tests', 'oracle.docs', 'oracle.matrix', 'oracle.trig', 'oracle.lint', 'generated', 'doc', 'full', 'proofs', 'proofs-all'] and n not in scripts and not sources.some((s) -> s.area is n))
   throw Error.new((if unknown[0].startsWith('cli.') then "no script test/cli/#{unknown[0].slice(4)}.sh" else "no test file test/rig/#{unknown[0]}.rig.test")) if unknown.length > 0
   init()
   trimStore()
@@ -821,7 +822,9 @@ setup = ->
   # its doc and a hash of its text, so an edit that only moves it keeps
   # its name in test/oracle/rejections; two the same in a doc are told
   # apart by a count.
-  if wanted('oracle')
+  # `oracle.NAME` (tests, docs, matrix, trig, lint) names one of its jobs.
+  oracleSet = (set) -> wanted('oracle') or names.includes("oracle.#{set}")
+  if ['tests', 'docs', 'matrix', 'trig', 'lint'].some(oracleSet)
     mkdirSync(join(work, 'oracle'), { recursive: true })
     tests = listed.map((t) -> "#{t.name}\t#{join(tree, t.file)}")
     tests.push("examples/#{f}\t#{join(root, 'examples', f)}") for f in readdirSync(join(root, 'examples')).filter((f) -> f.endsWith('.rig')).sort()
@@ -837,18 +840,18 @@ setup = ->
         key += "-#{count[key]}" if count[key] > 1
         examples.push("#{key}\t#{c.path}")
     writeFileSync(join(work, 'oracle', 'docs.list'), examples.join('\n') + '\n')
-    for set in ['tests', 'docs']
+    for set in ['tests', 'docs'] when oracleSet(set)
       todo("oracle.#{set}", JSON.stringify({ file: 'test/oracle', name: set, verb: 'oracle', line: 1, path: join(work, 'oracle', "#{set}.list"), opts: { timeout: '900' } }))
-    todo('oracle.matrix', JSON.stringify({ file: 'test/matrix.py', name: 'matrix', verb: 'matrix', line: 1, opts: { timeout: '900' } }))
+    todo('oracle.matrix', JSON.stringify({ file: 'test/matrix.py', name: 'matrix', verb: 'matrix', line: 1, opts: { timeout: '900' } })) if oracleSet('matrix')
     # Trig, when TRIG names a checkout or the default one exists
     # (checkTrig). On macOS only when TRIG is set: it needs 48G, which the
     # Mac does not have free; burst's gates run it.
     trig = process.env.TRIG ?? join(process.env.HOME ?? '/', 'Data', 'Code', 'trig')
-    if process.platform is 'darwin' and not process.env.TRIG?
+    if oracleSet('trig') and process.platform is 'darwin' and not process.env.TRIG?
       process.stdout.write("oracle.trig: not run here (needs 48G; runs on burst, or set TRIG)\n")
-    else if process.env.TRIG? or existsSync(join(trig, 'src'))
+    else if oracleSet('trig') and (process.env.TRIG? or existsSync(join(trig, 'src')))
       todo('oracle.trig', JSON.stringify({ file: 'test/oracle', name: 'trig', verb: 'oracle-trig', line: 1, path: resolve(trig), opts: { timeout: '300' } }))
-    todo('oracle.lint', JSON.stringify({ file: 'test/oracle', name: 'lint', verb: 'lint', line: 1, opts: {} }))
+    todo('oracle.lint', JSON.stringify({ file: 'test/oracle', name: 'lint', verb: 'lint', line: 1, opts: {} })) if oracleSet('lint')
   # The matrix's programs built and run, in shards: only those whose own
   # Zig changed since a run that passed (`--own --delta`), each built
   # outside the build store and its output removed once it passes.
@@ -1389,6 +1392,20 @@ packed = (c) ->
     throw Error.new('its pack was never built') if Date.now() - waited > 1800 * 1000
     await Bun.sleep(100)
 
+# A pack built in the build store is the store's entry (its `bin` links
+# there), which tools/store-trim may take once no build has used it for an
+# hour. Its cases mark it used as they run, at most every ten minutes from
+# a worker, so a long gate keeps the packs it is still running.
+markedAt = Map.new()
+markUsed = (pack) ->
+  return if Date.now() - (markedAt.get(pack) ?? 0) < 600 * 1000
+  markedAt.set(pack, Date.now())
+  try
+    used = join(dirname(realpathSync(join(pack, 'bin'))), 'used')
+    utimesSync(used, Date.now() / 1000, Date.now() / 1000) if existsSync(used)
+  catch err
+    return
+
 # A case with `seeds: K` runs again deterministically with each seed
 # from 1 to K (RIG_SEED, docs/internals/tests.md), and must give the same
 # result each time.
@@ -1412,6 +1429,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # the compiler's own error.
   number = if c.pack? then (await packed(c)).get(c.path) else undefined
   inPack = number?
+  markUsed(c.pack) if inPack
   # Its file may have changed while it waited for its pack.
   checkOwn(c) if c.pack? and not inPack
   cmd = if inPack then [rig, 'batch', 'run', c.pack, number] else [rig, 'run', ...(if c.release then ['--release'] else []), c.path]
