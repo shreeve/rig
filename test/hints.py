@@ -472,13 +472,15 @@ def column_map(old, new):
     return out
 
 
-def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=()):
+def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=(), views=()):
     """('wrong', the error) for a fix that draws an error where it wrote,
     at the error's own place, or on the error's line where it rewrote none
     of it, or that names a name the fix binds (`named`), or that uses or
     drops after its move a name the fix moves (`takes`: `<b`, then `b`
-    used again), or that leaves the error it fixes; ('exposed', one) for
-    an error only elsewhere; else ('ok', '')."""
+    used again), or whose own view a later use of the name it views
+    conflicts with (`views`: `?w[..]`, then `w[0] = 5`), or that leaves
+    the error it fixes; ('exposed', one) for an error only elsewhere;
+    else ('ok', '')."""
     moved = {}
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, src, lines, autojunk=False).get_opcodes():
         for k in range(i2 - i1):
@@ -511,8 +513,10 @@ def judge(src, lines, edit, at, col, msg, before, after, named=(), takes=()):
         return 'wrong', f'{own}: leaves its error'
     fresh = [e for e in after if e not in was]
     after_move = lambda t: re.match(r'(?:use of|cannot drop) `(\w+)` after (?:move|it was moved)', t)
+    in_view = lambda t: re.search(r'while a (?:read |write )?view of `(\w+)` is still in use', t)
     mine = [e for e in fresh if here(e[0], e[1]) or any(re.search(f'`[^`]*\\b{n}\\b', e[2]) for n in named)
-            or after_move(e[2]) and after_move(e[2]).group(1) in takes]
+            or after_move(e[2]) and after_move(e[2]).group(1) in takes
+            or in_view(e[2]) and in_view(e[2]).group(1) in views]
     if mine:
         return 'wrong', '%d:%d: %s' % mine[0]
     if fresh:
@@ -663,7 +667,11 @@ def main():
                 return lines, [], ('crash', str(e))
             named = ['hint_tmp'] if how == 'bind' and 'bind' not in g else re.findall(r'^(\w+) =', g.get('bind', ''))
             takes = re.findall(r'(?<![\w.])<(\w+)', shown(how, g))
-            return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes)
+            # A view the fix adds, not one the line already makes (a
+            # binding of `get(!h)` keeps the view the program made).
+            views = [n for v, n in re.findall(r'(?<![\w.])([?!](\w+))', shown(how, g))
+                     if not re.search(r'(?<![\w.])' + re.escape(v) + r'\b', base[at - 1])]
+            return lines, after, judge(base, lines, edit, at, col, msg, errs, after, named, takes, views)
 
         for at, col, msg, how, g in offers(before, exact, src):
             if how in ('none', 'template'):

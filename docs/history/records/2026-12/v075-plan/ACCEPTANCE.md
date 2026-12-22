@@ -367,17 +367,23 @@ test pinning today's verdict and message (ownership-propagation-join, its
       though the fix puts `?p` on it. Both fixes compile.
 - [ ] L6 (pre-existing): s13 and s15, "keeps a view of `a`", name the
       view leaf, not the owner `b`.
-- [ ] v13: after `k = a if c else b`, `k.n += 1` gets M1's right fix,
-      then a redundant "cannot assign through a read view". For the
-      cleanup PR.
-- [ ] F1 (pre-existing, as on main): `bump(!(mke(true) catch b))`
-      offers `mke(true) catch !b`, which does not compile. Pinned
-      (verdict only) by "a write view over `catch` with an owner
-      handler". For the cleanup PR or the diagnostics item.
-- [ ] F2 (pre-existing, as on main): `<(a if c else b)` says "move it
+- [x] v13: after `k = a if c else b`, `k.n += 1` gets M1's right fix,
+      then a redundant "cannot assign through a read view". Fixed in the
+      cleanup PR; its follow-ups in join-hints-2: v13a (`set(!k)` after M1
+      gets no second error) and v13b (a name M1 reported and assigned
+      again is checked again).
+- [x] F1 (pre-existing, as on main): `bump(!(mke(true) catch b))`
+      offers `mke(true) catch !b`, which does not compile. Fixed in the
+      cleanup PR: a made leaf takes no write view, so no sigil on each
+      branch is offered ("a write view over `catch` with an owner
+      handler").
+- [x] F2 (pre-existing, as on main): `<(a if c else b)` says "move it
       inside the branch: `<a`", naming one leaf; the fix that compiles
-      is `<a if c else <b`. Pinned by "a move over a join of two
-      owners". For the cleanup PR.
+      is `<a if c else <b`. Fixed in the cleanup PR ("a move over a join
+      of two owners"); F2b in join-hints-2: `<` goes on each branch only
+      where no name it moves is used later, else the `<` is dropped (a
+      value that copies) or `+` goes on each branch (one that clones),
+      and the 9 `hint:` lines test/hints-allow kept for it are gone.
 
 ### PR C: grammar (item 3)
 

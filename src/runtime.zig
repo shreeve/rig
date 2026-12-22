@@ -85,6 +85,7 @@ comptime {
         // Only a build that shows a panic's frames has it.
         if (panic_traced) .{
             panics,
+            trace_memo,
         } else {},
         current_test,
         test_false,
@@ -3158,6 +3159,19 @@ pub fn cloneValue(value: anytype) @TypeOf(value.*) {
 pub fn cloneAs(comptime T: type, value: anytype) T {
     if (comptime T == String and @TypeOf(value) != String) return String.of(.{value});
     return cloneValue(&value);
+}
+
+/// `+o` of an optional of a read view (`(?R)?`, `((?R)?)?`,
+/// `(?String)?`): the owned optional `T` of a clone of what the view
+/// reaches, or `none` (`sema.clonedThrough`).
+pub fn cloneThrough(comptime T: type, value: anytype) T {
+    const V = @TypeOf(value);
+    if (comptime T == V) return cloneValue(&value);
+    if (comptime T == String) return String.of(.{value});
+    if (comptime isOptional(T)) return pack(T, if (some(value)) |inner| cloneThrough(Payload(T), inner) else null);
+    // A view held as a pointer to what it reaches.
+    if (comptime @typeInfo(V) == .pointer and @typeInfo(V).pointer.child == T) return cloneValue(value);
+    @compileError("rig: cannot clone a " ++ @typeName(V) ++ " into a " ++ @typeName(T));
 }
 
 /// `+x` for an optional handle: another handle to the same box, or null.
@@ -9804,7 +9818,62 @@ const PanicFrame = struct {
     calls: std.ArrayList(ZigPlace) = .empty,
     /// The unit's entries could not all be read: calls may be missing.
     cut: bool = false,
+    /// Read from `trace_memo`, an earlier panic's, with its calls: no
+    /// lookup is made.
+    known: bool = false,
+    known_calls: []const ZigPlace = &.{},
 };
+
+/// What the panics of a process have read of the debug information, by
+/// frame address, so a panic raised again where one was (a supervised
+/// run, a loop under an isolate) reads none: each panic in a large
+/// program, a test pack of hundreds of cases, otherwise walks its whole
+/// compile unit, a third of a second's work. The places are copied into
+/// its own arena, which lives as long as the process; it holds at most
+/// `frames_most` frames, and those past them are read each time. Under
+/// `panics.lock`, as each trace is.
+const TraceMemo = struct {
+    arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator),
+    frames: std.AutoHashMapUnmanaged(usize, Known) = .empty,
+    /// The file each site table's module is (`fileAt`), once read, and
+    /// the unit whose tables they are: each unit of a split build has
+    /// its own, and reads them again after another's.
+    files: ?[]const ?[]const u8 = null,
+    files_unit: u32 = 0,
+
+    const frames_most = 4096;
+
+    const Known = struct { at: ?ZigPlace, calls: []const ZigPlace, cut: bool };
+
+    fn place(self: *TraceMemo, p: ZigPlace) ?ZigPlace {
+        return .{ .file = self.arena.allocator().dupe(u8, p.file) catch return null, .line = p.line, .column = p.column };
+    }
+
+    /// Keep what frame `f` read; nothing, past `frames_most` or with no
+    /// memory.
+    fn keep(self: *TraceMemo, f: *const PanicFrame) void {
+        if (self.frames.count() >= frames_most) return;
+        const a = self.arena.allocator();
+        const here: ?ZigPlace = if (f.at) |p| self.place(p) orelse return else null;
+        const calls = a.alloc(ZigPlace, f.calls.items.len) catch return;
+        for (f.calls.items, calls) |c, *to| to.* = self.place(c) orelse return;
+        self.frames.put(a, f.addr, .{ .at = here, .calls = calls, .cut = f.cut }) catch {};
+    }
+
+    /// The files of `tables`, read once (`fileAt`).
+    fn filesOf(self: *TraceMemo, comptime tables: []const SiteTable, info: anytype, debug_io: std.Io, a: std.mem.Allocator) []const ?[]const u8 {
+        if (self.files) |f| if (self.files_unit == split.unit) return f;
+        var files: [tables.len]?[]const u8 = undefined;
+        for (tables, &files) |t, *file| file.* = fileAt(info, debug_io, a, @intFromPtr(t.anchor));
+        const kept = self.arena.allocator().alloc(?[]const u8, tables.len) catch return a.dupe(?[]const u8, &files) catch &.{};
+        for (files, kept) |file, *to| to.* = if (file) |name| self.arena.allocator().dupe(u8, name) catch return a.dupe(?[]const u8, &files) catch &.{} else null;
+        self.files = kept;
+        self.files_unit = split.unit;
+        return kept;
+    }
+};
+var trace_memo_var: TraceMemo = .{};
+const trace_memo = split.cell(&trace_memo_var, "runtime.trace_memo");
 
 /// The trace of a panic: the Rig place of each frame of the stack it is
 /// raised on, innermost first, on a line of `w` each (`writeRigPlace`).
@@ -9832,6 +9901,14 @@ fn writePanicTrace(w: *std.Io.Writer) void {
     for (st.return_addresses, frames) |ret, *f| {
         // A return address is the instruction after the call.
         f.* = .{ .addr = ret -| 1 };
+        if (trace_memo.frames.get(f.addr)) |k| {
+            f.at = k.at;
+            f.known_calls = k.calls;
+            f.cut = k.cut;
+            f.known = true;
+            named = named or k.at != null;
+            continue;
+        }
         var symbols: std.ArrayList(std.debug.Symbol) = .empty;
         info.getSymbols(debug_io, a, a, f.addr, false, &symbols) catch continue;
         if (symbols.items.len > 0) if (symbols.items[0].source_location) |loc| {
@@ -9849,6 +9926,7 @@ fn writePanicTrace(w: *std.Io.Writer) void {
         lockInfo(info, debug_io);
         defer unlockInfo(info, debug_io);
         for (frames) |*f| {
+            if (f.known) continue;
             const d, f.pc = dwarfOf(info, f.addr) orelse continue;
             f.unit = d.findCompileUnit(native_endian, f.pc) catch null;
         }
@@ -9868,20 +9946,22 @@ fn writePanicTrace(w: *std.Io.Writer) void {
             };
         }
     }
+    for (frames) |*f| if (!f.known) trace_memo.keep(f);
     // The file each table's module is, by its anchor's address.
     const tables = comptime siteTables();
-    var files: [tables.len]?[]const u8 = undefined;
-    for (tables, &files) |t, *file| file.* = fileAt(info, debug_io, a, @intFromPtr(t.anchor));
+    const files = trace_memo.filesOf(tables, info, debug_io, a);
+    if (files.len != tables.len) return;
     for (frames) |f| {
-        const shown = if (f.at) |p| writeRigPlace(w, tables, &files, p) else false;
+        const shown = if (f.at) |p| writeRigPlace(w, tables, files, p) else false;
         if (f.cut) {
             if (shown) w.writeAll("  ...\n") catch {};
             continue;
         }
-        var k = f.calls.items.len;
+        const calls = if (f.known) f.known_calls else f.calls.items;
+        var k = calls.len;
         while (k > 0) {
             k -= 1;
-            _ = writeRigPlace(w, tables, &files, f.calls.items[k]);
+            _ = writeRigPlace(w, tables, files, calls[k]);
         }
     }
     if (st.skipped != .none) w.writeAll("  ...\n") catch {};

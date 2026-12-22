@@ -1,8 +1,9 @@
-# Each case the runner gives Ripsaw names itself in its label, so
-# `ripsaw status` and `ripsaw history` show which case a task is: a
-# launcher's `-l rig:t` becomes `-l rig:t/JOB`, JOB the case's job in
-# .swarm (`notice.000`, `cli.small`). A launcher that sets
-# `--max-label` shares its label on purpose, so its label stays as given.
+# Each case the runner gives Ripsaw names its run, so `ripsaw status` and
+# `ripsaw history` show which case a task is: a launcher's `-l rig:t`
+# becomes `-l rig:t --name JOB`, JOB the case's job in .swarm
+# (`notice.000`, `cli.small`), and the job rig:t stays shared so Ripsaw
+# learns one memory need for it. A launcher that sets `--max-label` gets
+# no name.
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p r/test/rig r/test/cli r/docs r/examples r/fake r/bin r/tools
@@ -35,12 +36,12 @@ run() { (cd r && PATH="$PWD/fake:$PATH" RIPSAW_ACTIVE= RIPSAW_LOG="$PWD/../$1.lo
 
 out=$(run one "-l rig:t"); expect_rc $? 0 "the cases pass: $out"
 log=$(cat one.log)
-expect_has "$log" "-l rig:t/notice.000 " "a test file's case names its job in its label"
-expect_has "$log" "-l rig:t/cli.small " "a script names its job in its label"
-grep -q -- "-l rig:t " <<<"$log" && fail "a case kept the bare label: $log"
+expect_has "$log" "-l rig:t --name notice.000 " "a test file's case names its run"
+expect_has "$log" "-l rig:t --name cli.small " "a script names its run"
+grep -q -- "rig:t/" <<<"$log" && fail "a case made a job of its own: $log"
 
 out=$(run two "-l rig:t --max-label 3"); expect_rc $? 0 "the cases pass under a label limit: $out"
 log=$(cat two.log)
 expect_has "$log" "-l rig:t --max-label 3 " "a label under --max-label stays shared"
-grep -q -- "rig:t/" <<<"$log" && fail "a label under --max-label was renamed: $log"
+grep -q -- "--name" <<<"$log" && fail "a run under --max-label was named: $log"
 exit 0

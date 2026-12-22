@@ -473,7 +473,7 @@ fail "table no slot read from bytes", "`read` reads an integer or float type"
   x = b.read[Slot[8], .little](0)
   print(x)
 
-fail "table no clone of a table", "`+x` cannot clone a `Table[String, 4]`: a table has no clone"
+fail "table no clone of a table", "`+t` cannot clone a `Table[String, 4]`: a table has no clone"
   t: Table[String, 4] = Table()
   u = +t
   print(u.len)

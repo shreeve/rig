@@ -52,11 +52,12 @@ change, so that a program migrates once for each:
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
-  7. std.json's instructions per byte rose 0.2-1.7% across 0.7 (owner
-     rule: never slower), cause unknown. Bisect with the new harness
-     between the last release where the old guard ran and main, to tell
-     the compiler from the std-module build path
-     ([slow-rows](internals/slow-rows.md) row 10).
+  7. std.json's instructions per byte rose 0.2-1.7% since 0.6. **Decided
+     2026-12-21:** the cause is one deliberate runtime change on 0.6's
+     release day (#1454's inline `rig.rt`), a net win for std.json on x86;
+     the owner accepted it as a trade ([slow-rows](internals/slow-rows.md)
+     row 10, closed). An arm64 tuning pass for std.json follows the
+     releases (the owner, 2026-12-21).
 - **0.8, std only.** Purely additive language items wait until
   after 1.0. std's remaining names and shapes, driven by programs
   that AI models and the ports write; Unicode 18, and zero-width

@@ -420,7 +420,10 @@ pub const MatchMode = enum { read, write, consume };
 /// leaf that takes one.
 pub const SpreadUndo = struct { clone: parser.NodeId, slot: *Sexp, was: Sexp };
 
-pub const CloneSpread = struct { clone: parser.NodeId, leaves: []const *Sexp };
+/// A `+J` to write on each leaf (`Checker.spreadClones`): `leaves` take
+/// the `+`, and `bare` are literals the check viewed (`madeRead`), which
+/// take no `+` and stand bare, as written so.
+pub const CloneSpread = struct { clone: parser.NodeId, leaves: []const *Sexp, bare: []const *Sexp = &.{} };
 
 pub const Checker = struct {
     pub const ByteLoop = struct { start: u32, end: u32, name: []const u8 };
@@ -2806,9 +2809,13 @@ pub const Checker = struct {
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             // A statement rejected as written keeps its `+J`s whole, so its
             // errors are the ones the written form gets; one rejected once
-            // its `+J`s are spread is put back and checked whole again.
+            // its `+J`s are spread is put back and checked whole again. A
+            // pass that found other rewrites is checked again with them
+            // first: a string literal beside the `+`s is a `String` once
+            // it is made one (`Projection.literalsOwned`).
             var respread = false;
-            if ((self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
+            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
+            if (!other and (self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
                 if (self.spread_undo.items.len > undo) {
                     try self.undoSpreads(undo);
@@ -2902,19 +2909,74 @@ pub const Checker = struct {
                 try self.clone_whole.put(a, f.clone, {});
                 continue;
             };
+            const operand = ir.Clone.operand(at.*);
+            const join = ViewCheck.cloneJoin(self, operand) orelse {
+                try self.clone_whole.put(a, f.clone, {});
+                continue;
+            };
             try self.spread_undo.append(a, .{ .clone = f.clone, .slot = at, .was = at.* });
             for (f.leaves) |s| {
                 try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
                 const leaf = if (self.madeRead(s.*)) ir.Read.operand(s.*) else s.*;
-                s.* = try p.base.newNode(.clone, &.{leaf}, p.span(leaf));
+                // A path from the join goes on each leaf: `+(a if c else
+                // b).name` is `+a.name if c else +b.name`.
+                const value = try self.onPath(operand, join, leaf);
+                s.* = try p.base.newNode(.clone, &.{value}, p.span(value));
+            }
+            for (f.bare) |s| {
+                try self.spread_undo.append(a, .{ .clone = f.clone, .slot = s, .was = s.* });
+                s.* = ir.Read.operand(s.*);
             }
             // The join takes the `+J`'s place and its span, so a message
             // about the value quotes and points at it as written.
-            const join = ir.Clone.operand(at.*);
             const spanned = try p.base.newList(join.list.items(), p.span(at.*));
             inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, join)) try p.mark(mk, spanned);
             at.* = spanned;
         }
+    }
+
+    /// `path`, a path from `join` (or `join` itself), written from `leaf`
+    /// instead: each step copied with the leaf where the join stood, its
+    /// span from the leaf to the step's end, and a call's arguments and an
+    /// index copied whole (`freshTree`), so no node stands in two branches.
+    /// A copy of `node` whose every list is a new node, of the same span
+    /// and the same parse marks, as a second parse of the same text would
+    /// give it: a temporary, or any fact the check keeps of a node, is the
+    /// copy's own. Its leaves are the original's, not renamed as
+    /// `Parser.copyTree` does, so `node` opens no scope (`cloneJoin` keeps
+    /// such a path whole): no name it declares stands in two branches.
+    fn freshTree(self: *Checker, node: Sexp) Error!Sexp {
+        if (node != .list) return node;
+        const p = self.ctx.parser.?;
+        const items = try self.ctx.arena.allocator().dupe(Sexp, node.items());
+        for (items) |*item| item.* = try self.freshTree(item.*);
+        const copy = try p.base.newList(items, p.span(node));
+        inline for (comptime std.enums.values(rig.Parser.Mark)) |mk| if (p.marked(mk, node)) try p.mark(mk, copy);
+        return copy;
+    }
+
+    fn onPath(self: *Checker, path: Sexp, join: Sexp, leaf: Sexp) Error!Sexp {
+        if (path.list.ptr == join.list.ptr) return leaf;
+        if (path.isKind(.paren)) return self.onPath(ir.Paren.value(path), join, leaf);
+        // A `?` the check put on the path views the join, not a leaf.
+        if (self.madeRead(path)) return self.onPath(ir.Read.operand(path), join, leaf);
+        const p = self.ctx.parser.?;
+        const span: parser.Span = .{ .start = p.span(leaf).start, .end = p.span(path).end };
+        const items = try self.ctx.arena.allocator().dupe(Sexp, path.items());
+        if (path.isKind(.call)) {
+            const callee = items[2];
+            const steps = try self.ctx.arena.allocator().dupe(Sexp, callee.items());
+            steps[1] = try self.onPath(steps[1], join, leaf);
+            items[2] = try p.base.newList(steps, .{ .start = span.start, .end = p.span(callee).end });
+            // Each leaf's call has arguments of its own, as written on
+            // each leaf: a temporary one makes is that branch's.
+            for (items[3..]) |*arg| arg.* = try self.freshTree(arg.*);
+        } else {
+            items[1] = try self.onPath(items[1], join, leaf);
+            // An element's index, too.
+            if (path.isKind(.index)) items[2] = try self.freshTree(items[2]);
+        }
+        return p.base.newList(items, span);
     }
 
     /// Puts back the slots `spreadClones` wrote since `from`, last first,

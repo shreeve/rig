@@ -43,7 +43,10 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
     for (self.plain_reqs.items[0..self.own_plain_reqs]) |r| {
         // A function value's requirement is no bound's: each instance,
         // or each call of the method, answers it (`checkCallables`).
-        if (r.item.len > 0 or r.callable != null) continue;
+        // So is a view a declared call keeps in the body's own value
+        // (`.kept`), as one a function value stores there is
+        // (`heldStore`).
+        if (r.item.len > 0 or r.callable != null or (r.view and r.home == .kept)) continue;
         const sym = ctx.symbols.items[r.param];
         if (!sema.checkedByBounds(sym)) continue;
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
@@ -183,6 +186,11 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
         if (!r.view) continue;
         if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
         const why = (try sema.objectLoanReason(ctx, self.arena(), arg)) orelse if (sema.holdsMarkedView(ctx, arg)) "a view keeps what it views read-only" else "a `?String` may view a String (a `Static` holds no view)";
+        if (r.home == .kept) {
+            try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body lets a call keep a view of memory it owns in a value of its own that holds `{s}`s, where it tracks no view, and {s}; use a `{s}` that owns what it holds", .{ shown, pname, try sema.formatTypeIn(ctx, self.arena(), arg), pname, why, pname });
+            try notes.noteIn(self, r.module_id, r.pos, "the call keeps the view here", .{});
+            return;
+        }
         try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body {s}, which holds no view, and {s}", .{ shown, pname, try sema.formatTypeIn(ctx, self.arena(), arg), try r.home.doing(self.arena(), pname), why });
         try notes.noteIn(self, r.module_id, r.pos, "`{s}` {s}", .{ pname, r.home.site() });
         return;
@@ -275,6 +283,30 @@ pub fn requireCallable(self: *Checker, pos: u32, callable: TypeId, in_result: bo
         if (hasRequirement(self, req)) continue;
         try self.plain_reqs.append(self.gpa, req);
     }
+}
+
+/// `requireCallable` for a function value's result, held as a value of
+/// a type parameter's type, given `carried`: at once where it views
+/// memory the body owns, and where it views only what a write view
+/// parameter sees, at the body's end if the body writes through one
+/// (`requireWritten`): what it views changes only then.
+pub fn requireResult(self: *Checker, pos: u32, callable: TypeId, carried: state.Value) Error!void {
+    if (types.viewsOwned(self, carried)) return requireCallable(self, pos, callable, true);
+    try self.written_reqs.append(self.gpa, .{ .pos = pos, .callable = callable });
+}
+
+/// At the end of a body (a function's or a closure's), what its
+/// `requireResult` calls deferred: required if it writes through a write
+/// view parameter anywhere.
+pub fn requireWritten(self: *Checker) Error!void {
+    const start = self.func.written_reqs_start;
+    // A closure's are the enclosing body's too, whose write view
+    // parameters its captures may view (`|?w, ?f| f(w)`), if it writes
+    // none of its own: they wait for that body's end.
+    if (!self.func.writes_param and self.func.in_closure) return;
+    defer self.written_reqs.shrinkRetainingCapacity(start);
+    if (!self.func.writes_param) return;
+    for (self.written_reqs.items[start..]) |r| try requireCallable(self, r.pos, r.callable, true);
 }
 
 pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
@@ -559,6 +591,14 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
     };
     if (c.ref == .none) {
         try heldStore(self, id, stored, false);
+        // A declared callee that keeps a view of memory the body owns in
+        // it (`rn.go(prep, !ks, ?g)` with `keeps g`, `g = |?t| t`): the
+        // body tracks no view there, so each instance's must hold none,
+        // as for a function value's store (`heldStore`).
+        if (self.held_store == null and !self.capturing) for (stored.loans) |l| if (l.root != id and types.ownsLoan(self, l, 0)) {
+            try requireNoView(self, pos, types.pointee(self, c.ty) orelse c.ty, .kept);
+            break;
+        };
         // What a value of the body's takes reaches a value of the type
         // parameter's type in it, as a value of that type does
         // (`taintGeneric`): a closure's capture stored in a captured

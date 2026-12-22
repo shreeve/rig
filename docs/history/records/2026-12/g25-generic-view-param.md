@@ -82,7 +82,8 @@ many locals, calls or holders the view passes through (CORE sentence 7).
     holds views: not one bounded `Owned`, and not an associated type.
   - So the payload, the binding and a by-value parameter carry the caller's
     loan, and C6 rejects the clause.
-- **Oracle** (`test/oracle/lower.zig`, `ownedTypeVarValue`).
+- **Oracle** (`test/oracle/lower.zig`, first `ownedTypeVarValue`, now
+  `madeOfTypeVars` and `Op.made`, below).
   - A `T` the body makes, a `+x` or a call's result, carries what its
     `T`s carried, and no loan on the place it was made from, as a
     `T: Copy` value already did. A generic body makes a `T` only from a
@@ -210,7 +211,10 @@ many locals, calls or holders the view passes through (CORE sentence 7).
   closure stores captured views only through what it captured to
   write). Without these the oracle rejected seven Trig bodies the
   compiler accepts (`for_each_ancestor_directory` and its three
-  variants, `do_in_context`, the two BFS searches).
+  variants, `do_in_context`, the two BFS searches). A made value also gets no loan on
+  a named write view it was reached through (`r = f(!lw)` of `lw = !w`),
+  which had refused a later write of `w` at every instance (audit F11
+  `local` at `String` and `Int`).
 - **No dependency lost to an allocation failure.** `recordResult`,
   `recordStore` and `recordParamStore` set the parameter's bit even
   when the table of message positions cannot grow; only where the
@@ -385,6 +389,17 @@ rejects 510 and abstains on or skips the rest; it also rejects the 112
 programs) at this head: the F1-F9 findings are those of d9efbbef7 (4
 Cell/Signal, 12 match-arm false rejects, 2 wrong sites), none new.
 
+**Two shapes the grid had missed**, each with a family whose expectations
+were written from CORE before its run: F11 (40 programs, a function value
+given a write view parameter) and F12 (8, a write view of a holder of a
+`K` beside a view of the body's memory). On main, 11 of their 17 unsafe
+programs are accepted, and 7 of those abort under the sanitizer. In the
+final audit (4,379 programs, c8406e6e1), F10, F11 and F12 have 0 unsafe
+accepts. Their 8 false rejects are the instance rules' documented
+conservatism: F11 `nowrite`/`selfnowrite` at view instances, and F12
+`view`/`nothing` in the safe order. The F1 deep copies are 256 of 256
+rejected, and F2-F9 are unchanged.
+
 **Trig** had one body on the route: `breadth_first_search_parallel_ex`
 (core/bfs.rig) stores in `visited` nodes that `neighbors_of(?jobs, j,
 neighbors)` got by calling `neighbors`, which a direct `neighbors(n)`
@@ -406,6 +421,55 @@ rejected alone, so they leave test/oracle/differences (all `ref-gap`,
 most of them "a generic body tracks no view in a value of a type
 parameter's type") and join test/oracle/rejections, with the new file's
 178. No difference was added.
+
+## The final review (12-21)
+
+An independent review wrote 180 programs, then 254 (37 unsafe programs
+for C1 and C2 with a safe twin each), from CORE and the SPEC alone. On
+7d061094a the compiler accepted 38 unsafe ones, each a freed read under
+the sanitizer. All were in the PR's own classes:
+
+- **C1, a callable view beside a write view.** `prep(!ks, ?g)` with
+  `g = |?t| t` and `ks: List[K]`. The loans of a function value passed
+  to a call were treated as its own, not as views the call is given
+  (`heldStore`). But what a function value gives may view what it
+  captured. So a passed function value's loans on memory the body owns
+  now count as views beside the write view. The same holds for a
+  declared call that keeps such a view in the body's own `K` holder
+  (`rn.go(prep, !ks, ?g)` with `keeps g`): each instance's `K` must hold
+  no view (`NoLoanHome.kept`, checked at the instance, never as a bound).
+- **C2, a function-value call inside a closure.** `g = |?mk, ?t| mk(t)`,
+  then `g()`. A closure body is checked as the instance whose type
+  parameters are read views, so its `K` result never looked like a
+  generic value, and neither instance rule fired. The call in a closure
+  now needs the same plain instance as the call outside it.
+- **M1, the oracle.** Its exemption assumed the compiler refuses every
+  unsafe instance, so it accepted C1 and C2 too. The oracle now checks a
+  generic body again at an instance whose type arguments may hold views
+  (`viewFinding`, `Lowerer.strict`). There a `T` carries the loans of
+  what it was made or stored from, and the carve-outs (`typeVarOnly`,
+  `typeVarHolds`, `closureCallerOnly`) are off. Its keep table still
+  treats a loan on a whole place whose type holds a type parameter
+  (`h1: R[W[T]]`, a closure over `T`s) as standing for what that place
+  holds. **Stated limitation:** that misses an instance whose `T` views
+  such a place itself (`T = ?R[...]` of the body's own `R`), which the
+  compiler's rules refuse anyway (a view of the body's memory given to a
+  function value). It rejects all 37 widened unsafe programs except b10, b13, b16,
+  b19 and b20, where it abstains or rejects the body. It rejects none of the
+  safe twins the compiler accepts.
+- **L2, over-broad rejections.** The result rule's write-view-parameter
+  route (`r = f(w)` with `w: !P`, `T = ?String`) now asks only of a body
+  that writes through a write view parameter, or hands one on, anywhere
+  in it (`FnCtx.writes_param`, noted where a write or a write view is
+  checked). A closure's deferred requirements wait for the enclosing
+  body. So o06 and o11 (callbacks that only read) are accepted. Every
+  write route stays rejected: assignment, compound assignment, a
+  closure's write capture, `defer`, `put(!w)`, a local write view, a
+  read closure then a write (audit family F15). The check is
+  flow-insensitive: a write before the call also counts (F15 `before`,
+  a documented rejection).
+- **L1, `S.Item`.** The oracle misses g25 through an associated type
+  `S.Item` (also on main). This is logged for 0.7.7.
 
 ## Lessons
 

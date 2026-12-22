@@ -301,8 +301,19 @@ pub fn conflicts(self: *Checker, id: VarId, path: PathId, access: Access, pos: u
 }
 
 /// `conflicts`, giving the loan it reported.
+/// A write of var `id`, or a view made to write it, or its value
+/// handed on: one of a write view parameter is noted for the body
+/// (`FnCtx.writes_param`).
+pub fn noteWrite(self: *Checker, id: VarId) void {
+    const v = self.vars.items[id];
+    if (v.kind == .param and v.ref == .write) self.func.writes_param = true;
+}
+
 pub fn conflictingLoan(self: *Checker, id: VarId, path: PathId, access: Access, pos: u32) Error!?Loan {
-    if (access != .read) try self.clearNones(id, path);
+    if (access != .read) {
+        noteWrite(self, id);
+        try self.clearNones(id, path);
+    }
     const l = self.findLoan(id, path, if (access == .read) .write else .any, null) orelse return null;
     // Diagnostics name both places: the one used, and the one viewed
     // where it is not the same.
@@ -336,6 +347,7 @@ pub fn conflictingLoan(self: *Checker, id: VarId, path: PathId, access: Access, 
 
 /// Checks shared by reassignment and compound assignment.
 pub fn checkAssignable(self: *Checker, id: VarId, pos: u32) Error!void {
+    noteWrite(self, id);
     const v = self.vars.items[id];
     if (v.closure) {
         try notes.err(self, pos, "cannot reassign closure binding `{s}`; closure bindings are fixed", .{v.name});
