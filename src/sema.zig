@@ -19317,6 +19317,11 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
             for (breaks.out.items) |s| try eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
             return;
         },
+        // A `raw` block gives what its last statement does.
+        .raw_block => if (tailSlot(childSlot(node, ir.slot(.raw_block, .body)))) |s| {
+            if (@hasDecl(@TypeOf(visitor.*), "join")) try visitor.join(node);
+            return eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
+        },
         else => {},
     }
     var parts = valueParts(node);
