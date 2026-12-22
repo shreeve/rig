@@ -121,7 +121,7 @@ start() {
     burst) mkdir "$t/s/trig"; gh api "repos/shreeve/trig/tarball/$TRIG_SHA" >"$t/trig.tgz" && tar -xzf "$t/trig.tgz" -C "$t/s/trig" --strip-components 1 '*/tools' || die "cannot fetch Trig's tools" ;;
     dude) cp "${LOC:-$HOME/Data/Code/loc/target/release/loc}" "$t/s/loc" || die "no Rust loc (LOC)" ;;
     esac
-    COPYFILE_DISABLE=1 tar -czf "$t/$h.tgz" -C "$t/s" .
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "$t/$h.tgz" -C "$t/s" .
     launch "$h" "$t/$h.tgz" || { say "$h: the driver did not start; run this start again"; bad=1; continue; }
     say "$h: driver started (~/$ROOT/$S10)"
   done
