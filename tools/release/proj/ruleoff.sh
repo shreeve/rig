@@ -24,7 +24,7 @@ for a in base head; do
   s=$BS; [ $a = head ] && s=$HS
   [ -d "$D/$a" ] || git -C "$D/repo" worktree add -q --detach "$D/$a" "$s" || exit 2
   [ "$(git -C "$D/$a" rev-parse HEAD)" = "$s" ] || { echo "ruleoff.sh: $D/$a is not at $s"; exit 2; }
-  ( ripsaw run -l rig:build -t 40m --memory-max 8G -- bash -c "cd $D/$a && zig build install oracle -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
+  ( ripsaw run -l rig:build -t 40m --memory-max 8G --memory-need 4G -- bash -c "cd $D/$a && zig build install oracle -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
 done
 wait
 H=$D/head
@@ -66,7 +66,7 @@ python3 "$D/head/test/views/views.py" --set full --shard "$k/256" --rig "$D/$a/b
 [ -s "$(printf '%s/out/full/0256-%04d.json.gz' "$RIG_VIEWS_DIR" "$k")" ]
 S
 export V D
-ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label 72 --memory-max 8G -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
+ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label 72 --memory-max 8G --memory-need 1G -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
 python3 "$HERE/offcmp.py" views "$V" "$(wc -w <<<"$shards")" | tee "$O/views.report"
 [ "${PIPESTATUS[0]}" = 0 ] || red+=" views"
 grep -ho "CPU [0-9.]* s" "$O/views.log" | awk '{s += $2} END {printf "  views-full: %d CPU seconds\n", s}'

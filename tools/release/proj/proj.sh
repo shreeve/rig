@@ -45,7 +45,7 @@ for a in base head; do
 done
 step build
 for a in base head; do
-  ( [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
+  ( [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G --memory-need 4G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
 done
 wait
 B=$D/base/bin/rig; H=$D/head/bin/rig
