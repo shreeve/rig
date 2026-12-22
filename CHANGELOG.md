@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.8)
+
+### Internal
+
+- A check run only to learn something (a closure tried before its call's types are known, a fallback's type) takes back the checker's own notes as it takes back its facts, and `RIG_QUIET_VERIFY=1`, in a self-checking build, panics where one leaves anything changed. No program's verdict changes.
+
 ## v0.7.7 (2026-12-22)
 
 > **Safety release.** 0.7.7 fixes three memory-safety bugs. Each let a program

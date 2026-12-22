@@ -379,7 +379,7 @@ fn verifyChainRoot(self: *Checker, root: Sexp) Error!void {
 /// taken back; the `?x` it makes stays): as `?x`, the subject is no
 /// part of a made value.
 pub fn madeBase(self: *Checker, subject: Sexp) Error!Sexp {
-    if (subject == .list and subject.list.id != 0) try self.header_subjects.put(self.ctx.allocator, subject.list.id, {});
+    if (subject == .list and subject.list.id != 0) try self.keep(.header_subjects, subject.list.id, {});
     const base = PatternCheck.madeBase(self, subject);
     if (base == .nil or self.stmt_root == null) return base;
     const saved = self.expect.held_base;

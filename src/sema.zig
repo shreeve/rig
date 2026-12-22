@@ -16148,6 +16148,11 @@ pub var projection_verify: bool = false;
 /// differ from the kept one.
 pub var closure_memo_verify: bool = false;
 
+/// `RIG_QUIET_VERIFY=1`, in a self-checking build: digest the module's
+/// facts and the checker's state before and after each quiet check, and
+/// panic where it left either changed (`check/quiet.zig`).
+pub var quiet_verify: bool = false;
+
 /// An answer about a type that may hold a type parameter by value:
 /// `depends` when each instance answers for itself.
 pub const Answer = enum { no, yes, depends };

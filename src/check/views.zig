@@ -2214,7 +2214,7 @@ pub fn checkExprAgainstType(self: *Checker, e: Sexp, expected: TypeId) Error!voi
     // there: a typed binding, an argument, a field, an element, a
     // result.
     try recordUse(self, e, .take);
-    if (e == .list and self.ctx.quiet == 0) try self.expected.put(self.ctx.allocator, CompatCheck.nodeId(e), expected);
+    if (e == .list and self.ctx.quiet == 0) try self.keep(.expected, CompatCheck.nodeId(e), expected);
     const prev_viewed = self.expect.viewed_write;
     defer self.expect.viewed_write = prev_viewed;
     if (e.isKind(.write) and self.ctx.types.get(expected) == .write_view) self.expect.viewed_write = e;
@@ -2854,7 +2854,7 @@ pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
     // no name to it. What a chain's own result keeps is checked where
     // that is kept (`keptLeaf`).
     if (rig.isHiddenLeaf(target)) {
-        if (self.ctx.symbolOf(target)) |id| try self.hidden_values.put(self.ctx.allocator, id, ir.Set.value(stmt));
+        if (self.ctx.symbolOf(target)) |id| try self.keep(.hidden_values, id, ir.Set.value(stmt));
         return;
     }
     if (rig.bindingKindOf(ir.Set.op(stmt)).operator() != null) return;
@@ -2863,7 +2863,7 @@ pub fn checkKeptSet(self: *Checker, stmt: Sexp) Error!void {
     const value = ir.Set.value(stmt);
     const item = if (value.isKind(.read)) ir.Read.operand(value) else value;
     if (rig.isHiddenLeaf(sema.pathRoot(item))) {
-        if (self.ctx.symbolOf(target)) |id| try self.header_names.put(self.ctx.allocator, id, .{ .subject = item, .form = .@"for", .whole = true, .made = false });
+        if (self.ctx.symbolOf(target)) |id| try self.keep(.header_names, id, .{ .subject = item, .form = .@"for", .whole = true, .made = false });
         return;
     }
     try keptViews(self, value, .{ .binding = target });
@@ -4317,7 +4317,7 @@ pub fn checkContextual(self: *Checker, e: Sexp, expected: TypeId) Error!?TypeId 
                 }
                 if (self.isPoison(ty)) return target;
                 try recordUse(self, operand, .take);
-                if (operand == .list and self.ctx.quiet == 0) try self.expected.put(self.ctx.allocator, CompatCheck.nodeId(operand), tt.shared);
+                if (operand == .list and self.ctx.quiet == 0) try self.keep(.expected, CompatCheck.nodeId(operand), tt.shared);
                 try checkActual(self, operand, ty, tt.shared);
                 return target;
             }
@@ -4629,7 +4629,7 @@ pub fn viewOf(self: *Checker, e: Sexp) ?Sexp {
     const id = CompatCheck.nodeId(e);
     if (self.view_of.get(id)) |known| return known;
     const view = viewUnder(self, e);
-    self.view_of.put(self.ctx.allocator, id, view) catch {};
+    self.keep(.view_of, id, view) catch {};
     return view;
 }
 

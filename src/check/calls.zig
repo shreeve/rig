@@ -2249,7 +2249,7 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
             try self.errAt(callee, "this task holds a write view while it runs, so it stays where it is bound: `t = {s}{s}`, then `>t`", .{ if (bang) "!" else "", shown });
             return self.t().invalid_id;
         }
-        if (self.ctx.symbolOf(self.expect.local_target)) |id| try self.write_tasks.put(self.ctx.arena.allocator(), id, {});
+        if (self.ctx.symbolOf(self.expect.local_target)) |id| try self.keep(.write_tasks, id, {});
     }
     var gone: std.ArrayList(Checker.Gone) = .empty;
     for (parts.items, 0..) |part, i| {
@@ -4358,7 +4358,7 @@ pub fn inferredTypeFits(self: *Checker, b: Checker.Bound, args: []const Sexp) Er
 pub fn noteResultBinding(self: *Checker, call: Sexp, f: FunctionType, own: []const SymbolRef, inf: Checker.Inference, callee: []const u8, brackets_offered: bool) Error!void {
     const id = call.list.id;
     _ = self.literal_results.remove(id);
-    _ = self.result_hints.remove(id);
+    try self.unkeep(.result_hints, id);
     const path: Checker.ResultPath, const value = switch (self.ctx.types.get(f.returns)) {
         .fallible => |inner| .{ .propagate, inner.ok },
         .optional => |inner| .{ .propagate_none, inner },
@@ -4387,19 +4387,19 @@ pub fn noteResultBinding(self: *Checker, call: Sexp, f: FunctionType, own: []con
     const a = self.ctx.arena.allocator();
     const took = try a.print("`{s}` takes `{s} = {s}` from argument {d}", .{ callee, sema.symbolAt(self.ctx, tv).name, try self.tyName(b.ty), b.arg });
     if (try Projection.argHint(self, call, b.arg, b.ty, b.wanted)) |clone| {
-        try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; {s}", .{ took, clone }));
+        try self.keep(.result_hints, id, try a.print("{s}; {s}", .{ took, clone }));
         return;
     }
     if (sema.isNumeric(self.ctx, b.ty) and sema.isNumeric(self.ctx, b.wanted)) {
-        try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; convert its result with `{s}(...)`", .{ took, try self.tyName(b.wanted) }));
+        try self.keep(.result_hints, id, try a.print("{s}; convert its result with `{s}(...)`", .{ took, try self.tyName(b.wanted) }));
         return;
     }
     // Brackets pass the type on to an argument that takes it from
     // where it goes, such as a nested generic call.
     const types = try a.alloc(TypeId, inf.bound.len);
     for (inf.bound, types) |bound, *ty| ty.* = bound.ty;
-    const brackets = (if (brackets_offered) try bracketHint(self, types, i, b.wanted) else null) orelse return self.result_hints.put(self.ctx.allocator, id, took);
-    try self.result_hints.put(self.ctx.allocator, id, try a.print("{s}; to pass `{s}` on to it, give it in brackets: `{s}[{s}](...)`", .{ took, try self.tyName(b.wanted), callee, brackets }));
+    const brackets = (if (brackets_offered) try bracketHint(self, types, i, b.wanted) else null) orelse return self.keep(.result_hints, id, took);
+    try self.keep(.result_hints, id, try a.print("{s}; to pass `{s}` on to it, give it in brackets: `{s}[{s}](...)`", .{ took, try self.tyName(b.wanted), callee, brackets }));
 }
 
 /// Whether a literal of type `lit` (an integer or float literal's

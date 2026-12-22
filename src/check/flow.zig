@@ -26,6 +26,7 @@ const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
 const Projection = @import("projection.zig");
+const Quiet = @import("quiet.zig");
 
 /// `e`'s type, checked only to learn it (`beginQuiet`).
 pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
@@ -36,21 +37,16 @@ pub fn synthQuiet(self: *Checker, e: Sexp) Error!TypeId {
 }
 
 /// Start a quiet check, one run only to learn something: what it
-/// records and reports is taken back at `endQuiet`
-/// (`SemContext.rollback`), so the check that keeps them decides every
-/// fact.
-pub fn beginQuiet(self: *Checker) sema.Mark {
-    self.ctx.quiet += 1;
-    return self.ctx.mark();
+/// records, notes, and reports is taken back at `endQuiet` (`quiet.zig`),
+/// so the check that keeps them decides every fact.
+pub fn beginQuiet(self: *Checker) Quiet.Mark {
+    return Quiet.begin(self);
 }
 
 /// End the quiet check started at `m`: how many diagnostics it made,
-/// all taken back with its facts.
-pub fn endQuiet(self: *Checker, m: sema.Mark) Error!usize {
-    self.ctx.quiet -= 1;
-    const made = self.ctx.diagnostics.items.len - m.diagnostics;
-    try self.ctx.rollback(m);
-    return made;
+/// all taken back with its facts and its notes.
+pub fn endQuiet(self: *Checker, m: Quiet.Mark) Error!usize {
+    return Quiet.end(self, m);
 }
 
 /// Whether `if` node `node` is the last line of the function body being
@@ -461,10 +457,10 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
         (try self.ctx.symbolMut(sym)).flags.access_decided = true;
         (try self.ctx.symbolMut(sym)).ty = inner;
         // A read binding of a place's value, which `if !o as x` writes.
-        if (access == .read and viewed) try self.read_subjects.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
+        if (access == .read and viewed) try self.keep(.read_subjects, sym, .{ .place = expr, .kind = .as });
         // A `for` over an iterator is checked as the `while` it means.
         const loop = rig.isHiddenLeaf(name) or (expr.isKind(.call) and ir.Call.callee(expr).isKind(.member) and rig.isHiddenLeaf(ir.Member.name(ir.Call.callee(expr))));
-        try self.header_names.put(self.ctx.allocator, sym, .{
+        try self.keep(.header_names, sym, .{
             .subject = expr,
             .form = if (loop) .@"for" else .as,
             .marked = loop and ViewCheck.markedBefore(self, expr),
@@ -473,7 +469,7 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
             .made = access != null,
         });
         try self.ctx.recordType(name, inner);
-        if (!through_view and !viewed and ViewCheck.hands(self, expr).hasStorage()) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = expr, .kind = .as });
+        if (!through_view and !viewed and ViewCheck.hands(self, expr).hasStorage()) try self.keep(.copied_from, sym, .{ .place = expr, .kind = .as });
     }
 }
 
@@ -532,7 +528,7 @@ pub fn checkResultsBinding(self: *Checker, node: Sexp) Error!void {
         if (!n.isKind(.set)) continue;
         self.expect.part_ty = if (ok and j < parts.len) parts[j] else self.t().invalid_id;
         if (ok) try StmtCheck.checkSet(self, n) else try StmtCheck.poisonTarget(self, n);
-        if (self.ctx.symbolOf(ir.Set.target(n))) |sym| try self.header_names.put(self.ctx.allocator, sym, .{ .subject = value, .form = .as, .last = if (names[names.len - 1].isKind(.set)) ir.Set.target(names[names.len - 1]) else names[names.len - 1], .made = false });
+        if (self.ctx.symbolOf(ir.Set.target(n))) |sym| try self.keep(.header_names, sym, .{ .subject = value, .form = .as, .last = if (names[names.len - 1].isKind(.set)) ir.Set.target(names[names.len - 1]) else names[names.len - 1], .made = false });
     }
 }
 
@@ -562,7 +558,7 @@ pub fn enterFrame(self: *Checker, frame: *Checker.LoopFrame) Error!void {
         c: *Checker,
         node: Sexp,
         pub fn jump(r: @This(), j: Sexp) Error!void {
-            try r.c.jump_targets.put(r.c.ctx.allocator, CompatCheck.nodeId(j), r.node);
+            try r.c.keep(.jump_targets, CompatCheck.nodeId(j), r.node);
         }
     };
     try sema.eachJumpTo(self.ctx.source, frame.node, frame.label, Record{ .c = self, .node = frame.node });
@@ -835,7 +831,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             (try self.ctx.symbolMut(sym)).ty = elem_ty;
             try self.ctx.recordType(binding, elem_ty);
             if (sema.forViewsSlot(self.ctx, node)) (try self.ctx.symbolMut(sym)).flags.slot_view = true;
-            if (!source.isKind(.@"..")) try self.header_names.put(self.ctx.allocator, sym, .{
+            if (!source.isKind(.@"..")) try self.keep(.header_names, sym, .{
                 .subject = source,
                 .form = .@"for",
                 // A slice is walked as `?xs[a..b]` is, whether its `?` is
@@ -845,16 +841,16 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 .made = self.expect.loop_access != null,
             });
             // An element of an array the loop takes is the body's own.
-            if (eff == .move and !source.isKind(.@"..")) try self.owned_bindings.put(self.ctx.allocator, sym, {});
-            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.copied_from.put(self.ctx.allocator, sym, .{ .place = source, .kind = .loop });
+            if (eff == .move and !source.isKind(.@"..")) try self.keep(.owned_bindings, sym, {});
+            if ((mode == .iter or mode == .read) and !source.isKind(.@"..") and ViewCheck.hands(self, source).hasStorage() and !sema.isReadOrWriteView(self.ctx, elem_ty)) try self.keep(.copied_from, sym, .{ .place = source, .kind = .loop });
         }
         if (self.ctx.symbolOf(index_binding)) |sym| {
             (try self.ctx.symbolMut(sym)).ty = self.t().int_id;
             try self.ctx.recordType(index_binding, self.t().int_id);
             if (self.ctx.symbolOf(binding)) |elem| {
                 const pair: Checker.LoopPair = .{ .elem = elem, .index = sym, .source = source };
-                try self.loop_pairs.put(self.ctx.allocator, elem, pair);
-                try self.loop_pairs.put(self.ctx.allocator, sym, pair);
+                try self.keep(.loop_pairs, elem, pair);
+                try self.keep(.loop_pairs, sym, pair);
             }
         }
         frame.part = .body;

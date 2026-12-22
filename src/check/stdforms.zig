@@ -3411,7 +3411,7 @@ pub fn bodyRef(self: *Checker) ?sema.FnRef {
 /// is self, no path's base (`checkViewBases`). Returns
 /// `returns`.
 pub fn noteMethod(self: *Checker, callee: Sexp, self_mode: sema.SelfMode, returns: TypeId) Error!TypeId {
-    if (callee == .list) try self.methods.put(self.ctx.allocator, CompatCheck.nodeId(callee), .{ .self_mode = self_mode, .returns = returns });
+    if (callee == .list) try self.keep(.methods, CompatCheck.nodeId(callee), .{ .self_mode = self_mode, .returns = returns });
     if (sema.projection_verify) try Projection.verifyMethod(self, callee, self_mode);
     // A self the method views is viewed where it is: each element on
     // its path is reached in place, not copied (`sema.copiesElem`).
@@ -3725,13 +3725,13 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     if (!try chainTypes(self, call, root, kind, zip, &views)) return self.t().invalid_id;
     if (views and !for_source and !std.mem.eql(u8, method, "reduce")) {
         const second: Sexp = if (zips > 0) zipSource(self, call) else .nil;
-        try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
+        try self.keep(.chain_views, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
     } else if (!for_source and std.mem.eql(u8, method, "reduce")) {
         // What a `reduce` gives may view its source's items, its `zip`'s,
         // or what its start views.
         const start = args[0];
         const ty = try FlowCheck.synthQuiet(self, start);
-        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
+        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.keep(.chain_views, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
     }
     const node = if (for_source) self.expect.chain_for else call;
     const id = node.list.id;
@@ -5877,7 +5877,7 @@ pub fn inferTypeArgs(self: *Checker, gref: SymbolRef, args: []const Sexp, from: 
 pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf: Checker.Inference) Error!void {
     const call = self.expect.current_call orelse return;
     if (call.list.id == 0) return;
-    _ = self.result_hints.remove(call.list.id);
+    try self.unkeep(.result_hints, call.list.id);
     const a = self.ctx.arena.allocator();
     const types = try a.alloc(TypeId, inf.bound.len);
     var first: ?usize = null;
@@ -5893,5 +5893,5 @@ pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf
     const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, self.ctx.symbols.items[sym.type_params.?[i]].name, try self.tyName(b.ty), b.arg });
     const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
     const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}(...)`", .{ took, try self.tyName(types[i]), try self.tyName(named), member }) else took;
-    try self.result_hints.put(self.ctx.allocator, call.list.id, hint);
+    try self.keep(.result_hints, call.list.id, hint);
 }

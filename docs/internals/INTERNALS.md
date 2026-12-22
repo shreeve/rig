@@ -2045,6 +2045,18 @@ source keeps the type its quiet check learned (`chain_views`), and
 `Actor.supervised` reads its captures' types after the call checked
 the closure aloud.
 
+The checker's own notes, its maps of what it found by node or symbol
+(`methods`, `header_names`, `copied_from`, …), are taken back too:
+`Checker.keep`, the one way to write one, logs what it replaced while a
+quiet check is open. `check/quiet.zig` names every field of `Checker`
+with what the end of a quiet check does with it, and a field it does not
+name does not compile. What stays is there with its reason: the notes
+that describe the tree a rewrite left (`projected`, `bare_parts`,
+`viewed_unwraps`), the rewrites found, and what the caller reads after
+the check (`literal_results`). `RIG_QUIET_VERIFY=1`, in a self-checking
+build, digests the module's facts and the checker's state before and
+after each quiet check, and panics where either changed.
+
 **Storage questions.** A few questions about a node that emit,
 lowering, and the checkers all act on are each a pure function of
 the typing facts (`src/lower.zig`, "The storage deciders"), so every pass that asks one gets

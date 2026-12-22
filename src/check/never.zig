@@ -126,7 +126,7 @@ fn place(self: *Checker, e: Sexp, at: Place) Error!void {
     const value: Place = if (at == .deferred) .deferred else .value;
     switch (kind) {
         .panic, .call => {
-            if (at != .value) try self.places.put(self.ctx.allocator, CompatCheck.nodeId(e), at);
+            if (at != .value) try self.keep(.places, CompatCheck.nodeId(e), at);
             for (rig.children(e)) |a| try place(self, a, value);
         },
         .block => for (ir.Block.stmts(e)) |s| try place(self, s, stmt),

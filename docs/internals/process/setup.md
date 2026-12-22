@@ -54,6 +54,7 @@ the compiler's:
 | `RIG_STD` | read `std/` from this folder instead of the copy built into `bin/rig` |
 | `NEXUS`, `ZIG`, `TRIG` | the Nexus binary, the Zig binary `rig` runs, a Trig checkout |
 | `RIG_SANITIZE=1`, `RIG_LEAK_TRACE=1`, `RIG_SEED=N` | crash on freed memory, leaks with stacks, a test seed |
+| `RIG_QUIET_VERIFY=1` | a self-checking build panics where a check run only to learn something changed the facts or the checker's state (`src/check/quiet.zig`) |
 | `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection checked, or its redundant `?`s printed |
 | `RIG_SELF_CHECK_PROJECTION=0` | the projection off; only a self-check build reads it: `-Dself-check=true`, as the suite's rig, or a debug build, which is one by default (`tools/emit-equal`, gates.md "Rule off"); `tools/no-projection-switch RIG` shows that a plain build does not |
 | `RIG_NO_CRASH_REPORT=1` | no crash report (scripts that expect crashes) |

@@ -81,7 +81,7 @@ pub fn checkLambda(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeId {
 /// diagnostic: a quiet check's errors are counted against the reports
 /// made before it (`uncaptured_reported`, ...), which no key holds.
 pub fn checkLambdaGiven(self: *Checker, node: Sexp, expected: ?TypeId, given_params: []const TypeId, fails: bool) Error!TypeId {
-    if (self.ctx.quiet == 0 or self.ctx.diagnostics.items.len != 0 or self.trial_reported or node != .list or node.list.id == 0) return checkClosure(self, node, expected, given_params, fails);
+    if (self.ctx.quiet == 0 or self.ctx.diagnostics.items.len != 0 or node != .list or node.list.id == 0) return checkClosure(self, node, expected, given_params, fails);
     // A closure that holds none is checked again only as often as the
     // closure around it, whose check is kept: keeping its own would cost
     // more than its walk.

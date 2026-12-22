@@ -66,6 +66,7 @@ const ExprCheck = @import("check/expr.zig");
 const FlowCheck = @import("check/flow.zig");
 const NeverCheck = @import("check/never.zig");
 const PatternCheck = @import("check/patterns.zig");
+const Quiet = @import("check/quiet.zig");
 const StdFormCheck = @import("check/stdforms.zig");
 const StmtCheck = @import("check/stmt.zig");
 const ViewCheck = @import("check/views.zig");
@@ -584,11 +585,9 @@ pub const Checker = struct {
     fallbacks: Fallbacks = .{},
     /// The quiet checks of closure bodies kept (`ClosureMemo`).
     closure_memo: ClosureMemo = .{},
-    /// A trial (`ExprCheck.noteTakeable`) reported something, filled a
-    /// reported-once set, and dropped the report: the set holds an entry
-    /// no diagnostic shows, so the closure memo is off for the rest of
-    /// the module.
-    trial_reported: bool = false,
+    /// The notes written in the quiet checks open now, to be taken back
+    /// (`keep`).
+    notes: Quiet.Trail = .{},
     /// What typing found that the walk over paths reads
     /// (`checkViewBases`): the members a call resolved as a method, with
     /// how it takes its self and what it returns; the type each
@@ -1026,8 +1025,26 @@ pub const Checker = struct {
         module,
     };
 
+    /// Record `value` for `key` in note `n` (`check/quiet.zig`), a map of
+    /// what the check found: the end of a quiet check gives `key` back
+    /// what it had.
+    pub fn keep(self: *Checker, comptime n: Quiet.Note, key: u32, value: Quiet.Value(n)) Error!void {
+        if (self.ctx.quiet > 0) try Quiet.log(self, n, key);
+        try @field(self, @tagName(n)).put(self.ctx.allocator, key, value);
+    }
+
+    /// Remove `key` from note `n`.
+    pub fn unkeep(self: *Checker, comptime n: Quiet.Note, key: u32) Error!void {
+        if (!@field(self, @tagName(n)).contains(key)) return;
+        if (self.ctx.quiet > 0) try Quiet.log(self, n, key);
+        _ = @field(self, @tagName(n)).remove(key);
+    }
+
     pub fn deinit(self: *Checker) void {
         const a = self.ctx.allocator;
+        self.notes.deinit(a);
+        self.write_tasks.deinit(a);
+        self.fixed_variants.deinit(a);
         self.bytes.deinit(a);
         self.owned_strings.deinit(a);
         self.owned_done.deinit(a);
@@ -3057,7 +3074,7 @@ pub const Checker = struct {
     // =========================================================================
 
     pub fn noteValueTail(self: *Checker, e: Sexp) Error!void {
-        if (e == .list) try self.value_tails.put(self.ctx.allocator, CompatCheck.nodeId(e), {});
+        if (e == .list) try self.keep(.value_tails, CompatCheck.nodeId(e), {});
     }
 
     // ---- bindings and assignment --------------------------------------------

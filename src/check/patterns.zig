@@ -146,25 +146,25 @@ pub fn checkMatchIn(self: *Checker, node: Sexp, position: Checker.Position, expe
                 for (self.ctx.armPayloadBindings(pattern)) |b| if (self.ctx.symbolOf(b)) |sym| {
                     var each = v;
                     each.field_view = if (self.ctx.payloadFieldOf(b)) |ty| sema.isReadOrWriteView(self.ctx, ty) else false;
-                    try self.copied_from.put(self.ctx.allocator, sym, each);
+                    try self.keep(.copied_from, sym, each);
                 };
             } else if (lowering.isCatchAll(self.ctx, pattern)) if (self.ctx.symbolOf(pattern)) |sym| {
                 var whole = v;
                 whole.whole = true;
-                try self.copied_from.put(self.ctx.allocator, sym, whole);
+                try self.keep(.copied_from, sym, whole);
             };
         }
         if (mode == .consume) {
             const binds: []const Sexp = if (pattern.isKind(.variant_pattern) or pattern.isKind(.alt_pattern)) self.ctx.armPayloadBindings(pattern) else (&pattern)[0..1];
-            for (binds) |b| if (self.ctx.symbolOf(b)) |sym| try self.owned_bindings.put(self.ctx.allocator, sym, {});
+            for (binds) |b| if (self.ctx.symbolOf(b)) |sym| try self.keep(.owned_bindings, sym, {});
         }
         // Every read match's binding, for the hint that names the
         // match that writes (`readMatchHint`).
         if (mode == .read and viewed == null) {
             const shown_subject = if (subject.isKind(.read)) ir.Read.operand(subject) else subject;
             if (pattern.isKind(.variant_pattern) or pattern.isKind(.alt_pattern)) {
-                for (self.ctx.armPayloadBindings(pattern)) |b| if (self.ctx.symbolOf(b)) |sym| try self.read_subjects.put(self.ctx.allocator, sym, .{ .place = shown_subject, .kind = .match_read });
-            } else if (pattern == .src) if (self.ctx.symbolOf(pattern)) |sym| try self.read_subjects.put(self.ctx.allocator, sym, .{ .place = shown_subject, .kind = .match_read, .whole = true });
+                for (self.ctx.armPayloadBindings(pattern)) |b| if (self.ctx.symbolOf(b)) |sym| try self.keep(.read_subjects, sym, .{ .place = shown_subject, .kind = .match_read });
+            } else if (pattern == .src) if (self.ctx.symbolOf(pattern)) |sym| try self.keep(.read_subjects, sym, .{ .place = shown_subject, .kind = .match_read, .whole = true });
         }
         if (guard != .nil) {
             const saved_plain = self.expect.plain_cond;
@@ -1681,7 +1681,7 @@ pub fn bindMatchView(self: *Checker, b: Sexp, mode: tc.MatchMode, reached: TypeI
         (try self.ctx.symbolMut(sym)).flags.access_decided = true;
         (try self.ctx.symbolMut(sym)).ty = ty;
         const match = self.expect.matching;
-        if (match != .nil and mode != .consume) try self.header_names.put(self.ctx.allocator, sym, .{
+        if (match != .nil and mode != .consume) try self.keep(.header_names, sym, .{
             .subject = ir.Match.subject(match),
             .form = if (rig.isMatchesTest(match)) .matches else .match,
             .views = ir.Match.subject(match).isKind(.read) or ViewCheck.viewedSubject(self, ir.Match.subject(match)),

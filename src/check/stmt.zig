@@ -938,7 +938,7 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
             else => .{},
         } });
     } else if (is_decl and s.kind == .local and s.scope != self.module_scope and !s.flags.reassigned and !s.flags.written) {
-        if (CallCheck.constVariant(self, rhs)) |v| try self.fixed_variants.put(self.ctx.arena.allocator(), sym_id, v);
+        if (CallCheck.constVariant(self, rhs)) |v| try self.keep(.fixed_variants, sym_id, v);
     }
     // So does one of a `Float`, here and at module level (`cteval.foldFloat`).
     if (is_decl and s.kind == .local and !s.flags.reassigned and !s.flags.written and ExprCheck.canonical(self, s.ty) == self.t().float_id) switch (sema.cteval.foldFloat(f64, self.ctx, rhs, true)) {
@@ -1592,7 +1592,7 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
                 // A group as written: it stays so, and this is said
                 // again by every check (`rig.GroupSite`).
                 try self.err(pos, "cannot {s} group `{s}`{s}: parameters are immutable (bind a copy with `new copy = {s}`)", .{ verb.head, name, verb.tail, name });
-                try self.refused.put(self.ctx.allocator, sym.decl_pos, {});
+                try self.keep(.refused, sym.decl_pos, {});
             } else if (sym.flags.group_field) {
                 // A group's field, read through its group as written.
                 const group = self.ctx.group_fields.get(id) orelse "";
