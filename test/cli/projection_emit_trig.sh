@@ -2,6 +2,7 @@
 # release program (TRIG, default ~/Data/Code/trig), which is required.
 # timeout: 900
 # memory: 8G
+# memory-need: 5G
 # cpus: 4
 source "$ROOT/test/cli/_projection_emit_lib.sh"
 

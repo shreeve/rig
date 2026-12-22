@@ -217,7 +217,8 @@ timeout, and its tasks run in the shared job `rig:unit` under the
 case's name, `--name std-text.042r` (its file in `.swarm`, its line of
 `.swarm/times`, its kept runs), so `ripsaw status` and `ripsaw history`
 show which case a task is, and Ripsaw learns one memory need for
-`rig:unit`; a job shared under `--max-label` (`rig:build`, `rig:views`,
+`rig:unit`. A pack's build is a job of its own, `rig:pack`, named the
+same way, so Ripsaw learns its memory need apart from the cases'. A job shared under `--max-label` (`rig:build`, `rig:views`,
 `rig:oracle-trig`) gets no name. Queue time does not count against its attempt limit. A build
 of `rig` uses the `rig:build` label, at most two active builds at a time
 (`--max-label 2`, the cap every compiler build on a host shares), and a
