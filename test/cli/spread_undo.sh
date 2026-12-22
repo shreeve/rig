@@ -7,7 +7,7 @@
 # other two the join's leaf, or an argument beside it, holds a chain, which
 # the check of the other form rewrites as a loop. A self-checking build
 # compares the tree, its marks, names, and scopes before and after
-# (`Spread.restore`), so each program is checked by that, too.
+# (`check/spread.zig`), so each program is checked by that, too.
 # timeout: 120
 source "$ROOT/test/cli/_lib.sh"
 
