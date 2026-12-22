@@ -20474,7 +20474,7 @@ fail "names h98 h_hold_w", "80:7: a write view is never stored inside a value, a
       clr(!j.wv)
       print(h.wv)
 
-fail "names h98 h_hold_w2", "80:7: a write view is never stored inside a value, and `!String` cannot stand here: `!T` is only a parameter's, `self`'s, a result's, or a binding's type, also as `(!T)?`; hold the value itself, or pass `!x` to each call that changes it", "84:12: cannot return a view of `h`, which belongs to this function", errors: 2
+fail "names h98 h_hold_w2", "80:7: a write view is never stored inside a value, and `!String` cannot stand here: `!T` is only a parameter's, `self`'s, a result's, or a binding's type, also as `(!T)?`; hold the value itself, or pass `!x` to each call that changes it", "84:12: returning a view of `h` keeps it, so it is written `?h`", errors: 2
   # bad
   obj P
     name: String

@@ -11070,3 +11070,20 @@ fail "a bare for in a block keeps its scope's end in the source", "`qs` is dropp
       print("x")
   if best as b
     print(b)
+
+fail "D7 a use after a move beside a generic body's missing bound", "`fun cp[T]` copies a `T`: write `[T: Copy]`", "use of `s` after move", errors: 2
+  # Both errors are reported at once: the first one's fix hides nothing.
+  obj Box[T]
+    value: T
+
+  fun cp[T](b: ?Box[T]) -> T
+    b.value
+
+  fun helper() -> Int
+    s = String("a")
+    t = <s
+    print(s)
+    t.len
+
+  b = Box(value: 3)
+  print(cp(?b), helper())

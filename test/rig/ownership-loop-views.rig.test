@@ -1382,7 +1382,7 @@ fail "loop view rejected where the element is no slot of a read view it outlives
   sub main()
     print(1)
 
-fail "loop view rejected where the element is reassigned or kept bare", "9:5: cannot assign to `x`: it is a copy of an element of `xs`; to change the elements in place, loop with `for x in !xs`", "15:12: cannot return a view of `x`, which belongs to this function", "21:9: a view of `x` is kept here, so it is written `?x`", "26:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", errors: 4, whole: true
+fail "loop view rejected where the element is reassigned or kept bare", "9:5: cannot assign to `x`: it is a copy of an element of `xs`; to change the elements in place, loop with `for x in !xs`", "15:12: returning a view of `x` keeps it, so it is written `?x`", "21:9: a view of `x` is kept here, so it is written `?x`", "26:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", errors: 4, whole: true
   # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
   # keeps no view of plain data: each asks for `?x` or `!xs`.
   # oracle: t_j_reassign accept
@@ -2904,7 +2904,7 @@ fail "loop view over a bare owner rejected where the source changes, ends, or is
   sub main()
     print(1)
 
-fail "loop view over a bare owner rejected where the element is reassigned or kept bare", "28:12: cannot return a view of `x`, which belongs to this function", "35:9: a view of `x` is kept here, so it is written `?x`", "41:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", "46:5: cannot assign to `x`: it is a copy of an element of `a`; to change the elements in place, loop with `for x in !a`", errors: 4, whole: true
+fail "loop view over a bare owner rejected where the element is reassigned or kept bare", "28:12: returning a view of `x` keeps it, so it is written `?x`", "35:9: a view of `x` is kept here, so it is written `?x`", "41:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", "46:5: cannot assign to `x`: it is a copy of an element of `a`; to change the elements in place, loop with `for x in !a`", errors: 4, whole: true
   # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
   # keeps no view of plain data, over a bare owner as over `?xs`.
   # oracle: r_bare_return accept

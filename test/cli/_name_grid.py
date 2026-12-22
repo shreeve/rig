@@ -58,27 +58,22 @@ DUPLICATE = "duplicate declaration of `main`"
 # at the site: for each site, its message and its place `L:C` in the
 # case's main.rig.
 KEYWORDS = {
-    # The parameter is read as a name, and the body's `type + 1` and
-    # `panic + 1` as a type and a panic with an operand `+1`.
-    "local": {"type": "12:8: a prefix `+` touches its operand",
-              "drop": "12:3: unexpected keyword `drop`; expected a statement or the end of the block",
-              "panic": "12:9: a prefix `+` touches its operand"},
+    # The parameter is read as a name, and the parse fails at its first
+    # use, in the body: the message names the parameter.
+    "local": {n: f"11:9: `{n}` is a keyword and cannot name a parameter" for n in ("type", "drop", "panic")},
     "flag": {"type": "5:3: `type` is a keyword; choose another name",
              "drop": "5:3: unexpected keyword `drop`; expected a statement or the end of the block",
-             "panic": "5:9: unexpected `=`; expected `(`"},
+             "panic": "5:3: `panic` is a keyword; choose another name"},
     "method": {"type": "8:5: `type` is a keyword; choose another name",
                "drop": "8:5: unexpected keyword `drop`; expected a statement or the end of the block",
-               "panic": "8:11: unexpected `=`; expected `(`"},
+               "panic": "8:5: `panic` is a keyword; choose another name"},
     "variant": {n: f"3:3: `{n}` is a keyword, so it cannot name a variant; choose another name" for n in ("type", "drop", "panic")},
-    # `drop` opens a drop body, which expects its parameter list.
-    "error": {"type": "3:3: unexpected keyword `type`; expected a member",
-              "drop": "3:7: unexpected end of block; expected a parameter list",
-              "panic": "3:3: unexpected keyword `panic`; expected a member"},
+    "error": {n: f"3:3: `{n}` is a keyword, so it cannot name an error; choose another name" for n in ("type", "drop", "panic")},
     "tparam": {n: f"1:9: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
     "type": {n: f"1:5: unexpected keyword `{n}`" for n in ("type", "drop", "panic")},
     "root_const": {"type": "1:1: `type` is a keyword; choose another name",
                    "drop": "1:1: unexpected keyword `drop`; expected a statement or end of input",
-                   "panic": "1:7: unexpected `=`; expected `(`"},
+                   "panic": "1:1: `panic` is a keyword; choose another name"},
     "root_fun": {n: f"1:5: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
     "module": {n: f"2:5: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},
     "alias": {n: f"1:14: unexpected keyword `{n}`; expected a name" for n in ("type", "drop", "panic")},

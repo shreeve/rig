@@ -1105,11 +1105,15 @@ bodyAt = (c, file, line, col) ->
 # temporary to bind, or a join's fixes (test/hints.py's VERB, widened).
 hintOffer = /(?:\b(?:write|Write|use|declare the place|it is written|did you mean|name it|remove the|bind|with)\b|: |, )\s?`|to a name first|` may give /
 
+# What a crash of the compiler prints: Zig's `thread N panic:`, or
+# `panic:` at a line's start. (An excerpt may hold `f(panic: Int)`.)
+compilerCrash = /(?:^|thread \d+ )panic:|reached unreachable|Segmentation fault/m
+
 checkFail = (c) ->
   r = run([rig, 'check', c.path], { ...(c.env ?? {}) }, 120, root, true, launcher, { expect: 1 })
   all = r.scheduler + r.out + r.err
   throw Error.new(r.ended) unless r.code?
-  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or compilerCrash.test(all)
   throw Error.new("ended with no verdict: #{r.scheduler.trim()}") if r.scheduler isnt ''
   throw Error.new('accepted (a `fail` case must be rejected)') if r.code is 0
   msgs = []
@@ -1148,7 +1152,7 @@ checkWarn = (c) ->
   r = run([rig, 'check', c.path], { ...(c.env ?? {}) }, 120)
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
-  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or compilerCrash.test(all)
   throw Error.new("rejected (a warning fails no check): #{firstLine(all)}") unless r.code is 0
   msgs = []
   for l in all.split('\n')
@@ -1210,7 +1214,7 @@ checkFixesApply = (c) ->
     writeFileSync(join(out, rel), src)
     a = run([rig, 'check', '--fixes=json', join(out, basename(c.path))], {}, 120)
     throw Error.new(a.ended) unless a.code?
-    throw Error.new("the compiler crashed on the fix #{f.rule} applied: #{firstLine(a.err)}") if a.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(a.err)
+    throw Error.new("the compiler crashed on the fix #{f.rule} applied: #{firstLine(a.err)}") if a.code > 128 or compilerCrash.test(a.err)
     after = JSON.parse(a.out)
     rmSync(out, { recursive: true, force: true })
     shown = "the fix #{f.rule} (#{rel}:#{f.line}) applied alone"
@@ -1259,7 +1263,7 @@ checkFix = (c) ->
   want = printed(c.args[0])
   r = run([rig, 'check', '--fixes=json', c.path], {}, 120)
   throw Error.new(r.ended) unless r.code?
-  throw Error.new("the compiler crashed: #{firstLine(r.out + r.err)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(r.err)
+  throw Error.new("the compiler crashed: #{firstLine(r.out + r.err)}") if r.code > 128 or compilerCrash.test(r.err)
   d = JSON.parse(r.out)
   # A warning's fix: the check accepts the program as it is.
   carried = [...d.fixes, ...d.warnings.filter((w) -> w.rule?)]
@@ -1496,7 +1500,7 @@ checkAccept = (c) ->
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
   return if r.code is 0
-  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new("the compiler crashed: #{firstLine(all)}") if r.code > 128 or compilerCrash.test(all)
   throw Error.new("rejected: #{firstLine(all)}")
 
 # A doc example that is only parsed.
@@ -1547,7 +1551,7 @@ checkTorture = (c) ->
   r = run([rig, 'run', c.path], { RIG_OUT_DIR: join(work, 'torture', 'out', basename(c.path)) }, 120)
   all = r.out + r.err
   throw Error.new(r.ended) unless r.code?
-  throw Error.new("the compiler crashed on bad input: #{firstLine(all)}") if r.code > 128 or /panic:|reached unreachable|Segmentation fault/.test(all)
+  throw Error.new("the compiler crashed on bad input: #{firstLine(all)}") if r.code > 128 or compilerCrash.test(all)
   throw Error.new('bad input was accepted and ran') if r.code is 0
   throw Error.new("rejected without a file:line:col diagnostic: #{firstLine(all)}") unless /\.rig:\d+:\d+/.test(all)
 

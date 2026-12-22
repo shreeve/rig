@@ -3005,3 +3005,258 @@ fail "header loop over a temporary the header makes lets no element view escape"
 
   sub main()
     print(1)
+
+fail "D1 a view kept from a header over a chain of a Map names the chain", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `?m.values().find(|s| s.len > 0) as v`", errors: 1
+  # No `for` is written, so the message quotes the chain from its source,
+  # not the file above it.
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "q"
+  if m.values().find(|s| s.len > 0) as v
+    k = v
+  print(k)
+
+fail "D1 a view kept from a header over a chain inside a `for`", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `?m.values().max() as v`", errors: 1
+  # The `for` around the header walks something else.
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "q"
+  for i in 0..1
+    if m.values().max() as v
+      k = v
+      print(i)
+  print(k)
+
+# The keyword is found whatever its header holds over its lines, and
+# never in a string.
+fail "D1 a `for` header with a comment inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(?m, 1,).values()`", errors: 1
+  fun two(m: ?Map[Int, String], n: Int) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+    # the map
+    m,
+    1,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `for` header with a blank line inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(?m, 1,).values()`", errors: 1
+  fun two(m: ?Map[Int, String], n: Int) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+
+    m,
+    1,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `for` header with a call over lines inside quotes from the `for`", "`v` is for use: the `for` that binds it reads `m` with no `?`; to keep it in `k`, write `?v`, or `for v in two(one(1), ?m,).values()`", errors: 1
+  fun one(n: Int) -> Int
+    n
+
+  fun two(n: Int, m: ?Map[Int, String]) -> ?Map[Int, String] from m
+    _ = n
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  for v in two(
+    one(
+      1
+    ), m,
+  ).values()
+    k = v
+  print(k)
+
+fail "D1 a `match` header with a comment inside quotes from the `match`", "`v` is for use: the `match` that binds it reads `two(xs, 1,)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?two(xs, 1,)[0]`", errors: 1
+  fun two(xs: ?List[String], n: Int) -> ?List[String] from xs
+    _ = n
+    xs
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  k: ?String = "x"
+  match two(
+    # the list
+    xs,
+    1,
+  )[0]
+    v => k = v
+  print(k)
+
+fail "D1 a `for` in a string of the header is no keyword", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `has(\"ask for it\", ?m).values().max() as v`", errors: 1
+  fun has(s: ?String, m: ?Map[Int, String]) -> ?Map[Int, String] from m
+    _ = s
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "x"
+  if has("ask for it", m).values().max() as v
+    k = v
+  print(k)
+
+fail "D1 a `for` in a closure's body above is not the header's", "`v` is for use: the chain it comes from reads `m` with no `?`; to keep it in `k`, write `?v`, or `?m.values().max() as v`", errors: 1
+  sub run(f: ?sub())
+    f()
+
+  run(||
+    m: Map[Int, String] = Map()
+    !m.put(1, String("a"))
+    k: ?String = "x"
+    for i in 0..2
+      print(i)
+    if m.values().max() as v
+      k = v
+    print(k)
+  )
+
+test "D1 both fixes of a view kept from a header over a chain", "a a"
+  # What the messages above offer.
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  k: ?String = "q"
+  j: ?String = "q"
+  if m.values().find(|s| s.len > 0) as v
+    k = ?v
+  if ?m.values().find(|s| s.len > 0) as v
+    j = v
+  print(k, j)
+
+fail "D2 a view kept from a part of a view a call gives, `if`", "`v` is for use: the `as` that binds it reads `os` with no `?`; to keep it in `k`, write `?v`, or `pass_os(?os)[0] as v`", errors: 1
+  # The `if` and `match` forms offer the same places for the `?`.
+  fun pass_os(os: ?List[String?]) -> ?List[String?]
+    os
+
+  os: List[String?] = List()
+  !os.push(String("a"))
+  k: ?String = "q"
+  if pass_os(os)[0] as v
+    k = v
+  print(k)
+
+fail "D2 a view kept from a part of a view a call gives, `match`", "`v` is for use: the `match` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `match pass_xs(?xs)[0]`", errors: 1
+  # As the `if` case above.
+  enum E
+    a(s: String)
+    b
+
+  fun pass_xs(xs: ?List[E]) -> ?List[E]
+    xs
+
+  xs: List[E] = List()
+  !xs.push(.a(s: String("a")))
+  k: ?String = "q"
+  match pass_xs(xs)[0]
+    .a(v) => k = v
+    .b => pass
+  print(k)
+
+test "D2 each place of the `?` in a header over a part of a call's view", '''
+  a a a
+  b b b
+'''
+  # On the name kept, on the argument, and on the header.
+  enum E
+    a(s: String)
+    b
+
+  fun pass_os(os: ?List[String?]) -> ?List[String?]
+    os
+
+  fun pass_xs(xs: ?List[E]) -> ?List[E]
+    xs
+
+  os: List[String?] = List()
+  !os.push(String("a"))
+  k: ?String = "q"
+  j: ?String = "q"
+  l: ?String = "q"
+  if pass_os(os)[0] as v
+    k = ?v
+  if pass_os(?os)[0] as v
+    j = v
+  if ?pass_os(os)[0] as v
+    l = v
+  print(k, j, l)
+  xs: List[E] = List()
+  !xs.push(.a(s: String("b")))
+  match pass_xs(xs)[0]
+    .a(v) => k = ?v
+    .b => pass
+  match pass_xs(?xs)[0]
+    .a(v) => j = v
+    .b => pass
+  match ?pass_xs(xs)[0]
+    .a(v) => l = v
+    .b => pass
+  print(k, j, l)
+
+fail "D4 a whole element of a view a call gives kept bare from a `match`", "`v` is for use: the `match` that binds it reads `pass_xs(xs)[0]` with no `?`; to keep it in `k`, write `?v`, or `match ?pass_xs(xs)[0]`", errors: 1
+  # The name kept into is bound before the `match`; 0.7.4 accepted it.
+  fun pass_xs(xs: ?List[String]) -> ?List[String]
+    xs
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  k: ?String = "q"
+  match pass_xs(xs)[0]
+    v => k = v
+  print(k)
+
+test "D4 both fixes of a whole element kept from a `match`", "a a"
+  # What the message above offers.
+  fun pass_xs(xs: ?List[String]) -> ?List[String]
+    xs
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  k: ?String = "q"
+  j: ?String = "q"
+  match pass_xs(xs)[0]
+    v => k = ?v
+  match ?pass_xs(xs)[0]
+    v => j = v
+  print(k, j)
+
+fail "D8 a leaf of a join kept from a header that writes", "a view of `v` is kept here, so it is written `?v`", errors: 1
+  # `<v` would move a write view another leaf only reads.
+  obj P
+    n: String
+
+  p: P? = P(n: String("a"))
+  dp = P(n: String("d"))
+  op = !p
+  c = false
+  k: ?P = ?dp
+  if !op as v
+    keep = ?dp if c else v
+    k = keep
+  print(k.n)
+
+test "D8 the `?v` offered for a leaf of a join kept from a header that writes", "a"
+  # What the message above offers.
+  obj P
+    n: String
+
+  p: P? = P(n: String("a"))
+  dp = P(n: String("d"))
+  op = !p
+  c = false
+  k: ?P = ?dp
+  if !op as v
+    keep = ?dp if c else ?v
+    k = keep
+  print(k.n)
