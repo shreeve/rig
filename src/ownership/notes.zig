@@ -1274,7 +1274,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
         .bump => try fixes.append(a, try a.print("`+{s}` for another handle", .{what})),
         else => try fixes.append(a, try a.print("`+{s}` to {s}", .{ what, if (sink == .argument) "pass a clone" else "clone it" })),
     }
-    if (sink == .binding) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
+    if (sink == .binding and !self.inner_name) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
     const callee = if (sink == .argument) try ownerCallee(self, pos) else null;
     var msg: std.ArrayList(u8) = .empty;
     if (callee) |f| {
@@ -1286,7 +1286,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
             else => try a.print("owns {s} `{s}`", .{ article(shown), shown }),
         };
         const into = switch (sink) {
-            .binding => "by `=`",
+            .binding => if (self.inner_name) "out" else "by `=`",
             .argument => "into an argument",
             .field => "into a field",
             .element => "into an array",

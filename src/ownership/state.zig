@@ -504,6 +504,13 @@ pub const Tail = struct {
     /// The vars `>= vars` are declared inside the value, after `sink`
     /// checked its names: a tail name among them moves out.
     vars: u32,
+    /// The node is what `??`, `catch`, `e!`, or `e?` passes through: a
+    /// name there does not move out, and one that would copy an owner is
+    /// reported (`Checker.checkNoImplicitCopy`).
+    passed: bool = false,
+    /// A node around the name reads the value a view reaches
+    /// (`SemContext.readsThrough`).
+    reads: bool = false,
 };
 
 pub const PlainRequirement = sema.PlainRequirement;
@@ -720,6 +727,10 @@ pub const Checker = struct {
     /// `checkNoImplicitCopy` is inside an expression whose context reads
     /// the value a view reaches (`SemContext.readsThrough`).
     copy_reads: bool = false,
+    /// The name `checkNoImplicitCopy` is asked about is declared inside
+    /// the value (`Tail.passed`), so a view of it would not outlive the
+    /// value, and no message offers one.
+    inner_name: bool = false,
     /// The next value `walkConsumedE` takes is read the same way: a
     /// `break` or `else` value of a loop whose value is read.
     value_reads: bool = false,
