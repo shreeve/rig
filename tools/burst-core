@@ -346,9 +346,12 @@ if [ -n "$dead" ]; then
   fi
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
-for f in "$runs"/stall-*.json; do
-  [ -e "$f" ] && echo "burst-core: STALL: cases waited over a minute on an idle host; the pool's status then is in $f"
-done
+# A revision from before `--report` saves only cases' stalls.
+if grep -q -e --report tools/gate-stall 2>/dev/null; then
+  tools/gate-stall --report "$runs" | sed 's/^/burst-core: /'
+else
+  for f in "$runs"/stall-*.json; do [ -e "$f" ] && echo "burst-core: STALL: the pool's status then is in $f"; done
+fi
 # Every generated ownership test against test/views/known.txt: `+ CLASS ID`
 # a finding it does not list, `- CLASS ID` one it lists that is gone;
 # `test/views/views.py --apply FILE` applies the lines to known.txt.
