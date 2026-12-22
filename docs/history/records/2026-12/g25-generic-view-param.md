@@ -422,6 +422,55 @@ most of them "a generic body tracks no view in a value of a type
 parameter's type") and join test/oracle/rejections, with the new file's
 178. No difference was added.
 
+## The final review (12-21)
+
+An independent review wrote 180 programs, then 254 (37 unsafe programs
+for C1 and C2 with a safe twin each), from CORE and the SPEC alone. On
+7d061094a the compiler accepted 38 unsafe ones, each a freed read under
+the sanitizer. All were in the PR's own classes:
+
+- **C1, a callable view beside a write view.** `prep(!ks, ?g)` with
+  `g = |?t| t` and `ks: List[K]`. The loans of a function value passed
+  to a call were treated as its own, not as views the call is given
+  (`heldStore`). But what a function value gives may view what it
+  captured. So a passed function value's loans on memory the body owns
+  now count as views beside the write view. The same holds for a
+  declared call that keeps such a view in the body's own `K` holder
+  (`rn.go(prep, !ks, ?g)` with `keeps g`): each instance's `K` must hold
+  no view (`NoLoanHome.kept`, checked at the instance, never as a bound).
+- **C2, a function-value call inside a closure.** `g = |?mk, ?t| mk(t)`,
+  then `g()`. A closure body is checked as the instance whose type
+  parameters are read views, so its `K` result never looked like a
+  generic value, and neither instance rule fired. The call in a closure
+  now needs the same plain instance as the call outside it.
+- **M1, the oracle.** Its exemption assumed the compiler refuses every
+  unsafe instance, so it accepted C1 and C2 too. The oracle now checks a
+  generic body again at an instance whose type arguments may hold views
+  (`viewFinding`, `Lowerer.strict`). There a `T` carries the loans of
+  what it was made or stored from, and the carve-outs (`typeVarOnly`,
+  `typeVarHolds`, `closureCallerOnly`) are off. Its keep table still
+  treats a loan on a whole place whose type holds a type parameter
+  (`h1: R[W[T]]`, a closure over `T`s) as standing for what that place
+  holds. **Stated limitation:** that misses an instance whose `T` views
+  such a place itself (`T = ?R[...]` of the body's own `R`), which the
+  compiler's rules refuse anyway (a view of the body's memory given to a
+  function value). It rejects all 37 widened unsafe programs except b10, b13, b16,
+  b19 and b20, where it abstains or rejects the body. It rejects none of the
+  safe twins the compiler accepts.
+- **L2, over-broad rejections.** The result rule's write-view-parameter
+  route (`r = f(w)` with `w: !P`, `T = ?String`) now asks only of a body
+  that writes through a write view parameter, or hands one on, anywhere
+  in it (`FnCtx.writes_param`, noted where a write or a write view is
+  checked). A closure's deferred requirements wait for the enclosing
+  body. So o06 and o11 (callbacks that only read) are accepted. Every
+  write route stays rejected: assignment, compound assignment, a
+  closure's write capture, `defer`, `put(!w)`, a local write view, a
+  read closure then a write (audit family F15). The check is
+  flow-insensitive: a write before the call also counts (F15 `before`,
+  a documented rejection).
+- **L1, `S.Item`.** The oracle misses g25 through an associated type
+  `S.Item` (also on main). This is logged for 0.7.7.
+
 ## Lessons
 
 1. **Agreement with the oracle can't catch a gap both share.** The oracle

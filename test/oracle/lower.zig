@@ -5309,11 +5309,31 @@ const Lowerer = struct {
             // a `T` only of a `T` (Core s7): a copy of one out of a List
             // carries what the element carries, never a loan on the List.
             // Checked as an instance whose types may hold views
-            // (`strict`), a `T` a call made keeps what it may view.
-            if (!self.strict and self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
+            // (`strict`), a `T` a call made may view what the call was
+            // given (`mk(t)` of a `t: String`): it keeps a loan on a place
+            // of a type with no type parameter. A place whose type holds
+            // one (`h1: R[W[T]]`, a closure over `T`s) owns no memory a
+            // view `T` views at an instance of its own, so the loan stands
+            // for what that place holds, as for a copy, which carries
+            // only what the copied `T` carried.
+            if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
+                const made = self.strict and kind.kind != .read_view;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    if (made and !self.ctx.typeInfo(l.ty).has_type_var) continue;
                     keep[vi * nl + li] = false;
+                }
+                continue;
+            }
+            // So does a value whose type holds a type parameter, checked
+            // as such an instance: a `T` in it views what it was made
+            // from, never a place of a type that holds a type parameter
+            // (`h1: R[W[T]]`, `g` over `T`s), whose loan stands for
+            // what that place holds (`closureCallerOnly` is off there).
+            if (self.strict and (info.holds_type_var or info.has_type_var) and !info.poison) {
+                for (self.f.loans.items, 0..) |l, li| {
+                    if (l.external or l.deref or l.ty == sema.type_invalid) continue;
+                    if (self.ctx.typeInfo(l.ty).has_type_var) keep[vi * nl + li] = false;
                 }
                 continue;
             }
