@@ -11,6 +11,7 @@
 # are listed, each with its reason, in test/cli/projection_emit.allow.
 # timeout: 900
 # memory: 8G
+# memory-need: 5G
 # cpus: 4
 source "$ROOT/test/cli/_lib.sh"
 
