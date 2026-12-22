@@ -6,15 +6,18 @@
 # FLOOR    the least COUNT may be: a gate that ran less than this proves nothing
 # gates.md the gates of docs/internals/process/gates.md it covers ("The gates", by
 #          name; test/cli/release_gates.sh compares the two lists)
-# HOST "hand" is a gate this command does not run. It stays NOT RUN, and the
-# release does not pass, until it is run by hand or its line goes.
+# HOST "hand" would be a gate this command does not run: it stays NOT RUN, and
+# the release does not pass, until its line goes. None is now.
+# release-check and gate-merge start with trig-unit and wait for the Rig it
+# builds, not for its tests (run/wait-rig), and burst's others wait for it too:
+# gate-merge's one-unit build of Trig is the longest job, so it starts first.
 burst-all | burst | - | ^burst-core: GREEN$ | secs for ([0-9]+) jobs | 16000 | Core suite, Doc examples, views, views-full, all
 trig-unit | burst | - | ^gate-rig GREEN: | jobs: ([0-9]+) | 140 | Trig light gate, Trig unit gate
-release-check | burst | trig-unit | ^release-check [0-9a-f]+ GREEN: | corpus: ([0-9]+) of | 26 | Trig release-check
-gate-merge | burst | trig-unit | ^== .* PASS: head | ^\.types: baselines written ([0-9]+) | 13000 | Trig full gate
+release-check | burst | - | ^release-check [0-9a-f]+ GREEN: | corpus: ([0-9]+) of | 26 | Trig release-check
+gate-merge | burst | - | ^== .* PASS: head | ^\.types: baselines written ([0-9]+) | 13000 | Trig full gate
 proj | burst | - | ^proj full GREEN$ | ^  corpus +GREEN ([0-9]+) rows | 100000 | The projection gates
+rule-off | burst | - | ^rule-off GREEN$ | ^  corpus: ([0-9]+) rows | 100000 | The projection gates
 pup-suites | pup | - | ^pup-suites GREEN$ | secs for ([0-9]+) jobs | 1000 | Trig full gate
 guards | dude | - | ^guards GREEN$ | ^guards run: ([0-9]+)$ | 4 | Bench guards
 dude-all | dude | guards | ^swarm exit 0$ | secs for ([0-9]+) jobs | 16000 | Core suite, all
 loco | dude | guards | ^light gate: GREEN | ([0-9]+) runs, 0 differ | 122 | loco light gate
-rule-off | hand | - | - | - | - | The projection gates

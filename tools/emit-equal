@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/emit-equal: the Zig each program makes is the same with the read-view
-projection on and off (RIG_PROJECTION=0), debug and --release.
+projection on and off, debug and --release.
 
     tools/emit-equal [-j N] [--rig BIN] [--allow FILE] [--trig DIR] ROOT...
 
@@ -11,9 +11,21 @@ its package and nothing is compiled. With --trig DIR (a Trig checkout), Trig's
 release program is one more root, laid out as Trig's tools/bench/burst-build
 lays it out, with its libtrees made once by the projection-on Rig.
 
-A program that checks only with the rule on (the projection accepts it, as
-it is meant to) is counted and skipped; one that checks only with the rule
-off fails. Every file of the two packages must be byte-identical, after the numbers of
+Only a self-check build of rig (`zig build -Dself-check=true`, as the suite's
+is; a debug build is one by default) can turn the projection off
+(RIG_SELF_CHECK_PROJECTION=0; `sema.projection`): the off mode is kept for
+Rig's own checks. Any other rig is refused, since it would be compared with
+itself.
+
+A program that checks only with the rule on cannot be compared. It fails
+unless the --allow file lists it, so a program that stops checking with the
+rule off (a `?` it lost) is seen, not skipped:
+
+    ROOT-SUFFIX<TAB>-<TAB>rule-on-only<TAB>PACKAGES<TAB>REASON
+
+PACKAGES is how many of its packages (debug and --release: 2) only the rule
+writes, exactly. One that checks only with the rule off fails. Every file of
+the two packages must be byte-identical, after the numbers of
 the names emit makes up (`__rig_tmp_12`) are dropped, but for what an --allow
 file lists, one file a line:
 
@@ -83,7 +95,7 @@ class Runner:
         out = os.path.join(self.work, "out", key, ("on" if on else "off") + ("-release" if release else "-debug"))
         os.makedirs(out)
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "ZIG", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
+        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -105,7 +117,7 @@ class Runner:
         operations, bytes and reach, a line `MODULE L:C owner ...` each (or
         None when it does not check)."""
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
+        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -122,6 +134,34 @@ class Runner:
             else:
                 lines.append("%s %s" % (module, l))
         return "\n".join(lines)
+
+# Checks only with the projection on: `k` keeps what a header reads
+# through `b` with no `?`.
+NEEDS_RULE = """obj B
+  xs: List[String]
+
+fun f(b: ?B) -> ?String
+  k: ?String = "none"
+  if b.xs.find(|q| q.len > 2) as v
+    k = v
+  k
+
+sub main()
+  b = B(xs: List[String]())
+  print(f(?b))
+"""
+
+def require_rule_off(r):
+    """Dies unless the rig has a rule-off mode: one that is
+    no self-check build emits every program twice alike, so the comparison
+    would be of the rig with itself, and always EQUAL."""
+    p = os.path.join(r.work, "needs_rule.rig")
+    with open(p, "w") as f:
+        f.write(NEEDS_RULE)
+    if r.facts(p, True) is None:
+        die("the program that needs the projection does not check with it on")
+    if r.facts(p, False) is not None:
+        die("%s has no rule-off mode (build it with -Dself-check=true), so nothing was compared" % r.rig)
 
 def files_of(top):
     found = {}
@@ -240,8 +280,8 @@ def load_allow(path):
         if not l.strip() or l.startswith("#"):
             continue
         parts = l.split("\t")
-        if len(parts) != 5 or parts[2] not in ("slice-temps", "frames") or not parts[3].isdigit() or not parts[4].strip():
-            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON, or ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>COUNT<TAB>REASON" % (path, i))
+        if len(parts) != 5 or parts[2] not in ("slice-temps", "frames", "rule-on-only") or not parts[3].isdigit() or not parts[4].strip():
+            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON, ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>COUNT<TAB>REASON, or ROOT-SUFFIX<TAB>-<TAB>rule-on-only<TAB>PACKAGES<TAB>REASON" % (path, i))
         allow.append({"root": parts[0], "file": parts[1], "kind": parts[2], "count": int(parts[3]), "where": "%s:%d" % (path, i)})
     return allow
 
@@ -264,7 +304,7 @@ def trig_root(trig, work, rig):
             shutil.copytree(os.path.join(tree, "src", n), os.path.join(src, n))
     shutil.copytree(os.path.join(tree, "tools", "trig", "release", "checks"), os.path.join(src, "checks"))
     shutil.copy(os.path.join(tree, "tools", "trig", "main.rig"), os.path.join(src, "main.rig"))
-    env = dict(os.environ, RIG=rig, TRIG_RIG_OVERRIDE="1", RIG_PROJECTION="1", RIG_OUT_DIR=os.path.join(work, "libtrees-out"))
+    env = dict(os.environ, RIG=rig, TRIG_RIG_OVERRIDE="1", RIG_SELF_CHECK_PROJECTION="1", RIG_OUT_DIR=os.path.join(work, "libtrees-out"))
     g = subprocess.run([os.path.join(tree, "tools", "trig", "gen-libtrees"), src], env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     if g.returncode:
@@ -276,7 +316,7 @@ def trig_root(trig, work, rig):
     here = os.path.dirname(os.path.abspath(__file__))
     m = subprocess.run([sys.executable, os.path.join(here, "migrate-0.7.py"), "--apply", "--once-steps=off",
                         "--only=view.kept,view.returned", "--rig", rig, "--ledger", os.path.join(work, "ledger"), src],
-                       env=dict(os.environ, RIG_PROJECTION="0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       env=dict(os.environ, RIG_SELF_CHECK_PROJECTION="0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, errors="replace")
     if m.returncode:
         die("migrate-marks on Trig failed:\n" + m.stdout[-2000:])
@@ -310,6 +350,7 @@ def main():
     work = tempfile.mkdtemp(prefix="emit-equal.")
     try:
         r = Runner(rig, work)
+        require_rule_off(r)
         envs = {}
         if a.trig:
             t, env = trig_root(os.path.abspath(a.trig), work, rig)
@@ -360,6 +401,7 @@ def main():
                 for x in stale:
                     bad += 1
                     print("%s: %s allows %d owners of `%s` to differ in frame accounts; %d do" % (shown, x["where"], x["count"], x["file"], len(owners.get(x["file"], ()))))
+            only_on = 0
             for rel in (False, True):
                 mode = "release" if rel else "debug"
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
@@ -374,7 +416,9 @@ def main():
                     rejected += 1  # rejected either way: nothing to compare
                     continue
                 if on_ok and not off_ok:
-                    needs += 1  # checks only with the projection: what the rule is for
+                    needs += 1
+                    only_on += 1
+                    off_said = off_err
                     continue
                 if on_ok != off_ok:
                     bad += 1
@@ -407,6 +451,14 @@ def main():
                     print("%s (%s) %s:" % (shown, mode, name))
                     for l in lines:
                         print("  " + l)
+            listed = [x for x in allow if x["kind"] == "rule-on-only" and shown.endswith(x["root"])]
+            if only_on and not listed:
+                bad += 1
+                print("%s: checks only with the rule on, so it was not compared, and no `rule-on-only` line lists it; rule off:\n%s" % (shown, off_said[-1500:]))
+            for x in listed:
+                if x["count"] != only_on:
+                    bad += 1
+                    print("%s: %s lists %d packages that only the rule on writes; %d are" % (shown, x["where"], x["count"], only_on))
         print("emit-equal: %d roots, %d packages compared (%d check only with the rule on, %d rejected either way, not compared), %s"
               % (len(roots), written, needs, rejected, "EQUAL" if not bad else "%d differences" % bad))
         return 1 if bad else 0

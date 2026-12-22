@@ -1,0 +1,45 @@
+#!/bin/bash
+# tools/no-projection-switch RIG: the plain build of rig at RIG has no way
+# to turn the read-view projection off. It judges and emits a program that
+# checks only with the projection on (`k` keeps what a header reads through
+# `b` with no `?`) the same with `RIG_SELF_CHECK_PROJECTION=0`, and with
+# the older `RIG_PROJECTION=0`, as with neither. A self-check build
+# (`-Dself-check=true`, or a debug build), which has the off mode for
+# tools/emit-equal, fails.
+#
+# Exit 0 when nothing changes; 1 when a name does, or the program does not
+# check at all; 2 on a usage error.
+[[ $# -eq 1 && -x $1 ]] || { echo "usage: tools/no-projection-switch RIG" >&2; exit 2; }
+rig=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+tmp=$(mktemp -d) || exit 2
+trap 'rm -rf -- "${tmp:?}"' EXIT
+cd "$tmp" || exit 2
+cat >needs.rig <<'RIG'
+obj B
+  xs: List[String]
+
+fun f(b: ?B) -> ?String
+  k: ?String = "none"
+  if b.xs.find(|q| q.len > 2) as v
+    k = v
+  k
+
+sub main()
+  b = B(xs: List[String]())
+  print(f(?b))
+RIG
+unset RIG_PROJECTION RIG_SELF_CHECK_PROJECTION
+export RIG_OUT_DIR=$tmp/out RIG_NO_CRASH_REPORT=1
+for cmd in check emit; do
+    "$rig" $cmd needs.rig >"$cmd.plain" 2>&1 || { echo "no-projection-switch: $rig does not $cmd the program: $(head -3 "$cmd.plain")"; exit 1; }
+    for name in RIG_SELF_CHECK_PROJECTION RIG_PROJECTION; do
+        env "$name=0" "$rig" $cmd needs.rig >"$cmd.off" 2>&1; rc=$?
+        if [[ $rc -ne 0 ]] || ! cmp -s "$cmd.plain" "$cmd.off"; then
+            why=; [[ $name == RIG_SELF_CHECK_PROJECTION ]] && why=", as only a self-check build does"
+            echo "no-projection-switch: $rig reads $name=0$why: \`rig $cmd\` differs (exit $rc)"
+            exit 1
+        fi
+    done
+done
+[[ -s emit.plain ]] || { echo "no-projection-switch: rig emit wrote nothing, so nothing was compared"; exit 1; }
+echo "no-projection-switch: $rig: check and emit the same with each name set to 0 as with neither"

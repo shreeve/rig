@@ -231,21 +231,21 @@ obj Tag: Eq + Hash + Print
   name: String
 
   fun eq(?@, other: ?Tag) -> Bool
-    a = ?@name[..]
-    b = ?other.name[..]
+    a = @name[..]
+    b = other.name[..]
     return false if a.len != b.len
     for i in 0..a.len
       return false if a[i].ascii_lower() != b[i].ascii_lower()
     true
 
   sub hash_into(?@, h: !Hasher)
-    s = ?@name[..]
+    s = @name[..]
     for i in 0..s.len
       !h.add(s[i].ascii_lower())
 
   sub print(?@, out: !Printer)
     !out.text("#")
-    !out.text(?@name)
+    !out.text(@name)
 
 sub main()
   counts: Map[Tag, Int] = Map()

@@ -1,3 +1,4 @@
 #!/bin/bash
 # Core, the matrix, views-full: burst-core as the release commit has it, every build cold.
+bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
 RIG_RELEASE=$SHA RIG_GATE_CACHE= exec bash "$D/bin/burst-core" "$SHA" all
