@@ -5,7 +5,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 compare_emit() {
-    # emit-equal's scratch (GBs for Trig) goes under this script's output
+    # emit-equal's scratch (11 GB for projection_emit.sh) goes under this script's output
     # directory, so a run that is killed (a memory cap's SIGKILL leaves no trap
     # to run) leaves it there for the next run to clear, not in the TMPDIR.
     scratch=${RIG_OUT_DIR:?}/emit-equal-tmp

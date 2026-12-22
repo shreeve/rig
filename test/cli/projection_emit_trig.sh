@@ -4,6 +4,7 @@
 # memory: 8G
 # memory-need: 5G
 # cpus: 4
+# disk: 512M
 source "$ROOT/test/cli/_projection_emit_lib.sh"
 
 trig=${TRIG:-$HOME/Data/Code/trig}
