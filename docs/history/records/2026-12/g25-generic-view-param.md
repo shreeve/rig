@@ -558,13 +558,22 @@ is on main, 0.7.5 and 0.7.4 too:
   default at each call that reaches it at a type whose associated type
   may hold a view, as a view instance (`defaultCall`), and under
   `strict` an unbounded associated type's value may hold a view.
+  `checkDefaults` reads only a reach of an API's own method: a generic
+  type's method that calls an API method (`Box[Mv].get`) is
+  `checkMethodCalls`'s, and was reported twice before that (the first
+  full core after the fix caught it, in "q1 a method on self").
 - **tools/generic-diff.py, tightened.** An instance error excuses a
   flagged copy only when the wrapper's own call is refused at the copy's
   instance (`bf[?String]`), or, for a copy refused only as it makes
   another generic's view instance, at that one; the wrappers come before
   the program, so the instance check says the instance at their calls.
   The tool also copies API default bodies, at each plain object that
-  takes the default.
+  takes the default; such a copy is excused only when a wrapper that
+  calls the default on the object is refused there. A copy refused for
+  no store is no longer excused by the store test: the empty set of
+  stores passed it, so any wrapper error, even one in the wrapper's own
+  signature, excused the copy (pre-existing; now `excused()`, checked
+  by `--self-test` in cli.generic_diff).
 - **Oracle gaps, listed as such** (`ref-gap` in test/oracle/differences):
   a01, a04, a06 and a14 are use-after-frees the oracle does not find.
 - **Documented conservatism.** A body that uses the method's result
