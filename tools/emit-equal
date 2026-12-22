@@ -17,9 +17,15 @@ is; a debug build is one by default) can turn the projection off
 Rig's own checks. Any other rig is refused, since it would be compared with
 itself.
 
-A program that checks only with the rule on (the projection accepts it, as
-it is meant to) is counted and skipped; one that checks only with the rule
-off fails. Every file of the two packages must be byte-identical, after the numbers of
+A program that checks only with the rule on cannot be compared. It fails
+unless the --allow file lists it, so a program that stops checking with the
+rule off (a `?` it lost) is seen, not skipped:
+
+    ROOT-SUFFIX<TAB>-<TAB>rule-on-only<TAB>PACKAGES<TAB>REASON
+
+PACKAGES is how many of its packages (debug and --release: 2) only the rule
+writes, exactly. One that checks only with the rule off fails. Every file of
+the two packages must be byte-identical, after the numbers of
 the names emit makes up (`__rig_tmp_12`) are dropped, but for what an --allow
 file lists, one file a line:
 
@@ -274,8 +280,8 @@ def load_allow(path):
         if not l.strip() or l.startswith("#"):
             continue
         parts = l.split("\t")
-        if len(parts) != 5 or parts[2] not in ("slice-temps", "frames") or not parts[3].isdigit() or not parts[4].strip():
-            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON, or ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>COUNT<TAB>REASON" % (path, i))
+        if len(parts) != 5 or parts[2] not in ("slice-temps", "frames", "rule-on-only") or not parts[3].isdigit() or not parts[4].strip():
+            die("%s:%d: want ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON, ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>COUNT<TAB>REASON, or ROOT-SUFFIX<TAB>-<TAB>rule-on-only<TAB>PACKAGES<TAB>REASON" % (path, i))
         allow.append({"root": parts[0], "file": parts[1], "kind": parts[2], "count": int(parts[3]), "where": "%s:%d" % (path, i)})
     return allow
 
@@ -395,6 +401,7 @@ def main():
                 for x in stale:
                     bad += 1
                     print("%s: %s allows %d owners of `%s` to differ in frame accounts; %d do" % (shown, x["where"], x["count"], x["file"], len(owners.get(x["file"], ()))))
+            only_on = 0
             for rel in (False, True):
                 mode = "release" if rel else "debug"
                 (on_dir, on_ok, on_err), (off_dir, off_ok, off_err) = res[(True, rel)], res[(False, rel)]
@@ -409,7 +416,9 @@ def main():
                     rejected += 1  # rejected either way: nothing to compare
                     continue
                 if on_ok and not off_ok:
-                    needs += 1  # checks only with the projection: what the rule is for
+                    needs += 1
+                    only_on += 1
+                    off_said = off_err
                     continue
                 if on_ok != off_ok:
                     bad += 1
@@ -442,6 +451,14 @@ def main():
                     print("%s (%s) %s:" % (shown, mode, name))
                     for l in lines:
                         print("  " + l)
+            listed = [x for x in allow if x["kind"] == "rule-on-only" and shown.endswith(x["root"])]
+            if only_on and not listed:
+                bad += 1
+                print("%s: checks only with the rule on, so it was not compared, and no `rule-on-only` line lists it; rule off:\n%s" % (shown, off_said[-1500:]))
+            for x in listed:
+                if x["count"] != only_on:
+                    bad += 1
+                    print("%s: %s lists %d packages that only the rule on writes; %d are" % (shown, x["where"], x["count"], only_on))
         print("emit-equal: %d roots, %d packages compared (%d check only with the rule on, %d rejected either way, not compared), %s"
               % (len(roots), written, needs, rejected, "EQUAL" if not bad else "%d differences" % bad))
         return 1 if bad else 0

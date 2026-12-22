@@ -681,6 +681,16 @@ where a `catch` after the old select caught it: put the `match` in a
 function of its own and `catch` its call. Nothing in std, the docs,
 examples, bench, Trig, or loco used the old arms.
 
+## An owner a value gives away is marked (0.7.7)
+
+An owner declared inside a value and named with no mark on the left of
+`??` or before `?`, or given by a `raw` block's last line, now needs
+`<` to move it or `+` to clone it; the error names both. 0.7.6 accepted
+it and could free what the result still used
+([advisory](advisories/2026-12-22-fallback-owner.md),
+[advisory](advisories/2026-12-22-raw-block-value.md)). Nothing in std,
+the examples, bench, or Trig changes.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`
