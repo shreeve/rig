@@ -149,23 +149,24 @@ cd "$D/rig" || return 1
 echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
 # Selection by the files the commit changed since it left origin/main
 # (tools/gate-select; docs/internals/process/gates.md, "Selection"), for
-# a gate given no areas, at a revision that has the tool, unless
-# RIG_GATE_FULL=1. A change to docs alone runs the docs' examples, the
-# oracle's docs and lint, and the scripts that read the docs. Any other
-# change runs every job, and the selection runs in shadow mode: after the
+# a run given no areas, at a revision that has the tool. Every job runs,
+# unless RIG_GATE_SELECT=1 and the change is to docs alone: then only the
+# docs' examples, the oracle's docs and lint, and the scripts that read
+# the docs run. That is for a builder's own loop: it never says GREEN, and
+# a merge or a release needs the full core. In a full run the selection
+# only watches (shadow mode): after the
 # first pass, what it would have run, and each death outside it (`MISSED`),
 # go to the log and to RIG_GATE_SELECT_LOG (default ~/gate-logs/select).
 # A commit on origin/main (a release gate) runs everything.
 # RIG_GATE_BASE names another base (a full commit), for a change stacked
 # on another branch.
 changed=() selected=""
-if ((! bisect)) && (($# == 0)) && [ -x tools/gate-select ] && [ "${RIG_GATE_FULL:-}" != 1 ]; then
+if ((! bisect)) && (($# == 0)) && [ -x tools/gate-select ]; then
   mapfile -t changed < <(tools/gate-select changed ${RIG_GATE_BASE:+"$RIG_GATE_BASE"})
-  if ((${#changed[@]})) && selected=$(tools/gate-select fast "${changed[@]}"); then
+  if [ "${RIG_GATE_SELECT:-}" = 1 ] && ((${#changed[@]})) && selected=$(tools/gate-select fast "${changed[@]}"); then
     mapfile -t picked <<<"$selected"
     set -- "${picked[@]}"
     echo "burst-core: SELECTED, a change to docs alone (${#changed[@]} files): $*"
-    echo "burst-core: (RIG_GATE_FULL=1 runs every job)"
   else
     selected=""
   fi
@@ -282,7 +283,10 @@ fi
 if ((bisect)); then
   echo "burst-core: BISECT passed (one Ripsaw job per Swarm run)"
 else
-  [ -n "$selected" ] && echo "burst-core: (selected: a change to docs alone)"
+  if [ -n "$selected" ]; then
+    echo "burst-core: SELECTED JOBS PASSED, not a merge gate: a merge or a release needs the full core (no RIG_GATE_SELECT)"
+    return 0
+  fi
   echo "burst-core: GREEN"
 fi
 }

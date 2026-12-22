@@ -94,23 +94,27 @@ touch.
 
 ### Selection
 
-`tools/burst-core` chooses jobs by the files a commit changed since it
-left `origin/main` (`tools/gate-select changed`), through the map in
-`tools/gate-select` (`MAP`, with how each row was derived). A gate given
-areas, a `--bisect` gate, a commit on `origin/main` (a release gate),
-and `RIG_GATE_FULL=1` run every job.
+Choosing tests is for a builder's own loop. **A merge and a release need
+the full core**, which is what `tools/burst-core` runs unless told
+otherwise.
 
-- **Docs alone** (every changed file `*.md`, outside `src/` and `std/`):
-  the gate runs only `doc` (every doc's examples), `oracle.docs`,
+`tools/gate-select` maps the files a commit changed since it left
+`origin/main` to the jobs they can affect (`MAP`, with how each row was
+derived).
+
+- **Docs alone, with `RIG_GATE_SELECT=1`** (every changed file `*.md`,
+  outside `src/` and `std/`): burst-core runs only `doc` (every doc's examples), `oracle.docs`,
   `oracle.lint`, and the scripts of `test/cli` that read the docs, and
-  says `SELECTED` and, if green, `(selected: a change to docs alone)`.
+  ends with `SELECTED JOBS PASSED, not a merge gate`, never `GREEN`. It
+  leaves out every behavior test, the packs, the unit tests, the other
+  oracle sets, the views, and every script that reads no doc.
   A script reads the docs when a code line of it, or of a script or tool
   it runs (transitively), names a `.md` file, `docs/`, `README`, `git
   ls-files`, the runner's `doc-reject` mirror, or walks the whole
   checkout (`tools/gate-select readers` lists them; comments and Python
   docstrings do not count). No compiler, std, or runner code reads a
   doc: `src/` embeds no `.md`, and std's `.md` is not a doc here.
-- **Anything else runs every job, in shadow mode.** After the first
+- **Every full run watches, in shadow mode.** After the first
   pass, the gate prints what the map would have run (`would run N of M
   jobs`) and each death outside it (`MISSED JOB`), and keeps both in
   `~/gate-logs/select/SHA10-PID.txt` (its job list beside it,
