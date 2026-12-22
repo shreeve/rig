@@ -30243,8 +30243,8 @@ fail "generic held f11 read callback then write through a local write view", "13
     n: Int
 
   fun go[T](w: !P, f: ?fun(?P) -> T) -> T
-    v = !w
     r = f(w)
+    v = !w
     v.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
     r
 
@@ -30268,7 +30268,7 @@ fail "generic held f11 read callback then write in a defer", "12:7: `go[?String]
     r = go(!p, |q| q.name)
     print(r)
 
-fail "generic held f11 read callback in a closure, then a write", "14:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
+fail "generic held f11 read callback in a closure, then a write", "13:7: `go[?String]` cannot use `T = ?String`: the generic body holds as a `T` what a `?fun(?P) -> ?String` gives when passed a view", errors: 1, release: true, whole: true
   obj P
     name: String
     n: Int
