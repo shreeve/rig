@@ -1314,8 +1314,9 @@ const Lowerer = struct {
         return ty;
     }
 
-    /// The leaves of `e`, an `if` with an `else`, a `match`, or a loop with
-    /// `break` values, or of one that is such a leaf; false for any other.
+    /// The leaves of `e`, an `if` with an `else`, a `match`, a loop with
+    /// `break` values, or a `raw` block, or of one that is such a leaf;
+    /// false for any other.
     fn joinLeaves(self: *Lowerer, e: Sexp, out: *std.ArrayList(Sexp)) Error!bool {
         var parts: std.ArrayList(Sexp) = .empty;
         defer parts.deinit(self.a);
@@ -1324,6 +1325,8 @@ const Lowerer = struct {
             try parts.append(self.a, blockTail(ir.If.@"else"(e)));
         } else if (e.isKind(.match)) {
             for (ir.Match.arms(e)) |arm| try parts.append(self.a, blockTail(ir.Arm.body(arm)));
+        } else if (e.isKind(.raw_block)) {
+            try parts.append(self.a, blockTail(ir.RawBlock.body(e)));
         } else if (self.valueLoop(e)) {
             try self.breakValues(e, &parts);
         } else return false;
