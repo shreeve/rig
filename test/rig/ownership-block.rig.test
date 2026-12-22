@@ -403,3 +403,149 @@ fail "block arm earlier statement moves an owner only when told", "use of `x` af
     s
 
   print(tail(1))
+
+fail "labeled loop tail views a local", "4:14: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A labeled `loop` that is a body's last line gives the body's value, as
+  # one with no label does: a `break $l` value leaves the function.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail views a local from an inner loop", "5:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # The `break` that names the outer loop may stand in another.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      loop
+        break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail inside a labeled loop", "5:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # The inner label names no value: the outer one's `break` gives it.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      $k: loop
+        break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail holds a view of a local", "7:19: cannot return a view of `b`, which belongs to this function", errors: 1
+  # Nor may an object that holds the view.
+  obj P
+    v: ?String
+
+  fun f(n: Int) -> P
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l P(v: ?b) if n > 0
+
+  sub main()
+    r = f(1)
+    print(r.v)
+
+fail "labeled loop tail of a closure", "5:14: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A closure's body is a body too.
+  n = 1
+  g = |+n|
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l ?b if n > 0
+  print(g())
+
+fail "labeled loop tail of a method", "7:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # And a method's.
+  obj W
+    n: Int
+
+    fun f(?@) -> ?String
+      b = String("a string long enough to live on the heap, not inline")
+      $l: loop
+        break $l ?b if @n > 0
+
+  sub main()
+    w = W(n: 1)
+    print(w.f())
+
+fail "labeled loop tail of an if branch", "5:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A branch's last line is the branch's value, labeled or not.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    if n > 0
+      $l: loop
+        break $l ?b
+    else
+      "none"
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail of a match arm", "6:18: cannot return a view of `b`, which belongs to this function", errors: 1
+  # So is an arm's.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    match n
+      1 =>
+        $l: loop
+          break $l ?b
+      _ => "none"
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail views a local for writing", "4:14: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A write view of a local may not leave either.
+  fun f(n: Int) -> !String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l !b if n > 0
+
+  sub main()
+    print(f(1))
+
+test "labeled loop tail gives a value", '''
+  lent, and long enough to live on the heap too
+  a string long enough to live on the heap, not inline
+  42 2
+  7
+'''
+  # What may leave does: a view of the caller's, an owner moved out, and a
+  # number, from a body, an `if` branch, a `match` arm, and an inner loop.
+  fun lent(s: ?String, n: Int) -> ?String
+    if n > 0
+      $l: loop
+        break $l s
+    else
+      s
+
+  fun made(n: Int) -> String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l <b if n > 0
+
+  fun arm(n: Int) -> Int
+    match n
+      1 =>
+        $l: loop
+          loop
+            break $l n + 41
+      _ => n
+
+  sub main()
+    s = String("lent, and long enough to live on the heap too")
+    print(lent(?s, 1))
+    print(made(1))
+    print(arm(1), arm(2))
+    x = if arm(1) > 3
+      $l: loop
+        break $l 7
+    else
+      8
+    print(x)
