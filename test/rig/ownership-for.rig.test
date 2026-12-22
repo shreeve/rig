@@ -1662,3 +1662,110 @@ fail "a read view a call returned or a field holds keeps its loan through a walk
 
   sub main()
     pass
+
+fail "D3 a `for`'s element of the caller's List returned bare", "returning a view of `x` keeps it, so it is written `?x`", errors: 1
+  # The element is a place of the caller's List, not of this function.
+  fun pick[T](xs: !List[T]) -> ?T
+    for x in xs
+      return x
+    panic("none")
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  print(pick(!xs))
+
+fail "D3 a `for`'s element of a List this function owns returned bare", "cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it; take `xs: ?List[T]` to return a view of the caller's value", errors: 1
+  # The element ends with the List, which the message names.
+  fun pick[T](xs: List[T]) -> ?T
+    for x in xs
+      return x
+    panic("none")
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  print(pick(<xs))
+
+test "D3 a `for`'s element of the caller's List returned as a view", '''
+  a
+  a
+'''
+  # What the message offers, and the `?` on the loop.
+  fun pick[T](xs: !List[T]) -> ?T
+    for x in xs
+      return ?x
+    panic("none")
+
+  fun first[T](xs: !List[T]) -> ?T
+    for x in ?xs
+      return x
+    panic("none")
+
+  xs: List[String] = List()
+  !xs.push(String("a"))
+  print(pick(!xs))
+  print(first(!xs))
+
+fail "D6 `?` before an iterator of a view a call gives", "`for v in ?pass(m).values()` would only read an iterator made here, which `next` cannot advance; write `for v in pass(m).values()`, which holds it for the loop", errors: 1
+  # `?` here views the iterator, so binding it first would not advance it.
+  fun pass(m: ?Map[Int, String]) -> ?Map[Int, String]
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  for v in ?pass(m).values()
+    print(v)
+
+test "D6 an iterator of a view a call gives walked, and kept from", '''
+  a
+  a
+'''
+  # What the message offers; a view kept from it marks the argument.
+  fun pass(m: ?Map[Int, String]) -> ?Map[Int, String]
+    m
+
+  m: Map[Int, String] = Map()
+  !m.put(1, String("a"))
+  for v in pass(m).values()
+    print(v)
+  k: ?String = "q"
+  for v in pass(?m).values()
+    k = v
+  print(k)
+
+fail "D12 a result that views a `for`'s element kept past its turn", "`b.hit()` keeps a view of `b` while `best` lives; write `?b.hit()`", errors: 1
+  # The element is a part of the List, which outlives the loop.
+  obj Hit
+    n: ?Int
+
+  obj Ball
+    r: Int
+
+    fun hit(?@) -> Hit from @
+      Hit(n: ?@r)
+
+  balls: List[Ball] = List()
+  !balls.push(Ball(r: 3))
+  one = 1
+  best = Hit(n: ?one)
+  for b in balls
+    best = b.hit()
+  print(best.n)
+
+test "D12 the `?` offered for a result that views a `for`'s element", "3"
+  # What the message above offers.
+  obj Hit
+    n: ?Int
+
+  obj Ball
+    r: Int
+
+    fun hit(?@) -> Hit from @
+      Hit(n: ?@r)
+
+  balls: List[Ball] = List()
+  !balls.push(Ball(r: 3))
+  one = 1
+  best = Hit(n: ?one)
+  for b in balls
+    best = ?b.hit()
+  print(best.n)

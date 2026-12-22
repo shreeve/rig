@@ -2484,7 +2484,7 @@ fail "random no clone", "5:6: `+r` cannot clone a `random.Random`", errors: 1
 
   r = random.Random.new(1)
   s = +r
-  print(!s.next())
+  print(!s.u64())
 
 fail "random not copy", "4:5: `r` is a unique `random.Random`, which can't be copied by `=`: write `<r` to move it or `?r` to view it", errors: 1
   # Binding a `Random` to another name without `<` would copy its stream.
