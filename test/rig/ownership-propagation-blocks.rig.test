@@ -1605,3 +1605,27 @@ fail "a `?match` leaf of an arm's own value", "`t` does not live long enough", e
         t
       _ => a
     print(k)
+
+test "a labeled `loop` after `return ?`", "ay", release: true
+  fun pick(a: ?String, b: ?String, n: Int) -> ?String from a, b
+    return ?$out: loop
+      loop
+        break $out a if n == 1
+        break $out b
+
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    print(pick(?a, ?b, 1))
+
+fail "a sigil before a labeled `loop` that ends a body", "a labeled `loop` takes a sigil only after `=` or `return`: as a function's last value, put `return` before the sigil", errors: 1
+  fun pick(a: ?String, b: ?String, n: Int) -> ?String from a, b
+    ?$out: loop
+      loop
+        break $out a if n == 1
+        break $out b
+
+  sub main()
+    a = String("ay")
+    b = String("bee")
+    print(pick(?a, ?b, 1))

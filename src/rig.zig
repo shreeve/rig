@@ -1339,6 +1339,7 @@ pub const Lexer = struct {
         self_dot,
         dollar_detached,
         dollar_stray,
+        label_sigil,
         label_keyword,
         label_decl,
         label_touch,
@@ -1429,6 +1430,7 @@ pub const Lexer = struct {
                 .slash_comment => "comments start with `#`; Rig has no `//` or `/* */` comments",
                 .self_dot => "a member of self is written `@name`, the name touching the `@`",
                 .dollar_detached => "`$` touches the name after it: a builtin call is written `$size(T)`, a label `$outer:` (`break $outer`)",
+                .label_sigil => "a labeled `loop` takes a sigil only after `=` or `return`: as a function's last value, put `return` before the sigil, or leave the sigil out and put it on each value a `break` gives",
                 .dollar_stray => "`$name` is a builtin call, `$size(T)`, with the name touching its `(`, or a label: `$outer:` where a statement starts, and `break $outer` or `continue $outer`",
                 .label_keyword => "a keyword is not a label name",
                 .label_decl => "a label is declared with a `:` touching its name: `$outer: for ...`, or `$outer:` on a line of its own over the block it names",
@@ -2346,12 +2348,12 @@ pub const Lexer = struct {
         const jump = isLabelJump(self.last_cat);
         // A `loop` a binding or `return` takes may be labeled:
         // `r = $found: loop`.
+        const loop = after.cat == .colon and touches and probe.next().cat == .loop;
         const value_loop = switch (self.last_cat) {
-            .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
+            .assign, .@"return" => loop,
             // After a sigil: `k = ?$out: loop`, `k = +$out: loop`
             // (`<` and `!` are rejected, `Parser.sigilLabeled`).
-            .question, .plus, .lt, .not_sym => (self.last2_cat == .assign or self.last2_cat == .@"return") and
-                after.cat == .colon and touches and probe.next().cat == .loop,
+            .question, .plus, .lt, .not_sym => if (!loop) false else if (self.last2_cat == .assign or self.last2_cat == .@"return") true else return .{ .err = .label_sigil },
             else => false,
         };
         if (!jump and !value_loop and !self.labelStart()) return .{ .err = .dollar_stray };

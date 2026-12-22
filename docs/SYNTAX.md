@@ -2001,7 +2001,9 @@ keeps a view with no other `?` ([CORE](CORE.md) sentence 4).
 `loop`, or a labeled `loop`), touching its keyword, and mean the same
 sigil on each value the block may give: `k = ?match n` is `k = match n`
 with `?` on each arm's value, and `k = +loop` clones what each `break`
-gives. `<` and `!` go on each value instead:
+gives. `<` and `!` go on each value instead. A labeled `loop` takes the
+sigil only after `=` or `return` (`k = ?$out: loop`), so one that is a
+function's last value is written `return ?$out: loop`:
 
 ```rig
 sub main()
