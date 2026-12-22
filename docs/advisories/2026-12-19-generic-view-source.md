@@ -126,5 +126,47 @@ fun bf[K, N](start: N, prep: ?sub(!Lvl[K, N]), shw: ?sub(?List[K])) -> Int
   for these two shapes is now part of the release audit: main accepts 11
   unsafe ones; the fixed compiler accepts none.
 
+The fix's final review found two more shapes of the same kind.
+
+**A function value that views the body's memory, passed beside a write
+view.** A closure over a body local is passed next to a write view of a
+value that holds `K`s. What the closure gives may view the local, so the
+callee can put a view of it in that value:
+
+```
+fun bf[K](prep: ?sub(!List[K], ?fun() -> ?String), shw: ?sub(?List[K])) -> Int
+  ks: List[K] = List()
+  t = String("abc")
+  g = |?t| t
+  prep(!ks, ?g)     # at K = ?String, prep can push g(), a view of t
+  t = String("…")   # the old t is freed
+  shw(?ks)
+  ks.len
+```
+
+**A function value called inside a closure.** The closure gives the
+function value a view of a body local it captured, and the result, a
+`K`, leaves the body:
+
+```
+fun bf[K](mk: ?fun(?String) -> K) -> K
+  t = String("abc")
+  g = |?mk, ?t| mk(t)   # at K = ?String, mk(t) can be t itself
+  g()                   # t is freed at return
+```
+
+- **Affected:** 0.7.4 and 0.7.5 accept both, with a `?String` instance
+  (`bf[?String](|ks, g| !ks.push(g()), …)` and `bf[?String](|t| t)`).
+  The sanitizer reports a read of freed memory, and a debug run prints
+  empty or overwritten bytes. The same holds when the closure pushes
+  `mk(t)` into a `List[K]` the body keeps.
+- **Not affected:** owned instances (`String` with a clone, `Int`).
+- **What to do until the fix ships:** add `Owned` to the type parameter,
+  as above: `fun bf[K: Owned](…)`. The compiler then refuses
+  `bf[?String]` at the call, and `bf[String]` builds and runs as before.
+  This was checked on 0.7.4 and 0.7.5 for both shapes, with the
+  sanitizer clean for the owned callers.
+- **Fixed in 0.7.6.** The fix refuses the view instance at the call.
+
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
