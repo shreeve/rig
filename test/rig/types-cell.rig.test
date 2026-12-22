@@ -565,7 +565,7 @@ test "generic signal of a value that copies", "3 true 4 a"
   t: Static = "a"
   print(h.s.get(), mk(true).get(), seen(?mk(4)), mk(t).get())
 
-fail "generic signal circular types make no bound", "`obj Fore[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Self1[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Grow[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Turn[K, V]` names `Signal[K]`, which needs `T: Copy`: write `[K: Copy]`", "`fun ping[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun pong[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 6
+fail "generic signal circular types make no bound", "`obj Fore[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Self1[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`obj Turn[K, V]` names `Signal[K]`, which needs `T: Copy`: write `[K: Copy]`", "`fun ping[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun pong[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 5
   # A bound is implied only from one a declaration writes, so types that
   # name each other, or themselves, never give each other one that none
   # of them states: however they circle, the search ends, and the
@@ -579,10 +579,6 @@ fail "generic signal circular types make no bound", "`obj Fore[T]` names `Signal
 
   obj Self1[T]
     next: (*Self1[T])?
-    s: (*Signal[T])?
-
-  obj Grow[T]
-    next: (*Grow[List[T]])?
     s: (*Signal[T])?
 
   obj Turn[K, V]
@@ -638,6 +634,15 @@ test "generic signal circular types share a bound one states", '''
   t: Turn[Int, Int] = Turn(next: none, s: *Signal(5))
   if t.s as s
     print(s.get(), 0 if t.next == none else 1)
+
+fail "generic signal circular types that grow", "`Grow[List[T]]` cannot use `T = List[T]`: `List[T]` cannot be copied", errors: 1
+  # A type that names itself at an ever larger argument is asked once,
+  # where it does: no `List` copies, so no bound makes it valid.
+  obj Grow[T: Copy]
+    next: (*Grow[List[T]])?
+    s: (*Signal[T])?
+
+  print("none")
 
 fail "generic signal circular types hold a bound at each instance", "`A[String]` cannot use `T = String`: `String` cannot be copied"
   # `A` writes no bound, and has `B`'s.
