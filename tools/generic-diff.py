@@ -3,6 +3,7 @@
 
     tools/generic-diff.py [--rig BIN] [-j N] [--known FILE] [--tree DIR]
                           [--floor N] [--most-untyped N] [-v] [PATH...]
+    tools/generic-diff.py --self-test
 
 A generic body is checked once for every instance (SPEC "Generic
 bodies"), so it must refuse what its body would be refused for with a
@@ -28,9 +29,9 @@ is not checked for ownership, and is left out, as SKIPS counts).
 
 A copy refused at its lines where the generic body is not is a FLAG,
 unless a wrapper with the copy's signature that only calls the generic
-function (or method) is refused for the same stores, or the wrapper's
-own call is refused at the copy's instance (`bf[?String]` cannot use
-`K = ?String`), or, for a copy refused only as it makes another
+function (or method) is refused for the same stores (at least one), or
+the wrapper's own call is refused at the copy's instance (`bf[?String]`
+cannot use `K = ?String`), or, for a copy refused only as it makes another
 generic's view instance (`inner[?String]`), at that one: the body
 leaves them to each call. Each wrapper is checked alone, before the
 program, so the instance check, which says an instance once, at its
@@ -47,7 +48,8 @@ test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
 flag, a stale line, fewer programs judged than --floor, or more with
-no instance that type-checks than --most-untyped.
+no instance that type-checks than --most-untyped. --self-test checks
+when a wrapper's errors excuse a copy's (SELF_TESTS) and exits.
 """
 import concurrent.futures as cf
 import os
@@ -505,6 +507,50 @@ def default_wrapper(c):
     return [m.group(1) + c["name"].replace("__S", "__W") + head[i:], "  " + call]
 
 
+def excused(inst, hit, said):
+    """Whether the wrapper's errors `said` leave the copy's errors `hit`
+    (messages, at `inst`) to each call: the wrapper is refused for the
+    same stores (at least one), or its own call at the copy's instance (`bf[?String]`
+    cannot use `K = ?String`), or, where the copy is refused only as it
+    makes another generic's view instance (`inner[?String]`), at that
+    one."""
+    stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
+    norm = lambda t: t.replace(" ", "")
+    insts = lambda msgs: {norm(m.group(1)) for msg in msgs for m in [INSTANCE.search(msg)] if m}
+    if not hit or not said:
+        return False
+    # The empty set of stores is no store: a copy refused for none is
+    # not excused by whatever else the wrapper is refused for.
+    held = stores(hit)
+    if held and held <= stores(said):
+        return True
+    by = insts(said)
+    if inst and norm(inst) in by:
+        return True
+    return all(INSTANCE.search(m) for m in hit) and insts(hit) <= by
+
+
+SELF_TESTS = (
+    # (instance, the copy's errors, the wrapper's errors, excused)
+    ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], ["stores a view of `x` in `o`, which its caller reaches"], True),
+    ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], ["`bf[?String]` cannot use `K = ?String`: ..."], True),
+    ("bf[?String]", ["`inner[?String]` cannot use `T = ?String`: ..."], ["`inner[?String]` cannot use `T = ?String`: ..."], True),
+    # A copy refused for no store is not excused by any wrapper error,
+    # one in the wrapper's own signature among them.
+    ("bf[?String]", ["cannot return a view of `t`, which belongs to this function"], ["`o: ?Dv` cannot hold a view of memory it does not own"], False),
+    ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], ["stores a view of `y` in `o`, which its caller reaches"], False),
+    ("bf[?String]", ["stores a view of `x` in `o`, which its caller reaches"], [], False),
+    ("bf[?String]", ["`inner[?String]` cannot use `T = ?String`: ..."], ["`bf[Int]` cannot use `K = Int`: ..."], False),
+)
+
+
+def self_test():
+    bad = [t for t in SELF_TESTS if excused(*t[:3]) != t[3]]
+    for inst, hit, said, want in bad:
+        print("self-test: excused(%r, %r, %r) is %s, wanted %s" % (inst, hit, said, not want, want))
+    sys.exit(1 if bad else 0)
+
+
 def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
     # A copy refused where its generic body is not.
     flagged = []
@@ -520,28 +566,13 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
     # wrapper is checked alone, before the program, so the instance
     # check, which says an instance once, at its first call, says it at
     # the wrapper's.
-    stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
-    norm = lambda t: t.replace(" ", "")
-    insts = lambda msgs: {norm(m.group(1)) for msg in msgs for m in [INSTANCE.search(msg)] if m}
     left = {}
     for c, hit in flagged:
         for w, h in units(c, hit):
             if w:
                 werrs, _ = checked(rig, ws, w + [""] + lines + [""], tail)
-                if werrs is not None:
-                    said = [msg for ln, msg in werrs if 1 <= ln <= len(w)]
-                    if said and stores(m for _, m in h) <= stores(said):
-                        continue
-                    # The wrapper's own call refused at the copy's
-                    # instance (`bf[?String]` cannot use `K = ?String`),
-                    # or, where the copy is refused only as it makes
-                    # another generic's view instance (`inner[?String]`),
-                    # at that one.
-                    by = insts(said)
-                    if c["inst"] and norm(c["inst"]) in by:
-                        continue
-                    if all(INSTANCE.search(m) for _, m in h) and insts(m for _, m in h) <= by:
-                        continue
+                if werrs is not None and excused(c["inst"], [m for _, m in h], [msg for ln, msg in werrs if 1 <= ln <= len(w)]):
+                    continue
             left.setdefault(c["name"], []).extend(h)
     if not left:
         return ("refused" if refused else "deferred"), []
@@ -611,6 +642,8 @@ def main():
             most_instance = int(args.pop(0))
         elif a == "-v":
             verbose = True
+        elif a == "--self-test":
+            self_test()
         else:
             paths.append(os.path.abspath(a))
     known = {}
