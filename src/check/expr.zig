@@ -272,8 +272,18 @@ pub fn functionValue(self: *Checker, ty: TypeId, name: []const u8, pos: u32, inl
     return ty;
 }
 
+/// A use of C data's name outside `raw`, which is rejected whatever it
+/// does with it, as a call to a C function is: only the declaration says
+/// what the C holds, C may change it at any time, and no loan is kept on
+/// it.
+pub fn checkRawName(self: *Checker, leaf: Sexp, sym: sema.Symbol) Error!void {
+    if (sym.kind != .@"extern" or self.raw_depth > 0 or self.ctx.types.get(sym.ty) == .function) return;
+    try self.errAt(leaf, "`{s}` is C data, which Rig cannot check, so its use requires a `raw` block: indent the statement under `raw`, or give the value from a function whose body is a `raw` block", .{self.text(leaf)});
+}
+
 /// Resolve an identifier use, record the fact, and diagnose unbound
-/// names and outer locals referenced from inside a closure.
+/// names, outer locals referenced from inside a closure, and C data
+/// outside `raw`.
 pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
     if (leaf != .src) return null;
     const name = self.text(leaf);
@@ -309,6 +319,7 @@ pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
             const sym = self.ctx.symbols.items[id];
             const kind = sym.kind;
             if (sym.flags.group) try self.noteGroupUse(leaf, sym);
+            try checkRawName(self, leaf, sym);
             // An API is no value; a call names one of its methods,
             // `Shape.area(x)` (`apiNameCall`).
             if (kind == .api) {
