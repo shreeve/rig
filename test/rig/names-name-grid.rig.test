@@ -101,7 +101,7 @@ fail "name grid local _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid local type", "12:8: a prefix `+` touches its operand"
+fail "name grid local type", "11:9: `type` is a keyword and cannot name a parameter"
   error LE0
     bad
 
@@ -150,7 +150,7 @@ fail "name grid local type", "12:8: a prefix `+` touches its operand"
   sub main()
     t0()
 
-fail "name grid local drop", "12:3: unexpected keyword `drop`; expected a statement or the end of the block"
+fail "name grid local drop", "11:9: `drop` is a keyword and cannot name a parameter"
   error LE0
     bad
 
@@ -199,7 +199,7 @@ fail "name grid local drop", "12:3: unexpected keyword `drop`; expected a statem
   sub main()
     t0()
 
-fail "name grid local panic", "12:9: a prefix `+` touches its operand"
+fail "name grid local panic", "11:9: `panic` is a keyword and cannot name a parameter"
   error LE0
     bad
 
@@ -377,7 +377,7 @@ fail "name grid flag drop", "5:3: unexpected keyword `drop`; expected a statemen
   sub main()
     t0()
 
-fail "name grid flag panic", "5:9: unexpected `=`; expected `(`"
+fail "name grid flag panic", "5:3: `panic` is a keyword; choose another name"
   fun take0(s: String) -> Int
     s.len
 
@@ -581,7 +581,7 @@ fail "name grid method drop", "8:5: unexpected keyword `drop`; expected a statem
   sub main()
     t0()
 
-fail "name grid method panic", "8:11: unexpected `=`; expected `(`"
+fail "name grid method panic", "8:5: `panic` is a keyword; choose another name"
   obj M0
     v: Int
 
@@ -956,7 +956,7 @@ fail "name grid error none", "none"
   sub main()
     t0()
 
-fail "name grid error type", "3:3: unexpected keyword `type`; expected a member"
+fail "name grid error type", "3:3: `type` is a keyword, so it cannot name an error; choose another name"
   error E0
     zz
     type
@@ -989,7 +989,7 @@ fail "name grid error type", "3:3: unexpected keyword `type`; expected a member"
   sub main()
     t0()
 
-fail "name grid error drop", "3:7: unexpected end of block; expected a parameter list"
+fail "name grid error drop", "3:3: `drop` is a keyword, so it cannot name an error; choose another name"
   error E0
     zz
     drop
@@ -1022,7 +1022,7 @@ fail "name grid error drop", "3:7: unexpected end of block; expected a parameter
   sub main()
     t0()
 
-fail "name grid error panic", "3:3: unexpected keyword `panic`; expected a member"
+fail "name grid error panic", "3:3: `panic` is a keyword, so it cannot name an error; choose another name"
   error E0
     zz
     panic
@@ -3548,7 +3548,7 @@ fail "name grid root_const drop", "1:1: unexpected keyword `drop`; expected a st
   sub main()
     t0()
 
-fail "name grid root_const panic", "1:7: unexpected `=`; expected `(`"
+fail "name grid root_const panic", "1:1: `panic` is a keyword; choose another name"
   panic = 10
   panics = [panic, 2]
 
