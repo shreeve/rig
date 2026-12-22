@@ -810,7 +810,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             const walks_temp = if (eff != .move and !self.isPoison(elem_ty)) PatternCheck.tempBase(self, source) else null;
             if (walks_temp) |temp| {
                 const shown = CallCheck.sourceText(self, temp);
-                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; bind it to a name first{s}", .{ shown, try boundFirst(self, temp, shown, '?') });
+                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; {s}", .{ shown, try bindHint(self, temp, shown, '?', .it) });
             }
             // `for x in ?e` and `for x in !e` view `e`: one made here
             // would end with the header. A call's result is taken:
@@ -1001,7 +1001,7 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
     _ = node;
     const hands = ViewCheck.hands(self, source);
     if (hands.kind == .made or !hands.hasStorage()) {
-        try self.errAt(source, "a `for` over a {s} walks one a name holds: bind `{s}` to a name first{s}", .{ what, shown, try boundFirst(self, source, shown, '?') });
+        try self.errAt(source, "a `for` over a {s} walks one a name holds: {s}", .{ what, try bindHint(self, source, shown, '?', .named) });
         return .rejected;
     }
     return .rewrite;
@@ -1083,17 +1083,28 @@ pub fn isFieldPath(e: Sexp) bool {
     return e == .src or (e.isKind(.member) and isFieldPath(ir.Member.object(e)));
 }
 
-/// `: `t = TEMP`, then `LINE``, the fix that binds `node`, written as
-/// `shown` in a `for`'s header, to a name first, the name in its place
-/// marked with `sigil`. "" where the binding would change the order the
-/// header runs in, or would be deferred code's, which may not view a name
-/// it binds (`hoist.stmtAround`, `hoist.hoistable`).
-fn boundFirst(self: *Checker, node: Sexp, shown: []const u8, sigil: u8) Error![]const u8 {
+/// What to write for `node`, written as `shown` in a `for`'s header,
+/// which a name must hold: "bind `mk()` to a name first: `t = mk()`,
+/// then `for x in ?t`", the name in its place marked with `sigil` (`it`
+/// for a message that has named the value). The code is left out where
+/// the binding would change the order the header runs in
+/// (`hoist.hoistable`). A name deferred code binds and views is rejected
+/// there, so it is bound before the `defer`; and a value that views
+/// another made in the header needs that one bound too.
+fn bindHint(self: *Checker, node: Sexp, shown: []const u8, sigil: u8, it: enum { it, named }) Error![]const u8 {
+    const a = self.ctx.arena.allocator();
+    const name = if (it == .it) "it" else try a.print("`{s}`", .{shown});
     const sp = self.ctx.span(node);
-    const stmt = hoist.stmtAround(self.ctx, self.tree, sp.start, null, false, false, .{}).stmt;
-    if (stmt == .nil or hoist.lineStart(self.ctx.source, sp.start) != hoist.lineStart(self.ctx.source, self.startOf(stmt))) return "";
-    if (!hoist.hoistable(self.ctx, stmt, sp.start, sp.end, false)) return "";
-    return hoist.boundFirst(self.ctx, self.ctx.arena.allocator(), stmt, .{ .pos = sp.start, .text = shown, .sigil = sigil });
+    const found = hoist.stmtAround(self.ctx, self.tree, sp.start, null, false, false, .{});
+    if (found.deferred) return a.print("hold {s} in a name bound before the `defer`", .{name});
+    const own_line = found.stmt != .nil and hoist.lineStart(self.ctx.source, sp.start) == hoist.lineStart(self.ctx.source, self.startOf(found.stmt));
+    const fix = if (own_line and hoist.hoistable(self.ctx, found.stmt, sp.start, sp.end, false))
+        try hoist.boundFirst(self.ctx, a, found.stmt, .{ .pos = sp.start, .text = shown, .sigil = sigil })
+    else
+        "";
+    if (fix.len == 0) if (hoist.viewedMade(self.ctx, if (node.isKind(.read) or node.isKind(.write)) node.items()[1] else node)) |inner|
+        return a.print("{s} views `{s}`, so give each a name before the loop", .{ name, diag.textOf(self.ctx.source, self.ctx.span(inner)) });
+    return a.print("bind {s} to a name first{s}", .{ name, fix });
 }
 
 /// Whether a `for` is a loop over an iterator `it`, which is the
@@ -1122,7 +1133,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     // element, whose index the body may change, is bound first.
     const kind = ViewCheck.hands(self, source).kind;
     if (kind == .place and !isFieldPath(source)) {
-        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
+        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); {s}", .{try bindHint(self, source, shown, '!', .named)});
         return .rejected;
     }
     const how: rig.IterSource = switch (mode) {
@@ -1135,11 +1146,11 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
         .write => if (kind == .place) .place else {
             if (kind == .made) {
                 try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source_ty) });
-            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
+            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '!', .named)});
             return .rejected;
         },
         .move => if (kind == .place) .moved else if (kind == .made) .made else {
-            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '<') });
+            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '<', .named)});
             return .rejected;
         },
         else => switch (kind) {
@@ -1151,7 +1162,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
             },
             .made => .made,
             else => {
-                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, source, shown, '!') });
+                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '!', .named)});
                 return .rejected;
             },
         },
@@ -1546,7 +1557,7 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
                     const made = sema.madeIn(self.ctx, inner_source) orelse PatternCheck.madeBase(self, inner_source);
                     const bind = if (made != .nil) made else inner_source;
                     const shown = CallCheck.sourceText(self, bind);
-                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try self.ctx.arena.allocator().print("bind `{s}` to a name first{s}", .{ shown, try boundFirst(self, bind, shown, '?') });
+                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try bindHint(self, bind, shown, '?', .named);
                     try self.err(pos, "a loop over a List of `{s}` walks a List that a name holds, or a field or element of one; {s}", .{ try self.tyName(elem), hint });
                     return self.t().invalid_id;
                 }

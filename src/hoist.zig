@@ -54,8 +54,9 @@ pub fn mentions(ctx: *const SemContext, node: Sexp, names: []const SymbolId) boo
 }
 
 /// A statement, the block it is of, and whether its value is taken (as
-/// its block's, where that block's value is).
-pub const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil, taken: bool = false };
+/// its block's, where that block's value is); `deferred`, with no
+/// statement, for deferred code's.
+pub const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil, taken: bool = false, deferred: bool = false };
 
 /// The statement a binding of the value made at `pos` goes before: the
 /// innermost one in `node` around it that starts a line of a block
@@ -77,7 +78,7 @@ pub fn stmtAround(ctx: *const SemContext, node: Sexp, pos: u32, owner: ?usize, t
         if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
         // A name deferred code binds and views is rejected there today
         // (a false rejection): offer no binding in it.
-        if (c.isKind(.@"defer") or c.isKind(.@"errdefer")) return .{};
+        if (c.isKind(.@"defer") or c.isKind(.@"errdefer")) return .{ .deferred = true };
         const lo = sp.start;
         const line = lineStart(ctx.source, lo);
         // A mark before it (`!w.push(x)`) is of it.

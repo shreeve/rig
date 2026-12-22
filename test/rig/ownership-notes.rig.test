@@ -1217,8 +1217,9 @@ test "notes bind first none in a for before a name an earlier argument reads fix
     print(x.n)
   print(n)
 
-fail "notes bind first none in a for in deferred code", /^a loop over a List of `D` walks a List that a name holds, or a field or element of one; bind `mk\(1\)` to a name first$/, errors: 1
-  # A name deferred code binds and views is rejected there today.
+fail "notes bind first none in a for in deferred code", "a loop over a List of `D` walks a List that a name holds, or a field or element of one; hold `mk(1)` in a name bound before the `defer`", errors: 1
+  # A name deferred code binds and views is rejected there today, so the
+  # name is bound before the `defer`.
   obj D
     n: Int
 
@@ -1290,7 +1291,7 @@ test "notes bind first none in a for in deferred code fixed", '''
       print(x.n)
   print("body")
 
-fail "notes bind first none in a for of two names over a view of a second temporary", /^a `for` over a Map walks one a name holds: bind `qv\(say\(2\), \?qq\(1\)\)` to a name first$/, errors: 1
+fail "notes bind first none in a for of two names over a view of a second temporary", "a `for` over a Map walks one a name holds: `qv(say(2), ?qq(1))` views `qq(1)`, so give each a name before the loop", errors: 1
   # What `qv` gives views `qq(1)`, which runs after `say(2)`: neither is
   # bound on a line of its own without the other.
   obj Q
@@ -1339,7 +1340,7 @@ test "notes bind first none in a for of two names over a view of a second tempor
   for k, v in ?m
     print(k, v)
 
-fail "notes bind first beside a write view and a function named twice", "8:12: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `!v.push(tail(tail(?t)))`", errors: 1
+fail "notes bind first beside a write view and a function named twice", "10:20: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `!v.push(tail(tail(?t)))`", errors: 1
   # Neither `!v` nor the name `tail` runs anything the binding would pass.
   fun mk(n: Int) -> String
     print("mk", n)
