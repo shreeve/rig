@@ -1558,10 +1558,12 @@ const Lowerer = struct {
             if (written == .list and c == .list and c.list.ptr == written.list.ptr) try l.selfTemps(e);
         }
         var o: lir.Expr.Op = .{ .node = e, .args = args, .kind = opKind(e) };
-        if (o.kind == .view and l.ctx.isProjected(e)) l.f.projected = true;
-        // `?match` is a `?` on each leaf, and no `?` over the block, once its
-        // statement is checked (`Checker.dropBlockSigils`).
-        if (e.isKind(.read) or e.isKind(.write) or e.isKind(.move)) if (l.ctx.parser) |p| if (p.marked(.block_sigil, e)) std.debug.panic("{s}: internal error: lir: a sigil before a block form was not written on its leaves", .{l.ctx.name});
+        if (o.kind == .view) {
+            if (l.ctx.isProjected(e)) l.f.projected = true;
+            // `?match` is a `?` on each leaf, and no `?` over the block, once
+            // its statement is checked (`Checker.dropBlockSigils`).
+            if (l.ctx.parser) |p| if (p.marked(.block_sigil, e)) std.debug.panic("{s}: internal error: lir: a sigil before a block form was not written on its leaves", .{l.ctx.name});
+        }
         if (o.kind == .call) {
             o.aux = @intCast(l.f.calls.items.len);
             try l.f.calls.append(l.a, l.callRecord(e));
