@@ -207,11 +207,13 @@ if [ -n "$dead" ]; then
   # matrix shard have none of their own, so they are not rerun and count.
   # A shard of the generated ownership tests (views, views-full) is rerun
   # once with its area: the shards that passed skip (views.py --cached),
-  # so only the dead ones run again, and one a load killed passes.
+  # so only the dead ones run again, and one a load killed passes. The
+  # sample's jobs, check-views.K, are the area `views`.
   areas=""; stuck=""
   for n in $dead; do case $n in
     (build.unit) areas="$areas unit";;
     (cli.*) areas="$areas $n";;
+    (check-views.*) areas="$areas views";;
     (build.*|matrix.*) stuck="$stuck $n";;
     (*) areas="$areas ${n%.*}";;
   esac; done
