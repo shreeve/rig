@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.8)
+
+### Fixed
+
+- `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of
