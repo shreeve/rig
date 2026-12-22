@@ -4259,13 +4259,29 @@ capital letter and a value parameter with a lowercase one.
 | `Print` | `print` and text building |
 | `Num`, `Integer`, `Signed` | arithmetic and `<`, `<=`, `>`, `>=` (IEEE 754's for a float); `%`, bits, and shifts; negation. `Integer` and `Signed` imply `Num` |
 
-The first five are facts of a type's parts, which no type declares;
-`Copy` never implies `Owned`. A Signal's value copies, so a generic
-that names or makes a `Signal[T]` of its type parameter, in its
-signature, its fields, or its body, states `T: Copy`, which the name
-alone does not imply. A Cell may hold an owner, which `swap` takes out, so naming
-`Cell[T]` asks for no bound: `c.get()`, a copy, needs `T: Copy`. To
-store a `T` in either needs `T: Owned`.
+The first five are facts of a type's parts, which no type declares.
+`Copy` and `Owned` are independent properties. Neither implies the
+other.
+
+A `Cell[T]` can hold a non-copyable owner. Naming `Cell[T]` requires no
+bound. Reading its value with `get()` requires `T: Copy`. Replacing its
+value with `swap()` transfers ownership of the previous value to the
+caller.
+
+A `Signal[T]` requires `T: Copy` because reading its value and notifying
+subscribers copy it. A generic that names `Signal[T]` in its signature,
+fields, or body must declare this bound explicitly.
+
+Storing a value in either a `Cell` or a `Signal` requires `T: Owned`.
+
+| Operation | Required bounds |
+|---|---|
+| Name `Cell[T]` | None |
+| Read with `Cell.get()` | `Copy` |
+| Store with `Cell.swap()` | `Owned` |
+| Name `Signal[T]` | `Copy` |
+| Store a value in `Signal[T]` | `Copy + Owned` |
+
 The number APIs belong to the built-in numbers alone. Numbers, `Bool`,
 text (`String`, `?String`, `Static`), and plain enums provide `Eq`,
 `Hash`, `Ord`, and `Print`, but a float provides neither `Hash` nor
