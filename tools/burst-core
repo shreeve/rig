@@ -147,6 +147,30 @@ finished=1
 export TRIG=$D/trig RIG_BUILD_STORE=$D/store
 cd "$D/rig" || return 1
 echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
+# Selection by the files the commit changed since it left origin/main
+# (tools/gate-select; docs/internals/process/gates.md, "Selection"), for
+# a run given no areas, at a revision that has the tool. Every job runs,
+# unless RIG_GATE_SELECT=1 and the change is to docs alone: then only the
+# docs' examples, the oracle's docs and lint, and the scripts that read
+# the docs run. That is for a builder's own loop: it never says GREEN, and
+# a merge or a release needs the full core. In a full run the selection
+# only watches (shadow mode): after the
+# first pass, what it would have run, and each death outside it (`MISSED`),
+# go to the log and to RIG_GATE_SELECT_LOG (default ~/gate-logs/select).
+# A commit on origin/main (a release gate) runs everything.
+# RIG_GATE_BASE names another base (a full commit), for a change stacked
+# on another branch.
+changed=() selected=""
+if ((! bisect)) && (($# == 0)) && [ -x tools/gate-select ]; then
+  mapfile -t changed < <(tools/gate-select changed ${RIG_GATE_BASE:+"$RIG_GATE_BASE"})
+  if [ "${RIG_GATE_SELECT:-}" = 1 ] && ((${#changed[@]})) && selected=$(tools/gate-select fast "${changed[@]}"); then
+    mapfile -t picked <<<"$selected"
+    set -- "${picked[@]}"
+    echo "burst-core: SELECTED, a change to docs alone (${#changed[@]} files): $*"
+  else
+    selected=""
+  fi
+fi
 start=$(date +%s)
 # A run that ended with no summary, or with jobs left to do, did not run
 # them all: a killed swarm leaves its queue in .swarm/todo.
@@ -187,6 +211,12 @@ workers=${RIG_SUITE_W:-$((4 * $(nproc)))}
 ((bisect)) && workers=8
 run_suite suite "$workers" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
+if [ -z "$selected" ] && ((${#changed[@]})); then
+  slog=${RIG_GATE_SELECT_LOG:-$HOME/gate-logs/select}
+  mkdir -p "$slog" && tools/gate-select jobs .swarm > "$slog/$S10-$$.jobs.tsv"
+  tools/gate-select shadow .swarm "${changed[@]}" > "$slog/$S10-$$.txt" 2>&1
+  head -60 "$slog/$S10-$$.txt" | sed 's/^/burst-core: /'
+fi
 # Each first-pass death is kept whole before the rerun clears .swarm,
 # in a folder of this host's that nothing deletes, and classed: a crash
 # (a signal, an unexpected panic, a sanitizer finding) or a hang (a
@@ -255,6 +285,10 @@ fi
 if ((bisect)); then
   echo "burst-core: BISECT passed (one Ripsaw job per Swarm run)"
 else
+  if [ -n "$selected" ]; then
+    echo "burst-core: SELECTED JOBS PASSED, not a merge gate: a merge or a release needs the full core (no RIG_GATE_SELECT)"
+    return 0
+  fi
   echo "burst-core: GREEN"
 fi
 }
