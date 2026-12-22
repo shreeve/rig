@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Breaking
+
+- **A method with the very signature `Eq`, `Hash`, `Ord`, or `Print` fixes, declared under a bound, on a type whose header does not name the API, is rejected.** `sub Stack[T: Print].print(?@, out: !Printer)` on an `obj Stack[T]` compiled, and `print(s)` showed the fields as though the method were not there; `==`, hashing, and `<` passed theirs by the same way. The same method with no bound was already an error. The error gives the header to write, `obj Stack[T: Print]: Print`, and the method's own line, `sub Stack[T].print`. Nothing in std, the docs, examples, bench, or Trig declares one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
 ## v0.7.8 (2026-12-22)
 
 > **Safety release.** 0.7.8 closes four memory-safety holes, in every release
