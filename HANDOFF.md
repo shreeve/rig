@@ -29,7 +29,7 @@ previous agents' private notes: what was decided is in this repository.
    never proof of memory safety**, and a soundness bug goes above every
    feature and speed item, with a public advisory naming the affected
    releases and a checked workaround.
-4. Start on **[the first item](#next-in-order-079)** of 0.7.9.
+4. Start on **[the first item](#next-in-order)** below.
 
 ## State (with v0.7.8 tagged)
 
@@ -37,9 +37,10 @@ previous agents' private notes: what was decided is in this repository.
   merge of its release commit, on which every release gate ran
   (`tools/release-gates`). `v0.7.7`, `v0.7.6` and `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
-- **0.7.8 holds** ([CHANGELOG](CHANGELOG.md)): two memory-safety holes
-  closed, both in every release tested, 0.3.0 through 0.7.7
-  ([advisory](docs/advisories/2026-12-22-branch-temporary.md)); `?` and
+- **0.7.8 holds** ([CHANGELOG](CHANGELOG.md)): four memory-safety holes
+  closed, all in every release tested, 0.3.0 through 0.7.7
+  (advisories: [temporaries](docs/advisories/2026-12-22-branch-temporary.md),
+  [deferred code and moved values](docs/advisories/2026-12-22-deferred-and-moved.md)); `?` and
   `+` before a block (#1632); the reference checker's gaps (#1646); a generic that names a
   `Signal[T]` states `T: Copy` (#1636); `Float(x)` of a BigInt place
   counts right (#1637); error messages (#1638, #1641); the undo of a
@@ -88,7 +89,7 @@ previous agents' private notes: what was decided is in this repository.
 
 Every branch is pushed to GitHub. The release cleanup
 ([release.md](docs/internals/process/release.md) section 6) deletes the
-merged ones. What is left is 0.7.9 work:
+merged ones. What is left:
 
 | Branch | PR | State |
 |---|---|---|
@@ -96,10 +97,12 @@ merged ones. What is left is 0.7.9 work:
 | `debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
-## Next, in order: 0.7.9
+## Next, in order
 
-0.7.9 finishes 0.7.x's language work ([ROADMAP.md](docs/ROADMAP.md));
-0.8.0, the standard library only, follows it.
+The memory-safety fixes that remain go first, before every item below, in
+the next 0.7.x release, each with an advisory. Then 0.7.x's language work
+finishes ([ROADMAP.md](docs/ROADMAP.md)); 0.8.0, the standard library
+only, follows it.
 
 1. **Bounds on one method**, being tried: a spike first, then the owner
    decides from its result.

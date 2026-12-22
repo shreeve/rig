@@ -29,12 +29,14 @@ change, so that a program migrates once for each:
   the closure arms of `task.select` are gone, three memory-safety bugs
   are fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
 - **0.7.8, safety and the block marks: done** (owner, 2026-12-22: what
-  0.7.7 did not carry). Two memory-safety holes closed, with their
-  [advisory](advisories/2026-12-22-branch-temporary.md); `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop`; clearer
+  0.7.7 did not carry). Four memory-safety holes closed, with their
+  advisories ([temporaries](advisories/2026-12-22-branch-temporary.md),
+  [deferred code and moved values](advisories/2026-12-22-deferred-and-moved.md)); `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop`; clearer
   error messages; a generic that names a `Signal[T]` states `T: Copy`;
   and debt item 1 ([release notes](releases/v0.7.8.md)).
-- **0.7.9, the last of the language work** (owner, 2026-12-22: all of it
-  finishes in 0.7.x). A bound on one method is being tried; the reference
+- **After 0.7.8, the last of the language work** (owner, 2026-12-22: all of
+  it finishes in 0.7.x). The memory-safety fixes that remain come first.
+  Then: a bound on one method is being tried; the reference
   checker's generic abstentions; and the generic loop over a `?` of a
   value its header makes, where the compiler accepts what CORE rejects
   (ACCEPTANCE §7, last box). The allocator's settings (item 3) and the
