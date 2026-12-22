@@ -1,4 +1,4 @@
-# test/cli/projection_emit.sh: what rule-on and rule-off Zig may differ in,
+# test/cli/projection_emit.sh and projection_emit_trig.sh: what rule-on and rule-off Zig may differ in,
 # one file a line (tools/emit-equal): ROOT-SUFFIX<TAB>FILE<TAB>slice-temps<TAB>COUNT<TAB>REASON.
 # The same programs' frame accounts (`rig check --facts=frames-all`), one
 # module a line: ROOT-SUFFIX<TAB>MODULE<TAB>frames<TAB>OWNERS<TAB>REASON.
