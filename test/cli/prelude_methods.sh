@@ -160,9 +160,9 @@ expect_has "$out" "bad.rig:19:11: error: cannot infer \`U\` for \`opt\` from its
 expect_has "$out" "bad.rig:20:9: error: type \`String\` has no field \`shout\`" "uncalled"
 expect_has "$out" "bad.rig:18:9: error: \`take_all\` takes a List itself, \`<@\`, and this is a \`[2]Int\`: make a List of it, \`List(...)\`" "List itself"
 
-# A program's addition to a built-in type neither declares nor adopts
-# a method the prelude declares on it, as for one the compiler
-# implements: \`s.shout()\` means one method, through an API or not.
+# A program's addition to a built-in type may declare or adopt a method
+# the prelude declares on it, as one the compiler implements: a call by
+# the name alone is an error that names both.
 cat >adds.rig <<'EOF2'
 api Shouter
   fun shout(?@) -> String
@@ -206,13 +206,29 @@ add Static: Firsts
 sub main()
   print(1)
 EOF2
-out=$(RIG_STD="$PWD/lib" "$RIG" check adds.rig 2>&1); expect_rc $? 1 "additions"
-expect_has "$out" "adds.rig:5:7: error: \`add String: Shouter\` declares \`shout\`, which \`String\` has already: an addition neither adopts nor replaces a method of its type" "declares"
-expect_has "$out" "adds.rig:12:1: error: \`add Int: Twicer\` adopts the default \`twice\`, which \`Int\` has already" "adopts"
-expect_has "$out" "adds.rig:18:7: error: \`add List[T]: Sorter\` declares \`sort2\`, which \`List[T]\` has already" "List"
-expect_has "$out" "adds.rig:25:1: error: \`add String: Clr\` adopts the default \`clear\`, which \`String\` has already" "built-in default"
-expect_has "$out" "adds.rig:31:7: error: \`add Static: Loud\` declares \`shout\`, which \`Static\` has already" "Static"
-expect_has "$out" "adds.rig:38:1: error: \`add Static: Firsts\` adopts the default \`first_word\`, which \`Static\` has already" "Static default"
+out=$(RIG_STD="$PWD/lib" "$RIG" check adds.rig 2>&1); expect_rc $? 0 "additions no call reaches"
+sed '/^sub main/,$d' adds.rig >calls.rig
+cat >>calls.rig <<'EOF2'
+sub main()
+  s = String("a b")
+  n = 5
+  xs = List([3, 1, 2])
+  t = "a b"
+  print(s.shout())
+  print(n.twice())
+  !xs.sort2()
+  !s.clear()
+  print(t.shout())
+  print(t.first_word())
+  print(Shouter.shout(s), Twicer.twice(n), Loud.shout(t))
+EOF2
+out=$(RIG_STD="$PWD/lib" "$RIG" check calls.rig 2>&1); expect_rc $? 1 "additions called"
+expect_has "$out" "\`s.shout()\` could be a String's own \`shout\` or \`Shouter.shout\`, which \`Shouter\` adds; write \`Shouter.shout(s)\`" "declares"
+expect_has "$out" "\`n.twice()\` could be an Int's own \`twice\` or \`Twicer.twice\`, which \`Twicer\` adds; write \`Twicer.twice(n)\`" "adopts"
+expect_has "$out" "\`!xs.sort2()\` could be a List's own \`sort2\` or \`Sorter.sort2\`, which \`Sorter\` adds; write \`Sorter.sort2(!xs)\`" "List"
+expect_has "$out" "\`!s.clear()\` could be a String's own \`clear\` or \`Clr.clear\`, which \`Clr\` adds; write \`Clr.clear(!s)\`" "built-in default"
+expect_has "$out" "\`t.shout()\` could be a Static's own \`shout\` or \`Loud.shout\`, which \`Loud\` adds; write \`Loud.shout(t)\`" "Static"
+expect_has "$out" "\`t.first_word()\` could be a Static's own \`first_word\` or \`Firsts.first_word\`, which \`Firsts\` adds; write \`Firsts.first_word(t)\`" "Static default"
 
 # The prelude's hidden \`use\` is the compiler's: no program names it,
 # for the prelude's objects of methods or for its types.
