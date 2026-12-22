@@ -1629,3 +1629,374 @@ fail "a sigil before a labeled `loop` that ends a body", "a labeled `loop` takes
     a = String("ay")
     b = String("bee")
     print(pick(?a, ?b, 1))
+
+# ---- D's review of #1632: a mark before a block is a mark on each leaf,
+# for numbers and Bools too. `k` is a `?Int`, and a later write to a leaf
+# it may view is rejected, as with `?` on each leaf.
+fail "`?if` over a name of type Int, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = 1
+    m = 2
+    k = ?if c
+      n
+    else
+      m
+    n = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?match` over a name of type Int, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = 1
+    m = 2
+    k = ?match c
+      true => n
+      _ => m
+    n = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?loop` over a name of type Int, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = 1
+    m = 2
+    k = ?loop
+      break n if c
+      break m
+    n = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?match` over a field of type Int, written while the view is kept", "cannot assign to `p.v` while a read view of it is still in use", errors: 1
+  obj P
+    v: Int
+
+  # oracle: go reject C4
+  sub go(c: Bool)
+    p = P(v: 1)
+    q = P(v: 2)
+    k = ?match c
+      true => p.v
+      _ => q.v
+    p.v = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?loop` over an element of type Int, written while the view is kept", "cannot assign to `xs[0]` while a read view of `xs` is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    xs = [1, 2]
+    k = ?loop
+      break xs[0] if c
+      break xs[1]
+    xs[0] = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?if` over a name of type U8, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = U8(1)
+    m = U8(2)
+    k = ?if c
+      n
+    else
+      m
+    n = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?match` over a field of type U8, written while the view is kept", "cannot assign to `p.v` while a read view of it is still in use", errors: 1
+  obj P
+    v: U8
+
+  # oracle: go reject C4
+  sub go(c: Bool)
+    p = P(v: U8(1))
+    q = P(v: U8(2))
+    k = ?match c
+      true => p.v
+      _ => q.v
+    p.v = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?loop` over an element of type U8, written while the view is kept", "cannot assign to `xs[0]` while a read view of `xs` is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    xs = [U8(1), U8(2)]
+    k = ?loop
+      break xs[0] if c
+      break xs[1]
+    xs[0] = 3
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?if` over a name of type Float, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = 1.5
+    m = 2.5
+    k = ?if c
+      n
+    else
+      m
+    n = 3.5
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?match` over a field of type Float, written while the view is kept", "cannot assign to `p.v` while a read view of it is still in use", errors: 1
+  obj P
+    v: Float
+
+  # oracle: go reject C4
+  sub go(c: Bool)
+    p = P(v: 1.5)
+    q = P(v: 2.5)
+    k = ?match c
+      true => p.v
+      _ => q.v
+    p.v = 3.5
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?loop` over an element of type Float, written while the view is kept", "cannot assign to `xs[0]` while a read view of `xs` is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    xs = [1.5, 2.5]
+    k = ?loop
+      break xs[0] if c
+      break xs[1]
+    xs[0] = 3.5
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?if` over a name of type Bool, written while the view is kept", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    n = true
+    m = false
+    k = ?if c
+      n
+    else
+      m
+    n = true
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?match` over a field of type Bool, written while the view is kept", "cannot assign to `p.v` while a read view of it is still in use", errors: 1
+  obj P
+    v: Bool
+
+  # oracle: go reject C4
+  sub go(c: Bool)
+    p = P(v: true)
+    q = P(v: false)
+    k = ?match c
+      true => p.v
+      _ => q.v
+    p.v = true
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?loop` over an element of type Bool, written while the view is kept", "cannot assign to `xs[0]` while a read view of `xs` is still in use", errors: 1
+  # oracle: go reject C4
+  sub go(c: Bool)
+    xs = [true, false]
+    k = ?loop
+      break xs[0] if c
+      break xs[1]
+    xs[0] = true
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?if` over numbers gives a view, which nothing is added to", "`k` is a `?Int`", errors: 1
+  sub main()
+    c = 1 < 2
+    n = 1
+    m = 2
+    k = ?if c
+      n
+    else
+      m
+    k += 1
+    print(k)
+
+test "a mark before a block over numbers and Bools, read while it is kept, then the leaf written", ''', release: true
+  1 2.5 b true
+  9 1.5 b false
+'''
+  # oracle: go accept
+  sub go(c: Bool, n: Int)
+    a = n
+    b = 2
+    f = 1.5
+    g = 2.5
+    yes = c
+    no = not c
+    i = ?if c
+      a
+    else
+      b
+    j = ?match c
+      true => g
+      _ => f
+    l = ?loop
+      break yes if c
+      break yes if no
+    print(i, j, "b", l)
+    a = 9
+    f = 0.5
+    g = 0.5
+    print(a, f + 1.0, "b", no)
+
+  sub main()
+    go(true, 1)
+
+# The mark goes into a `raw` block's last value, as into any block's.
+test "`+if` with a branch that is a `raw` block, giving a name it declares", ''', release: true
+  v
+  b
+'''
+  fun mk(s: ?String) -> String
+    +s
+
+  sub go(c: Bool)
+    b = String("b")
+    k = +if c
+      raw
+        v = mk("v")
+        v
+    else
+      b
+    b = String("z")
+    print(k)
+
+  sub main()
+    go(true)
+    go(false)
+
+test "`?if` and `+match` with a branch that is a `raw` block, giving an outer name or an inner join", ''', release: true
+  a a
+  b b
+'''
+  sub go(c: Bool)
+    a = String("a")
+    b = String("b")
+    k = ?if c
+      raw
+        a
+    else
+      b
+    j = +match c
+      true =>
+        raw
+          if c
+            a
+          else
+            b
+      _ => b
+    print(k, j)
+
+  sub main()
+    go(true)
+    go(false)
+
+fail "`?if` with a `raw` block that gives a name it declares, kept", "`v` does not live long enough", errors: 1
+  sub main()
+    c = 1 < 2
+    b = String("b")
+    k = ?if c
+      raw
+        v = String("v")
+        v
+    else
+      b
+    print(k)
+
+fail "`?if` with a `raw` block that gives an outer name, written while the view is kept", "cannot reassign `a` while a read view of it is still in use", errors: 1
+  sub main()
+    c = 1 < 2
+    a = String("a")
+    b = String("b")
+    k = ?if c
+      raw
+        a
+    else
+      b
+    a = String("z")
+    print(k)
+
+# A number made in a branch is a temporary, as any made leaf is (M3).
+fail "`?if` with a made number as a leaf, kept", "a view of the temporary `hn(4)` outlives its statement", errors: 1
+  # oracle: go reject C5
+  fun hn(n: Int) -> Int
+    n + 1
+
+  sub go(c: Bool)
+    n = 3
+    k = ?if c
+      n
+    else
+      hn(4)
+    print(k)
+
+  sub main()
+    go(true)
+
+fail "`?match` with a sum of numbers as a leaf, kept", "a view of the temporary `n + 1` outlives its statement", errors: 1
+  # oracle: go reject C5
+  sub go(c: Bool)
+    n = 3
+    k = ?match c
+      true => n
+      _ => n + 1
+    print(k)
+
+  sub main()
+    go(true)
