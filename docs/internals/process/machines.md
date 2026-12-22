@@ -69,6 +69,7 @@ Pass `-w` only with another launcher.
   and `ripsaw history` name the case and Ripsaw learns one memory need
   for the job. Never put a case in the job's name: each case then
   reserves its full declared memory, which jammed pup on 2026-12-21.
+  A pack's build is a `rig:pack`, named the same way.
   Builds, views shards, and the Trig oracle keep their shared jobs
   (`rig:build`, `rig:views`, `rig:oracle-trig`) with no name.
 - `zig build` uses every CPU while Ripsaw counts it as one task: give
