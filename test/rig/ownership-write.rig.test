@@ -3790,3 +3790,24 @@ test "as result owner discarded by move", '''
     while (!p).next() as n, s
       _ = <s
       print(n)
+
+fail "D14 a write view of an array written where a read slice goes", "`!k` here is read, not held: `f` only reads `k`; write `f(?k)`", errors: 1
+  # The message names the form to write.
+  sub f(b: []U8)
+    print(b.len)
+
+  k: [4]U8 = [1, 2, 3, 4]
+  f(!k)
+
+test "D14 a write view of an array read as a slice", '''
+  4
+  4
+'''
+  # What the message above offers, and a write view passed bare.
+  sub f(b: []U8)
+    print(b.len)
+
+  k: [4]U8 = [1, 2, 3, 4]
+  f(?k)
+  w = !k
+  f(w)
