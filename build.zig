@@ -114,7 +114,11 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run the Zig unit tests of the compiler, the runtime, and std/char.zig");
     const unit = b.addTest(.{ .root_module = main_mod });
     unit.step.dependOn(parser_gen);
+    // Zig's cache would call a test binary that passed once a pass from
+    // then on, without running it. A gate keeps that cache between runs
+    // and reuses builds, never results: the tests run every time.
     const run_unit = b.addRunArtifact(unit);
+    run_unit.has_side_effects = true;
     test_step.dependOn(&run_unit.step);
     // The Zig tests of std/char.zig, the chars of std.text: forward and
     // backward reading agree on random text of every char class and of
@@ -126,7 +130,9 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     }) });
-    test_step.dependOn(&b.addRunArtifact(char_unit).step);
+    const run_char_unit = b.addRunArtifact(char_unit);
+    run_char_unit.has_side_effects = true;
+    test_step.dependOn(&run_char_unit.step);
     // `zig build test-bin` compiles the same two test binaries without
     // running them and installs them as zig-out/bin/rig-unit and
     // zig-out/bin/rig-char-unit, so a shared machine can build them on

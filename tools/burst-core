@@ -144,7 +144,60 @@ setup git clone -q --depth 1 git@github.com:shreeve/trig.git "$D/trig"
 rc=$?
 finished=1
 ((rc == 0)) || { echo "burst-core: Trig setup failed" >&2; return 1; }
-export TRIG=$D/trig RIG_BUILD_STORE=$D/store
+export TRIG=$D/trig
+# Caches kept between gates, in RIG_GATE_CACHE (default
+# ~/cpuq/caches/rig-gate, ZFS; empty: none, every build cold as before):
+#   store/  the build store (RIG_BUILD_STORE), where the packs and the
+#           scripts marked `# builds: shared` build. Each entry is named by
+#           a hash of its Zig and how it is built, and an exclusive lock on
+#           the entry makes a second gate wait for the first's build rather
+#           than build it again (src/main.zig, `batchCommand`). The runner's
+#           tools/store-trim keeps it under RIG_BUILD_STORE_MAX_GB (40), and
+#           never takes an entry used in the last hour; a gate's cases mark
+#           their pack's entry used as they run (test/rig.rip, `markUsed`),
+#           so no running gate loses a pack. A cold gate adds about 19 GB.
+#   zig/N/  Zig's local cache (ZIG_LOCAL_CACHE_DIR) for `zig build` of rig,
+#           rig-oracle and the unit tests, and for any other Zig build given
+#           no cache of its own. Zig keys every entry by its inputs' contents
+#           and locks each manifest, so gates share it at once. Zig never
+#           trims it, so it rotates: each gate holds a shared lock on the
+#           generation it uses; when the current one is over
+#           RIG_GATE_ZIG_CACHE_GB (24), the next gate starts generation N+1,
+#           and an older one goes once no gate holds it.
+gate_cache=${RIG_GATE_CACHE-$HOME/cpuq/caches/rig-gate}
+if [ -n "$gate_cache" ]; then
+  zig_gb=${RIG_GATE_ZIG_CACHE_GB:-24}
+  [[ $zig_gb =~ ^[1-9][0-9]*$ ]] || { echo "burst-core: RIG_GATE_ZIG_CACHE_GB must be a positive integer" >&2; return 2; }
+  mkdir -p "$gate_cache/store" "$gate_cache/zig" || return 1
+  exec 8>>"$gate_cache/zig/.rotate"
+  flock -x 8
+  gen=$(cat "$gate_cache/zig/current" 2>/dev/null)
+  [[ $gen =~ ^[1-9][0-9]*$ && -d $gate_cache/zig/$gen ]] || gen=1
+  if [ -d "$gate_cache/zig/$gen" ] && (( $(du -s --block-size=1G "$gate_cache/zig/$gen" | cut -f1) > zig_gb )); then
+    gen=$((gen + 1))
+  fi
+  mkdir -p "$gate_cache/zig/$gen" && echo "$gen" > "$gate_cache/zig/current.$$" && mv -f "$gate_cache/zig/current.$$" "$gate_cache/zig/current"
+  # The shared lock is held by a process of its own that ends with this
+  # driver, not by a descriptor of the driver's that every command it
+  # starts (a Ripsaw pool among them) would inherit and keep.
+  exec 7< <(flock -s "$gate_cache/zig/$gen/.in-use" -c "echo held; exec tail --pid=$$ -f /dev/null >/dev/null" 8>&-)
+  read -r held <&7
+  exec 7<&-
+  [ "$held" = held ] || { echo "burst-core: cannot lock Zig's cache $gate_cache/zig/$gen" >&2; return 1; }
+  # An older generation no gate holds moves aside under the rotation lock
+  # (no gate can take it then: each takes the current one, under that
+  # lock), and is deleted after it.
+  for old in "$gate_cache"/zig/[0-9]*; do
+    [[ ${old##*/} =~ ^[0-9]+$ ]] && (( ${old##*/} < gen )) || continue
+    flock -xn "$old/.in-use" true 2>/dev/null && mv "$old" "$gate_cache/zig/.gone-${old##*/}-$$"
+  done
+  exec 8>&-
+  rm -rf -- "$gate_cache"/zig/.gone-* 2>/dev/null
+  export RIG_BUILD_STORE=$gate_cache/store ZIG_LOCAL_CACHE_DIR=$gate_cache/zig/$gen
+  echo "burst-core: caches in $gate_cache (Zig's generation $gen, $(du -sh "$gate_cache/zig/$gen" | cut -f1); store $(du -sh "$gate_cache/store" | cut -f1))"
+else
+  export RIG_BUILD_STORE=$D/store
+fi
 cd "$D/rig" || return 1
 echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
 # Selection by the files the commit changed since it left origin/main
@@ -195,9 +248,14 @@ suite() {
 run_suite() {
   local label=$1 rc
   shift
+  local watch=
   finished=0
+  # Cases that wait on an idle host leave one `ripsaw status --json` in the
+  # run's record (tools/gate-stall), which says what held them.
+  if [ -x tools/gate-stall ]; then tools/gate-stall "$runs" $$ > /dev/null 2>&1 & watch=$!; fi
   suite "$@" > "$label.out" 2>&1
   rc=$?
+  [ -n "$watch" ] && { kill "$watch"; wait "$watch"; } 2>/dev/null
   ran "$label.out" || return 1
   finished=1
   if ((rc != 0)) && [[ -z $(ls .swarm/died 2>/dev/null) ]]; then
@@ -207,10 +265,21 @@ run_suite() {
   fi
   return 0
 }
+runs=${RIG_GATE_RUNS:-$HOME/gate-logs/runs}/$S10-$$
 workers=${RIG_SUITE_W:-$((4 * $(nproc)))}
 ((bisect)) && workers=8
 run_suite suite "$workers" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
+# The first pass's record, kept in RIG_GATE_RUNS (default
+# ~/gate-logs/runs) under SHA10-PID: each job's milliseconds (`times`),
+# the jobs that passed and died, and errors.log. Two runs' records
+# compare verdicts job by job; a few hundred KB a gate.
+if mkdir -p "$runs"; then
+  ls .swarm/done > "$runs/done" 2>/dev/null
+  ls .swarm/died > "$runs/died" 2>/dev/null
+  for f in times errors.log; do [ -f ".swarm/$f" ] && cp ".swarm/$f" "$runs/"; done
+  echo "burst-core: the first pass's record is in $runs"
+fi
 if [ -z "$selected" ] && ((${#changed[@]})); then
   slog=${RIG_GATE_SELECT_LOG:-$HOME/gate-logs/select}
   mkdir -p "$slog" && tools/gate-select jobs .swarm > "$slog/$S10-$$.jobs.tsv"
@@ -261,6 +330,9 @@ if [ -n "$dead" ]; then
   fi
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
+for f in "$runs"/stall-*.json; do
+  [ -e "$f" ] && echo "burst-core: STALL: cases waited over a minute on an idle host; the pool's status then is in $f"
+done
 # Every generated ownership test against test/views/known.txt: `+ CLASS ID`
 # a finding it does not list, `- CLASS ID` one it lists that is gone;
 # `test/views/views.py --apply FILE` applies the lines to known.txt.
