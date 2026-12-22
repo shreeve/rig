@@ -2798,21 +2798,19 @@ pub const Checker = struct {
             // first: a string literal beside the `+`s is a `String` once
             // it is made one (`Projection.literalsOwned`).
             const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
-            const rejected = !other and (self.clone_spreads.items.len > clone_spreads or spread != null) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..]);
-            var options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            // A group's rewrite binds names at its function's start,
-            // outside the statement a `Spread` puts back, so it is made
-            // before any `+J` is spread.
-            if (rejected or options) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
-            const back = spread != null and (rejected or options);
-            if (back) {
-                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
-                if (decl) {
-                    self.group_uses.shrinkRetainingCapacity(uses);
-                    self.spreads.shrinkRetainingCapacity(spreads);
-                }
-                options = false;
-            }
+            const failed = diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..]);
+            const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
+            // A `+J` is spread in the statement that holds it, never in a
+            // declaration, so no group's rewrite, which binds names at its
+            // function's start, meets a tree a `Spread` puts back: every
+            // body is a block, checked a statement at a time, and what else
+            // a declaration holds (a constant, a default) is known at
+            // compile time, which no `+J` is, so one there has an error.
+            if (decl and @import("build_options").self_check and !failed and self.clone_spreads.items.len > clone_spreads) @panic("a declaration was accepted with a `+` over a join outside its body");
+            const rejected = !decl and !other and failed and (self.clone_spreads.items.len > clone_spreads or spread != null);
+            if (decl or rejected) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+            const back = spread != null and rejected;
+            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
             if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !back) {
                 self.ctx.commit(m);
                 return result;
@@ -2830,7 +2828,7 @@ pub const Checker = struct {
             self.fallbacks.types.clearRetainingCapacity();
             self.closure_memo.clear();
             if (back) {
-                try spread.?.restore(self, rejected);
+                try spread.?.restore(self);
                 spread.?.deinit(self);
                 spread = null;
                 continue;
