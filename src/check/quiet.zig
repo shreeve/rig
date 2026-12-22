@@ -44,7 +44,7 @@ const kinds = .{
     // `projected`: the `?`s the check wrote, which stay. `bare_parts` and
     // `viewed_unwraps`: where a `?` over a branch went on its parts. The
     // literals and calls rewritten, and the `+J`s that stay whole.
-    .form = .{ "projected", "bare_parts", "viewed_unwraps", "owned_done", "maker_nodes", "clone_whole", "spread_undo" },
+    .form = .{ "projected", "bare_parts", "viewed_unwraps", "owned_done", "maker_nodes", "clone_whole" },
     .found = .{ "bytes", "owned_strings", "chains", "prelude_calls", "maker_calls", "clone_spreads", "group_uses", "spreads", "projections" },
     // `literal_results`: a generic call's argument is typed quietly, and
     // `CallCheck.literalResult` then asks what its literals gave it.

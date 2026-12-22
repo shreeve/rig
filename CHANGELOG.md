@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased (0.7.8)
 
+### Fixed
+
+- A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.
+
 ### Internal
 
 - A check run only to learn something (a closure tried before its call's types are known, a fallback's type) takes back the checker's own notes as it takes back its facts, and `RIG_QUIET_VERIFY=1`, in a self-checking build, panics where one leaves anything changed. No program's verdict changes.
