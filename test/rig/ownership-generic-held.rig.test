@@ -30671,3 +30671,685 @@ test "generic held n2 a view-typed result", release: true, whole: true, '''
   sub main()
     r = bf[?String]("abc", |h| h)
     print(r)
+
+# The third review (12-21), Q1: a bound API method's result that carries
+# a type parameter or an associated type (`M.Item`), given a view of
+# memory the body owns: each instance's must hold no view there.
+
+# m.make(?t) with -> Item from s, at Item = ?String
+fail "generic held q1 an associated type returned", "17:7: `bf[Mv]` cannot use `M = Mv`: the generic body holds what an API method gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    m.make(?t)
+
+  sub main()
+    mv = Mv(n: 0)
+    r = bf(?mv)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held q1 an associated type returned, owned", release: true, whole: true, '''
+  abc 25
+'''
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mo: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> String
+      +s
+
+  fun bf[M: Maker](m: ?M) -> M.Item
+    t = String("abc")
+    m.make(?t)
+
+  sub main()
+    mo = Mo(n: 0)
+    r = bf(?mo)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# pushed into a body List, then the source reassigned
+fail "generic held q1 pushed into a List", "27:7: `bf[Mv]` cannot use `M = Mv`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker](m: ?M, shw: ?sub(?List[M.Item])) -> Int
+    ks: List[M.Item] = List()
+    t = String("abc")
+    !ks.push(m.make(?t))
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    mv = Mv(n: 0)
+    n = bf(?mv, |ks| print(ks[0]))
+    print(n)
+
+test "generic held q1 pushed into a List, owned", release: true, whole: true, '''
+  3
+  1
+'''
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker](m: ?M, shw: ?sub(?List[M.Item])) -> Int
+    ks: List[M.Item] = List()
+    t = String("abc")
+    !ks.push(m.make(?t))
+    t = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    shw(?ks)
+    ks.len
+
+  sub main()
+    mi = Mi(n: 0)
+    n = bf(?mi, |ks| print(ks[0]))
+    print(n)
+
+# the method called in a closure over a body local
+fail "generic held q1 in a closure", "24:7: `bf[Mv]` cannot use `M = Mv`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    g = |?m, ?t| m.make(t)
+    g()
+
+  sub main()
+    mv = Mv(n: 0)
+    r = bf(?mv)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# a method of a generic type calls @m.make(?t)
+fail "generic held q1 a method on self", "26:8: `Box[Mv]` cannot use `M = Mv`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  obj Box[M: Maker, M.Item: Copy]
+    m: M
+
+    fun get(?@) -> M.Item
+      t = String("abc")
+      @m.make(?t)
+
+  sub main()
+    b = Box(m: Mv(n: 0))
+    r = ?b.get()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# the associated type through an API built on another
+fail "generic held q1 through an API built on another", "35:7: `bf[Mw]` cannot use `M = Mw`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  api Maker2: Maker
+    fun tag(?@) -> Int
+
+  obj Mw: Maker2
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+    fun tag(?@) -> Int
+      1
+
+  fun bf[M: Maker2, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    m.make(?t)
+
+  sub main()
+    mw = Mw(n: 0)
+    r = bf(?mw)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# through another generic body
+fail "generic held q1 through another generic", "26:7: `inner[Mv]` cannot use `M = Mv`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun inner[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    m.make(?t)
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    inner(m)
+
+  sub main()
+    mv = Mv(n: 0)
+    r = bf(?mv)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# given a view of a write view parameter, then written
+fail "generic held q1 a write view parameter", "28:7: `bf[Mv]` cannot use `M = Mv`", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  obj P
+    name: String
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M, w: !P) -> M.Item
+    r = m.make(?w.name)
+    w.name = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    r
+
+  sub main()
+    mv = Mv(n: 0)
+    p = P(name: String("abc"))
+    r = bf(?mv, !p)
+    print(r)
+
+# -> Pr[Item] with a view field
+fail "generic held q1 a result holding a view beside the item", "21:7: `bf[M3]` cannot use `M = M3`", errors: 1, release: true, whole: true
+  api Maker3
+    type Item
+    fun make(?@, s: ?String) -> Pr[Item] from s
+
+  obj Pr[K]
+    s: ?String
+    k: K
+
+  obj M3: Maker3
+    n: Int
+
+    fun make(?@, s: ?String) -> Pr[?String] from s
+      Pr[?String](s: s, k: s)
+
+  fun bf[M: Maker3, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    m.make(?t).k
+
+  sub main()
+    m3 = M3(n: 0)
+    r = bf(?m3)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held q1 given a read view parameter", release: true, whole: true, '''
+  abc
+'''
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M, src: ?String) -> M.Item
+    m.make(src)
+
+  sub main()
+    mv = Mv(n: 0)
+    u = String("abc")
+    r = bf(?mv, ?u)
+    print(r)
+
+# Maker.make(?m, ?t): self is the first argument
+fail "generic held q1 a static call", "23:7: `bf[Mv]` cannot use `M = Mv`: the generic body holds what an API method gives", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    Maker.make(?m, ?t)
+
+  sub main()
+    mv = Mv(n: 0)
+    r = bf(?mv)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held q1 a static call, owned", release: true, whole: true, '''
+  3
+'''
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+    t = String("abc")
+    Maker.make(?m, ?t)
+
+  sub main()
+    mi = Mi(n: 0)
+    r = bf(?mi)
+    print(r)
+
+# f: ?fun(?String) -> M.Item, at Item = ?String
+fail "generic held q1 a function value giving an associated type", "18:7: `bf[Mv]` cannot use `M = Mv`: the generic body passes a `?fun(?String) -> ?String` a view of memory it owns", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M, f: ?fun(?String) -> M.Item) -> M.Item
+    t = String("abc")
+    f(?t)
+
+  sub main()
+    mv = Mv(n: 0)
+    g: fun(?String) -> ?String = |s| s
+    r = bf(?mv, ?g)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held q1 a function value giving an associated type, owned", release: true, whole: true, '''
+  3
+'''
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M, f: ?fun(?String) -> M.Item) -> M.Item
+    t = String("abc")
+    f(?t)
+
+  sub main()
+    mi = Mi(n: 0)
+    g: fun(?String) -> Int = |s| s.len
+    r = bf(?mi, ?g)
+    print(r)
+
+# f: ?fun(?String) -> List[M.Item]
+fail "generic held q1 a function value giving a List of an associated type", "21:7: `bf[Mv]` cannot use `M = Mv`: the generic body passes a", errors: 1, release: true, whole: true
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  fun bf[M: Maker, M.Item: Copy](m: ?M, f: ?fun(?String) -> List[M.Item]) -> List[M.Item]
+    t = String("abc")
+    f(?t)
+
+  sub main()
+    mv = Mv(n: 0)
+    g: fun(?String) -> List[?String] = |s|
+      l: List[?String] = List()
+      !l.push(s)
+      l
+    r = bf(?mv, ?g)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r[0], x.len)
+
+# The fourth review (12-21), R1: an API default method that gives an
+# associated type made from a view of a body local (`@make(?t)`): each
+# type the program reaches it on must give an `Item` that holds no view.
+
+# fun dflt(?@) -> Item from @ makes t and returns @make(?t)
+fail "generic held r1 an API default", "23:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Do: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> String
+      +s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held r1 an API default, owned", release: true, whole: true, '''
+  3 25
+'''
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Do: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  sub main()
+    d = Do(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Dg[T]: Dm with Item = ?String
+fail "generic held r1 an API default on a generic type", "17:10: `Dg[Int].dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dg[T]: Dm
+    v: T
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dg(v: 1)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# api Dn: Dm declares the default
+fail "generic held r1 an API default of an API built on another", "18:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  api Dn: Dm
+    fun dflt(?@) -> Self.Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dn
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# g = |?@, ?t| @make(?t)
+fail "generic held r1 an API default calling in a closure", "18:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      g = |?@, ?t| @make(?t)
+      g()
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held r1 an API default the type gives itself", release: true, whole: true, '''
+  abc 25
+'''
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    s: String
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+    fun dflt(?@) -> ?String from @
+      ?@s
+
+  sub main()
+    d = Dv(s: String("abc"))
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# bf[M: Dm] calls m.dflt()
+fail "generic held r1 an API default reached from a generic body", "20:7: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      Dm.make(?@, ?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  fun bf[M: Dm, M.Item: Copy](m: ?M) -> M.Item
+    m.dflt()
+
+  sub main()
+    d = Dv(n: 0)
+    r = bf(?d)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Dm.dflt(?d)
+fail "generic held r1 an API default called statically", "17:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = Dm.dflt(?d)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Box[M].get calls @m.dflt()
+fail "generic held r1 an API default reached from a generic type's method", "22:7: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Box[M: Dm, M.Item: Copy]
+    m: M
+
+    fun get(?@) -> M.Item
+      @m.dflt()
+
+  sub main()
+    b = Box(m: Dv(n: 0))
+    r = ?b.get()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)

@@ -353,7 +353,7 @@ pub const ParamSites = struct {
     stored_in: [@bitSizeOf(sema.ParamMask)][]const u8 = @splat(""),
 };
 
-pub const WrittenReq = struct { pos: u32, callable: TypeId, in_result: bool = true };
+pub const WrittenReq = struct { pos: u32, callable: TypeId, in_result: bool = true, api: bool = false };
 
 pub const FnCtx = struct {
     /// The return type can carry views: returned values are checked
@@ -837,6 +837,7 @@ pub const Checker = struct {
     pub fn check(self: *Checker, sexp: Sexp) Error!void {
         try transfer.walkDecl(self, sexp);
         try generic.checkMethodCalls(self);
+        try generic.checkDefaults(self);
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);
