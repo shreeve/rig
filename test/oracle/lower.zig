@@ -1447,6 +1447,26 @@ const Lowerer = struct {
         return info.generic_copy;
     }
 
+    /// Whether, in a generic body, the made value `source` is, or is a field
+    /// or element of, copies because every type parameter it holds is bounded
+    /// `Copy`. A slice is a view, not a part, so a slice of one is not.
+    fn copiesByBounds(self: *Lowerer, source: Sexp) Error!bool {
+        if (!self.kinds.generic) return false;
+        var e = source;
+        while (true) {
+            if (isSlice(e)) return false;
+            const ty = try self.typeOf(e);
+            if (!(try self.kinds.of(ty)).generic_copy) return false;
+            var held: std.ArrayList(sema.SymbolId) = .empty;
+            try sema.heldTypeVars(self.ctx, ty, &held, self.a);
+            for (held.items) |sym| {
+                if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
+            }
+            if (!e.isKind(.member) and !e.isKind(.index)) return true;
+            e = ir.get(e, .object);
+        }
+    }
+
     /// Whether a value of `ty` is a `?T` or `!T` itself, which `+`
     /// clones what it sees through.
     fn isRef(self: *Lowerer, ty: TypeId) bool {
@@ -2405,6 +2425,9 @@ const Lowerer = struct {
         var src_var: VarId = undefined;
         // A bare `for` over an owned place: its names are for use (Core s4).
         var for_use = false;
+        // A `?` on a made value that copies, which the loop takes: what it
+        // binds is the pass's own, as with no `?`.
+        var taken = false;
         {
             try self.pushRegion();
             const v: ?VarId = switch (mode) {
@@ -2415,6 +2438,15 @@ const Lowerer = struct {
                     // as its value, which carries no loan (Core §3, §4).
                     if (self.madeSubject(source)) {
                         if (mode == .write) return abstain("a write view of a made value");
+                        // A `?` on a made value that copies, or on a field or
+                        // element of one, changes nothing: the loop takes the
+                        // value, as with no `?` (Core §3). A type that holds no
+                        // type parameter is read as its value below.
+                        if (try self.copiesByBounds(source)) {
+                            taken = true;
+                            if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
+                            break :blk try self.eval(source, .take, null);
+                        }
                         if (isBranching(source)) break :blk try self.viewJoin(try self.typeOf(source), source, pos);
                         const p = try self.place(source) orelse blk2: {
                             const t = try self.eval(source, .take, null) orelse return abstain("a view of a constant");
@@ -2482,7 +2514,7 @@ const Lowerer = struct {
             if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
-            if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {
+            if (mode != .move and mode != .write and !taken and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {
                 if (try self.slotElem(et, self.f.vars.items[elem])) try self.slot_elems.put(self.a, elem, {});
             };
             if (for_use) try self.for_use.put(self.a, @intCast(self.f.vars.items.len - 1), {});
