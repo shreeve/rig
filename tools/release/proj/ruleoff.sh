@@ -52,7 +52,7 @@ for a in base head; do
   [ "$(cat "$O/corpus.$a.rc")" = 0 ] || { echo "corpus: $a failed: $(tail -1 "$O/corpus.$a.log")"; red+=" corpus-$a"; }
   cat "$O/corpus.$a"/c.[0-9]* >"$O/corpus.$a.res"
 done
-python3 "$HERE/offcmp.py" corpus "$AL" "$O/corpus.base.res" "$O/corpus.head.res" | tee "$O/corpus.report"
+python3 "$HERE/offcmp.py" corpus "$AL" "$O/corpus.base.res" "$O/corpus.head.res" "$HERE/changed" | tee "$O/corpus.report"
 [ "${PIPESTATUS[0]}" = 0 ] || red+=" corpus"
 
 step "examples and bench, on against off"

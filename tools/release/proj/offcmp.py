@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""offcmp.py corpus CORPUS BASE.res HEAD.res | rows TREE DIR | plan DIR GONE SHARD... | views DIR SHARD...: ruleoff.sh's
+"""offcmp.py corpus CORPUS BASE.res HEAD.res CHANGED | rows TREE DIR | plan DIR GONE SHARD... | views DIR SHARD...: ruleoff.sh's
 comparisons. Each program that differs is printed with both sides; exit 1 when one does, or when a row, a program or a shard is
 missing.
 
@@ -21,7 +21,8 @@ def said(e):
     return 'accepted' if not e else 'rejected: ' + ' | '.join(f'{x[0]} {" ".join(str(x[1]).split())[:300]}' for x in e)
 
 
-def corpus(corpus, base, head):
+def corpus(corpus, base, head, changed):
+    """A row whose class (cmp.py's kind) differs is red, unless both compilers reject it and CHANGED lists it: ID BASE HEAD REASON."""
     from cmp import kind, load
     ids = [json.loads(l)['id'] for l in open(corpus)]; B, H = load(base), load(head)
     n = sum(i in B and i in H for i in ids)
@@ -29,8 +30,19 @@ def corpus(corpus, base, head):
     words = sum(i in B and i in H and i not in set(diff) and B[i] != H[i] for i in ids) if len(diff) < 1000 else '?'
     print(f'  corpus: {n} rows, {len(diff)} verdicts differ ({words} more differ in the message or its place alone)')
     if n != len(ids): print(f'  corpus: {len(ids) - n} rows have no verdict on a side')
-    for i in diff: print(f'  CHANGED {i}: {kind(B.get(i))} -> {kind(H.get(i))}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
-    return 1 if diff or n != len(ids) else 0
+    listed = {}; bad = n != len(ids)
+    for l in open(changed):
+        w = l.split(None, 3)
+        if not w or w[0].startswith('#'): continue
+        if len(w) != 4 or not {w[1], w[2]} <= {'OWN', 'MARK'}: print(f'  BAD LINE, not `ID OWN|MARK OWN|MARK REASON`: {l.strip()}'); bad = 1; continue
+        if w[0] in listed: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
+        listed[w[0]] = w[1:3]
+        if w[0] not in ids or [kind(B.get(w[0])), kind(H.get(w[0]))] != w[1:3] or w[1] == w[2]: print(f'  STALE LINE, the row did not change so: {w[0]}'); bad = 1
+    for i in diff:
+        k = [kind(B.get(i)), kind(H.get(i))]
+        print(f'  {"LISTED" if listed.get(i) == k else "CHANGED"} {i}: {k[0]} -> {k[1]}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
+        if listed.get(i) != k: bad = 1
+    return 1 if bad else 0
 
 
 def rows(tree, out):

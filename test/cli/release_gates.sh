@@ -248,11 +248,25 @@ rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst l
 # ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
 off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
 printf '{"id": "a", "src": ""}\n{"id": "b", "src": ""}\n' >c.jsonl
-printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res
-out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
-out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
+printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res; : >none
+out=$(python3 "$off" corpus c.jsonl base.res base.res none); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
+out=$(python3 "$off" corpus c.jsonl base.res head.res none); expect_rc $? 1 "a verdict that differs: $out"
 expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
-out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
+out=$(python3 "$off" corpus c.jsonl base.res short.res none); expect_rc $? 1 "a row with no verdict: $out"
+# A row both reject with another class passes only when `changed` lists it as it is; one that either accepts never does.
+printf '["a", []]\n["b", [["3:1", "keeps it, so it is written `?x`"]]]\n' >mark.res
+co() { printf "$4" >changed; out=$(python3 "$off" corpus c.jsonl $2 $3 changed); expect_rc $? "$1" "corpus, changed '$4': $out"; }
+co 1 base.res mark.res '# none\n'; expect_has "$out" "CHANGED b: OWN -> MARK" "another class, not listed"
+co 0 base.res mark.res 'b OWN MARK a reason\n'; expect_has "$out" "LISTED b: OWN -> MARK" "another class, listed"
+co 1 base.res mark.res 'b OWN MARK\n'; expect_has "$out" "BAD LINE" "no reason"
+co 1 base.res mark.res 'b OWN MARK a reason\nb OWN MARK a reason\n'; expect_has "$out" "listed twice" "listed twice"
+co 1 base.res mark.res 'b MARK OWN a reason\n'; expect_has "$out" "CHANGED b" "listed the other way round"
+co 1 base.res mark.res 'b OWN MARK a reason\nz OWN MARK a reason\n'; expect_has "$out" "STALE LINE, the row did not change so: z" "a row the corpus lacks"
+co 1 base.res base.res 'b OWN MARK a reason\n'; expect_has "$out" "STALE LINE" "a row that did not change"
+for l in 'a OK OWN' 'a OWN MARK'; do co 1 base.res head.res "$l a reason\n"; expect_has "$out" "CHANGED a: OK -> OWN" "newly rejected, listed as '$l'"; done
+co 1 head.res base.res 'a OWN OK a reason\n'; expect_has "$out" "CHANGED a: OWN -> OK" "newly accepted, listed"
+co 1 base.res short.res 'b OWN GONE a reason\n'; expect_has "$out" "CHANGED b: OWN -> GONE" "no verdict, listed"
+printf '["a", []]\n["b", [["CRASH", "x"]]]\n' >crash.res; co 1 base.res crash.res 'b OWN CRASH a reason\n'; expect_has "$out" "CHANGED b: OWN -> CRASH" "a crash, listed"
 # views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (each ID=TEXT, or ID, its text its name), the list of those
 # gone, and findings (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
 vw() {
