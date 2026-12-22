@@ -1091,25 +1091,82 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
 }
 
 /// The name `+operand` would move instead, as `<name`: a name, read as
-/// it is, not through a view (`inner` its type); else null, and the
-/// message offers no move.
+/// it is, not through a view (`inner` its type), that a move may take
+/// there (`movesHere`); else null, and the message offers no move.
 fn moveName(self: *Checker, operand: Sexp, inner: TypeId) ?[]const u8 {
+    if (sema.unwrapViews(self.ctx, inner) != inner) return null;
+    const at = clonedName(self, operand) orelse return null;
+    return if (movesHere(self, at)) CallCheck.sourceText(self, at) else null;
+}
+
+/// The name `+operand` clones: `x` of `+x`, `+?x` a check wrote, and
+/// `+(x)`.
+fn clonedName(self: *Checker, operand: Sexp) ?Sexp {
     var at = operand;
     while (true) {
         if (self.madeRead(at)) at = ir.Read.operand(at) else if (at.isKind(.paren)) at = ir.Paren.value(at) else break;
     }
-    if (at != .src or sema.unwrapViews(self.ctx, inner) != inner) return null;
+    if (at != .src) return null;
     const name = CallCheck.sourceText(self, at);
-    if (name.len == 0 or !(std.ascii.isAlphabetic(name[0]) or name[0] == '_')) return null;
-    return name;
+    return if (name.len > 0 and rig.isIdentStart(name[0])) at else null;
+}
+
+/// Whether `<name` may take the binding here: not a capture, which its
+/// closure keeps for every call, nor a name from outside a loop around
+/// the code, which the next turn would find moved.
+fn movesHere(self: *Checker, name: Sexp) bool {
+    const id = self.ctx.symbolOf(name) orelse return true;
+    const sym = self.ctx.symbols.items[id];
+    if (sym.kind == .capture and !self.ctx.isOnceCapture(id)) return false;
+    var frame = self.body.loops;
+    while (frame) |f| : (frame = f.parent) {
+        if (f.is_loop and f.part != .source and sym.decl_pos < self.startOf(f.node)) return false;
+    }
+    return true;
 }
 
 /// `+x`, the clone `e` of `operand`, as written: `+(a if c else b)` with
 /// its parentheses, and a `+` the check put on a leaf as `+a`.
 fn cloneText(self: *Checker, e: Sexp, operand: Sexp) Error![]const u8 {
-    const text = CallCheck.sourceText(self, e);
+    const text = try oneLine(self, CallCheck.sourceText(self, e));
     if (text.len > 0 and text[0] == '+') return text;
-    return std.fmt.allocPrint(self.ctx.arena.allocator(), "+{s}", .{CallCheck.sourceText(self, operand)});
+    return std.fmt.allocPrint(self.ctx.arena.allocator(), "+{s}", .{try oneLine(self, CallCheck.sourceText(self, operand))});
+}
+
+/// `text`, source written over several lines, as one: without its
+/// comments, and with each line's end and indentation one space, or
+/// none beside a bracket.
+fn oneLine(self: *Checker, text: []const u8) Error![]const u8 {
+    if (std.mem.findScalar(u8, text, '\n') == null) return text;
+    var out: std.ArrayList(u8) = .empty;
+    const a = self.ctx.arena.allocator();
+    var quote: u8 = 0;
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (quote != 0) {
+            if (c == '\\' and i + 1 < text.len) {
+                try out.append(a, c);
+                i += 1;
+            } else if (c == quote) quote = 0;
+            try out.append(a, text[i]);
+            continue;
+        }
+        if (c == '"' or c == '\'') quote = c;
+        if (c != '\n' and c != '#') {
+            try out.append(a, c);
+            continue;
+        }
+        // To the next line's text, past this one's comment.
+        while (i < text.len and text[i] != '\n') i += 1;
+        while (i < text.len and std.mem.findScalar(u8, " \t\r\n", text[i]) != null) i += 1;
+        while (out.items.len > 0 and std.mem.findScalar(u8, " \t\r", out.items[out.items.len - 1]) != null) _ = out.pop();
+        const before: u8 = if (out.items.len > 0) out.items[out.items.len - 1] else '(';
+        const after: u8 = if (i < text.len) text[i] else ')';
+        if (std.mem.findScalar(u8, "([{", before) == null and std.mem.findScalar(u8, ")]}", after) == null and after != '#') try out.append(a, ' ');
+        i -= 1;
+    }
+    return out.items;
 }
 
 /// `+operand`, the clone `e`, of type `inner`: the clone of the value it
@@ -1120,9 +1177,11 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
     // would be a second path to them.
     if (sema.writeSliceElem(self.ctx, inner) != null) {
         const plus = try cloneText(self, e, operand);
-        if (moveName(self, operand, sema.unwrapViews(self.ctx, inner))) |n|
-            try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; move it with `<{s}`, or take a read slice with `?{s}[..]`", .{ plus, try self.tyName(inner), n, n })
-        else
+        if (clonedName(self, operand)) |at| {
+            const n = CallCheck.sourceText(self, at);
+            const move = if (movesHere(self, at)) try self.ctx.arena.allocator().print("move it with `<{s}`, or ", .{n}) else "";
+            try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; {s}take a read slice with `?{s}[..]`", .{ plus, try self.tyName(inner), move, n });
+        } else
             try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; take a read slice of it", .{ plus, try self.tyName(inner) });
         return self.t().invalid_id;
     }
@@ -1158,7 +1217,7 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
             // A value made or moved there is one of its own already; an
             // optional of a view a call gives is not.
             if (what == value and try ownValue(self, operand)) {
-                try self.errAt(operand, "`{s}` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ plus, shown, CallCheck.sourceText(self, operand) });
+                try self.errAt(operand, "`{s}` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ plus, shown, try oneLine(self, CallCheck.sourceText(self, operand)) });
                 return self.t().invalid_id;
             }
             // Why, and whether a view of it may be passed instead: not of
@@ -3227,7 +3286,8 @@ fn reportKeptName(self: *Checker, n: KeptName, kept: Checker.Kept) Error!void {
     // goes on the match.
     const by = if (try bareMatchOver(self, sema.pathRoot(of), n.by)) |m| m else n.by;
     const binds = if (self.ctx.symbolOf(sema.pathRoot(of))) |id| (if (self.header_names.get(id)) |h| CompatCheck.sameSite(h.subject, by.header.subject) or rig.isHiddenLeaf(sema.pathRoot(h.subject)) else false) else false;
-    const reads = try a.print("the `{s}` {s} reads `{s}` with no `?`", .{ @tagName(by.header.form), if (binds) "that binds it" else "it comes from", try plainText(self, by.at) });
+    const form = if (forWord(self, by) == null and by.header.form == .@"for") "chain" else try a.print("`{s}`", .{@tagName(by.header.form)});
+    const reads = try a.print("the {s} {s} reads `{s}` with no `?`", .{ form, if (binds) "that binds it" else "it comes from", try CompatCheck.oneLine(a, try CompatCheck.withoutComments(a, try plainText(self, by.at))) });
     const marked = try a.print("`?{s}`", .{shown});
     // A part of a view a call returns (`pass(xs)[0]`) is a place of what
     // the view views, which the header's `?` keeps as well.
@@ -3268,16 +3328,16 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
     var from = at;
     var to = self.ctx.span(u.at).end;
     switch (u.header.form) {
-        // Back to the keyword, over a `for`'s names. A loop's subject may
-        // be one a rewrite made, so its header ends where its line does,
-        // outside brackets.
-        .match, .@"for" => {
-            const word = @tagName(u.header.form);
-            while (from > 0) {
-                from -= 1;
-                if (std.mem.startsWith(u8, source[from..], word) and !rig.isIdentStart(source[from + word.len]) and (from == 0 or !rig.isIdentStart(source[from - 1]))) break;
-            }
-            to = if (u.header.form == .@"for") headerEnd(source, to) else self.ctx.span(u.header.subject).end;
+        // Back to the `for`, over its names; a chain no `for` walks
+        // starts at its source. A loop's subject may be one a rewrite
+        // made, so its header ends where its line does, outside brackets.
+        .@"for" => {
+            from = forWord(self, u) orelse @min(at, self.ctx.span(u.header.subject).start);
+            to = @max(to, headerEnd(source, from));
+        },
+        .match => {
+            from = keywordBefore(source, at, "match") orelse at;
+            to = self.ctx.span(u.header.subject).end;
         },
         .as, .matches => {
             from = self.ctx.span(u.header.subject).start;
@@ -3301,20 +3361,105 @@ fn headerMarked(self: *Checker, u: Unmarked) Error![]const u8 {
             }
         },
     }
-    return self.ctx.arena.allocator().print("{s}?{s}", .{ source[from..at], source[at..to] });
+    const a = self.ctx.arena.allocator();
+    const text = try a.print("{s}?{s}", .{ source[from..at], source[at..to] });
+    return CompatCheck.oneLine(a, try CompatCheck.withoutComments(a, text));
 }
 
-/// The end of a loop's header that goes on from `start`: before its
+/// Where the `for` that walks header `u`'s source is written; null for a
+/// chain, which a rewrite walks with a loop of its own
+/// (`if xs.find(f) as v`).
+fn forWord(self: *Checker, u: Unmarked) ?u32 {
+    return keywordBefore(self.ctx.source, self.ctx.span(u.at).start, "for");
+}
+
+/// Where the last `word` before `at` is written in the statement that
+/// holds `at`, over all its lines: one in a comment, a string, a bracket
+/// closed before `at`, or a statement above is not its own. The text is
+/// read from the file's top, which knows where each of those ends.
+fn keywordBefore(source: []const u8, at: u32, word: []const u8) ?u32 {
+    // What each bracket open at `i` holds, the file itself first: its
+    // last `word`, and whether it holds a closure's body, whose lines are
+    // statements, as the file's are.
+    const Level = struct { word: ?u32 = null, body: bool };
+    var levels: [64]Level = undefined;
+    levels[0] = .{ .body = true };
+    var depth: usize = 0;
+    var last: u8 = 0;
+    var i: u32 = 0;
+    while (i < at) {
+        const c = source[i];
+        const top = &levels[@min(depth, levels.len - 1)];
+        switch (c) {
+            '#' => {
+                while (i < at and source[i] != '\n') i += 1;
+                continue;
+            },
+            '"', '\'', '`' => {
+                i = stringEnd(source, i);
+                last = c;
+                continue;
+            },
+            '(', '[', '{' => {
+                depth += 1;
+                if (depth < levels.len) levels[depth] = .{ .body = false };
+            },
+            ')', ']', '}' => depth -|= 1,
+            '\n' => {
+                // A line that ends in a closure's `|` opens its body.
+                if (last == '|') top.body = true;
+                if (top.body) top.word = null;
+            },
+            else => if (std.mem.startsWith(u8, source[i..], word) and !rig.isIdentCont(source[i + word.len]) and (i == 0 or !rig.isIdentCont(source[i - 1]))) {
+                top.word = i;
+            },
+        }
+        if (!std.ascii.isWhitespace(c)) last = c;
+        i += 1;
+    }
+    var d = @min(depth, levels.len - 1) + 1;
+    while (d > 0) {
+        d -= 1;
+        if (levels[d].word) |w| return w;
+        if (levels[d].body) return null;
+    }
+    return null;
+}
+
+/// The end of the string that opens at `start`: past its closing quote,
+/// or a block's three, or the end of the line of one left open.
+fn stringEnd(source: []const u8, start: u32) u32 {
+    const q = source[start];
+    for ([_][]const u8{ "'''", "\"\"\"" }) |block| if (std.mem.startsWith(u8, source[start..], block)) {
+        const close = std.mem.findPos(u8, source, start + 3, block) orelse return @intCast(source.len);
+        return @intCast(close + 3);
+    };
+    var i = start + 1;
+    while (i < source.len) : (i += 1) switch (source[i]) {
+        '\\' => i += 1,
+        '\n' => if (q != '`') return i,
+        else => |c| if (c == q) return i + 1,
+    };
+    return @intCast(source.len);
+}
+
+/// The end of the loop's header that starts at `start`: before its
 /// `=>`, its comment, or the end of its line, outside brackets.
 fn headerEnd(source: []const u8, start: u32) u32 {
     var i = start;
     var depth: u32 = 0;
-    while (i < source.len) : (i += 1) switch (source[i]) {
-        '(', '[', '{' => depth += 1,
-        ')', ']', '}' => depth -|= 1,
-        '\n', '#' => if (depth == 0) break,
-        '=' => if (depth == 0 and std.mem.startsWith(u8, source[i..], "=>")) break,
-        else => {},
+    while (i < source.len) switch (source[i]) {
+        '"', '\'', '`' => i = stringEnd(source, i),
+        '#' => {
+            if (depth == 0) break;
+            while (i < source.len and source[i] != '\n') i += 1;
+        },
+        else => |c| {
+            if (depth == 0 and (c == '\n' or std.mem.startsWith(u8, source[i..], "=>"))) break;
+            if (std.mem.findScalar(u8, "([{", c) != null) depth += 1;
+            if (std.mem.findScalar(u8, ")]}", c) != null) depth -|= 1;
+            i += 1;
+        },
     };
     return @intCast(std.mem.trimEnd(u8, source[0..i], " \r").len);
 }
@@ -3651,6 +3796,18 @@ fn ownLocal(self: *Checker, e: Sexp) Error!?*const sema.Symbol {
     }
     const id = self.ctx.symbolOf(p) orelse return null;
     const sym = &self.ctx.symbols.items[id];
+    // An element a `for` binds where it stands is a part of the place the
+    // loop walks, so what owns that place owns it.
+    if (self.header_names.get(id)) |h| if (h.form == .@"for" and !self.owned_bindings.contains(id)) {
+        const walked = if (h.subject.isKind(.read)) ir.Read.operand(h.subject) else h.subject;
+        if (hands(self, walked).kind == .place and !rig.isHiddenLeaf(sema.pathRoot(walked))) {
+            if (sema.isReadOrWriteView(self.ctx, self.ctx.typeOf(walked) orelse return null)) return null;
+            switch (self.ctx.types.get(self.ctx.typeOf(walked).?)) {
+                .slice, .string_view, .static => return null,
+                else => return ownLocal(self, walked),
+            }
+        }
+    };
     // A module's constant lasts.
     if ((sym.kind != .local and sym.kind != .param) or sym.scope == sema.module_scope) return null;
     // What views something else may be returned while that lives.

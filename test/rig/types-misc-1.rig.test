@@ -7724,3 +7724,10 @@ fail "catch statement owned", "`name(\"\")` gives a `String`, which owns what it
     String(s)
 
   name("") catch |e| print("failed", e)
+
+test "D35 `?` on literal arithmetic where a read view goes", "5 5"
+  # Written or not, the `?` views the constant.
+  fun id(x: ?Int) -> ?Int
+    x
+
+  print(id(?(4 + 1)), id(4 + 1))
