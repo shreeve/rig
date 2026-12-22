@@ -121,7 +121,7 @@ only, follows it.
    ships (one unit, PGO, and BOLT), which no gate builds; and a list of
    expected differences for the release's Examples check, which the owner
    sees first.
-7. **Check cost:** 0.7.8 checks Trig with 0.26% more instructions, which the
+7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted; bring it back under 0.15%
    ([slow-rows.md](docs/internals/slow-rows.md), row 11).
 8. **The release gates and the tag,** then Trig's pin.
