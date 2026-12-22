@@ -18,11 +18,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def said(e):
     """One line for a verdict: chk.py's list of [line:col, message], empty when the program is accepted."""
     if e is None: return 'no verdict'
-    return 'accepted' if not e else 'rejected: ' + ' | '.join(f'{x[0]} {" ".join(str(x[1]).split())[:300]}' for x in e)
+    return 'accepted' if not e else 'rejected: ' + ' | '.join(f'{x[0]} {" ".join(str(x[1]).split())}' for x in e)
 
 
 def corpus(corpus, base, head, changed):
-    """A row whose class (cmp.py's kind) differs is red, unless both compilers reject it and CHANGED lists it: ID BASE HEAD REASON."""
+    """A row whose class (cmp.py's kind) differs is red, unless both compilers reject it and CHANGED lists it, with head's
+    whole answer: ID BASE HEAD REASON => ANSWER."""
     from cmp import kind, load
     ids = [json.loads(l)['id'] for l in open(corpus)]; B, H = load(base), load(head)
     n = sum(i in B and i in H for i in ids)
@@ -32,14 +33,14 @@ def corpus(corpus, base, head, changed):
     if n != len(ids): print(f'  corpus: {len(ids) - n} rows have no verdict on a side')
     listed = {}; bad = n != len(ids)
     for l in open(changed):
-        w = l.split(None, 3)
-        if not w or w[0].startswith('#'): continue
-        if len(w) != 4 or not {w[1], w[2]} <= {'OWN', 'MARK'}: print(f'  BAD LINE, not `ID OWN|MARK OWN|MARK REASON`: {l.strip()}'); bad = 1; continue
+        if not l.strip() or l.startswith('#'): continue
+        why, _, answer = l.strip().partition(' => '); w = why.split(None, 3)
+        if len(w) != 4 or not answer or not {w[1], w[2]} <= {'OWN', 'MARK'}: print(f'  BAD LINE, not `ID OWN|MARK OWN|MARK REASON => ANSWER`: {l.strip()}'); bad = 1; continue
         if w[0] in listed: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
-        listed[w[0]] = w[1:3]
+        listed[w[0]] = w[1:3] + ['rejected: ' + answer]
         if w[0] not in ids or [kind(B.get(w[0])), kind(H.get(w[0]))] != w[1:3] or w[1] == w[2]: print(f'  STALE LINE, the row did not change so: {w[0]}'); bad = 1
     for i in diff:
-        k = [kind(B.get(i)), kind(H.get(i))]
+        k = [kind(B.get(i)), kind(H.get(i)), said(H.get(i))]
         print(f'  {"LISTED" if listed.get(i) == k else "CHANGED"} {i}: {k[0]} -> {k[1]}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
         if listed.get(i) != k: bad = 1
     return 1 if bad else 0
