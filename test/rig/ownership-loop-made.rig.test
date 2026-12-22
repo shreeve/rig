@@ -1,0 +1,135 @@
+# ownership: tests whose names start `loop made`: a `for` with a `?` on a
+# value its header makes, where that value copies. The `?` changes
+# nothing: `for x in ?mk().xs` is `for x in mk().xs`, at a type parameter
+# bounded `Copy` as at a concrete type. Each function's `# oracle:` line is
+# the reference checker's own verdict.
+test "loop made value that copies, viewed within its pass", "1\n2\n1\n1\n2\n1\n1\n2\n1\n1 1\n1 2\n1 1\n2 1\n2 2\n2 1\n1 1\n1 2\n1 1\n1", release: true, whole: true
+  # oracle: marked accept
+  # oracle: bare accept
+  # oracle: joined accept
+  # oracle: nested accept
+  # oracle: copied accept
+  obj Trio[T: Copy]
+    xs: [3]T
+
+  fun trio[T: Copy](a: ?T, b: ?T) -> Trio[T]
+    Trio[T](xs: [a, b, a])
+
+  sub marked[T: Copy + Print](a: ?T, b: ?T)
+    for x in ?trio(a, b).xs
+      k = ?x
+      print(k)
+
+  sub bare[T: Copy + Print](a: ?T, b: ?T)
+    for x in trio(a, b).xs
+      k = ?x
+      print(k)
+
+  sub joined[T: Copy + Print](a: ?T, b: ?T, c: Bool)
+    for x in ?(trio(a, b) if c else trio(b, a)).xs
+      k = ?x
+      print(k)
+
+  sub nested[T: Copy + Print](a: ?T, b: ?T)
+    for x in ?trio(a, b).xs
+      k = ?x
+      for y in ?trio(a, b).xs
+        j = ?y
+        print(k, j)
+
+  sub copied[T: Copy + Print](a: ?T, b: ?T)
+    o = +b
+    for x in ?trio(a, b).xs
+      o = +x
+    print(o)
+
+  sub main()
+    marked(?1, ?2)
+    bare(?1, ?2)
+    joined(?1, ?2, true)
+    nested(?1, ?2)
+    copied(?1, ?2)
+
+fail "loop made value viewed past its pass", "21:13: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t = trio(a, b)`, then `for x in ?t.xs`", "27:13: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t = trio(a, b)`, then `for x in ?t.xs`", "33:13: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t = trio(a, b)`, then `for x in ?t.xs`", "40:15: a view of the temporary `trio(b, a)` outlives the loop, which drops it at its end; bind it to a name first: `t = trio(b, a)`, then `for y in ?t.xs`", "46:13: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first", errors: 5, whole: true
+  # What stays rejected: a view of `x` kept past its pass (after the
+  # loop, across passes, in a List, out of an inner loop); and a `?` on a
+  # part of a made value that does not copy.
+  # oracle: after reject C5
+  # oracle: across reject C5
+  # oracle: listed reject C5
+  # oracle: inner reject C5
+  # oracle: tasked reject C5
+  obj Trio[T: Copy]
+    xs: [3]T
+
+  fun trio[T: Copy](a: ?T, b: ?T) -> Trio[T]
+    Trio[T](xs: [a, b, a])
+
+  fun size[T: Copy + Print](v: ?T) -> Int
+    print(v)
+    1
+
+  sub after[T: Copy + Print](a: ?T, b: ?T)
+    k = a
+    for x in ?trio(a, b).xs
+      k = ?x
+    print(k)
+
+  sub across[T: Copy + Print](a: ?T, b: ?T)
+    k = a
+    for x in ?trio(a, b).xs
+      print(k)
+      k = ?x
+
+  sub listed[T: Copy + Print](a: ?T, b: ?T)
+    l = List[?T]()
+    for x in ?trio(a, b).xs
+      !l.push(?x)
+    print(l[0])
+
+  sub inner[T: Copy + Print](a: ?T, b: ?T)
+    for x in ?trio(a, b).xs
+      k = ?x
+      for y in ?trio(b, a).xs
+        k = ?y
+      print(k)
+
+  sub tasked[T: Copy + Print](a: ?T, b: ?T)
+    t = size(a)&
+    for x in ?trio(a, b).xs
+      >t
+      t = size(?x)&
+    >t
+
+  sub main()
+    after(?1, ?2)
+    across(?1, ?2)
+    listed(?1, ?2)
+    inner(?1, ?2)
+    tasked(?1, ?2)
+
+fail "loop made value that owns, or a slice of one, is no value the loop takes", "9:13: the loop would walk the temporary `trio(a, b)` after its header drops it; bind it to a name first", "19:13: the loop would walk the temporary `duo(a, b)` after its header drops it; bind it to a name first", errors: 2, whole: true
+  obj Trio[T: Copy]
+    xs: [3]T
+    tag: String
+
+  fun trio[T: Copy](a: ?T, b: ?T) -> Trio[T]
+    Trio[T](xs: [a, b, a], tag: String("t"))
+
+  sub owner[T: Copy + Print](a: ?T, b: ?T)
+    for x in ?trio(a, b).xs
+      print(x)
+
+  obj Duo[T: Copy]
+    xs: [3]T
+
+  fun duo[T: Copy](a: ?T, b: ?T) -> Duo[T]
+    Duo[T](xs: [a, b, a])
+
+  sub sliced[T: Copy + Print](a: ?T, b: ?T)
+    for x in ?duo(a, b).xs[..2]
+      print(x)
+
+  sub main()
+    owner(?1, ?2)
+    sliced(?1, ?2)
