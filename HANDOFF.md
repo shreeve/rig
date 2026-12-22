@@ -29,99 +29,87 @@ previous agents' private notes: what was decided is in this repository.
    never proof of memory safety**, and a soundness bug goes above every
    feature and speed item, with a public advisory naming the affected
    releases and a checked workaround.
-4. Start on **[the first item](#next-in-order-076-the-safety-release)**:
-   a memory-safety bug that is open on main.
+4. Start on **[the first item](#next-in-order-077)** of 0.7.7.
 
-## State (2026-12-19)
+## State (with v0.7.6 tagged)
 
-- **Release:** `v0.7.5` ([notes](docs/releases/v0.7.5.md)), with two
-  safety advisories published against it (below). `v0.7.4` is
-  9624b1b38, `v0.7.3` is 7a571aa52.
-- **Two memory-safety advisories** ([docs/advisories/](docs/advisories/)):
+- **Release:** `v0.7.6` ([notes](docs/releases/v0.7.6.md)), the safety
+  release, tagged on the merge of its release commit (`release: v0.7.6`),
+  on which every release gate ran. `v0.7.5` is the merge of its release
+  commit, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
+- **Both memory-safety advisories are fixed in 0.7.6**
+  ([docs/advisories/](docs/advisories/)):
   - [a view of a loop over a temporary](docs/advisories/2026-12-19-loop-temporary.md)
-    (0.7.2 to 0.7.5): **fixed on main** by #1594 and #1601. The 19
-    unsafe programs of a 160-program sweep are permanent tests, which
-    the compiler and the reference checker both reject. The root cause and
-    lesson: [held-header-loan.md](docs/history/records/2026-12/held-header-loan.md).
+    (0.7.2 to 0.7.5): #1594 and #1601. The root cause and lesson:
+    [held-header-loan.md](docs/history/records/2026-12/held-header-loan.md).
   - [a generic function can return a view its signature doesn't name](docs/advisories/2026-12-19-generic-view-source.md)
-    ("g25", 0.3.0 to 0.7.5): **open on main.** The fix is draft #1604.
-    See the first item below.
-- **0.7.6 is the safety release.** The owner, 2026-12-19: no 0.7.5.1;
-  the safety fixes ship in the next 0.7.x. Its tag waits on #1604,
-  #1596, and the view-route audit (below). The `+` and block-sigil work
-  (`?if`, `+match`, …) rides along only if it is gated by then.
-  Otherwise it moves to 0.7.7, which holds the seven debt items in
-  [ROADMAP.md](docs/ROADMAP.md).
-- **Merged since 0.7.5:**
-  - #1584, joins (CORE rule 2: `?` or `+` over a branching expression
-    equals one on each branch);
-  - #1586, the "Branching values" guide;
-  - #1594, the loop-temporary safety fix;
-  - #1601, `for x in xs` binds in place like `for x in ?xs`;
-  - #1600, unit tests reserve 2.5 GiB under Ripsaw;
-  - #1606, the JSON guard runs again;
-  - #1593, `+` over a join lowers per branch. Its last core, on dude, needs triage: two timing cases failed under overload and passed on rerun (`concurrency-supervise.000`, `concurrency-isolate.024`). Rerun them under normal load. See the PR's comment.
-  - the hint sweep and ratchet (#1580, #1588), and the advisories (#1597, #1598, #1602,
-    #1603, #1605).
-  See [CHANGELOG.md](CHANGELOG.md).
-- **Trig** is pinned to a3415225f (trig#711, #1594). trig#712 (pin to
-  e63f3ad21, #1601) is a draft: its c1 timing (webpack +1.2%, Compiler
-  +1.1%) needs a rerun on a quiet pup P-core, and c2, c4 and c8 are left.
-  trig#704 (burst setup through Ripsaw) needs a merge from main.
+    ("g25", 0.3.0 to 0.7.5): #1604, and #1620 for an API method's result
+    and associated types; the advisory's later shapes are #1612. The
+    fix, its reviews, sweeps, and lessons:
+    [g25-generic-view-param.md](docs/history/records/2026-12/g25-generic-view-param.md).
+- **0.7.6 holds** ([CHANGELOG](CHANGELOG.md)): the two safety fixes;
+  item 6's flow-precise generic taint (#1596) and false rejections
+  (#1601, #1611); views of joins and their messages (#1567, #1584,
+  #1588, #1618); `+` over a join and over an optional of a view (#1593,
+  #1610, #1614); `_ = w` (#1576); CORE 7a and 7b (#1562, #1563); the
+  panic-trace memo (#1617); the runner's shared `rig:unit` job (#1615);
+  and the reference checker's 0.7.5 blind spots closed (#1560-#1573,
+  #1578).
+- **0.7.6 is a safety release** (the owner, 2026-12-22: "Tag safety,
+  defer rest"). Moved to 0.7.7: the block sigils (`?if`, `?match`,
+  `?loop` and `+if`, `+match`, `+loop`, branch `prop-c`), removing
+  `RIG_PROJECTION=0` (ACCEPTANCE §9), the §7 loop case below, and the
+  other open [ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
+  boxes, which stay open there.
+- **Trig** moves onto the release commit by its pin PR
+  ([release.md](docs/internals/process/release.md) section 5); before
+  it, Trig was pinned to a3415225f. Its one g25 body
+  (`breadth_first_search_parallel_ex`) already names `neighbors` in its
+  `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
   writes to `.git/agents-rig.md` (not in git; copy it when moving). Its
   findings so far were all real. CORE's own text decides a disagreement.
 - **Machines:** dude (above), the old Mac (pop), pup (x86 timing, P-core
   6 only) and burst (a billed VM; the owner decides whether it stays up),
   all on Ripsaw ([machines.md](docs/internals/process/machines.md)).
-- **burst's old cpuq worktrees** (66 GB) were deleted on 2026-12-19. Their small logs and results were kept first, in `dude:~/Data/Ripsaw/archive/burst-cpuq/` (49 MB, with the survey). Seven memory-spike commits that no ref held became `archive/m-9*-census` and `archive/unit-9*` tags.
 - **Nothing runs on a schedule.** Gates run when a change asks for them.
 
 ## Open branches
 
-Every branch is pushed to GitHub. The worktrees are removed. Each branch's state, what's left and
-its gates are in a STATE.md in the owner's notes folder (`misc/agents/builder/076/`, git-excluded; copied with the
-machine).
+Every branch is pushed to GitHub. The release cleanup
+([release.md](docs/internals/process/release.md) section 6) deletes the
+merged ones (`release-0.7.6`, `g25-held`, `g25-api`,
+`advisory-writeview`). What is left is 0.7.7 work:
 
 | Branch | PR | State |
 |---|---|---|
-| `g25-held` | #1604 draft | The g25 fix. Changes requested. Work-in-progress head 3697e5cde is unbuilt. The last gated head is d9efbbef7. |
-| `item6-own` | #1596 draft | Item 6 PR B: generic flow taint. Changes requested: `taintHeld` gives up silently at depth 16, so it must be conservative. Follows #1604. |
-| `plus-optview` | none | `+` of an optional view clones. Approved. Left: the hint ratchet (212 to 214), then core. |
-| `plus-whole` | none | The last two `+` emit exceptions. Approved, cost neutral. Left: merge plus-optview, then core. |
-| `join-hints-2` | none | Hint fixes v13a, v13b, F2b. Left: merge main, then core. |
+| `sched-load-tests` | #1619 | Scheduler tests reliable under load; three preemption gaps closed (0.7.7 debt item 4). |
 | `prop-c` | none | Block sigils: tests, grammar and oracle done; the checker side not started. |
-| `bind-first` | #1595 draft | Bind-first hints. Changes requested: a hint must never suggest code that is rejected **or behaves differently**. 0.7.7. |
+| `bind-first` | #1595 draft | Bind-first hints. Changes requested: a hint must never suggest code that is rejected **or behaves differently**. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
-## Next, in order: 0.7.6, the safety release
+## Next, in order: 0.7.7
 
-1. **The g25 closure family, open on main.** The view-route audit's
-   last run (2,250 closure programs) found **420 unsafe programs that main
-   accepts, and 294 that #1604's last gated head still accepts.** These are
-   generic functions where a closure stores a captured view (`!d`, `!@`), or
-   is passed on or called through `call(?g)`/`run(?g)`. They print freed
-   bytes, and the sanitizer reports the read. The oracle abstains on all of
-   them.
-   - **First,** check on main whether the advisory's workaround
-     (naming the parameter in `from`/`keeps`) rejects all 420. Amend the
-     advisory if it doesn't.
-   - **Then** #1604 must reject all of them, not only the reviewer's 6.
-     Gate it in full, with a fresh soundness review. Its repros and
-     resume steps are in the audit's STATE.md.
-2. **#1596** after #1604, then the item 6 docs PR, which ticks ACCEPTANCE
-   §6 and §7 (archive/item6-scout holds 2 draft commits).
-3. **The view-route audit,** which blocks the tag (owner, 2026-12-19). Its
-   expected verdicts are written from CORE before anything runs. The full
-   run on #1604's final head still has to happen. Also left: 12 generic
-   `match`-arm false rejections (a small PR), and Cell/Signal, where
-   SPEC 4263 is behind the code (no hole; SPEC fix in 0.7.7).
-4. **The `+` work, if gated in time:** plus-optview, then plus-whole
-   and join-hints-2. Otherwise 0.7.7, with the block sigils (C).
-5. **The release gates and the tag,** then Trig's pin.
+0.7.7 is technical debt and the last breaking syntax
+([ROADMAP.md](docs/ROADMAP.md)):
+
+1. **The open soundness and agreement items first.** The compiler and
+   CORE must agree on a generic loop over a `?` view of a value its
+   header makes: the compiler accepts it, safely, where CORE and the
+   reference checker reject it ([ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
+   §7, last box; [weak-spots.md](docs/internals/weak-spots.md)). Then the
+   reference checker's remaining generic abstentions go
+   ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
+2. **The seven debt items** in ROADMAP, with #1619 for item 4 and the
+   `RIG_PROJECTION=0` removal for item 5.
+3. **The block sigils** (`prop-c`) and the remaining diagnostics.
+4. **Options by name** and the removal of `task.select`'s closure arms,
+   the two breaking items, each with its migration script.
+5. **The release gates and the 0.7.7 tag,** then Trig's pin. 0.8 is the
+   standard library.
 
 The owner's open decisions and their defaults are in his notes
-(`misc/agents/rig/OWNER-1219.md`).
+(`misc/agents/rig/`).
 
 ## How to verify the state
 
@@ -132,10 +120,10 @@ origin/main`, then `cd` into it), never the main checkout:
 git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
-gh pr list                             # the drafts above
-git describe --tags origin/main        # v0.7.5-N-g... (v0.7.5 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 is the merge of its release commit
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.5"
+gh pr list                             # the PRs above
+git describe --tags origin/main        # v0.7.6-N-g... (v0.7.6 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 and v0.7.6 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.6"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN
@@ -154,6 +142,7 @@ In Trig's checkout, `tools/rig-pin` names the Rig commit Trig uses.
 | The compiler | [INTERNALS.md](docs/internals/INTERNALS.md), [architecture.md](docs/internals/architecture.md), [tests.md](docs/internals/tests.md) |
 | Setting up a new machine | [setup.md](docs/internals/process/setup.md) |
 | Gates, machines, releases, rules | [docs/internals/process/](docs/internals/process/README.md) |
+| 0.7.6's generic fix | [g25-generic-view-param.md](docs/history/records/2026-12/g25-generic-view-param.md) |
 | 0.7.5's plan, decisions, and investigations | [v075-plan/](docs/history/records/2026-12/v075-plan/) ([PLAN.md](docs/history/records/2026-12/v075-plan/PLAN.md) first) |
 | Slowdowns to fix | [slow-rows.md](docs/internals/slow-rows.md) |
 | Every speed and memory tweak | [tweaks.md](docs/internals/tweaks.md) |

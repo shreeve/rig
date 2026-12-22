@@ -241,3 +241,16 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 # `fn: fun() -> T`) counts as a view of `fn`, whose result a `from`
 # naming only `a` does not cover (g25 F10, documented rejection).
 test/reject/ownership/generic_held_f10_conservative_plain_function_view.rig f prod-rejects prod-strict `call(?fn)` of a plain `fn: fun() -> T` counts as a view of `fn`
+
+# Known oracle gaps (g25 Q1/R1, 12-21): use-after-frees the compiler
+# refuses that the oracle does not find. Its check of a generic instance
+# whose associated type may hold a view (`viewFinding`) does not follow
+# a pushed `M.Item` into a List the body hands a function value, a
+# method of a generic type, a chain through another generic body, a
+# function value giving `List[M.Item]`, or an API default reached on a
+# generic type.
+test/reject/ownership/generic_held_q1_pushed_into_a_List.rig main prod-rejects ref-gap `!ks.push(m.make(?t))`, then `t` reassigned, at `M.Item = ?String`
+test/reject/ownership/generic_held_q1_a_method_on_self.rig main prod-rejects ref-gap `@m.make(?t)` in a method of `Box[M]`, at `M.Item = ?String`
+test/reject/ownership/generic_held_q1_through_another_generic.rig main prod-rejects ref-gap `inner(m)` returns `m.make(?t)` of `inner`'s local, at `M.Item = ?String`
+test/reject/ownership/generic_held_q1_a_function_value_giving_a_List_of_an_associated_type.rig main prod-rejects ref-gap `f(?t)` of `f: ?fun(?String) -> List[M.Item]`, at `M.Item = ?String`
+test/reject/ownership/generic_held_r1_an_API_default_on_a_generic_type.rig main prod-rejects ref-gap `d.dflt()` of a `Dg[Int]` whose `Item` is a `?String`

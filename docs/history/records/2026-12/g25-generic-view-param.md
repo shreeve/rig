@@ -506,6 +506,93 @@ holes in the same classes. Each was accepted there, on main and on
   field, a generic method body, a chain, a kept function value), where
   the compiler rejects.
 
+## The third review (12-21)
+
+The re-review at 00e3ef8be found N1 and N2 closed for their whole
+classes (28 fresh boundary attacks). It found one more hole, Q1, which
+is on main, 0.7.5 and 0.7.4 too:
+
+- **Q1, a bound API method's result.** `m.make(?t)` with `api Maker`
+  declaring `type Item` and `fun make(?@, s: ?String) -> Item from s`.
+  At `M = Mv`, whose `make` returns `s` itself (`Item = ?String`), the
+  result views the body local `t`, which the body returned. The result
+  rules asked only of a function value's call. Now a call through an API
+  whose result carries a type parameter or an associated type the call
+  makes (`sema.carriesUnownedParam`), given a view of memory the body
+  owns, is required of each instance, as a function value's result is
+  (`requireApiResult`, `PlainRequirement.api`). The requirement is on
+  the parameter whose instance gives the type: an associated type's base
+  (`M` of `M.Item`). An instance is refused where that type, at its
+  arguments, can hold a view (`M.Item = ?String`), though the argument
+  itself (`Mv`) holds none. A view of a write view parameter is deferred
+  as before. This covers a method on `@` of a generic type, an API built
+  on another, a chain of generic bodies, a closure, a result holding the
+  item beside a view, and the static form `Maker.make(?m, ?t)`, where
+  every argument counts (it had gone the function value's way, whose
+  requirement landed on `M.Item` itself, which no instance checks).
+- **A function value giving an associated type** (found attacking Q1;
+  a12). `f: ?fun(?String) -> M.Item`, called with `?t`: N2's rule
+  recorded its requirement on the associated type's symbol, never on
+  `M`, and the instance check skipped an argument (`Mv`) that holds no
+  view. A requirement reaching an associated type is now on its base
+  and checked at every instance (`PlainRequirement.assoc`); so are
+  `List[M.Item]` results (a14).
+- **The oracle** checked an instance at an owner (`bf[Mv]`) by the
+  signature alone. An instance whose associated type may hold a view is
+  now checked as a view instance (`viewFinding`), and in that strict
+  check an associated type's value may hold a view, as a type
+  parameter's does.
+- **R1, an API default method** (the fourth review, fam4/r06). `fun
+  dflt(?@) -> Item from @` makes `t` and returns `@make(?t)`; at a `Dv`
+  whose `Item` is a `?String`, the call `d.dflt()` returns a view of the
+  freed `t` (main, 0.7.5 and 0.7.4 accept it). A default's body is
+  checked once over its API's `Self`, and its requirement, recorded on
+  `Self` with the method's position, was read only at calls of a
+  generic type's methods. Now each place the program reaches a default
+  (`sema.BodyReach`: a call on a type, a static call, a call from a
+  generic body or a generic type's method, made concrete at its
+  instances) answers it with that type's associated types
+  (`generic.checkDefaults`); one over a generic body's own parameters
+  is required of that body in turn. A type that gives its own `dflt`,
+  or whose `Item` owns what it holds, is accepted. The oracle checks a
+  default at each call that reaches it at a type whose associated type
+  may hold a view, as a view instance (`defaultCall`), and under
+  `strict` an unbounded associated type's value may hold a view.
+  `checkDefaults` reads only a reach of an API's own method: a generic
+  type's method that calls an API method (`Box[Mv].get`) is
+  `checkMethodCalls`'s, and was reported twice before that (the first
+  full core after the fix caught it, in "q1 a method on self").
+- **tools/generic-diff.py, tightened.** An instance error excuses a
+  flagged copy only when the wrapper's own call is refused at the copy's
+  instance (`bf[?String]`), or, for a copy refused only as it makes
+  another generic's view instance, at that one; the wrappers come before
+  the program, so the instance check says the instance at their calls.
+  The tool also copies API default bodies, at each plain object that
+  takes the default; such a copy is excused only when a wrapper that
+  calls the default on the object is refused there. A copy refused for
+  no store is no longer excused by the store test: the empty set of
+  stores passed it, so any wrapper error, even one in the wrapper's own
+  signature, excused the copy (pre-existing; now `excused()`, checked
+  by `--self-test` in cli.generic_diff). That fix surfaced 42 copies
+  the empty set had hidden, and two more tool bugs: a store into `@`
+  never matched STORE, and a wrapper passed a by-value parameter
+  without `<`, so its only error was its own. With both fixed, 34
+  remain, each concrete-stricter and listed in test/oracle/generic-diff:
+  31 `pick` copies, which take a value read out of a holder as viewing
+  the holder, and 3 that check a `$plain(T)` branch a view instance
+  does not compile. Each runs sanitizer-clean at its view instance in
+  debug and release, or is refused as written at the caller and runs
+  clean in the safe order; none is a hole.
+- **Oracle gaps, listed as such** (`ref-gap` in test/oracle/differences):
+  a01, a04, a06 and a14 are use-after-frees the oracle does not find.
+- **Documented conservatism.** A body that uses the method's result
+  only inside itself (a11, printed there) is refused at a view
+  instance all the same, as for a function value's result (L2).
+- **p09s, documented.** The beside rule's write check is
+  flow-insensitive, as L2's is. A body that writes through the write
+  view parameter only after the value that holds the views is done
+  (`n = ks.len`, then `w.n = 2`) is still refused at a view instance.
+
 ## Lessons
 
 1. **Agreement with the oracle can't catch a gap both share.** The oracle
