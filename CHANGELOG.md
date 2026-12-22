@@ -23,6 +23,13 @@ the `rig` to check with).
 ### Removed
 
 - **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for users to compare and to bisect. A place reached through a read view is now always a read view, and the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. The off mode is only in a self-check build of the compiler (`-Dself-check=true`, which a debug build is by default; a plain or release build never is), under the internal name `RIG_SELF_CHECK_PROJECTION=0`: Rig's own suite compares the Zig, the frame accounts, and the `inline` decisions of both modes with it (`tools/emit-equal`).
+### Breaking
+
+- **`task.select` takes named arms alone.** An arm that gives a function, `!ch.on_recv(f)` or `!ch.on_send(<v, f)`, the old spelling, is rejected; the error names the arm and the `match` that runs what `f` did (`x = match task.select(a: !a.on_recv(), b: !b.on_send(<s))!` with `.a(v) => f(v)` and `.b => 0`). `tools/migrate-select.py` rewrites a program ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the examples, bench, Trig, or loco used it.
+
+### Fixed
+
+- **An error between two named arms of `task.select` or `task.poll` says why.** Two arms that each make a write view of one place, or one that takes what another views, are reported with the select, which makes every arm before it runs one, as two closure arms were; named arms gave only "still used here, by the call".
 
 ## v0.7.6 (2026-12-22)
 

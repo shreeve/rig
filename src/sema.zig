@@ -13875,9 +13875,9 @@ pub fn mayHoldView(ctx: *const SemContext, ty: TypeId) bool {
     return b.marked or b.string_view;
 }
 
-/// An arm of `task.select`: a receive, `!ch.on_recv()` (or the old
-/// `(!ch).on_recv(f)`), a send, `!ch.on_send(<v)` (or `(!ch).on_send(<v,
-/// f)`), a deadline, `time.after(ms: 50)`, or a task's end, `?t.on_end()`.
+/// An arm of `task.select`: a receive, `!ch.on_recv()`, a send,
+/// `!ch.on_send(<v)`, a deadline, `time.after(ms: 50)`, or a task's end,
+/// `?t.on_end()`.
 pub const SelectArm = enum { recv, send, after, end };
 
 /// The type of the value `task.select(name: arm, ...)` gives: an enum
@@ -16144,8 +16144,8 @@ pub var projection_stats: bool = false;
 pub var projection_verify: bool = false;
 /// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
 /// kept quiet check would answer (`Checker.ClosureMemo`), and prints a
-/// line for each: `same`, or `MISMATCH` where its type, diagnostics, or
-/// `never_gives` differ from the kept one.
+/// line for each: `same`, or `MISMATCH` where its type or diagnostics
+/// differ from the kept one.
 pub var closure_memo_verify: bool = false;
 
 /// An answer about a type that may hold a type parameter by value:

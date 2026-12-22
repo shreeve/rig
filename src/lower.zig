@@ -2777,7 +2777,7 @@ pub fn classifyCall(ctx: *const SemContext, c: Sexp, stack_closures: *const sema
     if (ctx.builtinCallOf(callee) != null) return .builtin_method;
     if (ctx.taskJoinOf(c) != null) return .task_join;
     if (ctx.isActorCall(c)) return .actor_call;
-    if (ctx.isSelect(c)) return if (ctx.isPoll(c)) .poll_value else if (selectResult(ctx, ty)) .select_value else .select_into;
+    if (ctx.isSelect(c)) return if (ctx.isPoll(c)) .poll_value else .select_value;
     if (ctx.selectArmOf(c)) |arm| return switch (arm) {
         .recv => .arm_recv,
         .send => .arm_send,
@@ -2947,20 +2947,6 @@ fn isAliasCallee(ctx: *const SemContext, callee: Sexp) bool {
     if (callee != .src) return false;
     const id = ctx.symbolOf(callee) orelse return false;
     return ctx.symbols.items[id].kind == .type_alias;
-}
-
-/// Whether a select of result type `ty` gives the value of its own type
-/// (`sema.selectType`), not a select of closures.
-fn selectResult(ctx: *const SemContext, ty: ?TypeId) bool {
-    const t = ty orelse return false;
-    const ok = switch (ctx.types.get(t)) {
-        .fallible => |f| f.ok,
-        else => return false,
-    };
-    return switch (ctx.types.get(ok)) {
-        .nominal => |sym| ctx.owns(sym) and ctx.symbols.items[sym.sym].flags.select_result,
-        else => false,
-    };
 }
 
 /// Whether `ty`, through its views, is an instance of built-in `sym`.
@@ -3349,8 +3335,8 @@ pub fn hoistsArgs(ctx: *const SemContext, call: Sexp) bool {
     if (call.isKind(.array)) return leavesAfterOwned(ctx, false, ir.Array.elems(call));
     if (!call.isKind(.call)) return false;
     // `task.select` evaluates its arms' parts first, in their order, in
-    // storage that lives until the arm it commits has run; an arm holds
-    // none of its own.
+    // storage that lives until the select returns; an arm holds none of
+    // its own.
     if (ctx.selectArmOf(call) != null) return false;
     if (ctx.isSelect(call)) {
         var owned = false;

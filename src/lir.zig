@@ -211,7 +211,6 @@ pub const CallKind = enum(u8) {
     task_join,
     actor_call,
     select_value,
-    select_into,
     poll_value,
     arm_recv,
     arm_send,
@@ -1129,7 +1128,7 @@ pub const StorageLife = enum {
     /// Until its call returns.
     call,
     /// Until the `task.select` whose arm it is a part of returns: the
-    /// select makes every arm, then runs the one it commits.
+    /// select makes every arm before it waits.
     select,
     /// Until its assignment's store.
     assignment,

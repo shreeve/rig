@@ -4,6 +4,7 @@
 const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
+const lowering = @import("../lower.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
 const fixits = @import("../fixits.zig");
@@ -514,7 +515,8 @@ pub fn selectWith(self: *const Checker, node: Sexp, a: u32, b: u32) ?Sexp {
     if (node.isKind(.call)) {
         var arm_a: ?usize = null;
         var arm_b: ?usize = null;
-        for (ir.Call.args(node), 0..) |arg, i| {
+        for (ir.Call.args(node), 0..) |named, i| {
+            const arg = lowering.argValue(named);
             if (!arg.isKind(.call) or ctx.selectArmOf(arg) == null) continue;
             const x = extent(self, arg);
             if (a >= x.lo and a <= x.hi) arm_a = i;

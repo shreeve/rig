@@ -121,7 +121,6 @@ Trig are done (owner, 2026-11-07).
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).
-- **The closure arms of `task.select` go** (0.7.7): the old spelling, `!ch.on_recv(f)`, is removed; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
 - **A failure's trace** (the owner, 2026-11-22, before datetime's phase 4; [design/datetime.md](design/datetime.md) 10.5): when a failure leaves `main`, print each `f()!` site it passed through, not only `error: E.name`, from Zig's error return trace. No syntax.
 - **Constant arguments to std's makers** (the owner, 2026-11-22; [design/datetime.md](design/datetime.md) 10.6): a listed maker whose arguments are all constants that pass its check, `Date.new(2026, 1, 31)`, returns the plain type and takes no `!`; a bad constant is a compile error.
 - **Several results**, after their first form (SPEC "Several results"):
