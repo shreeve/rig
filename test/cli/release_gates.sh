@@ -186,3 +186,9 @@ out=$(begin); expect_rc $? 2 "a start beside a dead driver's lock: $out"
 expect_has "$out" "a release lock with a dead driver" "a start beside a dead driver's lock"
 rm "$B/LOCK" burst/alpha.sh
 begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $out"
+
+# ---- The Examples gate counts every difference, an emit that starts to fail too.
+mkdir -p ex/examples; echo x >ex/examples/a.rig
+printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || exit 1\n' >ex/head; chmod +x ex/base ex/head
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0;" "the same rig twice"
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1;" "an emit that starts to fail"

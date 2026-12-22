@@ -20,6 +20,6 @@ for f in files:
     rel = os.path.relpath(f, root)
     b, h, h0 = res[rel, 'base'], res[rel, 'head'], res[rel, 'head0']
     if b[0] != h[0]: cv += 1; print('CHECK VERDICT CHANGE', rel, b[0], '->', h[0])
-    if b[:2] == h[:2] and b[2] != h[2]: ev += 1; print('EMIT DIFF base/head', rel)
+    if b[0] == h[0] and b[1:] != h[1:]: ev += 1; print('EMIT DIFF base/head', rel)
     if h[:3] != h0[:3]: ev0 += 1; print('RULE ON/OFF DIFF', rel, h, h0)
 print(f'programs {n}; check verdict changes {cv}; emit diffs base/head {ev}; head rule on vs off differences {ev0}')

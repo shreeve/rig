@@ -74,6 +74,9 @@ host.
   `--afresh` sets the old results aside and runs every gate.
 - **Projection gates:** the verdict checks their mechanical bars; the
   judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
+  Any difference from the last release in the verdict or the emitted Zig
+  of a program under `examples/` or `bench/` turns `proj` red, an intended
+  one too: there is no list of expected differences.
 - **`rule-off`, by hand:** the last release's rig against this one, both
   with `RIG_PROJECTION=0`: the corpus verdicts, and the findings of all
   views-full shards. Its line goes when the switch does (0.7.7).
