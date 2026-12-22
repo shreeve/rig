@@ -103,6 +103,25 @@ and run the suite after.
     `Opt[?T]` no type), so it is unknown, neither accepted nor
     rejected. The other shapes of the reviews of #1534 (L2) and #1587
     are C5 by `bareView` (test/rig/ownership-oracle-returns.rig.test).
+  - A value of a user generic type at an owner or a view (`W[String]`,
+    `W[?String]`): the oracle abstains (`plainInstance` in
+    test/oracle/lower.zig, "a generic instance at an owner or a view"),
+    so such a function is unknown, neither accepted nor rejected (`show`
+    in the case `oracle return beside a local the by-value parameter
+    moved into, at a view instance` of
+    test/rig/ownership-oracle-returns.rig.test, at `W[?String]`).
+    The compiler checks each instance where it is made.
+  - A generic loop over a `?` view of a value its header makes, used only
+    inside the loop (`for x in ?mkb(v).arr` / `k = ?x`, `_ = x`, or
+    `k = +x`): the compiler accepts it, safely, since emit keeps the
+    header's temporary alive through the `for`; CORE ("A view of a value
+    made in the header is rejected") and the oracle reject it (C5). The
+    deciding code is src/check/flow.zig, near line 807; ACCEPTANCE §7's
+    last box holds the fix, and `test/oracle/differences` names the
+    cases (g_q_body, g_q_plain, g_q_copy) in a comment.
+    (The oracle's entry loan for a by-value generic parameter's values,
+    once open here, is closed: #1604's made-value rule rejects what
+    #1596 rejects, with C6.)
   - `bin/rig-oracle` in a worktree goes stale; `test/rig.rip` rebuilds it,
     so rebuild before using it by hand.
 

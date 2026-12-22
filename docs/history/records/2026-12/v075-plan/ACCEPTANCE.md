@@ -466,8 +466,10 @@ and the oracle to match. Non-breaking."
 
 **Done means:**
 
-- [ ] Failing cases first, `test/rig/ownership-loop-views.rig.test`
-      (new), from SWEEP-loop-views §2-3:
+- [x] Failing cases first, `test/rig/ownership-loop-views.rig.test`
+      (new), from SWEEP-loop-views §2-3 (#1535, merged 368db81ff: the
+      cases be371e835 before the fix e3dbdbcc9; the parts c1e51a28c before
+      f192e7ed8):
   - accepted, run under `RIG_SANITIZE=1` debug and `--release`, each
     function `called`, recursing before the loop, with a clobbering
     call before the result is read: `return ?x` for Int, a small and a
@@ -481,20 +483,33 @@ and the oracle to match. Non-breaking."
     `return x` / `k = x` / `push(x)`.
 - [ ] One case (or a sibling family) per other false rejection taken,
       each accepted and run clean in both modes, and a neighbour that
-      must stay rejected.
-- [ ] The reference checker follows: an `# oracle:` verdict line on
+      must stay rejected. (#1596: Q6, a plain object copied through a
+      read view (e06), and a by-value generic parameter's values tracked
+      by flow (o15, o14, o09); the cases in
+      test/rig/ownership-oracle-returns.rig.test and projection.rig.test,
+      the neighbours rejected, the projection corpus's 86 newly accepted
+      rows clean under `RIG_SANITIZE=1` and `--release`. The rest of the
+      list is open.)
+- [x] The reference checker follows: an `# oracle:` verdict line on
       each new accepted shape; `test/oracle/differences` has no line for
-      them.
-- [ ] Emitted code: `tools/emit-diff origin/main` lists every accepted
+      them (#1535: `slot_elems` in test/oracle/lower.zig, e3dbdbcc9).
+- [x] Emitted code: `tools/emit-diff origin/main` lists every accepted
       program whose Zig changes (loops that bind `|*x|` where they bound
-      `|x|`); each listed with its reason in the PR.
-- [ ] Gates: the compiler set, views-full, the projection gates.
+      `|x|`); each listed with its reason in the PR (#1535 at 64c2389c0:
+      identical over 40 programs and 1,425 files; of the corpus's 9,567
+      accepted rows that view a loop name, one binds `|*v0|`).
+- [x] Gates: the compiler set, views-full, the projection gates.
       test/views class 3 (safe, rejected) goes down and nothing else
-      moves.
-- [ ] Docs: [SPEC.md](../../../../../SPEC.md)'s table row (line 9293,
+      moves (#1535: core `all` on burst at 05fc3ba00, views-full 0 new
+      and 0 gone, the projection gates over the 44,386 loop rows with 0
+      verdict changes, Trig's unit gate and loco's light gate GREEN,
+      check cost +0.016% on Trig). Note: views-full class 3 count
+      unproven for #1535 (its PR gives "0 new, 0 gone", no class counts).
+- [x] Docs: [SPEC.md](../../../../../SPEC.md)'s table row (line 9293,
       "plain data | is a copy"); CHANGELOG under Added. No MIGRATING
-      line (non-breaking).
-- [ ] Independent review.
+      line (non-breaking). (#1535, e3dbdbcc9.)
+- [x] Independent review (#1535: merge with Lows, and the root fix
+      1816b0e32 sound; the lead's `v1/r075/reviews/REVIEW-1534-1535.md`).
 
 **Bars:** check cost 0.15% (recorded, PLAN "Process"). Run time: the
 general bar, nothing slower by more than 0.15%, and the bench guards
@@ -577,6 +592,27 @@ Out of scope: changes to the compiler.
 - [ ] Docs: the oracle's notes in INTERNALS or tests.md if a rule
       changes; CHANGELOG under Tools.
 - [ ] Independent review.
+- [x] Oracle entry loan for by-value generic values: clears #1596's 8
+      ref-gap `differences` lines (and the 4 `gen.*`), plus the closure
+      neighbours `|<mk|` and `|?x|`. Right after C; start from
+      misc/agents/builder/076/item6/own/oracle-wip.patch. 0.7.6 does not
+      tag with more `differences` lines than it started with. Blocks the
+      tag. (Met by #1604's made-value rule instead of the patch: a `T`
+      made in a generic body carries what the `T`s it was made of carry
+      (`core.Op.made`, test/oracle/lower.zig). The oracle rejects #1596's
+      p1-p9 and the chain cases d15-d20 with C6, so they are in
+      `test/oracle/rejections`, not `differences`; the 8 `gen.*` lines
+      (4 pairs) are gone, and `differences` went from 170 entries
+      (main d39040cc2, before #1604) to 129. The oracle rejects `|<mk|`
+      and `|?x|` (probes nb_q6, and ret1's g6 and g7).)
+- [ ] Generic bare loop views over a header's made value
+      (check/flow.zig ~820): prod accepts, safe because emit keeps the
+      temporary alive, but CORE and the oracle reject. The cases are
+      g_q_body, g_q_plain, g_q_copy (noted in test/oracle/differences by
+      #1594), hg05 and g_for_kept_b (#1594's REVIEW-2 and the workaround
+      probe; evidence in misc/agents/builder/076/item6/held/). Owner
+      rule: the compiler and the oracle must agree. After the fork
+      releases check/flow.zig. Blocks the tag.
 
 **Bars:** none. The oracle is not the compiler; no record sets a bar
 for its run time.
