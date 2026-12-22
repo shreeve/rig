@@ -156,9 +156,11 @@ echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git 
 # first pass, what it would have run, and each death outside it (`MISSED`),
 # go to the log and to RIG_GATE_SELECT_LOG (default ~/gate-logs/select).
 # A commit on origin/main (a release gate) runs everything.
+# RIG_GATE_BASE names another base (a full commit), for a change stacked
+# on another branch.
 changed=() selected=""
 if ((! bisect)) && (($# == 0)) && [ -x tools/gate-select ] && [ "${RIG_GATE_FULL:-}" != 1 ]; then
-  mapfile -t changed < <(tools/gate-select changed)
+  mapfile -t changed < <(tools/gate-select changed ${RIG_GATE_BASE:+"$RIG_GATE_BASE"})
   if ((${#changed[@]})) && selected=$(tools/gate-select fast "${changed[@]}"); then
     mapfile -t picked <<<"$selected"
     set -- "${picked[@]}"
