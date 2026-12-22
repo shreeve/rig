@@ -51,7 +51,18 @@ import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg }
 import { isMainThread } from 'worker_threads'
 
 root = resolve(import.meta.dir, '..')
-rig  = join(root, 'bin', 'rig')
+safeRig = join(root, 'bin', 'rig')
+debugRig = join(root, 'bin', 'debug', 'rig')
+rig = debugRig
+# TRIAL: the cases run on a Debug rig; these on the ReleaseSafe one, once
+# it is built: what needs rig-oracle or bin/rig itself, the long
+# comparisons, what measures time or memory, and one case or pack in 20.
+onSafe = /^(oracle\.|check-views\.|cli\.(projection_emit|projection_emit_trig|pgo\w*|agree|gate_\w+|migrate_\w+|oracle_\w+|runner_\w+|release_checks|big_source|dense_stress|embed|hang_limit|overflow_report|raise_workers|read_room|std_http|table_reserve|inline_budget|frame_\w+|heap_profile|check_time|thread_memory|memo\w*|generic_diff|terminal_ghostty|zig_next)$)/
+sampled = (id, c) ->
+  return false if c.verb in ['script', 'unit', 'views', 'oracle', 'oracle-trig', 'matrix', 'lint']
+  packDir = c.pack ?? (if c.verb is 'pack' then c.dir else null)
+  Number(Bun.hash(if packDir then packDir.slice(work.length) else id) % 20n) is 0
+queue = (id, data) -> todo((if sampled(id, JSON.parse(data)) then 'zz.' else '') + id, data)
 work = join(root, '.zig-cache', 'rig-tests')
 
 # The git directory of this Rig checkout, which its worktrees share,
@@ -703,9 +714,12 @@ setup = ->
     writeFileSync("#{unitEnded}.new", JSON.stringify({ ...ended, signal: zb.signalCode, cmd, took: ((Date.now() - started) / 1000).toFixed(1) }))
     renameSync("#{unitEnded}.new", unitEnded)
   )()
-  await Bun.sleep(20) until ended? or existsSync(ready)
+  dbg = ['zig', 'build', 'install', '-Doptimize=debug', '-Dbin=bin/debug/rig', '-Dself-check=true', ...buildJobs()]
+  dbg = [...via, ...(if isRipsaw(via) and process.platform is 'linux' then [join(root, 'tools', 'no-swap')] else []), ...dbg] if via.length
+  db = Bun.spawn({ cmd: dbg, cwd: root, stdout: 'ignore', stderr: 'pipe' })
+  dbText = await Response.new(db.stderr).text()
+  throw Error.new("the Debug build failed:\n#{dbText}") unless (await db.exited) is 0
   clearTimeout(timer)
-  throw Error.new("zig build failed:\n#{ended.text}") if ended? and ended.code isnt 0 and not existsSync(ready)
   process.stdout.write("rig.rip: built rig and rig-oracle in #{Math.round((Date.now() - started) / 1000)} s\n") if Date.now() - started > 1000
   # The packs and Zig's caches stay between runs: a pack whose cases and
   # compiler are unchanged is not compiled again, and when neither has
@@ -808,7 +822,7 @@ setup = ->
   queued.sort((a, b) -> (if '--release' in b.flags then 3 else 1) * (2000 + 15 * b.cases.length) - (if '--release' in a.flags then 3 else 1) * (2000 + 15 * a.cases.length))
   for p, k in queued
     mode = if '--release' in p.flags then 'release' else 'debug'
-    todo("build.zig.#{String(k).padStart(3, '0')}.#{p.name}.#{mode}", JSON.stringify({ file: "#{p.name} (#{mode})", name: "#{p.name} #{mode} pack", verb: 'pack', line: 1, dir: p.dir, flags: p.flags, env: p.env, cases: p.cases.map((c) -> c.path), own: p.cases.map(ownOf), key: p.key, opts: { timeout: '1800' } }))
+    queue("build.zig.#{String(k).padStart(3, '0')}.#{p.name}.#{mode}", JSON.stringify({ file: "#{p.name} (#{mode})", name: "#{p.name} #{mode} pack", verb: 'pack', line: 1, dir: p.dir, flags: p.flags, env: p.env, cases: p.cases.map((c) -> c.path), own: p.cases.map(ownOf), key: p.key, opts: { timeout: '1800' } }))
     builds++
   process.stdout.write("rig.rip: #{builds} pack#{if builds is 1 then '' else 's'} to compile, as jobs\n") if builds > 0
   # Each case's packs.
@@ -822,11 +836,11 @@ setup = ->
       job = { file: plan.label ?? basename(plan.file), name: c.name, verb: c.verb, line: c.line, bodyLine: c.bodyLine, args: c.args, opts: c.opts, map: c.map, ...ownOf(c), out: c.out, err: c.err, given: c.given, env: c.env }
       id = "#{plan.area}.#{String(i).padStart(3, '0')}"
       unless c.verb in ['test', 'bomb']
-        todo(id, JSON.stringify(job))
+        queue(id, JSON.stringify(job))
         continue
       for p in (slots.get(c) ?? [])
         release = '--release' in p.flags
-        todo(id + (if release then 'r' else ''), JSON.stringify({ ...job, release, pack: p.dir, packKey: p.key }))
+        queue(id + (if release then 'r' else ''), JSON.stringify({ ...job, release, pack: p.dir, packKey: p.key }))
   # The oracle's sets: the tests (the probes of past reviews among them)
   # and the examples, the docs' examples, and the matrix (test/matrix.py). A doc example is named by
   # its doc and a hash of its text, so an edit that only moves it keeps
@@ -851,8 +865,8 @@ setup = ->
         examples.push("#{key}\t#{c.path}")
     writeFileSync(join(work, 'oracle', 'docs.list'), examples.join('\n') + '\n')
     for set in ['tests', 'docs'] when oracleSet(set)
-      todo("oracle.#{set}", JSON.stringify({ file: 'test/oracle', name: set, verb: 'oracle', line: 1, path: join(work, 'oracle', "#{set}.list"), opts: { timeout: '900' } }))
-    todo('oracle.matrix', JSON.stringify({ file: 'test/matrix.py', name: 'matrix', verb: 'matrix', line: 1, opts: { timeout: '900' } })) if oracleSet('matrix')
+      queue("oracle.#{set}", JSON.stringify({ file: 'test/oracle', name: set, verb: 'oracle', line: 1, path: join(work, 'oracle', "#{set}.list"), opts: { timeout: '900' } }))
+    queue('oracle.matrix', JSON.stringify({ file: 'test/matrix.py', name: 'matrix', verb: 'matrix', line: 1, opts: { timeout: '900' } })) if oracleSet('matrix')
     # Trig, when TRIG names a checkout or the default one exists
     # (checkTrig). On macOS only when TRIG is set: it needs 48G, which the
     # Mac does not have free; burst's gates run it.
@@ -860,14 +874,14 @@ setup = ->
     if oracleSet('trig') and process.platform is 'darwin' and not process.env.TRIG?
       process.stdout.write("oracle.trig: not run here (needs 48G; runs on burst, or set TRIG)\n")
     else if oracleSet('trig') and (process.env.TRIG? or existsSync(join(trig, 'src')))
-      todo('oracle.trig', JSON.stringify({ file: 'test/oracle', name: 'trig', verb: 'oracle-trig', line: 1, path: resolve(trig), opts: { timeout: '300' } }))
-    todo('oracle.lint', JSON.stringify({ file: 'test/oracle', name: 'lint', verb: 'lint', line: 1, opts: {} })) if oracleSet('lint')
+      queue('oracle.trig', JSON.stringify({ file: 'test/oracle', name: 'trig', verb: 'oracle-trig', line: 1, path: resolve(trig), opts: { timeout: '300' } }))
+    queue('oracle.lint', JSON.stringify({ file: 'test/oracle', name: 'lint', verb: 'lint', line: 1, opts: {} })) if oracleSet('lint')
   # The matrix's programs built and run, in shards: only those whose own
   # Zig changed since a run that passed (`--own --delta`), each built
   # outside the build store and its output removed once it passes.
   if wanted('matrix')
     for i in [1..matrixShards]
-      todo("matrix.run.#{i}", JSON.stringify({ file: 'test/matrix.py', name: "run #{i}/#{matrixShards}", verb: 'matrix-run', line: 1, shard: "#{i}/#{matrixShards}", opts: { timeout: '3600' } }))
+      queue("matrix.run.#{i}", JSON.stringify({ file: 'test/matrix.py', name: "run #{i}/#{matrixShards}", verb: 'matrix-run', line: 1, shard: "#{i}/#{matrixShards}", opts: { timeout: '3600' } }))
   # The generated ownership tests (test/views/views.py), a shard a job:
   # the sample in the core (`views`), every program in `all`
   # (`views-full`). A shard whose inputs are as they were when it last
@@ -877,7 +891,7 @@ setup = ->
   for [set, area, id, shards, seconds] in [['sample', 'views', 'check-views', viewsShards, 900], ['full', 'views-full', 'views-full', viewsFullShards, 3600]]
     continue unless wanted(area)
     for i in [1..shards]
-      todo("#{id}.#{i}", JSON.stringify({ file: 'test/views/views.py', name: "#{set} #{i}/#{shards}", verb: 'views', line: 1, set, shard: "#{i}/#{shards}", opts: { timeout: String(seconds) } }))
+      queue("#{id}.#{i}", JSON.stringify({ file: 'test/views/views.py', name: "#{set} #{i}/#{shards}", verb: 'views', line: 1, set, shard: "#{i}/#{shards}", opts: { timeout: String(seconds) } }))
   # The proven checks' differential runs: each program of the tests and
   # examples/ that the compiler proves a check of (with
   # `proofs-all`, every one) runs in debug, with --release, and with
@@ -891,7 +905,7 @@ setup = ->
         progs.push(join(tree, legacy(area, c).file))
     progs.push(join(root, 'examples', f)) for f in readdirSync(join(root, 'examples')).filter((f) -> f.endsWith('.rig')).sort()
     for p, i in progs
-      todo("proofs.#{String(i).padStart(5, '0')}", JSON.stringify({ file: relative(root, p), name: 'proofs', verb: 'proofs', line: 1, path: p, every, opts: { timeout: '600' } }))
+      queue("proofs.#{String(i).padStart(5, '0')}", JSON.stringify({ file: relative(root, p), name: 'proofs', verb: 'proofs', line: 1, path: p, every, opts: { timeout: '600' } }))
   # A test file a tool writes says so on its first line (`written by
   # tools/NAME.py`), and the tool's `--check` fails when the file is not
   # what it would write: a job each, so an edit to the file that the tool
@@ -900,7 +914,7 @@ setup = ->
     for f in readdirSync(dir).filter((f) -> f.endsWith('.rig.test')).sort()
       m = readFileSync(join(dir, f), 'utf8').split('\n', 1)[0].match(/written by (tools\/[\w-]+\.py)/)
       continue unless m
-      todo("generated.#{f.slice(0, -'.rig.test'.length)}", JSON.stringify({ file: "test/rig/#{f}", name: m[1], verb: 'generated', line: 1, path: join(root, m[1]), opts: { timeout: '120' } }))
+      queue("generated.#{f.slice(0, -'.rig.test'.length)}", JSON.stringify({ file: "test/rig/#{f}", name: m[1], verb: 'generated', line: 1, path: join(root, m[1]), opts: { timeout: '120' } }))
   # The scripts of test/cli, each a job, and the compiler's own Zig tests.
   # `cli.NAME` runs that script alone. `full` runs the scripts (every one,
   # or those named) with every sweep
@@ -932,10 +946,10 @@ setup = ->
     # `# disk: 512M` is what the script writes, for Ripsaw (`--disk-need`;
     # none when unmarked): on the scripts that wrote over 256 MiB cold.
     disk = text.match(/^# disk:[ \t]*(\d+[KMG])[ \t]*$/m)
-    todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), need: (if need then need[1] + '!' else undefined), disk: (if disk then disk[1] else undefined) } }))
+    queue(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), need: (if need then need[1] + '!' else undefined), disk: (if disk then disk[1] else undefined) } }))
   # The unit tests, whose build `setup` started: this job waits for its
   # verdict (`checkUnit`). Its id sorts before every other job's.
-  todo('build.unit', JSON.stringify({ file: 'zig build test', name: 'unit', verb: 'unit', line: 1, opts: { timeout: '600' } })) if wanted('unit')
+  queue('build.unit', JSON.stringify({ file: 'zig build test', name: 'unit', verb: 'unit', line: 1, opts: { timeout: '600' } })) if wanted('unit')
   {}
 
 # ---- Checking a case -------------------------------------------------------
@@ -1772,6 +1786,13 @@ perform = (task, ctx) ->
   started = Date.now()
   failure = null
   try
+    rig = debugRig
+    if basename(task).startsWith('zz.') or onSafe.test(basename(task))
+      until existsSync(join(work, 'unit', 'ready'))
+        throw Error.new('the ReleaseSafe rig did not build') if existsSync(unitEnded)
+        await Bun.sleep(100)
+      rig = safeRig
+      started = Date.now()
     checkOwn(c)
     switch c.verb
       when 'fail' then checkFail(c)

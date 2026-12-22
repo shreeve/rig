@@ -97,7 +97,7 @@ pub fn build(b: *std.Build) void {
     // bin/rig in the checkout, where test/rig.rip and the docs expect it.
     // Nothing goes to the install prefix, so no zig-out/ is made.
     const checkout_bin = b.addUpdateSourceFiles();
-    checkout_bin.addCopyFileToSource(exe.getEmittedBin(), "bin/rig");
+    checkout_bin.addCopyFileToSource(exe.getEmittedBin(), b.option([]const u8, "bin", "Where `install` puts rig") orelse "bin/rig");
     b.getInstallStep().dependOn(&checkout_bin.step);
 
     const run_cmd = b.addRunArtifact(exe);
