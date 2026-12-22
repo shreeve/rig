@@ -1377,7 +1377,7 @@ ownership:
   `errdefer` needs the same: a body that can fail, or it would never
   run;
 - **the raw boundary**: builtins other than Rig's own (`$size`,
-  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), and calls to `extern` functions,
+  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), calls to `extern` functions, and uses of C data (`expr.checkRawName`),
   must be inside a `raw` block. An `extern` function can only be
   called, so it cannot leave `raw` as a value.
 

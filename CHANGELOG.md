@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Breaking
+
+- **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
+
 ## v0.7.8 (2026-12-22)
 
 > **Safety release.** 0.7.8 closes four memory-safety holes, in every release
