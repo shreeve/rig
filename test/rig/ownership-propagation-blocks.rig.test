@@ -2276,3 +2276,55 @@ test "`?if` over a type's function that gives a view", '''
     q = P(name: String("b"))
     go(?p, ?q, true)
     go(?p, ?q, false)
+
+fail "`?if` over a literal and a field, then a write to the field", "cannot assign to `x.name` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  obj P
+    name: String
+
+  sub go(c: Bool)
+    x = P(name: String("x"))
+    k = ?if c
+      "lit"
+    else
+      x.name
+    x.name = String("y")
+    print(k)
+
+  sub main()
+    go(false)
+
+test "a `raw` block's name that holds a write view, read through in a join", '''
+  5 5 5 5
+  70 70 70 9
+'''
+  sub go(m: !Int, n: ?Int, c: Bool)
+    a = if c
+      raw
+        m
+    else
+      m
+    b = match c
+      true =>
+        raw
+          raw
+            m
+      false => m
+    d: Int = if c
+      raw
+        m
+    else
+      m
+    e = ?if c
+      raw
+        m
+    else
+      n
+    print(a, b, d, e)
+    m = 70
+
+  sub main()
+    m = 5
+    n = 9
+    go(!m, ?n, true)
+    go(!m, ?n, false)
