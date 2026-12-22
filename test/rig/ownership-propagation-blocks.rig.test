@@ -2328,3 +2328,153 @@ test "a `raw` block's name that holds a write view, read through in a join", '''
     n = 9
     go(!m, ?n, true)
     go(!m, ?n, false)
+
+fail "`?if` over a number `catch` takes from a call, kept", "a view of the temporary `num(5) catch n` outlives its statement", errors: 1
+  # oracle: go reject C5
+  error E
+    bad
+
+  fun num(n: Int) -> Int!
+    return E.bad if n > 5
+    n
+
+  sub go(c: Bool, n: Int)
+    k = ?if c
+      num(5) catch n
+    else
+      n
+    print(k)
+
+  sub main()
+    go(true, 1)
+
+fail "`?match` over a number `!` takes from a call, kept", "a view of the temporary `num(5)!` outlives its statement", errors: 1
+  # oracle: go reject C5
+  error E
+    bad
+
+  fun num(n: Int) -> Int!
+    return E.bad if n > 5
+    n
+
+  sub go(c: Bool, n: Int)!
+    k = ?match c
+      true => num(5)!
+      false => n
+    print(k)
+
+  sub main()
+    go(true, 1) catch |_| print("bad")
+
+fail "`?loop` over a `String` `!` takes from a call, kept", "a view of the temporary `text(5)!` outlives its statement", errors: 1
+  # oracle: go reject C5
+  error E
+    bad
+
+  fun text(n: Int) -> String!
+    return E.bad if n > 5
+    String("text")
+
+  sub go(c: Bool)!
+    k = ?loop
+      break text(5)! if c
+      break text(4)!
+    print(k)
+
+  sub main()
+    go(true) catch |_| print("bad")
+
+test "`?` before a block over a view behind `catch`, `!`, and `??`", '''
+  s s s s
+  t none t s
+  bad
+'''
+  error E
+    bad
+
+  fun view(s: ?String, n: Int) -> (?String)! from s
+    return E.bad if n > 5
+    s
+
+  fun some(s: ?String, n: Int) -> (?String)? from s
+    s if n < 5 else none
+
+  sub go(c: Bool, n: Int)!
+    s = String("s")
+    t = String("t")
+    a = ?if c
+      view(?s, n) catch ?t
+    else
+      t
+    b = ?match c
+      true => view(?s, n) catch "none"
+      false => "none"
+    d = ?loop
+      break some(?s, n) ?? t if c
+      break t
+    e = ?if c
+      view(?s, n)!
+    else
+      s
+    print(a, b, d, e)
+
+  sub main()
+    go(true, 1) catch |_| print("bad")
+    go(false, 1) catch |_| print("bad")
+    go(true, 9) catch |_| print("bad")
+
+test "`+if` with a leaf that unwraps a view beside a made value and a block's own name", '''
+  own b
+  s made
+'''
+  fun may(a: ?String, c: Bool) -> (?String)? from a
+    return none if c
+    a
+
+  sub go(c: Bool)
+    s = String("s")
+    b = String("b")
+    x = +if c
+      v = String("own")
+      v
+    else
+      may(?s, c) ?? b
+    y = +if c
+      may(?s, c) ?? b
+    else
+      String("made")
+    print(x, y)
+
+  sub main()
+    go(true)
+    go(false)
+
+test "`+match` over what a view of a temporary gives, unwrapped", '''
+  v none
+  s s
+'''
+  obj P
+    t: String
+
+  fun made(s: ?String) -> P
+    P(t: +s)
+
+  fun may(a: ?String, c: Bool) -> (?String)? from a
+    a if c else none
+
+  fun get(n: Int) -> String?
+    String("some") if n > 5 else none
+
+  sub go(c: Bool)
+    s = String("s")
+    x = +match c
+      true => may(?s, false) ?? ?made("v").t
+      false => s
+    y = +match c
+      true => get(5) ?? "none"
+      false => s
+    print(x, y)
+
+  sub main()
+    go(true)
+    go(false)
