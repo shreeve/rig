@@ -4,6 +4,4 @@
 w=$HOME/cpuq/worktrees
 bash "$D/bin/run/wait-rig" || exit 1
 [ -e "$w/rig-${SHA:0:9}-trig" ] || ln -s "$w/rig-${SHA:0:10}" "$w/rig-${SHA:0:9}-trig"
-# The checker suite's driver, a test program, in 32 units: its one-unit build was most of this gate's 55 minutes.
-export TRIG_CHECKER_UNITS=32
 exec bash "$D/trig/tools/gate-merge" "pin-${SHA:0:9}" "$PIN_BRANCH" "$PIN"
