@@ -1377,9 +1377,10 @@ ownership:
   `errdefer` needs the same: a body that can fail, or it would never
   run;
 - **the raw boundary**: builtins other than Rig's own (`$size`,
-  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), calls to `extern` functions, and uses of C data (`expr.checkRawName`),
-  must be inside a `raw` block. An `extern` function can only be
-  called, so it cannot leave `raw` as a value.
+  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), calls
+  to `extern` functions, and uses of C data (`expr.checkRawName`) must
+  be inside a `raw` block. An `extern` function can only be called, so
+  it cannot leave `raw` as a value.
 
 Temporaries (SPEC §7) desugar into a hidden binding per statement. A
 value made where it is only read (`readLeaf`: a `print` or `String`
