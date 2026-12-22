@@ -45,6 +45,13 @@ grep -q "MISSED types-cell" <<<"$out" && fail "a death inside the selection was 
 out=$(cd "$ROOT" && "$G" shadow "$OLDPWD/run" src/sema.zig) || fail $? "shadow mode on a compiler change"
 expect_has "$out" "every job" "a compiler change selects every job"
 
+# The sample of the generated ownership tests, by the ids it has had
+# (`views.K`, then `check-views.K`); `views-full.K` is not in the core.
+mkdir -p views/done views/died
+for id in views.1 check-views.2 views-full.3; do printf '{"verb":"views","file":"test/views/views.py"}' >"views/died/$id"; done
+out=$(cd "$ROOT" && "$G" shadow "$OLDPWD/views" test/views/known.txt) || fail $? "shadow mode on the generated tests: $out"
+expect_has "$out" "would run 2 of 3 jobs" "both names of the sample's shards"
+
 # A library parts of a split script source is no job; its parts are.
 got=$(python3 "$ROOT/tools/gate-select" plan test/cli/_pgo_lib.sh) || fail $? "plan of a script library"
 expect_has "$got" "id:cli.pgo_strip" "a part that sources the library"
