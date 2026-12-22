@@ -404,7 +404,7 @@ fail "block arm earlier statement moves an owner only when told", "use of `x` af
 
   print(tail(1))
 
-fail "fallback of an owned payload", "10:14: `v` owns a `String?`, which can't be copied out: write `<v` to move it or `+v` to clone it", errors: 1
+fail "fallback of an owned payload", "12:14: `v` owns a `String?`, which can't be copied out: write `<v` to move it or `+v` to clone it", errors: 1
   # A name the value itself declares follows the rule of any other: `??`
   # gives what is inside it, so an owner there is moved or cloned as written.
   enum E
@@ -420,7 +420,7 @@ fail "fallback of an owned payload", "10:14: `v` owns a `String?`, which can't b
       .a => String("other")
     print(y)
 
-fail "fallback of an owned payload as a result", "10:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
+fail "fallback of an owned payload as a result", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
   # The same where the `match` is the function's last value.
   enum E
     a
@@ -437,7 +437,7 @@ fail "fallback of an owned payload as a result", "10:14: `v` owns a `String?`, w
   sub main()
     print(f())
 
-fail "fallback of a value block's owner", "7:5: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
+fail "fallback of a value block's owner", "8:5: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
   # And of a block's own binding.
   fun mo() -> String?
     String("a string long enough to live on the heap, not inline")
@@ -450,7 +450,7 @@ fail "fallback of a value block's owner", "7:5: `o` owns a `String?`, which can'
       String("other")
     print(y)
 
-fail "fallback of a branch in a value block", "7:6: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
+fail "fallback of a branch in a value block", "8:6: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
   # A branch on the left of `??` passes its names through too.
   fun mo() -> String?
     String("a string long enough to live on the heap, not inline")
@@ -466,7 +466,7 @@ fail "fallback of a branch in a value block", "7:6: `o` owns a `String?`, which 
   sub main()
     print(f(true))
 
-fail "propagating an owned payload", "10:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
+fail "propagating an owned payload", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
   # `v?` gives what is inside `v` as `??` does.
   enum E
     a
@@ -483,7 +483,7 @@ fail "propagating an owned payload", "10:14: `v` owns a `String?`, which can't b
   sub main()
     print(f() ?? "nil")
 
-fail "fallback of a raw block's owner", "8:7: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
+fail "fallback of a raw block's owner", "9:7: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
   # A `raw` block's value leaves it as any block's does.
   fun mo() -> String?
     String("a string long enough to live on the heap, not inline")
