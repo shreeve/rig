@@ -129,6 +129,10 @@ const Place = struct {
 /// either drops its vars, last first, and runs its scope's `defer`s.
 const Region = struct {
     vars: std.ArrayList(VarId) = .empty,
+    /// Only the names a value's branch or handler binds (`E if o as v
+    /// else w`, `e catch |err| E`) leave with it: it is no statement, so
+    /// the temporaries it makes are its statement's (Core §3).
+    names_only: bool = false,
     defers: std.ArrayList(Deferred) = .empty,
 };
 
@@ -907,7 +911,9 @@ const Lowerer = struct {
     /// A statement temporary, dropped where its statement ends.
     fn temp(self: *Lowerer, ty: TypeId, pos: u32) Error!VarId {
         const v = try self.newVar("temporary", ty, true, pos);
-        try self.regions.items[self.regions.items.len - 1].vars.append(self.a, v);
+        var r = self.regions.items.len - 1;
+        while (self.regions.items[r].names_only) r -= 1;
+        try self.regions.items[r].vars.append(self.a, v);
         return v;
     }
 
@@ -965,6 +971,12 @@ const Lowerer = struct {
 
     fn pushRegion(self: *Lowerer) Error!void {
         try self.regions.append(self.a, .{});
+    }
+
+    /// The innermost `n` regions hold the names of a value's branch
+    /// (`Region.names_only`), which are bound.
+    fn namesOnly(self: *Lowerer, n: usize) void {
+        for (self.regions.items[self.regions.items.len - n ..]) |*r| r.names_only = true;
     }
 
     /// Leave a region at `pos`: drop its vars, last first, running each
@@ -1554,6 +1566,7 @@ const Lowerer = struct {
         if (region) try self.pushRegion();
         if (held) |h| try self.bindHeld(ir.As.name(cond), h, self.optionalInner(h.ty));
         if (held_parts) |hp| try self.bindParts(ir.AsResults.names(cond).items(), hp);
+        if (region and j != null) self.namesOnly(1);
         const mark = try self.kinds.narrow(if (self.narrows(e, j == null)) try self.plainTests(cond) else &.{});
         if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
@@ -1578,6 +1591,7 @@ const Lowerer = struct {
         const el = if (els == .nil) x else try self.newBlock();
         const mark = self.kinds.narrowed.items.len;
         const pushed = try self.condChain(ir.If.cond(e), el, self.narrows(e, j == null));
+        if (j != null) self.namesOnly(pushed);
         if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
         for (0..pushed) |_| try self.popRegion(self.posOf(e));
@@ -2833,6 +2847,7 @@ const Lowerer = struct {
         }
         try self.pushRegion();
         const err = try self.bind(name, 0);
+        self.namesOnly(1);
         try self.emit(.{ .pos = pos, .what = .move, .moves = try self.one(slot), .def = err, .access = .{ .root = slot, .kind = .whole } });
         return true;
     }
