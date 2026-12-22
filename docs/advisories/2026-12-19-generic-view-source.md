@@ -168,5 +168,48 @@ fun bf[K](mk: ?fun(?String) -> K) -> K
   sanitizer clean for the owned callers.
 - **Fixed in 0.7.6.** The fix refuses the view instance at the call.
 
+A second review of the fix found two more.
+
+**A view of a write view parameter, passed beside a write view.** The
+body passes a view of what a write view parameter holds next to a write
+view of a value that holds `K`s, then writes through the parameter:
+
+```
+fun bf[K](w: !P, prep: ?sub(!List[K], ?String), shw: ?sub(?List[K])) -> Int
+  ks: List[K] = List()
+  prep(!ks, ?w.name)   # at K = ?String, prep can push a view of w.name
+  w.name = String("…") # the old name is freed
+  shw(?ks)
+  ks.len
+```
+
+**A result that holds a view of its own beside a `K`.** The function
+value's result is a type with a view field and a `K` field (or several
+results, `-> (K, ?String)`), and the body reads the `K` out of it:
+
+```
+obj Pr[K]
+  s: ?String
+  k: K
+
+fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
+  t = String("abc")
+  mk(?t).k   # at K = ?String, k can view t, freed at return
+```
+
+- **Affected:** 0.7.4, 0.7.5 and main accept both, with a `?String`
+  instance (`bf[?String](!p, |ks, s| !ks.push(s), …)` and
+  `bf[?String](|t| Pr[?String](s: "", k: t))`). The sanitizer reports a
+  read of freed memory, and a debug run prints empty or overwritten
+  bytes. A body that never writes through the write view parameter, or
+  passes a read view parameter instead, is safe and stays accepted.
+- **Not affected:** owned instances (`String` with a clone, `Int`).
+- **What to do until the fix ships:** add `Owned` to the type parameter:
+  `fun bf[K: Owned](…)`, `fun bf[K: Copy + Owned](…)`. The compiler then
+  refuses `bf[?String]` at the call, and owned callers build and run as
+  before. This was checked on 0.7.4, 0.7.5 and main for both shapes and
+  the two-result form, with the sanitizer clean for the owned callers.
+- **Fixed in 0.7.6.** The fix refuses the view instance at the call.
+
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
