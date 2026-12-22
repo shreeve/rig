@@ -146,24 +146,10 @@ test/reject/options/a_group's_owner_is_read_in_place,_as_an_object_parameter's_f
 # Every generic states its bounds (0.7, item 7): a body that copies a
 # `T`, or keeps one where no view is tracked, without a bound that
 # names it is rejected at the type parameter, whatever its instances.
-# The Core checks such a body per instance, as the oracle does (it
-# abstains on an instance at an owner or a view), so it accepts the
-# body. Each case keeps the unbounded body its instances are tested on.
-test/reject/ownership/generic_for_takes_element.rig steal prod-rejects prod-strict `fun steal[T]` copies a `T`: write `[T: Copy]`
-test/reject/ownership/generic_for_takes_element.rig copyall prod-rejects prod-strict `fun copyall[T]` copies a `T`: write `[T: Copy]`
-test/reject/ownership/generic_for_takes_element.rig dropall prod-rejects prod-strict `sub dropall[T]` copies a `T`: write `[T: Copy]`
-test/reject/ownership/generic_for_takes_element.rig first prod-rejects prod-strict `fun first[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/lead-s45-g1_push_loop_elem.rig copy_all prod-rejects prod-strict `sub copy_all[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/lead-s45-g3_store_loop_elem.rig keep prod-rejects prod-strict `sub keep[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step1-p29_rng.rig dup prod-rejects prod-strict `fun dup[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e02_field.rig hold prod-rejects prod-strict `fun hold[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e03_arg.rig all prod-rejects prod-strict `fun all[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e04_closure.rig cap prod-rejects prod-strict `fun cap[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e07_box.rig bx prod-rejects prod-strict `fun bx[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e08_bind_copy.rig last prod-rejects prod-strict `fun last[T]` copies a `T`: write `[T: Copy]`
-test/reject/probes/review-step45-r2-e15_take_from_opt.rig grab prod-rejects prod-strict `fun grab[T]` copies a `T`: write `[T: Copy]`
-test/reject/types/apis_a_call_through_a_bound_checks_the_method's_copies.rig Sq.keep prod-rejects prod-strict `fun keep[K]` copies a `K`: write `[K: Copy]`
-test/reject/types/generic_fn_copies_owning.rig twice prod-rejects prod-strict `fun twice[T]` copies a `T`: write `[T: Copy]`
+# The oracle rejects a body that copies a `T` its function declares, and
+# leaves a `T` its type declares to each instance (it abstains on one at
+# an owner or a view). The case keeps the unbounded body its instances
+# are tested on.
 test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects prod-strict `Wrap[*B]` cannot use `T = *B`: `*B` cannot be copied (`Wrap.get` copies `@v`, a `T` reached through the read view `@`)
 
 # The rest are rejections the compiler makes and the oracle does not. The
@@ -188,8 +174,6 @@ test/reject/ownership/cell_vec_element_view.rig main prod-rejects ref-gap cannot
 test/reject/ownership/a_loop_over_a_read_view_binding_binds_slot_views,_as_one_over_?p_does.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
 test/reject/ownership/a_loop_over_?p_binds_slot_views.rig main prod-rejects prod-strict cannot move `y`, an element of the List the loop walks
 test/reject/ownership/an_element_of_a_List_is_not_taken_out_of_it.rig main prod-rejects prod-strict cannot move `x`, an element of the List the loop walks
-test/reject/ownership/fallback_of_a_generic_payload_with_no_bound.rig pick prod-rejects ref-gap `fun pick[T]` copies a `T`: write `[T: Copy]`
-test/reject/ownership/generic_payload_view_moved.rig returned prod-rejects ref-gap cannot move out of `v`: it is a view of `get(o)`
 test/reject/ownership/static_slice_view_keeps_its_place.rig main prod-rejects ref-gap cannot change `l` while a read view of it is still in use
 test/reject/ownership/static_slice_view_origins.rig main prod-rejects ref-gap cannot change `a` while a read view of it is still in use
 test/reject/ownership/once_called_twice.rig twice prod-rejects ref-gap `f` is called at most once (`once`), and it is used up already

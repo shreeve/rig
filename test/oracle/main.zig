@@ -545,6 +545,6 @@ fn decide(a: std.mem.Allocator, m: *const modules.Module, unit: Unit, explain: ?
         else => |e| return e,
     };
     if (explain) |w| try core.dump(&func, w);
-    if (try flow.check(a, &func)) |finding| return .{ .reject = finding };
+    if (try flow.check(a, &func) orelse func.uncopied) |finding| return .{ .reject = finding };
     return .accept;
 }
