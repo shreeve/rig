@@ -947,10 +947,16 @@ const Lowerer = struct {
     /// A statement temporary, dropped where its statement ends.
     fn temp(self: *Lowerer, ty: TypeId, pos: u32) Error!VarId {
         const v = try self.newVar("temporary", ty, true, pos);
+        try self.regions.items[self.tempRegion()].vars.append(self.a, v);
+        return v;
+    }
+
+    /// The region a temporary made here is dropped with: its statement's,
+    /// around those of the names a value's branch binds.
+    fn tempRegion(self: *const Lowerer) usize {
         var r = self.regions.items.len - 1;
         while (self.regions.items[r].names_only) r -= 1;
-        try self.regions.items[r].vars.append(self.a, v);
-        return v;
+        return r;
     }
 
     /// A temporary holding a view the lowering makes (an implicit read
@@ -2924,7 +2930,7 @@ const Lowerer = struct {
             // (`errorSlot`), which the result views (Core §3), so a view
             // of it kept past the statement outlives it.
             const h = try self.newVar("temporary", ty, true, pos);
-            try self.regions.items[self.regions.items.len - 1].vars.append(self.a, h);
+            try self.regions.items[self.tempRegion()].vars.append(self.a, h);
             try self.store(h, v, pos);
             try self.store(j, try self.viewPlace(.{ .root = h, .path = &.{}, .ty = ty }, .read, left, ty), pos);
         } else try self.storeLeaf(j, v, left);
@@ -2971,7 +2977,7 @@ const Lowerer = struct {
             else => return abstain("a `catch` or `!` of a value that cannot fail"),
         };
         const v = try self.newVar("the error", err_set, true, pos);
-        try self.regions.items[self.regions.items.len - 1].vars.append(self.a, v);
+        try self.regions.items[self.tempRegion()].vars.append(self.a, v);
         return v;
     }
 
@@ -3077,7 +3083,7 @@ const Lowerer = struct {
     /// whole program and carries none.
     fn viewJoin(self: *Lowerer, ty: TypeId, operand: Sexp, pos: u32) Error!VarId {
         const t = try self.viewTemp(ty, .read_view, pos);
-        try self.read_leaves.put(self.a, t, self.regions.items.len - 1);
+        try self.read_leaves.put(self.a, t, self.tempRegion());
         try self.valueInto(operand, .view, t);
         return t;
     }
@@ -3213,7 +3219,7 @@ const Lowerer = struct {
                 // `!T`) is a write view of the leaf it took (Core §4).
                 const view_kind: kinds.Kind = if (self.ctx.types.get(ty) == .write_view) .write_view else .read_view;
                 const t = if (in_place) try self.viewTemp(ty, view_kind, pos) else try self.temp(ty, pos);
-                if (in_place) try self.read_leaves.put(self.a, t, self.regions.items.len - 1);
+                if (in_place) try self.read_leaves.put(self.a, t, self.tempRegion());
                 try self.valueInto(e, how, t);
                 return t;
             },

@@ -1991,6 +1991,7 @@ test/reject/ownership/branch_temporaries,_one_holding_another.rig handler
 test/reject/ownership/branch_temporaries,_one_holding_another.rig if_header
 test/reject/ownership/branch_temporaries,_one_holding_another.rig in_a_closure
 test/reject/ownership/branch_temporaries,_one_holding_another.rig in_not
+test/reject/ownership/branch_temporaries,_one_holding_another.rig joined
 test/reject/ownership/branch_temporaries,_one_holding_another.rig last
 test/reject/ownership/branch_temporaries,_one_holding_another.rig left_loop
 test/reject/ownership/branch_temporaries,_one_holding_another.rig nested

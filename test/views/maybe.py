@@ -127,6 +127,8 @@ MAKE = {
  'deep': ('mkw(?mkw(?mk(1).t).v).n', False, False),
  'pick': ('(!mkh() if yes(k) else !mkh()).keep(?mk(1).t)', False, True),
  'plain': ('!mkk().keep(?mkp("p"))', False, True),       # what it views has nothing to drop, and its slot ends all the same
+ 'joined': ('mkw(?(optt(m) ?? mk(1)).t).n', False, False), # one of two made values, dropped after the holder
+ 'joinedold': ('!mkh().keep(?(optt(m) ?? mk(1)).t)', False, True),
  'x': ('!mkh().keep(?x.t)', True, False),
  'xpick': ('(!mkh() if yes(k) else !mkh()).keep(?x.t)', True, False),
  'xmade': ('mkw(?x.t).n', True, False),
