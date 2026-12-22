@@ -2307,6 +2307,10 @@ pub fn synthHandled(self: *Checker, operand: Sexp) Error!TypeId {
 /// nesting (`?b` with `b: ?B` is `?B`). What `!x` puts on `x` is
 /// recorded where its view is chosen (`recordLoan`).
 pub fn synthView(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId {
+    if (Projection.blockSigil(self, e)) {
+        if (kind == .read) return Projection.synthBlockView(self, e);
+        return Projection.rejectBlockSigil(self, e);
+    }
     const view = try ViewCheck.makeViewOf(self, e, kind);
     if (kind == .write and !self.isPoison(view)) try ViewCheck.recordLoan(self, e, view);
     return view;

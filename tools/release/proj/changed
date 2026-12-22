@@ -1,0 +1,33 @@
+# tools/release/proj/changed: the programs that both the last release and this one reject, with another class of error, a line each.
+# rule-off (ruleoff.sh) is RED for one not listed, and for a line that no longer applies, so the list empties at each release. A
+# program that either release accepts can't be listed. A line needs a reviewer, who reads both messages in the report.
+#
+# A row of the corpus: `ID OLD NEW REASON => ANSWER`. A class is what cmp.py's kind gives: OWN (every error is one of what it views going too
+# soon) or MARK (any other error: a missing mark, but a parse, type or internal error too). So ANSWER is this release's whole
+# answer, each error's line and message, as the report prints it after "head: rejected: ", and a row that answers anything else is RED.
+#
+# A program of views-full: `views ID OLD NEW REASON => ANSWER`. OLD and NEW are the classes of its findings (test/views/views.py),
+# joined by commas, or `-` for none: the program is judged as wanted. ANSWER is all of this release's findings, each one's class
+# and text (the text has the first error alone), as the report prints them after "head: ". Only a class that a rejected program
+# alone has can be listed: 3 to 9 and ostrict, so never a safety class (0, 1, 1b, run, out). Nor can a family, or a program only
+# this release generates.
+gen.for:Int:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Int:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Int:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:String:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:String:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:List[String]:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:List[String]:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:In:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:In:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+views fi:bang:call:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 20: cannot return a view of `xs`, which belongs to this function
+views fi:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 17: cannot return a view of `xs`, which belongs to this function
+views fi:bang:trim:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 17: cannot return a view of `xs`, which belongs to this function
+views fr:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 16: cannot return a view of `xs`, which belongs to this function
+views fr:bang:trim:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 16: cannot return a view of `xs`, which belongs to this function
+views lf:bang:call:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 25: cannot return a view of `xss`, which belongs to this function
+views lf:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 22: cannot return a view of `xss`, which belongs to this function
+views pf:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 23: cannot return a view of `ps`, which belongs to this function

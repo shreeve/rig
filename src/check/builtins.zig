@@ -628,17 +628,17 @@ fn joinAt(self: *Checker, node: Sexp, pos: u32, chain: *std.ArrayList(Sexp)) Err
 
 /// The type two leaves of a join of types `a` and `b` meet at as a read
 /// view: `T`, `?T` and `!T` meet at `?T` when `T` does not copy (in a
-/// generic body, a `T` not bounded `Copy`), and `String`, `?String` and
-/// `Static` at `?String`. Null for any other two, and where they meet
+/// generic body, a `T` not bounded `Copy`), and `String`, `!String`,
+/// `?String` and `Static` at `?String`. Null for any other two, and where they meet
 /// as a value (`CompatCheck.readValue`).
 pub fn viewMeet(self: *Checker, a: TypeId, b: TypeId) Error!?TypeId {
     if (a == b) return null;
     const t = self.t();
-    const a_text = a == t.string_id or a == t.string_view_id or a == t.static_id;
-    const b_text = b == t.string_id or b == t.string_view_id or b == t.static_id;
-    if (a_text and b_text) return t.string_view_id;
     const va = viewedOf(self, a);
     const vb = viewedOf(self, b);
+    const a_text = va == t.string_id or a == t.string_view_id or a == t.static_id;
+    const b_text = vb == t.string_id or b == t.string_view_id or b == t.static_id;
+    if (a_text and b_text) return t.string_view_id;
     if (va != vb or (va == a and vb == b)) return null;
     if (self.isPoison(va) or sema.copies(self.ctx, va) == .yes) return null;
     return try self.ctx.intern(.{ .read_view = va });

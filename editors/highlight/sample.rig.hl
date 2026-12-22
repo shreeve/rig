@@ -707,7 +707,7 @@
                        ^ operator
                            ^ operator
                               ^ punctuation
->   m = Map[Int, Int].new(capacity: 16)
+>   m = Map[Int, Int](capacity: 16)
       ^ operator
         ^^^ type
            ^ punctuation
@@ -715,11 +715,10 @@
                ^ punctuation
                  ^^^ type
                     ^^ punctuation
-                         ^ punctuation
-                          ^^^^^^^^ variable.parameter
+                      ^^^^^^^^ variable.parameter
+                              ^ punctuation
+                                ^^ constant.numeric
                                   ^ punctuation
-                                    ^^ constant.numeric
-                                      ^ punctuation
 >   grid = [3 of 0]
          ^ operator
            ^ punctuation
@@ -941,6 +940,46 @@
              ^^ operator
                 ^^^^^^ keyword.control
                        ^ constant.numeric
+> 
+> fun longer(n: Int, a: ?String, b: ?String) -> String
+  ^^^^ keyword
+      ^^^^^^ function
+            ^ punctuation
+             ^ variable.parameter
+              ^ punctuation
+                ^^^ type
+                   ^ punctuation
+                     ^ variable.parameter
+                      ^ punctuation
+                        ^ storage.modifier
+                         ^^^^^^ type
+                               ^ punctuation
+                                 ^ variable.parameter
+                                  ^ punctuation
+                                    ^ storage.modifier
+                                     ^^^^^^ type
+                                           ^ punctuation
+                                             ^^ operator
+                                                ^^^^^^ type
+>   k = ?match n
+      ^ operator
+        ^ storage.modifier
+         ^^^^^ keyword.control
+>     1 => a
+      ^ constant.numeric
+        ^^ operator
+>     _ => b
+        ^^ operator
+>   +if k.len > 2
+    ^ storage.modifier
+     ^^ keyword.control
+         ^ punctuation
+              ^ operator
+                ^ constant.numeric
+>     a
+>   else
+    ^^^^ keyword.control
+>     b
 > 
 > sub resources()
   ^^^^ keyword

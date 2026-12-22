@@ -15162,20 +15162,37 @@ pub fn firstStmtTemp(ctx: *const SemContext, stmt: Sexp) ?Sexp {
 }
 
 /// The statement temporaries (`dropsTemp`) that `stmt`, a statement, a
-/// header, or a part of one, makes itself (`sharesStmtTemps`), appended
-/// to `out` in the order they are made: an assignment's value before its
-/// target (Core §6), and a value's parts before it. This is where each
-/// temporary lives: emit declares a slot for each where the statement
-/// starts (`Emitter.emitTempSlots`), and the ownership checker holds each
-/// for the statement, also one made in a `catch` handler, whose scope it
-/// opens for the handler's name (`Checker.holdPartTemps`).
+/// header, or a part of one, makes itself, appended to `out` in the
+/// order they are made (`eachOfStmt`). This is where each temporary
+/// lives: emit declares a slot for each where the statement starts
+/// (`Emitter.emitTempSlots`), and the ownership checker holds each for
+/// the statement, also one made in a part that runs on some paths only
+/// (`transfer.beforeParts`).
 pub fn stmtTemps(ctx: *const SemContext, a: std.mem.Allocator, stmt: Sexp, out: *std.ArrayList(Sexp)) std.mem.Allocator.Error!void {
-    if (stmt != .list or stmt.isKind(.block) or stmt.isKind(.lambda)) return;
-    if (stmt.isKind(.set)) {
-        try stmtTemps(ctx, a, ir.Set.value(stmt), out);
-        try stmtTemps(ctx, a, ir.Set.target(stmt), out);
-    } else for (rig.children(stmt)) |c| if (sharesStmtTemps(stmt, c)) try stmtTemps(ctx, a, c, out);
-    if (ctx.dropsTemp(stmt)) try out.append(a, stmt);
+    const Temps = struct {
+        ctx: *const SemContext,
+        a: std.mem.Allocator,
+        out: *std.ArrayList(Sexp),
+        pub fn node(v: @This(), e: Sexp) std.mem.Allocator.Error!void {
+            if (v.ctx.dropsTemp(e)) try v.out.append(v.a, e);
+        }
+    };
+    try eachOfStmt(stmt, Temps{ .ctx = ctx, .a = a, .out = out });
+}
+
+/// Each node of `stmt`, a statement, a header, or a part of one, whose
+/// temporaries are its own (`sharesStmtTemps`), to `visit.node` in the
+/// order they are evaluated: an assignment's value before its target
+/// (Core §6), and a value's parts before it.
+pub fn eachOfStmt(stmt: Sexp, visit: anytype) std.mem.Allocator.Error!void {
+    if (stmt == .list) {
+        if (stmt.isKind(.block) or stmt.isKind(.lambda)) return;
+        if (stmt.isKind(.set)) {
+            try eachOfStmt(ir.Set.value(stmt), visit);
+            try eachOfStmt(ir.Set.target(stmt), visit);
+        } else for (rig.children(stmt)) |c| if (sharesStmtTemps(stmt, c)) try eachOfStmt(c, visit);
+    }
+    try visit.node(stmt);
 }
 
 /// Whether a view of type `ty` is held as a pointer: a write view (but
@@ -18929,6 +18946,8 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
         if (std.mem.startsWith(u8, rest, ")")) rest = rest[1..];
     }
     const shown = if (nl) |n| std.mem.trimEnd(u8, jtext[0..n], " :") else try std.fmt.allocPrint(a, "({s}){s}", .{ jtext, rest });
+    // A sigil over the join goes on every leaf: a leaf's own `?` is left out.
+    const over = if (nl != null) shown else try std.fmt.allocPrint(a, "({s}){s}", .{ try joinWithSigils(ctx, a, join, ""), rest });
     // `may give `b.name` or `e.name`, which `b` and `e` own`.
     var msg: std.ArrayList(u8) = .empty;
     try msg.print(a, "`{s}` may give ", .{shown});
@@ -18980,22 +18999,87 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     } else if (!viewable or local) {
         // A view would be moved from or written: only the clone.
         if (clones and nl == null) {
-            try fix.print(a, "`+{s}` to clone it", .{shown});
+            try fix.print(a, "`+{s}` to clone it", .{over});
         } else if (clones) {
             try cloneEachLeaf(ctx, a, join, &fix);
             if (fix.items.len > 0) try fix.replaceRange(a, 0, ", or ".len, "");
         }
     } else if (nl == null) {
-        try fix.print(a, "`?{s}` to view it", .{shown});
-        if (clones) try fix.print(a, " or `+{s}` to clone it", .{shown});
+        try fix.print(a, "`?{s}` to view it", .{over});
+        if (clones) try fix.print(a, " or `+{s}` to clone it", .{over});
     } else {
-        // A block form takes the `?` on each leaf a name holds that is no
-        // view already: no `?` goes before `if` or `match` (PR C's).
-        try viewEachLeaf(ctx, a, join, owned, &fix);
-        if (clones) try cloneEachLeaf(ctx, a, join, &fix);
+        var each: std.ArrayList(u8) = .empty;
+        if (clones) try cloneEachLeaf(ctx, a, join, &each);
+        if (try takesBlockSigil(ctx, a, join)) {
+            // `?match r`, `+match r`: the sigil before the block.
+            try fix.print(a, "`?{s}` to view it", .{shown});
+            if (each.items.len > 0) try fix.print(a, " or `+{s}` to clone it", .{shown});
+        } else {
+            // Each leaf a name holds that is no view already takes its `?`.
+            try viewEachLeaf(ctx, a, join, owned, &fix);
+            try fix.appendSlice(a, each.items);
+        }
     }
     if (fix.items.len > 0) try msg.print(a, ": write {s}", .{fix.items});
     return msg.items;
+}
+
+/// The text of one-line join `join` with `sigil` (or none) before each
+/// leaf that is not made there, in place of a `?` written on it:
+/// `mk() if c else +a` of `mk() if c else ?a`.
+pub fn joinWithSigils(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, sigil: []const u8) std.mem.Allocator.Error![]const u8 {
+    const src = ctx.source;
+    const sp = ctx.span(join);
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try yieldedLeaves(a, src, join, &leaves);
+    var out: std.ArrayList(u8) = .empty;
+    var at = sp.start;
+    for (leaves.items) |leaf| {
+        const start = ctx.span(leaf).start;
+        if (start < at or start >= sp.end) continue;
+        const written = leaf.isKind(.read) and src[start] == '?';
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        const marks = switch (handsOver(ctx, x).kind) {
+            .place, .part_of_made => true,
+            else => false,
+        };
+        if (!written and !(marks and sigil.len > 0)) continue;
+        try out.appendSlice(a, src[at..start]);
+        if (marks) try out.appendSlice(a, sigil);
+        at = start + @intFromBool(written);
+    }
+    try out.appendSlice(a, src[at..sp.end]);
+    return out.items;
+}
+
+/// Whether M1 offers block form `join` a sigil before it (`?match r`,
+/// `+if c`), the one that goes on each of its leaves. Not where its
+/// header has a written view (`match ?r`: the sigil goes on the owner
+/// leaves), nor where a leaf has a `!` or `<` of its own, nor a `catch`
+/// with a block handler, which takes none.
+fn takesBlockSigil(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp) std.mem.Allocator.Error!bool {
+    switch (join.kind() orelse return false) {
+        .match => if (headerViews(ctx, join)) return false,
+        .@"if" => if (headerWritesView(ctx, ir.If.cond(join))) return false,
+        .@"while", .labeled => {},
+        else => return false,
+    }
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try yieldedLeaves(a, ctx.source, join, &leaves);
+    for (leaves.items) |leaf| if (leaf.isKind(.write) or leaf.isKind(.move)) return false;
+    return true;
+}
+
+/// Whether an `if` header writes a view it binds (`if ?o as x`).
+fn headerWritesView(ctx: *const SemContext, e: Sexp) bool {
+    if (e != .list) return false;
+    if (e.isKind(.read) or e.isKind(.write)) {
+        const c = ctx.source[ctx.span(e).start];
+        return c == '?' or c == '!';
+    }
+    if (e.isKind(.call) or e.isKind(.lambda)) return false;
+    for (e.items()) |c| if (headerWritesView(ctx, c)) return true;
+    return false;
 }
 
 /// Whether `list` holds `text`.
@@ -19234,7 +19318,9 @@ pub fn spreadsTo(via: ?ValuePart.Via) bool {
 /// of its last step, or `.result` for any leaf of a result `catch` or
 /// `e!` takes; null for the value itself. A visitor that has a `join`
 /// is called with each value the walk goes through to its parts, before
-/// them. The one walk `yieldedLeaves` and `Projection.spread` share.
+/// them; one that has a `whole` is asked first of each fallback (`o ?? d`,
+/// `e catch h`, `e!`, `e?`), and takes one it says yes to as a leaf. The
+/// one walk `yieldedLeaves` and `Projection.spread` share.
 pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, via: ?ValuePart.Via, visitor: anytype) std.mem.Allocator.Error!void {
     const node = slot.*;
     switch (node.kind() orelse return visitor.leaf(slot, via)) {
@@ -19252,6 +19338,14 @@ pub fn eachYieldedLeaf(a: std.mem.Allocator, source: []const u8, slot: *Sexp, vi
             try eachJumpTo(source, l.loop, l.label, &breaks);
             for (breaks.out.items) |s| try eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
             return;
+        },
+        // A `raw` block gives what its last statement does.
+        .raw_block => if (tailSlot(childSlot(node, ir.slot(.raw_block, .body)))) |s| {
+            if (@hasDecl(@TypeOf(visitor.*), "join")) try visitor.join(node);
+            return eachYieldedLeaf(a, source, s, if (via == .result) .result else .tail, visitor);
+        },
+        .@"??", .@"catch", .propagate, .propagate_none => if (@hasDecl(@TypeOf(visitor.*), "whole")) {
+            if (visitor.whole(node)) return visitor.leaf(slot, via);
         },
         else => {},
     }

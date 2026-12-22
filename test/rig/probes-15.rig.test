@@ -783,7 +783,7 @@ test "r3-s45-w-e1", '''
     print(t)
   print(os)
 
-fail "r3-step2-b02 print match names", "`match k` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+fail "r3-step2-b02 print match names", "`match k` may give `a` or `b`: write `?match k` to view it or `+match k` to clone it"
   a: List[Int] = List()
   b: List[Int] = List()
   !a.push(1)

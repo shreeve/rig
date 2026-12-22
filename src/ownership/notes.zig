@@ -378,6 +378,9 @@ pub fn noteHolderUse(self: *Checker, h: VarId, l: Loan, at: u32, depth: u8) Erro
     // dropped only through a `drop` body; a task's waits for its call.
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
     if (owns and v.name.len > 0) if (v.ty) |ty| if (sema.dropRunsBody(ctx, ty) != .no) {
+        // An exit's defers are checked with its statement's temporaries held.
+        if (v.temp_value and self.in_defer and !inDeferred(self, v.decl)) return note(self, v.decl, "`{s}` is a temporary of the statement that leaves the scope, and its `drop` body could still read the view; bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", .{v.name});
+        if (v.temp_value) return note(self, v.decl, "`{s}` is a temporary, dropped where its statement ends, and its `drop` body could still read the view", .{v.name});
         if (scopeEnd(self, h)) |e| {
             if (sema.isTaskSet(ctx, ty))
                 return note(self, e, "`{s}` is dropped here, at the end of its scope, and waits for its tasks, which still use the view", .{v.name});
@@ -602,6 +605,10 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         try err(self, d.at, "`{s}` is dropped here, at the end of its scope, while {s} is still in use", .{ root.name, try viewOfText(self, l, whole_path) });
         try noteLoan(self, l);
         if (self.quiet == 0 and self.last_err_kept) try noteHolderUse(self, h, l, d.end, 0);
+        // `(!mk().keep(?v) if o as v else 0)`: the holder is made in the
+        // part that binds `v`, but is its statement's.
+        const hv = self.vars.items[h];
+        if (hv.temp_value and root.kind != .hidden) try note(self, root.decl, "to drop `{s}` before `{s}`, write this part as an indented block and bind `{s}` to a name in it", .{ hv.name, root.name, hv.name });
         return noteStringViewOfString(self, l, self.vars.items[h].ty);
     };
     try err(self, l.pos, "`{s}` does not live long enough", .{root.name});
@@ -1009,7 +1016,7 @@ pub fn reportKeptJoin(self: *Checker, expr: Sexp, mark: usize) Error!void {
     const pos = startOf(self, expr);
     if (owned.items.len == 0) {
         const m = viewed_made.?;
-        return reportMadeLeaf(self, pos, try std.fmt.allocPrint(a, "`{s}`", .{spanText(self, m)}), .{ .join = join, .shown = expr, .written = false });
+        return reportMadeLeaf(self, pos, try std.fmt.allocPrint(a, "`{s}`", .{spanText(self, m)}), .{ .join = join, .shown = expr, .written = blockViewed(self, join) });
     }
     const bound = sema.bindsNewName(self.sema, self.cur_stmt, expr);
     // `<` is offered only for a name used no more after the statement.
@@ -1149,7 +1156,12 @@ fn joinOfMadeLeaf(self: *Checker, pos: u32) Error!?MadeLeaf {
         if (!(up.isKind(.member) or up.isKind(.index)) or !std.meta.eql(ir.get(up, .object), shown)) break;
         shown = up;
     }
-    return .{ .join = join, .shown = shown, .written = false };
+    return .{ .join = join, .shown = shown, .written = blockViewed(self, join) };
+}
+
+/// Whether block form `join` had a `?` before it (`?match n`).
+fn blockViewed(self: *const Checker, join: Sexp) bool {
+    return if (self.sema.parser) |p| p.marked(.block_viewed, join) else false;
 }
 
 /// The written `?` in `node` over a `??` or `catch` that starts at `pos`;
@@ -1204,34 +1216,44 @@ fn contextTyped(self: *Checker, join: Sexp) Error!bool {
 /// join `m` names, kept past the statement. Its fix is the clone of the
 /// whole join, which takes the made value and clones the rest, where the
 /// value has a clone; else the form that uses each where it is made.
-fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error!void {
+fn reportMadeLeaf(self: *Checker, pos: u32, temp_whole: []const u8, m: MadeLeaf) Error!void {
     const a = self.arena();
+    // A made block (`+match n`) is shown by its first line.
+    const temp = if (std.mem.indexOfScalar(u8, temp_whole, '\n')) |n| try std.fmt.allocPrint(a, "{s}`", .{std.mem.trimEnd(u8, temp_whole[0..n], " :")}) else temp_whole;
     // A `?` written over the join is left out; a bare join is
     // parenthesized, as `+` takes it.
     const ext = span(self, m.shown);
-    var shown = self.source[ext.start + @intFromBool(m.written) .. ext.end];
+    var shown = self.source[ext.start + @intFromBool(m.written and self.source[ext.start] == '?') .. ext.end];
     // A block form is shown by its first line.
     const nl = std.mem.indexOfScalar(u8, shown, '\n');
     if (nl) |n| shown = std.mem.trimEnd(u8, shown[0..n], " :") else if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
     const fix = if (m.written) try std.fmt.allocPrint(a, "a view of the temporary {s} outlives its statement, which drops it", .{temp}) else try std.fmt.allocPrint(a, "`{s}` may give the new value {s}, and a view of a value made here ends with the statement", .{ shown, temp });
-    // `+` before a block does not parse: the made leaf stays, and each
-    // other leaf is cloned (errata 3), as M1 on a block clones it.
+    // The made leaf stays, and each other leaf is cloned (errata 3): `+`
+    // before the block would clone the made value too. A `?` before the
+    // block goes: over a leaf cloned it views a temporary again.
     if (nl != null) {
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.gpa);
         try sema.yieldedLeaves(self.gpa, self.source, m.join, &leaves);
         var each: std.ArrayList(u8) = .empty;
         for (leaves.items) |leaf| {
-            const x = if (leaf.isKind(.read) and self.source[startOf(self, leaf)] != '?') ir.Read.operand(leaf) else leaf;
+            const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
             switch (types.hands(self, x).kind) {
                 .made, .jump, .none => continue,
                 else => {},
             }
-            try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", spanText(self, x) });
+            // A `+` binds tighter than `??` and `catch`.
+            const loose = x.isKind(.@"??") or x.isKind(.@"catch");
+            const text = if (loose) try std.fmt.allocPrint(a, "({s})", .{spanText(self, x)}) else spanText(self, x);
+            try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", text });
         }
         const clones = if (types.exprType(self, m.join)) |ty| sema.cloneable(self.sema, sema.unwrapViews(self.sema, ty)) != .no else false;
+        const viewed = blockViewed(self, m.join);
+        if (each.items.len == 0 and viewed) return err(self, pos, "{s}: drop the `?` before `{s}` for a value of its own", .{ fix, shown });
         if (each.items.len == 0 or !clones) return err(self, pos, "{s}", .{fix});
-        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ fix, each.items, if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms" });
+        const where = if (std.mem.indexOf(u8, each.items, " and ") == null) "its arm" else "their arms";
+        if (viewed) return err(self, pos, "{s}: write {s} in {s}, and no `?` before `{s}`, for a value of its own", .{ fix, each.items, where, shown });
+        return err(self, pos, "{s}: write {s} in {s} for a value of its own", .{ fix, each.items, where });
     }
     const ty = types.exprType(self, m.join) orelse return err(self, pos, "{s}", .{fix});
     const value = sema.unwrapViews(self.sema, ty);
@@ -1241,6 +1263,9 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error
         // A leaf whose type only its context gives (`.pt(x: 4)`) has
         // none under `+`: no fix that compiles is offered.
         if (try contextTyped(self, m.join)) return err(self, pos, "{s}", .{fix});
+        // `?(mk() if c else a)`: the made leaf is a value of its own already.
+        if (m.written and m.join.isKind(.@"if") and std.meta.eql(ir.Read.operand(m.shown), m.join) and sema.bindsNewName(self.sema, self.cur_stmt, m.shown))
+            return err(self, pos, "{s}: write `{s}` for a value of its own", .{ fix, try sema.joinWithSigils(self.sema, a, m.join, "+") });
         if (!sema.bindsNewName(self.sema, self.cur_stmt, m.shown)) return err(self, pos, "{s}: bind `+{s}` to a name first, and use a view of that name", .{ fix, shown });
         return err(self, pos, "{s}: write `+{s}` for a value of its own", .{ fix, shown });
     }

@@ -1653,9 +1653,9 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
         else => {},
     };
     const place = resolvePlace(self, inner) orelse {
-        const start = self.vars.items.len;
+        const since = self.values_made;
         const v = try walkViewedPath(self, ie);
-        return if (kind == .write) writeViewTemp(self, v, start) else v;
+        return if (kind == .write) writeViewTemp(self, inner, v, since) else v;
     };
     try walkIndicesHeld(self, ie, place.root, place.path);
     const id = place.root;
@@ -1669,21 +1669,45 @@ pub fn walkView(self: *Checker, ie: lowered.Expr, kind: LoanKind) Error!Value {
     return (try viewVar(self, id, place.path, kind, pos)) orelse .{};
 }
 
-/// `v`, the write view of a path that starts from no var: the
-/// statement temporary it starts from (held since there were
-/// `start` vars, `holdTemp`) is given a write view (`!mk().bump()`, Core
-/// sentence 4).
-pub fn writeViewTemp(self: *Checker, v: Value, start: usize) Error!Value {
+/// `v`, the write view of path `node`, which starts from no var: the
+/// statement temporary it starts from, made since `since`
+/// (`Checker.values_made`), is given a write view (`!mk().bump()`, Core
+/// sentence 4). Its var may be older than that (`beforeParts`).
+pub fn writeViewTemp(self: *Checker, node: Sexp, v: Value, since: u32) Error!Value {
     var loans: ?[]Loan = null;
     for (v.loans, 0..) |l, i| {
-        if (l.root < start or !self.isStmtTemp(l.root) or l.kind == .write) continue;
+        if (l.kind == .write or !self.isStmtTemp(l.root) or self.vars.items[l.root].value_made <= since) continue;
         const out = loans orelse try self.arena().dupe(Loan, v.loans);
         out[i].kind = .write;
         loans = out;
     }
     var w = v;
     if (loans) |ls| w.loans = ls;
+    // A write view that lost its place would let what is stored through
+    // it go unseen: the temporary the path starts from, where it is one,
+    // is given one.
+    const start = pathStart(self, node);
+    if (self.sema.dropsTemp(start) and self.reachable) {
+        const id = liveTemp(self, start, tempOf(self, start));
+        for (w.loans) |l| {
+            if (l.root == id and l.kind == .write) break;
+        } else {
+            const text = notes.spanText(self, start);
+            if (self_check) {
+                const at = diag.lineCol(self.source, notes.startOf(self, start));
+                std.debug.panic("{s}:{d}:{d}: internal error: a write view of the temporary `{s}` holds no loan on it", .{ self.sema.name, at.line, at.col, text });
+            }
+            try notes.err(self, notes.startOf(self, start), "internal error: a write view of the temporary `{s}` holds no loan on it; bind the value to a name first", .{text});
+        }
+    }
     return w;
+}
+
+/// The value path `e` starts from, as `walkViewedPath` walks it.
+fn pathStart(self: *Checker, e: Sexp) Sexp {
+    var at = e;
+    while ((at.isKind(.member) or at.isKind(.index)) and bareView(self, at) == null) at = if (at.isKind(.member)) ir.Member.object(at) else ir.Index.object(at);
+    return at;
 }
 
 /// A view of a path that starts from no var (`?f(?h).r`): it keeps
@@ -1745,9 +1769,9 @@ pub fn walkElems(self: *Checker, se: lowered.Expr, oe: lowered.Expr, kind: LoanK
     // what its start views, as a view of one does; `!mk()[..]` is a
     // write view of that temporary.
     const place = resolvePlace(self, object) orelse {
-        const start = self.vars.items.len;
+        const since = self.values_made;
         var v = try walkViewedPath(self, oe);
-        if (kind == .write) v = try writeViewTemp(self, v, start);
+        if (kind == .write) v = try writeViewTemp(self, object, v, since);
         if (rig.isRangeIndex(slice)) _ = try walkE(self, lowered.operand(self, se, 1));
         return v;
     };
@@ -1889,12 +1913,13 @@ pub fn keepViewTemps(self: *Checker, temps_start: usize, v: Value) Error!Value {
 
 /// An owning temporary only read where it stands lives in a hidden
 /// var until its statement ends; what views it views that var. One a
-/// `catch` handler makes is held in the var made for it before the
-/// handler's scope opened (`holdPartTemps`).
+/// part that runs on some paths only makes is held in the var made for
+/// it before that part (`beforeParts`).
 pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
     const pos = notes.startOf(self, node);
     const lv = tempOf(self, node);
     const id = if (liveTemp(self, node, lv)) |id| blk: {
+        self.valueMade(&self.vars.items[id]);
         try self.setFlow(id, .{ .loans = v.loans });
         break :blk id;
     } else try addTempVar(self, node, lv, v.loans);
@@ -1906,7 +1931,10 @@ pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
 
 /// The hidden var lowering made for statement temporary `node`.
 fn tempOf(self: *const Checker, node: Sexp) ?lir.VarId {
-    return lowered.hiddenOf(self, node, .temp) orelse lowered.hiddenOf(self, node, .zig_temp);
+    const b = self.lir_body orelse return null;
+    const lv = if (b.temps.count() == 0) null else b.temps.get(sema.decisionKeyOf(node) orelse return null);
+    if (self_check and lv != (lowered.hiddenOf(self, node, .temp) orelse lowered.hiddenOf(self, node, .zig_temp))) std.debug.panic("internal error: `{s}` has another temporary's var", .{notes.spanText(self, node)});
+    return lv;
 }
 
 /// The hidden var of statement temporary `node`, which views `loans`,
@@ -1917,18 +1945,28 @@ fn addTempVar(self: *Checker, node: Sexp, lv: ?lir.VarId, loans: []const Loan) E
     return id;
 }
 
-/// Make the hidden vars for the statement temporaries `part`, a
-/// `catch` handler, makes (`sema.stmtTemps`), before the caller opens
-/// the scope it binds the handler's name in: they are the
-/// statement's, as emit declares their slots for the statement, so
-/// they outlive that scope and end with the statement. Each is made
-/// before the state a branch starts from, so a path that makes it and
-/// one that does not join.
-pub fn holdPartTemps(self: *Checker, part: Sexp) Error!void {
-    const ctx = self.sema;
-    var temps: std.ArrayList(Sexp) = .empty;
-    try sema.stmtTemps(ctx, self.arena(), part, &temps);
-    for (temps.items) |node| _ = try addTempVar(self, node, tempOf(self, node), &.{});
+/// The point before `parts`, each a part of a statement that runs on some
+/// paths through it only: a `catch` handler, the right side of `and`,
+/// `or`, or `??`, a branch of an `if`. Their temporaries are the
+/// statement's (`sema.eachOfStmt`), as emit declares their slots for the
+/// statement, and end where it does, so the hidden var of each
+/// (`holdTemp`) is made here, before any path does: what one holds when a
+/// part ends joins with a path that did not make it, and is still held
+/// after. Every walk of such a part starts from this point, before it
+/// opens a scope for the part's names (`Checker.endPart` checks that none
+/// is forgotten).
+pub fn beforeParts(self: *Checker, parts: []const Sexp) Error!state.Point {
+    const Make = struct {
+        c: *Checker,
+        pub fn node(v: @This(), e: Sexp) Error!void {
+            const lv = tempOf(v.c, e) orelse return;
+            // One around it made it already, with its own parts.
+            if (liveTemp(v.c, e, lv) == null) _ = try addTempVar(v.c, e, lv, &.{});
+        }
+    };
+    const makes = if (self.lir_body) |b| b.temps.count() > 0 else false;
+    if (makes) for (parts) |part| try sema.eachOfStmt(part, Make{ .c = self });
+    return self.here();
 }
 
 /// The hidden var the walk made for statement temporary `node` (LIR
@@ -2202,7 +2240,8 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
         return storeInViewed(self, id, pos, value, 1);
     }
     // The old value is dropped (if still owned) and the binding is
-    // live again with the new value.
+    // live again with the new value. Its `drop` body reads what it views.
+    if (v.ty) |ty| if (sema.dropRunsBody(self.sema, ty) != .no) try rules.checkDeferredReach(self, id, pos);
     try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else generic.taintedNone(self, v.ty, value) });
 }
 
@@ -2333,7 +2372,7 @@ pub fn noteOldNone(self: *Checker, set: Sexp, place: Place) Error!void {
 /// out, or into a moved var, is reported. Returns whether the store
 /// goes on.
 pub fn fillParts(self: *Checker, id: VarId, place: Place, pos: u32) Error!bool {
-    if (self.defer_floor) |floor| try rules.checkDeferredReach(self, id, floor, pos);
+    try rules.checkDeferredReach(self, id, pos);
     if (!self.flowLive(id)) return rules.checkLive(self, id, pos);
     const f = self.flows.items[id];
     if (f.parts.len == 0) return true;
@@ -3583,8 +3622,7 @@ pub fn walkCatch(self: *Checker, ex: lowered.Expr) Error!Value {
     const v1 = try walkPayloadHolder(self, node, lowered.operand(self, ex, 0), t);
     const carried = Carried.of(self, v1, from);
     const handler = ir.Catch.handler(node);
-    try holdPartTemps(self, handler);
-    const base = try self.here();
+    const base = try beforeParts(self, &.{handler});
     // The handler runs once the value failed: an error views nothing,
     // so the views the value carried have ended there.
     endCarried(self, carried);
@@ -3594,6 +3632,7 @@ pub fn walkCatch(self: *Checker, ex: lowered.Expr) Error!Value {
         _ = try self.addVar(.{ .name = types.text(self, name), .decl = name.src.pos, .sym = self.bindingOf(name), .ty = types.symType(self, name) }, .{});
     }
     var v2 = try walkTailPartE(self, lowered.exprIn(self, handler, lowered.argRegion(self, ex, 1) orelse lowered.uncovered(self, handler)), t);
+    try self.endPart(base.vars);
     v2 = try self.leaveScope(v2);
     const s = try self.leave(base, live.ptOf(self, ex));
     try self.apply(try self.join(stateAt(base), s));
@@ -3775,7 +3814,7 @@ pub fn walkIf(self: *Checker, e: lowered.Expr) Error!Value {
     const else_b = ir.If.@"else"(node);
     // The condition is a header, its own statement.
     _ = try walkStmtValueE(self, lowered.exprFor(self, cond, lir_if.cond), null);
-    const base = try self.here();
+    const base = try beforeParts(self, &.{ then_b, else_b });
     const past = live.ctlOf(node).exit;
     const v1 = try walkTailPartE(self, branchOf(self, then_b, lir_if, true), t);
     const s1 = try self.leave(base, past);
@@ -3798,7 +3837,7 @@ fn branchOf(self: *const Checker, b: Sexp, i: lir.Expr.If, then: bool) lowered.E
 pub fn walkIfBinding(self: *Checker, node: Sexp, lir_if: lir.Expr.If, t: ?Tail) Error!Value {
     const then_b = ir.If.then(node);
     const else_b = ir.If.@"else"(node);
-    const base = try self.here();
+    const base = try beforeParts(self, &.{ then_b, else_b });
     const depth = self.scopes.items.len;
     // A failing part goes on to the `else`, or past the `if`.
     const cond = ir.If.cond(node);
@@ -3806,6 +3845,7 @@ pub fn walkIfBinding(self: *Checker, node: Sexp, lir_if: lir.Expr.If, t: ?Tail) 
     const past = live.ctlOf(node).exit;
     const fails = try walkConditionParts(self, cond_e, then_b, .{ .to = base, .resume_at = if (lir_if.@"else") |r| live.inOf(r) else past }, self.loop);
     var v1 = try walkTailPartE(self, branchOf(self, then_b, lir_if, true), t);
+    try self.endPart(base.vars);
     while (self.scopes.items.len > depth) v1 = try self.leaveScope(v1);
     const s1 = try self.leave(base, past);
     try self.apply(try joinAll(self, fails));
@@ -3894,7 +3934,7 @@ pub fn walkConditionPart(self: *Checker, ce: lowered.Expr, body: Sexp) Error!voi
 /// before it, which carried `ended`, holds nothing where it runs: a
 /// `none`, or a `Bool`.
 pub fn walkMayRun(self: *Checker, part: lowered.Expr, t: ?Tail, e: lowered.Expr, ended: Carried) Error!Value {
-    const base = try self.here();
+    const base = try beforeParts(self, &.{part.node});
     endCarried(self, ended);
     const v = try walkTailPartE(self, part, t);
     const s = try self.leave(base, live.ptOf(self, e));
@@ -4031,10 +4071,9 @@ pub fn walkMatch(self: *Checker, me: lowered.Expr) Error!Value {
         if (failed) |f| start = try self.join(start, f);
     }
     if (!outlived) if (subject.dropped) |l| try readsDropped(self, match, l);
-    // Without a catch-all arm, no arm may run, unless every arm leaves
-    // and sema found that they cover every value: nothing goes on then.
-    const all_leave = if (acc) |a| !a.reachable and self.sema.isExhaustive(match) else false;
-    if (!catch_all and !all_leave) acc = if (acc) |a| try self.join(a, start) else start;
+    // Without a catch-all arm, no arm may run, unless sema found that
+    // they cover every value.
+    if (!catch_all and !(acc != null and self.sema.isExhaustive(match))) acc = if (acc) |a| try self.join(a, start) else start;
     try self.apply(acc orelse start);
     if (self.flows.items[hold].loans.len > 0) try self.setFlow(hold, .{});
     // The value the match held ends with it.

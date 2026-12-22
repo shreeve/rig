@@ -879,6 +879,83 @@ pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!v
     try spread(self, root, true, false);
 }
 
+/// Whether `e` is a sigil written before a block `if`, `match`, or
+/// `loop` (`rig.Parser.Mark.block_sigil`).
+pub fn blockSigil(self: *const Checker, e: Sexp) bool {
+    const p = self.ctx.parser orelse return false;
+    return p.marked(.block_sigil, e);
+}
+
+/// `?J` of a block form `J` (`?match n`, `?if c`, `?loop`) is `J` with
+/// a `?` on each leaf (CORE §8), as though written so: each is viewed
+/// where it is, a value made there too, and `J` is checked. The
+/// statement is then checked again as `J` alone
+/// (`Checker.dropBlockSigils`), so the loan and keep checks, the
+/// ownership checker, and emit see the per-leaf program and no other.
+/// A check that is not the statement's own (a quiet one) only learns
+/// `J`'s type.
+pub fn synthBlockView(self: *Checker, e: Sexp) Error!TypeId {
+    const block = ir.Read.operand(e);
+    try spread(self, block, true, true);
+    if (self.rewrites_open > 0 and self.ctx.quiet == 0 and self.tentative == 0) try self.block_views.append(self.ctx.allocator, e.list.id);
+    const ty = try PatternCheck.synthExpr(self, block);
+    try spreadResults(self, block);
+    return ty;
+}
+
+/// `<J` and `!J` of a block form `J`, rejected: each changes its source,
+/// so it is written on each leaf a name holds, which the message names.
+pub fn rejectBlockSigil(self: *Checker, e: Sexp) Error!TypeId {
+    const a = self.ctx.arena.allocator();
+    const block = ir.get(e, .operand);
+    const sigil: u8 = if (e.isKind(.move)) '<' else '!';
+    const text = CallCheck.sourceText(self, block);
+    const head = std.mem.trimEnd(u8, text[0 .. std.mem.indexOfScalar(u8, text, '\n') orelse text.len], " :");
+    const part = if (block.isKind(.match)) "arm" else if (block.isKind(.@"if")) "branch" else "`break`";
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, block, &leaves);
+    var each: std.ArrayList([]const u8) = .empty;
+    next: for (leaves.items) |leaf| {
+        if (partKind(self, leaf) != .held) continue;
+        const shown = try a.print("`{c}{s}`", .{ sigil, CallCheck.sourceText(self, leaf) });
+        for (each.items) |seen| if (std.mem.eql(u8, seen, shown)) continue :next;
+        try each.append(a, shown);
+    }
+    const does = if (sigil == '<') "moves" else "changes";
+    const what = if (sigil == '<') "value" else "source";
+    if (each.items.len == 0) {
+        try self.errAt(e, "`{c}` before `{s}` {s} each {s}'s {s}, and none is a name's: drop the `{c}`", .{ sigil, head, does, part, what, sigil });
+    } else {
+        try self.errAt(e, "`{c}` before `{s}` {s} each {s}'s {s}: write it on each {s}, {s}", .{ sigil, head, does, part, what, part, try std.mem.join(a, " and ", each.items) });
+    }
+    try readsOf(self, block, PatternCheck.synthExpr);
+    return self.t().invalid_id;
+}
+
+/// `block`, whose sigil was rejected, checked (`check`) quietly, only for
+/// the names it reads, so none is reported as never read: what else it
+/// reports waits until the sigil is mended.
+pub fn readsOf(self: *Checker, block: Sexp, comptime check: anytype) Error!void {
+    var names: std.ArrayList(Use) = .empty;
+    defer names.deinit(self.ctx.allocator);
+    const before = self.ctx.symbols.items.len;
+    const m = FlowCheck.beginQuiet(self);
+    _ = try check(self, block);
+    try usesIn(self, block, before, &names);
+    _ = try FlowCheck.endQuiet(self, m);
+    for (names.items) |n| try self.ctx.recordName(n.leaf, n.sym);
+}
+
+const Use = struct { leaf: Sexp, sym: sema.SymbolId };
+
+/// Each name in `e` of a symbol declared before number `end`.
+fn usesIn(self: *Checker, e: Sexp, end: usize, out: *std.ArrayList(Use)) Error!void {
+    if (e == .src) {
+        if (self.ctx.symbolOf(e)) |sym| if (sym < end) try out.append(self.ctx.allocator, .{ .leaf = e, .sym = sym });
+    } else if (e == .list) for (e.items()) |c| try usesIn(self, c, end, out);
+}
+
 /// A branch given bare where a read view goes, `ln(a if c else b)` with
 /// `ln(s: ?String)`, is `ln(?a if c else ?b)`, as a bare name there is
 /// `ln(?a)`: each part is viewed for the call (a `?T` of a `T` that
@@ -1014,7 +1091,8 @@ pub fn meetsAsView(self: *Checker, node: Sexp) Error!bool {
 /// Whether the leaves of join `node` may meet as a read view: one may be
 /// a view (a `?x` or `!x`, text, a call, or a name or path from a name
 /// whose type is a view or not known yet), and another an owner (a value
-/// made there, or a name or path from a name whose type is not a view).
+/// made there, a name whose type is not a view, a path from a name but one
+/// of text, or a `!String`, which meets a `?String` as a `String` does).
 /// By the names' types alone, before the join is checked.
 fn mayMeet(self: *Checker, node: Sexp) Error!bool {
     const Leaves = struct {
@@ -1092,7 +1170,12 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
                         return;
                     }
                     switch (v.c.ctx.types.get(ty)) {
-                        .read_view, .write_view, .string_view, .static => v.view = true,
+                        .read_view, .write_view => |inner| {
+                            v.view = true;
+                            // A part of what it views may be an owner.
+                            if (e != .src or inner == v.c.t().string_id) v.owner = true;
+                        },
+                        .string_view, .static => v.view = true,
                         else => {
                             // A value that copies, and every part of it, meets nothing as a view.
                             if (sema.copies(v.c.ctx, ty) == .yes) return;
@@ -1114,14 +1197,17 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
 /// The `?` on each part of `root` (`distribute`): `written` when the
 /// program wrote it over the branch, so it counts as written there. The
 /// parts are the leaves the loan and keep checks see (`sema.eachYieldedLeaf`).
-/// With `made_alone`, they are viewed where only made ones are
-/// (`meetJoin`), too.
+/// With `made_alone`, the `?` is a block form's, which goes: they are
+/// viewed where only made ones are (`meetJoin`), too, and each `?` is as
+/// one written on its part (`Checker.writtenRead`).
 fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!void {
     const Parts = struct {
         c: *Checker,
         slots: std.ArrayList(*Sexp) = .empty,
         unwraps: std.ArrayList(Sexp) = .empty,
         held: bool = false,
+        /// The `?` is a block form's.
+        block: bool,
         pub fn join(v: *@This(), node: Sexp) Error!void {
             if (node.isKind(.@"??") or node.isKind(.propagate_none)) try v.unwraps.append(v.c.ctx.allocator, node);
         }
@@ -1133,7 +1219,7 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var parts: Parts = .{ .c = self };
+    var parts: Parts = .{ .c = self, .block = written and made_alone };
     defer parts.slots.deinit(self.ctx.allocator);
     defer parts.unwraps.deinit(self.ctx.allocator);
     var at = root;
@@ -1142,12 +1228,65 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
     if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
     for (parts.slots.items) |s| {
-        const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
+        var read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
         s.* = read;
+        // `?x.f()` is a `?` on `x`, a method's self, so a block's `?` is
+        // too; a module's or a type's function has none.
+        if (parts.block and !calledOnNoValue(self, chainHead(ir.Read.operand(read)))) {
+            s.* = try p.selfSigil(read);
+            read = chainHead(s.*);
+        }
         if (written) {
             try self.projected.put(self.ctx.allocator, read.list.id, {});
+            if (made_alone) try p.mark(.leaf_viewed, read);
         } else try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
     }
+}
+
+/// A block's `?` on each `e catch h` and `e!` that gives no view, whole,
+/// as `?(e catch h)` puts it: no `?` goes on the result it takes
+/// (`sema.spreadsTo`), so `spread` left it a value made there that nothing
+/// views. `block` was just checked, so each has its type. A
+/// method's `x.f()!` is not one: a `?` before it is on `x`.
+fn spreadResults(self: *Checker, block: Sexp) Error!void {
+    const Results = struct {
+        c: *Checker,
+        slots: std.ArrayList(*Sexp) = .empty,
+        pub fn whole(v: *@This(), e: Sexp) bool {
+            if (!e.isKind(.@"catch") and !e.isKind(.propagate)) return false;
+            const ty = v.c.ctx.typeOf(e) orelse return false;
+            if (v.c.isPoison(ty) or sema.givesView(v.c.ctx, ty)) return false;
+            if (e.isKind(.@"catch")) return true;
+            const call = ir.get(e, .value);
+            return !(call.isKind(.call) and ir.Call.callee(call).isKind(.member)) or calledOnNoValue(v.c, chainHead(call));
+        }
+        pub fn leaf(v: *@This(), s: *Sexp, _: ?sema.ValuePart.Via) Error!void {
+            if (v.whole(s.*)) try v.slots.append(v.c.ctx.allocator, s);
+        }
+    };
+    var results: Results = .{ .c = self };
+    defer results.slots.deinit(self.ctx.allocator);
+    var at = block;
+    try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &results);
+    const p = self.ctx.parser orelse return;
+    for (results.slots.items) |s| {
+        const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
+        s.* = read;
+        try self.projected.put(self.ctx.allocator, read.list.id, {});
+        try p.mark(.leaf_viewed, read);
+    }
+}
+
+/// What a chain of calls and paths starts at: `x` of `x.f().name`, the
+/// `(read x)` of `(?x).f().name` (`Parser.selfSigil`'s), or `e` itself.
+fn chainHead(e: Sexp) Sexp {
+    var at = e;
+    while (true) at = switch (at.kind() orelse return at) {
+        .propagate, .propagate_none => ir.get(at, .value),
+        .member, .index, .inst => ir.get(at, .object),
+        .call => ir.Call.callee(at),
+        else => return at,
+    };
 }
 
 /// The value that is one of its parts (`a if c else b`, a `match`, and
@@ -1192,12 +1331,34 @@ fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
         .branches => return .keep,
         .place, .part_of_made => {},
     }
-    const root = sema.pathRoot(part);
-    if (self.ctx.symbolOf(root)) |sym| switch (self.ctx.symbols.items[sym].kind) {
-        .type_alias, .generic_type, .nominal_type, .module, .api, .function, .@"extern" => return .keep,
-        else => {},
-    };
+    if (namesNoValue(self, sema.pathRoot(part))) return .keep;
     return .held;
+}
+
+/// Whether `head`, what a chain of calls starts at, is a module or a type
+/// (`P.of(x)`), a built-in one too, not a value. Not checked yet, a name
+/// is looked up as its check would.
+fn calledOnNoValue(self: *Checker, head: Sexp) bool {
+    if (head != .src) return false;
+    const text = self.text(head);
+    if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text)) return false;
+    if (self.ctx.symbolOf(head) != null) return namesNoValue(self, head);
+    const sym = CallCheck.lookupQuiet(self, head) orelse return true;
+    return kindNamesNoValue(self.ctx.symbols.items[sym].kind);
+}
+
+/// Whether `root`, the name a path starts at, is a module's, a type's, or
+/// a function's, no value's.
+fn namesNoValue(self: *Checker, root: Sexp) bool {
+    const sym = self.ctx.symbolOf(root) orelse return false;
+    return kindNamesNoValue(self.ctx.symbols.items[sym].kind);
+}
+
+fn kindNamesNoValue(kind: sema.SymbolKind) bool {
+    return switch (kind) {
+        .type_alias, .generic_type, .nominal_type, .module, .api, .function, .@"extern" => true,
+        else => false,
+    };
 }
 
 /// Whether `leaf`, a value a branch may give, is a read view already

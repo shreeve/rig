@@ -96,7 +96,15 @@ host.
   parsing stays red. An old program that this tree no longer generates,
   or generates with another text, is red unless
   `tools/release/proj/gone` lists it with a reason; a line there that no
-  longer applies is red too.
+  longer applies is red too. So is a corpus row whose class of error
+  changed (`OWN`, what it views goes too soon, or `MARK`, any other
+  error), unless `tools/release/proj/changed` lists it with both classes,
+  a reason, and this release's whole answer (each error's line and
+  message). A views-full program whose findings changed is red too,
+  unless a `views` line there lists it with both sides' classes, a
+  reason, and this release's findings. A program that either release
+  accepts can't be listed, nor can a safety finding, a family, or a
+  program that is new.
 
 ## 3. Merge and tag
 

@@ -338,7 +338,9 @@ each way of reaching the owner or making a value in the header, each
 part of the name, each way of keeping it, each next step), `twins.py`
 (the same body as a header's name and as a `v: ?R` parameter, which
 must agree), `loops.py` (loops over a part or a slice of a held view),
-and `traps.py` (hand-written traps). `filter.txt` freezes what the
+`maybe.py` (the temporaries of a part of a statement that runs on some
+paths only, each part in each kind of statement, with a verdict from
+CORE §3), and `traps.py` (hand-written traps). `filter.txt` freezes what the
 review asked a base compiler (934b7f0f1): the families it rejects for
 a reason the rule does not lift, which are dropped, the REF placements
 it settles, and its verdicts where the judge reads them, so no run
@@ -369,10 +371,10 @@ changes with review.
 The core runs a sample, in shards (`check-views.1`, `check-views.2`: Swarm starts
 jobs in the order of their ids, and these run over a minute): every trap,
 then the fewest families that show every feature (each header, depth,
-source, part, keep, next step, and part of a loop: 290), then those
+source, part, keep, next step, and part of a loop or of a `maybe.py` program: 369), then those
 that show the most new pairs of them, a `part.*` family always with its
 `parm.*` twin, and ten families whose header and keep placements must
-agree (`PINNED`): 1,322 programs, of which the traps, those ten, and the
+agree (`PINNED`): 1,464 programs, of which the traps, those ten, and the
 families that show every feature, 365 accepted, are built and run, for
 about 30 CPU seconds (burst, with the build store warm).
 `views-full`, in `all` and not in the core, runs every program in 256

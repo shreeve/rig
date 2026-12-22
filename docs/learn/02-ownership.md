@@ -667,9 +667,9 @@ To copy the value out instead, drop the `?`s: `k = oi ?? 0`. A literal
 is constant data that never changes or drops, so `?0` views a constant
 and limits nothing.
 
-A block `if`, a `match`, and a loop have no one place for the `?`, so
-it goes on each branch, where the value is given (`break ?x` in a
-loop). Kept bare, the message says so:
+A block `if`, a `match`, and a loop take the mark before the keyword:
+`?match n` is a `?` on each branch, and `+match n` a `+` on each. Kept
+bare, the message says so:
 
 ```rig reject
 obj Person
@@ -686,10 +686,11 @@ sub main()
 ```
 
 ```error
-`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it
+`match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it
 ```
 
-With `2 => ?a` and `_ => ?b`, it prints `Al`.
+With `k = ?match n`, it prints `Al`, as it does with `2 => ?a` and
+`_ => ?b`.
 
 `e?` is a join too: it gives the value inside, or returns `none` from
 the function, and a return is no branch. So `?(o?).name` views the name
@@ -867,7 +868,8 @@ a view of `w` is kept here, so it is written `?w`
 With `?w` in place of `w`, it prints `dflt`.
 
 In short: a join is marked as its branches are. Use it bare; write one
-`?` to keep a view, `+` to clone; write `<` or `!` on each branch.
+`?` to keep a view, `+` to clone, before the keyword of a block; write
+`<` or `!` on each branch.
 [CORE §3](../CORE.md#3-temporaries) states the rule.
 
 ## Closures and their captures

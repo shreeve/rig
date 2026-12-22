@@ -1431,10 +1431,19 @@ a block or closure it holds, of a header, of a `while` step, or of a
 `match` arm's body (`sema.isArmBody`), each a statement of its own.
 Emit declares a slot for each where the statement starts
 (`emitTempSlots`), and the ownership checker holds each in a hidden
-var for the statement: one a handler makes, in a var made before the
-scope it opens for its name (`holdPartTemps`), so a view of it is
-checked against the statement's end, where it is dropped, not the
-handler's. An arm is a block of one statement: `pat => s` is `pat =>`
+var for the statement. A part that runs on some paths only (the right
+side of `and`, `or`, or `??`, a branch, a handler) has the vars of all
+its temporaries made before any path runs, and before the scope it opens
+for a name (`transfer.beforeParts`): the state a path leaves with says
+nothing of a var made on it, so what such a temporary holds would be
+lost where the path joins the others, and its `drop` body, which runs
+where the statement ends, could read what has moved or been dropped.
+So its var is older than the part, and a name the part binds ends
+before it. A var's number then says where it is dropped, never when it
+was given its value (`Var.value_made`). A self-check build stops at a
+temporary that ends with a part (`Checker.endPart`), at a view lost where
+a path is left (`Checker.rewind`), and at a write view of a temporary
+that holds no loan on it (`writeViewTemp`). An arm is a block of one statement: `pat => s` is `pat =>`
 with the block `s` below it, so `.has(x) => f(?mk(?x))` is `.has(x)`,
 `_t = mk(?x)`, `f(?_t)`, `<_t`, with `_t` dropped where the arm ends,
 inside the scope of `x` (emit's slot is the prong's, `emitBodyWith` or
@@ -1562,6 +1571,25 @@ asks it, and nothing else decides it:
   copies the view it takes, so it is read as a value; a function's
   result (`isReturnLeaf`) hands its views to the caller and is not
   asked.
+
+A sigil before a block form (`?match n`, `+if c`, `?loop`, and the
+rejected `<` and `!`) parses as the sigil over the block, and the parser
+marks the node (`Mark.block_sigil`). `Projection.synthBlockView` puts the
+`?` on each leaf and records the node in `Checker.block_views`;
+`checkUnderMark` takes the statement's check back, puts the block where
+`?block` stood (`Checker.dropBlockSigils`, which marks it `block_viewed`
+for the messages), and checks the statement again. So the loan and keep
+checks, the ownership checker, and emit see the program with a `?` on
+each leaf and no other, and `src/lower.zig` panics on a sigil left over a
+block. The `?` put on a leaf has none in the source, so it is marked
+(`Mark.leaf_viewed`) and counts as written (`Checker.writtenRead`): a name
+bound to the block holds the view of a number too. Before a method call
+it goes on the self, as `?x.f()` does (`Parser.selfSigil`), but for a
+module's or a type's function, which has none.
+`+` before a block goes the way of any `+` over a join
+(`ViewCheck.cloneEachLeaf`, `Checker.spreadClones`).
+`Projection.rejectBlockSigil` rejects `<` and `!` and names each leaf to
+write it on.
 
 So the header deciders never see a view of a branch of places, and a
 viewed subject is viewed in place, so its plain parts are not copied out

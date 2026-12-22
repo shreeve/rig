@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The generated ownership tests: every program test/views/gen.py and
 test/views/traps.py write, each with the verdict the header-names rule
-gives it, held to that verdict and to test/views/known.txt.
+gives it, and test/views/maybe.py, with CORE's on a statement's
+temporaries, held to that verdict and to test/views/known.txt.
 
     test/views/views.py                      # the sample, every step, one shard
     test/views/views.py --set full           # every program (by hand: hours of CPU)
@@ -75,7 +76,7 @@ a class 2 line is a missing mark.
 
 The sample (`--set sample`, the core's `views.N` jobs) is every trap,
 then the fewest families that show every feature of a family (header,
-depth, source, part, keep, next step, and a loop's parts), then those
+depth, source, part, keep, next step, and a loop's or a `maybe`'s parts), then those
 that show the most new pairs of features, up to SAMPLE programs, a
 `part.*` family always with its `parm.*` twin; the traps and the
 families that show every feature are also built and run. The full set
@@ -113,7 +114,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 WORK = os.environ.get("RIG_VIEWS_DIR") or os.path.join(ROOT, ".zig-cache", "rig-tests", "views")
 KNOWN = os.path.join(HERE, "known.txt")
 FILTER = os.path.join(HERE, "filter.txt")
-GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "filter.txt"]
+GENERATORS = ["gen.py", "twins.py", "loops.py", "traps.py", "maybe.py", "filter.txt"]
 
 
 # The sources gen.py reaches an owner through a read view by.
@@ -152,7 +153,7 @@ def changed(c, r=None):
     return None
 
 # The sample: about this many programs besides the traps checked (pick).
-SAMPLE = 800
+SAMPLE = 920
 # Families the sample always has, and runs: header and keep placements
 # that must agree, which a generator once got wrong (`match pass_xs(?xs)[0]`).
 PINNED = ["mx:call:self:new:none", "mx:call:self:new:chg", "pn:cview:self:new:none", "pn:cview:self:psh:chg", "pn:call:self:stf:none",
@@ -236,10 +237,11 @@ def shard_key(r):
 
 def features(fam):
     """A family's features, for the sample's cover: its headers, depth,
-    source, part, keep, and next step (a loop's: each of its parts)."""
+    source, part, keep, and next step (a loop's or a `maybe`'s: each of its
+    parts)."""
     head, _, rest = fam.partition(":")
-    if fam.startswith("loop:"):
-        return [("loop", i, v) for i, v in enumerate(rest.split(":"))]
+    if head in ("loop", "maybe"):
+        return [(head, i, v) for i, v in enumerate(rest.split(":"))]
     lv = head.split("/")
     return [("h", lv[-1]), ("o", lv[0]), ("d", len(lv))] + [(k, v) for k, v in zip("spkn", rest.split(":"))]
 
@@ -311,8 +313,8 @@ def prepare():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not os.path.exists(sample_path):
             sys.path.insert(0, HERE)
-            import gen, traps
-            rows = settled(gen.programs()) + [dict(r, bv=None) for r in traps.rows()]
+            import gen, maybe, traps
+            rows = settled(gen.programs()) + [dict(r, bv=None) for r in traps.rows() + maybe.rows()]
             sys.path.remove(HERE)
             for f in os.listdir(WORK):
                 if re.match(r"(rows|sample)-[0-9a-f]{16}\.txt", f):
@@ -476,8 +478,20 @@ def build_and_run(args, srcs, mode, tmp):
                     res[name[f]] = [p.returncode, p.stdout[:2000], p.stderr[:1200]]
                 except subprocess.TimeoutExpired:
                     res[name[f]] = ["TIMEOUT", "", ""]
+        # A program a pack cannot hold (its errors carry fields) is built
+        # and run alone; any other reason to leave one out is a finding.
         for c in cases:
-            res.setdefault(name[c], ["BUILD", "", "the pack left it out"])
+            if name[c] in res:
+                continue
+            why = [l for l in r.stderr.split("\n") if os.sep + os.path.relpath(c, d) + ":" in l]
+            if not any("built alone" in l for l in why):
+                res[name[c]] = ["BUILD", "", "the pack left it out: " + "; ".join(why)[:600]]
+                continue
+            try:
+                p = subprocess.run([args.rig, "run"] + (["--release"] if mode == "rel" else []) + [c], capture_output=True, text=True, timeout=600, env=env, errors="replace", stdin=subprocess.DEVNULL)
+                res[name[c]] = [p.returncode, p.stdout[:2000], p.stderr[:1200]]
+            except subprocess.TimeoutExpired:
+                res[name[c]] = ["TIMEOUT", "", ""]
         shutil.rmtree(d, ignore_errors=True)
     return res
 

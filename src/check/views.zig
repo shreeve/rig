@@ -612,6 +612,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
 /// (`rejectMadeParts`); the ownership checker decides the rest.
 pub fn synthMove(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Move.operand(e);
+    if (Projection.blockSigil(self, e)) return Projection.rejectBlockSigil(self, e);
     // A join one of whose leaves is a view gives no value `<` can take
     // (`<` stays on each leaf): a view cannot give up what it views.
     if (Projection.spreads(operand) and self.ctx.quiet == 0 and self.tentative == 0 and try Projection.meetsAsView(self, operand)) {
@@ -916,13 +917,42 @@ pub fn synthWeak(self: *Checker, e: Sexp) Error!TypeId {
 pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Clone.operand(e);
     if (try rejectSharedTemporary(self, operand)) return self.t().invalid_id;
-    if (!spreadsClone(self, e, operand)) return cloneOf(self, e, operand, try synthReadTemp(self, operand));
+    const spreads = spreadsClone(self, e, operand);
     // `+` over a join is `+` on each leaf: checked whole first, so a
     // `+` no leaf may take is reported as written, over the join.
     const before = self.ctx.diagnostics.items.len;
-    const ty = try cloneOf(self, e, operand, try synthReadTemp(self, operand));
-    if (!diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
+    const inner = try synthReadTemp(self, operand);
+    if (Projection.blockSigil(self, e) and try blockCloneFails(self, operand, inner)) return self.t().invalid_id;
+    const ty = try cloneOf(self, e, operand, inner);
+    if (spreads and !diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
     return ty;
+}
+
+/// Whether `+` over block form `block` (`+match n`), a `ty`, clones a value
+/// that has no clone: reported on each leaf, where the `+` would be written.
+fn blockCloneFails(self: *Checker, block: Sexp, ty: TypeId) Error!bool {
+    if (self.isPoison(ty)) return true;
+    if (sema.cloneable(self.ctx, ty) != .no) return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, block, &leaves);
+    const before = self.ctx.diagnostics.items.len;
+    // `?match n` views each where every value is a place's or a view.
+    const text = CallCheck.sourceText(self, block);
+    const head: ?[]const u8 = for (leaves.items) |l| {
+        const leaf = if (self.madeRead(l)) ir.Read.operand(l) else l;
+        switch (hands(self, leaf).kind) {
+            .place, .view, .jump => {},
+            else => break null,
+        }
+    } else std.mem.trimEnd(u8, text[0 .. std.mem.indexOfScalar(u8, text, '\n') orelse text.len], " :");
+    for (leaves.items) |l| {
+        const leaf = if (self.madeRead(l)) ir.Read.operand(l) else l;
+        const leaf_ty = self.ctx.typeOf(leaf) orelse continue;
+        if (hands(self, leaf).kind == .jump or NeverCheck.callsNever(self, leaf)) continue;
+        _ = try cloneOfLeaf(self, leaf, leaf, leaf_ty, head);
+    }
+    return diag.hasErrorsIn(self.ctx.diagnostics.items[before..]);
 }
 
 /// Whether `+operand`, `e`, may be a `+` over a join written again with
@@ -1020,20 +1050,27 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
         slots: std.ArrayList(*Sexp) = .empty,
         /// Literals behind a `?` the check put on them.
         bare: std.ArrayList(*Sexp) = .empty,
-        whole: bool = false,
+        stays: bool = false,
+        /// The `+` is a block form's, which goes on a fallback whole,
+        /// `+(o ?? d)`, as one written there does: it is spread over that,
+        /// or stays whole there, when it is checked again.
+        block: bool,
+        pub fn whole(v: *@This(), _: Sexp) bool {
+            return v.block;
+        }
         pub fn leaf(v: *@This(), s: *Sexp, via: ?sema.ValuePart.Via) Error!void {
-            if (v.whole) return;
+            if (v.stays) return;
             // A path goes only on a branch's own value, not on an operand
             // `??` unwraps or a result `catch` takes.
             if (!sema.spreadsTo(via) or (v.path and via != .tail)) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             const l = s.*;
             // `+(!a if c else !b).e` stays whole: `+(!a).e` on a leaf
             // would put the view on the path's base.
             if (v.part and (l.isKind(.read) or l.isKind(.write)) and !v.c.madeRead(l)) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             // A `?` the check put on a leaf (`Checker.madeRead`).
@@ -1047,7 +1084,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
                 // where they are (`Projection.textOfItsOwn`).
                 if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text) or std.mem.eql(u8, text, "none")) {
                     // A path from a literal stays on the whole join.
-                    if (v.path) v.whole = true;
+                    if (v.path) v.stays = true;
                     // Bare, as written beside the `+`s (`?"lit"` is a view).
                     if (v.c.madeRead(l)) try v.bare.append(v.c.ctx.allocator, s);
                     return;
@@ -1057,7 +1094,7 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             const kind = hands(v.c, at).kind;
             if (kind == .jump) return;
             const ty = v.c.ctx.typeOf(l) orelse {
-                v.whole = true;
+                v.stays = true;
                 return;
             };
             // An optional or result of a view (`m.get(k)`), read in place
@@ -1069,20 +1106,22 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             };
             // A made value holding views (h18c): its clone is a temporary's
             // view either way, rejected as the whole is, with its message.
-            const made_views = kind != .place and kind != .view and sema.mayHoldView(v.c.ctx, value);
+            // A call that gives a `?String` is no value holding views: it is
+            // one, and its clone is a `String` (`cloneOf`).
+            const made_views = kind != .place and kind != .view and value != v.c.t().string_view_id and sema.mayHoldView(v.c.ctx, value);
             if (v.c.isPoison(ty) or made_views or (wrapped and sema.givesView(v.c.ctx, value))) {
-                v.whole = true;
+                v.stays = true;
                 return;
             }
             try v.slots.append(v.c.ctx.allocator, s);
         }
     };
-    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join) };
+    var leaves: Leaves = .{ .c = self, .path = join.list.ptr != operand.list.ptr, .part = joinPart(self, operand, join), .block = Projection.blockSigil(self, e) };
     defer leaves.slots.deinit(self.ctx.allocator);
     defer leaves.bare.deinit(self.ctx.allocator);
     var at = join;
     try sema.eachYieldedLeaf(self.ctx.allocator, self.ctx.source, &at, null, &leaves);
-    if (leaves.whole or leaves.slots.items.len == 0) return;
+    if (leaves.stays or leaves.slots.items.len == 0) return;
     // A form that gives no part of itself (a loop with no `break` value).
     for (leaves.slots.items) |s| if (s == &at) return;
     const slots = try self.ctx.arena.allocator().dupe(*Sexp, leaves.slots.items);
@@ -1172,6 +1211,14 @@ fn oneLine(self: *Checker, text: []const u8) Error![]const u8 {
 /// `+operand`, the clone `e`, of type `inner`: the clone of the value it
 /// reads.
 fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
+    return cloneOfLeaf(self, e, operand, inner, null);
+}
+
+/// `cloneOf`, of a leaf of a block whose `+` is written before it
+/// (`+match n`): `block` is the block's first line where a `?` there views
+/// each leaf, which a value with no clone is told instead of a fix on the
+/// one leaf, whose `+` is not written there.
+fn cloneOfLeaf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId, block: ?[]const u8) Error!TypeId {
     if (self.isPoison(inner)) return inner;
     // A `![]T` reaches elements it does not own; a copy of the view
     // would be a second path to them.
@@ -1237,7 +1284,9 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
                 .{ "a value with a `drop` body, or holding a Signal or a write view, has no clone", true };
             const viewed = why[1];
             const n = if (what == value) moveName(self, operand, inner) else null;
-            if (n) |name| {
+            if (viewed and block != null) {
+                try self.errAt(operand, "`{s}` cannot clone a `{s}`: {s}; write `?{s}` to view each", .{ plus, shown, why[0], block.? });
+            } else if (n) |name| {
                 if (viewed)
                     try self.errAt(operand, "`{s}` cannot clone a `{s}`: {s}; move it with `<{s}`, or pass a view of it", .{ plus, shown, why[0], name })
                 else
@@ -1950,10 +1999,17 @@ pub fn isSelfSigil(self: *Checker, node: Sexp) bool {
     return p.marked(.self_sigil, node);
 }
 
+/// Whether `recv`'s `?` is one a `?` before a block (`?match n`) put on
+/// a leaf's self, which the source does not write there.
+fn blockSelf(self: *const Checker, recv: Sexp) bool {
+    return recv.isKind(.read) and self.madeRead(recv) and self.writtenRead(recv);
+}
+
 /// `?p.m(...)`, `!p.m(...)`, or `<p.m(...)` where `m` takes no
 /// self the sigil could apply to.
 pub fn misplacedSigil(self: *Checker, recv: Sexp, method: []const u8, why: []const u8) Error!void {
-    try self.errAt(recv, "`{s}` {s}; remove the `{s}`", .{ method, why, CompatCheck.sigilText(recv) });
+    const which = if (blockSelf(self, recv)) " before the block" else "";
+    try self.errAt(recv, "`{s}` {s}; remove the `{s}`{s}", .{ method, why, CompatCheck.sigilText(recv), which });
 }
 
 /// `!p.f(...)` or `<p.f[i](...)`, where `f` is a field holding
@@ -1988,6 +2044,10 @@ pub fn checkSelfSigil(self: *Checker, recv: Sexp, mode: SelfMode, returns: TypeI
     const name = diag.textOf(self.ctx.source, at);
     if (recv.isKind(.read)) {
         if (mode == .read) return false;
+        if (blockSelf(self, recv)) {
+            try self.errAt(recv, "`{s}` {s} `self`, which the `?` before the block only reads: remove that `?`", .{ method, if (mode == .write) "writes" else "consumes" });
+            return true;
+        }
         const hint = if (returns == self.t().void_id) "" else try self.ctx.arena.allocator().print("; to make a view of the call's result, write `?({s})`", .{try FlowCheck.callWith(self, recv, name, method)});
         if (mode == .write) {
             try self.errAt(recv, "`{s}` writes `self`: write `{s}`{s}", .{ method, try FlowCheck.writeCallText(self, recv, method, returns), hint });

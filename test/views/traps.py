@@ -399,6 +399,15 @@ for m in ('-', '?'):
 t('uaf_ok_use', 'OK', F + 'sub main()\n  t = mk()\n  print(passi(mki()).nam())\n  print(first(mkrs(?t)).inn.nam())\n  print(first(mkrs(?t)).m.get(1) ?? "none")\n  print(pass(mkr(?t)).name, first(mkrs(?t)).ins[0].name)\n')
 t('uaf_ok_hv', 'OK', F + 'sub main()\n  t = mk()\n  k = first(mkrs(?t)).hv\n  print(k)\n')
 t('uaf_ok_named', 'OK', F + 'sub main()\n  t = mk()\n  rs = mkrs(?t)\n  k = first(?rs).inn.nam()\n  j = first(?rs).m.get(1) ?? "none"\n  r = mkr(?t)\n  i = pass(?r).inn.nam()\n  for x in pass(?r).xs\n    i = x\n  print(k, j, i, pass(?r).name)\n')
+# 19. 0.7.6 PR C, `?match` (the soundness panel's traps): the leaf walk (a `break` in a `?match` arm is a jump for
+# it and a leaf of the loop around it, never viewed) and a double view (a leaf already `?t`, a nested `?match`, and
+# `?match ?r`: no leaf viewed twice); with each, the owner changed while the kept view is used
+L = 't = mk()\nu = mk()\nn = 1\n'
+t('pc_leaf', 'OK', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break +u\n  print(k)\n  n += 1\nclr(!u)\nprint(x)')
+t('pc_leaf_own', 'OWN', L + 'x = loop\n  k = ?match n\n    1 => t\n    _ => break ?u\n  print(k)\n  n += 1\nclr(!u)\nprint(x)', 'clr(!u)')
+t('pc_double', 'OK', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nprint(k)')
+t('pc_double_own', 'OWN', L + 'k = ?match n\n  1 => ?t\n  _ => ?match n + 1\n    2 => u\n    _ => ?t\nclr(!t)\nprint(k)', 'clr(!t)')
+t('pc_double_sub', 'OK', 't = mk()\ntok = Tok.name(s: mk())\nk = ?match ?tok\n  .name(s) => s\n  _ => t\nprint(k)')
 def rows():
     """Every trap, in gen.py's row shape."""
     return list(T)

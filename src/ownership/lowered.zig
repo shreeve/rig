@@ -40,6 +40,9 @@ pub const Body = struct {
     /// The checker var the walk made last for each hidden var, by LIR
     /// var (`noteMade`); empty until it makes one.
     made: []state.VarId = &.{},
+    /// The var of each statement temporary of it, with a slot (`.temp`)
+    /// or none (`.zig_temp`), by its node's key.
+    temps: sema.FastMap(u64, lir.VarId) = .empty,
     /// Its points in the order they run, built where liveness is first
     /// asked (`live.Flow`), in `arena`, which lives while the walk does.
     flow: ?*live.Flow = null,
@@ -125,6 +128,13 @@ pub fn madeOf(self: *const Checker, lv: lir.VarId) ?state.VarId {
     return if (id == none or id >= self.vars.items.len) null else id;
 }
 
+/// Whether checker var `id` is the one the walk made for a hidden var of
+/// lowering's, which its region ends (`endsOf`).
+pub fn hasRegion(self: *const Checker, id: state.VarId) bool {
+    const b = self.lir_body orelse return false;
+    return std.mem.findScalar(state.VarId, b.made, id) != null;
+}
+
 /// The checker vars made since var `mark` for the hidden vars region `r`
 /// declares, newest first, that are still held: those a call holds
 /// (`call`), or a statement's. Leaving `r` ends them, so none is made
@@ -138,9 +148,19 @@ pub fn endsOf(self: *Checker, r: ?lir.RegionId, mark: state.VarId, call: bool) E
     if (n == 0) return &.{};
     const out = try bodyArena(self, b).alloc(state.VarId, n);
     var i = decls.len;
+    var newer: ?state.VarId = null;
     while (i > 0) {
         i -= 1;
         if (endsHere(self, b, decls[i], mark, call)) |id| {
+            // The order of the vars is the order of the slots emit
+            // declares: of two temporaries the younger var is dropped
+            // first, also where an exit leaves the statement early
+            // (`exits.checkDropOrder`). One with no slot (`zig_temp`)
+            // drops nothing.
+            if (self_check and b.f.vars.items[decls[i]].name.hidden == .temp) {
+                if (newer) |x| if (id >= x) std.debug.panic("internal error: `{s}` is dropped before `{s}`, but its var is the older", .{ self.vars.items[x].name, self.vars.items[id].name });
+                newer = id;
+            }
             n -= 1;
             out[out.len - 1 - n] = id;
             b.made[decls[i]] = none;
@@ -153,10 +173,13 @@ pub fn endsOf(self: *Checker, r: ?lir.RegionId, mark: state.VarId, call: bool) E
 /// held: by a call (`call`), or not.
 fn endsHere(self: *const Checker, b: *const Body, lv: lir.VarId, mark: state.VarId, call: bool) ?state.VarId {
     const id = b.made[lv];
-    if (id == none or id < mark or id >= self.vars.items.len) return null;
+    if (id == none or id >= self.vars.items.len) return null;
     const v = &self.vars.items[id];
     if (v.kind != .hidden or v.call_held != call or v.decl != notes.startOf(self, b.f.vars.items[lv].node)) return null;
-    return id;
+    if (id >= mark) return id;
+    // A region is walked whole after its mark is taken: its var is no older.
+    if (self_check) std.debug.panic("internal error: `{s}` is older than the code that ends it", .{v.name});
+    return null;
 }
 
 /// The checker vars made since `mark` that end where expression `e`
@@ -274,7 +297,7 @@ pub fn blockOf(self: *const Checker, e: Expr) ?lir.RegionId {
         if (reg.kind == .block and (r == e.r or sema.decisionKeyOf(reg.node) == key)) return r;
         if (lastRegion(reg.steps.items)) |sub| {
             r = sub;
-        } else switch (b.f.exprs.items[reg.value orelse return null]) {
+        } else switch (b.f.exprs.items[under(b, reg.value orelse return null)]) {
             .block => |sub| r = sub,
             else => return null,
         }
@@ -541,6 +564,11 @@ pub fn enter(self: *Checker, root: Sexp) Error!*Body {
     const a = if (root.isKind(.module)) self.const_arena_state.allocator() else self.fn_arena_state.allocator();
     const out = try a.create(Body);
     out.* = .{ .f = f, .arena = a, .outer = self.lir_body, .outer_point = self.point };
+    for (f.vars.items, 0..) |*v, i| {
+        if (v.name != .hidden or (v.name.hidden != .temp and v.name.hidden != .zig_temp)) continue;
+        const slot = try out.temps.getOrPut(a, sema.decisionKeyOf(v.node) orelse continue);
+        if (!slot.found_existing or v.name.hidden == .temp) slot.value_ptr.* = @intCast(i);
+    }
     for (f.regions.items) |r| {
         if (r.kind == .call) if (sema.decisionKeyOf(r.node)) |key| try out.calls.put(a, key, {});
         for (r.steps.items) |s| switch (s) {

@@ -97,7 +97,7 @@ fail "alias generic with resource arg", "12:5: `h` owns a `Holder[*Wrap]`, which
   g = h
   print(g.value.n)
 
-fail "alias if expr", "`if true` may give `rc`: write `?rc` to view it, or `+rc` to clone it"
+fail "alias if expr", "`if true` may give `rc`: write `?if true` to view it or `+if true` to clone it"
   # A shared handle chosen by an if-expression is still a bare copy of
   # the handle: each branch must write `<rc` or `+rc`.
 
@@ -111,7 +111,7 @@ fail "alias if expr", "`if true` may give `rc`: write `?rc` to view it, or `+rc`
     rc
   print(x.payload)
 
-fail "alias match expr", "`match n` may give `rc`: write `?rc` to view it, or `+rc` to clone it"
+fail "alias match expr", "`match n` may give `rc`: write `?match n` to view it or `+match n` to clone it"
   # A shared handle chosen by a match expression is still a bare copy of
   # the handle: each arm must write `<rc` or `+rc`.
 

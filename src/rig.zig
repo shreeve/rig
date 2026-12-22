@@ -1339,6 +1339,7 @@ pub const Lexer = struct {
         self_dot,
         dollar_detached,
         dollar_stray,
+        label_sigil,
         label_keyword,
         label_decl,
         label_touch,
@@ -1429,6 +1430,7 @@ pub const Lexer = struct {
                 .slash_comment => "comments start with `#`; Rig has no `//` or `/* */` comments",
                 .self_dot => "a member of self is written `@name`, the name touching the `@`",
                 .dollar_detached => "`$` touches the name after it: a builtin call is written `$size(T)`, a label `$outer:` (`break $outer`)",
+                .label_sigil => "a labeled `loop` takes a sigil only after `=` or `return`: as a function's last value, put `return` before the sigil, or leave the sigil out and put it on each value a `break` gives",
                 .dollar_stray => "`$name` is a builtin call, `$size(T)`, with the name touching its `(`, or a label: `$outer:` where a statement starts, and `break $outer` or `continue $outer`",
                 .label_keyword => "a keyword is not a label name",
                 .label_decl => "a label is declared with a `:` touching its name: `$outer: for ...`, or `$outer:` on a line of its own over the block it names",
@@ -2346,8 +2348,12 @@ pub const Lexer = struct {
         const jump = isLabelJump(self.last_cat);
         // A `loop` a binding or `return` takes may be labeled:
         // `r = $found: loop`.
+        const loop = after.cat == .colon and touches and probe.next().cat == .loop;
         const value_loop = switch (self.last_cat) {
-            .assign, .@"return" => after.cat == .colon and touches and probe.next().cat == .loop,
+            .assign, .@"return" => loop,
+            // After a sigil: `k = ?$out: loop`, `k = +$out: loop`
+            // (`<` and `!` are rejected, `Parser.sigilLabeled`).
+            .question, .plus, .lt, .not_sym => if (!loop) false else if (self.last2_cat == .assign or self.last2_cat == .@"return") true else return .{ .err = .label_sigil },
             else => false,
         };
         if (!jump and !value_loop and !self.labelStart()) return .{ .err = .dollar_stray };
@@ -4002,6 +4008,19 @@ pub const Parser = struct {
         /// place is read in place (a clone, a comparison, a hash), emit
         /// writes the bare place's code (`isProjected`).
         projected,
+        /// A sigil before a block `if`, `match`, or `loop` (rig.grammar's
+        /// `bform`), not over a join in parentheses: `?` and `+` go on
+        /// each of its leaves (`Checker.dropBlockSigils`,
+        /// `Checker.spreadClones`), and `<` and `!` are rejected.
+        block_sigil,
+        /// A block form that had a `?` before it, now on each leaf
+        /// (`Checker.dropBlockSigils`): a message says it was written.
+        block_viewed,
+        /// A `(read leaf)` the `?` before a block form put on one of its
+        /// leaves (`Projection.synthBlockView`): it counts as written
+        /// there (`Checker.writtenRead`), so a leaf that copies is kept
+        /// as a view too.
+        leaf_viewed,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -4018,8 +4037,13 @@ pub const Parser = struct {
 
     /// Whether `node` has mark `m`.
     pub fn marked(self: *const Parser, m: Mark, node: Sexp) bool {
+        return node == .list and self.markedId(m, node.list.id);
+    }
+
+    /// `marked`, of the node whose id is `id`.
+    pub fn markedId(self: *const Parser, m: Mark, id: parser.NodeId) bool {
         const bits = self.marks.getPtrConst(m);
-        return node == .list and node.list.id < bits.bit_length and bits.isSet(node.list.id);
+        return id < bits.bit_length and bits.isSet(id);
     }
 
     pub fn init(alloc: std.mem.Allocator, source: []const u8) Parser {
@@ -5359,9 +5383,18 @@ pub const Parser = struct {
             // `+` over a join, or over a path from an `if` or a `match`, is
             // written with a `+` on each leaf once the leaves' types are
             // known (`Checker.spreadClones`).
-            .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
-                self.rewritable += 1;
+            .clone => {
+                if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) try self.mark(.block_sigil, sexp);
+                if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
+                    self.rewritable += 1;
+                }
             },
+            // `?` before a block form is written on each leaf, and goes.
+            .read => if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) {
+                self.rewritable += 1;
+                try self.mark(.block_sigil, sexp);
+            },
+            .move, .write => if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) try self.mark(.block_sigil, sexp),
             // A `for` with two names over an iterator, a chain, or a Map is
             // the loop of a chain (`Checker.countedLoop`).
             .@"for" => if (ir.For.index(sexp) != .nil) {
@@ -5426,7 +5459,10 @@ pub const Parser = struct {
                 }
                 try self.dropStatement(&walked[ir.slot(.arm, .body)]);
             },
-            .read, .write, .move => return self.selfSigil(out),
+            .read, .write, .move => {
+                self.sigilLabeled(out);
+                return self.selfSigil(out);
+            },
             .wait => {
                 self.touchesOperand(out);
                 return self.waitCall(out);
@@ -6853,7 +6889,7 @@ pub const Parser = struct {
     /// chain whose head is called (`<f(x).g()`), and one whose spine is
     /// parenthesized (`!(v.pop())`): the chain stops at a `paren`, which
     /// links of a chain keep until this rule has read them (`parenSlot`).
-    fn selfSigil(self: *Parser, node: Sexp) std.mem.Allocator.Error!Sexp {
+    pub fn selfSigil(self: *Parser, node: Sexp) std.mem.Allocator.Error!Sexp {
         const tag: parser.Tag = node.kind().?;
         // `!` makes a write view of any value, so its chain may start from a
         // value no name holds: a call that is no method call
@@ -7115,8 +7151,39 @@ pub const Parser = struct {
             .@"catch" => try self.valueTail(&items[ir.slot(.@"catch", .handler)]),
             .labeled => try self.valueTail(&items[ir.slot(.labeled, .stmt)]),
             .raw_block => try self.valueTail(&items[ir.slot(.raw_block, .body)]),
+            // A sigil before a block form goes on its leaves (`?match`,
+            // `+if`), so its leaves are in value position.
+            .read, .clone, .move, .write => if (blockForm(items[1])) try self.valueTail(&items[1]),
             else => {},
         }
+    }
+
+    /// Whether `e` is a block form that gives a value, as a sigil before
+    /// it parses (rig.grammar's `bform`): a block `if`, a `match`, or a
+    /// `loop` (a `while` by now, `loopBlock`), labeled or not. A ternary
+    /// is an `if` too; `valueTail` passes it by, as nothing in its
+    /// branches is a statement.
+    fn blockForm(e: Sexp) bool {
+        return switch (e.kind() orelse return false) {
+            .@"if", .match, .@"while", .labeled => true,
+            else => false,
+        };
+    }
+
+    /// `<` or `!` before a labeled loop, `k = <$out: loop`, rejected as
+    /// before any block form: it goes on each `break $out` value. (`?` and
+    /// `+` go on each of them, an inner loop's included, as on a `loop`'s
+    /// own `break` values: `sema.eachYieldedLeaf`.)
+    fn sigilLabeled(self: *Parser, node: Sexp) void {
+        const operand = ir.get(node, .operand);
+        if (!operand.isKind(.labeled)) return;
+        const sigil: []const u8 = switch (node.kind().?) {
+            .move => "<",
+            .write => "!",
+            else => return,
+        };
+        const label = leafText(self.base.source, ir.Labeled.label(operand).src);
+        self.reject(node, self.format("`{s}` before a labeled loop: put the `{s}` on each `break ${s}` value", .{ sigil, sigil, label }));
     }
 
     /// A closure whose type returns nothing has no value: the last line

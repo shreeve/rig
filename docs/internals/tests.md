@@ -500,7 +500,9 @@ The measurements behind these rules are records:
 `test/views/` generates the programs of the 0.7.2 safety review:
 about 300,000 that keep a view through a name a header binds, each in
 every placement of the mark and with the verdict the header-names rule
-gives it (docs/CORE.md §2), and hand-written traps. `filter.txt` holds
+gives it (docs/CORE.md §2), and hand-written traps; and about 5,400
+whose temporaries are made in a part of a statement that runs on some
+paths only (`maybe.py`, CORE §3). `filter.txt` holds
 what a base compiler settled about them, frozen, so a run needs none.
 `test/views/views.py` takes each program through four steps, and its
 judge turns their answers into findings, `CLASS ID` a line:
@@ -521,9 +523,9 @@ out). It never lists a safety finding (`0`, `1`, `1b`, `run`, `out`):
 or the spec changes with review. The core's
 `check-views.N` jobs run a sample: every trap, then the fewest families that
 show every feature (each header, depth, source, part, keep, next step,
-and part of a loop), then those that show the most new pairs of them,
+and part of a loop or of a `maybe.py` program), then those that show the most new pairs of them,
 each `part.*` family with its `parm.*` twin, and ten families whose
-header and keep placements must agree (`PINNED`), 1,322 programs, of
+header and keep placements must agree (`PINNED`), 1,464 programs, of
 which the traps, those ten, and the families that show every feature
 are built and run, about 30 CPU seconds. `views-full.N`, in `all` and not in the core, runs every
 program in 256 shards, about 3.5 CPU hours, for burst: `tools/burst-core` prints the full
