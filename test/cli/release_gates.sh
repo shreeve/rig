@@ -32,7 +32,7 @@ cp "$ROOT/tools/release-gates" tools/ && cp "$ROOT/tools/release/driver" tools/r
 cat >tools/release/gates <<'G'
 alpha | burst | - | ^alpha GREEN$ | ran ([0-9]+) | 10 | x
 beta | burst | alpha | ^beta GREEN$ | ran ([0-9]+) | 10 | x
-gamma | pup | - | ^gamma GREEN$ | ran ([0-9]+) | 10 | x
+gamma | pup | - | ^gamma GREEN$ | ([0-9]+)$ | 10 | x
 G
 for g in alpha beta gamma; do
     printf '#!/bin/bash\necho %s >>"$HOME/order"\n[ -f "$HOME/%s.sh" ] && . "$HOME/%s.sh"\necho "ran 12"; echo "%s GREEN"\n' $g $g $g $g >tools/release/run/$g

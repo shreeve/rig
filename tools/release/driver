@@ -72,7 +72,7 @@ status() {
     s=$(cat "$n.start" 2>/dev/null || echo "$now") e=$(cat "$n.end" 2>/dev/null || echo "$now")
     if [ -f "$n.rc" ]; then
       rc=$(cat "$n.rc")
-      got=$(grep -aoE "$count" "$n.log" | tail -1 | sed -E "s/.*$count.*/\1/")
+      got=$(grep -aoE "$count" "$n.log" | tail -1 | sed -E "s/$count/\1/") # grep prints the match alone; a .* here would eat a leading number's digits
       if [ "$rc" != 0 ]; then echo "$n|RED|$((e - s))|${got:-0}|exit $rc: $(tail -1 "$n.log" | tr '|' ' ' | cut -c1-200)"
       elif ! grep -qaE "$green" "$n.log"; then echo "$n|RED|$((e - s))|${got:-0}|exit 0, but it did not print its green line ($green)" | tr '\n' ' '; echo
       elif [ "${got:-0}" -lt "$floor" ]; then echo "$n|RED|$((e - s))|${got:-0}|ran ${got:-0}, fewer than its floor of $floor"
