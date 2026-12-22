@@ -12,9 +12,9 @@ twins. Anything under docs/history or docs/releases is skipped too
 (superseded), however the PATH names it (`docs`, `.`, `docs/history`),
 as are hidden folders, `.zig-cache`, and `zig-out`.
 
-Which marks: the compiler says. With RIG_PROJECTION=1 and
-RIG_PROJECTION_STATS=1, checking a program prints each written `?` the
-rule makes redundant (src/check/projection.zig, `noteWritten`):
+Which marks: the compiler says. With RIG_PROJECTION_STATS=1, checking a
+program prints each written `?` the rule makes redundant
+(src/check/projection.zig, `noteWritten`):
 
     projection: redundant ? LEN:LINE:COL: TEXT
 
@@ -35,12 +35,14 @@ byte-identical, with one exception that is checked exactly, not loosely:
 a debug package's site table, and any `FILE.rig:LINE:COL` text, name Rig
 columns, and a removed `?` moves the columns after it on its line one to
 the left. The old package is first rewritten by exactly that move; then
-the two must be equal byte for byte. While RIG_PROJECTION=0 is kept (to
-compare and to bisect), each root that checks with the rule off before
-any edit must still check so after it (`rig emit`, rule off). A file whose
-edit changes anything else, or makes a program fail either check, is put
-back whole (found by
-halving the set of edited files), and reported with why. Removing marks
+the two must be equal byte for byte. With a self-check build of rig
+(-Dself-check=true, a debug build's default), each root that checks with
+the rule off (RIG_SELF_CHECK_PROJECTION=0) before any edit must still
+check so after it (`rig emit`, rule off): tools/emit-equal compares the
+two modes, so std must check in both. Edit std and bench with such a rig: any other has no off
+mode, so this holds its edits to nothing. A file whose edit changes
+anything else, or makes a program fail either check, is put back whole
+(found by halving the set of edited files), and reported with why. Removing marks
 can make others redundant: rounds repeat until none is found (at most
 --rounds).
 
@@ -205,9 +207,9 @@ class Runner:
 
     def env(self, tree, out, fake, off=False):
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_STD", "RIG_BUILD_STORE", "ZIG", "RIG_SEED")}
-        env.update(RIG_PROJECTION="1", RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
+        env.update(RIG_SELF_CHECK_PROJECTION="1", RIG_PROJECTION_STATS="1", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", RIG_NO_CPUQ="1")
         if off:
-            env.update(RIG_PROJECTION="0", RIG_PROJECTION_STATS="0")
+            env.update(RIG_SELF_CHECK_PROJECTION="0", RIG_PROJECTION_STATS="0")
         if fake:
             env["ZIG"] = self.fake
         if tree.std:
@@ -216,7 +218,7 @@ class Runner:
 
     def one(self, tree, root, mode):
         """Emit `root` of `tree` in `mode` (debug or release; off: debug
-        with the rule off, RIG_PROJECTION=0) into a new folder: (folder,
+        with the rule off, RIG_SELF_CHECK_PROJECTION=0) into a new folder: (folder,
         the package's root file was written, stderr)."""
         how, target = root
         self.n += 1
@@ -548,11 +550,10 @@ def process(tree, runner, rounds, log):
             shift = Shift(tree, {p: cand[p] for p in files})
             reason = None
             for r in tree.roots:
-                # While RIG_PROJECTION=0 is kept to compare and to
-                # bisect, an edit must leave the program checking with
-                # the rule off too.
+                # A program tools/emit-equal compares with the rule off
+                # must go on checking so.
                 if r in offs and not res[r]["off"][1]:
-                    reason = reason or "the program no longer checks with RIG_PROJECTION=0: %s" % "; ".join(errors_of(res[r]["off"][2])[:2])
+                    reason = reason or "the program no longer checks with RIG_SELF_CHECK_PROJECTION=0: %s" % "; ".join(errors_of(res[r]["off"][2])[:2])
                 for m in ("debug", "release"):
                     out, written, err = res[r][m]
                     if not written:

@@ -4593,15 +4593,6 @@ const Lowerer = struct {
                     try self.entryViews(callee, recv_ty, fp);
                     shapes = try self.shapesOf(fp.ctx, if (fp.ctx == self.ctx) try self.instParams(recv_ty, fp.params) else fp.params);
                     param_views = try self.paramViews(recv_ty, fp);
-                    // An arm's function is viewed by the select, which calls
-                    // it (SPEC "Channels").
-                    if (fp.arm) {
-                        const viewed = try self.a.dupe(Shape, shapes);
-                        for (fp.params, viewed) |pt, *sh| if (self.fnTypeOf(pt) != null) {
-                            sh.* = .view;
-                        };
-                        shapes = viewed;
-                    }
                     // A call on a type parameter's value is a call of a
                     // function value: what its type could hold, it may
                     // keep (Core s7).
@@ -4878,7 +4869,7 @@ const Lowerer = struct {
             }
             // A callable whose result holds no view hands the call none
             // of its captures' views: the call only calls it (Core s7).
-            // An arm keeps its function viewed until the select returns.
+            // An arm keeps what it sends until the select returns.
             if (arm_call == null and try self.callsOnly(v, try self.typeOf(e))) {
                 try uses.append(self.a, v);
                 continue;
@@ -4911,7 +4902,7 @@ const Lowerer = struct {
         const rinfo = self.ctx.types.get(rt);
         // An arm is a value the select reads, which holds what the arm was
         // given and given views of until the select returns (SPEC
-        // "Channels"): a function's write capture stays a write loan.
+        // "Channels").
         const result: ?VarId = if (parts.len > 0) null else if (arm_call != null) try self.viewTemp(rt, .write_view, pos) else switch (rinfo) {
             .void, .noreturn => null,
             else => try self.temp(rt, pos),
@@ -6187,9 +6178,7 @@ const Lowerer = struct {
     /// viewed and taken until the select, which reads its arms, returns.
     /// A receive or send arm's mode is `.write`: the change it commits
     /// needs a handle the task holds, so one seen through a read view is
-    /// C10 where the call lowers its self. An arm of the older spelling
-    /// also takes the function the select calls with what it received,
-    /// viewed by it. Null for any other method.
+    /// C10 where the call lowers its self. Null for any other method.
     fn selectArm(self: *Lowerer, call_node: Sexp, recv_ty: TypeId, mname: []const u8) Error!?struct { sema.SelfMode, ?MethodParams } {
         const held = sema.unwrapViews(self.ctx, recv_ty);
         const mode: sema.SelfMode = if (std.mem.eql(u8, mname, "on_end") and sema.isTask(self.ctx, held))

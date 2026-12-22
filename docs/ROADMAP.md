@@ -24,17 +24,23 @@ change, so that a program migrates once for each:
   generic-view family (g25) and the loop-temporary fix, with their
   [advisories](advisories/), and item 6; with them, the joins work that
   was gated by then ([release notes](releases/v0.7.6.md)).
-- **0.7.7, technical debt and the last breaking syntax** (owner,
-  2026-12-18). Moved here from 0.7.6 (owner, 2026-12-22): the block
-  sigils, `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop` (branch
-  `prop-c`); removing the rule-off mode (`RIG_PROJECTION=0`, debt item 5
-  below); the agreement of the compiler and CORE on a generic loop's
-  view over its header's temporary ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md) §7, last box); and the
-  other open ACCEPTANCE boxes, the §8 diagnostics among them. The two
-  breaking items under "Language" below:
-  options by name (326 call sites migrate) and the removal of
-  `task.select`'s closure arms. And seven debt items, named on
-  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before 0.9's freeze:
+- **0.7.7, the smaller release: done** (owner, 2026-12-22). The
+  rule-off mode is out of every build a user runs (debt item 5 below),
+  the closure arms of `task.select` are gone, three memory-safety bugs
+  are fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
+- **0.7.8, the last 0.7.x release** (owner, 2026-12-22: what 0.7.7 did
+  not carry). The block sigils, `?if`/`?match`/`?loop` and
+  `+if`/`+match`/`+loop` (branches `prop-c` and `block-marks`); the
+  error-message cleanup ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md)
+  §8's open boxes, #1595); the checker's rewriting and undoing (item 1);
+  the reference checker's generic abstentions; the generic loop over a
+  `?` of a value its header makes, where the compiler accepts what CORE
+  rejects (ACCEPTANCE §7, last box); the allocator's settings
+  (item 3) and the dead variables (item 6), which need not hold its tag;
+  and the operation count of `Float(x)` on a BigInt place, one too high
+  (`test/cli/projection_emit.allow`). The debt items were named on
+  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before
+  0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the
@@ -60,8 +66,13 @@ change, so that a program migrates once for each:
      the task, so `cli.preempt_cover`'s map kind still woke late in
      about 1 of 20 runs on two pinned CPUs with four busy loops. Fault
      the pages in by pieces with a check between, or off the task.
-  5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.7
-     removes it (owner, 2026-12-22); until then it is no full comparison.
+  5. The rule-off mode (`RIG_PROJECTION=0`) could not build Trig, so it
+     was no full comparison. **Done:** `tools/emit-equal` compares Trig
+     in both modes, and since 0.7.7 only a self-check build of the
+     compiler (a debug build is one by default) has the off mode, for
+     that comparison. It can go
+     once a written `?` that the rule makes redundant emits and counts as
+     the bare place does (item 6): then the two spellings can be compared.
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
@@ -118,10 +129,8 @@ Trig are done (owner, 2026-11-07).
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).
-- **The closure arms of `task.select` go** (0.7.7): the old spelling, `!ch.on_recv(f)`, is removed; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
 - **A failure's trace** (the owner, 2026-11-22, before datetime's phase 4; [design/datetime.md](design/datetime.md) 10.5): when a failure leaves `main`, print each `f()!` site it passed through, not only `error: E.name`, from Zig's error return trace. No syntax.
 - **Constant arguments to std's makers** (the owner, 2026-11-22; [design/datetime.md](design/datetime.md) 10.6): a listed maker whose arguments are all constants that pass its check, `Date.new(2026, 1, 31)`, returns the plain type and takes no `!`; a bad constant is a compile error.
-- **Options by name** (0.7.7; the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
 - **Several results**, after their first form (SPEC "Several results"):
   in registers when small, `from` per result, and a `for` that binds
   them each step.
