@@ -927,7 +927,31 @@ pub fn rejectBlockSigil(self: *Checker, e: Sexp) Error!TypeId {
     } else {
         try self.errAt(e, "`{c}` before `{s}` {s} each {s}'s {s}: write it on each {s}, {s}", .{ sigil, head, does, part, what, part, try std.mem.join(a, " and ", each.items) });
     }
+    try readsOf(self, block, PatternCheck.synthExpr);
     return self.t().invalid_id;
+}
+
+/// `block`, whose sigil was rejected, checked (`check`) quietly, only for
+/// the names it reads, so none is reported as never read: what else it
+/// reports waits until the sigil is mended.
+pub fn readsOf(self: *Checker, block: Sexp, comptime check: anytype) Error!void {
+    var names: std.ArrayList(Use) = .empty;
+    defer names.deinit(self.ctx.allocator);
+    const before = self.ctx.symbols.items.len;
+    const m = FlowCheck.beginQuiet(self);
+    _ = try check(self, block);
+    try usesIn(self, block, before, &names);
+    _ = try FlowCheck.endQuiet(self, m);
+    for (names.items) |n| try self.ctx.recordName(n.leaf, n.sym);
+}
+
+const Use = struct { leaf: Sexp, sym: sema.SymbolId };
+
+/// Each name in `e` of a symbol declared before number `end`.
+fn usesIn(self: *Checker, e: Sexp, end: usize, out: *std.ArrayList(Use)) Error!void {
+    if (e == .src) {
+        if (self.ctx.symbolOf(e)) |sym| if (sym < end) try out.append(self.ctx.allocator, .{ .leaf = e, .sym = sym });
+    } else if (e == .list) for (e.items()) |c| try usesIn(self, c, end, out);
 }
 
 /// A branch given bare where a read view goes, `ln(a if c else b)` with

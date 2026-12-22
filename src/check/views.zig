@@ -917,13 +917,33 @@ pub fn synthWeak(self: *Checker, e: Sexp) Error!TypeId {
 pub fn synthClone(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Clone.operand(e);
     if (try rejectSharedTemporary(self, operand)) return self.t().invalid_id;
-    if (!spreadsClone(self, e, operand)) return cloneOf(self, e, operand, try synthReadTemp(self, operand));
+    const spreads = spreadsClone(self, e, operand);
     // `+` over a join is `+` on each leaf: checked whole first, so a
     // `+` no leaf may take is reported as written, over the join.
     const before = self.ctx.diagnostics.items.len;
-    const ty = try cloneOf(self, e, operand, try synthReadTemp(self, operand));
-    if (!diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
+    const inner = try synthReadTemp(self, operand);
+    if (Projection.blockSigil(self, e) and try blockCloneFails(self, operand, inner)) return self.t().invalid_id;
+    const ty = try cloneOf(self, e, operand, inner);
+    if (spreads and !diag.hasErrorsIn(self.ctx.diagnostics.items[before..])) try cloneEachLeaf(self, e, operand);
     return ty;
+}
+
+/// Whether `+` over block form `block` (`+match n`), a `ty`, clones a value
+/// that has no clone: reported on each leaf, where the `+` would be written.
+fn blockCloneFails(self: *Checker, block: Sexp, ty: TypeId) Error!bool {
+    if (self.isPoison(ty)) return true;
+    if (sema.cloneable(self.ctx, ty) != .no) return false;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, block, &leaves);
+    const before = self.ctx.diagnostics.items.len;
+    for (leaves.items) |l| {
+        const leaf = if (self.madeRead(l)) ir.Read.operand(l) else l;
+        const leaf_ty = self.ctx.typeOf(leaf) orelse continue;
+        if (hands(self, leaf).kind == .jump or NeverCheck.callsNever(self, leaf)) continue;
+        _ = try cloneOf(self, leaf, leaf, leaf_ty);
+    }
+    return diag.hasErrorsIn(self.ctx.diagnostics.items[before..]);
 }
 
 /// Whether `+operand`, `e`, may be a `+` over a join written again with
@@ -1070,7 +1090,9 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
             };
             // A made value holding views (h18c): its clone is a temporary's
             // view either way, rejected as the whole is, with its message.
-            const made_views = kind != .place and kind != .view and sema.mayHoldView(v.c.ctx, value);
+            // A call that gives a `?String` is no value holding views: it is
+            // one, and its clone is a `String` (`cloneOf`).
+            const made_views = kind != .place and kind != .view and value != v.c.t().string_view_id and sema.mayHoldView(v.c.ctx, value);
             if (v.c.isPoison(ty) or made_views or (wrapped and sema.givesView(v.c.ctx, value))) {
                 v.whole = true;
                 return;

@@ -18917,6 +18917,8 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
         if (std.mem.startsWith(u8, rest, ")")) rest = rest[1..];
     }
     const shown = if (nl) |n| std.mem.trimEnd(u8, jtext[0..n], " :") else try std.fmt.allocPrint(a, "({s}){s}", .{ jtext, rest });
+    // A sigil over the join goes on every leaf: a leaf's own `?` is left out.
+    const over = if (nl != null) shown else try std.fmt.allocPrint(a, "({s}){s}", .{ try joinWithSigils(ctx, a, join, ""), rest });
     // `may give `b.name` or `e.name`, which `b` and `e` own`.
     var msg: std.ArrayList(u8) = .empty;
     try msg.print(a, "`{s}` may give ", .{shown});
@@ -18968,14 +18970,14 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     } else if (!viewable or local) {
         // A view would be moved from or written: only the clone.
         if (clones and nl == null) {
-            try fix.print(a, "`+{s}` to clone it", .{shown});
+            try fix.print(a, "`+{s}` to clone it", .{over});
         } else if (clones) {
             try cloneEachLeaf(ctx, a, join, &fix);
             if (fix.items.len > 0) try fix.replaceRange(a, 0, ", or ".len, "");
         }
     } else if (nl == null) {
-        try fix.print(a, "`?{s}` to view it", .{shown});
-        if (clones) try fix.print(a, " or `+{s}` to clone it", .{shown});
+        try fix.print(a, "`?{s}` to view it", .{over});
+        if (clones) try fix.print(a, " or `+{s}` to clone it", .{over});
     } else {
         var each: std.ArrayList(u8) = .empty;
         if (clones) try cloneEachLeaf(ctx, a, join, &each);
@@ -18991,6 +18993,34 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
     }
     if (fix.items.len > 0) try msg.print(a, ": write {s}", .{fix.items});
     return msg.items;
+}
+
+/// The text of one-line join `join` with `sigil` (or none) before each
+/// leaf that is not made there, in place of a `?` written on it:
+/// `mk() if c else +a` of `mk() if c else ?a`.
+pub fn joinWithSigils(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp, sigil: []const u8) std.mem.Allocator.Error![]const u8 {
+    const src = ctx.source;
+    const sp = ctx.span(join);
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try yieldedLeaves(a, src, join, &leaves);
+    var out: std.ArrayList(u8) = .empty;
+    var at = sp.start;
+    for (leaves.items) |leaf| {
+        const start = ctx.span(leaf).start;
+        if (start < at or start >= sp.end) continue;
+        const written = leaf.isKind(.read) and src[start] == '?';
+        const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
+        const marks = switch (handsOver(ctx, x).kind) {
+            .place, .part_of_made => true,
+            else => false,
+        };
+        if (!written and !(marks and sigil.len > 0)) continue;
+        try out.appendSlice(a, src[at..start]);
+        if (marks) try out.appendSlice(a, sigil);
+        at = start + @intFromBool(written);
+    }
+    try out.appendSlice(a, src[at..sp.end]);
+    return out.items;
 }
 
 /// Whether M1 offers block form `join` a sigil before it (`?match r`,

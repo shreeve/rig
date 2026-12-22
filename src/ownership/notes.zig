@@ -824,7 +824,7 @@ pub fn reportKeptJoin(self: *Checker, expr: Sexp, mark: usize) Error!void {
     const pos = startOf(self, expr);
     if (owned.items.len == 0) {
         const m = viewed_made.?;
-        return reportMadeLeaf(self, pos, try std.fmt.allocPrint(a, "`{s}`", .{spanText(self, m)}), .{ .join = join, .shown = expr, .written = false });
+        return reportMadeLeaf(self, pos, try std.fmt.allocPrint(a, "`{s}`", .{spanText(self, m)}), .{ .join = join, .shown = expr, .written = blockViewed(self, join) });
     }
     const bound = sema.bindsNewName(self.sema, self.cur_stmt, expr);
     // `<` is offered only for a name used no more after the statement.
@@ -950,7 +950,12 @@ fn joinOfMadeLeaf(self: *Checker, pos: u32) Error!?MadeLeaf {
         if (!(up.isKind(.member) or up.isKind(.index)) or !std.meta.eql(ir.get(up, .object), shown)) break;
         shown = up;
     }
-    return .{ .join = join, .shown = shown, .written = false };
+    return .{ .join = join, .shown = shown, .written = blockViewed(self, join) };
+}
+
+/// Whether block form `join` had a `?` before it (`?match n`).
+fn blockViewed(self: *const Checker, join: Sexp) bool {
+    return if (self.sema.parser) |p| p.marked(.block_viewed, join) else false;
 }
 
 /// The written `?` in `node` over a `??` or `catch` that starts at `pos`;
@@ -1005,12 +1010,14 @@ fn contextTyped(self: *Checker, join: Sexp) Error!bool {
 /// join `m` names, kept past the statement. Its fix is the clone of the
 /// whole join, which takes the made value and clones the rest, where the
 /// value has a clone; else the form that uses each where it is made.
-fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error!void {
+fn reportMadeLeaf(self: *Checker, pos: u32, temp_whole: []const u8, m: MadeLeaf) Error!void {
     const a = self.arena();
+    // A made block (`+match n`) is shown by its first line.
+    const temp = if (std.mem.indexOfScalar(u8, temp_whole, '\n')) |n| try std.fmt.allocPrint(a, "{s}`", .{std.mem.trimEnd(u8, temp_whole[0..n], " :")}) else temp_whole;
     // A `?` written over the join is left out; a bare join is
     // parenthesized, as `+` takes it.
     const ext = span(self, m.shown);
-    var shown = self.source[ext.start + @intFromBool(m.written) .. ext.end];
+    var shown = self.source[ext.start + @intFromBool(m.written and self.source[ext.start] == '?') .. ext.end];
     // A block form is shown by its first line.
     const nl = std.mem.indexOfScalar(u8, shown, '\n');
     if (nl) |n| shown = std.mem.trimEnd(u8, shown[0..n], " :") else if (!m.written and std.meta.eql(m.shown, m.join)) shown = try std.fmt.allocPrint(a, "({s})", .{shown});
@@ -1023,7 +1030,7 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error
         try sema.yieldedLeaves(self.gpa, self.source, m.join, &leaves);
         var each: std.ArrayList(u8) = .empty;
         for (leaves.items) |leaf| {
-            const x = if (leaf.isKind(.read) and self.source[startOf(self, leaf)] != '?') ir.Read.operand(leaf) else leaf;
+            const x = if (leaf.isKind(.read)) ir.Read.operand(leaf) else leaf;
             switch (types.hands(self, x).kind) {
                 .made, .jump, .none => continue,
                 else => {},
@@ -1042,6 +1049,9 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp: []const u8, m: MadeLeaf) Error
         // A leaf whose type only its context gives (`.pt(x: 4)`) has
         // none under `+`: no fix that compiles is offered.
         if (try contextTyped(self, m.join)) return err(self, pos, "{s}", .{fix});
+        // `?(mk() if c else a)`: the made leaf is a value of its own already.
+        if (m.written and m.join.isKind(.@"if") and std.meta.eql(ir.Read.operand(m.shown), m.join) and sema.bindsNewName(self.sema, self.cur_stmt, m.shown))
+            return err(self, pos, "{s}: write `{s}` for a value of its own", .{ fix, try sema.joinWithSigils(self.sema, a, m.join, "+") });
         if (!sema.bindsNewName(self.sema, self.cur_stmt, m.shown)) return err(self, pos, "{s}: bind `+{s}` to a name first, and use a view of that name", .{ fix, shown });
         return err(self, pos, "{s}: write `+{s}` for a value of its own", .{ fix, shown });
     }

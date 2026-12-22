@@ -580,7 +580,7 @@ sub main()
     m = loop
       break i * 2
     j = 0
-    while true
+    loop
       j += 1
       break if j > m
     break a if i > 2
@@ -595,7 +595,7 @@ sub main()
     m = loop
       break i * 2
     j = 0
-    while true
+    loop
       j += 1
       break if j > m
     break ?a if i > 2
@@ -846,7 +846,8 @@ fun pick(n: Int, a: ?String, b: ?String) -> String?
 sub main()
   a = String("ay")
   b = String("bee")
-  print(pick(1, ?a, ?b) ?? "none")
+  got = pick(1, ?a, ?b) ?? "none"
+  print(got)
 RIG
 cat >twin/p_jumps.rig <<'RIG'
 fun pick(n: Int, a: ?String, b: ?String) -> String?
@@ -860,7 +861,8 @@ fun pick(n: Int, a: ?String, b: ?String) -> String?
 sub main()
   a = String("ay")
   b = String("bee")
-  print(pick(1, ?a, ?b) ?? "none")
+  got = pick(1, ?a, ?b) ?? "none"
+  print(got)
 RIG
 same p_jumps
 
@@ -873,7 +875,8 @@ fun pick(n: Int, a: ?String, b: ?String) -> String
 sub main()
   a = String("ay")
   b = String("bee")
-  print(pick(2, ?a, ?b))
+  got = pick(2, ?a, ?b)
+  print(got)
 RIG
 cat >twin/p_tail.rig <<'RIG'
 fun pick(n: Int, a: ?String, b: ?String) -> String
@@ -884,7 +887,8 @@ fun pick(n: Int, a: ?String, b: ?String) -> String
 sub main()
   a = String("ay")
   b = String("bee")
-  print(pick(2, ?a, ?b))
+  got = pick(2, ?a, ?b)
+  print(got)
 RIG
 same p_tail
 

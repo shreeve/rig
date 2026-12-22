@@ -2859,7 +2859,7 @@ pub const Checker = struct {
             try p.makerCalls(slot, self.maker_calls.items[maker_calls..]);
             self.maker_calls.shrinkRetainingCapacity(maker_calls);
             if (self.block_views.items.len > block_views) {
-                self.dropBlockSigils(@constCast(slot), self.block_views.items[block_views..]);
+                try self.dropBlockSigils(@constCast(slot), self.block_views.items[block_views..]);
                 self.block_views.shrinkRetainingCapacity(block_views);
                 // A `+J` around one is found again, with its leaves as they now are.
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
@@ -2908,12 +2908,12 @@ pub const Checker = struct {
     /// the block in its place: its `?` stands on each leaf
     /// (`Projection.synthBlockView`), so the statement is the one written
     /// with a `?` on each.
-    fn dropBlockSigils(self: *Checker, slot: *Sexp, found: []const parser.NodeId) void {
+    fn dropBlockSigils(self: *Checker, slot: *Sexp, found: []const parser.NodeId) Error!void {
         @branchHint(.cold);
-        _ = self;
         for (found) |id| {
             const at = nodeSlot(slot, id) orelse continue;
             at.* = ir.Read.operand(at.*);
+            try self.ctx.parser.?.mark(.block_viewed, at.*);
         }
     }
 

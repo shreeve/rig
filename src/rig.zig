@@ -4011,6 +4011,9 @@ pub const Parser = struct {
         /// each of its leaves (`Checker.dropBlockSigils`,
         /// `Checker.spreadClones`), and `<` and `!` are rejected.
         block_sigil,
+        /// A block form that had a `?` before it, now on each leaf
+        /// (`Checker.dropBlockSigils`): a message says it was written.
+        block_viewed,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -5296,8 +5299,11 @@ pub const Parser = struct {
             // `+` over a join, or over a path from an `if` or a `match`, is
             // written with a `+` on each leaf once the leaves' types are
             // known (`Checker.spreadClones`).
-            .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
-                self.rewritable += 1;
+            .clone => {
+                if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) try self.mark(.block_sigil, sexp);
+                if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
+                    self.rewritable += 1;
+                }
             },
             // `?` before a block form is written on each leaf, and goes.
             .read => if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) {

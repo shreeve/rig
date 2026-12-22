@@ -211,7 +211,8 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
     // `?match` as a statement: its value goes nowhere, so its `?` does nothing.
     if (stmt.isKind(.read) and Projection.blockSigil(self, stmt)) {
         const word = blockWord(ir.Read.operand(stmt));
-        return self.errAt(stmt, "`?{s}` keeps nothing: write `{s}`", .{ word, word });
+        try self.errAt(stmt, "`?{s}` keeps nothing: write `{s}`", .{ word, word });
+        return Projection.readsOf(self, ir.Read.operand(stmt), checkStmt);
     }
     const saved = self.expect.discarded;
     defer self.expect.discarded = saved;
