@@ -4259,8 +4259,41 @@ capital letter and a value parameter with a lowercase one.
 | `Print` | `print` and text building |
 | `Num`, `Integer`, `Signed` | arithmetic and `<`, `<=`, `>`, `>=` (IEEE 754's for a float); `%`, bits, and shifts; negation. `Integer` and `Signed` imply `Num` |
 
-The first five are facts of a type's parts, which no type declares;
-`Copy` never implies `Owned`, so a Cell's element needs `Copy + Owned`.
+The first five are facts of a type's parts, which no type declares.
+`Copy` and `Owned` are independent properties. Neither implies the
+other.
+
+A `Cell[T]` can hold a non-copyable owner. Naming `Cell[T]` requires no
+bound. Reading its value with `get()` requires `T: Copy`. Replacing its
+value with `swap()` transfers ownership of the previous value to the
+caller.
+
+A `Signal[T]` requires `T: Copy` because reading its value and notifying
+subscribers copy it.
+
+Wherever `Signal[T]` appears, the compiler must be able to establish
+that `T` is `Copy`. If this is not already established by the
+surrounding context, the generic declaration must state the bound
+explicitly.
+
+The requirement is already satisfied when:
+
+- Another type in the signature or fields supplies the bound through
+  implied bounds.
+- The enclosing compile-time condition establishes `$plain(T)`.
+- The declaration extends `Signal[T]` itself, whose valid instances
+  already satisfy the requirement.
+
+Storing a value in either a `Cell` or a `Signal` requires `T: Owned`.
+
+| Operation | Required bounds |
+|---|---|
+| Name `Cell[T]` | None |
+| Read with `Cell.get()` | `Copy` |
+| Store with `Cell.swap()` | `Owned` |
+| Name `Signal[T]` | `Copy` |
+| Store a value in `Signal[T]` | `Copy + Owned` |
+
 The number APIs belong to the built-in numbers alone. Numbers, `Bool`,
 text (`String`, `?String`, `Static`), and plain enums provide `Eq`,
 `Hash`, `Ord`, and `Print`, but a float provides neither `Hash` nor
@@ -4320,6 +4353,10 @@ without saying it, whether or not it has bounds of its own, and so is
 the program's own is never implied: its witness is a compile-time
 parameter of the declaration, so the declaration writes it. An implied
 bound holds at each instance, as a written one does.
+
+Naming `Signal[T]` does not itself imply `T: Copy`. A generic type
+explicitly declared with that bound, such as `obj Hub[T: Copy]`,
+supplies the implied bound normally.
 
 **Generics state their bounds.** Every generic, `pub` or not, names by
 bounds everything its body does with each type parameter, so a reader

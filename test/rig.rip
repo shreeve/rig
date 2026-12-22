@@ -47,7 +47,7 @@
 import { swarm, init, todo, args } from 'rip/swarm'
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync, realpathSync, utimesSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
-import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg } from 'os'
+import { constants as osConstants, tmpdir, cpus as hostCpus, totalmem, hostname, loadavg } from 'os'
 import { isMainThread } from 'worker_threads'
 
 root = resolve(import.meta.dir, '..')
@@ -502,8 +502,12 @@ if isRipsaw(launcher) and process.env.RIPSAW_ACTIVE is '1'
   process.stderr.write('rig.rip: inside a Ripsaw task. The suite shares one attempt. Start Swarm outside Ripsaw for per-case scheduling.\n')
   launcher = []
 zigJobs = -> if launcher.length and not isRipsaw(launcher) then ['-j1'] else []
-# Every compiler build shares the label rig:build, at most 2 at a time on a
-# host (tools/baseline's too). A Linux attempt includes all descendants.
+# Every compiler build shares the label rig:build (tools/baseline's too),
+# at most 2 at a time on a host, or 4 on a Linux host with 64 CPUs and
+# 128 GiB (burst): a build uses about 3 CPUs and up to 14 GB, and six gates
+# there once waited on two builds with 90 CPUs idle. The lowest limit any
+# run in the pool asks for holds for all. tools/baseline has the same rule:
+# change both. A Linux attempt includes all descendants.
 # The two main compiles plus a third can exceed 8 GiB.
 # Ripsaw counts a task's memory cap as its need unless it is told the need
 # (`--memory-need`, the expected peak): a loose cap would hold memory back.
@@ -511,9 +515,10 @@ memoryArgs = (limit, need) -> if process.platform is 'linux' then [...(if need t
 # A build also says what it writes (`--disk-need`, on every host): a cold
 # one wrote 351 MiB on the Mac (Zig's caches and bin/), and a start waits
 # until the disk holds that, with room kept for the running ones.
+buildMax = -> if process.platform is 'linux' and hostCpus().length >= 64 and totalmem() >= 128 * 2 ** 30 then '4' else '2'
 buildLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--disk-need', '512M', '--max-label', '2', '-t', '30m', '--']
+  [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--disk-need', '512M', '--max-label', buildMax(), '-t', '30m', '--']
 buildJobs = -> zigJobs()
 # A pack's build is a job of its own beside rig:unit, `rig:pack`, each run
 # named for its pack, when the launcher is the default one (a
