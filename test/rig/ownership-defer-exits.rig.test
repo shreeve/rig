@@ -824,3 +824,88 @@ test "deferred code left early, what it views dropped last", release: true, '''
     own_list(0)
     own_loop(1)
     own_loop(0)
+
+fail "a holder moved on some paths only in deferred code", "32:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", errors: 1
+  # The exit in the deferred code drops `s` before `h` where `h` is kept.
+  # oracle: defer_exit reject C5
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun yes(k: Int) -> Bool
+    k > 0
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  sub defer_exit(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        eat(<h) if yes(k)
+        break
+    print("end")
+
+  sub main()
+    defer_exit(1)
+
+test "a holder moved on every path in deferred code", release: true, '''
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+'''
+  # Nothing is left to drop where the deferred code ends.
+  # oracle: defer_exit_every accept
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  sub defer_exit_every(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        eat(<h)
+        break
+    print("end")
+
+  sub main()
+    defer_exit_every(1)
+    defer_exit_every(0)

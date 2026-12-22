@@ -1960,6 +1960,7 @@ test/reject/ownership/a_holder_moved_on_some_paths_only.rig viewed_moved_after
 test/reject/ownership/a_holder_moved_on_some_paths_only.rig viewed_set_after
 test/reject/ownership/a_holder_moved_on_some_paths_only.rig viewed_set_again
 test/reject/ownership/a_holder_moved_on_some_paths_only.rig while_once
+test/reject/ownership/a_holder_moved_on_some_paths_only_in_deferred_code.rig defer_exit
 test/reject/ownership/a_move_over_a_join_into_a_part_of_a_name_it_would_move:_clone_it.rig main
 test/reject/ownership/a_move_over_a_join_of_two_owners.rig main
 test/reject/ownership/a_move_over_a_join_whose_name_a_closure_called_later_captures:_clone_it.rig main
