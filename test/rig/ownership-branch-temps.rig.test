@@ -708,6 +708,184 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
 
   print(returned(1))
 
+fail "branch temporaries, a method of what a method gives, held", "111:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "114:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "117:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "120:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "123:26: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "126:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `print(!mkk().keep(?t1.me()))`", "129:20: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `both(!mkk().keep(?t1.me()), 0)`", "132:15: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "135:27: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "138:32: a view of the temporary `mkbox()` is held by `mkk()`, a temporary its statement drops after it", "142:71: cannot change `p` while a read view of it is still in use", "146:69: cannot change `p` while a read view of it is still in use", "150:65: cannot change `p` while a read view of it is still in use", "153:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.nums().get(1) as v`", "157:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "161:9: a view of the temporary `mkbox()` outlives its statement, which drops it", "167:39: a view of the temporary `mkbox()` outlives its statement, which drops it", "172:8: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "176:21: a view of the temporary `mkbox()` outlives its statement, which drops it", errors: 19
+  # A method called on what a method gives: the two temporaries start at
+  # the same character, and each view is of the right one of them.
+  # oracle: and_plain reject C5
+  # oracle: or_plain reject C5
+  # oracle: fallback_plain reject C5
+  # oracle: then_plain reject C5
+  # oracle: argument_plain reject C5
+  # oracle: statement_plain reject C5
+  # oracle: last_plain reject C5
+  # oracle: last_then_plain reject C5
+  # oracle: returned_plain reject C5
+  # oracle: and_part reject C5
+  # oracle: then_wrapped reject C4
+  # oracle: and_given reject C4
+  # oracle: fallback_given reject C4
+  # oracle: if_as reject C5
+  # oracle: if_as_part reject C5
+  # oracle: while_as reject C5
+  # oracle: as_twice reject C5
+  # oracle: as_in_a_branch reject C5
+  # oracle: as_in_a_value reject C5
+
+  obj Pt
+    n: Int
+
+    fun me(?@) -> ?Pt
+      ?@
+
+    fun ome(?@) -> (?Pt)?
+      ?@
+
+    fun same(?@) -> Pt
+      Pt(n: @n)
+
+    fun sum(?@) -> Int
+      @n
+
+  obj W
+    v: ?Pt
+
+    fun get(?@) -> ?Pt
+      @v
+
+    fun sum(?@) -> Int
+      @v.n
+
+  obj Box
+    t: String
+    p: Pt
+    m: Map[Int, Int]
+
+    fun pt(?@) -> Pt
+      Pt(n: @p.n)
+
+    fun part(?@) -> ?Pt
+      ?@p
+
+    fun nums(?@) -> ?Map[Int, Int]
+      ?@m
+
+    fun given(?@, p: ?Pt) -> ?Pt from p
+      p
+
+    fun wrap(?@, p: ?Pt) -> W from p
+      W(v: p)
+
+    drop(!@)
+      print("drop", @t)
+
+  obj K
+    vs: List[?Pt]
+
+    fun keep(!@, v: ?Pt) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", seen(v))
+
+  fun mkbox() -> Box
+    m = Map[Int, Int]()
+    !m.put(1, 7)
+    Box(t: String("box"), p: Pt(n: 7), m: <m)
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun seen(p: ?Pt) -> Int
+    panic("read what is gone") if p.n != 7
+    p.n
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  fun eat(p: Pt) -> Int
+    p.n
+
+  fun change(p: !Pt) -> Int
+    p.n = 8
+    p.n
+
+  sub and_plain(k: Int)
+    print(yes(k) and !mkk().keep(mkbox().pt().same().me()) > 0)
+
+  sub or_plain(k: Int)
+    print(yes(-k) or !mkk().keep(mkbox().pt().same().me()) > 0)
+
+  sub fallback_plain(k: Int)
+    print(opt(-k) ?? !mkk().keep(mkbox().pt().same().me()))
+
+  sub then_plain(k: Int)
+    print(!mkk().keep(mkbox().pt().same().me()) if yes(k) else 0)
+
+  sub argument_plain(k: Int)
+    print(both(!mkk().keep(mkbox().pt().same().me()) if yes(k) else 0, 1))
+
+  sub statement_plain(k: Int)
+    print(!mkk().keep(mkbox().pt().same().me()))
+
+  fun last_plain(k: Int) -> Int
+    both(!mkk().keep(mkbox().pt().same().me()), 0)
+
+  fun last_then_plain(k: Int) -> Int
+    !mkk().keep(mkbox().pt().same().me()) if yes(k) else 0
+
+  fun returned_plain(k: Int) -> Int
+    return both(!mkk().keep(mkbox().pt().same().me()), 0)
+
+  sub and_part(k: Int)
+    print(yes(k) and !mkk().keep(mkbox().part().me()) > 0)
+
+  sub then_wrapped(k: Int)
+    p = Pt(n: 7)
+    print(!mkk().keep(mkbox().wrap(?p).get()) if yes(k) else 0, change(!p))
+
+  sub and_given(k: Int)
+    p = Pt(n: 7)
+    print(yes(k) and !mkk().keep(mkbox().given(?p).me()) > 0, change(!p))
+
+  sub fallback_given(k: Int)
+    p = Pt(n: 7)
+    print(opt(-k) ?? !mkk().keep(mkbox().given(?p).me()), change(!p))
+
+  sub if_as(k: Int)
+    if mkbox().nums().get(1) as v
+      print(v)
+
+  sub if_as_part(k: Int)
+    if mkbox().part().ome() as v
+      print(seen(v))
+
+  sub while_as(k: Int)
+    while mkbox().part().ome() as v
+      print(seen(v))
+      break
+
+  sub as_twice(k: Int)
+    p = Pt(n: 7)
+    if mkbox().given(?p).ome() as v and mkbox().part().ome() as w
+      print(seen(v), seen(w))
+
+  sub as_in_a_branch(k: Int)
+    if yes(k)
+      if mkbox().part().ome() as v
+        print(seen(v))
+
+  sub as_in_a_value(k: Int)
+    print((seen(v) if mkbox().part().ome() as v else 0) if yes(k) else 0)
+
 test "branch temporaries, what they may hold", release: true, '''
   true
   drop 1
@@ -1018,3 +1196,184 @@ test "branch temporaries, what they may hold", release: true, '''
   in_a_block(1)
   plain_viewed(1)
   nested_handler(1)
+
+test "branch temporaries, a method of what a method gives", release: true, '''
+  true
+  drop box
+  true
+  drop box
+  7
+  drop box
+  7
+  drop box
+  701
+  drop box
+  true
+  drop box
+  true
+  drop box
+  holds 7
+  1
+  drop box
+  holds 7
+  1
+  drop box
+  holds 7
+  drop box
+  if 7
+  drop box
+  drop box
+  two 7 7
+  drop box
+  while 7
+  drop box
+  match
+  drop box
+  guard
+  drop box
+  inner 7
+  drop box
+  7
+  drop box
+  701
+  drop box
+  700
+  drop box
+  7
+'''
+  # The same, where nothing views what goes: each reader and each `drop`
+  # body checks the value it reads.
+
+  obj Pt
+    n: Int
+
+    fun me(?@) -> ?Pt
+      ?@
+
+    fun ome(?@) -> (?Pt)?
+      ?@
+
+    fun same(?@) -> Pt
+      Pt(n: @n)
+
+    fun sum(?@) -> Int
+      @n
+
+  obj W
+    v: ?Pt
+
+    fun get(?@) -> ?Pt
+      @v
+
+    fun sum(?@) -> Int
+      @v.n
+
+  obj Box
+    t: String
+    p: Pt
+    m: Map[Int, Int]
+
+    fun pt(?@) -> Pt
+      Pt(n: @p.n)
+
+    fun part(?@) -> ?Pt
+      ?@p
+
+    fun nums(?@) -> ?Map[Int, Int]
+      ?@m
+
+    fun given(?@, p: ?Pt) -> ?Pt from p
+      p
+
+    fun wrap(?@, p: ?Pt) -> W from p
+      W(v: p)
+
+    drop(!@)
+      print("drop", @t)
+
+  obj K
+    vs: List[?Pt]
+
+    fun keep(!@, v: ?Pt) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", seen(v))
+
+  fun mkbox() -> Box
+    m = Map[Int, Int]()
+    !m.put(1, 7)
+    Box(t: String("box"), p: Pt(n: 7), m: <m)
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun seen(p: ?Pt) -> Int
+    panic("read what is gone") if p.n != 7
+    p.n
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  fun eat(p: Pt) -> Int
+    p.n
+
+  fun change(p: !Pt) -> Int
+    p.n = 8
+    p.n
+
+  sub reads(k: Int)
+    print(yes(k) and mkbox().pt().sum() > 0)
+    print(yes(-k) or mkbox().part().sum() > 0)
+    print(opt(-k) ?? mkbox().pt().same().sum())
+    print(mkbox().part().same().sum() if yes(k) else 0)
+    print(both(seen(mkbox().part().me()) if yes(k) else 0, 1))
+    print(yes(k) and mkbox().nums().get(1) != none)
+
+  sub holds(k: Int)
+    p = Pt(n: 7)
+    print(yes(k) and !mkk().keep(mkbox().given(?p).me()) > 0)
+    print(opt(-k) ?? !mkk().keep(mkbox().wrap(?p).get()))
+    print(!mkk().keep(mkbox().given(?p).me()) if yes(k) else 0)
+
+  sub headers(k: Int)
+    p = Pt(n: 7)
+    if mkbox().given(?p).ome() as v
+      print("if", seen(v))
+    if mkbox().given(?p).ome() as v and mkbox().given(v).ome() as w
+      print("two", seen(v), seen(w))
+    while mkbox().given(?p).ome() as v
+      print("while", seen(v))
+      break
+    match mkbox().pt().sum()
+      7 => print("match")
+      _ => print("other")
+    match k
+      1 if yes(k) and mkbox().part().sum() > 0 => print("guard")
+      _ => print("other")
+    if yes(k)
+      if mkbox().given(?p).ome() as v
+        print("inner", seen(v))
+    print((seen(v) if mkbox().given(?p).ome() as v else 0) if yes(k) else 0)
+    print(both(seen(v), n) if opt(k) as n and mkbox().given(?p).ome() as v else 0)
+
+  fun last(k: Int) -> Int
+    both(mkbox().pt().sum() if yes(k) else 0, 0)
+
+  fun returned(k: Int) -> Int
+    return opt(-k) ?? mkbox().part().sum()
+
+  reads(1)
+  holds(1)
+  headers(1)
+  print(last(1))
+  print(returned(1))

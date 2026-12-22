@@ -128,6 +128,13 @@ pub fn madeOf(self: *const Checker, lv: lir.VarId) ?state.VarId {
     return if (id == none or id >= self.vars.items.len) null else id;
 }
 
+/// Whether checker var `id` is the one the walk made for a hidden var of
+/// lowering's, which its region ends (`endsOf`).
+pub fn hasRegion(self: *const Checker, id: state.VarId) bool {
+    const b = self.lir_body orelse return false;
+    return std.mem.findScalar(state.VarId, b.made, id) != null;
+}
+
 /// The checker vars made since var `mark` for the hidden vars region `r`
 /// declares, newest first, that are still held: those a call holds
 /// (`call`), or a statement's. Leaving `r` ends them, so none is made

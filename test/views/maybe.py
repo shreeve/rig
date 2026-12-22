@@ -51,6 +51,34 @@ obj P
   v: ?String
   n: Int
 
+  fun me(?@) -> ?P
+    ?@
+
+  fun same(?@) -> P
+    P(v: @v, n: @n)
+
+  fun text(?@) -> ?String
+    @v
+
+  fun sum(?@) -> Int
+    panic("read what is gone") if @n != 41
+    @n
+
+obj B
+  t: String
+
+  fun of(?@, v: ?String) -> P from v
+    P(v: v, n: 41)
+
+  fun given(?@, p: ?P) -> ?P from p
+    p
+
+  fun own(?@) -> ?String
+    ?@t
+
+  drop(!@)
+    print("drop b")
+
 obj K
   vs: List[?P]
 
@@ -88,6 +116,9 @@ fun mkn() -> N
 
 fun mkw(v: ?String) -> W
   W(v: v, n: 3)
+
+fun mkb() -> B
+  B(t: String("a text of its own, long enough for the heap"))
 
 fun mkk() -> K
   K(vs: List[?P]())
@@ -153,6 +184,14 @@ MAKE = {
  'joinedold': ('!mkh().keep(?(optt(m) ?? mk(1)).t)', False, True),
  'plainlast': ('mkq(?mkp("p")).n', False, False),        # the same, viewed by one made last
  'plainold': ('!mkk().keep(?z)', False, False),         # and one of a name, which lives on
+ # A method of what a method gives: `mkb()` and `mkb().of(..)` start at the same character, and are two temporaries.
+ 'chain': ('mkb().of(?x.t).sum()', False, False),
+ 'chaintwice': ('mkb().of(?x.t).same().sum()', False, False),
+ 'chainview': ('mkb().given(?z).sum()', False, False),    # a view, given on: nothing holds it
+ 'chainname': ('!mkk().keep(mkb().given(?z).me())', False, False),
+ 'chainheld': ('!mkk().keep(mkb().of("p").me())', False, True),
+ 'chainown': ('!mkh().keep(mkb().own())', False, True),
+ 'chainx': ('!mkh().keep(mkb().of(?x.t).text())', True, False),
  'x': ('!mkh().keep(?x.t)', True, False),
  'xpick': ('(!mkh() if yes(k) else !mkh()).keep(?x.t)', True, False),
  'xmade': ('mkw(?x.t).n', True, False),
@@ -202,7 +241,7 @@ def rows():
                 for sn, st in STMT.items():
                     # Every part in one statement, and every statement with a few parts.
                     if sn != 'print' and pn not in ('then', 'none', 'band', 'catch', 'always'): continue
-                    if ln != '-' and mn not in ('two', 'x', 'xpick', 'xmade', 'xnodrop', 'xlook'): continue
+                    if ln != '-' and mn not in ('two', 'chain', 'chainx', 'x', 'xpick', 'xmade', 'xnodrop', 'xlook'): continue
                     # What moves `x` runs once, in no guard and no `defer`, and a closure takes `x` as a view: it neither moves nor changes it.
                     if ln == 'move' and (sn in ('while', 'loop', 'guard', 'defer') or st.count('P') > 1): continue
                     if sn == 'closure' and (ln in ('move', 'change') or mn == 'deep'): continue

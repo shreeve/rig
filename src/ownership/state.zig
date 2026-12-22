@@ -1264,8 +1264,13 @@ pub const Checker = struct {
     pub fn endPart(self: *Checker, start: u32) Error!void {
         // Its temporaries are the statement's, with vars made before it
         // (`transfer.beforeParts`), and a header's in it have ended: a
-        // scope or path that ends with it takes none.
+        // scope or path that ends with it takes none. Lowering makes no var
+        // for a method's self with no slot that starts where another
+        // temporary does (`mk().part()` in `mk().part().sum()`), so no
+        // region ends the one made for it: it holds no view and nothing
+        // views it, so none is lost.
         if (self_check and self.reachable) for (self.vars.items[start..], start..) |v, id| if (v.temp_value and self.flowLive(@intCast(id))) {
+            if (!lowered.hasRegion(self, @intCast(id)) and self.flows.items[id].loans.len == 0 and !self.isViewed(@intCast(id))) continue;
             const at = diag.lineCol(self.source, v.decl);
             std.debug.panic("{s}:{d}:{d}: internal error: the temporary `{s}` ends with a part of its statement", .{ self.sema.name, at.line, at.col, v.name });
         };
