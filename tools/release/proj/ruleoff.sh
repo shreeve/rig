@@ -24,12 +24,12 @@ for a in base head; do
   s=$BS; [ $a = head ] && s=$HS
   [ -d "$D/$a" ] || git -C "$D/repo" worktree add -q --detach "$D/$a" "$s" || exit 2
   [ "$(git -C "$D/$a" rev-parse HEAD)" = "$s" ] || { echo "ruleoff.sh: $D/$a is not at $s"; exit 2; }
-  ( ripsaw run -l rig:build -t 40m --memory-max 8G -- bash -c "cd $D/$a && zig build -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
+  ( ripsaw run -l rig:build -t 40m --memory-max 8G -- bash -c "cd $D/$a && zig build install oracle -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
 done
 wait
 H=$D/head
 for a in base head; do
-  [ -x "$D/$a/bin/rig" ] || { echo "ruleoff.sh: $a did not build"; exit 2; }
+  [ -x "$D/$a/bin/rig" ] && [ -x "$D/$a/bin/rig-oracle" ] || { echo "ruleoff.sh: $a did not build"; exit 2; }
   said=$(bash "$H/tools/no-projection-switch" "$D/$a/bin/rig"); rc=$?
   [ $rc = 1 ] && [[ $said == *" reads RIG_"* ]] || { echo "ruleoff.sh: $a has no off mode, so nothing would be compared: $said"; exit 2; }
 done
