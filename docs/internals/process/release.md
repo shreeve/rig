@@ -56,6 +56,9 @@ host.
   or gate driver on any of the three stops it, and is printed. Other
   projects' jobs do not. While it runs, `tools/burst-core` refuses to
   start on burst.
+- **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
+  (empty), so no release rests on a build a merge gate kept. By hand,
+  give it too: `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA all < tools/burst-core`.
 - **A dropped link to the Mac stops nothing.** Each host runs its own
   gates; the Mac only asks.
 - **After a preemption or a fix to the setup,** run the same `start`
