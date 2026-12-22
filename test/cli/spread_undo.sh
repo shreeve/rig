@@ -91,17 +91,18 @@ sub main()
   print(k.name, k.n)
 EOF2
 
-# doubled PROGRAM: each made `?` of PROGRAM's tree that stands on another
+# doubled FACTS: each made `?` of the tree in FACTS that stands on another
 # with the same span.
 doubled() {
-  "$RIG" check --facts "$1" | awk '
+  awk '
     $1 == "(node" && $3 == "read" { span[$2] = $4 " " $5 }
     $1 == "(role" && $3 == "operand" { of[$2] = substr($4, 1, length($4) - 1) }
-    END { for (n in span) if (of[n] in span && span[of[n]] == span[n]) print n }'
+    END { for (n in span) if (of[n] in span && span[of[n]] == span[n]) print n }' "$1"
 }
 for p in place leaf argument; do
-  "$RIG" check --facts "$p.rig" | grep -q '^(node [0-9]* clone ' || fail "$p.rig: no clone in the facts"
-  d=$(doubled "$p.rig")
+  "$RIG" check --facts "$p.rig" >"$p.facts" || fail $? "$p.rig: rejected"
+  grep -q '^(node [0-9]* clone ' "$p.facts" || fail "$p.rig: no clone in the facts"
+  d=$(doubled "$p.facts")
   [ -z "$d" ] || fail "$p.rig: a view of a view stays at nodes: $d"
 done
 
@@ -115,10 +116,10 @@ refused() {
   printf '%s\n' 'A = "aa"' 'B = "bb"' 'C = true' 'N = 1' 'M = 2' 'obj Q' '  s: ?String = A' "$@" 'sub main()' '  print(N)' >decl.rig
   out=$("$RIG" check decl.rig 2>&1) && fail "accepted in a declaration: $*"
   grep -q '^decl.rig:[0-9]*:[0-9]*: error: ' <<<"$out" || fail "no error: $*: $out"
-  if grep -q 'panic' <<<"$out"; then fail "$*: $out"; fi
+  if grep -qE 'panic|error: unexpected' <<<"$out"; then fail "$*: $out"; fi
   n=$((n + 1))
 }
-for j in '+(A if C else B)' '+(N if C else M)' '+(Q() if C else Q(s: B))' '+(Q() if C else Q(s: B)).s' '+(match C { true => A, false => B })'; do
+for j in '+(A if C else B)' '+(N if C else M)' '+(Q() if C else Q(s: B))' '+(Q() if C else Q(s: B)).s' '+((A if C else B) if C else B)' '+(gone if C else B)'; do
   refused "K = $j"
   refused "K: String = $j"
   refused "K = [$j, $j]"
@@ -129,4 +130,4 @@ for j in '+(A if C else B)' '+(N if C else M)' '+(Q() if C else Q(s: B))' '+(Q()
   refused 'obj O' "  f: String = $j" 'fun f(o: *O) -> Int' '  o.f.len'
   refused 'obj O' '  f: Int = 1' '  fun g(?@, s: String = '"$j"') -> Int' '    s.len'
 done
-[ "$n" -eq 45 ] || fail "$n declarations checked, not 45"
+[ "$n" -eq 54 ] || fail "$n declarations checked, not 54"
