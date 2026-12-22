@@ -1,4 +1,6 @@
-# timeout: 120
+# timeout: 300
+# (Six debug builds: 46 s on dude at load 22, over 120 s in a core run
+# beside four busy loops.)
 # A runtime panic aborts the program in every build mode: exit status
 # 134 (SIGABRT), what `print` buffered written out first, then the panic
 # message on stderr. A debug build adds the panic's trace, the Rig place

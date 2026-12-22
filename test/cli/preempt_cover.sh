@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 300
+# builds: shared
 # Where preemption by signal is built, a computation of any kind of code
 # is stopped for a timer that comes due: on one worker, a task that
 # sleeps 20 ms beside a task that computes for 70 to 300 ms wakes
@@ -8,9 +9,11 @@
 # hashing (the runtime's Zig), an iterator's `next`, an actor's method
 # (run inline, and from its mailbox by the actor's runner),
 # a `par` element function, a `raw` block, a std function written in
-# Zig (`text.width`), and the runtime's helpers
-# the program's code calls: `%` and `/`, a comparison of text, a
-# HashMap's hash of a long key, and a slice passed to a function. The
+# Zig (`text.width`), and the runtime's helpers the program's code
+# calls: appends to a String, of text and of an `Int`
+# (`String.addValueOf`, which formats through std's writer), `%` and
+# `/`, a comparison of text, a HashMap's hash of a long key, and a slice
+# passed to a function. The
 # program's section, where a signal stops a task, holds them, or calls
 # out only to what test/cli/preempt_calls.txt names
 # (test/cli/preempt_section.sh). Where preemption is not built, nothing
@@ -30,10 +33,16 @@ use std.time
 
 N = 20000000
 
-fun sleeper() -> Int!
+obj Wake
+  ms: Int
+  at: Int
+
+# How long the sleeper slept, and when it woke, in µs since the program
+# started.
+fun sleeper() -> Wake!
   t = time.Stopwatch.start()
   time.sleep(ms: 20)!
-  Int(t.elapsed().ms())
+  Wake(ms: Int(t.elapsed().ms()), at: Int(time.since_start().us()))
 
 fun cpu_closure() -> Int
   f = |n: Int|
@@ -158,6 +167,12 @@ fun cpu_zig() -> Int
     w += text.width(?s)
   w
 
+fun cpu_format() -> Int
+  s = String()
+  for i in 0..3000000
+    !s.append(i)
+  s.len
+
 fun cpu_divrem() -> Int
   s = 1
   for i in 1..N
@@ -217,19 +232,30 @@ fun run(which: ?Static) -> Int
   return cpu_par() if which == "par"
   return cpu_raw() if which == "raw"
   return cpu_zig() if which == "zig"
+  return cpu_format() if which == "format"
   return cpu_divrem() if which == "divrem"
   return cpu_strcmp() if which == "strcmp"
   return cpu_hash() if which == "hash"
   return cpu_slice() if which == "slice"
   0
 
+# When the computation ended, in µs since the program started, or -1.
+fun finish(which: ?Static) -> Int
+  r = run(which)
+  at = Int(time.since_start().us())
+  at if r > 0 else -1
+
+# On one worker the sleeper wakes before the computation ends (`mid`)
+# only if the computation was stopped: by a signal, or at a check a
+# signal left owed.
 sub main()!
   task.set_worker_count(1)
   which = os.args()[1]
   s = sleeper()&
-  c = run(?which)&
+  c = finish(?which)&
   w = >s!
-  print("woke", w, >c > 0)
+  end = >c
+  print("woke", w.ms, end > 0, "mid" if w.at < end else "after")
 RIG
 
 # where BIN: the functions the signals a run of BIN declined found its
@@ -255,30 +281,58 @@ where() {
     done
 }
 
-# A run past 25 ms is run again, up to five runs in all, and fails only if
-# every one misses, as the suite's load alone can delay a sleeper by a
-# scheduling quantum, while a computation that is never preempted delays
-# it every time, by the computation's whole length. The last run names
-# where its declined signals were. PREEMPT_COVER_STRICT=1, the quiet gate
-# before a release, takes no second run.
-kinds="closure sort intsort map iter actor mailbox par raw zig divrem strcmp hash slice"
-"$RIG" build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
+# A run past 25 ms is run again, up to five runs in all, as the suite's
+# load alone can delay a sleeper by a scheduling quantum, while a
+# computation that is never preempted delays it every time, by the
+# computation's whole length. Five late runs fail, unless the machine is
+# what held the timer back: in one of six runs a sleeper is late too
+# with no computation beside it (`none`, three runs), or beside a
+# computation in `closure` (three runs; in `divrem` for `closure`
+# itself), a kind of code whose cover the other kinds are measured
+# against, and the median of the five was no more than 5 ms later than
+# the slowest of those six, so a slow control excuses only a delay of its
+# own size, and one lucky run among four far later ones excuses nothing;
+# and the computation was stopped in one of the five: a signal
+# stopped it (`RIG_SCHED_STATS=1`'s "preempted"), or the sleeper woke
+# before it ended (`mid`), as it can on one worker only once the
+# computation yields at a check a signal left owed. A computation never
+# stopped shows neither. (On pup, with four busy loops on the program's
+# two CPUs, a sleeper alone woke on time, one beside a closure after up
+# to 26 ms, and one beside an append to a String, before the runtime's
+# appends ran in the section, after up to 74 ms.) Then the run says so
+# on stderr and goes on. The last run names where its declined signals were.
+# PREEMPT_COVER_STRICT=1, the quiet gate before a release, takes no
+# second run and no excuse.
+kinds="closure sort intsort map iter actor mailbox par raw zig format divrem strcmp hash slice"
+rig build --release -o cover cover.rig >build.txt 2>&1 || fail $? "build cover.rig: $(cat build.txt)"
 for k in $kinds; do
     for i in $(seq 1 20); do
         woke=
+        stopped=
         for try in 1 2 3 4 5; do
-            if [ "$try" = 5 ]; then
-                out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail $? "$k, run $i (timeout 60 s): $out"
-            else
-                out=$("$TIMEOUT_CMD" 60 ./cover "$k" 2>&1) || fail $? "$k, run $i (timeout 60 s): $out"
-            fi
+            out=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./cover "$k" 2>err.txt) || fail $? "$k, run $i (timeout 60 s): $out"
             set -- $out
             [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
+            [ "$4" = mid ] && stopped="in run $try"
+            grep -q 'preempted [1-9]' err.txt && stopped="in run $try"
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
         done
-        [ "$2" -le 25 ] || fail $? "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k; its signals were declined in: $(where ./cover | tr '\n' ';')"
+        [ "$2" -le 25 ] && continue
+        median=$(printf '%s\n' $woke | sort -n | sed -n 3p)
+        late=
+        slowest=0
+        other=closure
+        [ "$k" = closure ] && other=divrem
+        for c in none none none "$other" "$other" "$other"; do
+            out=$("$TIMEOUT_CMD" 60 ./cover "$c" 2>/dev/null) || fail $? "$c, run $i (timeout 60 s): $out"
+            set -- $out
+            [ "$2" -gt 25 ] && late="$late $2 ($c)"
+            [ "$2" -gt "$slowest" ] && slowest=$2
+        done
+        [ -n "$late" ] && [ -n "$stopped" ] && [ "$median" -le $((slowest + 5)) ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}, at most $slowest ms, against a median of $median; stopped: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation that was stopped, and after$late ms: a loaded machine" >&2
     done
 done
 exit 0

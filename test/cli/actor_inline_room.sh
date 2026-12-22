@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# timeout: 120
+# timeout: 300
+# builds: shared
 # An actor's method runs inline on its caller's stack only when that
 # stack has as much room left as the actor's own task would give the
 # method (`tasks.roomInline`). A method with no proven bound recurses

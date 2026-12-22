@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 600
+# builds: shared
 # (Four release builds on the one CPU a case holds: about half of the 95 to
 # 140 s on burst alone, and of the 300 to 370 s beside two busy loops, that
 # these and dense_actors_ends.sh's took as one script.)

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# timeout: 300
+# builds: shared
 # A task whose maker blocks in a foreign call, where no signal stops it,
 # starts on a sleeping worker while the call lasts (`sched.watchSlices`). The
 # call returns only once the task has run, so without that the program
@@ -50,7 +52,7 @@ sub main()
     _ = >ts
   print("answered", answered)
 RIG
-"$RIG" build --release -o foreign foreign.rig || fail $? "foreign.rig does not build"
+rig build --release -o foreign foreign.rig || fail $? "foreign.rig does not build"
 
 # Each line the program writes to stderr is answered by one character on
 # its stdin. Held open for both, the pipe's ends wait for no one.

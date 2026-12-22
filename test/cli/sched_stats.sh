@@ -1,3 +1,5 @@
+# timeout: 300
+# builds: shared
 # RIG_SCHED_STATS=1: a program prints, as it ends, what each worker did
 # (docs/internals/scheduler.md, increment 13). Local tasks run pinned
 # on `main`'s worker; free CPU-bound tasks run on several workers.

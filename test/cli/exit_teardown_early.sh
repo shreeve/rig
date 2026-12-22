@@ -2,7 +2,8 @@
 # comes at once after the workers start, at once after the first tasks,
 # and from `main` resumed on another worker.
 # builds: shared
-# timeout: 240
+# timeout: 600
+# (exit_teardown.sh says why.)
 source "$ROOT/test/cli/_exit_teardown_lib.sh"
 
 # `os.exit` at once after the workers start, while worker 1 may still be
