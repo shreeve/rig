@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # timeout: 600
+# builds: shared
 # dense_actors.sh's cases (that script says what they are) where the task
 # panics itself, and where a supervised actor's value is made again.
 source "$ROOT/test/cli/_dense_actors_lib.sh"

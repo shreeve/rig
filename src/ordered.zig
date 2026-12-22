@@ -470,7 +470,10 @@ fn Ordered(comptime K: type, comptime V: type) type {
 
         /// Place every entry, in order. A far index is filled hashing
         /// sixteen entries ahead and prefetching the group each lands in.
-        fn fill(self: *Self) void {
+        /// Out of line, in the program's section, where a signal stops
+        /// it: filling a large table's index takes milliseconds, which
+        /// outside the section held the worker past its slice.
+        noinline fn fill(self: *Self) linksection(rt.program_section) void {
             const shift = self.hashShift();
             const es = self.entries;
             const n: usize = self.len;

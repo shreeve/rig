@@ -4,7 +4,11 @@
 # where tasks pinned to one worker take about as much (a slip that
 # pinned every task once passed every other test). A task given a `*T`
 # is local and stays on its maker's worker, so it takes about 1x. The
-# best of three runs counts.
+# best of three runs counts. On a machine too loaded to give the program
+# 1.5 CPUs (burst, every CPU busy, gave the free and the local tasks 0.9
+# each), CPU time cannot show the spread, and the scheduler's own counts
+# do (`RIG_SCHED_STATS=1`, as cli.sched_stats reads them): the free
+# tasks ran on two workers or more, and no run of them was pinned.
 # timeout: 300
 # cpus: 4
 # builds: shared
@@ -65,6 +69,13 @@ ratio() {
 
 free=$(ratio spread)
 pinned=$(ratio pinned)
-(( free >= 15 )) || fail $? "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5"
+if (( free < 15 )); then
+    RIG_SCHED_STATS=1 RIG_WORKERS=4 ./spread >/dev/null 2>stats.txt || fail $? "spread with stats failed: $(cat stats.txt)"
+    busy=$(awk '/^rig: worker/ { gsub(",", ""); if ($5 > 0) n++ } END { print n + 0 }' stats.txt)
+    held=$(awk '/^rig: worker/ { gsub(",", ""); n += $7 } END { print n + 0 }' stats.txt)
+    (( busy >= 2 && held == 0 )) ||
+        fail 1 "free tasks did not spread: CPU time over wall time was $free/10 (local tasks: $pinned/10), expected at least 1.5, and they ran on $busy worker(s), $held run(s) pinned: $(cat stats.txt)"
+    echo "note: CPU time over wall time was $free/10 (local tasks: $pinned/10) on a loaded machine; the free tasks ran on $busy workers, none pinned" >&2
+fi
 (( pinned <= 13 )) || fail $? "local tasks spread: CPU time over wall time was $pinned/10, expected about 1"
 exit 0
