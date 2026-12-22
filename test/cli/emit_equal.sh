@@ -15,7 +15,7 @@ case $PLAY in
   full) echo "error: cannot write \`$RIG_OUT_DIR/rig/runtime.zig\`: NoSpaceLeft" >&2; exit 1 ;;
   full-off) [[ $RIG_SELF_CHECK_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
   killed) kill -KILL $$ ;;
-  on-only) [[ $RIG_PROJECTION == 0 ]] && { echo "a.rig:1:1: error: needs its \`?\`" >&2; exit 1; } ;;
+  on-only) [[ $RIG_SELF_CHECK_PROJECTION == 0 ]] && { echo "a.rig:1:1: error: needs its \`?\`" >&2; exit 1; } ;;
 esac
 n=1; [[ $PLAY == differ && $RIG_SELF_CHECK_PROJECTION == 0 ]] && n=2
 echo "pub fn main() void { _ = $n; }" >"$RIG_OUT_DIR/__rig_main.zig"

@@ -24,15 +24,22 @@ change, so that a program migrates once for each:
   generic-view family (g25) and the loop-temporary fix, with their
   [advisories](advisories/), and item 6; with them, the joins work that
   was gated by then ([release notes](releases/v0.7.6.md)).
-- **0.7.7, technical debt and the last breaking syntax** (owner,
-  2026-12-18). Moved here from 0.7.6 (owner, 2026-12-22): the block
-  sigils, `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop` (branch
-  `prop-c`); the agreement of the compiler and CORE on a generic loop's
-  view over its header's temporary ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md) §7, last box); and the
-  other open ACCEPTANCE boxes, the §8 diagnostics among them. The
-  breaking item under "Language" below: the removal of `task.select`'s
-  closure arms. And seven debt items, named on
-  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before 0.9's freeze:
+- **0.7.7, the smaller release: done** (owner, 2026-12-22). The
+  rule-off mode is out of every build a user runs (debt item 5 below),
+  the closure arms of `task.select` are gone, a generic that names a
+  `Signal[T]` states `T: Copy`, and the scheduler's tests hold under load
+  (item 4) ([release notes](releases/v0.7.7.md)).
+- **0.7.8, the last 0.7.x release** (owner, 2026-12-22: what 0.7.7 did
+  not carry). The block sigils, `?if`/`?match`/`?loop` and
+  `+if`/`+match`/`+loop` (branches `prop-c` and `block-marks`); the
+  error-message cleanup ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md)
+  §8's open boxes, #1595); the checker's rewriting and undoing (item 1);
+  the reference checker's generic abstentions; the allocator's settings
+  (item 3) and the dead variables (item 6), which need not hold its tag;
+  and the operation count of `Float(x)` on a BigInt place, one too high
+  (`test/cli/projection_emit.allow`). The debt items were named on
+  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before
+  0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the

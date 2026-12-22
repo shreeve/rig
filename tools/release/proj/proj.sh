@@ -6,6 +6,7 @@
 # ~/cpuq/worktrees/rg-proj-HEAD10/{base,head}, builds both (rig:build, -j8), then runs, each through Ripsaw:
 # Corpus (tools/proj-corpus), Traps, Join shapes, Examples and bench, Verify, zig.py, run.py. "dry" runs the
 # same steps on small slices (corpus -k 3, verify every 1000th row, zig.py and run.py on what 3 slices accepted).
+# Rule off (core and views-full with RIG_PROJECTION=0) is not here: tools/release/gates, rule-off.
 # Last line: "proj GREEN" or "proj RED: <gates>". Exit 0 GREEN, 1 RED, 2 setup.
 set -u
 BS=${1:?base sha}; HS=${2:?head sha}; MODE=${3:-full}
