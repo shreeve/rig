@@ -1235,7 +1235,10 @@ fn reportMadeLeaf(self: *Checker, pos: u32, temp_whole: []const u8, m: MadeLeaf)
                 .made, .jump, .none => continue,
                 else => {},
             }
-            try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", spanText(self, x) });
+            // A `+` binds tighter than `??` and `catch`.
+            const loose = x.isKind(.@"??") or x.isKind(.@"catch");
+            const text = if (loose) try std.fmt.allocPrint(a, "({s})", .{spanText(self, x)}) else spanText(self, x);
+            try each.print(a, "{s}`+{s}`", .{ if (each.items.len > 0) " and " else "", text });
         }
         const clones = if (types.exprType(self, m.join)) |ty| sema.cloneable(self.sema, sema.unwrapViews(self.sema, ty)) != .no else false;
         const viewed = blockViewed(self, m.join);

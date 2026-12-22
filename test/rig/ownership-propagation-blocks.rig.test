@@ -2329,7 +2329,7 @@ test "a `raw` block's name that holds a write view, read through in a join", '''
     go(!m, ?n, true)
     go(!m, ?n, false)
 
-fail "`?if` over a number `catch` takes from a call, kept", "a view of the temporary `num(5) catch n` outlives its statement", errors: 1
+fail "`?if` over a number `catch` takes from a call, kept", "write `+(num(5) catch n)` and `+n` in their arms, and no `?` before `if c`", errors: 1
   # oracle: go reject C5
   error E
     bad
@@ -2366,7 +2366,7 @@ fail "`?match` over a number `!` takes from a call, kept", "a view of the tempor
   sub main()
     go(true, 1) catch |_| print("bad")
 
-fail "`?loop` over a `String` `!` takes from a call, kept", "a view of the temporary `text(5)!` outlives its statement", errors: 1
+fail "`?loop` over a `String` `!` takes from a call, kept", "a view of the temporary `text(5)!` outlives its statement", errors: 2
   # oracle: go reject C5
   error E
     bad
