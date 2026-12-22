@@ -6662,6 +6662,8 @@ test/reject/ownership/`?if`_over_a_name_of_type_Int,_written_while_the_view_is_k
 test/reject/ownership/`?if`_over_a_name_of_type_U8,_written_while_the_view_is_kept.rig go
 test/reject/ownership/`?if`_over_a_number_`catch`_takes_from_a_call,_kept.rig go
 test/reject/ownership/`?if`_over_text_through_a_write_view,_then_a_write.rig go
+test/reject/ownership/`?if`_with_a_`raw`_block_that_gives_a_name_it_declares,_kept.rig main
+test/reject/ownership/`?if`_with_a_`raw`_block_that_gives_an_outer_name,_written_while_the_view_is_kept.rig main
 test/reject/ownership/`?if`_with_a_made_number_as_a_leaf,_kept.rig go
 test/reject/ownership/`?loop`_over_a_`String`_`!`_takes_from_a_call,_kept.rig go
 test/reject/ownership/`?loop`_over_a_name_of_type_Int,_written_while_the_view_is_kept.rig go
