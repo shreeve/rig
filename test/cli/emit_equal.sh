@@ -8,6 +8,8 @@ source "$ROOT/test/cli/_projection_emit_lib.sh"
 
 cat >rig-stub <<'SH'
 #!/bin/bash
+# As a rig with a rule-off mode answers emit-equal's first question.
+[[ $1 == check && $RIG_PROJECTION == 0 && ${*: -1} == */needs_rule.rig && $PLAY != no-off ]] && exit 1
 if [[ $1 == check ]]; then echo "== main"; echo "1:1 main ops=1 bytes=1 reach=1"; exit 0; fi
 case $PLAY in
   full) echo "error: cannot write \`$RIG_OUT_DIR/rig/runtime.zig\`: NoSpaceLeft" >&2; exit 1 ;;
@@ -34,6 +36,8 @@ play differ 1 "FAIL: rule on and off emit differently"
 play full 1 "FAIL: emit-equal did not finish, so nothing says the Zig differs (exit 2): emit-equal: did not finish: rig build"
 play full-off 1 "NoSpaceLeft"
 play killed 1 "ended by signal 9"
+# A rig with no rule-off mode would be compared with itself.
+play no-off 1 "has no rule-off mode"
 
 # A fault of its own: no room for its scratch folder.
 got=$(python3 -c '
