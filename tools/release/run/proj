@@ -1,5 +1,6 @@
 #!/bin/bash
 # The projection gates, the last release against this commit.
+bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
 d=$HOME/cpuq/worktrees/rg-proj-${SHA:0:10}
 mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$d/bin/" || exit 2
 exec bash "$d/bin/proj.sh" "$BASE" "$SHA" full

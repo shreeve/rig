@@ -11,7 +11,8 @@ value a `match` takes apart (SPEC "Channels"):
 
 Each arm is named for its channel when the channel is a name, else
 `arm1`, `arm2`, ...; a function's name or view, `?g`, becomes its call,
-`g(v)`. A closure's captures go: the body reads the enclosing scope.
+`g(v)`, or `g(v2)` where the enclosing function or the file has a `v`. A
+closure's captures go: the body reads the enclosing scope.
 
 It rewrites a select that is a statement, a binding's value (`x =`),
 or a `return`'s, followed by `!` alone, whose closures each fit on one
@@ -34,8 +35,12 @@ NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def skip_string(text, i):
-    """The index past the string literal opening at `i`."""
+    """The index past the string literal opening at `i`, a block of
+    lines between three quotes (a test case's expected text) among them."""
     q = text[i]
+    if text.startswith(q * 3, i):
+        end = text.find(q * 3, i + 3)
+        return len(text) if end < 0 else end + 3
     i += 1
     while i < len(text) and text[i] != q:
         i += 2 if text[i] == "\\" else 1
@@ -111,9 +116,56 @@ def arm_of(text):
     return text[2:e].strip(), op, value, args[-1]
 
 
-def body_of(f, op):
+def code_only(text):
+    """`text` with each comment and plain string blanked, its length and
+    lines kept. A string with a template's `{` stays: it names things."""
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        end = i + 1
+        if c in "\"'":
+            end = skip_string(text, i)
+        elif c == "#":
+            end = text.find("\n", i)
+            end = len(text) if end < 0 else end
+        piece = text[i:end]
+        out.append(piece if end == i + 1 or "{" in piece and c != "#" else re.sub(r"[^\n]", " ", piece))
+        i = end
+    return "".join(out)
+
+
+def free_name(text, at):
+    """`v`, else the first of `v2`, `v3`, ... that no name of the function
+    (or test case) around `at` has, nor a declaration of the file: Rig
+    rejects a pattern's name that is one of a local, a parameter, or a
+    module's declaration. A select's own closures bind names of their own,
+    so theirs do not count."""
+    code = code_only(text)
+    top = [m.start() for m in re.finditer(r"^[^\s)\]}]", code, re.M)]
+    start = max([p for p in top if p <= at], default=0)
+    end = min([p for p in top if p > at], default=len(code))
+    around, i = [], start
+    for m in SITE.finditer(code, start, end):
+        if m.start() < i:
+            continue
+        e = close_of(code, m.end() - 1)
+        around.append(code[i : m.start()])
+        i = e + 1 if e > 0 else m.end()
+    around.append(code[i:end])
+    # A line at the left margin: what it declares, not its parameters.
+    around += [re.sub(r"\([^()]*\)", "()", code[p : (code + "\n").index("\n", p)]) for p in top if p != start]
+    used = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", "\n".join(around)))
+    k, name = 1, "v"
+    while name in used:
+        k += 1
+        name = "v%d" % k
+    return name
+
+
+def body_of(f, op, fresh):
     """(binding, body) of an arm's function: a closure's parameter and
-    its body, or a function's call. A reason when it cannot."""
+    its body, or a function's call, whose value takes the name `fresh()`
+    gives. A reason when it cannot."""
     if f.startswith("|"):
         end = f.index("|", 1)
         params = split_top(f[1:end])
@@ -139,7 +191,10 @@ def body_of(f, op):
     name = f[1:] if f.startswith("?") else f
     if not NAME.match(name):
         return "an arm's function that is neither a closure nor a name"
-    return ("v", "%s(v)" % name) if op == "recv" else (None, "%s()" % name)
+    if op == "send":
+        return None, "%s()" % name
+    v = fresh()
+    return v, "%s(%s)" % (name, v)
 
 
 CAPTURES = re.compile(r"\|([^|]*)\|")
@@ -202,7 +257,7 @@ def rewrite(text, path, manual):
                     why = got
                     break
                 ch, op, value, f = got
-                b = body_of(f, op)
+                b = body_of(f, op, lambda: free_name(text, start))
                 if isinstance(b, str):
                     why = b
                     break

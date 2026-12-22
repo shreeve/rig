@@ -223,13 +223,13 @@ show which case a task is, and Ripsaw learns one memory need for
 `rig:unit`. A pack's build is a job of its own, `rig:pack`, named the
 same way, so Ripsaw learns its memory need apart from the cases'. A job shared under `--max-label` (`rig:build`, `rig:views`,
 `rig:oracle-trig`) gets no name. Queue time does not count against its attempt limit. A build
-of `rig` uses the `rig:build` label, at most two active builds at a time
-(`--max-label 2`, the cap every compiler build on a host shares), and a
+of `rig` uses the `rig:build` label, at most two active builds at a time,
+or four on a Linux host with 64 CPUs and 128 GiB (`--max-label`, the cap every compiler build on a host shares; the lowest one asked for holds), and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
 measures the whole process family, including CPU-wide CLI tests.
 The driver needs the Ripsaw executable on PATH. It can start a cold
 pool. `tools/baseline` builds under the same `rig:build` label, with
-`--max-label 2`, so a baseline build shares the cap on compiler builds
+the same `--max-label`, so a baseline build shares the cap on compiler builds
 instead of adding to it; on Linux each is limited to 16 GiB. Each uses a private
 build directory and publishes its executable by atomic rename. The
 `rig:build` cap applies on both platforms. The generated ownership tests'
@@ -369,21 +369,26 @@ of past reviews among them), with the examples, its `docs` set (every
 doc example but fragments, each named by its doc and a hash of its text,
 so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
-and its `lint` check are jobs of the core. A `fail` case whose
-errors offer a fix (code after `write`, `use`, `declare the place`, a
+and its `lint` check are jobs of the core.
+
+The rule for hints: a hint never suggests code that is rejected or that
+behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
 checked (`test/hints.py`, its table of phrasings and how each is
 applied): what the fix rewrote, the lines its statement runs on to, and
 the error's own place draw no error they did not draw, no error names a
 name the fix binds or uses a name after the fix moves it, rig does not
-crash, and the error it fixes is gone. A fix that draws a new error only
+crash, and the error it fixes is gone. A fix that compiles runs, within
+a time limit: a binding, which moves where a value is made, must end,
+and where the case has a fixed twin (`test "NAME fixed"`), the fix
+prints what the twin prints. A fix that draws a new error only
 elsewhere is `exposed`, and passes; a wrong fix fails unless
 `test/hints-allow` lists it, by case, fix, and class: `hint:`, a bad
 hint to fix, or `tool:`, a right fix the table cannot place, its limit
 named. A line out of that form, listed twice, for a fix no longer
 wrong, or whose case is gone or no longer offers the fix (the mirror
-lists each case's program in cases.tsv) fails. A fix with a placeholder the program does not have (`v`,
-`T`) is a template; a fix the table cannot place, or apply in one edit,
+lists each case's program in cases.tsv) fails. A fix with a placeholder
+the program does not have (`v`, `T`) is a template; a fix the table cannot place, or apply in one edit,
 is unplaced or none. All three are listed (`test/hints.py RIG FILE
 --list`), not checked, and counted over every `fail` case and every
 docs' ```rig reject block (each written beside the mirror, in

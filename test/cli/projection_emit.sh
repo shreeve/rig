@@ -1,10 +1,11 @@
 # The read-view projection changes no program's Zig: every package is the
-# same, byte for byte, with the rule on and with RIG_PROJECTION=0, debug
-# and --release, and every function keeps its `inline` status
-# (tools/emit-equal). Emit writes a projected read as the bare place it
-# was (`SemContext.isProjected`), and the inlining count counts it as the
-# place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
-# bench/shared, examples/, the cases of std's tests and of the projection
+# same, byte for byte, with the rule on and off, debug and --release, and
+# every function keeps its `inline` status (tools/emit-equal). Only a
+# self-check build, as the suite's rig, can turn the rule off
+# (RIG_SELF_CHECK_PROJECTION=0): the mode is kept for this. Emit writes a
+# projected read as the bare place it was (`SemContext.isProjected`), and
+# the inlining count counts it as the place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
+# bench/, examples/, the cases of std's tests and of the projection
 # tests, and a body shaped like the Trig functions whose `inline` status
 # the rule changed. Trig's release program: projection_emit_trig.sh. The
 # differences either may show are listed, each with its reason, in
@@ -69,15 +70,21 @@ RIG
 # Projected places each shape reads in place, one function each: a String
 # slice compared, ordered, printed, hashed as a method's self; `order` with
 # the projected place on either side; an optional place given where a
-# generic optional view goes, which lowering holds by pointer. emit-equal
+# generic optional view goes, which lowering holds by pointer; a BigInt field
+# and element that `Float(x)` converts, by a method that reads its self.
+# emit-equal
 # compares every owner's operations, bytes and reach exactly, in every
 # module, Trig's too (`--facts=frames-all`), so a count one op apart fails
 # here though no function sits at the size limit.
 cat >places.rig <<'RIG'
+use std.bigint
+
 obj R
   name: String
   xs: List[String]
   ps: List[String]?
+  n: bigint.BigInt
+  ns: List[bigint.BigInt]
 
 fun count[T](p: (?List[T])?) -> Int
   if p as v
@@ -108,18 +115,28 @@ fun arg(r: ?R, who: ?String) -> Bool
 fun recv(r: ?R, who: ?String) -> Bool
   r.name.order(who) == .greater
 
+fun float(r: ?R) -> Float
+  Float(r.n)
+
+fun floats(r: ?R) -> Float
+  Float(r.ns[0]) + Float(r.ns[1])
+
 sub main()
   xs = List[String]()
   !xs.push(String("xm"))
   ys = List[String]()
   !ys.push(String("p"))
-  r = R(name: String("ab"), xs: <xs, ps: <ys)
+  ns = List[bigint.BigInt]()
+  !ns.push(bigint.BigInt(3))
+  !ns.push(bigint.BigInt(4))
+  r = R(name: String("ab"), xs: <xs, ps: <ys, n: bigint.BigInt(5), ns: <ns)
   w = String("b")
   show(?r)
-  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w), held(?r))
+  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w), held(?r), float(?r), floats(?r))
 RIG
 
-roots=(shape.rig places.rig "$ROOT/bench/shared/shared.rig" "$ROOT"/examples/*.rig)
+roots=(shape.rig places.rig "$ROOT"/examples/*.rig)
+while IFS= read -r p; do roots+=("$p"); done < <(find "$ROOT/bench" -name '*.rig' | sort)
 for area in std projection; do
     for c in "$RIG_TESTS/behavior/$area"/*; do
         [[ -d $c || $c == *.rig ]] && roots+=("$c")

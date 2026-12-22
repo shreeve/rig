@@ -1368,7 +1368,7 @@ fail "header temporary review g04 int", "48:13: a view of the temporary `mkb(v)`
     b = -1
     print(g(?a, ?b))
 
-fail "header temporary review g05 bare kept", "48:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 1, whole: true
+fail "header temporary review g05 bare kept", "48:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4024,7 +4024,7 @@ fail "header temporary escape c for keep q", "75:12: cannot let this call store 
     _ = c
     print(h.held.l.a, h.held.l.h)
 
-fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mk(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary escape c for kept q", "74:13: a view of the temporary `mk(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mk(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4804,7 +4804,7 @@ fail "header temporary escape g for keep q", "76:13: cannot let this call store 
     _ = c
     print(h.held.l.a, h.held.l.h)
 
-fail "header temporary escape g for kept b", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in t.arr`", errors: 1, whole: true
+fail "header temporary escape g for kept b", "75:12: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mkb(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int
@@ -4893,7 +4893,7 @@ fail "header temporary escape g for kept b", "75:12: a view of the temporary `mk
     k = probe(?p5, ?zz)
     print(k.l.a, k.l.h)
 
-fail "header temporary escape g for kept q", "75:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkb(v)`, then `for x in ?t.arr`", errors: 1, whole: true
+fail "header temporary escape g for kept q", "75:13: a view of the temporary `mkb(v)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = mkb(v)`, then `for x in ?t1.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int

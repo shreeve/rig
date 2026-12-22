@@ -6,11 +6,16 @@
 # ~/cpuq/worktrees/rg-proj-HEAD10/{base,head}, builds both (rig:build, -j8), then runs, each through Ripsaw:
 # Corpus (tools/proj-corpus), Traps, Join shapes, Examples and bench, Verify, zig.py, run.py. "dry" runs the
 # same steps on small slices (corpus -k 3, verify every 1000th row, zig.py and run.py on what 3 slices accepted).
-# Rule off (core and views-full with RIG_PROJECTION=0) is not here: tools/release/gates, rule-off.
+# Rule off (the projection off, in self-check builds) is not here: ruleoff.sh.
 # Last line: "proj GREEN" or "proj RED: <gates>". Exit 0 GREEN, 1 RED, 2 setup.
 set -u
 BS=${1:?base sha}; HS=${2:?head sha}; MODE=${3:-full}
 [[ $BS =~ ^[0-9a-f]{40}$ && $HS =~ ^[0-9a-f]{40}$ ]] || { echo "proj.sh: give full shas"; exit 2; }
+case $MODE in
+  full|dry) ;;
+  rule-off) echo "proj.sh: rule-off is not run here, and a plain build has no off mode: ruleoff.sh runs it"; exit 2 ;;
+  *) echo "proj.sh: no mode '$MODE': full or dry"; exit 2 ;;
+esac
 [ "${RIPSAW_ACTIVE:-}" != 1 ] || { echo "proj.sh: run outside Ripsaw"; exit 2; }
 export PATH=$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin
 export NEXUS=$HOME/src/nexus/bin/nexus TMPDIR=$HOME/cpuq-spill/t RIG_NO_CPUQ=1
@@ -40,7 +45,7 @@ for a in base head; do
 done
 step build
 for a in base head; do
-  ( [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
+  ( [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G --memory-need 4G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
 done
 wait
 B=$D/base/bin/rig; H=$D/head/bin/rig
@@ -107,7 +112,9 @@ import json
 for l in open('$HR'):
     i, e = json.loads(l)
     if e == []: print(i)" > "$O/run/ids"
-  $R -l rig:proj -n $RN -t 60m -- python3 "$T/run.py" "$AL" "$O/run/ids" "$O/run/r" "$H" </dev/null > "$O/run.log" 2>&1
+  # 105 programs a pack, so a shard is one pack a mode: a third of the CPU time of run.py's 30, the same results.
+  # Each program still runs by itself, and a build error still names its row.
+  $R -l rig:proj -n $RN -t 60m -- env PACK=105 python3 "$T/run.py" "$AL" "$O/run/ids" "$O/run/r" "$H" </dev/null > "$O/run.log" 2>&1
   echo "exit $?" >> "$O/run.log"
   python3 "$HERE/runcmp.py" "$AL" "$O/run/r" > "$O/run.report" 2>&1 ) &
 wait

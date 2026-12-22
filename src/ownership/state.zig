@@ -308,6 +308,27 @@ pub const Scope = struct {
 /// runs. An `errdefer` runs only at an exit that fails.
 pub const Deferred = struct { body: Sexp, r: ?lir.RegionId, vars: u32, err_only: bool };
 
+/// An error whose last part, from `cut` on, binds a temporary to a name
+/// first, before a statement of the block that spans `lo`..`hi` of the
+/// function `body`: it stands while no name that may hold a view of the
+/// temporary (from `holders`, as values flow) is declared outside the
+/// block, leaves by `break` or `return`, or is read by a `defer` of
+/// `defers`, which runs after the bound name is dropped
+/// (`notes.finishBinds`).
+pub const BindPending = struct {
+    message: [*]const u8,
+    len: usize,
+    cut: usize,
+    lo: u32,
+    hi: u32,
+    body: Sexp,
+    /// Whether `body` gives back a value that may hold a view: its
+    /// last statement's, or a `return`'s.
+    gives: bool,
+    defers: []const Sexp,
+    holders: []const SymbolId,
+};
+
 /// One change to a var's flow, kept so it can be undone.
 pub const Change = struct { id: VarId, old: Flow };
 
@@ -497,6 +518,10 @@ pub const Owning = union(enum) {
 
 /// The consuming context of a value that yields through its parts
 /// (`sema.eachTailPart`); `node` is its list.
+/// What passes a value through whole (`Tail.passed`): the left of `??`
+/// and the value of `catch`, or the operand of `e!` and `e?`.
+pub const Passed = enum { no, fallback, propagated };
+
 pub const Tail = struct {
     /// The node (`if`, `match`, block, ...) consumed by `sink`.
     node: parser.NodeId,
@@ -504,6 +529,14 @@ pub const Tail = struct {
     /// The vars `>= vars` are declared inside the value, after `sink`
     /// checked its names: a tail name among them moves out.
     vars: u32,
+    /// The node is what a form passes through: a name there does not move
+    /// out, and one that would copy an owner is reported
+    /// (`Checker.checkNoImplicitCopy`). The tail of a branch, an arm, or a
+    /// block there moves out as any (`takeTail`).
+    passed: Passed = .no,
+    /// A node around the name reads the value a view reaches
+    /// (`SemContext.readsThrough`).
+    reads: bool = false,
 };
 
 pub const PlainRequirement = sema.PlainRequirement;
@@ -689,6 +722,9 @@ pub const Checker = struct {
     /// ends: where a conflict's note says a var of that scope is dropped
     /// (`scopeEnd`).
     fn_body: Sexp = .nil,
+    /// Where the function being walked is declared: its names (its
+    /// parameters' too) are declared from here to the end of `fn_body`.
+    fn_start: u32 = 0,
     loop: ?*LoopCtx = null,
     /// Set immediately before walking a lambda literal that sits in an
     /// allowed position (binding RHS, call callee, view argument, `*|...|`).
@@ -720,6 +756,10 @@ pub const Checker = struct {
     /// `checkNoImplicitCopy` is inside an expression whose context reads
     /// the value a view reaches (`SemContext.readsThrough`).
     copy_reads: bool = false,
+    /// How the name `checkNoImplicitCopy` is asked about, declared inside
+    /// the value, passes through it (`Tail.passed`): a view of it would not
+    /// outlive the value, so no message offers one. `.no` for any other.
+    inner_name: Passed = .no,
     /// The next value `walkConsumedE` takes is read the same way: a
     /// `break` or `else` value of a loop whose value is read.
     value_reads: bool = false,
@@ -736,6 +776,11 @@ pub const Checker = struct {
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,
+    /// Errors that end by binding a temporary to a name first, each kept
+    /// only if no view of it reaches past the name's block or a `defer`
+    /// before it, which the rest of the function decides
+    /// (`notes.finishBinds`).
+    binds: std.ArrayList(BindPending) = .empty,
     /// How many copies of an owner `notes.reportAlias` has reported: a
     /// kept join's leaves' reports become one (M1, `rules.checkBindingCopy`).
     alias_reports: u32 = 0,
@@ -807,6 +852,7 @@ pub const Checker = struct {
     pub fn deinit(self: *Checker) void {
         for (self.diagnostics.items) |d| self.gpa.free(d.message);
         self.diagnostics.deinit(self.gpa);
+        self.binds.deinit(self.gpa);
         self.vars.deinit(self.gpa);
         self.syms.deinit(self.gpa);
         self.plain_reqs.deinit(self.gpa);

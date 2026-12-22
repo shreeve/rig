@@ -590,3 +590,61 @@ fail "`+` of a Map's `get` of a type with no clone gives the reason", "`+m.get(1
     !m.put(1, U(n: 1))
     c = +m.get(1)
     print(c == none)
+
+fail "`+` of a captured value of a type with no clone offers no move", "`+r` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; pass a view of it", errors: 1
+  # The closure keeps what it captures for every call.
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  r = R(n: 1)
+  f = |<r|
+    s = +r
+    s.n
+  print(f())
+
+fail "`+` in a loop of a name from outside it offers no move", "`+r` cannot clone a `R`: a value with a `drop` body, or holding a Signal or a write view, has no clone; pass a view of it", errors: 1
+  # The loop's next turn would find it moved.
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  r = R(n: 1)
+  for i in 0..2
+    s = +r
+    print(s.n, i)
+
+fail "`+` in a loop of a name the loop declares offers the move", "`+r` cannot clone a `random.Random`: it is unique, and a copy would duplicate it; move it with `<r`", errors: 1
+  # Each turn has its own.
+  use std.random
+
+  for i in 0..2
+    r = random.Random.new(1)
+    s = +r
+    print(!s.u64(), i)
+
+fail "`+` of a captured write view of elements offers only the read slice", "`+w` cannot clone a `![]Int`: it is a write view of elements it does not own; take a read slice with `?w[..]`", errors: 1
+  # As for a value: the closure keeps the view it captures.
+  xs = [1, 2]
+  w = !xs[..]
+  f = |!w|
+    k = +w
+    k.len
+  print(f())
+
+fail "`+` over a join written over two lines is quoted on one", "`+(a if c else b)` cannot clone a `random.Random`: it is unique, and a copy would duplicate it", errors: 1
+  # Comments, line ends, and indentation are left out.
+  use std.random
+
+  a = random.Random.new(1)
+  b = random.Random.new(1)
+  c = true
+  s = +(
+    a if c  # why
+    else b
+  )
+  print(!s.u64())

@@ -4259,8 +4259,41 @@ capital letter and a value parameter with a lowercase one.
 | `Print` | `print` and text building |
 | `Num`, `Integer`, `Signed` | arithmetic and `<`, `<=`, `>`, `>=` (IEEE 754's for a float); `%`, bits, and shifts; negation. `Integer` and `Signed` imply `Num` |
 
-The first five are facts of a type's parts, which no type declares;
-`Copy` never implies `Owned`, so a Cell's element needs `Copy + Owned`.
+The first five are facts of a type's parts, which no type declares.
+`Copy` and `Owned` are independent properties. Neither implies the
+other.
+
+A `Cell[T]` can hold a non-copyable owner. Naming `Cell[T]` requires no
+bound. Reading its value with `get()` requires `T: Copy`. Replacing its
+value with `swap()` transfers ownership of the previous value to the
+caller.
+
+A `Signal[T]` requires `T: Copy` because reading its value and notifying
+subscribers copy it.
+
+Wherever `Signal[T]` appears, the compiler must be able to establish
+that `T` is `Copy`. If this is not already established by the
+surrounding context, the generic declaration must state the bound
+explicitly.
+
+The requirement is already satisfied when:
+
+- Another type in the signature or fields supplies the bound through
+  implied bounds.
+- The enclosing compile-time condition establishes `$plain(T)`.
+- The declaration extends `Signal[T]` itself, whose valid instances
+  already satisfy the requirement.
+
+Storing a value in either a `Cell` or a `Signal` requires `T: Owned`.
+
+| Operation | Required bounds |
+|---|---|
+| Name `Cell[T]` | None |
+| Read with `Cell.get()` | `Copy` |
+| Store with `Cell.swap()` | `Owned` |
+| Name `Signal[T]` | `Copy` |
+| Store a value in `Signal[T]` | `Copy + Owned` |
+
 The number APIs belong to the built-in numbers alone. Numbers, `Bool`,
 text (`String`, `?String`, `Static`), and plain enums provide `Eq`,
 `Hash`, `Ord`, and `Print`, but a float provides neither `Hash` nor
@@ -4320,6 +4353,10 @@ without saying it, whether or not it has bounds of its own, and so is
 the program's own is never implied: its witness is a compile-time
 parameter of the declaration, so the declaration writes it. An implied
 bound holds at each instance, as a written one does.
+
+Naming `Signal[T]` does not itself imply `T: Copy`. A generic type
+explicitly declared with that bound, such as `obj Hub[T: Copy]`,
+supplies the implied bound normally.
 
 **Generics state their bounds.** Every generic, `pub` or not, names by
 bounds everything its body does with each type parameter, so a reader
@@ -7460,7 +7497,7 @@ sub main()
 
 ```error
 cannot make a view of `a if a.len > 0 else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if a.len > 0 else ?b`
-a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first
+a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in ?t1.items`
 ```
 
 An iterator is a value whose type declares `next(!@) -> T?`. A
@@ -7551,7 +7588,7 @@ obj Bag
   xs: List[Int]
 
   fun each(?@) -> Cur from @
-    Cur(xs: ?@xs, i: 0)
+    Cur(xs: @xs, i: 0)
 
 sub main()
   b = Bag(xs: List())
@@ -8494,8 +8531,8 @@ fun inner(e: ?E) -> ?Res
 
 fun name(e: ?E) -> ?String
   match e
-    .a(r) => ?r.t
-    .b(r) => ?r.t
+    .a(r) => r.t
+    .b(r) => r.t
 
 sub main()
   e = E.a(r: Res(n: 1, t: String("hi")))
@@ -9335,7 +9372,7 @@ sub main()
 ```
 
 ```error
-a view of the temporary `Wrap(n: 1)` outlives its statement, which drops it; bind the value to a name first
+a view of the temporary `Wrap(n: 1)` outlives its statement, which drops it; bind the value to a name first: `t = Wrap(n: 1)`, then `w = first(!t)`
 ```
 
 A view of a place is never the base of a path: `(!p).x`, `(?arr)[0]`,
@@ -9498,7 +9535,7 @@ sub main()
 ```
 
 ```error
-a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first
+a view of the temporary `mk()` outlives its statement, which drops it; bind the value to a name first: `t = mk()`, then `match ?t.name`
 ```
 
 #### Write views
@@ -10166,8 +10203,8 @@ sub main()
 ```
 
 ```error
-a view of the temporary `S(n: 1)` outlives its statement, which drops it; bind the value to a name first
-a view of the temporary `String(" a ")` outlives its statement
+a view of the temporary `S(n: 1)` outlives its statement, which drops it; bind the value to a name first: `t = S(n: 1)`, then `r = ?t`
+a view of the temporary `String(" a ")` outlives its statement, which drops it; bind the value to a name first: `t = String(" a ")`, then `s = ?t.trim()`
 ```
 
 A header that makes a temporary is evaluated before that temporary
@@ -10231,7 +10268,7 @@ obj S
   t: String
 
   fun name(?@) -> ?String
-    ?@t
+    @t
 
 sub main()
   a = S(t: String("aa"))
@@ -17450,17 +17487,25 @@ sub main()!
     none => print("nothing yet")
 ```
 
-The old spelling of a select, still accepted, gives each arm a
-function instead of a name, and the select gives what the winner's
-function gives: `!ch.on_recv(f)`, whose `f` takes the value as
-`T?`, and `!ch.on_send(<v, f)`, whose `f` takes nothing. Each `f` is
-a closure written in the arm, a closure's view (`?g`), or a function's
-name, and all give the same type, an arm that can fail meeting one
-that cannot as a `T` meets a `T!`, in any order; the select calls it
-on its own task. What an arm's closure views (`|?x|` or `|!x|`) stays
-limited until the select returns: one arm may not take or write what
-another arm's closure views. `tools/migrate-select.py` rewrites it to
-named arms ([MIGRATING-0.3](docs/MIGRATING-0.3.md)).
+An arm takes no function: `!ch.on_recv(f)` and `!ch.on_send(<v, f)`,
+the spelling before 0.7.7, are rejected, and the error names the arm
+and the `match` that runs what `f` did. `tools/migrate-select.py`
+rewrites one to named arms ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
+```rig reject
+use std.task
+
+sub main()!
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  !a.send(7)!
+  x = task.select((!a).on_recv(|v| v ?? 0), (!b).on_send(1, || -1))!
+  print(x)
+```
+
+```error
+an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`, and `match` on the select's value, whose `.a(v) => ...` runs when it wins
+```
 
 ### Frozen values
 

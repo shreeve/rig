@@ -1,0 +1,5 @@
+#!/bin/bash
+# A Rig that an earlier start of this release left, when trig-unit is to run (again), goes before any gate looks for it.
+w=$HOME/cpuq/worktrees/rig-${SHA:0:10}
+if [ ! -f "$D/trig-unit.rc" ] && [ -f "$D/made-rig" ]; then rm -rf -- "${w:?}"; fi
+exit 0

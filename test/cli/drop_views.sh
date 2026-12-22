@@ -1,7 +1,7 @@
 # tools/drop-redundant-views: it removes each written `?` that the
-# projection (RIG_PROJECTION=1) makes redundant, and only where the Zig
-# stays the same, and a program that checked with RIG_PROJECTION=0 still
-# does; a file whose removal breaks either is put back whole and named
+# projection makes redundant, and only where the Zig stays the same, and a
+# program that checked with the rule off (RIG_SELF_CHECK_PROJECTION=0, which
+# only a self-check build, as the suite's rig, has) still does; a file whose removal breaks either is put back whole and named
 # with why; test/, a `*_test.rig` file, and a `test` block are never
 # edited; a Markdown file's ```rig blocks are, a `reject` block never; a
 # dry run changes nothing.
@@ -124,7 +124,7 @@ cmp -s tree.before/bad.rig tree/bad.rig || fail $? "bad.rig was written"
 cmp -s tree.before/test/twin.rig tree/test/twin.rig || fail $? "a test was written"
 expect_eq "$(sed -n 8p doc.md)" "  print(r.name)" "the doc's block"
 expect_eq "$(sed -n 23p doc.md)" "  ?r.name" "the reject block is left"
-out=$(RIG_PROJECTION=1 "$RIG" check tree/main.rig 2>&1) || fail $? "the written tree does not check: $out"
+out=$("$RIG" check tree/main.rig 2>&1) || fail $? "the written tree does not check: $out"
 
 # ---- a second run finds nothing left but what it put back.
 out=$(tool --rig "$PWD/rig-wrap" tree 2>err.txt)
@@ -158,7 +158,7 @@ out=$(tool --write --rig "$RIG" docs/history docs/releases/r.rig 2>err.txt)
 grep -q "^docs" <<<"$out" && fail "naming docs/history or a file of docs/releases reads it: $out"
 cmp -s docs.before/history/r.rig docs/history/r.rig || fail $? "docs/history, named, was written"
 # ---- an edit must leave a program that checks with the rule off
-# (RIG_PROJECTION=0) checking so: a kept `?r.name` the rule makes
+# (RIG_SELF_CHECK_PROJECTION=0) checking so: a kept `?r.name` the rule makes
 # redundant is needed with it off, so its file is put back. A program
 # that already needs the rule is not held to it: `p2.rig`'s use mark goes.
 mkdir -p off
@@ -190,7 +190,7 @@ RIG
 cp -R off off.before
 out=$(tool --write --rig "$RIG" off 2>err.txt)
 expect_rc $? 1 "--write off: $(cat err.txt)"
-expect_has "$out" "REVERTED off/main.rig (1 marks): the program no longer checks with RIG_PROJECTION=0: " "why main.rig is put back"
+expect_has "$out" "REVERTED off/main.rig (1 marks): the program no longer checks with RIG_SELF_CHECK_PROJECTION=0: " "why main.rig is put back"
 cmp -s off.before/main.rig off/main.rig || fail $? "off/main.rig was written"
 expect_eq "$(sed -n 8p off/p2.rig)" "  print(r.name)" "a program that needs the rule"
 

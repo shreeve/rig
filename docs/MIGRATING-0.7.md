@@ -656,6 +656,62 @@ name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
 accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
 
+## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.8)
+
+A Signal's value copies, so a generic with a `Signal` of its type
+parameter in its signature, its fields, or its body writes the bound:
+`fun mk[T: Owned](v: T) -> *Signal[T]` is `fun mk[T: Copy + Owned](v:
+T) -> *Signal[T]`. It needs none where its surroundings already establish
+that `T` copies: where another type in the signature or fields has the
+bound (`obj Hub[T: Copy]`, so `fun f[T](h: ?Hub[T], s: ?*Signal[T])`), or
+inside `if $plain(T)`. The error gives the bounds to write, and its fix
+(`bounds.write`) writes them, so `tools/migrate-0.7.py` applies it where
+it is exact; on a `pub` declaration it is a suggestion. `Cell[T]` asks
+for no bound: a Cell may hold an owner.
+
+A Signal of an owner was always rejected, so an instance that makes or
+reads one works as before. One kind of program changes by hand: a generic
+type used at an owner, `Bag[String]`, where only a method names
+`Signal[T]`, or a type that holds one, and that instance never calls it.
+The bound goes on the type, so `Bag[String]` is now rejected. Make that
+method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
+(*Signal[T])?`, and the type needs no bound.
+
+## `task.select` takes named arms alone (0.7.7)
+
+An arm that gives a function, a closure, a closure's view, or a
+function's name, is rejected. Each arm is named, and a `match` on the
+select's value runs the winner's body in the enclosing scope:
+
+| 0.7.6 | 0.7.7 |
+|---|---|
+| `x = task.select((!a).on_recv(\|v\| f(v)), (!b).on_send(<s, \|\| 0))!` | `x = match task.select(a: !a.on_recv(), b: !b.on_send(<s))!` with the arms `.a(v) => f(v)` and `.b => 0` |
+
+```sh
+python3 tools/migrate-select.py --dry-run src/   # what it would change
+python3 tools/migrate-select.py src/             # rewrite in place
+```
+
+It prints each file it changes, and `MANUAL path:line` with the reason
+for a select it leaves: a closure over several lines, a copy captured in
+(`|+k, v|`) that another arm names, a `catch` after the select, a select
+in an expression. Of those, move each closure's body into its `match`
+arm by hand; a capture goes, since the body reads the scope itself. A
+failure in a body (`f(v)!`) leaves the function that holds the `match`,
+where a `catch` after the old select caught it: put the `match` in a
+function of its own and `catch` its call. Nothing in std, the docs,
+examples, bench, Trig, or loco used the old arms.
+
+## An owner a value gives away is marked (0.7.7)
+
+An owner declared inside a value and named with no mark on the left of
+`??` or before `?`, or given by a `raw` block's last line, now needs
+`<` to move it or `+` to clone it; the error names both. 0.7.6 accepted
+it and could free what the result still used
+([advisory](advisories/2026-12-22-fallback-owner.md),
+[advisory](advisories/2026-12-22-raw-block-value.md)). Nothing in std,
+the examples, bench, or Trig changes.
+
 ## `os.exit` never returns
 
 From 0.7.2, `os.exit` is declared `-> Never`

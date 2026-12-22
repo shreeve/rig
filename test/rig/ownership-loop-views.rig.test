@@ -1382,7 +1382,7 @@ fail "loop view rejected where the element is no slot of a read view it outlives
   sub main()
     print(1)
 
-fail "loop view rejected where the element is reassigned or kept bare", "9:5: cannot assign to `x`: it is a copy of an element of `xs`; to change the elements in place, loop with `for x in !xs`", "15:12: cannot return a view of `x`, which belongs to this function", "21:9: a view of `x` is kept here, so it is written `?x`", "26:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", errors: 4, whole: true
+fail "loop view rejected where the element is reassigned or kept bare", "9:5: cannot assign to `x`: it is a copy of an element of `xs`; to change the elements in place, loop with `for x in !xs`", "15:12: returning a view of `x` keeps it, so it is written `?x`", "21:9: a view of `x` is kept here, so it is written `?x`", "26:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", errors: 4, whole: true
   # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
   # keeps no view of plain data: each asks for `?x` or `!xs`.
   # oracle: t_j_reassign accept
@@ -2769,7 +2769,7 @@ test "loop view kept through a method's view over a bare owner", "2\n4\n7 6\n11\
     s += clobber(10)
     print(v.t, s)
 
-fail "loop view over a bare owner rejected where the source changes, ends, or is made", "42:3: cannot assign to `a[0]` while a read view of `a` is still in use", "50:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", "59:3: cannot change `h.xs` while a read view of it is still in use", "66:5: cannot assign to `a[1]` while a read view of `a` is still in use", "74:10: cannot move `l` while a read view of it is still in use", "84:15: cannot move `l` while a read view of it is still in use", "91:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "104:12: a view of the temporary `mkh(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkh(v)`, then `for x in t.arr`", "114:3: cannot assign to `a[0]` while a write view of `a` is still in use", "123:13: `a` is dropped here, at the end of its scope, while a read view of it is still in use", "128:12: cannot return a view of `h`, which belongs to this function", "130:4: cannot return a view of `h`, which belongs to this function", errors: 13, whole: true
+fail "loop view over a bare owner rejected where the source changes, ends, or is made", "42:3: cannot assign to `a[0]` while a read view of `a` is still in use", "50:3: cannot assign to `h.arr[0]` while a read view of `h.arr` is still in use", "59:3: cannot change `h.xs` while a read view of it is still in use", "66:5: cannot assign to `a[1]` while a read view of `a` is still in use", "74:10: cannot move `l` while a read view of it is still in use", "84:15: cannot move `l` while a read view of it is still in use", "91:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:11: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "104:12: a view of the temporary `mkh(v)` outlives the loop, which drops it at its end; bind it to a name first: `t = mkh(v)`, then `for x in ?t.arr`", "114:3: cannot assign to `a[0]` while a write view of `a` is still in use", "123:13: `a` is dropped here, at the end of its scope, while a read view of it is still in use", "128:12: cannot return a view of `h`, which belongs to this function", "130:4: cannot return a view of `h`, which belongs to this function", errors: 13, whole: true
   # What stays rejected over a bare owner: a write to the source while a
   # kept `?x` lives or in the body, a move of it in the body or while a kept
   # `?x` lives, a source the header makes, a write loop's kept view, a
@@ -2904,7 +2904,7 @@ fail "loop view over a bare owner rejected where the source changes, ends, or is
   sub main()
     print(1)
 
-fail "loop view over a bare owner rejected where the element is reassigned or kept bare", "28:12: cannot return a view of `x`, which belongs to this function", "35:9: a view of `x` is kept here, so it is written `?x`", "41:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", "46:5: cannot assign to `x`: it is a copy of an element of `a`; to change the elements in place, loop with `for x in !a`", errors: 4, whole: true
+fail "loop view over a bare owner rejected where the element is reassigned or kept bare", "28:12: returning a view of `x` keeps it, so it is written `?x`", "35:9: a view of `x` is kept here, so it is written `?x`", "41:15: `out.push(x)` keeps a view of `x` in what `push` stores; write `!out.push(?x)`", "46:5: cannot assign to `x`: it is a copy of an element of `a`; to change the elements in place, loop with `for x in !a`", errors: 4, whole: true
   # `x = y` changes a copy, and a bare `return x`, `k = x` or `push(x)`
   # keeps no view of plain data, over a bare owner as over `?xs`.
   # oracle: r_bare_return accept

@@ -1820,7 +1820,7 @@ pub fn fallbackCopy(self: *Checker, e: Sexp, holder: Sexp, holder_ty: TypeId, vi
     // One a name holds, where the context asks for no value of its
     // own, is read in place, as a join's owner leaf is
     // (`viewHeldFallback`): used, it needs no mark; kept, M1.
-    if (answer == .no and expected == null and sema.projection and try heldFallback(self, e, viewed)) {
+    if (answer == .no and expected == null and sema.projection() and try heldFallback(self, e, viewed)) {
         if (self.ctx.quiet == 0) try self.ctx.recordPayloadCopy(e, false);
         return null;
     }

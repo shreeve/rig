@@ -403,3 +403,802 @@ fail "block arm earlier statement moves an owner only when told", "use of `x` af
     s
 
   print(tail(1))
+
+fail "fallback of an owned payload", "12:14: `v` owns a `String?`, which can't be copied out: write `<v` to move it or `+v` to clone it", errors: 1
+  # A name the value itself declares follows the rule of any other: `??`
+  # gives what is inside it, so an owner there is moved or cloned as written.
+  enum E
+    a
+    b(v: String?)
+
+  fun mk() -> E
+    .b(v: String("a string long enough to live on the heap, not inline"))
+
+  sub main()
+    y = match mk()
+      .b(v) => v ?? String("none")
+      .a => String("other")
+    print(y)
+
+fail "fallback of an owned payload as a result", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
+  # The same where the `match` is the function's last value.
+  enum E
+    a
+    b(v: String?)
+
+  fun mk() -> E
+    .b(v: String("a string long enough to live on the heap, not inline"))
+
+  fun f() -> String
+    match mk()
+      .b(v) => v ?? String("none")
+      .a => String("other")
+
+  sub main()
+    print(f())
+
+fail "fallback of a value block's owner", "8:5: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
+  # And of a block's own binding.
+  fun mo() -> String?
+    String("a string long enough to live on the heap, not inline")
+
+  sub main()
+    y = if true
+      o = mo()
+      o ?? String("none")
+    else
+      String("other")
+    print(y)
+
+fail "fallback of a generic payload", "2:10: `fun pick[T: Owned]` copies a `T`: write `[T: Copy + Owned]`", errors: 1
+  # In a generic body the name may own what it holds.
+  fun pick[T: Owned](o: T?, d: T, k: Bool) -> T
+    if k
+      w = <o
+      w ?? <d
+    else
+      <d
+
+  sub main()
+    print(pick(5, 6, true))
+
+fail "fallback of a generic payload with no bound", "5:10: `fun pick[T]` copies a `T`: write `[T: Copy]`", errors: 2
+  # The reference checker does not reject this one: only this case holds it.
+  fun opt[T](x: T) -> T?
+    <x
+
+  fun pick[T](x: T, d: T) -> T
+    y = if 1 < 2
+      w = opt(<x)
+      w ?? <d
+    else
+      panic("no")
+    <y
+
+  sub main()
+    print(pick(String("one"), String("two")))
+
+test "a raw block's name moves out of a branch that is a value", '''
+  a1 drop b2
+  a3 b4
+  a5 b6 c7 b8
+  a9 none
+'''
+  # A `raw` block gives its last statement's value, as any block does: a
+  # name it declares moves out of it, whatever takes the value.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n) if @n == "z"
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun branch(c: Bool) -> String
+    y = if c
+      raw
+        s = mk("a1")
+        s
+    else
+      mk("drop b2")
+    <y
+
+  fun arm(n: Int) -> String
+    y = match n
+      1 =>
+        raw
+          s = mk("a3")
+          s
+      _ => mk("b4")
+    <y
+
+  fun nested(n: Int) -> String
+    y = if n == 0
+      raw
+        if n == 0
+          s = mk("a5")
+          s
+        else
+          mk("no")
+    else if n == 1
+      raw
+        raw
+          s = mk("b6")
+          s
+    else if n == 2
+      s = mk("c7")
+      raw
+        s
+    else
+      raw
+        <mk("b8")
+    <y
+
+  fun held(c: Bool) -> R?
+    y = if c
+      raw
+        r: R? = R(n: mk("a9"))
+        r
+    else
+      none
+    <y
+
+  print(branch(true), branch(false))
+  print(arm(1), arm(2))
+  print(nested(0), nested(1), nested(2), nested(3))
+  h = held(true)
+  if ?h as r
+    print(r.n, "none" if held(false) == none else "some")
+
+test "a raw block's owner moves out of a branch once", '''
+  got a
+  got c
+  got d
+  in outer
+  got f
+  in outer
+  drop f
+  got g
+  made p
+  drop p
+  got q
+  deferred
+  got h
+  drop h
+  drop q
+  drop g
+  drop f
+  drop d
+  drop c
+  drop a
+'''
+  # An owner, an optional owner, one of a nested `raw` block, one marked
+  # `<` from outside it, and one whose block drops another or defers: each
+  # value is dropped once, by what the branch gives it to.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun owner(c: Bool) -> R
+    y = if c
+      raw
+        r = mk("a")
+        r
+    else
+      mk("b")
+    <y
+
+  fun opt(c: Bool) -> R?
+    y = if c
+      raw
+        r: R? = mk("c")
+        r
+    else
+      none
+    <y
+
+  fun nested(c: Bool) -> R
+    y = if c
+      raw
+        raw
+          r = mk("d")
+          r
+    else
+      mk("e")
+    <y
+
+  fun outer(c: Bool) -> R
+    r = mk("f")
+    y = if c
+      raw
+        <r
+    else
+      mk("g")
+    print("in outer")
+    <y
+
+  fun two(c: Bool) -> R
+    y = if c
+      raw
+        p = mk("p")
+        q = mk("q")
+        print("made", p.n)
+        q
+    else
+      mk("e")
+    <y
+
+  fun deferred(c: Bool) -> R
+    y = if c
+      raw
+        r = mk("h")
+        defer print("deferred")
+        r
+    else
+      mk("i")
+    <y
+
+  sub main()
+    a = owner(true)
+    print("got", a.n)
+    b = opt(true)
+    if ?b as v
+      print("got", v.n)
+    c = nested(true)
+    print("got", c.n)
+    d = outer(true)
+    print("got", d.n)
+    d2 = outer(false)
+    print("got", d2.n)
+    e = two(true)
+    print("got", e.n)
+    f = deferred(true)
+    print("got", f.n)
+
+test "a raw block's value that holds a view moves out of a branch", '''
+  viewed n
+  lit m
+'''
+  # The view is of the caller's String, which outlives the value.
+  obj V
+    s: ?String
+    n: String
+
+  fun hold(t: ?String, c: Bool) -> V from t
+    y = if c
+      raw
+        v = V(s: t, n: String("n"))
+        v
+    else
+      V(s: "lit", n: String("m"))
+    <y
+
+  sub main()
+    t = String("viewed")
+    v = hold(?t, true)
+    print(v.s, v.n)
+    w = hold(?t, false)
+    print(w.s, w.n)
+
+test "a raw block's owner left of a fallback moves out of a branch", '''
+  got a
+  got b
+  drop b
+  drop a
+'''
+  # A `raw` block is no operand of `??`: the `??` is written inside it.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool, have: Bool) -> R
+    y = if c
+      raw
+        o: R? = mk("a") if have else none
+        (<o) ?? mk("b")
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true, true)
+    print("got", x.n)
+    y = f(true, false)
+    print("got", y.n)
+
+test "a raw block's owner moves out of a branch inside it", '''
+  drop else
+  got then
+  drop then
+  got else
+  drop else
+  drop then
+'''
+  # The name the inner branch does not give is dropped with the block.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool, d: Bool) -> R
+    y = if c
+      raw
+        r = mk("then")
+        s = mk("else")
+        if d
+          r
+        else
+          s
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true, true)
+    print("got", x.n)
+    y = f(true, false)
+    print("got", y.n)
+
+test "a raw block's owner moves out of an arm inside it", '''
+  got arm
+  got other
+  drop other
+  drop arm
+'''
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(n: Int) -> R
+    y = match n
+      0 =>
+        raw
+          r = mk("arm")
+          match n
+            0 => r
+            _ => mk("no")
+      _ => mk("other")
+    <y
+
+  sub main()
+    x = f(0)
+    print("got", x.n)
+    y = f(1)
+    print("got", y.n)
+
+test "a raw block's owner moves out, or is dropped by an early exit", '''
+  before
+  got before
+  drop made
+  got caught
+  drop caught
+  drop before
+'''
+  # `mke(false)!` leaves before the tail: the owner is dropped there.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool) -> R
+    y = if c
+      a = mk("before")
+      raw
+        print(a.n)
+        a
+    else
+      mk("z")
+    <y
+
+  fun g(c: Bool) -> R!
+    y = if c
+      raw
+        r = mke(true)!
+        _ = mke(false)!
+        r
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true)
+    print("got", x.n)
+    z = g(true) catch mk("caught")
+    print("got", z.n)
+
+fail "a raw block's value that views the block's own name", "`t` does not live long enough", errors: 1
+  obj V
+    s: ?String
+    n: String
+
+  fun hold(c: Bool) -> V
+    y = if c
+      raw
+        t = String("gone")
+        v = V(s: ?t, n: String("n"))
+        v
+    else
+      V(s: "lit", n: String("m"))
+    <y
+
+  sub main()
+    v = hold(true)
+    print(v.s, v.n)
+
+fail "propagating a field or element that owns", "7:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to take it out (leaving `none`), `+b.o` to clone it, or `?b.o` to view it", "8:7: `xs[0]` owns a `String?`, which can't be copied by `=`: write `(<xs[0])` to take it out (leaving `none`), `+xs[0]` to clone it, or `?xs[0]` to view it", "10:3: `b.o` owns a `String?`, which can't be copied out by `return`: write `(<b.o)` to take it out (leaving `none`) or `+b.o` to clone it", "13:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to move it out, `+b.o` to clone it, or `?b.o` to view it", errors: 4
+  # `<b.o?` would move what `b.o?` gives, which is no place: the move is
+  # in parentheses, as a name's is.
+  obj B
+    o: String?
+
+  fun h(b: !B, xs: !List[String?]) -> String?
+    x = b.o?
+    y = xs[0]?
+    print(x, y)
+    b.o?
+
+  fun g(b: B) -> String?
+    x = b.o?
+    +x
+
+  print(g(B(o: none)) == none)
+
+test "propagating a field or element that owns, each fix", '''
+  w e
+  w v none none
+'''
+  obj B
+    o: String?
+
+  fun h(b: !B, xs: !List[String?]) -> String?
+    x = (<b.o)?
+    y = (<xs[0])?
+    print(x, y)
+    +x
+
+  fun g(b: B) -> String?
+    x = (<b.o)?
+    <x
+
+  b = B(o: String("w"))
+  xs: List[String?] = List()
+  !xs.push(String("e"))
+  print(h(!b, !xs), g(B(o: String("v"))), b.o, xs[0])
+
+fail "propagating an owned payload", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `(<v)` to move it or `+v` to clone it", errors: 1
+  # `v?` gives what is inside `v` as `??` does.
+  enum E
+    a
+    b(v: String?)
+
+  fun mk() -> E
+    .b(v: String("a string long enough to live on the heap, not inline"))
+
+  fun f() -> String?
+    match mk()
+      .b(v) => v?
+      .a => String("other")
+
+  sub main()
+    print(f() ?? "nil")
+
+fail "fallback of a raw block's owner", "9:7: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
+  # A `raw` block's value leaves it as any block's does.
+  fun mo() -> String?
+    String("a string long enough to live on the heap, not inline")
+
+  fun f(k: Bool) -> String
+    y = if k
+      o = mo()
+      raw
+        o ?? String("none")
+    else
+      String("other")
+    y
+
+  sub main()
+    print(f(true))
+
+test "fallback of an owned payload moved, cloned, or read", '''
+  a string long enough to live on the heap, not inline
+  a string long enough to live on the heap, not inline
+  3
+  a string long enough to live on the heap, not inline
+  a string long enough to live on the heap, not inline
+'''
+  # `<v` moves what is inside out, `+v` clones it, what copies needs
+  # neither, and a use or a view leaves the owner where it is.
+  enum E
+    a
+    b(v: String?)
+
+  fun mk() -> E
+    .b(v: String("a string long enough to live on the heap, not inline"))
+
+  fun mo() -> String?
+    String("a string long enough to live on the heap, not inline")
+
+  enum G
+    a
+    b(v: Int?)
+
+  fun mg() -> G
+    .b(v: 3)
+
+  fun moved() -> String
+    match mk()
+      .b(v) => <v ?? String("none")
+      .a => String("other")
+
+  sub main()
+    print(moved())
+    x = match mk()
+      .b(v) => +v ?? String("none")
+      .a => String("other")
+    print(x)
+    n = match mg()
+      .b(v) => v ?? 0
+      .a => 1
+    print(n)
+    match mk()
+      .b(v) => print(v ?? "none")
+      .a => print("other")
+    o = mo()
+    z = if n > 0
+      w = ?o
+      +(w ?? "none")
+    else
+      String("other")
+    print(z)
+
+fail "labeled loop tail views a local", "6:14: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A labeled `loop` that is a body's last line gives the body's value, as
+  # one with no label does: a `break $l` value leaves the function.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail views a local from an inner loop", "6:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # The `break` that names the outer loop may stand in another.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      loop
+        break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail inside a labeled loop", "6:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # The inner label names no value: the outer one's `break` gives it.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      $k: loop
+        break $l ?b if n > 0
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail holds a view of a local", "8:19: cannot return a view of `b`, which belongs to this function", errors: 1
+  # Nor may an object that holds the view.
+  obj P
+    v: ?String
+
+  fun f(n: Int) -> P
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l P(v: ?b) if n > 0
+
+  sub main()
+    r = f(1)
+    print(r.v)
+
+fail "labeled loop tail of a closure", "6:14: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A closure's body is a body too.
+  n = 1
+  g = |+n|
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l ?b if n > 0
+  print(g())
+
+fail "labeled loop tail of a method", "8:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # And a method's.
+  obj W
+    n: Int
+
+    fun f(?@) -> ?String
+      b = String("a string long enough to live on the heap, not inline")
+      $l: loop
+        break $l ?b if @n > 0
+
+  sub main()
+    w = W(n: 1)
+    print(w.f())
+
+fail "labeled loop tail of an if branch", "6:16: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A branch's last line is the branch's value, labeled or not.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    if n > 0
+      $l: loop
+        break $l ?b
+    else
+      "none"
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail of a match arm", "7:18: cannot return a view of `b`, which belongs to this function", errors: 1
+  # So is an arm's.
+  fun f(n: Int) -> ?String
+    b = String("a string long enough to live on the heap, not inline")
+    match n
+      1 =>
+        $l: loop
+          break $l ?b
+      _ => "none"
+
+  sub main()
+    print(f(1))
+
+fail "labeled loop tail views a local for writing", "5:15: cannot return a view of `b`, which belongs to this function", errors: 1
+  # A write view of a local may not leave either.
+  fun f(n: Int) -> !String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l !b if n > 0
+
+  sub main()
+    print(f(1))
+
+test "labeled loop tail gives a value", '''
+  lent, and long enough to live on the heap too
+  a string long enough to live on the heap, not inline
+  42 2
+  7
+'''
+  # What may leave does: a view of the caller's, an owner moved out, and a
+  # number, from a body, an `if` branch, a `match` arm, and an inner loop.
+  fun lent(s: ?String, n: Int) -> ?String
+    if n > 0
+      $l: loop
+        break $l s
+    else
+      s
+
+  fun made(n: Int) -> String
+    b = String("a string long enough to live on the heap, not inline")
+    $l: loop
+      break $l <b if n > 0
+
+  fun arm(n: Int) -> Int
+    match n
+      1 =>
+        $l: loop
+          loop
+            break $l n + 41
+      _ => n
+
+  sub main()
+    s = String("lent, and long enough to live on the heap too")
+    print(lent(?s, 1))
+    print(made(1))
+    print(arm(1), arm(2))
+    x = if arm(1) > 3
+      $l: loop
+        break $l 7
+    else
+      8
+    print(x)
+
+fail "raw block gives a field out", "13:5: `b.s` owns a `String`, which can't be copied out by `return`: write `+b.s` to clone it", errors: 1
+  # What a `raw` block gives is checked as any block's value is: a field
+  # of an owner stays where it is.
+  obj B
+    s: String
+
+  fun mb() -> B
+    B(s: String("a string long enough to live on the heap, not inline"))
+
+  fun f() -> String
+    b = mb()
+    print(b.s)
+    raw
+      b.s
+
+  sub main()
+    print(f())
+
+fail "raw block gives an owned fallback out", "4:5: `o` owns a `String?`, which can't be copied out by `return`: write `<o` to move it or `+o` to clone it", errors: 1
+  # And the left of `??` there is moved or cloned as written.
+  fun f(o: String?) -> String
+    raw
+      o ?? String("none")
+
+  sub main()
+    print(f(String("a string long enough to live on the heap, not inline")))
+
+test "fallback of a branch in a value block", '''
+  first
+  second
+  none
+  7
+'''
+  # A branch's tail moves out, on the left of `??` as anywhere: the name
+  # the branch takes is moved, and the other stays its block's to drop.
+  fun some(s: ?String) -> String?
+    +s
+
+  fun f(k: Int) -> String
+    y = if k < 9
+      o = some("first")
+      q = some("second")
+      p: String? = none
+      (o if k == 1 else (q if k == 2 else p)) ?? String("none")
+    else
+      String("other")
+    y
+
+  sub main()
+    print(f(1))
+    print(f(2))
+    print(f(3))
+    print(7)

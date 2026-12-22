@@ -3969,7 +3969,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
     };
     if (elem) |e| {
         if (stages == 0 and (std.mem.eql(u8, method, "sum") or std.mem.eql(u8, method, "reduce"))) return null;
-        if (sema.projection) try Projection.chainRoot(self, root);
+        if (sema.projection()) try Projection.chainRoot(self, root);
         return .{ .kind = .elements, .copies = sema.copies(self.ctx, e) == .yes, .ty = ty };
     }
     switch (try sema.iterItem(self.ctx, peeled)) {
@@ -3977,7 +3977,7 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         else => return null,
     }
     if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
-    if (sema.projection) try Projection.chainRoot(self, root);
+    if (sema.projection()) try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }
 
@@ -5044,87 +5044,14 @@ pub fn chanMake(self: *Checker, call: Sexp, e: Sexp, ty: TypeId, args: []const S
     return ty;
 }
 
-/// `task.select(arm, ...)` of `std.task`: wait until one arm's channel
-/// operation can complete, commit that one alone, and give what its
-/// function gives. An arm is `(!ch).on_recv(f)`, whose `f` takes the
-/// value received as `T?`, none once the channel is closed and empty,
-/// or `(!ch).on_send(<v, f)`, whose `f` takes nothing; every `f` gives
-/// the same type, and is a closure written in the arm, a closure's
-/// view, or a function's name. A fallible waiting point.
+/// `task.select(name: arm, ...)` of `std.task`: wait until one arm can
+/// complete (`taskSelectNamed`).
 pub fn taskSelect(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     if (args.len == 0) return try CallCheck.badCall(self, args, pos, "`task.select` takes the arms to wait on, each named: `task.select(got: !ch.on_recv(), late: time.after(ms: 50))`", .{});
-    for (args) |a| if (a.isKind(.kwarg)) return taskSelectNamed(self, .select, pos, args);
-    // An arm of the named form written without its name.
-    for (args) |arm| if (try namedArmShape(self, arm))
-        return try badArms(self, args, arm, "each arm of `task.select` has a name, the variant its value matches in a `match`: `{s}: {s}`", .{ try armName(self, arm), try armText(self, arm) });
-    const shape = "each arm of `task.select` is `(!ch).on_recv(|v| ...)` or `(!ch).on_send(<v, || ...)`";
-    // Every arm's function first, each typed alone (`armResult`):
-    // their join is what each must give, so no arm's order decides it.
-    const Arm = struct { recv: bool, elem: TypeId, given: []const TypeId, gives: TypeId, never: bool };
-    const arms = try self.ctx.arena.allocator().alloc(Arm, args.len);
-    for (args, arms) |arm, *out| {
-        if (!arm.isKind(.call) or !ir.Call.callee(arm).isKind(.member)) return try CallCheck.badCall(self, args, arm, "{s}", .{shape});
-        const callee = ir.Call.callee(arm);
-        const method = self.text(ir.Member.name(callee));
-        const recv = std.mem.eql(u8, method, "on_recv");
-        if (!recv and !std.mem.eql(u8, method, "on_send")) return try CallCheck.badCall(self, args, arm, "{s}", .{shape});
-        const obj = ir.Member.object(callee);
-        if (!obj.isKind(.write)) return try CallCheck.badCall(self, args, obj, "an arm receives or sends, which changes the channel: mark it, `(!{s}).{s}(...)`", .{ CallCheck.sourceText(self, obj), method });
-        const handle = ir.get(obj, .operand);
-        const handle_ty = try armHandle(self, obj);
-        if (self.isPoison(handle_ty)) return try CallCheck.skipCall(self, args);
-        const elem = sema.chanOfHandle(self.ctx, handle_ty) orelse return try badArms(self, args, handle, "`{s}` is a `{s}`, not a channel; {s}", .{ CallCheck.sourceText(self, handle), try self.tyName(handle_ty), shape });
-        const arm_args = ir.Call.args(arm);
-        if (arm_args.len != @as(usize, if (recv) 1 else 2)) return try CallCheck.badCall(self, args, arm, "{s}", .{shape});
-        const given: []const TypeId = if (recv) try self.ctx.dupeIds(&.{try self.ctx.intern(.{ .optional = elem })}) else &.{};
-        const f = arm_args[arm_args.len - 1];
-        const gives = (try armResult(self, f, given)) orelse return try CallCheck.skipCall(self, args);
-        out.* = .{ .recv = recv, .elem = elem, .given = given, .gives = gives, .never = f.isKind(.lambda) and self.never_gives };
-    }
-    // The join: the first returning arm's value, failing when any arm can, with
-    // the set of them that holds every other, else any error.
-    var sets: std.ArrayList(TypeId) = .empty;
-    for (arms) |arm| if (self.ctx.types.get(arm.gives) == .fallible) try sets.append(self.ctx.arena.allocator(), self.ctx.types.get(arm.gives).fallible.set);
-    // An arm whose last line never returns, a `panic` or a call of a
-    // function declared `-> Never`, gives a value only where it returns
-    // early, so it decides the join only when every arm ends so.
-    const first = for (arms) |arm| {
-        if (!arm.never) break arm.gives;
-    } else for (arms) |arm| {
-        if (!sema.returnsNothing(self.ctx, arm.gives)) break arm.gives;
-    } else arms[0].gives;
-    const value = if (self.ctx.types.get(first) == .fallible) self.ctx.types.get(first).fallible.ok else first;
-    const returns = if (sets.items.len == 0) value else try self.ctx.intern(.{ .fallible = .{ .ok = value, .set = for (sets.items) |held| {
-        for (sets.items) |other| {
-            if (!sema.errorSubset(self.ctx, other, held)) break;
-        } else break held;
-    } else self.t().any_error_id } });
-    const saved_call = self.expect.current_call;
-    const saved_callee = self.expect.callee_node;
-    defer {
-        self.expect.current_call = saved_call;
-        self.expect.callee_node = saved_callee;
-    }
-    for (args, arms) |arm, info| {
-        const callee = ir.Call.callee(arm);
-        const method = self.text(ir.Member.name(callee));
-        const arm_args = ir.Call.args(arm);
-        const fn_ty = try self.ctx.intern(.{ .function = .{ .params = info.given, .returns = returns, .is_sub = sema.returnsNothing(self.ctx, returns) } });
-        const viewed = try sema.callableOfFn(self.ctx, fn_ty);
-        const call: FunctionType = .{ .params = if (info.recv) try self.ctx.dupeIds(&.{viewed}) else try self.ctx.dupeIds(&.{ info.elem, viewed }), .returns = returns, .is_sub = sema.returnsNothing(self.ctx, returns) };
-        self.expect.current_call = arm;
-        self.expect.callee_node = callee;
-        try noteCallee(self, call);
-        try CallCheck.checkArgs(self, arm_args, call, .{ .names = if (info.recv) &.{"f"} else &.{ "value", "f" } }, method, self.startOf(callee), .{ .declared = call.params });
-        try self.ctx.recordType(arm, returns);
-        try self.ctx.record(.select_arms, arm, if (info.recv) .recv else .send);
-    }
-    if (saved_call) |c| try self.ctx.record(.select_calls, c, {});
-    self.ctx.makes_tasks = true;
-    return try self.ctx.intern(.{ .fallible = .{ .ok = value } });
+    return taskSelectNamed(self, .select, pos, args);
 }
 
-/// `task.poll(name: arm, ...)`: the named select's arms, given at once
+/// `task.poll(name: arm, ...)`: a select's arms, given at once
 /// to whichever can complete now, else none (`taskSelectNamed`). It
 /// never waits, so it is no waiting point and cannot fail, and a
 /// deadline arm, which could never complete in it, is rejected.
@@ -5133,7 +5060,7 @@ pub fn taskPoll(self: *Checker, pos: u32, args: []const Sexp) Error!TypeId {
     return taskSelectNamed(self, .poll, pos, args);
 }
 
-/// Which named form a call is: `task.select`, which waits, or
+/// Which of the two a call is: `task.select`, which waits, or
 /// `task.poll`, which does not.
 pub const SelectForm = enum { select, poll };
 
@@ -5164,7 +5091,7 @@ pub fn taskSelectNamed(self: *Checker, form: SelectForm, pos: u32, args: []const
         self.expect.callee_node = saved_callee;
     }
     for (args, names, payloads, 0..) |arg, *name, *payload, i| {
-        if (!arg.isKind(.kwarg)) return try badArms(self, args, arg, "each arm of `{s}` has a name, the variant its value matches in a `match`: `{s}: {s}`", .{ call_name, try armName(self, arg), try armText(self, arg) });
+        if (!arg.isKind(.kwarg)) if (try functionArm(self, call_name, arg)) |says| return try badArms(self, args, arg, "{s}", .{says}) else return try badArms(self, args, arg, "each arm of `{s}` has a name, the variant its value matches in a `match`: `{s}: {s}`", .{ call_name, try armName(self, arg), try armText(self, arg) });
         name.* = self.text(ir.Kwarg.name(arg));
         for (names[0..i]) |earlier| if (std.mem.eql(u8, earlier, name.*))
             return try badArms(self, args, ir.Kwarg.name(arg), "two arms of `{s}` are named `{s}`; each name is a variant of the value it gives, so each is its own", .{ call_name, name.* });
@@ -5190,12 +5117,12 @@ pub fn taskSelectNamed(self: *Checker, form: SelectForm, pos: u32, args: []const
             // A task's end: the arm makes a read view of the task, so
             // the select neither waits it nor takes its value, which
             // the winner's body takes with `>t`.
-            if (!obj.isKind(.read)) return try badArms(self, args, obj, "an arm on a task's end makes a read view of the task, and leaves it to its holder: `{s}: ?{s}.on_end()`", .{ name.*, CallCheck.sourceText(self, CompatCheck.stripSigil(obj)) });
+            if (!obj.isKind(.read)) return try badArms(self, args, obj, "an arm on a task's end makes a read view of the task, and leaves it to its holder: `{s}: ?{s}.on_end()`", .{ name.*, try armObject(self, CompatCheck.stripSigil(obj)) });
             const task_node = ir.get(obj, .operand);
             const task_ty = try PatternCheck.synthExpr(self, task_node);
             if (self.isPoison(task_ty)) return try skipArms(self, args);
             if (!sema.isTask(self.ctx, sema.unwrapViews(self.ctx, task_ty))) return try badArms(self, args, task_node, "`{s}` is a `{s}`, not a task; {s}", .{ CallCheck.sourceText(self, task_node), try self.tyName(task_ty), shape });
-            if (arm_args.len != 0) return try badArms(self, args, arm, "a task arm takes nothing: `{s}: ?{s}.on_end()`", .{ name.*, CallCheck.sourceText(self, task_node) });
+            if (arm_args.len != 0) return try badArms(self, args, arm, "a task arm takes nothing: `{s}: ?{s}.on_end()`", .{ name.*, try armObject(self, task_node) });
             const f: FunctionType = .{ .params = &.{}, .returns = self.t().void_id, .is_sub = true };
             try noteCallee(self, f);
             try self.ctx.recordType(arm, self.t().void_id);
@@ -5205,14 +5132,14 @@ pub fn taskSelectNamed(self: *Checker, form: SelectForm, pos: u32, args: []const
         }
         const recv = std.mem.eql(u8, method, "on_recv");
         if (!recv and !std.mem.eql(u8, method, "on_send")) return try badArms(self, args, arm, "{s}", .{shape});
-        if (!obj.isKind(.write)) return try badArms(self, args, obj, "an arm receives or sends, which changes the channel: mark it, `!{s}.{s}(...)`", .{ CallCheck.sourceText(self, obj), method });
+        if (!obj.isKind(.write)) return try badArms(self, args, obj, "an arm receives or sends, which changes the channel: mark it, `!{s}.{s}(...)`", .{ try armObject(self, CompatCheck.stripSigil(obj)), method });
         const handle = ir.get(obj, .operand);
         const handle_ty = try armHandle(self, obj);
         if (self.isPoison(handle_ty)) return try skipArms(self, args);
         const elem = sema.chanOfHandle(self.ctx, handle_ty) orelse return try badArms(self, args, handle, "`{s}` is a `{s}`, not a channel; {s}", .{ CallCheck.sourceText(self, handle), try self.tyName(handle_ty), shape });
         if (arm_args.len != @as(usize, if (recv) 0 else 1)) {
-            if (recv) return try badArms(self, args, arm, "a named arm gives what it receives to the `match` on the {s}'s value, and takes no function: `{s}: !{s}.on_recv()`", .{ if (poll) "poll" else "select", name.*, CallCheck.sourceText(self, handle) });
-            return try badArms(self, args, arm, "a named arm sends one value and takes no function: `{s}: !{s}.on_send(<v)`", .{ name.*, CallCheck.sourceText(self, handle) });
+            if (recv) return try badArms(self, args, arm, "a named arm gives what it receives to the `match` on the {s}'s value, and takes no function: `{s}: !{s}.on_recv()`", .{ if (poll) "poll" else "select", name.*, try armObject(self, handle) });
+            return try badArms(self, args, arm, "a named arm sends one value and takes no function: `{s}: !{s}.on_send(<v)`", .{ name.*, try armObject(self, handle) });
         }
         const f: FunctionType = .{ .params = if (recv) &.{} else try self.ctx.dupeIds(&.{elem}), .returns = self.t().void_id, .is_sub = true };
         try noteCallee(self, f);
@@ -5283,15 +5210,38 @@ pub fn isAfterArm(self: *Checker, arm: Sexp) Error!bool {
     return std.mem.eql(u8, stdModule(self, module) orelse return false, "std.time");
 }
 
-/// Whether `arm`, unnamed, is written as an arm of the named form
-/// (`taskSelectNamed`): `!ch.on_recv()`, `!ch.on_send(<v)`, or
-/// `time.after(ns)`.
-pub fn namedArmShape(self: *Checker, arm: Sexp) Error!bool {
-    if (try isAfterArm(self, arm)) return true;
-    if (!arm.isKind(.call) or !ir.Call.callee(arm).isKind(.member)) return false;
-    const method = self.text(ir.Member.name(ir.Call.callee(arm)));
-    const n = ir.Call.args(arm).len;
-    return (std.mem.eql(u8, method, "on_recv") and n == 0) or (std.mem.eql(u8, method, "on_send") and n == 1) or std.mem.eql(u8, method, "on_end");
+/// The report of `arm`, unnamed, that gives a function, `!ch.on_recv(f)`
+/// or `!ch.on_send(<v, f)`: the same arm named, and the `match` arm its
+/// function's body goes in. Null for an arm that gives none.
+pub fn functionArm(self: *Checker, call_name: []const u8, arm: Sexp) Error!?[]const u8 {
+    if (!arm.isKind(.call) or !ir.Call.callee(arm).isKind(.member)) return null;
+    const callee = ir.Call.callee(arm);
+    const method = self.text(ir.Member.name(callee));
+    const args = ir.Call.args(arm);
+    const recv = std.mem.eql(u8, method, "on_recv");
+    if (!(recv and args.len == 1) and !(std.mem.eql(u8, method, "on_send") and args.len == 2)) return null;
+    const name = try armName(self, arm);
+    const handle = try armObject(self, CompatCheck.stripSigil(ir.Member.object(callee)));
+    const poll = std.mem.eql(u8, call_name, "task.poll");
+    // What a send sends: the argument given as `value`, else the first
+    // given by place (`value` comes before `f`).
+    const sent = if (recv) "" else for (args) |a| {
+        if (!a.isKind(.kwarg)) break CallCheck.sourceText(self, a);
+        if (std.mem.eql(u8, self.text(ir.Kwarg.name(a)), "value")) break CallCheck.sourceText(self, ir.Kwarg.value(a));
+    } else CallCheck.sourceText(self, args[0]);
+    return try self.ctx.arena.allocator().print("an arm of `{s}` takes no function: name the arm, `{s}: !{s}.{s}({s})`, and `match` on the {s}'s value, whose `.{s}{s} => ...` runs when it wins{s}", .{
+        call_name,                      name, handle,                  method,                                                               sent,
+        if (poll) "poll" else "select", name, if (recv) "(v)" else "", if (poll) "" else " (tools/migrate-select.py rewrites the old form)",
+    });
+}
+
+/// The channel or task of an arm, without its sigil, as an arm that
+/// names it writes it after one: in parentheses unless it is a name or a
+/// path (`!(a if k else b).on_recv()`, `!(ch()!).on_recv()`).
+pub fn armObject(self: *Checker, object: Sexp) Error![]const u8 {
+    const text = CallCheck.sourceText(self, object);
+    if (object != .list or object.isKind(.member) or object.isKind(.index) or object.isKind(.call)) return text;
+    return std.fmt.allocPrint(self.ctx.arena.allocator(), "({s})", .{text});
 }
 
 /// A name for an unnamed arm, which its diagnostic suggests: its
@@ -5318,29 +5268,6 @@ pub fn armText(self: *Checker, arm: Sexp) Error![]const u8 {
 pub fn stdModule(self: *Checker, module_sym: SymbolId) ?[]const u8 {
     const origin = self.ctx.module_refs.get(module_sym) orelse return null;
     return (self.ctx.foreign_semas.get(origin) orelse return null).name;
-}
-
-/// What an arm's function `f`, given `params`, gives: a closure
-/// written there (`closureType`), a closure's view, or a function's
-/// name.
-pub fn armResult(self: *Checker, f: Sexp, params: []const TypeId) Error!?TypeId {
-    self.never_gives = false;
-    if (f.isKind(.lambda)) {
-        const ty = try closureType(self, f, params, false);
-        if (self.isPoison(ty) or self.ctx.types.get(ty) != .function) return null;
-        return self.ctx.types.get(ty).function.returns;
-    }
-    const ty = try CallCheck.argType(self, f);
-    if (self.isPoison(ty)) return null;
-    // The arm runs on the task that selects, so a closure's view
-    // goes to it as to any call; `checkArgs` refuses a binding.
-    switch (ViewCheck.fnArg(self, f, ty)) {
-        .named, .binding => return self.ctx.types.get(ty).function.returns,
-        .view => if (sema.callableFnTy(self.ctx, ty)) |c| return self.ctx.types.get(c).function.returns else if (sema.ownedClosureFn(self.ctx, ty)) |c| return c.returns,
-        .literal, .other => {},
-    }
-    try self.errAt(f, "an arm of `task.select` calls a closure written in it, a closure's view, or a function's name; `{s}` is a `{s}`", .{ CallCheck.sourceText(self, f), try self.tyName(ty) });
-    return null;
 }
 
 /// `http.serve(<listener, f)` of `std.http`: take connections on a
@@ -5503,7 +5430,7 @@ pub fn manyTasksClosure(self: *Checker, f: Sexp, shown: []const u8, example: []c
 }
 
 /// The type of closure literal `f` written where the function a std
-/// form calls goes (`task.isolate`, `par.map`, `task.select`'s arms),
+/// form calls goes (`task.isolate`, `par.map`),
 /// given `params`, which fails when its body propagates a failure:
 /// checked quietly as one that cannot fail, then as one that can, and,
 /// when neither checks clean, as the one with fewer errors (one that

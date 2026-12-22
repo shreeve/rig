@@ -1,0 +1,3 @@
+# tools/release/proj/gone: the views-full programs of the last release that this one's test/views no longer generates as they
+# were (gone, or with another text under the same name), a line each: `ID REASON`. rule-off (ruleoff.sh) is RED for one not
+# listed, and for a line that no longer applies, so the list empties at each release. A line needs a reviewer.

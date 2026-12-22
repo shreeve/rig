@@ -11,17 +11,20 @@ def load(f):
     V = {}
     for l in open(f): i, e = json.loads(l); V[i] = e
     return V
-R = {}
-for l in open(sys.argv[1]): r = json.loads(l); R[r['id']] = r
-B, H = load(sys.argv[2]), load(sys.argv[3])
-ids = [i for i in R if i in B and i in H]
-print(f'rows {len(ids)}')
-for a, V in (('base', B), ('head', H)):
-    c = collections.Counter(kind(V[i]) for i in ids); print(a, dict(c))
-tr = collections.Counter(); out = []
-for i in ids:
-    kb, kh = kind(B[i]), kind(H[i])
-    if kb != kh:
-        tr[kb, kh] += 1; e = H[i] or B[i]
-        out.append(f"  {i}  {kb} -> {kh}  want {R[i].get('want_proj')}  {e[0][0] if e else ''}: {e[0][1][:140] if e else ''}")
-print('changed', sum(tr.values()), dict(tr)); print('\n'.join(out))
+
+
+if __name__ == '__main__':
+    R = {}
+    for l in open(sys.argv[1]): r = json.loads(l); R[r['id']] = r
+    B, H = load(sys.argv[2]), load(sys.argv[3])
+    ids = [i for i in R if i in B and i in H]
+    print(f'rows {len(ids)}')
+    for a, V in (('base', B), ('head', H)):
+        c = collections.Counter(kind(V[i]) for i in ids); print(a, dict(c))
+    tr = collections.Counter(); out = []
+    for i in ids:
+        kb, kh = kind(B[i]), kind(H[i])
+        if kb != kh:
+            tr[kb, kh] += 1; e = H[i] or B[i]
+            out.append(f"  {i}  {kb} -> {kh}  want {R[i].get('want_proj')}  {e[0][0] if e else ''}: {e[0][1][:140] if e else ''}")
+    print('changed', sum(tr.values()), dict(tr)); print('\n'.join(out))

@@ -32,7 +32,7 @@ cp "$ROOT/tools/release-gates" tools/ && cp "$ROOT/tools/release/driver" tools/r
 cat >tools/release/gates <<'G'
 alpha | burst | - | ^alpha GREEN$ | ran ([0-9]+) | 10 | x
 beta | burst | alpha | ^beta GREEN$ | ran ([0-9]+) | 10 | x
-gamma | pup | - | ^gamma GREEN$ | ran ([0-9]+) | 10 | x
+gamma | pup | - | ^gamma GREEN$ | ([0-9]+)$ | 10 | x
 G
 for g in alpha beta gamma; do
     printf '#!/bin/bash\necho %s >>"$HOME/order"\n[ -f "$HOME/%s.sh" ] && . "$HOME/%s.sh"\necho "ran 12"; echo "%s GREEN"\n' $g $g $g $g >tools/release/run/$g
@@ -187,8 +187,154 @@ expect_has "$out" "a release lock with a dead driver" "a start beside a dead dri
 rm "$B/LOCK" burst/alpha.sh
 begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $out"
 
+# ---- --private: the commit is only in this clone. GitHub is never asked for it, and every gate's git finds it under Rig's address.
+(
+    mkdir priv && cp -R tools priv/ && cd priv || exit 1
+    g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+    printf '#!/bin/bash\n' >tools/burst-core
+    git init -q -b main . && git add . && g commit -qm public && git clone -q --bare . "$T/hub.git"
+    git remote add origin "$T/hub.git" && git fetch -q origin && echo secret >secret && git add secret && g commit -qm private
+)
+SHA=$(git -C priv rev-parse HEAD) S10=${SHA:0:10}
+cat >bin/sshp <<'S'
+#!/bin/bash
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$T/hub.git.insteadOf" GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git
+exec "$T/bin/ssh" "$@"
+S
+printf '#!/bin/bash\necho "$*" >>"$T/gh.log"\nexec "$T/bin/gh" "$@"\n' >bin/ghlog; mkdir binp; mv bin/ghlog binp/gh; chmod +x bin/sshp binp/gh
+cat >pup/gamma.sh <<'S'
+d=$(mktemp -d); git clone -q git@github.com:shreeve/rig.git "$d/a" && git -C "$d/a" fetch -q origin rel && git -C "$d/a" checkout -q --detach "$SHA" && cat "$d/a/secret" || exit 1
+git init -q "$d/b" && git -C "$d/b" fetch -q https://github.com/shreeve/rig.git "+refs/heads/*:refs/remotes/origin/*" && [ "$(git -C "$d/b" rev-parse origin/rel)" = "$SHA" ] || exit 1
+git -C "$d/b" rev-parse -q --verify origin/main >/dev/null || exit 1
+S
+cp pup/gamma.sh burst/alpha.sh
+prg() { RELEASE_SSH=$T/bin/sshp PATH=$T/binp:$PATH "$T/priv/tools/release-gates" "$@" 2>&1; }
+out=$(prg start $SHA rel --base v0.0.1 --private); expect_rc $? 0 "a private start: $out"
+out=$(prg wait $SHA); expect_rc $? 0 "private gates: $out"
+expect_has "$(cat "$P/$S10/gamma.log")" secret "a gate's clone holds the private commit"
+grep -q "$SHA" gh.log && fail "a private start named the commit to GitHub: $(cat gh.log)"
+git -C hub.git cat-file -e "$SHA" 2>/dev/null && fail "the private commit reached GitHub's stand-in"
+out=$(prg clean $SHA); [ ! -e "$P/$S10/rig.git" ] || fail "clean left the private copy: $out"
+rm -f pup/gamma.sh burst/alpha.sh
+SHA=0123456789abcdef0123456789abcdef01234567 S10=0123456789
+
 # ---- The Examples gate counts every difference, an emit that starts to fail too.
 mkdir -p ex/examples; echo x >ex/examples/a.rig
 printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || exit 1\n' >ex/head; chmod +x ex/base ex/head
-out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0;" "the same rig twice"
-out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1;" "an emit that starts to fail"
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0" "the same rig twice"
+out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "an emit that starts to fail"
+
+printf '#!/bin/sh\necho "zig $RIG_SELF_CHECK_PROJECTION"\n' >ex/both; chmod +x ex/both
+out=$(RIG_SELF_CHECK_PROJECTION=0 python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/both" "$PWD/ex/both" off); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "one rig, the projection on and off"
+
+# ---- wait-rig: release-check and gate-merge start on the Rig trig-unit builds, whole and of this commit, and not on its tests' end.
+W=$T/wr; mkdir -p "$W/d"; w=$W/home/cpuq/worktrees; mkdir -p "$w"
+git init -q "$W/seed" && git -C "$W/seed" -c user.name=x -c user.email=x@x commit -q --allow-empty -m x
+c=$(git -C "$W/seed" rev-parse HEAD)
+wr() { HOME=$W/home D=$W/d SHA=$1 bash "$ROOT/tools/release/run/wait-rig"; }
+(sleep 2; git clone -q "$W/seed" "$w/rig-${c:0:10}"; mkdir "$w/rig-${c:0:10}/bin"; sleep 1; touch "$W/built"
+ printf '#!/bin/sh\n' >"$W/rig"; chmod +x "$W/rig"; mv "$W/rig" "$w/rig-${c:0:10}/bin/rig") &
+wr "$c"; expect_rc $? 0 "wait-rig, a Rig built while it waits"
+[ -f "$W/built" ] || fail 1 "wait-rig: it did not wait for bin/rig"
+wait
+echo 1 >"$W/d/trig-unit.rc"
+out=$(wr "$SHA"); expect_rc $? 1 "wait-rig, trig-unit ended with no Rig: $out"
+expect_has "$out" "left no Rig" "wait-rig"
+# setup-burst takes away the Rig of an earlier start only when trig-unit is to run again.
+su() { HOME=$W/home D=$W/d SHA=$c bash "$ROOT/tools/release/run/setup-burst"; }
+touch "$W/d/made-rig"; su; [ -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst removed the Rig of a trig-unit that ended"
+rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst left a half-built Rig"
+
+# ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
+off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
+printf '{"id": "a", "src": ""}\n{"id": "b", "src": ""}\n' >c.jsonl
+printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res
+out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
+out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
+expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
+out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
+# views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (each ID=TEXT, or ID, its text its name), the list of those
+# gone, and findings (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
+vw() {
+    rm -rf v; python3 - "$@" <<'P'
+import gzip, json, os, sys, zlib
+trees = dict(zip(("base", "head"), (dict((x.split("=") * 2)[:2] for x in a.split()) for a in sys.argv[1:3])))
+for t, ps in trees.items():
+    os.makedirs(f"tree.{t}/test/views", exist_ok=True)
+    json.dump(ps, open(f"tree.{t}/test/views/p.json", "w"))
+    open(f"tree.{t}/test/views/views.py", "w").write("""import json, os
+def prepare():
+    w = os.environ["RIG_VIEWS_DIR"]; os.makedirs(w, exist_ok=True)
+    with open(w + "/rows", "w") as f:
+        for i, s in json.load(open(os.path.dirname(os.path.abspath(__file__)) + "/p.json")).items():
+            fam = i.rsplit(":", 1)[0]; f.write(fam + "\\t" + json.dumps(dict(id=i, fam=fam, src=s)) + "\\n")
+    return w + "/rows", None
+""")
+open("gone", "w").write("# a comment\n" + sys.argv[3])
+found = [x.split(" ", 1) for x in sys.argv[4:]]
+for arm in ("base", "head", "on"):
+    os.makedirs(f"v/{arm}/out/full")
+    for k in range(1, 257):
+        ids = [i for i in trees["head"] if zlib.crc32(i.rsplit(":", 1)[0].encode()) % 256 + 1 == k]
+        d = [["3", i, "safe, rejected"] for a, i in found if a == arm and (i in ids or i in {x.rsplit(":", 1)[0] for x in ids})]
+        json.dump({"domain": {"oracle": ids}, "details": d}, gzip.open(f"v/{arm}/out/full/0256-{k:04d}.json.gz", "wt"))
+P
+    for t in base head; do python3 "$off" rows "tree.$t" "v/$t" || fail $? "offcmp.py rows"; done
+    out=$(python3 "$off" plan v gone $(seq 256)); rc=$?
+    vw_only
+}
+vw_only() { local o r; o=$(python3 "$off" views v $(seq 256)); r=$?; out+=$'\n'$o; ((rc)) || rc=$r; }
+vw "f:1 f:2" "f:1 f:2" "" "base f:1" "head f:1"; expect_rc $rc 0 "the same findings: $out"
+expect_has "$out" "2 held base against head, 0 new" "the same findings"; expect_eq "$(cat v/on.shards)" "" "no new program, no shard to run on"
+vw "f:1 f:2" "f:1 f:2" "" "head f:1"; expect_rc $rc 1 "a finding that differs: $out"
+expect_has "$out" "CHANGED f:1" "a finding that differs"; expect_has "$out" "base: no finding: as wanted" "a finding that differs"; expect_has "$out" "head: 3 safe, rejected" "a finding that differs"
+vw "f:1" "f:1" "" "head f"; expect_rc $rc 1 "a family's finding that differs: $out"
+# A program both trees generate that stops parsing, on either side, is a difference: a rig's answer never makes it new.
+vw "f:1 f:2" "f:1 f:2" "" "base f:2"; expect_rc $rc 1 "a program only the head takes, in both trees: $out"; expect_has "$out" "CHANGED f:2" "a program only the head takes"
+# A new program: what the base says of it does not count; head, off against on, does.
+vw "f:1" "f:1 n:1 n:2" "" "base n:1" "base n"; expect_rc $rc 0 "a new program the base cannot parse: $out"
+expect_has "$out" "1 held base against head, 2 new" "a new program"; expect_has "$out" "NEW n:1" "a new program"; expect_has "$out" "NEW n:2" "a new program"
+expect_eq "$(grep -c . v/on.shards)" 1 "the shards a new family is in"
+vw "f:1" "f:1 n:1" "" "head n:1" "on n:1"; expect_rc $rc 0 "a new program, the same finding on and off: $out"
+vw "f:1" "f:1 n:1" "" "base n:1" "head n:1"; expect_rc $rc 1 "a new program, refused with the projection off alone: $out"; expect_has "$out" "CHANGED n:1 (new" "off alone"
+vw "f:1" "f:1 n:1" "" "on n:1"; expect_rc $rc 1 "a new program, refused with the projection on alone: $out"
+vw "f:1" "f:1 n:1" "" "on n"; expect_rc $rc 1 "a new family's finding, on alone: $out"
+# A new program in an old family: the family's findings are held both ways.
+vw "f:1" "f:1 f:n" "" "on f"; expect_rc $rc 1 "an old family with a new program, its finding on alone: $out"; expect_has "$out" "CHANGED f (new" "an old family, on alone"
+vw "f:1" "f:1 f:n" "" "head f" "on f"; expect_rc $rc 1 "an old family with a new program, its finding in head alone: $out"
+vw "f:1" "f:1 f:n" "" "base f" "head f" "on f"; expect_rc $rc 0 "an old family with a new program, the same finding everywhere: $out"
+# A renamed program is not new: its text was the base's, so it is held base against head.
+vw "f:1 f:2=t" "f:1 g:2=t" "f:2 renamed g:2
+"; expect_rc $rc 0 "a renamed program: $out"; expect_has "$out" "2 held base against head, 0 new" "a renamed program"; expect_has "$out" "RENAMED g:2" "a renamed program"
+for x in g:2 g; do
+    vw "f:1 f:2=t" "f:1 g:2=t" "f:2 renamed g:2
+" "head $x" "on $x"; expect_rc $rc 1 "a renamed program that head refuses, on and off ($x): $out"; expect_has "$out" "CHANGED $x" "a renamed program that head refuses"
+done
+vw "f:1 f:2=t" "f:1 g:2=t" ""; expect_rc $rc 1 "a renamed program, its old name not listed: $out"
+# A program gone from head's tree, or with another text.
+vw "f:1 f:2" "f:1" ""; expect_rc $rc 1 "a program gone: $out"; expect_has "$out" "GONE f:2: head has no such program; NOT LISTED" "a program gone"
+vw "f:1 f:2" "f:1" "f:2 its form is no longer in the language
+"; expect_rc $rc 0 "a program gone, listed: $out"; expect_has "$out" "listed: its form is no longer" "a program gone, listed"
+vw "f:1 f:2" "f:1" "f:2
+"; expect_rc $rc 1 "a listed line with no reason: $out"; expect_has "$out" "no reason: f:2" "a listed line with no reason"
+vw "f:1 f:2" "f:1 f:2" "f:2 it went
+"; expect_rc $rc 1 "a stale line: $out"; expect_has "$out" "STALE LINE" "a stale line"
+vw "f:1 f:2" "f:1" "f:2 it went
+f:2 it went
+"; expect_rc $rc 1 "a line listed twice: $out"
+vw "f:1 f:2=old" "f:1 f:2=new" ""; expect_rc $rc 1 "a program with another text: $out"; expect_has "$out" "GONE f:2: its text is another in head" "a program with another text"
+vw "f:1 f:2=old" "f:1 f:2=new" "f:2 respelled
+" "head f:2"; expect_rc $rc 1 "another text, listed, and a finding that differs: $out"; expect_has "$out" "CHANGED f:2" "another text is still held base against head"
+vw "" "f:1" ""; expect_rc $rc 1 "a base with no program: $out"
+vw "f:1" "" "f:1 it went
+"; expect_rc $rc 1 "a head with no program: $out"
+# A shard, or a program in it, that no run checked: each arm.
+for a in base head on; do
+    vw "f:1" "f:1 n:1" ""; expect_rc $rc 0 "all there: $out"
+    k=$(python3 -c 'import sys, zlib; print("%04d" % (zlib.crc32(sys.argv[1].encode()) % 256 + 1))' "$([ $a = on ] && echo n || echo f)")
+    python3 -c 'import gzip, json, sys; json.dump({"domain": {"oracle": []}, "details": []}, gzip.open(sys.argv[1], "wt"))' "v/$a/out/full/0256-$k.json.gz"
+    out=; rc=0; vw_only; expect_rc $rc 1 "$a: a program not checked: $out"; expect_has "$out" "views-full $a: 1 programs were not checked" "$a: a program not checked"
+    rm "v/$a/out/full/0256-$k.json.gz"
+    out=; rc=0; vw_only; expect_rc $rc 1 "$a: a missing shard: $out"; expect_has "$out" "views-full $a: no shard" "$a: a missing shard"
+done
+cd ..

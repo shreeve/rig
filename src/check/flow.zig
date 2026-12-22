@@ -9,6 +9,7 @@ const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
 const resolve = @import("../resolve.zig");
 const diag = @import("../diag.zig");
+const hoist = @import("../hoist.zig");
 const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
@@ -377,7 +378,7 @@ pub fn checkOptionalBinding(self: *Checker, node: Sexp) Error!void {
     // `if` holds (`Header.held`).
     const saved_held = self.expect.held_base;
     defer self.expect.held_base = saved_held;
-    if (!self.expect.no_hold) self.expect.held_base = if (sema.projection) try Projection.madeBase(self, expr) else PatternCheck.madeBase(self, expr);
+    if (!self.expect.no_hold) self.expect.held_base = if (sema.projection()) try Projection.madeBase(self, expr) else PatternCheck.madeBase(self, expr);
     const saved_as = self.expect.as_call;
     self.expect.as_call = CompatCheck.resultCall(expr) orelse .nil;
     const ty = try PatternCheck.synthExpr(self, expr);
@@ -663,7 +664,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
         const saved_held = self.expect.held_base;
         defer self.expect.held_base = saved_held;
         if (mode == .iter) {
-            if (!sema.projection) {
+            if (!sema.projection()) {
                 self.expect.held_base = PatternCheck.madeBase(self, source);
             } else {
                 const base = try Projection.madeBase(self, source);
@@ -697,7 +698,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             try PatternCheck.synthExpr(self, source);
         // A source the projection reads as a view is walked as `for v in
         // ?x` is: it made the loop's mode `read` (`Projection.place`).
-        if (sema.projection and mode == .iter and ir.For.mode(node).tag == .read) {
+        if (sema.projection() and mode == .iter and ir.For.mode(node).tag == .read) {
             mode = .read;
             eff = .read;
         }
@@ -710,7 +711,7 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             .no => {},
             .rejected => source_ty = self.t().invalid_id,
             .rewrite => {
-                const projected = sema.projection and Projection.made(self, source);
+                const projected = sema.projection() and Projection.made(self, source);
                 try self.ctx.rollbackRewritten(mark);
                 const open = self.ctx.pauseTrail();
                 try self.ctx.parser.?.tableLoop(node, (try CallCheck.hashTable(self, sema.unwrapViews(self.ctx, source_ty))) == .map);
@@ -808,7 +809,8 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // it, before the loop walks it.
             const walks_temp = if (eff != .move and !self.isPoison(elem_ty)) PatternCheck.tempBase(self, source) else null;
             if (walks_temp) |temp| {
-                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; bind it to a name first", .{CallCheck.sourceText(self, temp)});
+                const shown = CallCheck.sourceText(self, temp);
+                try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; {s}", .{ shown, try bindHint(self, temp, shown, '?', .it) });
             }
             // `for x in ?e` and `for x in !e` view `e`: one made here
             // would end with the header. A call's result is taken:
@@ -999,7 +1001,7 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
     _ = node;
     const hands = ViewCheck.hands(self, source);
     if (hands.kind == .made or !hands.hasStorage()) {
-        try self.errAt(source, "a `for` over a {s} walks one a name holds: bind `{s}` to a name first", .{ what, shown });
+        try self.errAt(source, "a `for` over a {s} walks one a name holds: {s}", .{ what, try bindHint(self, source, shown, '?', .named) });
         return .rejected;
     }
     return .rewrite;
@@ -1066,12 +1068,17 @@ pub fn iteratorShape(self: *Checker, ty: TypeId) Error!Checker.IterShape {
 }
 
 /// What to write for a `for` over an iterator made here. One that
-/// holds no view is held by the loop (`for x in mk()`); one that views
-/// a place (`b.each()`) keeps it viewed, so it is bound first with the
-/// view written, then advanced in place.
-pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, source_ty: TypeId) Error![]const u8 {
+/// holds no view is held by the loop (`for x in mk()`), as is one of a
+/// view a call gives (`pass(m).values()`), where a `?` before it would
+/// view the iterator itself; one that views a place (`b.each()`) keeps
+/// it viewed, so it is bound first with the view written, then advanced
+/// in place.
+pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, source: Sexp, source_ty: TypeId) Error![]const u8 {
     const a = self.ctx.arena.allocator();
-    if (sema.holdsMarkedView(self.ctx, source_ty)) return a.print("it views a place it keeps read-only, so bind it first: `it = ?{s}`, then `{s}!it`", .{ shown, head });
+    var root = source;
+    while (root.isKind(.member) or root.isKind(.index) or (root.isKind(.call) and ir.Call.callee(root).isKind(.member)))
+        root = if (root.isKind(.call)) ir.Member.object(ir.Call.callee(root)) else ir.get(root, .object);
+    if (root == .src and sema.holdsMarkedView(self.ctx, source_ty)) return a.print("it views a place it keeps read-only, so bind it first: `it = ?{s}`, then `{s}!it`", .{ shown, head });
     return a.print("write `{s}{s}`, which holds it for the loop", .{ head, shown });
 }
 
@@ -1079,6 +1086,30 @@ pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, sour
 /// advances where they stand.
 pub fn isFieldPath(e: Sexp) bool {
     return e == .src or (e.isKind(.member) and isFieldPath(ir.Member.object(e)));
+}
+
+/// What to write for `node`, written as `shown` in a `for`'s header,
+/// which a name must hold: "bind `mk()` to a name first: `t = mk()`,
+/// then `for x in ?t`", the name in its place marked with `sigil` (`it`
+/// for a message that has named the value). The code is left out where
+/// the binding would change the order the header runs in
+/// (`hoist.hoistable`). A name deferred code binds and views is rejected
+/// there, so it is bound before the `defer`; and a value that views
+/// another made in the header needs that one bound too.
+fn bindHint(self: *Checker, node: Sexp, shown: []const u8, sigil: u8, it: enum { it, named }) Error![]const u8 {
+    const a = self.ctx.arena.allocator();
+    const name = if (it == .it) "it" else try a.print("`{s}`", .{shown});
+    const sp = self.ctx.span(node);
+    const found = hoist.stmtAround(self.ctx, self.tree, sp.start, null, false, false, .{});
+    if (found.deferred) return a.print("hold {s} in a name bound before the `defer`", .{name});
+    const own_line = found.stmt != .nil and hoist.lineStart(self.ctx.source, sp.start) == hoist.lineStart(self.ctx.source, self.startOf(found.stmt));
+    const fix = if (own_line and hoist.hoistable(self.ctx, found.stmt, sp.start, sp.end, false))
+        try hoist.boundFirst(self.ctx, a, found.stmt, .{ .pos = sp.start, .text = shown, .sigil = sigil })
+    else
+        "";
+    if (fix.len == 0) if (hoist.viewedMade(self.ctx, if (node.isKind(.read) or node.isKind(.write)) node.items()[1] else node)) |inner|
+        return a.print("{s} views `{s}`, so give each a name before the loop", .{ name, diag.textOf(self.ctx.source, self.ctx.span(inner)) });
+    return a.print("bind {s} to a name first{s}", .{ name, fix });
 }
 
 /// Whether a `for` is a loop over an iterator `it`, which is the
@@ -1107,24 +1138,24 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     // element, whose index the body may change, is bound first.
     const kind = ViewCheck.hands(self, source).kind;
     if (kind == .place and !isFieldPath(source)) {
-        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); bind `{s}` to a name first", .{shown});
+        try self.errAt(source, "a `for` advances an iterator named by a name or a field path (`it`, `a.b`); {s}", .{try bindHint(self, source, shown, '!', .named)});
         return .rejected;
     }
     const how: rig.IterSource = switch (mode) {
         .read => {
             if (kind == .made) {
-                try self.errAt(source, "`{s}?{s}` would only read an iterator made here, which `next` cannot advance; {s}", .{ head, shown, try madeIteratorFix(self, head, shown, source_ty) });
+                try self.errAt(source, "`{s}?{s}` would only read an iterator made here, which `next` cannot advance; {s}", .{ head, shown, try madeIteratorFix(self, head, shown, source, source_ty) });
             } else try self.errAt(source, "`{s}?{s}` would only read an iterator, which `next` cannot advance; write `{s}!{s}` to advance it in place", .{ head, shown, head, shown });
             return .rejected;
         },
         .write => if (kind == .place) .place else {
             if (kind == .made) {
-                try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source_ty) });
-            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+                try self.errAt(source, "`!{s}` advances a place, and this is a value made here; {s}", .{ shown, try madeIteratorFix(self, head, shown, source, source_ty) });
+            } else try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '!', .named)});
             return .rejected;
         },
         .move => if (kind == .place) .moved else if (kind == .made) .made else {
-            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+            try self.errAt(source, "a `for` takes an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '<', .named)});
             return .rejected;
         },
         else => switch (kind) {
@@ -1136,7 +1167,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
             },
             .made => .made,
             else => {
-                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; bind `{s}` to a name first", .{shown});
+                try self.errAt(source, "a `for` walks an iterator that is a place or a value made here; {s}", .{try bindHint(self, source, shown, '!', .named)});
                 return .rejected;
             },
         },
@@ -1530,7 +1561,8 @@ pub fn elementTypeForLoop(self: *Checker, source: Sexp, inner_source: Sexp, sour
                     // (`<a if c else <b`).
                     const made = sema.madeIn(self.ctx, inner_source) orelse PatternCheck.madeBase(self, inner_source);
                     const bind = if (made != .nil) made else inner_source;
-                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try self.ctx.arena.allocator().print("bind `{s}` to a name first", .{CallCheck.sourceText(self, bind)});
+                    const shown = CallCheck.sourceText(self, bind);
+                    const hint = if (ViewCheck.hands(self, bind).kind == .branches) "bind the List to a name first" else try bindHint(self, bind, shown, '?', .named);
                     try self.err(pos, "a loop over a List of `{s}` walks a List that a name holds, or a field or element of one; {s}", .{ try self.tyName(elem), hint });
                     return self.t().invalid_id;
                 }
@@ -1596,7 +1628,7 @@ pub fn checkMatchSubject(self: *Checker, node: Sexp) Error!Checker.MatchSubject 
     // reads ends with it.
     // A part of a value made here is matched in that value, which the
     // match holds (`Header.held`).
-    if (mode == .read) self.expect.held_base = if (sema.projection) try Projection.madeBase(self, subject) else PatternCheck.madeBase(self, subject);
+    if (mode == .read) self.expect.held_base = if (sema.projection()) try Projection.madeBase(self, subject) else PatternCheck.madeBase(self, subject);
     // A header's subject is matched where it stands, which
     // `headerViewsBranch` decides for a branch.
     self.expect.in_place = subject;

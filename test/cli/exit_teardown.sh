@@ -13,6 +13,18 @@
 # it in builds.)
 source "$ROOT/test/cli/_exit_teardown_lib.sh"
 
+# `os.exit` waits 2 ms for the other workers to stop, then ends plainly.
+# On a loaded machine the system may not run a worker in that time, which
+# is correct and is not what these programs show: that every worker stops
+# and tears down. So they wait up to 30 s. `sudden` and `awake`
+# (exit_teardown_early.sh) keep the 2 ms.
+export RIG_EXIT_STOP_US=30000000
+
+# `parked` exits once its tasks sleep. Given 5 ms for that, 1 run of 2,000
+# on one CPU still had a task running, which ends the exit plainly, so
+# here it gives them 100 ms.
+sed 's/time.sleep(ms: 5)!/time.sleep(ms: 100)!/' parked.rig >parked.new && mv parked.new parked.rig
+
 # Tasks that never wait keep their workers from stopping. Main exits once
 # each has said it started, not after a nap, which on a loaded machine
 # can end before any has run.

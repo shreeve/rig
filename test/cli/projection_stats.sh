@@ -28,16 +28,16 @@ sub main()
   print(r.shown())
 RIG
 
-out=$(RIG_PROJECTION=1 RIG_PROJECTION_STATS=1 RIG_OUT_DIR="$PWD/out/s" "$RIG" check case.rig 2>&1) || fail $? "check: $out"
+out=$(RIG_PROJECTION_STATS=1 RIG_OUT_DIR="$PWD/out/s" "$RIG" check case.rig 2>&1) || fail $? "check: $out"
 marks=$(grep -o 'redundant ? [0-9]*:[0-9]*:[0-9]*' <<<"$out" | sed 's/redundant ? [0-9]*://' | sort -u -t: -k1,1n -k2,2n)
 expect_eq "$(tr '\n' ' ' <<<"$marks")" "7:9 13:9 " "the marks named"
 
-RIG_PROJECTION=1 RIG_OUT_DIR="$PWD/out/w" "$RIG" emit case.rig > written.zig 2> written.err || fail $? "emit: $(cat written.err)"
+RIG_OUT_DIR="$PWD/out/w" "$RIG" emit case.rig > written.zig 2> written.err || fail $? "emit: $(cat written.err)"
 cp case.rig bare.rig
 for m in $marks; do
     line=${m%%:*} col=${m##*:}
     awk -v l="$line" -v c="$col" 'NR == l { $0 = substr($0, 1, c - 1) substr($0, c + 1) } { print }' bare.rig > next.rig && mv next.rig bare.rig
 done
 sed 's/case\.rig/bare.rig/g' written.zig > written2.zig
-RIG_PROJECTION=1 RIG_OUT_DIR="$PWD/out/b" "$RIG" emit bare.rig > bare.zig 2> bare.err || fail $? "the marks removed do not check: $(cat bare.err)"
+RIG_OUT_DIR="$PWD/out/b" "$RIG" emit bare.rig > bare.zig 2> bare.err || fail $? "the marks removed do not check: $(cat bare.err)"
 cmp -s written2.zig bare.zig || fail $? "the marks removed change the Zig: $(diff written2.zig bare.zig | head -20)"

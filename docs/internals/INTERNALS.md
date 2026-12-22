@@ -1526,7 +1526,7 @@ around the rule.
   - has an error of its own, in its view or after it;
   - is spread over lines or at module level;
   - meets a context no plain form fits.
-- **The suite enforces the hints.** `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
+- **The suite enforces the hints.** A hint never suggests code that is rejected or that behaves differently. `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
 
 A branch is a value, never a place (Core §3), so every in-place read
 of one is a view of it, and a view of a branch views each branch.
@@ -2034,6 +2034,18 @@ made once for what it names, and asking again finds the same one. A
 rewrite of the tree, and the names and scopes of the nodes it makes,
 are written outside every mark (`pauseTrail`), since the tree keeps the
 rewrite; nothing is added to a `CheckList` then.
+
+**A rewrite taken back.** One rewrite may be: a `+J` over a join is
+written with a `+` on each leaf (`Checker.spreadClones`), and a statement
+rejected so is checked again with it whole. `check/spread.zig` copies the
+statement as it stood first: each node's children, marks, scope, and
+which `?`s the check wrote there, and what each scope and symbol of it
+holds. `Spread.restore` puts it all back, after the rollback, so nothing
+that check wrote stays: not a projection's `?`, a chain made its loop, or
+a closure moved into that loop's scope. A self-checking build digests the
+statement's tree and the module's marks, scopes, and symbols before and
+after, and panics where they differ. A group's rewrite, which binds names
+at its function's start, is made before any `+J` is spread.
 
 **Quiet checks.** A check run only to learn something, a type
 (`synthQuiet`), how many errors a closure has, or whether a place may
@@ -5126,9 +5138,8 @@ form's function tried as one that cannot fail and then as one that can
 this for every closure inside it, so a closure nested k deep would be
 checked 2^k to 6^k times. `Checker.ClosureMemo` keeps each quiet check
 of a closure body that reported nothing, and answers the next quiet
-check of the same body with the same inputs with its type, the
-`never_gives` it left, and the type and origin it gave each capture's
-own symbol, which code after the closure's check reads; a check that
+check of the same body with the same inputs with its type, and the type
+and origin it gave each capture's own symbol, which code after the closure's check reads; a check that
 is not quiet always runs, so every
 fact and diagnostic comes from a walk. Its key is everything the body's
 check reads from outside the body:
@@ -5143,9 +5154,9 @@ check reads from outside the body:
   that captures a field path, or more than eight names, is never kept;
 - of the context: `under_poison` and `trial_take`, the two fields of
   `Expect` the body keeps; whether a quiet argument check is open
-  (`tentative`, read only as zero or not); whether a closure around it
-  has a parameter with no type yet (`untyped_params`, under which no
-  rewrite is made); and `never_gives` as the check finds it.
+  (`tentative`, read only as zero or not); and whether a closure around
+  it has a parameter with no type yet (`untyped_params`, under which no
+  rewrite is made).
 
 The memo is used only while the module has no diagnostic: a quiet
 check's errors are counted against what was reported before it (the
@@ -6279,14 +6290,15 @@ that is a recorded fact.
   to a call makes the call's arguments hoisted: in source order, its
   environment `var __rig_env_N = struct {...}{...}` (dropped at the end
   of the call's block when it owns captures) and then the `FnRef` over
-  it. An arm of `task.select` keeps its `FnRef` until the select runs
-  it, so the select's block holds every arm's parts (their life is
-  `select`): in each arm's turn, its channel (held as a call's self is,
-  `lower.heldSelf`), then its arguments; and the ownership checker
-  holds an arm's loans until the select returns. Sema records which
+  it. Sema records which
   expressions are viewed this way (`SemContext.viewOf`, the `callable`
-  row). A select of named arms (`task.select(got: !a.on_recv(), late:
-  time.after(ms: 50))`, `Checker.taskSelectNamed`) holds no function: its
+  row).
+- **Selects.** The block of a select (`task.select(got: !a.on_recv(),
+  late: time.after(ms: 50))`, `Checker.taskSelectNamed`) holds every
+  arm's parts (their life is `select`): in each arm's turn, its channel
+  (held as a call's self is, `lower.heldSelf`), then what it sends; and
+  the ownership checker holds an arm's loans until the select returns.
+  No arm holds a function. Its
   value's type is an enum made once per list of names and payloads
   (`sema.selectType`, flagged `select_result`, named `select(got,
   late)`), which emit writes as `rig.Select(&.{ names }, &.{ payloads
@@ -6485,8 +6497,7 @@ program-wide mode.
   and defers, then runs `rig.finish`; `rig.runTests` gives each test a
   slot. A runtime wait takes the waiter's slot, or `rig.no_slot` where
   none is viewed (`waitInto`, `wait_allInto`, `waitTasksInto`,
-  `parMapInto`, `selectInto`, `isolateInto`, `superviseInto`,
-  `reduceInto`), and a spawned call that takes a slot is given its
+  `parMapInto`, `isolateInto`, `superviseInto`, `reduceInto`), and a spawned call that takes a slot is given its
   task's (`takesSlot`).
 - **Batches.** A batch has one root, so `rig batch build` leaves out a
   program with glue, to be built alone.
@@ -7706,8 +7717,11 @@ for the call and never of itself (Core §7), and an environment holding a value 
 is dropped; lets no value carrying a loan, and no task, which may always
 carry one, into a Cell, a Signal, an owned closure, an actor's value, or
 a channel (Core s9; docs/design/concurrency.md, rule 3); and checks a generic body once, each type parameter
-owning and holding no view, with a copy of one left to each instance
-(SPEC "Generic bodies"), and a call of a generic function or type at
+owning and holding no view: a copy of one its function declares, with no
+bound that says it copies, is C2 there, and a copy of one its type
+declares is left to each instance (SPEC "Generic bodies"); checks a `raw`
+block as the block it is, a builtin or `extern` call in it reading its
+operands; and checks a call of a generic function or type at
 type arguments of plain data, or of owners where the bodies it runs
 never copy a type parameter, a task or a set of tasks among them, whose
 loans the signature's types carry as a type parameter may hold anything.
@@ -7734,8 +7748,7 @@ method `T` declares, and as a task it keeps none of the handle: the
 call gives the actor a count of its own (SPEC "Actors"). An arm of
 `task.select` (`!ch.on_recv()`, `!ch.on_send(<v)`, `?t.on_end()`) is a
 value holding the read view of the place that holds its channel or
-task, what it sends, and its function's captures, read by the select,
-so each stays viewed and taken until the select returns (SPEC
+task and what it sends, read by the select, so each stays viewed and taken until the select returns (SPEC
 "Channels"); the select commits one arm alone, which changes its
 channel there. A marked change through a handle that the place as
 written sees through a read view (a `?T` or a `[]T` on its path) is

@@ -4,9 +4,11 @@
 const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
+const lowering = @import("../lower.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
 const fixits = @import("../fixits.zig");
+const hoist = @import("../hoist.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const TypeId = sema.TypeId;
@@ -514,7 +516,8 @@ pub fn selectWith(self: *const Checker, node: Sexp, a: u32, b: u32) ?Sexp {
     if (node.isKind(.call)) {
         var arm_a: ?usize = null;
         var arm_b: ?usize = null;
-        for (ir.Call.args(node), 0..) |arg, i| {
+        for (ir.Call.args(node), 0..) |named, i| {
+            const arg = lowering.argValue(named);
             if (!arg.isKind(.call) or ctx.selectArmOf(arg) == null) continue;
             const x = extent(self, arg);
             if (a >= x.lo and a <= x.hi) arm_a = i;
@@ -579,11 +582,14 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
     if (root.arm_of.len > 0) return reportArmView(self, l);
     if (root.call_held) return reportCallHeld(self, l, holder);
     if (root.kind == .hidden and root.name.len > 0) return reportTempOutlived(self, l, holder);
-    if (std.mem.eql(u8, root.name, rig.hiddenChainName())) if (madeAt(self, self.cur_stmt, l.pos) orelse madeAt(self, self.fn_body, l.pos)) |made| {
+    if (std.mem.eql(u8, root.name, rig.hiddenChainName())) if (hoist.madeAt(self.sema, self.cur_stmt, l.pos) orelse hoist.madeAt(self.sema, self.fn_body, l.pos)) |made| {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
-        return err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it; bind it to a name first{s}", .{ text, try boundFirst(self, l.pos, text) });
+        const at = startOf(self, made);
+        const tail = try bindTailAt(self, l, holder, at, @intCast(text.len), text, "; bind it to a name first");
+        try err(self, l.pos, "a view of the temporary `{s}` outlives the chain that makes it, which drops it{s}", .{ text, tail });
+        return pendBindAt(self, l, at, tail);
     };
     if (drop) |d| if (holder) |h| if (self.vars.items[h].name.len > 0) {
         // A jump out of the scope that drops it first reported it
@@ -711,52 +717,231 @@ fn walkerOf(self: *const Checker, holder: ?VarId) ?[]const u8 {
     return if (std.mem.eql(u8, name, rig.hiddenChainName())) "chain" else null;
 }
 
-/// The innermost call in `node` that starts at `pos`: `mkl()` in
-/// `mkl().find(f)`.
-fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
-    if (node != .list) return null;
-    for (node.items()) |c| if (madeAt(self, c, pos)) |found| return found;
-    return if (node.isKind(.call) and startOf(self, node) == pos) node else null;
+/// `: `t = mk()`, then `for l in ?t.lines()``: the line at `pos`, where
+/// temporary `temp` is written, with a name in its place, viewed as
+/// `kind` views it; each value made inside it that it views is bound
+/// before it (`t1 = String("a")`, `t = mk(?t1)`), so no name holds a
+/// view of a temporary (`diag.boundEach`). Nothing for a statement of
+/// several lines.
+pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const u8, ty: ?sema.TypeId) Error![]const u8 {
+    const shown = if (ty) |t| try sema.formatTypeIn(self.sema, self.arena(), t) else "";
+    return hoist.boundFirst(self.sema, self.arena(), self.cur_stmt, .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?', .ty = shown });
 }
 
-/// `: `t = mk()`, then `for l in t.lines()``: the line at `pos`, where
-/// temporary `temp` is written, with a name in its place. Nothing for
-/// a statement of several lines.
-/// Whether a scope open now has a `defer` or `errdefer`, which a name
-/// bound later could not be read by.
-fn anyDefer(self: *const Checker) bool {
-    for (self.scopes.items) |sc| if (sc.defers.items.len > 0) return true;
-    return false;
+/// The end of a bind-first error: `clause`, then the binding of
+/// temporary `l.root`, written as `temp`, and its statement
+/// (`boundFirst`), found where it is made or where `l` is (`clause`
+/// alone when it cannot be written so). Nothing where binding it first
+/// is no fix: where the binding would run what the statement may not
+/// (`hoistable`), or a var outside its block holds a view of it, or the
+/// loop's temporary has no holder. What the rest of the function does
+/// with the view decides the rest (`pendBind`).
+pub fn bindTail(self: *Checker, l: Loan, holder: ?VarId, temp: []const u8, clause: []const u8) Error![]const u8 {
+    const root = self.vars.items[l.root];
+    return bindTailAt(self, l, holder, root.decl, @intCast(root.name.len), temp, clause);
 }
 
-/// Whether the function walked names `t` anywhere, where `boundFirst`'s
-/// `t = …` would not be a new name.
-fn namesT(self: *const Checker) bool {
-    const b = self.lir_body orelse return true;
-    const ext = extent(self, b.f.root);
-    if (ext.hi < ext.lo) return true;
-    const text = self.source[ext.lo..@min(ext.hi + 1, self.source.len)];
-    var i: usize = 0;
-    while (std.mem.findScalarPos(u8, text, i, 't')) |at| : (i = at + 1) {
-        const before = at == 0 or !isWordByte(text[at - 1]);
-        const after = at + 1 >= text.len or !isWordByte(text[at + 1]);
-        if (before and after) return true;
+/// `bindTail` for the temporary written at `at`, `len` bytes long.
+pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, temp: []const u8, clause: []const u8) Error![]const u8 {
+    const root = self.vars.items[l.root];
+    if (root.loop_temp and holder == null) return "";
+    // The binding goes on a line of its own above the statement's line,
+    // which holds the temporary.
+    const site = bindSite(self, l, at, len) orelse return "";
+    const found = site.found;
+    // Held by a temporary made before it, it is dropped too early because
+    // it is made second: making it first is the fix.
+    const held = if (holder) |h| self.isStmtTemp(h) and self.vars.items[h].name.len > 0 else false;
+    if (!hoist.hoistable(self.sema, found.stmt, site.at, site.at + site.len, held)) return "";
+    // A statement whose value is taken may give the view past a name
+    // bound in its block.
+    if (found.taken) return "";
+    // Each var that holds the view now is of the statement's block.
+    const blk = span(self, found.block);
+    for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
+        if (x.root != l.root or id == l.root) continue;
+        const sym = ownName(self, self.vars.items[id]) orelse continue;
+        const d = self.sema.symbols.items[sym].decl_pos;
+        if (d < blk.start or d >= blk.end) return "";
+    };
+    const made = try boundFirst(self, site.at, l.kind, temp, root.ty);
+    const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
+    return std.fmt.allocPrint(self.arena(), "{s}{s}", .{ clause, fix });
+}
+
+/// After an error that ends with `tail` (`bindTail`): its binding
+/// stands only while what the rest of the function does with the view
+/// keeps it in the statement's block (`finishBinds`). What may hold the
+/// view: the vars that hold it now, and the names the statement
+/// declares.
+pub fn pendBind(self: *Checker, l: Loan, tail: []const u8) Error!void {
+    return pendBindAt(self, l, self.vars.items[l.root].decl, tail);
+}
+
+/// `pendBind` for the temporary written at `at`.
+fn pendBindAt(self: *Checker, l: Loan, at: u32, tail: []const u8) Error!void {
+    if (tail.len == 0 or !self.last_err_kept) return;
+    const msg = self.diagnostics.items[self.diagnostics.items.len - 1].message;
+    const found = (bindSite(self, l, at, 0) orelse return).found;
+    const block = stmtBlock(self, found.stmt);
+    var defers: std.ArrayList(Sexp) = .empty;
+    for (self.scopes.items) |sc| {
+        if (sc.start > block) break;
+        for (sc.defers.items) |d| try defers.append(self.arena(), d.body);
     }
-    return false;
+    var holders: std.ArrayList(SymbolId) = .empty;
+    for (self.flows.items, 0..) |f, id| for (f.loans) |x| {
+        if (x.root == l.root and id != l.root) {
+            if (ownName(self, self.vars.items[id])) |sym| try add(self, sym, &holders);
+            break;
+        }
+    };
+    try declared(self, headerOf(found.stmt), &holders);
+    const ext = span(self, found.block);
+    try self.binds.append(self.gpa, .{ .message = msg.ptr, .len = msg.len, .cut = msg.len - tail.len, .lo = ext.start, .hi = ext.end, .body = self.fn_body, .gives = self.func.ret_may_view, .defers = defers.items, .holders = holders.items });
 }
 
-fn isWordByte(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_';
+/// At the end of a function: each pending binding whose view a name
+/// declared outside its block may come to hold, a `break`, a `return`
+/// or the function's last statement may give, or a `defer` before it
+/// may read is taken off its error, which ends before it. A name holds
+/// what it is set from, what a call that writes it (`!w.push(k)`) is
+/// given, and what a header that binds it (`if e as v`) reads.
+pub fn finishBinds(self: *Checker) Error!void {
+    defer self.binds.clearRetainingCapacity();
+    for (self.binds.items) |*b| {
+        var names: std.ArrayList(SymbolId) = .empty;
+        try names.appendSlice(self.arena(), b.holders);
+        var leaves = false;
+        while (true) {
+            const n = names.items.len;
+            try spread(self, b.body, &names, &leaves, b.gives);
+            if (names.items.len == n) break;
+        }
+        // The function's last statement gives its value back.
+        const stmts = b.body.items();
+        if (b.gives and stmts.len > 1 and hoist.mentions(self.sema, stmts[stmts.len - 1], names.items)) leaves = true;
+        const outside = leaves or for (names.items) |sym| {
+            const at = self.sema.symbols.items[sym].decl_pos;
+            if (!lowered(self, sym) and (at < b.lo or at >= b.hi)) break true;
+        } else for (b.defers) |d| {
+            if (hoist.mentions(self.sema, d, names.items)) break true;
+        } else false;
+        if (!outside) continue;
+        for (self.diagnostics.items) |*d| if (d.message.ptr == b.message and d.message.len == b.len) {
+            const cut = try self.gpa.dupe(u8, d.message[0..b.cut]);
+            self.gpa.free(d.message);
+            d.message = cut;
+            break;
+        };
+    }
 }
 
-fn boundFirst(self: *Checker, pos: u32, temp: []const u8) Error![]const u8 {
-    const source = self.source;
-    if (pos >= source.len or !std.mem.startsWith(u8, source[pos..], temp) or std.mem.findScalar(u8, temp, '\n') != null) return "";
-    const start = if (std.mem.findScalarLast(u8, source[0..pos], '\n')) |i| i + 1 else 0;
-    const end = std.mem.findScalarPos(u8, source, pos, '\n') orelse source.len;
-    const line = std.mem.trim(u8, source[start..pos], " ");
-    const after = std.mem.trimEnd(u8, source[pos + temp.len .. end], " ");
-    return std.fmt.allocPrint(self.arena(), ": `t = {s}`, then `{s}{s}t{s}`", .{ temp, line, if (std.mem.endsWith(u8, source[start..pos], " ")) " " else "", after });
+/// Add to `names` each name `node` gives a value one of them holds to;
+/// `leaves` when a `break`, or a `return` of a function that `gives` a
+/// value that may hold a view, gives one.
+fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *bool, gives: bool) Error!void {
+    if (node != .list) return;
+    if (node.isKind(.set)) {
+        if (hoist.mentions(self.sema, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
+    } else if (node.isKind(.call) or node.isKind(.write)) {
+        if (hoist.mentions(self.sema, node, names.items)) try written(self, node, names);
+    } else if (node.isKind(.@"break") and hoist.keyword(self.sema, node, "break") or node.isKind(.@"return") and hoist.keyword(self.sema, node, "return") and gives) {
+        // A lowering's own `break` (a chain's) gives nothing out.
+        if (hoist.mentions(self.sema, node, names.items)) leaves.* = true;
+    } else if (headerOf(node) != .nil) {
+        if (hoist.mentions(self.sema, headerOf(node), names.items)) try declared(self, node, names);
+    }
+    for (node.items()) |c| try spread(self, c, names, leaves, gives);
+}
+
+/// What a statement reads first, which the names it binds take from:
+/// an `if`'s or `while`'s condition, a `match`'s subject, a `for`'s
+/// source, a binding itself; .nil for another.
+fn headerOf(node: Sexp) Sexp {
+    if (node.isKind(.@"if") or node.isKind(.@"while") or node.isKind(.match)) return node.items()[1];
+    if (node.isKind(.@"for")) return ir.For.source(node);
+    if (node.isKind(.set)) return node;
+    return .nil;
+}
+
+/// Add each name `node` declares (a leaf where its symbol is declared).
+fn declared(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId)) Error!void {
+    switch (node) {
+        .src => |leaf| if (self.sema.symbolOf(node)) |sym| {
+            if (self.sema.symbols.items[sym].decl_pos == leaf.pos) try add(self, sym, names);
+        },
+        .list => for (node.items()) |c| try declared(self, c, names),
+        else => {},
+    }
+}
+
+/// Add the name of each place a call writes (`!w`, `!w.push(...)`).
+fn written(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId)) Error!void {
+    if (node != .list) return;
+    if (node.isKind(.write)) return add(self, rootName(self, ir.Write.operand(node)), names);
+    for (node.items()) |c| try written(self, c, names);
+}
+
+/// The name a place is a part of (`w` of `w.a[0]`).
+fn rootName(self: *const Checker, node: Sexp) ?SymbolId {
+    return switch (node) {
+        .src => self.sema.symbolOf(node),
+        .list => if (node.items().len > 1) rootName(self, node.items()[1]) else null,
+        else => null,
+    };
+}
+
+fn add(self: *Checker, sym: ?SymbolId, names: *std.ArrayList(SymbolId)) Error!void {
+    const s = sym orelse return;
+    if (std.mem.findScalar(SymbolId, names.items, s) == null) try names.append(self.arena(), s);
+}
+
+/// The name var `v` binds, when the function being walked declares it
+/// (not a parameter of a function a call walks into).
+fn ownName(self: *const Checker, v: Var) ?SymbolId {
+    const sym = v.sym orelse return null;
+    if (sym >= self.sema.symbols.items.len) return null;
+    const at = self.sema.symbols.items[sym].decl_pos;
+    return if (at >= self.fn_start and at < span(self, self.fn_body).end and !lowered(self, sym)) sym else null;
+}
+
+/// Whether a lowering declares `sym` (a chain's `chain source`, a
+/// `for`'s `for iterator`): past the source, or no name a program
+/// writes.
+fn lowered(self: *const Checker, sym: SymbolId) bool {
+    const s = self.sema.symbols.items[sym];
+    return s.decl_pos >= self.source.len or std.mem.findScalar(u8, s.name, ' ') != null;
+}
+
+/// Where a temporary is written (`at`, `len` bytes), and the statement
+/// a binding of it goes before.
+const Site = struct { at: u32, len: u32, found: hoist.Found };
+
+/// The site of the temporary of loan `l`, written at `at` (its var's
+/// declaration, or the value a chain makes) or where the view is made:
+/// the first that a statement starts the line of; null for neither.
+fn bindSite(self: *const Checker, l: Loan, at: u32, len: u32) ?Site {
+    for ([_]u32{ at, l.pos }) |pos| {
+        const found = hoist.stmtAround(self.sema, self.fn_body, pos, null, self.func.ret_may_view, false, .{});
+        if (found.stmt != .nil and hoist.lineStart(self.source, pos) == hoist.lineStart(self.source, startOf(self, found.stmt)))
+            return .{ .at = pos, .len = if (pos == at) len else @intCast(self.vars.items[l.root].name.len), .found = found };
+    }
+    return null;
+}
+
+/// The first var of the block a binding before `stmt` goes in: the
+/// innermost scope the statement does not open.
+fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
+    const at = startOf(self, stmt);
+    var i = self.scopes.items.len;
+    while (i > 0) {
+        i -= 1;
+        const sc = self.scopes.items[i];
+        if (sc.node != .nil and startOf(self, sc.node) >= at) continue;
+        return sc.start;
+    }
+    return 0;
 }
 
 /// The join kept value `expr` is, or a field or element of one is
@@ -860,7 +1045,9 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     // it, so holds the view past the temporary's drop.
     if (holder) |h| if (self.isStmtTemp(h) and self.vars.items[h].name.len > 0) {
         const hv = self.vars.items[h];
-        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it; bind the value to a name first", .{ temp, hv.name });
+        const tail = try bindTail(self, l, holder, name, "; bind the value to a name first");
+        try err(self, l.pos, "a view of the temporary {s} is held by `{s}`, a temporary its statement drops after it{s}", .{ temp, hv.name, tail });
+        try pendBind(self, l, tail);
         if (self.last_err_kept) try note(self, hv.decl, "`{s}` is made before `{s}`, so dropped after it", .{ hv.name, name });
         return;
     };
@@ -869,11 +1056,10 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
     const is_view = if (self.vars.items[l.root].ty) |t| sema.isReadOrWriteView(self.sema, t) else false;
     if (self.vars.items[l.root].loop_temp) {
         // A name bound before the loop lives in the loop's block: binding
-        // one is offered only where that outlives the holder, a name of
-        // the same block no `defer` reads; the line, where `t` is free.
-        const block = if (self.scopes.items.len > 0) self.scopes.items[self.scopes.items.len - 1].start else 0;
-        const fix: []const u8 = if (holder == null or holder.? < block or anyDefer(self)) "" else if (namesT(self)) "; bind it to a name first" else try std.fmt.allocPrint(self.arena(), "; bind it to a name first{s}", .{try boundFirst(self, l.pos, name)});
-        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}", .{ temp, fix });
+        // one is offered only where that outlives the holder (`bindTail`).
+        const tail = try bindTail(self, l, holder, name, "; bind it to a name first");
+        try err(self, l.pos, "a view of the temporary {s} outlives the loop, which drops it at its end{s}", .{ temp, tail });
+        try pendBind(self, l, tail);
         if (!self.last_err_kept) return;
         const h = holder orelse return;
         const hv = self.vars.items[h];
@@ -881,13 +1067,26 @@ pub fn reportTempOutlived(self: *Checker, l: Loan, holder: ?VarId) Error!void {
         return;
     }
     if (!is_view) if (walkerOf(self, holder)) |walker| {
-        return err(self, l.pos, "the {s} would view {s} after it is dropped; bind it to a name first{s}", .{ walker, temp, try boundFirst(self, l.pos, name) });
+        const tail = try bindTail(self, l, holder, name, "; bind it to a name first");
+        try err(self, l.pos, "the {s} would view {s} after it is dropped{s}", .{ walker, temp, tail });
+        return pendBind(self, l, tail);
     };
     if (is_view) {
-        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs; bind `{s}` to a name first", .{ name, name, name });
+        // A value made in it that it views is bound before it
+        // (`t1 = mk()`, `t = wid(!t1)`).
+        const clause = try std.fmt.allocPrint(self.arena(), "; bind `{s}` to a name first", .{name});
+        const tail = try bindTail(self, l, holder, name, clause);
+        try err(self, l.pos, "a view reached through `{s}` outlives its statement, which holds `{s}`, itself a view, only while it runs{s}", .{ name, name, tail });
+        try pendBind(self, l, tail);
     } else if (try madeLeafOf(self, self.vars.items[l.root].decl)) |m| {
         try reportMadeLeaf(self, l.pos, temp, m);
-    } else try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it; bind the value to a name first", .{temp});
+    } else {
+        // Where no name bound before the statement would outlive the
+        // view, binding it is no fix, and none is offered.
+        const tail = try bindTail(self, l, holder, name, "; bind the value to a name first");
+        try err(self, l.pos, "a view of the temporary {s} outlives its statement, which drops it{s}", .{ temp, tail });
+        try pendBind(self, l, tail);
+    }
     if (!self.last_err_kept) return;
     const h = holder orelse return;
     const hv = self.vars.items[h];
@@ -1128,72 +1327,101 @@ fn movesWhereItIs(self: *Checker, leaf: sema.MoveLeaf) bool {
 /// `top`, the branching value `<` is written over, with the `<` on each
 /// leaf in `leaves` instead (`<a if c else <b`), where `<` there moves
 /// each; null where one does not (a capture, a part that cannot move).
-/// Where a name it moves is used later, a move is no fix: a value that
-/// copies is copied (the `<` removed), one with a clone is cloned on
-/// each leaf (`+a if c else +b`), and any other gets no fix.
+/// Where a name it moves is used later, a move of it is no fix: a value
+/// that copies is copied (the `<` removed), one with a clone is cloned on
+/// that leaf (`+a if c else <b`), and any other gets no fix. A part is
+/// never asked about: `<h.p` leaves `none`, which a later use may read.
 fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error!?MovedEach {
-    var how: MovedEach.How = .move;
+    var used = false;
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
         if (!movesWhereItIs(self, leaf)) return null;
-        if (leaf.source == .binding and usedLater(self, leaf.node)) {
-            // A write view of it still in use leaves it unusable: no
-            // clone or copy of it can be read here either.
-            if (writtenLater(self, leaf.node)) return .{ .how = .none };
-            how = .none;
-        }
-    }
-    if (how == .none) {
-        const ty = types.exprType(self, top);
-        if (types.copies(self, ty)) return .{ .how = .copy };
-        const t = ty orelse return .{ .how = .none };
-        switch (sema.cloneable(self.sema, t)) {
-            .no, .depends => return .{ .how = .none },
-            else => how = .clone,
+        switch (laterFix(self, leaf, top)) {
+            .move => {},
+            .clone => used = true,
+            .copy, .none => |how| return .{ .how = how },
         }
     }
     const sp = span(self, top);
     var out: std.ArrayList(u8) = .empty;
     var at = sp.start;
     var n: usize = 0;
+    var clones: usize = 0;
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
         const start = span(self, leaf.node).start;
         if (start < at or start > sp.end) return null;
+        const cloned = used and laterFix(self, leaf, top) == .clone;
         try out.appendSlice(self.arena(), self.source[at..start]);
-        try out.append(self.arena(), if (how == .move) '<' else '+');
+        try out.append(self.arena(), if (cloned) '+' else '<');
         n += 1;
+        if (cloned) clones += 1;
         at = start;
     }
     try out.appendSlice(self.arena(), self.source[at..sp.end]);
-    return .{ .how = how, .text = out.items, .leaves = n };
+    return .{ .how = if (used) .clone else .move, .text = out.items, .leaves = n, .clones = clones };
 }
 
-/// Whether binding `name` may be used after the statement: a later use,
-/// a `defer`, or the next turn of a loop (`live.usedAfter`), or through
-/// a view of it still in use, a capture's among them
+/// What to write on `leaf` of the branching value `top` in place of the
+/// `<` over it: a move, or, for a name used later, a clone, a copy, or
+/// nothing.
+fn laterFix(self: *Checker, leaf: sema.MoveLeaf, top: Sexp) MovedEach.How {
+    if (leaf.source != .binding or !usedLater(self, leaf.node, top)) return .move;
+    // A write view of it still in use leaves it unusable: no clone or
+    // copy of it can be read here either.
+    if (writtenLater(self, leaf.node)) return .none;
+    const ty = types.exprType(self, top);
+    if (types.copies(self, ty)) return .copy;
+    return switch (sema.cloneable(self.sema, ty orelse return .none)) {
+        .no, .depends => .none,
+        else => .clone,
+    };
+}
+
+/// Whether binding `name`, a leaf of `top`, may be used once `top` has
+/// its value: later in the statement, after it, in a `defer`, or in the
+/// next turn of a loop (`live.usedAfter`), or through a view of it still
+/// in use, a capture's or an earlier argument's among them
 /// (`live.viewedByLive`); where it cannot tell, it may.
-fn usedLater(self: *Checker, name: Sexp) bool {
+fn usedLater(self: *Checker, name: Sexp, top: Sexp) bool {
     const id = self.find(name) orelse return true;
     const sym = self.vars.items[id].sym orelse return true;
-    return live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0);
+    if (live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0)) return true;
+    const stmt = self.cur_stmt;
+    // `a.name = f(<(a if c else b))` assigns a part of `a` last.
+    if (stmt.isKind(.set)) {
+        const target = ir.Set.target(stmt);
+        if (target != .src and self.sema.symbolOf(sema.pathRoot(target)) == sym) return true;
+    }
+    return namedFrom(self, stmt, sym, span(self, top).end);
 }
 
-/// Whether a write view of binding `name` (a capture's among them) is
-/// still in use after the statement (`live.liveViewer`).
+/// Whether `node` names binding `sym` at `from` or after it.
+fn namedFrom(self: *Checker, node: Sexp, sym: SymbolId, from: u32) bool {
+    if (node == .src) return node.src.pos >= from and self.sema.symbolOf(node) == sym;
+    if (node != .list) return false;
+    for (node.items()) |c| if (namedFrom(self, c, sym, from)) return true;
+    return false;
+}
+
+/// Whether a write view of binding `name` (a capture's or an earlier
+/// argument's among them) is still in use after the statement or in it
+/// (`live.liveViewer`).
 fn writtenLater(self: *Checker, name: Sexp) bool {
     const id = self.find(name) orelse return true;
+    for (self.temps.items) |l| if (l.root == id and l.kind == .write) return true;
     const v = live.liveViewer(self, id, self.stmt_out, 0) orelse return false;
     return v.loan.kind == .write;
 }
 
-/// A branching value with the `<` (or, where a name is used later, the
-/// `+`) on each leaf it moves, and how many; or the copy the `<` removed
-/// gives, or no fix.
+/// A branching value with the `<` (or, on a name used later, the `+`) on
+/// each leaf it moves, how many, and how many are clones; or the copy the
+/// `<` removed gives, or no fix.
 const MovedEach = struct {
     how: How,
     text: []const u8 = "",
     leaves: usize = 0,
+    clones: usize = 0,
 
     const How = enum { move, clone, copy, none };
 };
@@ -1224,9 +1452,14 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
                 } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text }),
                 // A name moved there is used later: no move is a fix.
                 .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; remove the `<` to copy it", .{shown}),
-                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; write `{s}` to clone {s}", .{ shown, fix.text, if (fix.leaves > 1) "each branch" else "it" }),
+                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; write `{s}` to clone {s}", .{ shown, fix.text, if (fix.leaves == 1) "it" else if (fix.clones == fix.leaves) "each branch" else "the name used later" }),
                 .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later", .{shown}),
-            } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown });
+            } else switch (laterFix(self, leaf, top)) {
+                .move => try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown }),
+                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later; clone it inside the branch: `+{s}`", .{ shown, shown }),
+                .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later; remove the `<` to copy it", .{shown}),
+                .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later", .{shown}),
+            }
         } else if (ty != null and (types.copies(self, ty) or types.refOfType(self, ty) == .read)) {
             try errAt(self, place, "`<` here would leave `{s}` as it was: it copies; remove the `<` to copy it", .{shown});
         } else if (leaf.source == .branch_part) {
@@ -1263,18 +1496,23 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
         try fixes.append(a, try a.print("`<{s}` where it is matched, so its fields are owned, then `<{s}` to move this one", .{ subject, what }));
     }
     if (is_name) {
-        try fixes.append(a, try a.print("`<{s}` to move it", .{what}));
-    } else if (types.typeData(self, t) == .optional and if (part) |p| sema.moveSource(ctx, p) == .part else false) {
-        try fixes.append(a, try a.print("`<{s}` to move it out", .{what}));
-    } else if (types.typeData(self, t) == .optional and !(if (part) |p| ctx.untakeableAt(p) else true)) {
-        try fixes.append(a, try a.print("`<{s}` to take it out (leaving `none`)", .{what}));
-    }
+        // `<v?` would move what `v?` gives, not `v`.
+        try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
+    } else if (types.typeData(self, t) == .optional) if (part) |p| {
+        // `<b.o?`, as `<v?`, would move what `b.o?` gives.
+        const end = span(self, p).end;
+        const passed = end < self.source.len and self.source[end] == '?';
+        const moved = try a.print("{s}<{s}{s}", .{ if (passed) "(" else "", what, if (passed) ")" else "" });
+        if (sema.moveSource(ctx, p) == .part) {
+            try fixes.append(a, try a.print("`{s}` to move it out", .{moved}));
+        } else if (!ctx.untakeableAt(p)) try fixes.append(a, try a.print("`{s}` to take it out (leaving `none`)", .{moved}));
+    };
     switch (sema.cloneable(ctx, t)) {
         .no => {},
         .bump => try fixes.append(a, try a.print("`+{s}` for another handle", .{what})),
         else => try fixes.append(a, try a.print("`+{s}` to {s}", .{ what, if (sink == .argument) "pass a clone" else "clone it" })),
     }
-    if (sink == .binding) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
+    if (sink == .binding and self.inner_name == .no) try fixes.append(a, try a.print("`?{s}` to view it", .{what}));
     const callee = if (sink == .argument) try ownerCallee(self, pos) else null;
     var msg: std.ArrayList(u8) = .empty;
     if (callee) |f| {
@@ -1286,7 +1524,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
             else => try a.print("owns {s} `{s}`", .{ article(shown), shown }),
         };
         const into = switch (sink) {
-            .binding => "by `=`",
+            .binding => if (self.inner_name != .no) "out" else "by `=`",
             .argument => "into an argument",
             .field => "into a field",
             .element => "into an array",
