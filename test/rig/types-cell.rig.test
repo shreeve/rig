@@ -510,3 +510,57 @@ fail "cell vec handle elements", "10:5: cannot read or overwrite an element of a
   hs[0] = *N(id: 2)
   c = hs.get()
   print(a, b, c)
+
+# ---- Cells and Signals of a type parameter -----------------------------------
+
+test "generic cell of an owner", "a c x"
+  # A Cell may hold an owner, which `swap` takes out, so a generic names
+  # `Cell[T]` with no bound of its own, and stores a `T` with `Owned`.
+  obj Slot[T]
+    c: Cell[T]
+
+  fun put[T: Owned](c: *Cell[T], v: T) -> T
+    !c.swap(<v)
+
+  fun mk[T: Owned](v: T) -> *Cell[T]
+    *Cell(<v)
+
+  c = *Cell(String("a"))
+  old = put(+c, String("b"))
+  s = *Slot(c: Cell(String("c")))
+  print(old, !s.c.swap(String("d")), !mk(String("x")).swap(String("y")))
+
+fail "generic signal states Copy", "`obj Held[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun seen[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "`fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", "`sub inside[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", "`sub inferred[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", errors: 5
+  # A Signal's value copies, so a generic that names one of its type
+  # parameter says so, whether or not an instance breaks it: in a field,
+  # a parameter, a result, or a body.
+  obj Held[T]
+    s: *Signal[T]
+
+  fun seen[T](s: ?*Signal[T]) -> Bool
+    true
+
+  fun mk[T: Owned](v: T) -> *Signal[T]
+    *Signal(<v)
+
+  sub inside[T: Owned](v: T)
+    s: *Signal[T] = *Signal(<v)
+
+  sub inferred[T: Owned](v: T)
+    s = *Signal(<v)
+
+  print(seen(?*Signal(1)), mk(1).get())
+
+test "generic signal of a value that copies", "3 true 4 a"
+  obj Held[T: Copy]
+    s: *Signal[T]
+
+  fun mk[T: Copy + Owned](v: T) -> *Signal[T]
+    *Signal(v)
+
+  fun seen[T: Copy](s: ?*Signal[T]) -> T
+    s.get()
+
+  h = Held(s: mk(3))
+  t: Static = "a"
+  print(h.s.get(), mk(true).get(), seen(?mk(4)), mk(t).get())
