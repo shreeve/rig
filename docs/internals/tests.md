@@ -194,7 +194,10 @@ crashes on fails too.
 `test/rig.rip` does this with Rip's Swarm. Its setup builds the compiler
 with its own checks on (`-Dself-check=true`), the reference ownership
 checker, and the unit tests, in one `zig build` that compiles them at
-once, then reads the files. A pack that needs building is a job of its
+once. When the first two are in `bin/`, the cases start: the unit
+tests compile and run beside them, and the `build.unit` job waits for
+that build and fails when it failed, so a run whose every case passed is
+still red. A pack that needs building is a job of its
 own, `build.zig.<rank>.<pack>.debug` or `.release`, which Swarm starts
 before every other job but `build.unit`, the largest first: the jobs
 that need no pack (the scripts of `test/cli`, the oracle, `fail` and
@@ -511,7 +514,7 @@ on a listed one it covered and no longer finds (`- CLASS ID`, to take
 out). It never lists a safety finding (`0`, `1`, `1b`, `run`, `out`):
 `--update` and `--apply` refuse one, which is fixed, or the generator
 or the spec changes with review. The core's
-`views.N` jobs run a sample: every trap, then the fewest families that
+`check-views.N` jobs run a sample: every trap, then the fewest families that
 show every feature (each header, depth, source, part, keep, next step,
 and part of a loop), then those that show the most new pairs of them,
 each `part.*` family with its `parm.*` twin, and ten families whose

@@ -1,0 +1,46 @@
+# tools/emit-equal tells "the Zig differs" (exit 1, `N differences`) from
+# "the comparison did not finish" (exit 2, `did not finish`): a full disk,
+# a rig that a signal ended, or a fault of its own. A full disk once read
+# as a difference, and one that stopped every package as EQUAL. A stand-in
+# rig plays each; projection_emit.sh and projection_emit_trig.sh report
+# through the same `compare_emit`.
+source "$ROOT/test/cli/_projection_emit_lib.sh"
+
+cat >rig-stub <<'SH'
+#!/bin/bash
+if [[ $1 == check ]]; then echo "== main"; echo "1:1 main ops=1 bytes=1 reach=1"; exit 0; fi
+case $PLAY in
+  full) echo "error: cannot write \`$RIG_OUT_DIR/rig/runtime.zig\`: NoSpaceLeft" >&2; exit 1 ;;
+  full-off) [[ $RIG_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
+  killed) kill -KILL $$ ;;
+esac
+n=1; [[ $PLAY == differ && $RIG_PROJECTION == 0 ]] && n=2
+echo "pub fn main() void { _ = $n; }" >"$RIG_OUT_DIR/__rig_main.zig"
+exit 1
+SH
+chmod +x rig-stub
+printf 'sub main()\n  print(1)\n' >a.rig
+
+# play <case> <exit status> <text of compare_emit's report>
+play() {
+    local got rc
+    got=$(export PLAY=$1 RIG=$PWD/rig-stub RIG_OUT_DIR=$PWD/out; mkdir -p "$RIG_OUT_DIR"; compare_emit a.rig)
+    rc=$?
+    expect_rc "$rc" "$2" "$1: $got"
+    expect_has "$got" "$3" "$1"
+}
+play equal 0 "2 packages compared"
+play differ 1 "FAIL: rule on and off emit differently"
+play full 1 "FAIL: emit-equal did not finish, so nothing says the Zig differs (exit 2): emit-equal: did not finish: rig build"
+play full-off 1 "NoSpaceLeft"
+play killed 1 "ended by signal 9"
+
+# A fault of its own: no room for its scratch folder.
+got=$(python3 -c '
+import runpy, sys, tempfile
+def full(*a, **k): raise OSError(28, "No space left on device")
+tempfile.mkdtemp = full
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")' "$ROOT/tools/emit-equal" --rig "$PWD/rig-stub" a.rig 2>&1)
+expect_rc $? 2 "a full scratch disk: $got"
+expect_has "$got" "emit-equal: did not finish: OSError" "a full scratch disk"

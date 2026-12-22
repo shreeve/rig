@@ -45,7 +45,7 @@
 # .swarm/errors.log.
 
 import { swarm, init, todo, args } from 'rip/swarm'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync, realpathSync, utimesSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
 import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg } from 'os'
 import { isMainThread } from 'worker_threads'
@@ -677,26 +677,35 @@ setup = ->
   # The compiler, with its own consistency checks on; the reference
   # ownership checker, which the oracle's jobs and scripts of test/cli
   # run; and, when this run has the unit tests, their build too: one zig
-  # build, which compiles them at once. Each takes most of a minute when
-  # the compiler changed, and the runner says so. A unit test that fails
-  # fails the `unit` job, which runs them again from Zig's cache, not the
-  # run: the build is tried again without them.
+  # build, which compiles them at once. Each takes minutes when the
+  # compiler changed, and the runner says so. The cases start when the
+  # first two are in bin/ (build.zig's `ready` step creates a file then).
+  # The unit tests go on beside them: the `unit` job waits for this build
+  # to end, and fails when it failed.
   tree = join(work, 'tree')
   listed = mirror(parsed)
   started = Date.now()
   timer = setTimeout((-> process.stdout.write("building rig and rig-oracle (zig build)...\n")), 1000)
-  zigBuild = (steps) ->
-    cmd = ['zig', 'build', '-Dself-check=true', ...buildJobs(), ...steps]
-    via = buildLauncher()
-    cmd = [join(root, 'tools', 'no-swap'), ...cmd] if isRipsaw(via) and process.platform is 'linux'
-    cmd = [...via, ...cmd] if via.length
-    zb = Bun.spawn({ cmd, cwd: root, stdout: 'pipe', stderr: 'pipe' })
+  mkdirSync(join(work, 'unit'), { recursive: true })
+  ready = join(work, 'unit', 'ready')
+  rmSync(f, { force: true }) for f in [ready, unitEnded]
+  cmd = ['zig', 'build', '-Dself-check=true', ...buildJobs(), "-Dready=#{ready}", 'ready', ...(if wanted('unit') then ['test'] else [])]
+  via = buildLauncher()
+  cmd = [join(root, 'tools', 'no-swap'), ...cmd] if isRipsaw(via) and process.platform is 'linux'
+  cmd = [...via, ...cmd] if via.length
+  zb = Bun.spawn({ cmd, cwd: root, stdout: 'ignore', stderr: 'pipe' })
+  # A run that is stopped ends its build, as it did when it waited for it.
+  process.on('exit', -> zb.kill())
+  ended = null
+  building = (->
     text = await Response.new(zb.stderr).text()
-    { code: await zb.exited, text }
-  zb = await zigBuild(['install', 'oracle', ...(if wanted('unit') then ['test'] else [])])
-  zb = await zigBuild(['install', 'oracle']) if zb.code isnt 0 and wanted('unit')
+    ended = { code: await zb.exited, text }
+    writeFileSync("#{unitEnded}.new", JSON.stringify({ ...ended, signal: zb.signalCode, cmd, took: ((Date.now() - started) / 1000).toFixed(1) }))
+    renameSync("#{unitEnded}.new", unitEnded)
+  )()
+  await Bun.sleep(20) until ended? or existsSync(ready)
   clearTimeout(timer)
-  throw Error.new("zig build failed:\n#{zb.text}") unless zb.code is 0
+  throw Error.new("zig build failed:\n#{ended.text}") if ended? and ended.code isnt 0 and not existsSync(ready)
   process.stdout.write("rig.rip: built rig and rig-oracle in #{Math.round((Date.now() - started) / 1000)} s\n") if Date.now() - started > 1000
   # The packs and Zig's caches stay between runs: a pack whose cases and
   # compiler are unchanged is not compiled again, and when neither has
@@ -862,11 +871,13 @@ setup = ->
   # The generated ownership tests (test/views/views.py), a shard a job:
   # the sample in the core (`views`), every program in `all`
   # (`views-full`). A shard whose inputs are as they were when it last
-  # passed is not checked again.
-  for [set, area, shards, seconds] in [['sample', 'views', viewsShards, 900], ['full', 'views-full', viewsFullShards, 3600]]
+  # passed is not checked again. The sample's jobs are `check-views.K`:
+  # Swarm starts jobs in the order of their ids, and these two, over a
+  # minute each, would hold up the end of a run started last.
+  for [set, area, id, shards, seconds] in [['sample', 'views', 'check-views', viewsShards, 900], ['full', 'views-full', 'views-full', viewsFullShards, 3600]]
     continue unless wanted(area)
     for i in [1..shards]
-      todo("#{area}.#{i}", JSON.stringify({ file: 'test/views/views.py', name: "#{set} #{i}/#{shards}", verb: 'views', line: 1, set, shard: "#{i}/#{shards}", opts: { timeout: String(seconds) } }))
+      todo("#{id}.#{i}", JSON.stringify({ file: 'test/views/views.py', name: "#{set} #{i}/#{shards}", verb: 'views', line: 1, set, shard: "#{i}/#{shards}", opts: { timeout: String(seconds) } }))
   # The proven checks' differential runs: each program of the tests and
   # examples/ that the compiler proves a check of (with
   # `proofs-all`, every one) runs in debug, with --release, and with
@@ -922,9 +933,8 @@ setup = ->
     # none when unmarked): on the scripts that wrote over 256 MiB cold.
     disk = text.match(/^# disk:[ \t]*(\d+[KMG])[ \t]*$/m)
     todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), need: (if need then need[1] + '!' else undefined), disk: (if disk then disk[1] else undefined) } }))
-  # Its id sorts before every other job's, as Swarm starts them in that
-  # order: the slowest job, a compile of minutes when the compiler changed,
-  # runs beside the rest instead of after them.
+  # The unit tests, whose build `setup` started: this job waits for its
+  # verdict (`checkUnit`). Its id sorts before every other job's.
   todo('build.unit', JSON.stringify({ file: 'zig build test', name: 'unit', verb: 'unit', line: 1, opts: { timeout: '600' } })) if wanted('unit')
   {}
 
@@ -1393,6 +1403,20 @@ packed = (c) ->
     throw Error.new('its pack was never built') if Date.now() - waited > 1800 * 1000
     await Bun.sleep(100)
 
+# A pack built in the build store is the store's entry (its `bin` links
+# there), which tools/store-trim may take once no build has used it for an
+# hour. Its cases mark it used as they run, at most every ten minutes from
+# a worker, so a long gate keeps the packs it is still running.
+markedAt = Map.new()
+markUsed = (pack) ->
+  return if Date.now() - (markedAt.get(pack) ?? 0) < 600 * 1000
+  markedAt.set(pack, Date.now())
+  try
+    used = join(dirname(realpathSync(join(pack, 'bin'))), 'used')
+    utimesSync(used, Date.now() / 1000, Date.now() / 1000) if existsSync(used)
+  catch err
+    return
+
 # A case with `seeds: K` runs again deterministically with each seed
 # from 1 to K (RIG_SEED, docs/internals/tests.md), and must give the same
 # result each time.
@@ -1416,6 +1440,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # the compiler's own error.
   number = if c.pack? then (await packed(c)).get(c.path) else undefined
   inPack = number?
+  markUsed(c.pack) if inPack
   # Its file may have changed while it waited for its pack.
   checkOwn(c) if c.pack? and not inPack
   cmd = if inPack then [rig, 'batch', 'run', c.pack, number] else [rig, 'run', ...(if c.release then ['--release'] else []), c.path]
@@ -1733,14 +1758,22 @@ checkGenerated = (c) ->
 # .zig-cache/rig-tests/unit/zig-build-test.log, and a failure names the
 # tests that failed (Zig's `NAME...FAIL` and `error: 'NAME' failed`
 # lines), so a gate that loses its terminal still says which test it was.
+# The build is the one the run started with (`setup`), which writes how it
+# ended: the job waits for that, and only a status of 0 passes it.
+unitEnded = join(work, 'unit', 'ended.json')
 checkUnit = (c) ->
-  r = run(['zig', 'build', 'test', '-Dself-check=true', ...buildJobs()], {}, Number(c.opts.timeout), root, true, buildLauncher())
-  mkdirSync(join(work, 'unit'), { recursive: true })
   log = join(work, 'unit', 'zig-build-test.log')
-  writeFileSync(log, (r.out ?? '') + (r.err ?? ''))
-  throw Error.new("#{r.ended} (output: #{log})") unless r.code?
+  waited = Date.now()
+  until existsSync(unitEnded)
+    throw Error.new("the unit tests' build timed out after #{c.opts.timeout}s") if Date.now() - waited > Number(c.opts.timeout) * 1000
+    await Bun.sleep(100)
+  r = JSON.parse(readFileSync(unitEnded, 'utf8'))
+  writeFileSync(log, r.text)
   return if r.code is 0
-  text = (r.err + r.out).trim()
+  ended = if r.signal? then signalEnd(r.signal, r.took) else null
+  jobRuns.push({ cmd: r.cmd, launched: r.cmd, cwd: root, env: {}, seconds: Number(c.opts.timeout), expect: 0, took: r.took, code: (if ended? then null else r.code), ended, scheduler: '', out: '', err: r.text })
+  throw Error.new("the unit tests' build was #{ended} (output: #{log})") if ended?
+  text = r.text.trim()
   failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
   shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
   throw Error.new("zig build test failed: #{shown} (output: #{log})")
@@ -1762,7 +1795,7 @@ perform = (task, ctx) ->
       when 'code' then checkCode(c)
       when 'torture' then checkTorture(c)
       when 'script' then checkScript(c)
-      when 'unit' then checkUnit(c)
+      when 'unit' then await checkUnit(c)
       when 'oracle' then checkOracle(c)
       when 'oracle-trig' then checkTrig(c)
       when 'lint' then checkLint(c)
