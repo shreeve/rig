@@ -25,6 +25,9 @@ print(!mkh().keep(?v.t) if first() as v else 0)        # `v` ends with the part,
 - **Affected parts:** the right side of `and`, `or`, and `??`; either value of a
   one-line `if`, with or without `as`; a one-line `catch` handler, whose error
   can also be what is viewed. In any statement.
+- **One form with no such part:** the last value of a function or a closure,
+  whose temporary keeps a view of a younger one that has nothing to drop
+  (`both(!mkk().keep(?mkp("p")), 0)`).
 - **Affected values:** one whose `drop` body reads a view it holds: stored
   through a method or function whose signature says `keeps`, or, where the
   part binds a name (`if ... as v`, `catch |err|`), also a call's result
@@ -65,8 +68,9 @@ Until then, write those forms yourself.
 
 By reviewing a change to how the compiler orders temporaries, with the sanitizer on.
 More than 9,000 generated programs then covered the parts, statements, and
-holders. The reference ownership checker rejected all but one form (the names a
-part binds), and was corrected for that one.
+holders, each accepted one run with the sanitizer. The reference ownership
+checker rejected all but one form (the names a part binds), and was corrected
+for that one.
 
 A clean sanitizer run is evidence of successful execution under the
 conditions tested. It is never proof of memory safety.
