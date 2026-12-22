@@ -365,6 +365,16 @@ pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
     return false;
 }
 
+/// Whether an API of `home` declares a method at `pos`: a body there
+/// is the API's default.
+fn apiMethodAt(home: *const sema.SemContext, pos: u32) bool {
+    for (home.symbols.items) |s| {
+        if (s.kind != .api) continue;
+        for (s.fields orelse &.{}) |f| if (f.is_method and f.decl_pos == pos) return true;
+    }
+    return false;
+}
+
 /// What an API's default body requires of its `Self` (`@make(?t)` with
 /// `-> Item from s`, held as an `Item`): the type the program reaches
 /// the default on (`sema.BodyReach`) answers it with its own associated
@@ -387,6 +397,8 @@ pub fn checkDefaults(self: *Checker) Error!void {
             const m = r.method orelse continue;
             const module = if (r.module_id == 0) home.module_id else r.module_id;
             if (m != reach.fun.pos or module != reach.fun.module) continue;
+            // A generic type's own method is `checkMethodCalls`'s.
+            if (!apiMethodAt(home, reach.fun.pos)) break;
             if (home != ctx and r.module_id == 0) r.module_id = home.module_id;
             _ = subst.lookup(home.ref(r.param)) orelse continue;
             const inst = try sema.substituteType(self.interner, r.callable.?, subst);
