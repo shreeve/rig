@@ -837,6 +837,7 @@ pub const Checker = struct {
     pub fn check(self: *Checker, sexp: Sexp) Error!void {
         try transfer.walkDecl(self, sexp);
         try generic.checkMethodCalls(self);
+        try generic.checkDefaults(self);
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);

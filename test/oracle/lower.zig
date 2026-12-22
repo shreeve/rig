@@ -403,6 +403,24 @@ fn findDecl(m: *const lib.modules.Module, name: []const u8, pos: ?u32) ?Callee {
     return null;
 }
 
+/// The API default method declared at `pos` in module `m`, with its
+/// API as its owner.
+fn apiDefaultAt(m: *const lib.modules.Module, pos: u32) ?Callee {
+    if (m.ir == .nil) return null;
+    for (ir.Module.decls(m.ir)) |d0| {
+        const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+        if (!d.isKind(.api)) continue;
+        for (ir.rest(d, .members)) |c0| {
+            const c = if (c0.isKind(.@"pub")) ir.Pub.decl(c0) else c0;
+            if (!c.isKind(.fun) and !c.isKind(.sub)) continue;
+            const n = ir.get(c, .name);
+            if (n != .src or n.src.pos != pos or ir.get(c, .body) == .nil) continue;
+            return .{ .module = m, .decl = c, .owner = d };
+        }
+    }
+    return null;
+}
+
 /// Whether a generic body, and every generic body it calls at its own
 /// type parameters, never copies a value of a type parameter: the body
 /// lowers and checks clean in generic mode (SPEC "Generic bodies"). A
@@ -4249,6 +4267,7 @@ const Lowerer = struct {
         // suits the instance is the instance's question (SPEC "Generic
         // bodies"), which the oracle does not answer.
         if (self.ctx.genericCallOf(e)) |gc| try self.genericCall(e, gc.type_args);
+        try self.defaultCall(e);
         try self.plainInstance(try self.typeOf(e));
 
         // A Cell or Signal made, or one a method stores into (Core s9).
@@ -5456,6 +5475,37 @@ const Lowerer = struct {
             }
         }
         return false;
+    }
+
+    /// A call that reaches an API's default at a type whose associated
+    /// type may hold a view (`d.dflt()` of a `Dv: Dm` with `Item =
+    /// ?String`, `sema.BodyReach`): a view instance for what the
+    /// default's body holds of that type, checked as one (`viewFinding`),
+    /// as a generic call's is.
+    fn defaultCall(self: *Lowerer, e: Sexp) Error!void {
+        const span = self.parser.span(e);
+        for (self.ctx.body_reaches.items) |r| {
+            if (r.site < span.start or r.site >= span.end or r.args.len != 1 or r.erase != null) continue;
+            const fm = moduleById(r.fun.module) orelse continue;
+            const c = apiDefaultAt(fm, r.fun.pos) orelse continue;
+            const api_sym = fm.sema.symbolOf(ir.Api.name(c.owner)) orelse continue;
+            const self_sym = (fm.sema.symbols.items[api_sym].type_params orelse continue)[0];
+            if (fm.sema != self.ctx) continue;
+            const views = for (self.ctx.symbols.items[self_sym].assoc) |a| {
+                const of = self.ctx.symbols.items[a].assoc_of orelse continue;
+                const item = (try self.itemOf(r.args[0], of)) orelse continue;
+                if ((try self.kinds.of(item.ty)).holds_views) break true;
+            } else false;
+            if (!views) continue;
+            switch (try viewFinding(self.a, c)) {
+                .clean, .pending => {},
+                .found => |x| {
+                    if (self.f.early == null) self.view_found = true;
+                    return self.found(x.rule, self.posOf(e), "at `{s}`, whose associated type may hold a view, the API's default breaks a rule ({s})", .{ try sema.formatTypeIn(self.ctx, self.a, r.recv), x.reason });
+                },
+                .unknown => try self.deferAbstain("an API default at a type whose associated type may hold a view"),
+            }
+        }
     }
 
     /// Abstain for `why`, or, in a function's own check, at its end

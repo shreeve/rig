@@ -31123,3 +31123,233 @@ fail "generic held q1 a function value giving a List of an associated type", "21
     r = bf(?mv, ?g)
     x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
     print(r[0], x.len)
+
+# The fourth review (12-21), R1: an API default method that gives an
+# associated type made from a view of a body local (`@make(?t)`): each
+# type the program reaches it on must give an `Item` that holds no view.
+
+# fun dflt(?@) -> Item from @ makes t and returns @make(?t)
+fail "generic held r1 an API default", "23:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Do: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> String
+      +s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held r1 an API default, owned", release: true, whole: true, '''
+  3 25
+'''
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Do: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  sub main()
+    d = Do(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Dg[T]: Dm with Item = ?String
+fail "generic held r1 an API default on a generic type", "17:10: `Dg[Int].dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dg[T]: Dm
+    v: T
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dg(v: 1)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# api Dn: Dm declares the default
+fail "generic held r1 an API default of an API built on another", "18:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  api Dn: Dm
+    fun dflt(?@) -> Self.Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dn
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# g = |?@, ?t| @make(?t)
+fail "generic held r1 an API default calling in a closure", "18:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      g = |?@, ?t| @make(?t)
+      g()
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+test "generic held r1 an API default the type gives itself", release: true, whole: true, '''
+  abc 25
+'''
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    s: String
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+    fun dflt(?@) -> ?String from @
+      ?@s
+
+  sub main()
+    d = Dv(s: String("abc"))
+    r = ?d.dflt()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# bf[M: Dm] calls m.dflt()
+fail "generic held r1 an API default reached from a generic body", "20:7: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      Dm.make(?@, ?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  fun bf[M: Dm, M.Item: Copy](m: ?M) -> M.Item
+    m.dflt()
+
+  sub main()
+    d = Dv(n: 0)
+    r = bf(?d)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Dm.dflt(?d)
+fail "generic held r1 an API default called statically", "17:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  sub main()
+    d = Dv(n: 0)
+    r = Dm.dflt(?d)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+# Box[M].get calls @m.dflt()
+fail "generic held r1 an API default reached from a generic type's method", "22:7: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Box[M: Dm, M.Item: Copy]
+    m: M
+
+    fun get(?@) -> M.Item
+      @m.dflt()
+
+  sub main()
+    b = Box(m: Dv(n: 0))
+    r = ?b.get()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)

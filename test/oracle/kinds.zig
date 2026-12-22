@@ -148,7 +148,10 @@ pub const Kinds = struct {
         for (reached.items) |p| {
             if (std.mem.findScalar(sema.SymbolId, self.narrowed.items, p) != null) continue;
             const sym = sema.symbolAt(self.ctx, self.ctx.ref(p));
-            if (sym.assoc_of != null or sema.boundOwned(self.ctx, sym.*)) continue;
+            // An associated type's value views its base only at an
+            // instance whose associated type may (`item`), but under
+            // `strict`, anything, as a type parameter's may.
+            if ((sym.assoc_of != null and !self.strict) or sema.boundOwned(self.ctx, sym.*)) continue;
             return true;
         }
         return false;

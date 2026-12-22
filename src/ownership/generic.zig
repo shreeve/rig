@@ -365,6 +365,53 @@ pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
     return false;
 }
 
+/// What an API's default body requires of its `Self` (`@make(?t)` with
+/// `-> Item from s`, held as an `Item`): the type the program reaches
+/// the default on (`sema.BodyReach`) answers it with its own associated
+/// types (`Item = ?String` refuses), at the call. One a generic body
+/// reaches on its own parameters (`m.dflt()` of an `M: Dm`) is required
+/// of that body in turn, at its instances.
+pub fn checkDefaults(self: *Checker) Error!void {
+    const ctx = self.sema;
+    var reported: std.AutoHashMapUnmanaged(u32, void) = .empty;
+    defer reported.deinit(self.gpa);
+    for ([_][]const sema.BodyReach{ ctx.body_reaches.items, ctx.generic_reaches.items }) |reaches| for (reaches) |reach| {
+        const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
+        const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
+        // The body's own walk adds to `plain_reqs` as it goes.
+        const count = if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len;
+        var ri: usize = 0;
+        while (ri < count) : (ri += 1) {
+            var r = if (home == ctx) self.plain_reqs.items[ri] else home.plainReqs()[ri];
+            if (!r.api and !r.assoc) continue;
+            const m = r.method orelse continue;
+            const module = if (r.module_id == 0) home.module_id else r.module_id;
+            if (m != reach.fun.pos or module != reach.fun.module) continue;
+            if (home != ctx and r.module_id == 0) r.module_id = home.module_id;
+            _ = subst.lookup(home.ref(r.param)) orelse continue;
+            const inst = try sema.substituteType(self.interner, r.callable.?, subst);
+            if (sema.containsPoison(ctx, inst)) continue;
+            if (ctx.typeInfo(inst).has_type_var) {
+                // The reaching body's own parameters: its instances answer.
+                const saved = self.method_pos;
+                defer self.method_pos = saved;
+                self.method_pos = null;
+                if (r.api) try requireApiNow(self, reach.site, inst) else try requireCallable(self, reach.site, inst, r.in_result);
+                continue;
+            }
+            if (reported.contains(reach.site)) continue;
+            if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
+            if (try callableRefuses(self, r, subst)) |at| {
+                try reported.put(self.gpa, reach.site, {});
+                const a = self.arena();
+                const tname = try sema.formatTypeIn(ctx, a, reach.recv);
+                try notes.err(self, reach.site, "`{s}.{s}` is an API's default here, which holds what a call gives when passed a view of memory it owns, and tracks no view in it, but at `{s}` that is a `{s}`, which can hold the view; give `{s}` its own `{s}`, or associated types that own what they hold", .{ tname, reach.method, tname, try sema.formatTypeIn(ctx, a, at), tname, reach.method });
+                try notes.noteIn(self, r.module_id, r.pos, "the default's call is passed the view here", .{});
+            }
+        }
+    };
+}
+
 /// Each call of a method of a generic type (`method_calls`) meets what
 /// the method's body requires of a function value's type
 /// (`PlainRequirement.callable`, with `method`), at the arguments the

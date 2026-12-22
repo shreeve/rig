@@ -28,11 +28,20 @@ is not checked for ownership, and is left out, as SKIPS counts).
 
 A copy refused at its lines where the generic body is not is a FLAG,
 unless a wrapper with the copy's signature that only calls the generic
-function (or method) is refused for the same stores, or the program
-refuses the generic at a view instance itself (`cannot use `K =
-?String``, said once, at the instance's first call), or the copy is
-refused only as it makes another generic's view instance: the body
-leaves them to each call. Errors no view decides are left out (IGNORE).
+function (or method) is refused for the same stores, or the wrapper's
+own call is refused at the copy's instance (`bf[?String]` cannot use
+`K = ?String`), or, for a copy refused only as it makes another
+generic's view instance (`inner[?String]`), at that one: the body
+leaves them to each call. The wrappers come before the program, so the
+instance check, which says an instance once, at its first call, says
+it at theirs.
+
+An API default method's body (one with a body in an `api`) is copied
+too, at each plain object of the file that provides the API and does
+not give the method itself: `@` its value, each associated type what
+the object's method of the same name gives where the API's gives it
+bare (`-> Item`). Such a copy refused where the default is not is a
+FLAG unless the program refuses a call of the default at that type. Errors no view decides are left out (IGNORE).
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
@@ -69,7 +78,10 @@ TAIL = ("error GdErr__", "  oops", "", "obj GdView__: Ord + Hash", "  s: ?String
 # `GdHold__` (a `$plain(T)` branch the copy does not narrow).
 IGNORE = re.compile(r"never read|it copies, so `<`|which can't be copied")
 STORE = re.compile(r"stores a view of `(\w+)` in `(\w+)`")
-INSTANCE = re.compile(r"`([\w.]+)\[[^`]*\]` cannot use `[\w.]+ = ")
+INSTANCE = re.compile(r"`([\w.]+\[[^`]*\])` cannot use `[\w.]+ = ")
+# A call of an API's default refused at a type whose associated type
+# may hold a view (`Dv.dflt` is an API's default here, ...).
+DEFAULT_REFUSED = re.compile(r"`([^`]+)\.(\w+)` is an API's default here")
 CANARY = 'sub gd_canary__()\n  s = String("canary")\n  v = ?s\n  <s\n  print(v)\n'
 
 
@@ -170,6 +182,118 @@ def concrete(lines, start, plan):
 
 
 HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
+
+
+API = re.compile(r"^(?:pub )?api (\w+)(?:\s*:\s*(.+))?$")
+OBJ_OF = re.compile(r"^(?:pub )?obj (\w+): (.+)$")
+MEMBER = re.compile(r"^  ((?:pub |inline )*(?:sub|fun) )(\w+)\((.*)$")
+RETURNS = re.compile(r"->\s*(.+?)(?:\s+from\b.*)?$")
+
+
+def block(lines, start):
+    """The end of the indented block under lines[start]."""
+    end = start + 1
+    while end < len(lines) and (lines[end] == "" or lines[end].startswith((" ", "\t"))):
+        end += 1
+    while end > start + 1 and lines[end - 1].strip() == "":
+        end -= 1
+    return end
+
+
+def members(lines, start, end):
+    """name: (first line, end) of each method declared in lines[start:end]."""
+    out = {}
+    for i in range(start, end):
+        m = MEMBER.match(lines[i])
+        if m:
+            j = i + 1
+            while j < end and (lines[j] == "" or lines[j].startswith("    ")):
+                j += 1
+            while j > i + 1 and lines[j - 1].strip() == "":
+                j -= 1
+            out[m.group(2)] = (i, j)
+    return out
+
+
+def defaults(lines):
+    """A copy of each API default method's body (one with a body) at
+    each type of the file that provides the API and takes the default:
+    `@` its value, each associated type what the type's method of the
+    same name gives where the API's gives it bare (`-> Item`). A plain
+    object only; one whose bindings this cannot read is left out."""
+    apis = {}
+    for i, line in enumerate(lines):
+        m = API.match(line)
+        if not m:
+            continue
+        end = block(lines, i)
+        assoc = [t.group(1) for t in (re.match(r"^  type (\w+)\s*$", lines[k]) for k in range(i + 1, end)) if t]
+        ms = members(lines, i + 1, end)
+        bases = [x.strip() for x in (m.group(2) or "").split("+") if x.strip()]
+        apis[m.group(1)] = (assoc, ms, {n: (a, b) for n, (a, b) in ms.items() if b > a + 1}, bases)
+
+    def closure(api, seen):
+        # The API and those it builds on, each once.
+        if api in seen or api not in apis:
+            return []
+        seen.add(api)
+        out = [api]
+        for b in apis[api][3]:
+            out += closure(b, seen)
+        return out
+
+    out = []
+    for i, line in enumerate(lines):
+        m = OBJ_OF.match(line)
+        if not m:
+            continue
+        t = m.group(1)
+        own = members(lines, i + 1, block(lines, i))
+        seen = set()
+        for api in [a for x in m.group(2).split("+") for a in closure(x.strip(), seen)]:
+            group = closure(api, set())
+            assoc = [x for g in group for x in apis[g][0]]
+            sigs = {n: v for g in group for n, v in apis[g][1].items()}
+            bodies = apis[api][2]
+            bind = {}
+            for a in assoc:
+                for n, (k, _) in sigs.items():
+                    r = RETURNS.search(lines[k])
+                    if r and r.group(1).strip() == a and n in own:
+                        tr = RETURNS.search(lines[own[n][0]])
+                        if tr:
+                            bind[a] = tr.group(1).strip()
+                            break
+            for name, (a, b) in bodies.items():
+                if name in own:
+                    continue
+                head = lines[a]
+                if any(x not in bind for x in assoc if re.search(r"\b%s\b" % x, "\n".join(lines[a:b]))):
+                    continue
+                hm = MEMBER.match(head)
+                params = hm.group(3)
+                recv = re.match(r"\s*([?!]?)@\s*(,\s*|\))", params)
+                if not recv:
+                    continue
+                rest = params[recv.end():] if recv.group(2) != ")" else ")" + params[recv.end():]
+                sep = ", " if recv.group(2) != ")" else ""
+                copy_name = "gd_%s_%s__S" % (t, name)
+                new_head = hm.group(1) + copy_name + "(o: %s%s%s%s" % (recv.group(1) or "", t, sep, rest)
+                body = [new_head] + [x[2:] if x.startswith("  ") else x for x in lines[a + 1:b]]
+                outl = []
+                for k, x in enumerate(body):
+                    code, hash_, comment = x.partition("#") if '"' not in x else (x, "", "")
+                    if k == 0:
+                        code = re.sub(r"\bfrom @", "from o", code)
+                        code = re.sub(r"(from [^#]*?)@", r"\1o", code)
+                    code = re.sub(r"@(?=[A-Za-z_])", "o.", code)
+                    code = code.replace("@", "o")
+                    code = re.sub(r"\bSelf\b", t, code)
+                    for x2, ty in bind.items():
+                        code = re.sub(r"\b%s\b" % x2, ty, code)
+                    outl.append(code + hash_ + comment)
+                out.append({"name": copy_name, "generic": name, "obj": False, "body": outl, "inst": None, "range": (a + 1, b), "default": (t, name)})
+    return out
 
 
 def wrapper(head, callee, new_name, inst=None):
@@ -285,12 +409,16 @@ def judge(rig, path, case, base):
         os.makedirs(w)
         ws = {"dir": w, "root": os.path.join(w, "main.rig"), "file": os.path.join(w, "main.rig")}
     lines = text.rstrip("\n").split("\n")
-    if not any(DECL.match(line) for line in lines):
+    dflts = defaults(lines)
+    if not any(DECL.match(line) for line in lines) and not dflts:
         return "none", []
     errs, _ = checked(rig, ws, lines + [""])
     if errs is None:
         return "written", []
     refused = bool(errs)
+    held = judge_defaults(rig, ws, lines, errs, dflts)
+    if not any(DECL.match(line) for line in lines):
+        return ("flag", held) if held else (("refused" if refused else "accepted"), [])
     why = []
     for k, plan in enumerate(INSTANCES):
         copies = [c for c in (concrete(lines, i, plan) for i, line in enumerate(lines) if DECL.match(line)) if c]
@@ -306,10 +434,36 @@ def judge(rig, path, case, base):
             why.append("instance %d: %s" % (k + 1, "; ".join("%d: %s" % e for e in all_errs[:1])))
             owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
             continue
-        return verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL)
+        v, flagged = verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL)
+        return ("flag", sorted(flagged + held)) if held else (v, flagged)
+    if held:
+        return "flag", held
     # A type argument the program's own use bounds to hold no view
     # (`Gn[?String]` cannot use `T = ?String`): no instance has one.
     return ("viewless" if owned else "instance"), why
+
+
+def judge_defaults(rig, ws, lines, errs, dflts):
+    """The flags of the API default copies `dflts` (`defaults`): a copy
+    refused where its default body is not, unless the program refuses
+    the type for taking the default. Each is checked alone; one that
+    does not type-check is left out."""
+    norm = lambda t: t.replace(" ", "")
+    out = []
+    for c in dflts:
+        a = len(lines) + 2
+        cerrs, _ = checked(rig, ws, lines + [""] + c["body"] + [""], TAIL)
+        if cerrs is None:
+            continue
+        hit = [(ln - a + 1, msg) for ln, msg in cerrs if a <= ln < a + len(c["body"]) and not IGNORE.search(msg)]
+        ga, gb = c["range"]
+        if not hit or any(ga <= ln <= gb for ln, _ in errs):
+            continue
+        t, name = c["default"]
+        if any(m and norm(m.group(1)) == norm(t) and m.group(2) == name for _, msg in errs for m in [DEFAULT_REFUSED.search(msg)]):
+            continue
+        out.append((c["name"], hit))
+    return out
 
 
 def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
@@ -323,8 +477,10 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
     if not flagged:
         return ("refused" if refused else "accepted"), []
     # A copy refused for a store its generic body leaves to each call:
-    # the wrapper, at the same instance, is refused for the same.
-    wrapped = lines + [""]
+    # the wrapper, at the same instance, is refused for the same. The
+    # wrappers come first, so that the instance check, which says an
+    # instance once, at its first call, says it at theirs.
+    wrapped = []
     judged = []
     for c, hit in flagged:
         for w, h in units(c, hit):
@@ -332,33 +488,34 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
             if w:
                 at = (len(wrapped) + 1, len(wrapped) + len(w))
                 wrapped += w + [""]
-            judged.append((c["name"], c["generic"], at, h))
-    werrs, _ = checked(rig, ws, wrapped, tail)
+            judged.append((c, at, h))
+    werrs, _ = checked(rig, ws, wrapped + lines + [""], tail)
     stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
+    norm = lambda t: t.replace(" ", "")
+    insts = lambda msgs: {norm(m.group(1)) for msg in msgs for m in [INSTANCE.search(msg)] if m}
     left = {}
-    # The generics refused at a view instance (`bf[?String]` cannot use
-    # `K = ?String`), said once for the program, at its first call: no
-    # caller makes the instance whose copy is refused.
-    refused_at = {m.group(1) for _, msg in (werrs or []) for m in [INSTANCE.search(msg)] if m}
-    for name, generic, at, h in judged:
+    for c, at, h in judged:
         if werrs is not None and at:
             said = [msg for ln, msg in werrs if at[0] <= ln <= at[1]]
             if said and stores(m for _, m in h) <= stores(said):
                 continue
-            if generic in refused_at:
+            # The wrapper's own call refused at the copy's instance
+            # (`bf[?String]` cannot use `K = ?String`), or, where the
+            # copy is refused only as it makes another generic's view
+            # instance (`inner[?String]`), at that one.
+            by = insts(said)
+            if c["inst"] and norm(c["inst"]) in by:
                 continue
-        # The copy refused only as it makes another generic's view
-        # instance (`inner[?String]`), which the instance check refuses
-        # wherever it is made.
-        if all(INSTANCE.search(m) for _, m in h):
-            continue
-        left.setdefault(name, []).extend(h)
+            if all(INSTANCE.search(m) for _, m in h) and insts(m for _, m in h) <= by:
+                continue
+        left.setdefault(c["name"], []).extend(h)
     if not left:
         return ("refused" if refused else "deferred"), []
     return "flag", sorted(left.items())
 
 
 GENERIC = re.compile(r"^(pub |inline )*(sub|fun|obj) \w+\[", re.M)
+API_ANY = re.compile(r"^(?:pub )?api \w+", re.M)
 
 
 def programs(paths, tree):
@@ -386,7 +543,7 @@ def programs(paths, tree):
     for d, _, files in sorted(os.walk(tree)):
         for f in sorted(files):
             path = os.path.join(d, f)
-            if f.endswith(".rig") and GENERIC.search(open(path, encoding="utf-8", errors="replace").read()):
+            if f.endswith(".rig") and (lambda t: GENERIC.search(t) or (API_ANY.search(t) and defaults(t.rstrip("\n").split("\n"))))(open(path, encoding="utf-8", errors="replace").read()):
                 # A case of several files is its directory (`<kind>/<area>/<name>/`).
                 parts = os.path.relpath(path, tree).split(os.sep)
                 case = os.path.join(tree, *parts[:3]) if len(parts) > 3 else None

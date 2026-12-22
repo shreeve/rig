@@ -542,6 +542,31 @@ is on main, 0.7.5 and 0.7.4 too:
   now checked as a view instance (`viewFinding`), and in that strict
   check an associated type's value may hold a view, as a type
   parameter's does.
+- **R1, an API default method** (the fourth review, fam4/r06). `fun
+  dflt(?@) -> Item from @` makes `t` and returns `@make(?t)`; at a `Dv`
+  whose `Item` is a `?String`, the call `d.dflt()` returns a view of the
+  freed `t` (main, 0.7.5 and 0.7.4 accept it). A default's body is
+  checked once over its API's `Self`, and its requirement, recorded on
+  `Self` with the method's position, was read only at calls of a
+  generic type's methods. Now each place the program reaches a default
+  (`sema.BodyReach`: a call on a type, a static call, a call from a
+  generic body or a generic type's method, made concrete at its
+  instances) answers it with that type's associated types
+  (`generic.checkDefaults`); one over a generic body's own parameters
+  is required of that body in turn. A type that gives its own `dflt`,
+  or whose `Item` owns what it holds, is accepted. The oracle checks a
+  default at each call that reaches it at a type whose associated type
+  may hold a view, as a view instance (`defaultCall`), and under
+  `strict` an unbounded associated type's value may hold a view.
+- **tools/generic-diff.py, tightened.** An instance error excuses a
+  flagged copy only when the wrapper's own call is refused at the copy's
+  instance (`bf[?String]`), or, for a copy refused only as it makes
+  another generic's view instance, at that one; the wrappers come before
+  the program, so the instance check says the instance at their calls.
+  The tool also copies API default bodies, at each plain object that
+  takes the default.
+- **Oracle gaps, listed as such** (`ref-gap` in test/oracle/differences):
+  a01, a04, a06 and a14 are use-after-frees the oracle does not find.
 - **Documented conservatism.** A body that uses the method's result
   only inside itself (a11, printed there) is refused at a view
   instance all the same, as for a function value's result (L2).
