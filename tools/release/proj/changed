@@ -1,0 +1,18 @@
+# tools/release/proj/changed: the corpus rows that both the last release and this one reject, with another class of error, a line
+# each: `ID OLD NEW REASON => ANSWER`. A class is what cmp.py's kind gives: OWN (every error is one of what it views going too
+# soon) or MARK (any other error: a missing mark, but a parse, type or internal error too). So ANSWER is this release's whole
+# answer, each error's line and message, as the report prints it after "head: rejected: ", and a row that answers anything else is RED. rule-off (ruleoff.sh) is RED
+# too for a row not listed, and for a line that no longer applies, so the list empties at each release. A row that either release
+# accepts can't be listed. A line needs a reviewer, who reads both messages in the report.
+gen.for:Int:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Int:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Int:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:String:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:String:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:List[String]:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:List[String]:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:Pt:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:In:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
+gen.for:In:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
