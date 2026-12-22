@@ -18,6 +18,16 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.9)
+
+### Breaking
+
+- **A `?` on a part of a value a loop's header makes is rejected** (Core §3), also where the value copies: `for x in ?mk().xs` is `for x in mk().xs`, which means the same. The mark did nothing, and read as if it could keep a view past the loop. The error's fix, `loop.made_part`, removes it. A `?` on a place, on a view a call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on a whole value made there that copies (`?[1, 2]`) is accepted as before. Nothing in std, examples, or bench changes ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
+### Fixed
+
+- The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
+
 ## Unreleased (0.7.8)
 
 ### Breaking

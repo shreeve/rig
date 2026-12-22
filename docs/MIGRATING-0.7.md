@@ -640,7 +640,7 @@ fun mk() -> Path
 sub main()
   z = Pt(x: 0, y: 0)
   last = ?z
-  for p in ?mk().pts
+  for p in mk().pts
     last = ?p
   print(last.x)
 ```
@@ -655,6 +655,23 @@ name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
 `last = +p` of a `last: Pt`. 0.7.5 (and, in a generic body, 0.7.2 on)
 accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
+
+## A `?` on a part of a value a loop's header makes (0.7.9)
+
+A loop takes a value its header makes, so a `?` on a part of one did
+nothing where the value copies. It is rejected now, as it was where the
+value owns something. Remove the `?`; the loop means the same:
+
+| 0.7.8 | 0.7.9 | Fix |
+|---|---|---|
+| `for x in ?mk().xs` | `for x in mk().xs` | exact (`loop.made_part`) |
+| `for x in ?[a, b][0]` | `for x in [a, b][0]` | exact (`loop.made_part`) |
+
+To keep a view of an element past the loop, bind the value to a name
+first: `t = mk()`, then `for x in ?t.xs`. A `?` on a place, on a view a
+call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on
+a whole value made there that copies (`?[1, 2]`) needs no change. Nothing
+in std, examples, or bench wrote the form.
 
 ## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.8)
 

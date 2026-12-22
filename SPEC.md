@@ -7316,6 +7316,31 @@ held for the loop, which owns its elements. A part of a value made
 there (`mk().arr`) is walked in that value, which the loop holds until
 it ends.
 
+A `?` on such a part is rejected, also where the value copies: the loop
+takes the value with no `?`, to the same meaning, and a `?` there keeps
+no view past the loop. Write `for x in mk().arr`, or bind the value to a
+name first to keep a view of an element. A `?` stays legal on a view a
+call returns (`?first(?ls)`), on what a view reaches, and on a whole
+value made there that copies (`?[1, 2]`).
+
+```rig reject
+obj Row
+  arr: [3]Int
+
+fun mk(n: Int) -> Row
+  Row(arr: [n, n + 1, n + 2])
+
+sub main()
+  for x in mk(1).arr
+    print(x)
+  for x in ?mk(4).arr
+    print(x)
+```
+
+```error
+this `?` views a part of `mk(4)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(4)` to a name first: `t = mk(4)`, then `for x in ?t.arr`
+```
+
 A List or an array that a shared handle holds (`h: *List[T]`,
 `*Frozen[List[T]]`, `*[N]T`, or a view of one) is walked through the
 handle: `for x in ?h`, or `for x in h`, reads each element where it

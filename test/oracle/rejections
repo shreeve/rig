@@ -6069,6 +6069,7 @@ doc/SPEC/13cfa638c123 main
 doc/CORE/7b08da494cb6 main
 doc/CORE/f32b27483864 main
 doc/MIGRATING-0.7/16847e289d65 main
+doc/MIGRATING-0.7/796014a7a3ef main
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_moved.rig main
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_the_optional_set_to_none.rig main
 test/reject/ownership/a_view_of_an_owned_optional's_value,_then_a_write_view_of_the_optional.rig main
@@ -6128,7 +6129,6 @@ test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_ele
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig c_q_nested
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig g_q_kept
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig g_b_kept
-doc/MIGRATING-0.7/3cd0ec14c5f3 main
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_keeps_no_element_past_the_loop.rig c_return
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_lets_no_element_view_escape.rig c_ret_field
 test/reject/ownership/header_loop_over_a_temporary_the_header_makes_lets_no_element_view_escape.rig c_store
