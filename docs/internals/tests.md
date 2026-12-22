@@ -500,7 +500,7 @@ The measurements behind these rules are records:
 `test/views/` generates the programs of the 0.7.2 safety review:
 about 300,000 that keep a view through a name a header binds, each in
 every placement of the mark and with the verdict the header-names rule
-gives it (docs/CORE.md §2), and hand-written traps; and about 4,000
+gives it (docs/CORE.md §2), and hand-written traps; and about 5,000
 whose temporaries are made in a part of a statement that runs on some
 paths only (`maybe.py`, CORE §3). `filter.txt` holds
 what a base compiler settled about them, frozen, so a run needs none.

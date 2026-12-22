@@ -371,7 +371,7 @@ changes with review.
 The core runs a sample, in shards (`check-views.1`, `check-views.2`: Swarm starts
 jobs in the order of their ids, and these run over a minute): every trap,
 then the fewest families that show every feature (each header, depth,
-source, part, keep, next step, and part of a loop or of a `maybe.py` program: 361), then those
+source, part, keep, next step, and part of a loop or of a `maybe.py` program: 367), then those
 that show the most new pairs of them, a `part.*` family always with its
 `parm.*` twin, and ten families whose header and keep placements must
 agree (`PINNED`): 1,462 programs, of which the traps, those ten, and the

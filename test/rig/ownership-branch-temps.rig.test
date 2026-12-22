@@ -3,7 +3,7 @@
 # one-line `if`, a `catch` handler. Each is the statement's, dropped where
 # it ends, the last made first (Core §3), as one made in any other part.
 
-fail "branch temporaries, one holding another", "a view of the temporary `mk(1)` is held by `mkh()`, a temporary its statement drops after it; bind the value to a name first", "a view of the temporary `mkp(\"p\")` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first", errors: 30
+fail "branch temporaries, one holding another", "a view of the temporary `mk(1)` is held by `mkh()`, a temporary its statement drops after it; bind the value to a name first", "a view of the temporary `mkp(\"p\")` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first", errors: 32
   # The holder is made before what it views, so it is dropped after it,
   # and its `drop` body would read it then.
   # oracle: right_of_and reject C5
@@ -35,6 +35,8 @@ fail "branch temporaries, one holding another", "a view of the temporary `mk(1)`
   # oracle: nothing_to_drop reject C5
   # oracle: nothing_to_drop_last reject C5
   # oracle: joined reject C5
+  # oracle: in_a_viewed_block reject C5
+  # oracle: in_a_cloned_block reject C5
   # oracle: picked_holder reject C5
 
   error E
@@ -131,6 +133,10 @@ fail "branch temporaries, one holding another", "a view of the temporary `mk(1)`
   fun change(t: !T) -> Int
     t.t = String("new")
     t.n
+
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print(n)
+    v
 
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
@@ -238,6 +244,20 @@ fail "branch temporaries, one holding another", "a view of the temporary `mk(1)`
 
   sub joined(k: Int)
     print((!mkh().keep(?(optt(k) ?? mk(1)).t) + v if opt(k) as v else 0))
+
+  sub in_a_viewed_block(k: Int)
+    x = mk(7)
+    r = ?if yes(k)
+      seen(opt(k) ?? !mkh().keep(?mk(1).t), ?x.t)
+    else
+      x.t
+    print(r)
+
+  sub in_a_cloned_block(k: Int)
+    x = mk(7)
+    r = +loop
+      break seen(!mkh().keep(?mk(1).t) if yes(k) else 0, ?x.t)
+    print(r)
 
   sub picked_holder(k: Int)
     print(res(k) catch (!mkh() if yes(k) else !mkh()).keep(?mk(1).t))
@@ -354,6 +374,10 @@ fail "branch temporaries, a view of what moves or changes later", "cannot move `
   fun change(t: !T) -> Int
     t.t = String("new")
     t.n
+
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print(n)
+    v
 
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
@@ -512,6 +536,10 @@ fail "branch temporaries, a view of a name the part binds", "`v` is dropped here
     t.t = String("new")
     t.n
 
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print(n)
+    v
+
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
 
@@ -636,6 +664,10 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
     t.t = String("new")
     t.n
 
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print(n)
+    v
+
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
 
@@ -719,6 +751,13 @@ test "branch temporaries, what they may hold", release: true, '''
   holds t16
   drop 16
   1
+  holds t18
+  t18
+  1
+  holds t18
+  drop 18
+  18 t18
+  1
   holds t12
   drop 12
 '''
@@ -735,6 +774,7 @@ test "branch temporaries, what they may hold", release: true, '''
   # oracle: named_result accept
   # oracle: named_before accept
   # oracle: joined accept
+  # oracle: in_a_block accept
   # oracle: nested_handler accept
 
   error E
@@ -832,6 +872,10 @@ test "branch temporaries, what they may hold", release: true, '''
     t.t = String("new")
     t.n
 
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print(n)
+    v
+
   fun both(a: Int, b: Int) -> Int
     a * 100 + b
 
@@ -905,6 +949,18 @@ test "branch temporaries, what they may hold", release: true, '''
     print((hold(?(optt(-k) ?? mk(15)).t).vs.len + v if opt(k) as v else 0))
     print((told(-k) catch |err| hold(?(optt(16) ?? mk(17)).t).vs.len + why(?err).len))
 
+  sub in_a_block(k: Int)
+    x = mk(18)
+    r = ?match k
+      1 => seen(opt(-k) ?? !mkh().keep(?x.t), ?x.t)
+      _ => x.t
+    print(r)
+    c = +if yes(k)
+      seen(!mkh().keep(?x.t) if yes(k) else 0, ?x.t)
+    else
+      x.t
+    print(eat(<x), c)
+
   sub nested_handler(k: Int)
     print((res(-k) catch (hold(?mk(12).t) if yes(k) else hold(?mk(13).t)).vs.len))
 
@@ -919,4 +975,5 @@ test "branch temporaries, what they may hold", release: true, '''
   named_result(1)
   print(named_before(1) catch -1)
   joined(1)
+  in_a_block(1)
   nested_handler(1)

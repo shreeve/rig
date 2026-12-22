@@ -160,9 +160,15 @@ STMT = {
  'text': 'print(`n {P}`)', 'return': 'return P', 'last': 'P', 'returnif': 'return 5 if P > 0', 'fail': 'print(res(P)!)', 'more': 'r = 1\nr += P\nprint(r)',
  'loop': 'for i in 0..2\n  print(i, P)', 'closure': 'g = |+k, +m, ?x| P\nprint(g())', 'spawn': 't = both(P, 1)&\nprint(>t)', 'defer': 'defer print(P)\nprint("first")', 'elem': 'xs = [1, 2]\nxs[P - P] = P\nprint(xs[0])',
 }
+# A block that is a value, with a `?` or a `+` on each value it may give (SPEC "Block expressions"): the part is in one of them.
+SEEN = 'fun seen(n: Int, v: ?String) -> ?String from v\n  print("seen", n)\n  v\n\n'
+for name, sigil in (('v', '?'), ('c', '+')):
+    STMT[name + 'if'] = f'y = mk(8)\nr = {sigil}if yes(k)\n  seen(P, ?y.t)\nelse\n  y.t\nprint(r)'
+    STMT[name + 'match'] = f'y = mk(8)\nr = {sigil}match k\n  2 => seen(P, ?y.t)\n  _ => y.t\nprint(r)'
+    STMT[name + 'loop'] = f'y = mk(8)\nr = {sigil}loop\n  break seen(P, ?y.t)\nprint(r)'
 def ind(s, n=1): return ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def program(st, sn):
-    return HEAD + (TOLD if 'rest(' in st else '') + 'fun bit(b: Bool) -> Int\n  return 1 if b\n  0\n\n' + f'fun go(k: Int, m: Int) -> Int!\n  x = mk(7)\n' + ind(st) + ('' if sn in ('return', 'last') else '  9\n') + '\nsub main()\n  print(go(2, -1) catch -5)\n'
+    return HEAD + (TOLD if 'rest(' in st else '') + (SEEN if 'seen(' in st else '') + 'fun bit(b: Bool) -> Int\n  return 1 if b\n  0\n\n' + f'fun go(k: Int, m: Int) -> Int!\n  x = mk(7)\n' + ind(st) + ('' if sn in ('return', 'last') else '  9\n') + '\nsub main()\n  print(go(2, -1) catch -5)\n'
 def rows():
     r = []
     for mn, (e, views, bad) in MAKE.items():
@@ -172,11 +178,11 @@ def rows():
                     # Every part in one statement, and every statement with a few parts.
                     if sn != 'print' and pn not in ('then', 'none', 'band', 'catch', 'always'): continue
                     if ln != '-' and mn not in ('two', 'x', 'xpick', 'xmade', 'xnodrop', 'xlook'): continue
-                    # Both sides of a one-line `if` given as a write view hold what is kept in either (main rejects them, a known limit): only what
-                    # must be rejected is asked of them.
                     # What moves `x` runs once, in no guard and no `defer`, and a closure takes `x` as a view: it neither moves nor changes it.
                     if ln == 'move' and (sn in ('while', 'loop', 'guard', 'defer') or st.count('P') > 1): continue
                     if sn == 'closure' and (ln in ('move', 'change') or mn == 'deep'): continue
+                    # Both sides of a one-line `if` given as a write view hold what is kept in either (a known limit): only what must be
+                    # rejected is asked of them.
                     if mn == 'xpick' and not (views and ln in ('move', 'change') and pn not in HEADER) and pn != 'catch': continue
                     b = part.replace('E', e)
                     p = f'both({b}, {later})' if pn not in BOOL else f'both(bit({b}), {later})'
@@ -187,7 +193,7 @@ def rows():
                     r.append(dict(id=f'{fam}:-', fam=fam, mark='-', want='OWN' if own else 'OK', line=None, fixes=[], cls='maybe', src=src))
     for pn, part in OWNER.items():
         for vn, (e, bad) in VIEWER.items():
-            for sn in ('print', 'set', 'if', 'while', 'return', 'text', 'loop', 'arm', 'fail'):
+            for sn in ('print', 'set', 'if', 'while', 'return', 'text', 'loop', 'arm', 'fail', 'vif', 'cmatch', 'vloop'):
                 src = program(STMT[sn].replace('P', f"both({part.replace('V', e)}, 0)"), sn)
                 fam = f'maybe:{vn}:{pn}:-:{sn}'
                 r.append(dict(id=f'{fam}:-', fam=fam, mark='-', want='OWN' if bad else 'OK', line=None, fixes=[], cls='maybe', src=src))
