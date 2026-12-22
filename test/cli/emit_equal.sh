@@ -8,14 +8,16 @@ source "$ROOT/test/cli/_projection_emit_lib.sh"
 
 cat >rig-stub <<'SH'
 #!/bin/bash
+# As a rig with a rule-off mode answers emit-equal's first question.
+[[ $1 == check && $RIG_SELF_CHECK_PROJECTION == 0 && ${*: -1} == */needs_rule.rig && $PLAY != no-off ]] && exit 1
 if [[ $1 == check ]]; then echo "== main"; echo "1:1 main ops=1 bytes=1 reach=1"; exit 0; fi
 case $PLAY in
   full) echo "error: cannot write \`$RIG_OUT_DIR/rig/runtime.zig\`: NoSpaceLeft" >&2; exit 1 ;;
-  full-off) [[ $RIG_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
+  full-off) [[ $RIG_SELF_CHECK_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
   killed) kill -KILL $$ ;;
   on-only) [[ $RIG_PROJECTION == 0 ]] && { echo "a.rig:1:1: error: needs its \`?\`" >&2; exit 1; } ;;
 esac
-n=1; [[ $PLAY == differ && $RIG_PROJECTION == 0 ]] && n=2
+n=1; [[ $PLAY == differ && $RIG_SELF_CHECK_PROJECTION == 0 ]] && n=2
 echo "pub fn main() void { _ = $n; }" >"$RIG_OUT_DIR/__rig_main.zig"
 exit 1
 SH
@@ -36,6 +38,8 @@ play on-only 1 "a.rig: checks only with the rule on, so it was not compared"
 play full 1 "FAIL: emit-equal did not finish, so nothing says the Zig differs (exit 2): emit-equal: did not finish: rig build"
 play full-off 1 "NoSpaceLeft"
 play killed 1 "ended by signal 9"
+# A rig with no rule-off mode would be compared with itself.
+play no-off 1 "has no rule-off mode"
 
 # A program that only the rule on checks passes when it is listed, and a
 # line for one that both modes check is stale.

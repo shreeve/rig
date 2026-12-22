@@ -1,9 +1,10 @@
 # The read-view projection changes no program's Zig: every package is the
-# same, byte for byte, with the rule on and with RIG_PROJECTION=0, debug
-# and --release, and every function keeps its `inline` status
-# (tools/emit-equal). Emit writes a projected read as the bare place it
-# was (`SemContext.isProjected`), and the inlining count counts it as the
-# place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
+# same, byte for byte, with the rule on and off, debug and --release, and
+# every function keeps its `inline` status (tools/emit-equal). Only a
+# self-check build, as the suite's rig, can turn the rule off
+# (RIG_SELF_CHECK_PROJECTION=0): the mode is kept for this. Emit writes a
+# projected read as the bare place it was (`SemContext.isProjected`), and
+# the inlining count counts it as the place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
 # bench/, examples/, the cases of std's tests and of the projection
 # tests, and a body shaped like the Trig functions whose `inline` status
 # the rule changed. Trig's release program: projection_emit_trig.sh. The

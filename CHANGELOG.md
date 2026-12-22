@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.7)
+
+### Removed
+
+- **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for users to compare and to bisect. A place reached through a read view is now always a read view, and the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. The off mode is only in a self-check build of the compiler (`-Dself-check=true`, which a debug build is by default; a plain or release build never is), under the internal name `RIG_SELF_CHECK_PROJECTION=0`: Rig's own suite compares the Zig, the frame accounts, and the `inline` decisions of both modes with it (`tools/emit-equal`).
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of
