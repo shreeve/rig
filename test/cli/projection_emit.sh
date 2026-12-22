@@ -5,15 +5,15 @@
 # was (`SemContext.isProjected`), and the inlining count counts it as the
 # place (accounts.zig, `Walker.bare`): slow-rows row 9b. The programs:
 # bench/shared, examples/, the cases of std's tests and of the projection
-# tests, a body shaped like the Trig functions whose `inline` status the
-# rule changed, and Trig's release program (TRIG, default
-# ~/Data/Code/trig), which is required. The differences it may show
-# are listed, each with its reason, in test/cli/projection_emit.allow.
+# tests, and a body shaped like the Trig functions whose `inline` status
+# the rule changed. Trig's release program: projection_emit_trig.sh. The
+# differences either may show are listed, each with its reason, in
+# test/cli/projection_emit.allow.
 # timeout: 900
 # memory: 8G
 # memory-need: 5G
 # cpus: 4
-source "$ROOT/test/cli/_lib.sh"
+source "$ROOT/test/cli/_projection_emit_lib.sh"
 
 # A body near the size rule's limit (inlining.max_size) that reads
 # places through `?@`: a method's self (`@files.trees[k].kind(0)`) and a
@@ -125,20 +125,4 @@ for area in std projection; do
     done
 done
 (( ${#roots[@]} > 100 )) || fail $? "too few roots (${#roots[@]}): is RIG_TESTS ($RIG_TESTS) filled?"
-trig=${TRIG:-$HOME/Data/Code/trig}
-# Trig is a required root: a run with no Trig checkout fails, as any
-# comparison that does not run (burst's tools/burst-core clones one).
-[[ -d $trig/src && -f $trig/tools/trig/main.rig ]] || fail $? "no Trig checkout at $trig (TRIG): Trig's packages and frames are not compared"
-with_trig=(--trig "$trig")
-
-# emit-equal's scratch (GBs for Trig) goes under this script's output
-# directory, so a run that is killed (a memory cap's SIGKILL leaves no trap
-# to run) leaves it there for the next run to clear, not in the TMPDIR.
-scratch=${RIG_OUT_DIR:?}/emit-equal-tmp
-rm -rf -- "${scratch:?}"; mkdir -p "$scratch"
-out=$(TMPDIR=$scratch python3 "$ROOT/tools/emit-equal" -j 4 --rig "$RIG" --allow "$ROOT/test/cli/projection_emit.allow" \
-    "${with_trig[@]}" "${roots[@]}" 2>&1)
-rc=$?
-echo "$out" | tail -40
-[[ $rc -eq 0 ]] || fail $? "rule on and off emit differently (above)"
-expect_has "$out" "EQUAL" "the verdict"
+compare_emit "${roots[@]}"
