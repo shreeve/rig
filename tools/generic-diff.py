@@ -41,7 +41,8 @@ too, at each plain object of the file that provides the API and does
 not give the method itself: `@` its value, each associated type what
 the object's method of the same name gives where the API's gives it
 bare (`-> Item`). Such a copy refused where the default is not is a
-FLAG unless the program refuses a call of the default at that type. Errors no view decides are left out (IGNORE).
+FLAG unless a wrapper that only calls the default on the object is
+refused there: the default is left to each call. Errors no view decides are left out (IGNORE).
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
@@ -461,11 +462,47 @@ def judge_defaults(rig, ws, lines, errs, dflts):
         ga, gb = c["range"]
         if not hit or any(ga <= ln <= gb for ln, _ in errs):
             continue
+        # A wrapper that calls the default at the type: refused there,
+        # it is left to each call.
         t, name = c["default"]
-        if any(m and norm(m.group(1)) == norm(t) and m.group(2) == name for _, msg in errs for m in [DEFAULT_REFUSED.search(msg)]):
-            continue
+        w = default_wrapper(c)
+        if w:
+            werrs, _ = checked(rig, ws, w + [""] + lines + [""], TAIL)
+            if werrs is not None and any(m and norm(m.group(1)) == norm(t) and m.group(2) == name for ln, msg in werrs if ln <= len(w) for m in [DEFAULT_REFUSED.search(msg)]):
+                continue
         out.append((c["name"], hit))
     return out
+
+
+def default_wrapper(c):
+    """A function with the signature of the default's copy `c` that
+    only calls the default on its `o`; None for a header it cannot
+    read."""
+    m = HEAD.match(c["body"][0])
+    if not m:
+        return None
+    head = c["body"][0]
+    i = m.end() - 1
+    depth = 0
+    for j in range(i, len(head)):
+        depth += 1 if head[j] in "([" else -1 if head[j] in ")]" else 0
+        if depth == 0:
+            break
+    params = split_top(head[i + 1:j])
+    if not params or not params[0].startswith("o:"):
+        return None
+    args = []
+    for p in params[1:]:
+        pname, _, ty = p.partition(":")
+        if not re.fullmatch(r"[a-z_]\w*", pname.strip()):
+            return None
+        args.append(("!" if ty.strip().startswith("!") else "") + pname.strip())
+    recv = params[0][2:].strip()
+    sig = "!" if recv.startswith("!") else ""
+    call = "%so.%s(%s)" % (sig, c["default"][1], ", ".join(args))
+    if head[j + 1:].lstrip().startswith("!"):
+        call += "!"
+    return [m.group(1) + c["name"].replace("__S", "__W") + head[i:], "  " + call]
 
 
 def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
