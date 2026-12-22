@@ -247,3 +247,8 @@ test/reject/ownership/generic_held_r1_an_API_default_on_a_generic_type.rig main 
 test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig returned prod-rejects prod-strict a `defer` past a `return` changes what the temporary `mkh()` holds a view of
 test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig failed prod-rejects prod-strict an `errdefer` past a `!` changes what the temporary `mkh()` holds a view of
 test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig ended prod-rejects prod-strict a `defer` past the last value changes what the temporary `mkh()` holds a view of
+
+# A method's view of a made value that itself holds a view (`-> ?W` of
+# `?@`, where `W` holds a `?Pt`) keeps, for the oracle, only what `W`
+# views, not the made value, which its statement ends.
+test/reject/ownership/branch_temporaries,_a_method_of_what_a_method_gives,_held.rig and_wrapper prod-rejects ref-gap `!mkkw().keep(mkbox().wrap(?p).me())` views the `W` that `wrap` makes

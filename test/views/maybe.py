@@ -64,8 +64,28 @@ obj P
     panic("read what is gone") if @n != 41
     @n
 
+obj I
+  n: Int
+
+  fun me(?@) -> ?I
+    ?@
+
+obj J
+  vs: List[?I]
+
+  fun keep(!@, v: ?I) -> Int keeps v
+    !@vs.push(v)
+    @vs.len
+
+  drop(!@)
+    for v in ?@vs
+      panic("read what is gone") if v.n != 41
+
 obj B
   t: String
+
+  fun num(?@) -> I
+    I(n: 41)
 
   fun of(?@, v: ?String) -> P from v
     P(v: v, n: 41)
@@ -116,6 +136,9 @@ fun mkn() -> N
 
 fun mkw(v: ?String) -> W
   W(v: v, n: 3)
+
+fun mkj() -> J
+  J(vs: List[?I]())
 
 fun mkb() -> B
   B(t: String("a text of its own, long enough for the heap"))
@@ -189,7 +212,7 @@ MAKE = {
  'chaintwice': ('mkb().of(?x.t).same().sum()', False, False),
  'chainview': ('mkb().given(?z).sum()', False, False),    # a view, given on: nothing holds it
  'chainname': ('!mkk().keep(mkb().given(?z).me())', False, False),
- 'chainheld': ('!mkk().keep(mkb().of("p").me())', False, True),
+ 'chainheld': ('!mkj().keep(mkb().num().me())', False, True),
  'chainown': ('!mkh().keep(mkb().own())', False, True),
  'chainx': ('!mkh().keep(mkb().of(?x.t).text())', True, False),
  'x': ('!mkh().keep(?x.t)', True, False),

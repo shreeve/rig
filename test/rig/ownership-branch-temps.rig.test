@@ -708,7 +708,7 @@ fail "branch temporaries, a view of what a deferred body changes", "cannot chang
 
   print(returned(1))
 
-fail "branch temporaries, a method of what a method gives, held", "111:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "114:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "117:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "120:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "123:26: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "126:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `print(!mkk().keep(?t1.me()))`", "129:20: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `both(!mkk().keep(?t1.me()), 0)`", "132:15: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "135:27: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "138:32: a view of the temporary `mkbox()` is held by `mkk()`, a temporary its statement drops after it", "142:71: cannot change `p` while a read view of it is still in use", "146:69: cannot change `p` while a read view of it is still in use", "150:65: cannot change `p` while a read view of it is still in use", "153:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.nums().get(1) as v`", "157:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "161:9: a view of the temporary `mkbox()` outlives its statement, which drops it", "167:39: a view of the temporary `mkbox()` outlives its statement, which drops it", "172:8: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "176:21: a view of the temporary `mkbox()` outlives its statement, which drops it", errors: 19
+fail "branch temporaries, a method of what a method gives, held", "128:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "131:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "134:32: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "137:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "140:26: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "143:21: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `print(!mkk().keep(?t1.me()))`", "146:20: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it; bind the value to a name first: `t1 = mkbox().pt().same()`, then `both(!mkk().keep(?t1.me()), 0)`", "149:15: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "152:27: a view of the temporary `mkbox().pt().same()` is held by `mkk()`, a temporary its statement drops after it", "155:32: a view of the temporary `mkbox()` is held by `mkk()`, a temporary its statement drops after it", "159:71: cannot change `p` while a read view of it is still in use", "163:69: cannot change `p` while a read view of it is still in use", "167:65: cannot change `p` while a read view of it is still in use", "171:33: a view of the temporary `mkbox().wrap(?p)` is held by `mkkw()`, a temporary its statement drops after it", "174:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.nums().get(1) as v`", "178:6: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "182:9: a view of the temporary `mkbox()` outlives its statement, which drops it", "188:39: a view of the temporary `mkbox()` outlives its statement, which drops it", "193:8: a view of the temporary `mkbox()` outlives its statement, which drops it; bind the value to a name first: `t1 = mkbox()`, then `if ?t1.part().ome() as v`", "197:21: a view of the temporary `mkbox()` outlives its statement, which drops it", errors: 20
   # A method called on what a method gives: the two temporaries start at
   # the same character, and each view is of the right one of them.
   # oracle: and_plain reject C5
@@ -755,6 +755,20 @@ fail "branch temporaries, a method of what a method gives, held", "111:32: a vie
     fun sum(?@) -> Int
       @v.n
 
+    fun me(?@) -> ?W
+      ?@
+
+  obj KW
+    vs: List[?W]
+
+    fun keep(!@, v: ?W) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", seen(v.v))
+
   obj Box
     t: String
     p: Pt
@@ -796,6 +810,9 @@ fail "branch temporaries, a method of what a method gives, held", "111:32: a vie
 
   fun mkk() -> K
     K(vs: List())
+
+  fun mkkw() -> KW
+    KW(vs: List())
 
   fun seen(p: ?Pt) -> Int
     panic("read what is gone") if p.n != 7
@@ -859,6 +876,10 @@ fail "branch temporaries, a method of what a method gives, held", "111:32: a vie
   sub fallback_given(k: Int)
     p = Pt(n: 7)
     print(opt(-k) ?? !mkk().keep(mkbox().given(?p).me()), change(!p))
+
+  sub and_wrapper(k: Int)
+    p = Pt(n: 7)
+    print(yes(k) and !mkkw().keep(mkbox().wrap(?p).me()) > 0)
 
   sub if_as(k: Int)
     if mkbox().nums().get(1) as v
@@ -1268,6 +1289,20 @@ test "branch temporaries, a method of what a method gives", release: true, '''
     fun sum(?@) -> Int
       @v.n
 
+    fun me(?@) -> ?W
+      ?@
+
+  obj KW
+    vs: List[?W]
+
+    fun keep(!@, v: ?W) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", seen(v.v))
+
   obj Box
     t: String
     p: Pt
@@ -1309,6 +1344,9 @@ test "branch temporaries, a method of what a method gives", release: true, '''
 
   fun mkk() -> K
     K(vs: List())
+
+  fun mkkw() -> KW
+    KW(vs: List())
 
   fun seen(p: ?Pt) -> Int
     panic("read what is gone") if p.n != 7
