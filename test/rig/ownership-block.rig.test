@@ -478,6 +478,79 @@ fail "fallback of a generic payload with no bound", "5:10: `fun pick[T]` copies 
   sub main()
     print(pick(String("one"), String("two")))
 
+test "a raw block's name moves out of a branch that is a value", '''
+  a1 drop b2
+  a3 b4
+  a5 b6 c7 b8
+  a9 none
+'''
+  # A `raw` block gives its last statement's value, as any block does: a
+  # name it declares moves out of it, whatever takes the value.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n) if @n == "z"
+
+  fun mk(s: ?String) -> String
+    String(s)
+
+  fun branch(c: Bool) -> String
+    y = if c
+      raw
+        s = mk("a1")
+        s
+    else
+      mk("drop b2")
+    <y
+
+  fun arm(n: Int) -> String
+    y = match n
+      1 =>
+        raw
+          s = mk("a3")
+          s
+      _ => mk("b4")
+    <y
+
+  fun nested(n: Int) -> String
+    y = if n == 0
+      raw
+        if n == 0
+          s = mk("a5")
+          s
+        else
+          mk("no")
+    else if n == 1
+      raw
+        raw
+          s = mk("b6")
+          s
+    else if n == 2
+      s = mk("c7")
+      raw
+        s
+    else
+      raw
+        <mk("b8")
+    <y
+
+  fun held(c: Bool) -> R?
+    y = if c
+      raw
+        r: R? = R(n: mk("a9"))
+        r
+    else
+      none
+    <y
+
+  print(branch(true), branch(false))
+  print(arm(1), arm(2))
+  print(nested(0), nested(1), nested(2), nested(3))
+  h = held(true)
+  if ?h as r
+    print(r.n, "none" if held(false) == none else "some")
+
 fail "propagating a field or element that owns", "9:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to take it out (leaving `none`), `+b.o` to clone it, or `?b.o` to view it", "10:7: `xs[0]` owns a `String?`, which can't be copied by `=`: write `(<xs[0])` to take it out (leaving `none`), `+xs[0]` to clone it, or `?xs[0]` to view it", "12:3: `b.o` owns a `String?`, which can't be copied out by `return`: write `(<b.o)` to take it out (leaving `none`) or `+b.o` to clone it", "15:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to move it out, `+b.o` to clone it, or `?b.o` to view it", errors: 4
   # `<b.o?` would move what `b.o?` gives, which is no place: the move is
   # in parentheses, as a name's is.
@@ -493,6 +566,8 @@ fail "propagating a field or element that owns", "9:7: `b.o` owns a `String?`, w
   fun g(b: B) -> String?
     x = b.o?
     +x
+
+  print(g(B(o: none)) == none)
 
 test "propagating a field or element that owns, each fix", '''
   w e
