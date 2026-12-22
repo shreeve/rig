@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased (0.7.8)
 
+### Breaking
+
+- **A generic that names or makes a `Signal[T]` states `T: Copy`**, unless its surroundings already establish it: another type in its signature or fields that has the bound, or a condition that tests `$plain(T)`. A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. The bound is the whole type's, even where a single method names the Signal; a function beside the type keeps it off. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
 ### Fixed
 
 - **A `raw` block's name moves out of a branch that is a value:** `y = if c`, then a `raw` block whose last line is a name it declares, stopped the compiler with an internal error. A `raw` block gives what its last statement gives, as any block does (SPEC §15), so the name now moves out.
