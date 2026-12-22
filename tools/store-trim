@@ -8,8 +8,7 @@ An entry is a directory named by a hash, whose `used` each `rig run`,
 5 days goes. Then, while the store holds more than RIG_BUILD_STORE_MAX_GB
 gigabytes (default 40; 0 for no limit), the least recently used entries
 go, oldest first, but never one used in the last hour, which a build may
-still be using (RIG_BUILD_STORE_BUSY_HOURS sets that window: tools/burst-core
-sets 12, so a long gate keeps the packs it is running). Each goes in one rename out of the store, under an
+still be using. Each goes in one rename out of the store, under an
 exclusive lock on its `.lock` that no build holds, so no build sees half
 an entry; then it is deleted. A stamp, `.trimmed`, records the last trim,
 so the store is read at most once an hour. One line says what went.
@@ -26,15 +25,6 @@ KEEP_DAYS = 5
 BUSY_SECONDS = 3600
 DEFAULT_GB = 40
 ENTRY = re.compile(r"[0-9a-f]{32}([0-9a-f]{32})?$")
-
-
-def busy_seconds():
-    text = os.environ.get("RIG_BUILD_STORE_BUSY_HOURS", "")
-    try:
-        hours = float(text) if text else BUSY_SECONDS / 3600
-    except ValueError:
-        hours = BUSY_SECONDS / 3600
-    return max(hours * 3600, BUSY_SECONDS)
 
 
 def cap_bytes():
@@ -114,7 +104,6 @@ def main():
     if gone_aged:
         print("store-trim: removed %d entr%s unused for %d days from %s" % (gone_aged, "y" if gone_aged == 1 else "ies", KEEP_DAYS, store))
     cap = cap_bytes()
-    busy = busy_seconds()
     if cap == 0:
         return
     live = [(used, name, size_of(os.path.join(store, name))) for used, name in entries if (used, name) not in aged]
@@ -123,7 +112,7 @@ def main():
     for used, name, size in live:
         if total <= cap:
             break
-        if now - used < busy:
+        if now - used < BUSY_SECONDS:
             continue
         if remove(store, name):
             capped += 1

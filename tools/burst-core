@@ -153,8 +153,9 @@ export TRIG=$D/trig
 #           the entry makes a second gate wait for the first's build rather
 #           than build it again (src/main.zig, `batchCommand`). The runner's
 #           tools/store-trim keeps it under RIG_BUILD_STORE_MAX_GB (40), and
-#           never takes an entry used in the last RIG_BUILD_STORE_BUSY_HOURS
-#           (12 here, past the longest gate, so no running gate loses a pack).
+#           never takes an entry used in the last hour; a gate's cases mark
+#           their pack's entry used as they run (test/rig.rip, `markUsed`),
+#           so no running gate loses a pack. A cold gate adds about 19 GB.
 #   zig/N/  Zig's local cache (ZIG_LOCAL_CACHE_DIR) for `zig build` of rig,
 #           rig-oracle and the unit tests, and for any other Zig build given
 #           no cache of its own. Zig keys every entry by its inputs' contents
@@ -193,7 +194,6 @@ if [ -n "$gate_cache" ]; then
   exec 8>&-
   rm -rf -- "$gate_cache"/zig/.gone-* 2>/dev/null
   export RIG_BUILD_STORE=$gate_cache/store ZIG_LOCAL_CACHE_DIR=$gate_cache/zig/$gen
-  export RIG_BUILD_STORE_BUSY_HOURS=${RIG_BUILD_STORE_BUSY_HOURS:-12}
   echo "burst-core: caches in $gate_cache (Zig's generation $gen, $(du -sh "$gate_cache/zig/$gen" | cut -f1); store $(du -sh "$gate_cache/store" | cut -f1))"
 else
   export RIG_BUILD_STORE=$D/store

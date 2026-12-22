@@ -44,7 +44,7 @@
 # .swarm/errors.log.
 
 import { swarm, init, todo, args } from 'rip/swarm'
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync } from 'fs'
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync, readdirSync, rmSync, renameSync, statSync, symlinkSync, cpSync, realpathSync, utimesSync } from 'fs'
 import { join, resolve, basename, dirname, relative } from 'path'
 import { constants as osConstants, tmpdir, cpus as hostCpus, hostname, loadavg } from 'os'
 import { isMainThread } from 'worker_threads'
@@ -1379,6 +1379,20 @@ packed = (c) ->
     throw Error.new('its pack was never built') if Date.now() - waited > 1800 * 1000
     await Bun.sleep(100)
 
+# A pack built in the build store is the store's entry (its `bin` links
+# there), which tools/store-trim may take once no build has used it for an
+# hour. Its cases mark it used as they run, at most every ten minutes from
+# a worker, so a long gate keeps the packs it is still running.
+markedAt = Map.new()
+markUsed = (pack) ->
+  return if Date.now() - (markedAt.get(pack) ?? 0) < 600 * 1000
+  markedAt.set(pack, Date.now())
+  try
+    used = join(dirname(realpathSync(join(pack, 'bin'))), 'used')
+    utimesSync(used, Date.now() / 1000, Date.now() / 1000) if existsSync(used)
+  catch err
+    return
+
 # A case with `seeds: K` runs again deterministically with each seed
 # from 1 to K (RIG_SEED, docs/internals/tests.md), and must give the same
 # result each time.
@@ -1402,6 +1416,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # the compiler's own error.
   number = if c.pack? then (await packed(c)).get(c.path) else undefined
   inPack = number?
+  markUsed(c.pack) if inPack
   # Its file may have changed while it waited for its pack.
   checkOwn(c) if c.pack? and not inPack
   cmd = if inPack then [rig, 'batch', 'run', c.pack, number] else [rig, 'run', ...(if c.release then ['--release'] else []), c.path]
