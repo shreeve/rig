@@ -138,9 +138,19 @@ pub fn endsOf(self: *Checker, r: ?lir.RegionId, mark: state.VarId, call: bool) E
     if (n == 0) return &.{};
     const out = try bodyArena(self, b).alloc(state.VarId, n);
     var i = decls.len;
+    var newer: ?state.VarId = null;
     while (i > 0) {
         i -= 1;
         if (endsHere(self, b, decls[i], mark, call)) |id| {
+            // The order of the vars is the order of the slots emit
+            // declares: of two temporaries the younger var is dropped
+            // first, also where an exit leaves the statement early
+            // (`exits.checkDropOrder`). One with no slot (`zig_temp`)
+            // drops nothing.
+            if (self_check and b.f.vars.items[decls[i]].name.hidden == .temp) {
+                if (newer) |x| if (id >= x) std.debug.panic("internal error: `{s}` is dropped before `{s}`, but its var is the older", .{ self.vars.items[x].name, self.vars.items[id].name });
+                newer = id;
+            }
             n -= 1;
             out[out.len - 1 - n] = id;
             b.made[decls[i]] = none;
@@ -153,10 +163,13 @@ pub fn endsOf(self: *Checker, r: ?lir.RegionId, mark: state.VarId, call: bool) E
 /// held: by a call (`call`), or not.
 fn endsHere(self: *const Checker, b: *const Body, lv: lir.VarId, mark: state.VarId, call: bool) ?state.VarId {
     const id = b.made[lv];
-    if (id == none or id < mark or id >= self.vars.items.len) return null;
+    if (id == none or id >= self.vars.items.len) return null;
     const v = &self.vars.items[id];
     if (v.kind != .hidden or v.call_held != call or v.decl != notes.startOf(self, b.f.vars.items[lv].node)) return null;
-    return id;
+    if (id >= mark) return id;
+    // A region is walked whole after its mark is taken: its var is no older.
+    if (self_check) std.debug.panic("internal error: `{s}` is older than the code that ends it", .{v.name});
+    return null;
 }
 
 /// The checker vars made since `mark` that end where expression `e`

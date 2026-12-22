@@ -15162,20 +15162,37 @@ pub fn firstStmtTemp(ctx: *const SemContext, stmt: Sexp) ?Sexp {
 }
 
 /// The statement temporaries (`dropsTemp`) that `stmt`, a statement, a
-/// header, or a part of one, makes itself (`sharesStmtTemps`), appended
-/// to `out` in the order they are made: an assignment's value before its
-/// target (Core §6), and a value's parts before it. This is where each
-/// temporary lives: emit declares a slot for each where the statement
-/// starts (`Emitter.emitTempSlots`), and the ownership checker holds each
-/// for the statement, also one made in a `catch` handler, whose scope it
-/// opens for the handler's name (`Checker.holdPartTemps`).
+/// header, or a part of one, makes itself, appended to `out` in the
+/// order they are made (`eachOfStmt`). This is where each temporary
+/// lives: emit declares a slot for each where the statement starts
+/// (`Emitter.emitTempSlots`), and the ownership checker holds each for
+/// the statement, also one made in a part that runs on some paths only
+/// (`transfer.beforeParts`).
 pub fn stmtTemps(ctx: *const SemContext, a: std.mem.Allocator, stmt: Sexp, out: *std.ArrayList(Sexp)) std.mem.Allocator.Error!void {
-    if (stmt != .list or stmt.isKind(.block) or stmt.isKind(.lambda)) return;
-    if (stmt.isKind(.set)) {
-        try stmtTemps(ctx, a, ir.Set.value(stmt), out);
-        try stmtTemps(ctx, a, ir.Set.target(stmt), out);
-    } else for (rig.children(stmt)) |c| if (sharesStmtTemps(stmt, c)) try stmtTemps(ctx, a, c, out);
-    if (ctx.dropsTemp(stmt)) try out.append(a, stmt);
+    const Temps = struct {
+        ctx: *const SemContext,
+        a: std.mem.Allocator,
+        out: *std.ArrayList(Sexp),
+        pub fn node(v: @This(), e: Sexp) std.mem.Allocator.Error!void {
+            if (v.ctx.dropsTemp(e)) try v.out.append(v.a, e);
+        }
+    };
+    try eachOfStmt(stmt, Temps{ .ctx = ctx, .a = a, .out = out });
+}
+
+/// Each node of `stmt`, a statement, a header, or a part of one, whose
+/// temporaries are its own (`sharesStmtTemps`), to `visit.node` in the
+/// order they are evaluated: an assignment's value before its target
+/// (Core §6), and a value's parts before it.
+pub fn eachOfStmt(stmt: Sexp, visit: anytype) std.mem.Allocator.Error!void {
+    if (stmt == .list) {
+        if (stmt.isKind(.block) or stmt.isKind(.lambda)) return;
+        if (stmt.isKind(.set)) {
+            try eachOfStmt(ir.Set.value(stmt), visit);
+            try eachOfStmt(ir.Set.target(stmt), visit);
+        } else for (rig.children(stmt)) |c| if (sharesStmtTemps(stmt, c)) try eachOfStmt(c, visit);
+    }
+    try visit.node(stmt);
 }
 
 /// Whether a view of type `ty` is held as a pointer: a write view (but

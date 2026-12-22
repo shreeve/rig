@@ -268,7 +268,13 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
                 const x = self.vars.items[l.root];
                 if (l.root < i or !self.flowLive(l.root)) continue;
                 const glue = if (x.ty) |t| sema.typeHasDropGlue(ctx, t) else true;
-                if (!glue and scopeOf(self, l.root) == scopeOf(self, @intCast(i))) continue;
+                // A local with nothing to drop keeps its storage to its
+                // scope's end; a temporary's slot ends with its drop.
+                if (!glue and !x.temp_value and scopeOf(self, l.root) == scopeOf(self, @intCast(i))) continue;
+                if (x.temp_value and h.temp_value) {
+                    try notes.reportTempOutlived(self, l, @intCast(i));
+                    continue;
+                }
                 try notes.err(self, l.pos, "`{s}` is dropped before `{s}`, whose `drop` body could still read it through this view", .{ x.name, h.name });
                 try notes.note(self, x.decl, "`{s}` is declared after `{s}`, so it is dropped first; declare it before `{s}`", .{ x.name, h.name, h.name });
             }

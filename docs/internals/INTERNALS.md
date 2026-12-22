@@ -1431,10 +1431,19 @@ a block or closure it holds, of a header, of a `while` step, or of a
 `match` arm's body (`sema.isArmBody`), each a statement of its own.
 Emit declares a slot for each where the statement starts
 (`emitTempSlots`), and the ownership checker holds each in a hidden
-var for the statement: one a handler makes, in a var made before the
-scope it opens for its name (`holdPartTemps`), so a view of it is
-checked against the statement's end, where it is dropped, not the
-handler's. An arm is a block of one statement: `pat => s` is `pat =>`
+var for the statement. A part that runs on some paths only (the right
+side of `and`, `or`, or `??`, a branch, a handler) has the vars of all
+its temporaries made before any path runs, and before the scope it opens
+for a name (`transfer.beforeParts`): the state a path leaves with says
+nothing of a var made on it, so what such a temporary holds would be
+lost where the path joins the others, and its `drop` body, which runs
+where the statement ends, could read what has moved or been dropped.
+So its var is older than the part, and a name the part binds ends
+before it. A var's number then says where it is dropped, never when it
+was given its value (`Var.value_made`). A self-check build stops at a
+temporary that ends with a part (`Checker.endPart`), at a view lost where
+a path is left (`Checker.rewind`), and at a write view of a temporary
+that holds no loan on it (`writeViewTemp`). An arm is a block of one statement: `pat => s` is `pat =>`
 with the block `s` below it, so `.has(x) => f(?mk(?x))` is `.has(x)`,
 `_t = mk(?x)`, `f(?_t)`, `<_t`, with `_t` dropped where the arm ends,
 inside the scope of `x` (emit's slot is the prong's, `emitBodyWith` or

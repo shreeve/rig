@@ -269,6 +269,12 @@ pub const Var = struct {
     /// An owning temporary its statement holds (`holdTemp`): in use while
     /// a value in flight views it, or its drop runs a `drop` body.
     temp_value: bool = false,
+    /// When it was given the value it holds (`Checker.values_made`).
+    value_made: u32 = 0,
+    /// The changes to flows recorded when the var was made: those from
+    /// there on are its own, not a var's that had its number before
+    /// (`Checker.checkNoneLost`).
+    made_at: if (self_check) usize else void = if (self_check) 0 else {},
     /// The copy an API object views (`sema.Erasure.copy`), a local of the
     /// erasing block: the view it copies, as written, and the object's
     /// type, for the error when a loan on it outlives the block.
@@ -667,6 +673,11 @@ pub const Checker = struct {
     /// body (`stepAt`), for the notes that say a use runs again.
     step_at: ?u32 = null,
     scopes: std.ArrayList(Scope) = .empty,
+    /// The values given to vars so far, which says whether one was made
+    /// since a point of the walk. A var's number does not: a temporary's
+    /// var may be made before the part that makes its value
+    /// (`transfer.beforeParts`).
+    values_made: u32 = 0,
     /// Loans taken by the current statement and not stored in a var.
     temps: std.ArrayList(Loan) = .empty,
     /// The views a call kept because its callee's `keeps` names their
@@ -963,9 +974,16 @@ pub const Checker = struct {
         }
     }
 
+    /// Var `v` is given a value here.
+    pub fn valueMade(self: *Checker, v: *Var) void {
+        self.values_made += 1;
+        v.value_made = self.values_made;
+    }
+
     pub fn addVar(self: *Checker, var_: Var, flow: Flow) Error!VarId {
         const id: VarId = @intCast(self.vars.items.len);
         var v = var_;
+        if (self_check) v.made_at = self.trail.items.len;
         const ctx = self.sema;
         // Emit holds a binding as lowering made its var
         // (`lower.bindingDrop`): the checker treats as owning exactly
@@ -984,6 +1002,7 @@ pub const Checker = struct {
             v.shadows = if (slot.* == no_var) null else slot.*;
             slot.* = id;
         }
+        self.valueMade(&v);
         try self.vars.append(self.gpa, v);
         try self.flows.append(self.gpa, flow);
         try self.loan_counts.append(self.gpa, 0);
@@ -1123,6 +1142,7 @@ pub const Checker = struct {
     pub fn rewind(self: *Checker, p: Point) Error!void {
         std.debug.assert(self.vars.items.len >= p.vars);
         for (self.vars.items[p.vars..]) |v| std.debug.assert(v.kind == .hidden);
+        if (self_check and self.reachable) self.checkNoneLost(p);
         var i = self.trail.items.len;
         while (i > p.trail) {
             i -= 1;
@@ -1130,9 +1150,31 @@ pub const Checker = struct {
             if (c.id < self.flows.items.len) self.replaceFlow(c.id, c.old);
         }
         self.trail.shrinkRetainingCapacity(p.trail);
+        // A temporary made since is gone, not back to the value it had.
+        for (self.vars.items[p.vars..], p.vars..) |v, id| if (v.temp_value) self.replaceFlow(@intCast(id), .{ .status = .dropped, .at = v.decl });
         self.temps.clearRetainingCapacity();
         try self.temps.appendSlice(self.gpa, p.temps);
         self.reachable = p.reachable;
+    }
+
+    /// Going back to `p` undoes what the path did to every var, and the
+    /// state it leaves with (`capture`) says nothing of a var made since.
+    /// A temporary made since that its statement still holds would lose
+    /// the views the path gave it, and what they are of could change,
+    /// move, or drop before its `drop` body reads it. So none is: its
+    /// var is made before `p` (`transfer.beforeParts`).
+    fn checkNoneLost(self: *const Checker, p: Point) void {
+        for (self.vars.items[p.vars..], p.vars..) |v, id| {
+            const f = self.flows.items[id];
+            if (f.status != .live) continue;
+            const made_with = for (self.trail.items[@min(v.made_at, self.trail.items.len)..]) |c| {
+                if (c.id == id) break c.old;
+            } else f;
+            for (f.loans) |l| if (v.temp_value or !containsLoan(made_with.loans, l)) {
+                const at = diag.lineCol(self.source, v.decl);
+                std.debug.panic("{s}:{d}:{d}: internal error: `{s}`, made in a part that runs on some paths only, loses the views it holds where the part ends", .{ self.sema.name, at.line, at.col, v.name });
+            };
+        }
     }
 
     /// The state at point `p` itself.
@@ -1178,9 +1220,38 @@ pub const Checker = struct {
     /// Leave the current path for point `p`, going on at `resume_at`
     /// (`exitTo`): its state relative to `p`, after going back to `p`.
     pub fn leave(self: *Checker, p: Point, resume_at: ?live.Loc) Error!State {
+        try self.endPart(p.vars);
         const s = try exits.exitTo(self, .{ .to = p, .resume_at = resume_at });
         try self.rewind(p);
         return s;
+    }
+
+    /// A part of a statement that runs on some paths only ends, which made
+    /// the vars `>= start`, before its scopes are left. The copy
+    /// an API object views (`Var.erased_of`) is a local of its block, which
+    /// ends after every temporary of the statement in it: a temporary that
+    /// views one keeps, past the part, what the copy views.
+    pub fn endPart(self: *Checker, start: u32) Error!void {
+        // Its temporaries are the statement's, with vars made before it
+        // (`transfer.beforeParts`), and a header's in it have ended: a
+        // scope or path that ends with it takes none.
+        if (self_check and self.reachable) for (self.vars.items[start..], start..) |v, id| if (v.temp_value and self.flowLive(@intCast(id))) {
+            const at = diag.lineCol(self.source, v.decl);
+            std.debug.panic("{s}:{d}:{d}: internal error: the temporary `{s}` ends with a part of its statement", .{ self.sema.name, at.line, at.col, v.name });
+        };
+        if (self.sema.facts.erasures.count() == 0 or !self.viewedFrom(start)) return;
+        for (self.vars.items[0..start], 0..) |v, id| {
+            if (!v.temp_value) continue;
+            var f = self.flows.items[id];
+            while (for (f.loans) |l| {
+                if (l.root >= start and self.vars.items[l.root].erased_of.len > 0) break l.root;
+            } else null) |copy| {
+                var kept: std.ArrayList(Loan) = .empty;
+                for (f.loans) |l| if (l.root != copy) try kept.append(self.arena(), l);
+                f.loans = try self.unionLoans(kept.items, self.flows.items[copy].loans);
+            }
+            if (f.loans.ptr != self.flows.items[id].loans.ptr) try self.setFlow(@intCast(id), f);
+        }
     }
 
     /// Make current the join of the current state, which goes on at

@@ -377,6 +377,7 @@ pub fn noteHolderUse(self: *Checker, h: VarId, l: Loan, at: u32, depth: u8) Erro
     // dropped only through a `drop` body; a task's waits for its call.
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
     if (owns and v.name.len > 0) if (v.ty) |ty| if (sema.dropRunsBody(ctx, ty) != .no) {
+        if (v.temp_value) return note(self, v.decl, "`{s}` is a temporary, dropped where its statement ends, and its `drop` body could still read the view", .{v.name});
         if (scopeEnd(self, h)) |e| {
             if (sema.isTaskSet(ctx, ty))
                 return note(self, e, "`{s}` is dropped here, at the end of its scope, and waits for its tasks, which still use the view", .{v.name});
@@ -598,6 +599,10 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
         try err(self, d.at, "`{s}` is dropped here, at the end of its scope, while {s} is still in use", .{ root.name, try viewOfText(self, l, whole_path) });
         try noteLoan(self, l);
         if (self.quiet == 0 and self.last_err_kept) try noteHolderUse(self, h, l, d.end, 0);
+        // `(!mk().keep(?v) if o as v else 0)`: the holder is made in the
+        // part that binds `v`, but is its statement's.
+        const hv = self.vars.items[h];
+        if (hv.temp_value and root.kind != .hidden) try note(self, root.decl, "to drop `{s}` before `{s}`, write this part as an indented block and bind `{s}` to a name in it", .{ hv.name, root.name, hv.name });
         return noteStringViewOfString(self, l, self.vars.items[h].ty);
     };
     try err(self, l.pos, "`{s}` does not live long enough", .{root.name});
