@@ -348,6 +348,7 @@ fn checkProgram(
     lower.program_modules = graph.modules.items;
     lower.copies_memo = .empty;
     lower.item_memo = .empty;
+    lower.view_memo = .empty;
     for (graph.modules.items) |*m| {
         if (m.is_std or m.ir == .nil) continue;
         var units: std.ArrayList(Unit) = .empty;

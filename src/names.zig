@@ -46,7 +46,7 @@ pub const Name = enum {
     abs, actor, actorCall, actorSpawn, actorSupervised, addIf, addProven, afterArm,
     ApiBox, ApiHolding, ApiShared, ApiView, ApiWeak, argsWithSlot,
     arrayIntoIter, at, atProven, Box, chan, cloneAs, cloneErased,
-    clampOf, cloneOptional, cloneValue, Closure, codeView, cold, compare, copiedOut,
+    clampOf, cloneOptional, cloneThrough, cloneValue, Closure, codeView, cold, compare, copiedOut,
     copy, create, discard, discardAt, div, drop, dropErased, dropFailure,
     dropFields, dropParts, durationFloat,
     durationInt, durationNs, durationSum, elementAt, elemPtr,

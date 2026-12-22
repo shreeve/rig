@@ -5284,9 +5284,10 @@ pub const Parser = struct {
             .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) {
                 self.rewritable += 1;
             },
-            // `+` over a join is written with a `+` on each leaf once the
-            // leaves' types are known (`Checker.spreadClones`).
-            .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)]))) {
+            // `+` over a join, or over a path from an `if` or a `match`, is
+            // written with a `+` on each leaf once the leaves' types are
+            // known (`Checker.spreadClones`).
+            .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
                 self.rewritable += 1;
             },
             // A `for` with two names over an iterator, a chain, or a Map is
@@ -5507,6 +5508,21 @@ pub const Parser = struct {
             .@"if", .match, .@"??", .@"catch", .propagate, .propagate_none, .block, .@"while", .@"for", .labeled => true,
             else => false,
         };
+    }
+
+    /// Whether `e` is a path (a field, an element, a method call) from an
+    /// `if` or a `match`: `(a if c else b).name`.
+    fn pathFromBranches(e: Sexp) bool {
+        var x = unparen(e);
+        var steps: u32 = 0;
+        while (true) : (steps += 1) {
+            if (x.isKind(.member) or x.isKind(.index)) {
+                x = unparen(x.items()[1]);
+            } else if (x.isKind(.call) and ir.Call.callee(x).isKind(.member)) {
+                x = unparen(ir.Member.object(ir.Call.callee(x)));
+            } else break;
+        }
+        return steps > 0 and (x.isKind(.@"if") or x.isKind(.match));
     }
 
     /// Drops the parentheses around each child of a node of `kind` just
