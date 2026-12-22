@@ -1,5 +1,6 @@
-# std_file_ops.sh's checks in --release (that script says what they are),
-# and canceled reads leaving no descriptor open, checked in --release only.
+# std_file_ops.sh's checks of the operations in --release (that script says
+# what they are), and canceled reads leaving no descriptor open, checked in
+# --release only. The FIFOs in --release: std_file_ops_fifo.sh.
 # timeout: 300
 # builds: shared
 source "$ROOT/test/cli/_std_file_ops_lib.sh"
@@ -69,5 +70,5 @@ EOF2
 
 out=$(rig run --release fds.rig 2>&1); expect_rc $? 0 "fds: $out"
 expect_eq "$out" "true true" "canceled reads leave no descriptor open"
-run_mode release
+run_ops release
 exit 0

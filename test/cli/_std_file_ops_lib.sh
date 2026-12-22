@@ -1,6 +1,7 @@
-# What std_file_ops.sh (debug, sanitized) and std_file_ops_release.sh
-# (--release) share: the programs, what they print, and `run_mode MODE`,
-# every check of one build mode.
+# What std_file_ops.sh (debug, sanitized), std_file_ops_release.sh and
+# std_file_ops_fifo.sh (--release) share: the programs, what they print,
+# `run_ops MODE`, the checks of the operations, and `run_fifos MODE`,
+# those of FIFOs and of an inherited stdin.
 source "$ROOT/test/cli/_lib.sh"
 
 cat >ops.rig <<'EOF2'
@@ -340,7 +341,7 @@ $want_slash
 $want_dir
 true false false true"
 
-run_mode() {
+run_ops() {
     local mode=$1
     flag=; [[ $mode == release ]] && flag=--release
     rm -rf d f.txt h.txt never.txt fifo; mkfifo fifo
@@ -355,6 +356,18 @@ run_mode() {
     expect_eq "$out" "$want_rm" "$mode: unlink and rmdir"
     out=$(RIG_SANITIZE=1 rig run $flag stop.rig 2>&1); expect_rc $? 0 "$mode stop: $out"
     expect_eq "$out" $'hello world\nsleep task.Error.timeout\n-1\n-2\ntrue\n-3\n-4\ntrue' "$mode: past a deadline, and canceled, before and on the pool"
+    if [[ $(id -u) -ne 0 ]]; then
+        rm -rf ro shut; mkdir ro ro/sub shut; printf 'f' >ro/f.txt; chmod 400 ro/f.txt; chmod 500 ro; chmod 000 shut
+        out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
+        chmod 700 ro shut
+        expect_rc $rc 0 "$mode denied: $out"
+        expect_eq "$out" $'append file.Error.denied(path: "ro/f.txt")\nremove file.Error.denied(path: "ro/f.txt")\nunlink file.Error.denied(path: "ro/f.txt")\nrmdir file.Error.denied(path: "ro/sub")\nrename file.Error.denied(path: "ro/f.txt")\ncreate file.Error.denied(path: "ro/g.txt")\nexists file.Error.denied(path: "shut/f.txt")' "$mode: denied"
+    fi
+}
+
+run_fifos() {
+    local mode=$1
+    flag=; [[ $mode == release ]] && flag=--release
     rig build $flag -o nowait fifo.rig >build.log 2>&1 || fail $? "$mode build fifo: $(cat build.log)"
     rm -f p opened ready; mkfifo p
     RIG_SANITIZE=1 "$TIMEOUT_CMD" 20 ./nowait >fifo.out 2>&1 &
@@ -401,11 +414,4 @@ os.close(w)
 sys.exit(p.wait())
 ' ./nbstdin 2>&1); expect_rc $? 0 "$mode nbstdin: $out"
     expect_eq "$out" "hi yo" "$mode: a stdin inherited not blocking, read waiting"
-    if [[ $(id -u) -ne 0 ]]; then
-        rm -rf ro shut; mkdir ro ro/sub shut; printf 'f' >ro/f.txt; chmod 400 ro/f.txt; chmod 500 ro; chmod 000 shut
-        out=$(RIG_SANITIZE=1 rig run $flag denied.rig 2>&1); rc=$?
-        chmod 700 ro shut
-        expect_rc $rc 0 "$mode denied: $out"
-        expect_eq "$out" $'append file.Error.denied(path: "ro/f.txt")\nremove file.Error.denied(path: "ro/f.txt")\nunlink file.Error.denied(path: "ro/f.txt")\nrmdir file.Error.denied(path: "ro/sub")\nrename file.Error.denied(path: "ro/f.txt")\ncreate file.Error.denied(path: "ro/g.txt")\nexists file.Error.denied(path: "shut/f.txt")' "$mode: denied"
-    fi
 }

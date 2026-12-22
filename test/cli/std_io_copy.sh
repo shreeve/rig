@@ -2,7 +2,8 @@
 # byte, in 64 KiB blocks and a short last one, an empty file, a file
 # served on a socket, and a socket read into a file; in debug
 # (sanitized) and --release, and under 20 seeds. Between sockets:
-# test/rig/std-io.rig.test. The standard streams: std_io.sh.
+# test/rig/std-io.rig.test. The standard streams: std_io.sh and
+# std_io_write.sh.
 # timeout: 300
 source "$ROOT/test/cli/_lib.sh"
 
