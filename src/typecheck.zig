@@ -4584,6 +4584,25 @@ test "check: every read of a view as a value is decided by writeViewRead" {
     }
 }
 
+test "check: what a check notes is written only where a quiet check can take it back" {
+    // Each `Quiet.Note` map is written through `keep` and `unkeep`, which
+    // log what a key had: no other line writes one.
+    const src = typecheck_source ++ @embedFile("check/projection.zig") ++ @embedFile("check/never.zig");
+    var kept: usize = 0;
+    inline for (@typeInfo(Quiet.Note).@"enum".field_names) |n| {
+        for ([_][]const u8{ "put(", "getOrPut", "putNoClobber(", "putAssumeCapacity", "fetchPut(", "remove(", "fetchRemove(", "swapRemove(", "orderedRemove(", "getPtr(", "clear", "iterator(", "valueIterator(" }) |write| {
+            var buf: [96]u8 = undefined;
+            const needle = try std.fmt.bufPrint(&buf, ".{s}.{s}", .{ n, write });
+            if (std.mem.find(u8, src, needle)) |at| {
+                std.debug.print("a note written past `Checker.keep`: {s}\n", .{src[at..@min(at + 80, src.len)]});
+                return error.TestUnexpectedResult;
+            }
+        }
+        kept += std.mem.count(u8, src, "keep(." ++ n ++ ",");
+    }
+    try std.testing.expect(kept >= 30);
+}
+
 test "check: where a Cell and a write view stand, and a branch viewed in place, are each decided once" {
     // Where a Cell and a write view may stand is one decider in sema,
     // `misplaced` (its write-view half, `writeViewMisplaced`, needs no

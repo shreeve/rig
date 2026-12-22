@@ -70,15 +70,21 @@ RIG
 # Projected places each shape reads in place, one function each: a String
 # slice compared, ordered, printed, hashed as a method's self; `order` with
 # the projected place on either side; an optional place given where a
-# generic optional view goes, which lowering holds by pointer. emit-equal
+# generic optional view goes, which lowering holds by pointer; a BigInt field
+# and element that `Float(x)` converts, by a method that reads its self.
+# emit-equal
 # compares every owner's operations, bytes and reach exactly, in every
 # module, Trig's too (`--facts=frames-all`), so a count one op apart fails
 # here though no function sits at the size limit.
 cat >places.rig <<'RIG'
+use std.bigint
+
 obj R
   name: String
   xs: List[String]
   ps: List[String]?
+  n: bigint.BigInt
+  ns: List[bigint.BigInt]
 
 fun count[T](p: (?List[T])?) -> Int
   if p as v
@@ -109,15 +115,24 @@ fun arg(r: ?R, who: ?String) -> Bool
 fun recv(r: ?R, who: ?String) -> Bool
   r.name.order(who) == .greater
 
+fun float(r: ?R) -> Float
+  Float(r.n)
+
+fun floats(r: ?R) -> Float
+  Float(r.ns[0]) + Float(r.ns[1])
+
 sub main()
   xs = List[String]()
   !xs.push(String("xm"))
   ys = List[String]()
   !ys.push(String("p"))
-  r = R(name: String("ab"), xs: <xs, ps: <ys)
+  ns = List[bigint.BigInt]()
+  !ns.push(bigint.BigInt(3))
+  !ns.push(bigint.BigInt(4))
+  r = R(name: String("ab"), xs: <xs, ps: <ys, n: bigint.BigInt(5), ns: <ns)
   w = String("b")
   show(?r)
-  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w), held(?r))
+  print(eq(?r, ?w), lt(?r, ?w), idx(?r, ?w), hashed(?r, ?w), arg(?r, ?w), recv(?r, ?w), held(?r), float(?r), floats(?r))
 RIG
 
 roots=(shape.rig places.rig "$ROOT"/examples/*.rig)

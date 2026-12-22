@@ -7211,6 +7211,10 @@ pub const Parser = struct {
             const callee = ir.Call.callee(old);
             const args = ir.Call.args(old);
             const recv = if (c.conversion) args[0] else callee;
+            // The argument is now a self: the `?` the projection gave it is
+            // the self's, as one given a method's self is, so emit and the
+            // inlining count read the bare place.
+            if (c.conversion and self.marked(.projected, recv)) try self.mark(.self_sigil, recv);
             const at = self.span(callee);
             const name = try self.namedLeaf(at.start, c.name);
             const member = try self.base.newNode(.member, &.{ recv, name }, at);
