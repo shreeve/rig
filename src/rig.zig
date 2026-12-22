@@ -3172,7 +3172,7 @@ fn identAt(src: []const u8, at: usize) []const u8 {
     return src[at..e];
 }
 
-fn isIdentCont(c: u8) bool {
+pub fn isIdentCont(c: u8) bool {
     return isIdentStart(c) or (c >= '0' and c <= '9');
 }
 
@@ -4367,6 +4367,7 @@ pub const Parser = struct {
         var end = failure.span.end;
         if (self.openRange(tok)) |d| return d;
         if (self.emptyArrow(tok)) |d| return d;
+        if (self.keywordParam(tok)) |d| return d;
         if (self.foreignForm(tok)) |d| return d;
         if (self.foreignWord(tok)) |d| return d;
         if (self.headerColon(tok)) |d| return d;
@@ -4503,8 +4504,66 @@ pub const Parser = struct {
         return above.len > 0 and std.mem.findScalar(u8, ",([", above[above.len - 1]) != null;
     }
 
-    /// A keyword written as a variant's name, `sub` in `enum Op`, where
-    /// the parse failed. Reported at the keyword.
+    /// A keyword that names a parameter, `fun f(type: Int)`, read as a
+    /// name there (`Lexer.memberName`) and as the keyword in the body,
+    /// where the parse failed at it or right after it (`type + 1`).
+    /// Reported at the parameter, as `resolve` reports one no body uses.
+    fn keywordParam(self: *Parser, tok: Token) ?diag.Diagnostic {
+        const lexer = &self.base.lexer;
+        const src = self.base.source;
+        const prev = wordAt(src, if (tok.len > 0) lexer.before_pos else lexer.prev_pos);
+        for ([_][]const u8{ if (tok.len > 0) wordAt(src, tok.pos) else "", prev }) |word| {
+            const kw = keyword(word) orelse continue;
+            if (kw == .new) continue;
+            // The headers of the blocks the failure is in, out to its
+            // function's.
+            var line = lineStart(src, @min(self.failedAt(tok), @as(u32, @intCast(src.len))));
+            while (true) {
+                var header = enclosingHeader(src, line);
+                // The `)` that ends a header of several lines stands under
+                // its first.
+                if (header.len > 0 and header[0] == ')') {
+                    const close: u32 = @intCast(header.ptr - src.ptr);
+                    line = lineStart(src, close);
+                    header = headerAbove(src, line, close - line + 1);
+                }
+                if (header.len == 0) break;
+                const at: u32 = @intCast(header.ptr - src.ptr);
+                line = lineStart(src, at);
+                if (!std.mem.startsWith(u8, header, "fun ") and !std.mem.startsWith(u8, header, "sub ")) continue;
+                const pos = paramNamed(src, at, word) orelse break;
+                return .{ .severity = .@"error", .pos = pos, .end = pos + @as(u32, @intCast(word.len)), .message = self.format("`{s}` is a keyword and cannot name a parameter", .{word}) };
+            }
+        }
+        return null;
+    }
+
+    /// Where the function whose header starts at `at` declares parameter
+    /// `word`: `word:` right inside the header's parentheses.
+    fn paramNamed(src: []const u8, at: u32, word: []const u8) ?u32 {
+        var depth: u32 = 0;
+        var i = at;
+        while (i < src.len) : (i += 1) switch (src[i]) {
+            '(', '[', '{' => depth += 1,
+            ')', ']', '}' => {
+                depth -|= 1;
+                if (depth == 0 and src[i] == ')') return null;
+            },
+            '\n' => if (depth == 0) return null,
+            '#' => while (i + 1 < src.len and src[i + 1] != '\n') : (i += 1) {},
+            else => if (depth == 1 and isIdentStart(src[i]) and !isIdentCont(src[i - 1])) {
+                const name = wordAt(src, i);
+                const end = i + @as(u32, @intCast(name.len));
+                if (std.mem.eql(u8, name, word) and end < src.len and src[end] == ':') return i;
+                i = end - 1;
+            },
+        };
+        return null;
+    }
+
+    /// A keyword written as a variant's name, `sub` in `enum Op`, or an
+    /// error's, `drop` in `error E`, where the parse failed. Reported at
+    /// the keyword.
     fn keywordMember(self: *Parser, tok: Token) ?diag.Diagnostic {
         const src = self.base.source;
         const at = self.failedAt(tok);
@@ -4517,8 +4576,10 @@ pub const Parser = struct {
         const next: u8 = if (after < src.len) src[after] else '\n';
         // The parse failed at the keyword or right after it.
         if (at < start or at > after) return null;
-        if (!std.mem.startsWith(u8, enclosingHeader(src, line), "enum ") or std.mem.findScalar(u8, "\r\n#(=", next) == null) return null;
-        return .{ .severity = .@"error", .pos = start, .end = start + @as(u32, @intCast(word.len)), .message = self.format("`{s}` is a keyword, so it cannot name a variant; choose another name", .{word}) };
+        const header = enclosingHeader(src, line);
+        const what = if (std.mem.startsWith(u8, header, "enum ")) "a variant" else if (std.mem.startsWith(u8, header, "error ")) "an error" else return null;
+        if (std.mem.findScalar(u8, "\r\n#(=", next) == null) return null;
+        return .{ .severity = .@"error", .pos = start, .end = start + @as(u32, @intCast(word.len)), .message = self.format("`{s}` is a keyword, so it cannot name {s}; choose another name", .{ word, what }) };
     }
 
     /// A name and its type with no `:` between them, `x Int` in an
@@ -4586,7 +4647,12 @@ pub const Parser = struct {
     /// (its text from its first character): the nearest line above it
     /// that starts left of it, past any `pub`. Empty when there is none.
     fn enclosingHeader(src: []const u8, line: u32) []const u8 {
-        const col = textStart(src, line) - line;
+        return headerAbove(src, line, textStart(src, line) - line);
+    }
+
+    /// The nearest line above the one at `line` that starts left of
+    /// column `col`, past any `pub`, or "".
+    fn headerAbove(src: []const u8, line: u32, col: u32) []const u8 {
         var end = line;
         while (end > 0) {
             const start = lineStart(src, end - 1);
@@ -4707,15 +4773,16 @@ pub const Parser = struct {
         // A keyword written as a name: `loop = 3`, `print(match)`. A
         // keyword that ends an operand or a jump is no name.
         if (prev_pos < src.len and keyword(prev_text) != null and prev_text.len > 0 and !std.mem.eql(u8, prev_text, "new")) {
-            const names_it = switch (tok.cat) {
-                .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
-                .rparen, .comma => true,
-                else => false,
-            };
             const ends_operand = for ([_][]const u8{ "true", "false", "break", "continue", "return", "pass", "panic" }) |w| {
                 if (std.mem.eql(u8, prev_text, w)) break true;
             } else false;
-            if (names_it and !ends_operand) {
+            const names_it = switch (tok.cat) {
+                // `panic = 10`: no jump or operand goes on with a `=`.
+                .assign, .plus_assign, .minus_assign, .star_assign, .slash_assign, .percent_assign => lexer.head_pos == prev_pos,
+                .rparen, .comma => !ends_operand,
+                else => false,
+            };
+            if (names_it) {
                 return .{ .severity = .@"error", .pos = prev_pos, .end = prev_pos + @as(u32, @intCast(prev_text.len)), .message = self.format("`{s}` is a keyword; choose another name", .{prev_text}) };
             }
         }
