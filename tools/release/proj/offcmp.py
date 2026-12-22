@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""offcmp.py corpus CORPUS BASE.res HEAD.res CHANGED | rows TREE DIR | plan DIR GONE SHARD... | views DIR SHARD...: ruleoff.sh's
-comparisons. Each program that differs is printed with both sides; exit 1 when one does, or when a row, a program or a shard is
-missing.
+"""offcmp.py corpus CORPUS BASE.res HEAD.res CHANGED | rows TREE DIR | plan DIR GONE SHARD... | views DIR CHANGED SHARD...:
+ruleoff.sh's comparisons. Each program that differs is printed with both sides; exit 1 when one does and CHANGED does not list it
+(`changed`, beside this, whose head gives a line's form), or when a row, a program or a shard is missing.
 
 A views-full program is held base against head when the base's own tree generates it, by its name or by its text (it may have
 been renamed), and otherwise (it is new) head with the projection off against head with it on. A finding that names a family is
@@ -21,6 +21,25 @@ def said(e):
     return 'accepted' if not e else 'rejected: ' + ' | '.join(f'{x[0]} {" ".join(str(x[1]).split())}' for x in e)
 
 
+REJECTS = {'3', '4', '5', '6', '7', '8', '9', 'ostrict'}  # the classes of views.py that only a rejected program has: no safety class
+
+
+def reviewed(changed, half):
+    """CHANGED's lines for `half`, `views` (a line that begins so) or `corpus` (any other): {ID: [OLD, NEW, ANSWER]}, and whether
+    one is bad."""
+    out, bad = {}, 0
+    for l in open(changed):
+        l = l.strip(); mine = 'views' if l.startswith('views ') else 'corpus'
+        if not l or l.startswith('#') or mine != half: continue
+        why, _, answer = l.removeprefix('views ').partition(' => '); w = why.split(None, 3)
+        if half == 'views': form = 'views ID OLD NEW REASON => ANSWER`, each a class only a rejected program has, or `-'; ok = lambda c: c == '-' or set(c.split(',')) <= REJECTS
+        else: form = 'ID OWN|MARK OWN|MARK REASON => ANSWER'; ok = lambda c: c in ('OWN', 'MARK')
+        if len(w) != 4 or not answer or not (ok(w[1]) and ok(w[2])): print(f'  BAD LINE, not `{form}`: {l}'); bad = 1; continue
+        if w[0] in out: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
+        out[w[0]] = w[1:3] + [answer]
+    return out, bad
+
+
 def corpus(corpus, base, head, changed):
     """A row whose class (cmp.py's kind) differs is red, unless both compilers reject it and CHANGED lists it, with head's
     whole answer: ID BASE HEAD REASON => ANSWER."""
@@ -31,16 +50,11 @@ def corpus(corpus, base, head, changed):
     words = sum(i in B and i in H and i not in set(diff) and B[i] != H[i] for i in ids) if len(diff) < 1000 else '?'
     print(f'  corpus: {n} rows, {len(diff)} verdicts differ ({words} more differ in the message or its place alone)')
     if n != len(ids): print(f'  corpus: {len(ids) - n} rows have no verdict on a side')
-    listed = {}; bad = n != len(ids)
-    for l in open(changed):
-        if not l.strip() or l.startswith('#'): continue
-        why, _, answer = l.strip().partition(' => '); w = why.split(None, 3)
-        if len(w) != 4 or not answer or not {w[1], w[2]} <= {'OWN', 'MARK'}: print(f'  BAD LINE, not `ID OWN|MARK OWN|MARK REASON => ANSWER`: {l.strip()}'); bad = 1; continue
-        if w[0] in listed: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
-        listed[w[0]] = w[1:3] + ['rejected: ' + answer]
-        if w[0] not in ids or [kind(B.get(w[0])), kind(H.get(w[0]))] != w[1:3] or w[1] == w[2]: print(f'  STALE LINE, the row did not change so: {w[0]}'); bad = 1
+    listed, bad = reviewed(changed, 'corpus'); bad |= n != len(ids)
+    for i, (old, new, _) in listed.items():
+        if i not in ids or [kind(B.get(i)), kind(H.get(i))] != [old, new] or old == new: print(f'  STALE LINE, the row did not change so: {i}'); bad = 1
     for i in diff:
-        k = [kind(B.get(i)), kind(H.get(i)), said(H.get(i))]
+        k = [kind(B.get(i)), kind(H.get(i)), said(H.get(i)).removeprefix('rejected: ')]
         print(f'  {"LISTED" if listed.get(i) == k else "CHANGED"} {i}: {k[0]} -> {k[1]}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
         if listed.get(i) != k: bad = 1
     return 1 if bad else 0
@@ -96,19 +110,22 @@ def plan(top, gone, *shards):
     return 1 if bad or red or not B or not H else 0
 
 
-def views(top, *shards):
+def views(top, changed, *shards):
+    """A program held base against head whose findings differ is red, unless both compilers reject it and CHANGED lists it, with
+    all of head's findings: views ID BASE HEAD REASON => ANSWER, BASE and HEAD being their classes. A shard's `run` names every
+    program its compiler accepts. A new program, and a family, can't be listed."""
     B, H = programs(top, 'base'), programs(top, 'head'); shards = set(map(int, shards)); bad = 0
     new = set(new_in(B, H)); newfams = {H[i][1] for i in new}
     oldfams = {f for _, f, _ in B.values()} | {H[i][1] for i in H if i not in new}
-    F, seen = {}, {}
+    F, seen, took = {}, {}, {}
     todo = {i for i, (k, _, _) in H.items() if k in shards}
     want = {'base': (shards, todo), 'head': (shards, todo), 'on': ({H[i][0] for i in todo & new}, todo & new)}
     for a, (ks, ids) in want.items():
-        F[a] = collections.defaultdict(dict); seen[a] = set(); n = 0
+        F[a] = collections.defaultdict(dict); seen[a] = set(); took[a] = set(); n = 0
         for k in ks:
             f = f'{top}/{a}/out/full/0256-{k:04d}.json.gz'
             if not os.path.exists(f): print(f'  views-full {a}: no shard {k}'); continue
-            x = json.load(gzip.open(f, 'rt')); n += 1; seen[a] |= set(x['domain']['oracle'])
+            x = json.load(gzip.open(f, 'rt')); n += 1; seen[a] |= set(x['domain']['oracle']); took[a] |= set(x['domain']['run'])
             for c, i, t in x['details']: F[a][i.split(' ')[0]][c, i] = t
         print(f'  views-full {a}: {n} of {len(ks)} shards, {len(seen[a])} programs, {sum(map(len, F[a].values()))} findings')
         miss = sorted(ids - seen[a])
@@ -120,12 +137,19 @@ def views(top, *shards):
     diff = [('base', 'head', i) for i in sorted(set(F['base']) | set(F['head'])) if old(i) and set(F['base'].get(i, ())) != set(F['head'].get(i, ()))]
     diff += [('on', 'head', i) for i in sorted(set(F['on']) | set(F['head'])) if young(i) and set(F['on'].get(i, ())) != set(F['head'].get(i, ()))]
     print(f'  views-full: the findings of {len(diff)} programs or families differ')
+    classes = lambda x, i: ','.join(sorted({c for c, _ in F[x].get(i, ())})) or '-'
+    answer = lambda x, i: '; '.join(f'{c} {k[len(i):].strip()} {t}'.replace('  ', ' ') for (c, k), t in sorted(F[x].get(i, {}).items())) or 'no finding: as wanted'
+    listed, wrong = reviewed(changed, 'views'); bad |= wrong
+    for i, (was, now, _) in listed.items():
+        if i in H and H[i][0] not in shards: continue
+        if i not in H or i in new or [classes('base', i), classes('head', i)] != [was, now] or was == now: print(f'  STALE LINE, the program did not change so: {i}'); bad = 1
     for a, b, i in diff:
-        print(f'  CHANGED {i}' + (' (new: head with the projection on, then off)' if a == 'on' else ''))
-        for x in (a, b):
-            f = F[x].get(i, {})
-            print(f'      {x}: ' + ('; '.join(f'{c} {k[len(i):].strip()} {t}'.replace('  ', ' ') for (c, k), t in sorted(f.items())) or 'no finding: as wanted'))
-    return 1 if bad or diff else 0
+        took_by = [x for x in (a, b) if i in took[x]]
+        ok = a == 'base' and i in todo and not took_by and listed.get(i) == [classes(a, i), classes(b, i), answer(b, i).strip()]
+        print(f'  {"LISTED" if ok else "CHANGED"} {i}' + (' (new: head with the projection on, then off)' if a == 'on' else '') + (f' (accepted by {" and ".join(took_by)})' if took_by else ''))
+        for x in (a, b): print(f'      {x}: {answer(x, i)}')
+        if not ok: bad = 1
+    return 1 if bad else 0
 
 
 if __name__ == '__main__': sys.exit({'corpus': corpus, 'rows': rows, 'plan': plan, 'views': views}[sys.argv[1]](*sys.argv[2:]))

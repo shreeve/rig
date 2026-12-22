@@ -100,8 +100,11 @@ host.
   changed (`OWN`, what it views goes too soon, or `MARK`, any other
   error), unless `tools/release/proj/changed` lists it with both classes,
   a reason, and this release's whole answer (each error's line and
-  message). A row that either release
-  accepts can't be listed.
+  message). A views-full program whose findings changed is red too,
+  unless a `views` line there lists it with both sides' classes, a
+  reason, and this release's findings. A program that either release
+  accepts can't be listed, nor can a safety finding, a family, or a
+  program that is new.
 
 ## 3. Merge and tag
 
