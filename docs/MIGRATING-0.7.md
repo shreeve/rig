@@ -700,6 +700,27 @@ the statement leaves the function, the program was safe and is rejected
 too. Bind the value to a name in a statement before. Nothing in std,
 the examples, bench, or Trig used one.
 
+## A value is dropped before what it views (0.7.8)
+
+A scope drops its values the last declared first. A value whose `drop`
+body reads a view, and a task given one, must be declared after what it
+views. Two places where that was not checked now are: deferred code that
+leaves a scope inside it (`break`, `continue`, `return`) or gives a name a
+new value, and a value moved on some paths only. Declare what is viewed
+first:
+
+| 0.7.7 | 0.7.8 |
+|---|---|
+| `h = mkh()`, `s = text()`, `!h.keep(?s)`, then `hand(<h) if k > 0` | `s = text()`, `h = mkh()`, `!h.keep(?s)`, then `hand(<h) if k > 0` |
+| `h = mkh()`, `defer h = mkh()`, `s = text()`, `!h.keep(?s)` | `s = text()`, `h = mkh()`, `defer h = mkh()`, `!h.keep(?s)` |
+| in a `defer`'s loop: `h = mkh()`, `s = text()`, `!h.keep(?s)`, `break` | `s = text()`, `h = mkh()`, `!h.keep(?s)`, `break` |
+| in a `defer`'s loop: `s = text()`, `defer print(s)`, `<s`, `break` | `s = text()`, `print(s)`, `<s`, `break` |
+
+A value moved in one branch can also be dropped in the other: `hand(<h)`
+in the `if`, `<h` in the `else`. Each such program could read memory that
+was no longer valid ([advisory](advisories/2026-12-22-deferred-and-moved.md)), unless the paths
+that keep the value never run; the compiler rejects those too.
+
 ## `task.select` takes named arms alone (0.7.7)
 
 An arm that gives a function, a closure, a closure's view, or a

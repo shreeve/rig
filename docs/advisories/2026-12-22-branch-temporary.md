@@ -76,6 +76,9 @@ else
 
 Until then, write those forms yourself.
 
+0.7.8 also fixes [two other holes](2026-12-22-deferred-and-moved.md), in
+deferred code and in values moved on some paths only.
+
 ## How it was found
 
 By reviewing a change to how the compiler orders temporaries, with the sanitizer on.

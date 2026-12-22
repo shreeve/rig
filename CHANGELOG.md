@@ -20,17 +20,21 @@ the `rig` to check with).
 
 ## v0.7.8 (2026-12-22)
 
-> **Safety release.** 0.7.8 closes two memory-safety holes, in every release
-> tested, 0.3.0 through 0.7.7 (0.4 and 0.5 were not tested). In each, a temporary's `drop` body reads a view
+> **Safety release.** 0.7.8 closes four memory-safety holes, in every release
+> tested, 0.3.0 through 0.7.7 (0.5 was not tested, nor 0.4 for the first two). In two, a temporary's `drop` body reads a view
 > after what it views has gone: a temporary made in a part of a statement that
 > runs only sometimes, and one in the last value of a function or a closure
-> ([advisory](docs/advisories/2026-12-22-branch-temporary.md)).
+> ([advisory](docs/advisories/2026-12-22-branch-temporary.md)). In the other
+> two, a `drop` body or deferred code does: where deferred code leaves a scope
+> inside it or gives a name a new value, and where a value is moved on some
+> paths only ([advisory](docs/advisories/2026-12-22-deferred-and-moved.md)).
 
 The summary is in [docs/releases/v0.7.8.md](docs/releases/v0.7.8.md).
 
 ### Breaking
 
-- **A temporary whose `drop` body reads a view after what it views has gone** is rejected in the two places the advisory names, the first entry under "Fixed" below. So are some safe programs, where such a temporary is made in a part that runs only sometimes, the statement leaves the function, and a `defer` or `errdefer` changes what is viewed: bind the value to a name in a statement before ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+- **A temporary whose `drop` body reads a view after what it views has gone** is rejected in the two places the first advisory names, the first entry under "Fixed" below. So are some safe programs, where such a temporary is made in a part that runs only sometimes, the statement leaves the function, and a `defer` or `errdefer` changes what is viewed: bind the value to a name in a statement before ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+- **A value that views another must not outlast it in deferred code, or where it is moved on some paths only.** Programs of the second advisory are rejected: one where a `break`, `continue`, or `return` in deferred code, or a new value given there, drops a value whose `drop` body reads what is already gone; and one that moves such a value on some paths and lets its scope drop it on the others. So is a program where the paths that keep the value never run: the compiler does not know that. Declare what is viewed before the value that views it ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A generic that names or makes a `Signal[T]` states `T: Copy`**, unless its surroundings already establish it: another type in its signature or fields that has the bound, or a condition that tests `$plain(T)`. A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. The bound is the whole type's, even where a single method names the Signal; a function beside the type keeps it off. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 
 ### Added
@@ -40,6 +44,9 @@ The summary is in [docs/releases/v0.7.8.md](docs/releases/v0.7.8.md).
 ### Fixed
 
 - **A temporary made in a part of a statement that runs only sometimes keeps its views to the statement's end.** The parts are the right side of `and`, `or`, and `??`, a value of a one-line `if`, and a `catch` handler. Such a temporary is dropped where its statement ends, as any other, but the checker forgot what it views where the part ended, so its `drop` body could read freed memory. These are now rejected: `yes(k) and !mkh().keep(?mk(1).t) > 0`, whose `mk(1)` is dropped before `mkh()`; `print(o ?? !mkh().keep(?x.t), eat(<x))`, which moves `x` while `mkh()` still views it; and `(!mkh().keep(?v.t) if o as v else 0)`, whose `v` ends with the part. The error names the value that goes too soon, and the fix: bind a value to a name first, or write the part as an indented block. So is a function's or a closure's last value whose temporary keeps a view of a younger one with nothing to drop: `both(!mkk().keep(?mkp("p")), 0)`. Rig's own code and Trig have no instance ([advisory](docs/advisories/2026-12-22-branch-temporary.md)).
+- **Deferred code is checked where it leaves a scope inside it, and where it gives a name a new value.** A `break`, `continue`, or `return` in a `defer` or `errdefer` body skipped the check of the order its values are dropped in, and the check of the `defer`s it runs: a `defer` with `h = mkh()`, `s = text()`, `!h.keep(?s)`, and `break` in a loop read freed text. `defer h = mkh()` dropped the old `h` after a value it views, declared later, had gone. Both are now rejected ([advisory](docs/advisories/2026-12-22-deferred-and-moved.md)).
+- **A value moved on some paths only is still dropped on the others, and checked there.** With `h` declared before `s`, `!h.keep(?s)`, then `hand(<h) if k > 0`: where `k` is 0, `h`'s `drop` body read `s` after it was dropped. The compiler took `h` as moved. Now rejected; so is a task given a view of a younger value, waited for or moved on some paths only ([advisory](docs/advisories/2026-12-22-deferred-and-moved.md)).
+- **Two kinds of safe program that were rejected are accepted:** deferred code whose own values view each other (`defer` with `s = text()`, `h = mkh()`, `!h.keep(?s)`, `print(h.lines.len)`), and a use of a name after a `match` with no `_` arm, each of whose arms gives the name a new value.
 - A value a nested `catch` handler makes is no longer said to be made before the parts it is made of: `(e() catch hold(?mk(2).t)).n()` inside another handler is accepted.
 - Text reached through a write view meets a `?String` in a join: with `w: !P` and `v: ?String`, `+(w.name if c else v)` and `print(w.name if c else v)` compile, as with a `w: P`, where they were "incompatible types `String` and `?String`". So does a `!String` itself.
 - **A method written outside its type may use its option group or a spread:** `fun Bag.opt(?@, ..o: Opts)` that reads `o.add`, or a body that calls `f(..x)`, stopped the build with an internal or a Zig error, where the same method written inside `obj Bag` built.
