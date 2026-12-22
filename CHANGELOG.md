@@ -18,6 +18,18 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.8)
+
+### Changed
+
+Error messages only: no program's verdict changes.
+
+- **A keyword used as a name is reported at the name.** `type`, `drop`, or `panic` as a parameter says `` `type` is a keyword and cannot name a parameter `` at the parameter, not at the body's first use of it; as an error's name it says what it cannot name, as a variant's did; and `panic = 10` says `panic` is a keyword.
+- **A view kept from a header over a chain** (`if m.values().find(f) as v`) quotes the chain, from its source, where it quoted the file from its top.
+- **A `for`'s element returned bare** is no longer said to belong to the function when the caller owns the List: the message asks for `?x`.
+- **`for v in ?f(m).values()`** offers the loop without the `?`, which compiles; the binding it offered did not.
+- **`+x` of a type with no clone** offers `<x` only where a move is allowed: not for a capture, nor in a loop for a name from outside it. A join written over several lines is quoted on one.
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of
