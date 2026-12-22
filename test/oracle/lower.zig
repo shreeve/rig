@@ -1269,7 +1269,7 @@ const Lowerer = struct {
             if (x.isKind(.call) and ir.Call.callee(x).isKind(.member)) return null;
             // A `Static`'s view limits no place: the others' type is the join's.
             const t = self.ctx.typeOf(leaf) orelse return null;
-            if (ty == null and t != self.ctx.types.static_id) ty = t;
+            if (ty == null and sema.unwrapViews(self.ctx, t) != self.ctx.types.static_id) ty = t;
         }
         return ty;
     }
