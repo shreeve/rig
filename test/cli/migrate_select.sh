@@ -3,6 +3,7 @@
 # what a program does: a closure that copies a capture in (`|+k, v|`)
 # that another arm names may see that arm change it after the copy, so
 # that select is reported (MANUAL) and left as it is.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >ok.rig <<'EOF'

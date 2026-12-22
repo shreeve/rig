@@ -9,6 +9,7 @@
 # reference.
 # timeout: 1800
 # cpus: 2
+# release-only: src/emit.zig src/runtime.zig src/inlining.zig src/lower.zig src/lir.zig
 source "$ROOT/test/cli/_lib.sh"
 
 jobs=2

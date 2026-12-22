@@ -11,6 +11,7 @@ if [[ -z "${ROOT:-}" ]]; then
     RIG=${RIG:-$ROOT/bin/rig}
     cd "$(mktemp -d)" || exit 1
 fi
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 M="$ROOT/tools/migrate-0.6.py"

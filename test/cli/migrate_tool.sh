@@ -1,6 +1,7 @@
 # tools/migrate-0.3.py rewrites a 0.2 program to 0.3.0, so that it runs,
 # leaves a file already written in 0.3 and any other text file as they
 # are, and a second run changes nothing.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir tree

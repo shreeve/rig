@@ -7,6 +7,7 @@
 # its unit; an `I128` reader where an `Int` is wanted is read through
 # `Int(...)`; and a duration form the callee cannot fail for is made
 # visibly first. The result runs, and a second run changes nothing.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >prog.rig <<'EOF2'

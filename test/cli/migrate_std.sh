@@ -6,6 +6,7 @@
 # packagejson/packagejson.rig), its round-half-even (jsnum/gostd.rig),
 # and its insertion sort of names (module/resolver.rig), as they were
 # written for 0.2.9's std, with the rest of Trig cut away.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >trig.rig <<'EOF'

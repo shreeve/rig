@@ -5,6 +5,7 @@
 # (MANUAL), and a Markdown file's ```rig blocks are rewritten, not its
 # prose. tools/migrate-datetime.py then takes it to `time.Monotonic` and
 # `time.Duration`, where it means the same again.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >old.rig <<'EOF'

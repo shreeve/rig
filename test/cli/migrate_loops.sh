@@ -3,6 +3,7 @@
 # ```rig blocks of .md), and in a file named on the command line
 # whatever its extension, and `while (true)` too; it flags a loop `else`
 # and a name `loop`, and rewrites no other file.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p tree

@@ -701,7 +701,7 @@ setup = ->
   # The compiler, and every setting of rig's that changes what it emits or
   # how a program runs (RIG_STRICT_OPTIONALS, RIG_NO_PROOFS, ...), but those
   # that only say where things go.
-  settings = Object.keys(process.env).filter((k) -> k.startsWith('RIG_') and not /^RIG_(OUT_DIR|BUILD_STORE|RESULTS_CACHE|RUN_STARTED|PROGRAM_STARTED|CACHE_MAX_GB|UCD|TESTS|PACK_PREEMPT)$/.test(k)).sort().map((k) -> "#{k}=#{process.env[k]}")
+  settings = Object.keys(process.env).filter((k) -> k.startsWith('RIG_') and not /^RIG_(OUT_DIR|BUILD_STORE|RESULTS_CACHE|RUN_STARTED|PROGRAM_STARTED|CACHE_MAX_GB|UCD|TESTS|PACK_PREEMPT|GATE_[A-Z_]+)$/.test(k)).sort().map((k) -> "#{k}=#{process.env[k]}")
   # Zig's version is part of it too: a new Zig builds every pack again.
   zigExe = process.env.ZIG ?? 'zig'
   zigVersion = Bun.spawnSync({ cmd: [zigExe, 'version'], stdout: 'pipe', stderr: 'pipe' }).stdout.toString().trim()
@@ -887,11 +887,15 @@ setup = ->
   # before a release or after a change a sweep covers.
   full = names.includes('full')
   picked = names.filter((n) -> n.startsWith('cli.'))
+  skipped = []
   for f in readdirSync(join(root, 'test', 'cli')).filter((f) -> f.endsWith('.sh') and not f.startsWith('_')).sort()
     id = "cli.#{f.slice(0, -3)}"
     continue unless (if picked.length > 0 then id in picked else wanted('cli') or full)
     path = join(root, 'test', 'cli', f)
     text = readFileSync(path, 'utf8')
+    if picked.length is 0 and not full and not releaseInputsChanged(f, text)
+      skipped.push(id)
+      continue
     m = text.match(/^# timeout:[ \t]*(\d+)[ \t]*$/m)
     limit = if m then Number(m[1]) else 120
     sweeps = if full then [...Set.new(text.match(/\b[A-Z0-9_]+_FULL\b/g) ?? [])] else []
@@ -908,11 +912,51 @@ setup = ->
     # none when unmarked): on the scripts that wrote over 256 MiB cold.
     disk = text.match(/^# disk:[ \t]*(\d+[KMG])[ \t]*$/m)
     todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), disk: (if disk then disk[1] else undefined) } }))
+  process.stdout.write("rig.rip: #{skipped.length} release-only script#{if skipped.length is 1 then '' else 's'} not run, none of their inputs changed (RIG_GATE_FULL=1 runs them): #{skipped.join(' ')}\n") if skipped.length > 0
   # Its id sorts before every other job's, as Swarm starts them in that
   # order: the slowest job, a compile of minutes when the compiler changed,
   # runs beside the rest instead of after them.
   todo('build.unit', JSON.stringify({ file: 'zig build test', name: 'unit', verb: 'unit', line: 1, opts: { timeout: '600' } })) if wanted('unit')
   {}
+
+# ---- Release-only scripts ------------------------------------------------
+# A script marked `# release-only: GLOB...` runs, under the opt-in
+# RIG_GATE_RELEASE_ONLY=1, only when the change under test touches one of
+# its inputs: a file the globs match (`src/pgo.zig`, `tools/migrate-*`), the
+# script itself or a file beside it named for it (`test/cli/NAME.*`), a
+# repository path its code names (`$ROOT/tools/emit-equal`), or the
+# runner, the build, or test/cli/_lib.sh. The change is what the working
+# tree holds against its merge base with origin/main (or RIG_GATE_BASE,
+# for a change stacked on another branch); a commit on
+# origin/main with nothing changed (a release gate), a change that cannot
+# be read, RIG_GATE_FULL=1, a run that names the script, and `full` run
+# every one. Without RIG_GATE_RELEASE_ONLY=1 every script runs, as before
+# (docs/internals/process/gates.md, "Release-only scripts").
+gateChanged = undefined
+changedFiles = ->
+  return gateChanged unless gateChanged is undefined
+  gateChanged = null
+  git = (args) ->
+    r = Bun.spawnSync({ cmd: ['git', '-C', root, ...args], stdout: 'pipe', stderr: 'pipe' })
+    if r.exitCode is 0 then r.stdout.toString() else null
+  base = git(['merge-base', 'HEAD', process.env.RIG_GATE_BASE or 'origin/main'])?.trim()
+  return gateChanged unless base
+  diff = git(['diff', '--name-only', base])
+  extra = git(['ls-files', '--others', '--exclude-standard'])
+  return gateChanged unless diff? and extra?
+  gateChanged = (diff + extra).split('\n').filter(Boolean)
+  gateChanged
+
+releaseInputsChanged = (f, text) ->
+  m = text.match(/^# release-only:[ \t]*(.+)$/m)
+  return true unless m and process.env.RIG_GATE_RELEASE_ONLY is '1' and process.env.RIG_GATE_FULL isnt '1'
+  files = changedFiles()
+  return true unless files? and files.length > 0
+  name = f.slice(0, -3)
+  globs = [...m[1].trim().split(/\s+/), "test/cli/#{name}.*", 'test/cli/_lib.sh', 'test/rig.rip', 'build.zig', 'build.zig.zon']
+  for line in text.split('\n') when not /^\s*#/.test(line)
+    globs.push(n[1], "#{n[1]}/**") for n in line.matchAll(/\$\{?ROOT\}?"?\/([\w.*+\/-]+)/g)
+  files.some((p) -> globs.some((g) -> Bun.Glob.new(g).match(p)))
 
 # ---- Checking a case -------------------------------------------------------
 

@@ -8,6 +8,7 @@
 # left as they are, and so is a Markdown file's prose; a literal call the
 # maker refuses, with a `!` or a `catch`, is named for a person (MANUAL).
 # A second run changes nothing.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >prog.rig <<'EOF'

@@ -13,6 +13,7 @@
 # (`-fopt-bisect-limit=0`), whose names LLVM prints as it leaves each
 # out: the build shows none of them, and when Zig fails, what Zig said.
 # timeout: 900
+# release-only: src/pgo.zig src/pgo_dump.c src/main.zig src/runtime.zig src/emit.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >p.rig <<'EOF2'

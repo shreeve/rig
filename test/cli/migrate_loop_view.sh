@@ -7,6 +7,7 @@
 # misses: a loop with a `break` of a value, a typed binding, a `for`
 # whose `else` gives a value, and a call of a function returning a
 # value; a nested loop's `break` of a value is its own.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p tree/hit tree/used/lib tree/miss

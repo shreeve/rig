@@ -6,6 +6,7 @@
 # parentheses, and what it cannot rewrite it names (MANUAL). The program
 # it writes runs and prints what it printed, and a second run changes
 # nothing.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >prog.rig <<'EOF'

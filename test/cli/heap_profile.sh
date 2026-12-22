@@ -2,6 +2,7 @@
 # its memory at its peak: live bytes by the type each block holds, largest
 # first. A List's buffer is its element's, text is `u8`, and a List freed
 # before the peak is not in it. Without the flag nothing is reported.
+# release-only: src/runtime.zig src/alloc.zig src/main.zig src/emit.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >owners.rig <<'RIG'

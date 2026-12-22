@@ -92,6 +92,30 @@ lists main's commits since BASE that touch the branch's files and exits
 1 when there are any: read them, merge main, and rerun the gates they
 touch.
 
+### Release-only scripts
+
+A script of `test/cli` marked `# release-only: GLOB...` is a candidate to
+run only at a release and when the change touches one of its inputs.
+**Off by default:** every gate runs every script until the owner
+approves the list below. `RIG_GATE_RELEASE_ONLY=1` turns it on for a run
+(`ssh burst RIG_GATE_RELEASE_ONLY=1 bash -s SHA < tools/burst-core`);
+`RIG_GATE_FULL=1`, a run that names the script, `full`, and a commit on
+`origin/main` with nothing changed (a release gate) still run it. A
+script's inputs are its globs, the script and the files named for it
+(`test/cli/NAME.*`), every path its code names under `$ROOT`, the
+runner, the build, and `test/cli/_lib.sh`; the change is the working tree
+against its merge base with `origin/main` (`RIG_GATE_BASE` for a stacked
+branch). The runner prints which it left out.
+
+The candidates (21 scripts): `projection_emit` (the projection and
+emit), `pgo` (pgo.zig, main.zig, the runtime, emit), `lane_grid` and
+`inline_budget` (emit, inlining, the runtime), `map_trace` and
+`heap_profile` (their runtime paths), `stack_census` (any of `src/` or
+`std/`, which it reads), and the 13 migrations of past releases and
+`rename_task_bounds` (their tools and `src/fixits.zig`). `migrate_07`,
+the current release's migration, which applies `rig check --fixes`,
+stays on every gate.
+
 ### A crash that passes on rerun
 
 The owner's rule (2026-12-18): an unexpected crash, sanitizer finding,

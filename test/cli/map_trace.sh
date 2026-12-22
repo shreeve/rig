@@ -2,6 +2,7 @@
 # write a 48-byte record to $RIG_MAP_TRACE_FILE, and each Map's types to
 # that file's `.types`; tools/map-trace.py reads them. Without the flag,
 # the package holds none of it.
+# release-only: src/map_trace.zig src/runtime.zig src/table.zig src/ordered.zig src/unordered.zig src/fastmap.zig src/hidden_tables.zig src/emit.zig src/main.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >ops.rig <<'RIG'

@@ -12,6 +12,7 @@
 # timeout: 900
 # memory: 8G
 # cpus: 4
+# release-only: src/emit.zig src/inlining.zig src/accounts.zig src/lower.zig src/lir.zig src/facts.zig src/sema.zig src/check/projection.zig src/check/views.zig
 source "$ROOT/test/cli/_lib.sh"
 
 # A body near the size rule's limit (inlining.max_size) that reads

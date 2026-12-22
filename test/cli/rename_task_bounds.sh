@@ -4,6 +4,7 @@
 # names then checks and runs. It leaves strings, comments, a member of
 # another module, and a program that declares its own `Moves`; a dry run
 # prints the diff and changes nothing; a second run changes nothing.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 script=$ROOT/tools/rename-task-bounds.py

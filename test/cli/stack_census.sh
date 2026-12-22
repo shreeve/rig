@@ -14,6 +14,7 @@
 # rules on instructions, each on code made up for it: a spill to the
 # stack is forgotten when a store or a call may have written it, and
 # `clone`'s child branch is left out only in the shape of Zig's `clone`.
+# release-only: src/** std/**
 source "$ROOT/test/cli/_lib.sh"
 
 objdump_ok=0

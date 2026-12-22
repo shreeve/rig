@@ -15,6 +15,7 @@
 # spends the budget, and 100 of each with --release. INLINE_BUDGET_FULL=1
 # builds each shape alone at 100, 1,000, and 5,000 calls in debug, and at
 # 100 and 1,000 with --release.
+# release-only: src/inlining.zig src/accounts.zig src/emit.zig src/cteval.zig src/facts.zig
 source "$ROOT/test/cli/_lib.sh"
 
 gen=$ROOT/tools/inline_budget.py

@@ -8,6 +8,7 @@
 # A second run changes nothing. A test file's cases and a Markdown
 # file's `rig` blocks take the same passes, and strings and comments
 # keep their words.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir tree

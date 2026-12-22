@@ -8,6 +8,7 @@
 # `time.since_start` is reported for a person (MANUAL). `time.unix_ns()`
 # becomes std.datetime's wall clock, with `use std.datetime` added in the
 # order of the `use` lines, and a `use std.time` nothing names dropped.
+# release-only: tools/migrate-* tools/rename-* src/fixits.zig
 source "$ROOT/test/cli/_lib.sh"
 
 cat >old.rig <<'EOF'
