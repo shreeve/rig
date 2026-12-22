@@ -583,8 +583,10 @@ const Lowerer = struct {
     /// its var, and the region of the statement that reads it.
     read_leaves: std.AutoHashMapUnmanaged(VarId, usize) = .empty,
     /// While lowering a value block's last value, through the branches
-    /// of `if`s in tail position: the block's region. A bare binding of
-    /// that block or a deeper one leaves with the value.
+    /// of `if`s in tail position and what `e!` and `e?` give of one: the
+    /// block's region. A bare binding of that block or a deeper one
+    /// leaves with the value. What a branch only reads or calls on the
+    /// way (a condition, a subject, an argument) is no last value.
     tail_floor: ?usize = null,
     /// While a header finds the place its subject names in a value it
     /// made: that value's node, and the var holding it.
@@ -1551,6 +1553,9 @@ const Lowerer = struct {
     /// An `if`, as a statement (`j` null) or a value stored in `j`.
     fn ifInto(self: *Lowerer, e: Sexp, how: How, j: ?VarId) Error!void {
         const cond = ir.If.cond(e);
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         var held: ?Held = null;
         var held_parts: ?[]const VarId = null;
         if (cond.isKind(.as)) {
@@ -1558,8 +1563,10 @@ const Lowerer = struct {
         } else if (cond.isKind(.as_results)) {
             held_parts = try self.resultsHeader(cond);
         } else if (rig.bindsInCondition(cond)) {
+            self.tail_floor = floor;
             return self.ifChain(e, how, j);
         } else try self.header(cond);
+        self.tail_floor = floor;
         const t = try self.newBlock();
         const x = try self.newBlock();
         const els = ir.If.@"else"(e);
@@ -1597,7 +1604,11 @@ const Lowerer = struct {
         if (els == .nil and j != null) return abstain("an `if` value without `else`");
         const el = if (els == .nil) x else try self.newBlock();
         const mark = self.kinds.narrowed.items.len;
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         const pushed = try self.condChain(ir.If.cond(e), el, self.narrows(e, j == null));
+        self.tail_floor = floor;
         if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
         for (0..pushed) |_| try self.popRegion(self.posOf(e));
@@ -2089,6 +2100,9 @@ const Lowerer = struct {
         const label = self.label;
         self.label = null;
         const pos = self.posOf(e);
+        const floor = self.tail_floor;
+        self.tail_floor = null;
+        defer self.tail_floor = floor;
         try self.pushRegion();
         const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
@@ -2121,7 +2135,9 @@ const Lowerer = struct {
                 try self.goto(next);
                 self.cur = held_blk;
             }
+            self.tail_floor = floor;
             if (j) |jv| try self.armValue(ir.Arm.body(arm), how, jv) else try self.blockStmts(ir.Arm.body(arm));
+            self.tail_floor = null;
             try self.popRegion(self.posOf(arm));
             try self.goto(x);
             self.cur = next;
@@ -2773,7 +2789,7 @@ const Lowerer = struct {
         const slot = if (e.isKind(.@"catch")) try self.errorSlot(left, pos) else null;
         // The left value is unwrapped, not the value itself: a bare name
         // there never moves (SPEC §7: `(<o)?`, not `<o?`).
-        const v = try self.eval(left, if (how == .ret) .take else how, self.f.vars.items[j].ty);
+        const v = try self.evalPassed(left, if (how == .ret) .take else how, self.f.vars.items[j].ty);
         const ok = try self.newBlock();
         const other = try self.newBlock();
         const x = try self.newBlock();
@@ -2877,7 +2893,9 @@ const Lowerer = struct {
 
     fn storeValue(self: *Lowerer, e: Sexp, how: How, j: VarId) Error!void {
         const floor = self.tail_floor;
-        self.tail_floor = null;
+        // `(v if c else w)?` gives its branches' last values, so they
+        // leave as they would without the `?` (`eval`).
+        if (!e.isKind(.propagate) and !e.isKind(.propagate_none)) self.tail_floor = null;
         defer self.tail_floor = floor;
         if (how == .take and floor != null and e == .src) if (self.varOf(e)) |x| {
             // A block's own binding, as its last value, leaves with it
@@ -2934,6 +2952,17 @@ const Lowerer = struct {
         try self.read_leaves.put(self.a, t, self.regions.items.len - 1);
         try self.valueInto(operand, .view, t);
         return t;
+    }
+
+    /// `e`, what `e!`, `e?`, `e ?? d`, or `e catch h` unwraps: a
+    /// branching value's own leaves are last values (`tail_floor`); any
+    /// other operand (`f(v)?`, a bare `v?`) is unwrapped where it is
+    /// (SPEC §7), and hands on no name.
+    fn evalPassed(self: *Lowerer, e: Sexp, how: How, want: ?TypeId) Error!?VarId {
+        const floor = self.tail_floor;
+        defer self.tail_floor = floor;
+        if (!isBranching(e)) self.tail_floor = null;
+        return self.eval(e, how, want);
     }
 
     /// Lower an expression in a context; the var holding its value, or
@@ -3044,8 +3073,9 @@ const Lowerer = struct {
             .propagate, .propagate_none => {
                 // `e!` and `e?` leave the function on failure or absence,
                 // dropping every temporary and binding so far (Core s10, §3).
-                const slot = if (k == .propagate) try self.errorSlot(ir.get(e, .value), pos) else null;
-                const v = try self.eval(ir.get(e, .value), if (how == .ret) .take else how, want);
+                const inner = ir.get(e, .value);
+                const slot = if (k == .propagate) try self.errorSlot(inner, pos) else null;
+                const v = try self.evalPassed(inner, if (how == .ret) .take else how, want);
                 const exit = try self.newBlock();
                 const on = try self.newBlock();
                 try self.branch(on, exit);
