@@ -1476,72 +1476,101 @@ fn movesWhereItIs(self: *Checker, leaf: sema.MoveLeaf) bool {
 /// `top`, the branching value `<` is written over, with the `<` on each
 /// leaf in `leaves` instead (`<a if c else <b`), where `<` there moves
 /// each; null where one does not (a capture, a part that cannot move).
-/// Where a name it moves is used later, a move is no fix: a value that
-/// copies is copied (the `<` removed), one with a clone is cloned on
-/// each leaf (`+a if c else +b`), and any other gets no fix.
+/// Where a name it moves is used later, a move of it is no fix: a value
+/// that copies is copied (the `<` removed), one with a clone is cloned on
+/// that leaf (`+a if c else <b`), and any other gets no fix. A part is
+/// never asked about: `<h.p` leaves `none`, which a later use may read.
 fn movedEachLeaf(self: *Checker, top: Sexp, leaves: []const sema.MoveLeaf) Error!?MovedEach {
-    var how: MovedEach.How = .move;
+    var used = false;
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
         if (!movesWhereItIs(self, leaf)) return null;
-        if (leaf.source == .binding and usedLater(self, leaf.node)) {
-            // A write view of it still in use leaves it unusable: no
-            // clone or copy of it can be read here either.
-            if (writtenLater(self, leaf.node)) return .{ .how = .none };
-            how = .none;
-        }
-    }
-    if (how == .none) {
-        const ty = types.exprType(self, top);
-        if (types.copies(self, ty)) return .{ .how = .copy };
-        const t = ty orelse return .{ .how = .none };
-        switch (sema.cloneable(self.sema, t)) {
-            .no, .depends => return .{ .how = .none },
-            else => how = .clone,
+        switch (laterFix(self, leaf, top)) {
+            .move => {},
+            .clone => used = true,
+            .copy, .none => |how| return .{ .how = how },
         }
     }
     const sp = span(self, top);
     var out: std.ArrayList(u8) = .empty;
     var at = sp.start;
     var n: usize = 0;
+    var clones: usize = 0;
     for (leaves) |leaf| {
         if (leaf.source == .made_part) continue;
         const start = span(self, leaf.node).start;
         if (start < at or start > sp.end) return null;
+        const cloned = used and laterFix(self, leaf, top) == .clone;
         try out.appendSlice(self.arena(), self.source[at..start]);
-        try out.append(self.arena(), if (how == .move) '<' else '+');
+        try out.append(self.arena(), if (cloned) '+' else '<');
         n += 1;
+        if (cloned) clones += 1;
         at = start;
     }
     try out.appendSlice(self.arena(), self.source[at..sp.end]);
-    return .{ .how = how, .text = out.items, .leaves = n };
+    return .{ .how = if (used) .clone else .move, .text = out.items, .leaves = n, .clones = clones };
 }
 
-/// Whether binding `name` may be used after the statement: a later use,
-/// a `defer`, or the next turn of a loop (`live.usedAfter`), or through
-/// a view of it still in use, a capture's among them
+/// What to write on `leaf` of the branching value `top` in place of the
+/// `<` over it: a move, or, for a name used later, a clone, a copy, or
+/// nothing.
+fn laterFix(self: *Checker, leaf: sema.MoveLeaf, top: Sexp) MovedEach.How {
+    if (leaf.source != .binding or !usedLater(self, leaf.node, top)) return .move;
+    // A write view of it still in use leaves it unusable: no clone or
+    // copy of it can be read here either.
+    if (writtenLater(self, leaf.node)) return .none;
+    const ty = types.exprType(self, top);
+    if (types.copies(self, ty)) return .copy;
+    return switch (sema.cloneable(self.sema, ty orelse return .none)) {
+        .no, .depends => .none,
+        else => .clone,
+    };
+}
+
+/// Whether binding `name`, a leaf of `top`, may be used once `top` has
+/// its value: later in the statement, after it, in a `defer`, or in the
+/// next turn of a loop (`live.usedAfter`), or through a view of it still
+/// in use, a capture's or an earlier argument's among them
 /// (`live.viewedByLive`); where it cannot tell, it may.
-fn usedLater(self: *Checker, name: Sexp) bool {
+fn usedLater(self: *Checker, name: Sexp, top: Sexp) bool {
     const id = self.find(name) orelse return true;
     const sym = self.vars.items[id].sym orelse return true;
-    return live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0);
+    if (live.usedAfter(self, sym, self.stmt_out) or live.viewedByLive(self, id, self.stmt_out, 0)) return true;
+    const stmt = self.cur_stmt;
+    // `a.name = f(<(a if c else b))` assigns a part of `a` last.
+    if (stmt.isKind(.set)) {
+        const target = ir.Set.target(stmt);
+        if (target != .src and self.sema.symbolOf(sema.pathRoot(target)) == sym) return true;
+    }
+    return namedFrom(self, stmt, sym, span(self, top).end);
 }
 
-/// Whether a write view of binding `name` (a capture's among them) is
-/// still in use after the statement (`live.liveViewer`).
+/// Whether `node` names binding `sym` at `from` or after it.
+fn namedFrom(self: *Checker, node: Sexp, sym: SymbolId, from: u32) bool {
+    if (node == .src) return node.src.pos >= from and self.sema.symbolOf(node) == sym;
+    if (node != .list) return false;
+    for (node.items()) |c| if (namedFrom(self, c, sym, from)) return true;
+    return false;
+}
+
+/// Whether a write view of binding `name` (a capture's or an earlier
+/// argument's among them) is still in use after the statement or in it
+/// (`live.liveViewer`).
 fn writtenLater(self: *Checker, name: Sexp) bool {
     const id = self.find(name) orelse return true;
+    for (self.temps.items) |l| if (l.root == id and l.kind == .write) return true;
     const v = live.liveViewer(self, id, self.stmt_out, 0) orelse return false;
     return v.loan.kind == .write;
 }
 
-/// A branching value with the `<` (or, where a name is used later, the
-/// `+`) on each leaf it moves, and how many; or the copy the `<` removed
-/// gives, or no fix.
+/// A branching value with the `<` (or, on a name used later, the `+`) on
+/// each leaf it moves, how many, and how many are clones; or the copy the
+/// `<` removed gives, or no fix.
 const MovedEach = struct {
     how: How,
     text: []const u8 = "",
     leaves: usize = 0,
+    clones: usize = 0,
 
     const How = enum { move, clone, copy, none };
 };
@@ -1572,9 +1601,14 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
                 } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `{s}`", .{ shown, verb, fix.text }),
                 // A name moved there is used later: no move is a fix.
                 .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; remove the `<` to copy it", .{shown}),
-                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; write `{s}` to clone {s}", .{ shown, fix.text, if (fix.leaves > 1) "each branch" else "it" }),
+                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later; write `{s}` to clone {s}", .{ shown, fix.text, if (fix.leaves == 1) "it" else if (fix.clones == fix.leaves) "each branch" else "the name used later" }),
                 .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and a name it would move is used later", .{shown}),
-            } else try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown });
+            } else switch (laterFix(self, leaf, top)) {
+                .move => try errAt(self, place, "`<` here would copy `{s}` out without moving it; {s} it inside the branch: `<{s}`", .{ shown, verb, shown }),
+                .clone => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later; clone it inside the branch: `+{s}`", .{ shown, shown }),
+                .copy => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later; remove the `<` to copy it", .{shown}),
+                .none => try errAt(self, place, "`<` here would copy `{s}` out without moving it, and it is used later", .{shown}),
+            }
         } else if (ty != null and (types.copies(self, ty) or types.refOfType(self, ty) == .read)) {
             try errAt(self, place, "`<` here would leave `{s}` as it was: it copies; remove the `<` to copy it", .{shown});
         } else if (leaf.source == .branch_part) {
@@ -1613,11 +1647,15 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     if (is_name) {
         // `<v?` would move what `v?` gives, not `v`.
         try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
-    } else if (types.typeData(self, t) == .optional and if (part) |p| sema.moveSource(ctx, p) == .part else false) {
-        try fixes.append(a, try a.print("`<{s}` to move it out", .{what}));
-    } else if (types.typeData(self, t) == .optional and !(if (part) |p| ctx.untakeableAt(p) else true)) {
-        try fixes.append(a, try a.print("`<{s}` to take it out (leaving `none`)", .{what}));
-    }
+    } else if (types.typeData(self, t) == .optional) if (part) |p| {
+        // `<b.o?`, as `<v?`, would move what `b.o?` gives.
+        const end = span(self, p).end;
+        const passed = end < self.source.len and self.source[end] == '?';
+        const moved = try a.print("{s}<{s}{s}", .{ if (passed) "(" else "", what, if (passed) ")" else "" });
+        if (sema.moveSource(ctx, p) == .part) {
+            try fixes.append(a, try a.print("`{s}` to move it out", .{moved}));
+        } else if (!ctx.untakeableAt(p)) try fixes.append(a, try a.print("`{s}` to take it out (leaving `none`)", .{moved}));
+    };
     switch (sema.cloneable(ctx, t)) {
         .no => {},
         .bump => try fixes.append(a, try a.print("`+{s}` for another handle", .{what})),

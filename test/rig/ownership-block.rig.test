@@ -478,6 +478,44 @@ fail "fallback of a generic payload with no bound", "5:10: `fun pick[T]` copies 
   sub main()
     print(pick(String("one"), String("two")))
 
+fail "propagating a field or element that owns", "9:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to take it out (leaving `none`), `+b.o` to clone it, or `?b.o` to view it", "10:7: `xs[0]` owns a `String?`, which can't be copied by `=`: write `(<xs[0])` to take it out (leaving `none`), `+xs[0]` to clone it, or `?xs[0]` to view it", "12:3: `b.o` owns a `String?`, which can't be copied out by `return`: write `(<b.o)` to take it out (leaving `none`) or `+b.o` to clone it", "15:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to move it out, `+b.o` to clone it, or `?b.o` to view it", errors: 4
+  # `<b.o?` would move what `b.o?` gives, which is no place: the move is
+  # in parentheses, as a name's is.
+  obj B
+    o: String?
+
+  fun h(b: !B, xs: !List[String?]) -> String?
+    x = b.o?
+    y = xs[0]?
+    print(x, y)
+    b.o?
+
+  fun g(b: B) -> String?
+    x = b.o?
+    +x
+
+test "propagating a field or element that owns, each fix", '''
+  w e
+  w v none none
+'''
+  obj B
+    o: String?
+
+  fun h(b: !B, xs: !List[String?]) -> String?
+    x = (<b.o)?
+    y = (<xs[0])?
+    print(x, y)
+    +x
+
+  fun g(b: B) -> String?
+    x = (<b.o)?
+    <x
+
+  b = B(o: String("w"))
+  xs: List[String?] = List()
+  !xs.push(String("e"))
+  print(h(!b, !xs), g(B(o: String("v"))), b.o, xs[0])
+
 fail "propagating an owned payload", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `(<v)` to move it or `+v` to clone it", errors: 1
   # `v?` gives what is inside `v` as `??` does.
   enum E
