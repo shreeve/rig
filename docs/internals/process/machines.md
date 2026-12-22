@@ -153,6 +153,16 @@ burst is stopped almost all the time and costs money while up.
 - Copy files to burst with `COPYFILE_DISABLE=1` (macOS AppleDouble
   files break tools there). Fetch large data on burst itself; uploads
   from the Mac are slow.
+- burst-core keeps two caches between gates, in `~/cpuq/caches/rig-gate`
+  (`RIG_GATE_CACHE`; empty: none, every build cold): the build store,
+  trimmed to 40 GB by `tools/store-trim`, and Zig's own cache, which
+  starts afresh once it passes 24 GB (`RIG_GATE_ZIG_CACHE_GB`). Both
+  name an entry by its contents and lock it, so two gates may share
+  them. For a doubt about a cached build, run the gate with
+  `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA < tools/burst-core`.
+- Each gate's first pass (`times`, `done`, `died`, `errors.log`) is kept
+  in `~/gate-logs/runs/SHA10-PID` (`RIG_GATE_RUNS`), so two gates compare
+  job by job.
 - Stopping a local `ssh burst ... < tools/burst-core` does not stop the
   suite on burst: find its processes there
   (`ps -eo pid,ppid,args | grep "bash -s SHA"`) and stop those PIDs.
