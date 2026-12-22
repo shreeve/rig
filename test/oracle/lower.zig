@@ -781,6 +781,16 @@ const Lowerer = struct {
         };
     }
 
+    /// Whether `ty` is a view, alone or in an optional or a fallible.
+    fn isViewUnder(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .optional => |inner| self.isViewUnder(inner),
+            .fallible => |f| self.isViewUnder(f.ok),
+            .read_view, .write_view => true,
+            else => false,
+        };
+    }
+
     /// The bare place `e` viewed where `bareView` says it goes as `w`.
     fn viewBare(self: *Lowerer, e: Sexp, w: TypeId) Error!VarId {
         const p = try self.place(e) orelse return abstain("an unusual place viewed bare");
@@ -4727,7 +4737,11 @@ const Lowerer = struct {
             else
                 try self.eval(val, arg_how, if (wants_view) self.ctx.typeOf(val) else null) orelse continue;
             const before = v;
-            if (bare_view == null and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
+            // A view given to a parameter that is one at this instance
+            // (`!m.put(1, ?x)` of a `Map[Int, ?Int]`) goes as the view, with
+            // its loans (Core s7), and is no read of what it sees.
+            const takes_view = if (param_view) |pv| self.isViewUnder(pv) else false;
+            if (bare_view == null and !takes_view and ((arg_how == .take and (!is_ctor or cell_store)) or all_read)) v = try self.readThrough(v, self.posOf(val));
             // Core §6: "Whatever else an earlier argument or operand hands
             // over (a view, which `print` and `String` arguments are; ...)
             // stays in use, to read, until the call returns, so a later one

@@ -133,3 +133,95 @@ fail "loop made value that owns, or a slice of one, is no value the loop takes",
   sub main()
     owner(?1, ?2)
     sliced(?1, ?2)
+
+test "loop made value beside a view its elements do not hold", "1\n1\n2\n2\n3\n4\n4\n5 5 4 5", release: true
+  # `mk(a, ?s)` holds a view of `s`, and its `xs` holds `T`s, which view
+  # nothing the body made: the loop takes a copy of `xs` alone, so `s` may
+  # change in the loop, as after `k = mk(a, ?s).v`.
+  # oracle: bare accept
+  # oracle: marked accept
+  # oracle: field accept
+  # oracle: concrete accept
+  obj Mk[T: Copy]
+    xs: [2]T
+    v: T
+    s: ?String
+
+  fun mk[T: Copy](a: ?T, s: ?String) -> Mk[T]
+    Mk[T](xs: [+a, +a], v: +a, s: s)
+
+  fun bare[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in mk(a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  fun marked[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in ?mk(a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  fun field[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    k = mk(a, ?s).v
+    !s.append("d")
+    print(k)
+    s.len
+
+  fun concrete(a: Int) -> Int
+    s = String("abc")
+    for x in mk(?a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  sub main()
+    print(bare(?1), marked(?2), field(?3), concrete(4))
+
+fail "loop made value whose elements hold the view", "23:5: cannot change `s` while a read view of it is still in use", "30:5: cannot change `s` while a read view of it is still in use", "38:5: cannot change `s` while a read view of it is still in use", errors: 3
+  # Here the elements are the views of `s`, or `s` changes while what the
+  # loop walks is a view of the whole value.
+  # oracle: elements reject C4
+  # oracle: kept reject C4
+  # oracle: named reject C4
+  obj Two
+    xs: [2]?String
+
+  obj Mk[T: Copy]
+    xs: [2]T
+    s: ?String
+
+  fun two(a: ?String) -> Two
+    Two(xs: [a, a])
+
+  fun mk[T: Copy](a: ?T, s: ?String) -> Mk[T]
+    Mk[T](xs: [+a, +a], s: s)
+
+  fun elements() -> Int
+    s = String("abc")
+    n = 0
+    for x in two(?s).xs
+      !s.append("d")
+      n += x.len
+    n
+
+  fun kept[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in [mk(a, ?s), mk(a, ?s)]
+      !s.append("d")
+      print(x.s)
+    s.len
+
+  fun named[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    h = mk(a, ?s)
+    for x in ?h.xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  sub main()
+    print(elements(), kept(?1), named(?1))
