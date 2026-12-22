@@ -71,7 +71,7 @@ pub const Name = enum {
     preempt_section, prefetch, print, Printer, printErased, raw_text_checked,
     rawCut, RawExit, rawText, rawTextAt, rawTextEnd, readInt,
     readIntProven, ReadView, readView, Repr, recvArm, reduceInto, rem, reportFailure,
-    rt, Select, selectInto, selectValue, selfArg, sendArm, Shared, shared, shimTakesSlot,
+    rt, Select, selectValue, selfArg, sendArm, Shared, shared, shimTakesSlot,
     shiftAmount, showSlot, simdRead, simdReadProven, simdWrite, simdWriteProven,
     SiteTable, slice, sliceMut, SlotOf, slotOf, some, someOut, somePtr,
     someView, someViewed, someViewedPtr, specSlot, split, start, std_options, String, stringBytes,

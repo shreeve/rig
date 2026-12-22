@@ -455,10 +455,10 @@ pub fn copiedOut(self: *Checker, reached: TypeId, temps_start: usize, v: Value) 
 /// The value `holder`, the operand of `a ?? b` or `a catch b` (`node`),
 /// gives the fallback form: what its payload views, copied out where
 /// `node` copies it (`SemContext.copiesPayload`), else the payload as
-/// it is.
-pub fn walkPayloadHolder(self: *Checker, node: Sexp, he: lowered.Expr) Error!Value {
+/// it is. `t` consumes the form's value, if anything does.
+pub fn walkPayloadHolder(self: *Checker, node: Sexp, he: lowered.Expr, t: ?Tail) Error!Value {
     const ctx = self.sema;
-    if (!ctx.copiesPayload(node)) return walkE(self, he);
+    if (!ctx.copiesPayload(node)) return walkTailPartE(self, he, passedOn(t, .fallback));
     const temps_start = self.temps.items.len;
     const v = try walkE(self, he);
     const viewed = sema.payloadViewed(ctx, ctx.typeOf(he.node) orelse return v) orelse return v;
@@ -634,15 +634,28 @@ pub fn setTail(self: *Checker, expr: Sexp, sink: Sink) void {
 /// Mark `expr`, a part of the value `t` consumes, as consumed too.
 /// A loop's `else` is consumed by the loop's own value (`walkLoop`).
 pub fn markTail(self: *Checker, expr: Sexp, t: Tail) void {
-    if (!sema.yieldsThroughParts(expr) or expr.isKind(.@"while") or expr.isKind(.@"for") or expr.isKind(.labeled)) return;
-    self.tail = .{ .node = expr.list.id, .sink = t.sink, .vars = t.vars };
+    const propagates = expr.isKind(.propagate) or expr.isKind(.propagate_none);
+    if (!(propagates or sema.yieldsThroughParts(expr)) or expr.isKind(.@"while") or expr.isKind(.@"for") or expr.isKind(.labeled)) return;
+    self.tail = t;
+    self.tail.?.node = expr.list.id;
+    self.tail.?.reads = t.reads or self.sema.readsThrough(expr);
+}
+
+/// `t` for what a form consumed as `t` says passes through whole, as `how`
+/// says.
+fn passedOn(t: ?Tail, how: state.Passed) ?Tail {
+    var p = t orelse return null;
+    p.passed = how;
+    return p;
 }
 
 /// The consuming context of the branching `node`, if any.
 pub fn takeTail(self: *Checker, node: Sexp) ?Tail {
-    const t = self.tail orelse return null;
+    var t = self.tail orelse return null;
     if (t.node != node.list.id) return null;
     self.tail = null;
+    // What `node` gives is its parts' tails, which move out.
+    t.passed = .no;
     return t;
 }
 
@@ -664,7 +677,8 @@ pub fn walkTailPartE(self: *Checker, e: lowered.Expr, t: ?Tail) Error!Value {
 /// declares, which `t.sink` could not check, or one the function
 /// returns, moves out, as `<x` would. A match payload named there
 /// moves out of its scrutinee, which the check before the walk could
-/// not see (the name is bound in the arm).
+/// not see (the name is bound in the arm). One a `??` or the like passes
+/// through (`Tail.passed`) stays bound, so an owner there is reported.
 pub fn consumeTailName(self: *Checker, node: Sexp, t: Tail) Error!void {
     const sink = t.sink;
     const ctx = self.sema;
@@ -677,6 +691,16 @@ pub fn consumeTailName(self: *Checker, node: Sexp, t: Tail) Error!void {
     const v = self.vars.items[id];
     if (v.decl != ctx.symbols.items[sym].decl_pos) return;
     if (!self.flowLive(id)) return;
+    if (t.passed != .no) {
+        // `sink`'s check found no var for a name the value declares.
+        if (id < t.vars) return;
+        const saved = self.copy_reads;
+        defer self.copy_reads = saved;
+        self.copy_reads = t.reads;
+        self.inner_name = t.passed;
+        defer self.inner_name = .no;
+        return rules.checkNoImplicitCopy(self, node, sink, false);
+    }
     if (!v.payload_view) {
         if ((sink == .ret or id >= t.vars) and !v.closure and !v.capture_resource) {
             if (leavesAsWriteView(self, v, node, if (sink == .ret) self.func.ret_ty else null)) {
@@ -2637,9 +2661,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     }
     // Every handle to a Cell, Signal, or channel reaches what it
     // holds, so what goes in (`Cell(v)`, `set`, `swap`, `subscribe`,
-    // `send`) may not hold a view. Of an arm of `task.select`, a send
-    // arm's value goes into its channel as `send`'s does, and its
-    // function and a receive arm's go to the select, which calls them.
+    // `send`) may not hold a view. Of the arms of `task.select`, only a
+    // send's puts a value in its channel, as `send` does.
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
     const into = if (arm != null and arm.? != .send)
         null
@@ -2871,9 +2894,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             return .{};
         };
         generic.taintGeneric(self, types.exprType(self, node), if (field_call) from_args else result);
-        // An arm of `task.select` views until the select returns,
-        // which runs the arm it commits after making every arm (the
-        // arm's storage lives for the select): the select ends them.
+        // An arm of `task.select` views until the select returns, which
+        // makes every arm before it waits (the arm's storage lives for
+        // the select): the select ends them.
         if (arm == null) self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
         return .{};
     }
@@ -3522,7 +3545,12 @@ pub fn inCellList(self: *const Checker, target: Sexp) bool {
 /// `e!` / `e?`: on failure or `none`, control leaves for the caller.
 pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
     const node = ex.node;
-    const v = try walkE(self, lowered.operand(self, ex, 0));
+    const t = takeTail(self, node);
+    const ty = types.exprType(self, node);
+    // `m?` copies out the value inside `m`, which matters only where that
+    // value owns or holds a write view (`checkNoImplicitCopy`).
+    const copies = node.isKind(.propagate_none) and types.owningKind(self, ty) == null and !types.carriesWriteView(self, ty);
+    const v = try walkTailPartE(self, lowered.operand(self, ex, 0), if (copies) null else passedOn(t, .propagated));
     if (self.reachable) {
         const at = self.point;
         defer self.point = at;
@@ -3548,7 +3576,7 @@ pub fn walkCatch(self: *Checker, ex: lowered.Expr) Error!Value {
     const node = ex.node;
     const t = takeTail(self, node);
     const from = self.temps.items.len;
-    const v1 = try walkPayloadHolder(self, node, lowered.operand(self, ex, 0));
+    const v1 = try walkPayloadHolder(self, node, lowered.operand(self, ex, 0), t);
     const carried = Carried.of(self, v1, from);
     const handler = ir.Catch.handler(node);
     try holdPartTemps(self, handler);
@@ -3606,7 +3634,7 @@ pub fn walkNullish(self: *Checker, ex: lowered.Expr) Error!Value {
     const node = ex.node;
     const t = takeTail(self, node);
     const from = self.temps.items.len;
-    const v1 = try walkPayloadHolder(self, node, lowered.operand(self, ex, 0));
+    const v1 = try walkPayloadHolder(self, node, lowered.operand(self, ex, 0), t);
     return self.valueUnion(v1, try walkMayRun(self, lowered.operand(self, ex, 1), t, ex, Carried.of(self, v1, from)));
 }
 
