@@ -1,8 +1,11 @@
 # Safety advisory: a temporary's `drop` body can read memory that is no longer valid
 
-**Published:** 2026-12-22. **Affects:** Rig 0.3.0 (the oldest tested) through 0.7.7. **Fixed
+**Published:** 2026-12-22. **Affects:** every release tested, Rig 0.3.0 through 0.7.7. **Fixed
 in:** 0.7.8. **Severity:** memory safety. An accepted program can read memory
 that is no longer valid.
+
+Tested: 0.3.0, 0.6.0, and 0.7.0 through 0.7.7. 0.4 and 0.5 were not tested;
+assume they are affected too.
 
 ## What is wrong
 
@@ -76,11 +79,15 @@ Until then, write those forms yourself.
 ## How it was found
 
 By reviewing a change to how the compiler orders temporaries, with the sanitizer on.
-More than 9,000 generated programs then covered the parts, statements, and
-holders. Each accepted one ran with the sanitizer on, and its `drop` bodies
-check the values they read. The reference ownership
-checker rejected all but one form (the names a part binds), and was corrected
-for that one.
+19,609 generated programs then covered the parts, statements, and holders.
+The fixed compiler rejects 9,014 of them, and accepts 10,595. Every accepted
+one was run with the sanitizer on, and none had a fault; one, which loops
+forever by its own logic, was stopped after 300 seconds. For 8,221 of them the
+values were checked too, by a check in the `drop` body or in the text it
+printed, and none was wrong. The other 2,374 only ran. The reference ownership
+checker missed one form (the names a part binds), and was corrected for that
+one. It still accepts two chained forms that the compiler rejects: a field read
+through a view that a method returns, and a method's view of a branching value.
 
 A clean sanitizer run is evidence of successful execution under the
 conditions tested. It is never proof of memory safety.

@@ -677,6 +677,29 @@ The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
 
+## What a temporary views lasts until its `drop` body runs (0.7.8)
+
+A value made within a statement is dropped where the statement ends, and
+its `drop` body may read what it views. Two places where that was not
+checked now are: a part of a statement that runs only sometimes (the
+right side of `and`, `or`, or `??`, a value of a one-line `if`, a one-line
+`catch` handler), and the last value of a function or a closure. The
+error names the value that goes too soon. Bind that value to a name
+first, or write the part as an indented block and bind the holder in it:
+
+| 0.7.7 | 0.7.8 |
+|---|---|
+| `print(yes(k) and !mkh().keep(?mk(1).t) > 0)` | `m = mk(1)`, then `print(yes(k) and !mkh().keep(?m.t) > 0)` |
+| `print(!mkh().keep(?v.t) if first() as v else 0)` | `n = if first() as v`, with `h = mkh()` and `!h.keep(?v.t)` in it, `else` with `0`, then `print(n)` |
+
+Only a value whose `drop` body reads a view it holds is affected. Each
+such program could read memory that was no longer valid
+([advisory](advisories/2026-12-22-branch-temporary.md)), but for one
+kind: where a `defer` or `errdefer` changes what such a value views and
+the statement leaves the function, the program was safe and is rejected
+too. Bind the value to a name in a statement before. Nothing in std,
+the examples, bench, or Trig used one.
+
 ## `task.select` takes named arms alone (0.7.7)
 
 An arm that gives a function, a closure, a closure's view, or a

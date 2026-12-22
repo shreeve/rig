@@ -29,14 +29,24 @@ previous agents' private notes: what was decided is in this repository.
    never proof of memory safety**, and a soundness bug goes above every
    feature and speed item, with a public advisory naming the affected
    releases and a checked workaround.
-4. Start on **[the first item](#next-in-order-078)** of 0.7.8.
+4. Start on **[the first item](#next-in-order-079)** of 0.7.9.
 
-## State (with v0.7.7 tagged)
+## State (with v0.7.8 tagged)
 
-- **Release:** `v0.7.7` ([notes](docs/releases/v0.7.7.md)), tagged on the
+- **Release:** `v0.7.8` ([notes](docs/releases/v0.7.8.md)), tagged on the
   merge of its release commit, on which every release gate ran
-  (`tools/release-gates`). `v0.7.6` and `v0.7.5` are the merges of their
+  (`tools/release-gates`). `v0.7.7`, `v0.7.6` and `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
+- **0.7.8 holds** ([CHANGELOG](CHANGELOG.md)): two memory-safety holes
+  closed, both in every release tested, 0.3.0 through 0.7.7
+  ([advisory](docs/advisories/2026-12-22-branch-temporary.md)); `?` and
+  `+` before a block (#1632); the reference checker's gaps (#1646); a generic that names a
+  `Signal[T]` states `T: Copy` (#1636); `Float(x)` of a BigInt place
+  counts right (#1637); error messages (#1638, #1641); the undo of a
+  spread `+` (#1639); option groups and spreads in a method written
+  outside its type (#1644); scheduler and exit tests that hold under
+  load (#1634, #1645); `rule-off` for programs only the new release has
+  (#1647); and four compiler builds at once on burst (#1643).
 - **0.7.7 holds** ([CHANGELOG](CHANGELOG.md)): `RIG_PROJECTION=0` gone
   (only a self-check build keeps the off mode, for `tools/emit-equal`);
   `task.select`'s closure arms gone; three memory-safety fixes
@@ -61,13 +71,9 @@ previous agents' private notes: what was decided is in this repository.
   panic-trace memo (#1617); the runner's shared `rig:unit` job (#1615);
   and the reference checker's 0.7.5 blind spots closed (#1560-#1573,
   #1578).
-- **0.7.7 is a small release** (the owner, 2026-12-22): the rest of its
-  plan moved to 0.7.8, below. The open
-  [ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
-  boxes stay open there.
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
-  it, Trig was pinned to v0.7.6's 775175486. Its one g25 body
+  it, Trig was pinned to v0.7.7's f63233c14. Its one g25 body
   (`breadth_first_search_parallel_ex`) already names `neighbors` in its
   `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
@@ -82,42 +88,39 @@ previous agents' private notes: what was decided is in this repository.
 
 Every branch is pushed to GitHub. The release cleanup
 ([release.md](docs/internals/process/release.md) section 6) deletes the
-merged ones. What is left is 0.7.8 work:
+merged ones. What is left is 0.7.9 work:
 
 | Branch | PR | State |
 |---|---|---|
-| `prop-c` | none | Block sigils: tests, grammar and oracle done; the checker side not started. |
-| `block-marks` | #1632 draft | Block sigils, the compiler's checker side, continuing `prop-c`; paused. |
-| `sched-watch-test` | #1634 draft | A scheduler unit test that fails under heavy load; needs a check that isn't wall time. |
 | `core-loop-ref` | none | The reference checker accepts a loop over a `?` of a made value that copies (ACCEPTANCE §7, last box). |
 | `debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
-| `bind-first` | #1595 draft | Bind-first hints. Changes requested: a hint must never suggest code that is rejected **or behaves differently**. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
-## Next, in order: 0.7.8
+## Next, in order: 0.7.9
 
-0.7.8 is the last 0.7.x release ([ROADMAP.md](docs/ROADMAP.md)); 0.8.0,
-the standard library only, follows it.
+0.7.9 finishes 0.7.x's language work ([ROADMAP.md](docs/ROADMAP.md));
+0.8.0, the standard library only, follows it.
 
-1. **The block sigils** (`prop-c`, `block-marks`): `?if`, `?match`,
-   `?loop`, `+if`, `+match`, `+loop`.
-2. **Error messages:** ACCEPTANCE §8's open rows, the wrong messages
-   #1622 pinned, and `bind-first`.
-3. **The checker rewrites a program, then undoes it** (ROADMAP debt
-   item 1): make undo restore everything, or stop rewriting.
+1. **Bounds on one method**, being tried: a spike first, then the owner
+   decides from its result.
+2. **The loop case** (`core-loop-ref`, #1635): the compiler, CORE, and the
+   reference checker agree on a loop over a `?` of a value its header
+   makes. A panel and the owner decide CORE's sentence first.
+3. **Deferred code and temporaries:** the compiler checks a `defer` with
+   the temporaries of the statement that leaves still held, so it rejects
+   some safe programs (`test/oracle/differences`).
 4. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-5. **The loop case** (`core-loop-ref`): the compiler, CORE, and the
-   reference checker agree on a loop over a `?` of a value its header
-   makes.
-6. **The allocator's settings and the dead variables** (debt items 3 and
-   6), which need not hold the tag.
-7. **Smaller:** `Float(x)` of a BigInt place counts one operation too many
-   (its `.allow` line in `test/cli/projection_emit.allow` goes with the
-   fix); the `check` bench guard's baseline, taken on the old Mac;
-   whether a release should gate the Trig that ships (one unit, PGO, and
-   BOLT), which no gate builds; and a list of expected differences for
-   the release's Examples check, which the owner sees first.
+5. **The allocator's settings and the dead variables** (ROADMAP debt
+   items 3 and 6), which need not hold the tag.
+6. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
+   Trig's checker driver as one unit or 32, and a test of the Trig that
+   ships (one unit, PGO, and BOLT), which no gate builds; and a list of
+   expected differences for the release's Examples check, which the owner
+   sees first.
+7. **Check cost:** 0.7.8 checks Trig with 0.26% more instructions, which the
+   owner accepted; bring it back under 0.15%
+   ([slow-rows.md](docs/internals/slow-rows.md), row 11).
 8. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
@@ -133,9 +136,9 @@ git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # the PRs above
-git describe --tags origin/main        # v0.7.7-N-g... (v0.7.7 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.7 are merges of their release commits
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.7"
+git describe --tags origin/main        # v0.7.8-N-g... (v0.7.8 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.8 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.8"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN

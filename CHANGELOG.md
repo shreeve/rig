@@ -18,10 +18,19 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased (0.7.8)
+## v0.7.8 (2026-12-22)
+
+> **Safety release.** 0.7.8 closes two memory-safety holes, in every release
+> tested, 0.3.0 through 0.7.7 (0.4 and 0.5 were not tested). In each, a temporary's `drop` body reads a view
+> after what it views has gone: a temporary made in a part of a statement that
+> runs only sometimes, and one in the last value of a function or a closure
+> ([advisory](docs/advisories/2026-12-22-branch-temporary.md)).
+
+The summary is in [docs/releases/v0.7.8.md](docs/releases/v0.7.8.md).
 
 ### Breaking
 
+- **A temporary whose `drop` body reads a view after what it views has gone** is rejected in the two places the advisory names, the first entry under "Fixed" below. So are some safe programs, where such a temporary is made in a part that runs only sometimes, the statement leaves the function, and a `defer` or `errdefer` changes what is viewed: bind the value to a name in a statement before ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A generic that names or makes a `Signal[T]` states `T: Copy`**, unless its surroundings already establish it: another type in its signature or fields that has the bound, or a condition that tests `$plain(T)`. A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. The bound is the whole type's, even where a single method names the Signal; a function beside the type keeps it off. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 
 ### Added

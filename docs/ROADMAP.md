@@ -28,24 +28,26 @@ change, so that a program migrates once for each:
   rule-off mode is out of every build a user runs (debt item 5 below),
   the closure arms of `task.select` are gone, three memory-safety bugs
   are fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
-- **0.7.8, the last 0.7.x release** (owner, 2026-12-22: what 0.7.7 did
-  not carry). The block sigils, `?if`/`?match`/`?loop` and
-  `+if`/`+match`/`+loop` (branches `prop-c` and `block-marks`); the
-  error-message cleanup ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md)
-  §8's open boxes, #1595); the checker's rewriting and undoing (item 1);
-  the reference checker's generic abstentions; the generic loop over a
-  `?` of a value its header makes, where the compiler accepts what CORE
-  rejects (ACCEPTANCE §7, last box); the allocator's settings
-  (item 3) and the dead variables (item 6), which need not hold its tag;
-  and the operation count of `Float(x)` on a BigInt place, one too high
-  (`test/cli/projection_emit.allow`). The debt items were named on
-  2026-12-17 (the seventh on 2026-12-19), each fixed or decided before
-  0.9's freeze:
+- **0.7.8, safety and the block marks: done** (owner, 2026-12-22: what
+  0.7.7 did not carry). Two memory-safety holes closed, with their
+  [advisory](advisories/2026-12-22-branch-temporary.md); `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop`; clearer
+  error messages; a generic that names a `Signal[T]` states `T: Copy`;
+  and debt item 1 ([release notes](releases/v0.7.8.md)).
+- **0.7.9, the last of the language work** (owner, 2026-12-22: all of it
+  finishes in 0.7.x). A bound on one method is being tried; the reference
+  checker's generic abstentions; and the generic loop over a `?` of a
+  value its header makes, where the compiler accepts what CORE rejects
+  (ACCEPTANCE §7, last box). The allocator's settings (item 3) and the
+  dead variables (item 6) need not hold its tag. The debt items were
+  named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
+  before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
      reset several caches (`arg_types`, the closure memo, the
      fallbacks); 0.7.5 fixed the loop-chain case (#1547). Make undo
      provably restore everything, or stop rewriting during a check.
+     **Done in 0.7.8** for a `+` over a join (#1639): a self-check build
+     proves the undo restored the statement.
   2. Test expectations changed to match the checker: #1537 changed
      the generator's verdicts on 16 cases, citing CORE §5. Review each
      such change against CORE, and keep the reference checker's gaps
