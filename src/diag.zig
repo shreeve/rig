@@ -412,13 +412,6 @@ test "writeExcerpt: a long line is cut around the position" {
 /// for a write view, `<` to take it) where nothing is written on it.
 pub const Bind = struct { pos: u32, text: []const u8, sigil: u8 = '?', ty: []const u8 = "" };
 
-/// The fix that binds the temporary `temp`, written at `pos`, to a name
-/// first, for a message to end with: ": `t = TEMP`, then `LINE`", LINE
-/// its statement's line with the name in its place (`boundEach`).
-pub fn boundFirst(a: std.mem.Allocator, source: []const u8, pos: u32, temp: []const u8, sigil: u8) ![]const u8 {
-    return boundEach(a, source, &.{.{ .pos = pos, .text = temp, .sigil = sigil }});
-}
-
 /// The fix that binds each of `binds` to a name first: the first is the
 /// temporary its statement's line holds, each next one a temporary
 /// written inside the one before it, which is bound first (`t1 =
@@ -517,17 +510,6 @@ fn namesWord(source: []const u8, w: []const u8) bool {
                 i += 1;
             },
         }
-    }
-    return false;
-}
-
-/// Whether `source` holds `w` as a word.
-pub fn usesWord(source: []const u8, w: []const u8) bool {
-    var i: usize = 0;
-    while (std.mem.findPos(u8, source, i, w)) |j| : (i = j + 1) {
-        const left = j == 0 or !isWordByte(source[j - 1]);
-        const right = j + w.len >= source.len or !isWordByte(source[j + w.len]);
-        if (left and right) return true;
     }
     return false;
 }

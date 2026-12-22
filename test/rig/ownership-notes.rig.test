@@ -1070,6 +1070,291 @@ test "notes bind first none in deferred code fixed", "body\na"
       print(String(" a ").trim())
     print("body")
 
+fail "notes bind first none in a for after a call that runs before it", /^a loop over a List of `D` walks a List that a name holds, or a field or element of one; bind `mk\(1\)` to a name first$/, errors: 1
+  # Bound first, `mk(1)` would run before `say(2)`: only the temporary is
+  # named, and the binding is left to the reader.
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  for x in of(say(2), ?mk(1))
+    print(x.n)
+
+test "notes bind first none in a for after a call that runs before it fixed", '''
+  say 2
+  mk 1
+  of 2
+  1
+  drop 1
+'''
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  n = say(2)
+  t = mk(1)
+  for x in of(n, ?t)
+    print(x.n)
+
+fail "notes bind first none in a for before a name an earlier argument reads", /^a loop over a List of `D` walks a List that a name holds, or a field or element of one; bind `mki\(!n\)` to a name first$/, errors: 1
+  # `n` is read before `mki(!n)` changes it: bound first, `of` gets 1.
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  n = 0
+  for x in of(n, ?mki(!n))
+    print(x.n)
+  print(n)
+
+test "notes bind first none in a for before a name an earlier argument reads fixed", '''
+  mk 1
+  of 0
+  1
+  1
+  drop 1
+'''
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  n = 0
+  was = n
+  t = mki(!n)
+  for x in of(was, ?t)
+    print(x.n)
+  print(n)
+
+fail "notes bind first none in a for in deferred code", /^a loop over a List of `D` walks a List that a name holds, or a field or element of one; bind `mk\(1\)` to a name first$/, errors: 1
+  # A name deferred code binds and views is rejected there today.
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  defer
+    for x in mk(1).items
+      print(x.n)
+  print("body")
+
+test "notes bind first none in a for in deferred code fixed", '''
+  mk 1
+  body
+  1
+  drop 1
+'''
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    items: List[D]
+
+  fun mk(n: Int) -> W
+    print("mk", n)
+    W(items: [D(n: n)])
+
+  fun mki(n: !Int) -> W
+    n += 1
+    mk(n)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun of(n: Int, w: ?W) -> ?List[D]
+    print("of", n)
+    ?w.items
+
+  t = mk(1)
+  defer
+    for x in ?t.items
+      print(x.n)
+  print("body")
+
+fail "notes bind first none in a for of two names over a view of a second temporary", /^a `for` over a Map walks one a name holds: bind `qv\(say\(2\), \?qq\(1\)\)` to a name first$/, errors: 1
+  # What `qv` gives views `qq(1)`, which runs after `say(2)`: neither is
+  # bound on a line of its own without the other.
+  obj Q
+    m: Map[Int, Int]
+
+  fun qq(n: Int) -> Q
+    print("qq", n)
+    m = Map[Int, Int]()
+    !m.put(n, n)
+    Q(m: <m)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun qv(n: Int, q: ?Q) -> ?Map[Int, Int]
+    ?q.m
+
+  for k, v in qv(say(2), ?qq(1))
+    print(k, v)
+
+test "notes bind first none in a for of two names over a view of a second temporary fixed", '''
+  say 2
+  qq 1
+  1 1
+'''
+  obj Q
+    m: Map[Int, Int]
+
+  fun qq(n: Int) -> Q
+    print("qq", n)
+    m = Map[Int, Int]()
+    !m.put(n, n)
+    Q(m: <m)
+
+  fun say(n: Int) -> Int
+    print("say", n)
+    n
+
+  fun qv(n: Int, q: ?Q) -> ?Map[Int, Int]
+    ?q.m
+
+  n = say(2)
+  t = qq(1)
+  for k, v in ?qv(n, ?t)
+    print(k, v)
+
+fail "notes bind first beside a write view and a function named twice", "8:12: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `!v.push(tail(tail(?t)))`", errors: 1
+  # Neither `!v` nor the name `tail` runs anything the binding would pass.
+  fun mk(n: Int) -> String
+    print("mk", n)
+    String("a text long enough to live on the heap ", n)
+
+  fun tail(s: ?String) -> ?String
+    ?s[1..]
+
+  v: List[?String] = List()
+  !v.push(tail(tail(?mk(1))))
+  print(v)
+
+test "notes bind first beside a write view and a function named twice fixed", '''
+  mk 1
+  ["text long enough to live on the heap 1"]
+'''
+  fun mk(n: Int) -> String
+    print("mk", n)
+    String("a text long enough to live on the heap ", n)
+
+  fun tail(s: ?String) -> ?String
+    ?s[1..]
+
+  t = mk(1)
+  v: List[?String] = List()
+  !v.push(tail(tail(?t)))
+  print(v)
+
 fail "notes bind first after a name an earlier argument is", "bind the value to a name first: `t = noisy()`, then `r = both(a, ?t.trim())`", errors: 1
   fun noisy() -> String
     print("made")

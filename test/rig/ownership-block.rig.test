@@ -551,7 +551,333 @@ test "a raw block's name moves out of a branch that is a value", '''
   if ?h as r
     print(r.n, "none" if held(false) == none else "some")
 
-fail "propagating a field or element that owns", "9:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to take it out (leaving `none`), `+b.o` to clone it, or `?b.o` to view it", "10:7: `xs[0]` owns a `String?`, which can't be copied by `=`: write `(<xs[0])` to take it out (leaving `none`), `+xs[0]` to clone it, or `?xs[0]` to view it", "12:3: `b.o` owns a `String?`, which can't be copied out by `return`: write `(<b.o)` to take it out (leaving `none`) or `+b.o` to clone it", "15:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to move it out, `+b.o` to clone it, or `?b.o` to view it", errors: 4
+test "a raw block's owner moves out of a branch once", '''
+  got a
+  got c
+  got d
+  in outer
+  got f
+  in outer
+  drop f
+  got g
+  made p
+  drop p
+  got q
+  deferred
+  got h
+  drop h
+  drop q
+  drop g
+  drop f
+  drop d
+  drop c
+  drop a
+'''
+  # An owner, an optional owner, one of a nested `raw` block, one marked
+  # `<` from outside it, and one whose block drops another or defers: each
+  # value is dropped once, by what the branch gives it to.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun owner(c: Bool) -> R
+    y = if c
+      raw
+        r = mk("a")
+        r
+    else
+      mk("b")
+    <y
+
+  fun opt(c: Bool) -> R?
+    y = if c
+      raw
+        r: R? = mk("c")
+        r
+    else
+      none
+    <y
+
+  fun nested(c: Bool) -> R
+    y = if c
+      raw
+        raw
+          r = mk("d")
+          r
+    else
+      mk("e")
+    <y
+
+  fun outer(c: Bool) -> R
+    r = mk("f")
+    y = if c
+      raw
+        <r
+    else
+      mk("g")
+    print("in outer")
+    <y
+
+  fun two(c: Bool) -> R
+    y = if c
+      raw
+        p = mk("p")
+        q = mk("q")
+        print("made", p.n)
+        q
+    else
+      mk("e")
+    <y
+
+  fun deferred(c: Bool) -> R
+    y = if c
+      raw
+        r = mk("h")
+        defer print("deferred")
+        r
+    else
+      mk("i")
+    <y
+
+  sub main()
+    a = owner(true)
+    print("got", a.n)
+    b = opt(true)
+    if ?b as v
+      print("got", v.n)
+    c = nested(true)
+    print("got", c.n)
+    d = outer(true)
+    print("got", d.n)
+    d2 = outer(false)
+    print("got", d2.n)
+    e = two(true)
+    print("got", e.n)
+    f = deferred(true)
+    print("got", f.n)
+
+test "a raw block's value that holds a view moves out of a branch", '''
+  viewed n
+  lit m
+'''
+  # The view is of the caller's String, which outlives the value.
+  obj V
+    s: ?String
+    n: String
+
+  fun hold(t: ?String, c: Bool) -> V from t
+    y = if c
+      raw
+        v = V(s: t, n: String("n"))
+        v
+    else
+      V(s: "lit", n: String("m"))
+    <y
+
+  sub main()
+    t = String("viewed")
+    v = hold(?t, true)
+    print(v.s, v.n)
+    w = hold(?t, false)
+    print(w.s, w.n)
+
+test "a raw block's owner left of a fallback moves out of a branch", '''
+  got a
+  got b
+  drop b
+  drop a
+'''
+  # A `raw` block is no operand of `??`: the `??` is written inside it.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool, have: Bool) -> R
+    y = if c
+      raw
+        o: R? = mk("a") if have else none
+        (<o) ?? mk("b")
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true, true)
+    print("got", x.n)
+    y = f(true, false)
+    print("got", y.n)
+
+test "a raw block's owner moves out of a branch inside it", '''
+  drop else
+  got then
+  drop then
+  got else
+  drop else
+  drop then
+'''
+  # The name the inner branch does not give is dropped with the block.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool, d: Bool) -> R
+    y = if c
+      raw
+        r = mk("then")
+        s = mk("else")
+        if d
+          r
+        else
+          s
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true, true)
+    print("got", x.n)
+    y = f(true, false)
+    print("got", y.n)
+
+test "a raw block's owner moves out of an arm inside it", '''
+  got arm
+  got other
+  drop other
+  drop arm
+'''
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(n: Int) -> R
+    y = match n
+      0 =>
+        raw
+          r = mk("arm")
+          match n
+            0 => r
+            _ => mk("no")
+      _ => mk("other")
+    <y
+
+  sub main()
+    x = f(0)
+    print("got", x.n)
+    y = f(1)
+    print("got", y.n)
+
+test "a raw block's owner moves out, or is dropped by an early exit", '''
+  before
+  got before
+  drop made
+  got caught
+  drop caught
+  drop before
+'''
+  # `mke(false)!` leaves before the tail: the owner is dropped there.
+  obj R
+    n: String
+
+    drop(!@)
+      print("drop", @n)
+
+  error E
+    bad
+
+  fun mk(s: ?String) -> R
+    R(n: String(s))
+
+  fun mke(ok: Bool) -> R!
+    return E.bad if not ok
+    mk("made")
+
+  fun f(c: Bool) -> R
+    y = if c
+      a = mk("before")
+      raw
+        print(a.n)
+        a
+    else
+      mk("z")
+    <y
+
+  fun g(c: Bool) -> R!
+    y = if c
+      raw
+        r = mke(true)!
+        _ = mke(false)!
+        r
+    else
+      mk("z")
+    <y
+
+  sub main()
+    x = f(true)
+    print("got", x.n)
+    z = g(true) catch mk("caught")
+    print("got", z.n)
+
+fail "a raw block's value that views the block's own name", "`t` does not live long enough", errors: 1
+  obj V
+    s: ?String
+    n: String
+
+  fun hold(c: Bool) -> V
+    y = if c
+      raw
+        t = String("gone")
+        v = V(s: ?t, n: String("n"))
+        v
+    else
+      V(s: "lit", n: String("m"))
+    <y
+
+  sub main()
+    v = hold(true)
+    print(v.s, v.n)
+
+fail "propagating a field or element that owns", "7:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to take it out (leaving `none`), `+b.o` to clone it, or `?b.o` to view it", "8:7: `xs[0]` owns a `String?`, which can't be copied by `=`: write `(<xs[0])` to take it out (leaving `none`), `+xs[0]` to clone it, or `?xs[0]` to view it", "10:3: `b.o` owns a `String?`, which can't be copied out by `return`: write `(<b.o)` to take it out (leaving `none`) or `+b.o` to clone it", "13:7: `b.o` owns a `String?`, which can't be copied by `=`: write `(<b.o)` to move it out, `+b.o` to clone it, or `?b.o` to view it", errors: 4
   # `<b.o?` would move what `b.o?` gives, which is no place: the move is
   # in parentheses, as a name's is.
   obj B

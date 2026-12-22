@@ -8,6 +8,7 @@ const lowering = @import("../lower.zig");
 const sema = @import("../sema.zig");
 const diag = @import("../diag.zig");
 const fixits = @import("../fixits.zig");
+const hoist = @import("../hoist.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
 const TypeId = sema.TypeId;
@@ -581,7 +582,7 @@ pub fn reportShortLived(self: *Checker, l: Loan, holder: ?VarId, drop: ?struct {
     if (root.arm_of.len > 0) return reportArmView(self, l);
     if (root.call_held) return reportCallHeld(self, l, holder);
     if (root.kind == .hidden and root.name.len > 0) return reportTempOutlived(self, l, holder);
-    if (std.mem.eql(u8, root.name, rig.hiddenChainName())) if (madeAt(self, self.cur_stmt, l.pos) orelse madeAt(self, self.fn_body, l.pos)) |made| {
+    if (std.mem.eql(u8, root.name, rig.hiddenChainName())) if (hoist.madeAt(self.sema, self.cur_stmt, l.pos) orelse hoist.madeAt(self.sema, self.fn_body, l.pos)) |made| {
         // The binding a chain holds its source in is no name the
         // program wrote: say what it holds, the value the chain makes.
         const text = spanText(self, made);
@@ -716,14 +717,6 @@ fn walkerOf(self: *const Checker, holder: ?VarId) ?[]const u8 {
     return if (std.mem.eql(u8, name, rig.hiddenChainName())) "chain" else null;
 }
 
-/// The innermost call in `node` that starts at `pos`: `mkl()` in
-/// `mkl().find(f)`.
-fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
-    if (node != .list) return null;
-    for (node.items()) |c| if (madeAt(self, c, pos)) |found| return found;
-    return if (node.isKind(.call) and startOf(self, node) == pos) node else null;
-}
-
 /// `: `t = mk()`, then `for l in ?t.lines()``: the line at `pos`, where
 /// temporary `temp` is written, with a name in its place, viewed as
 /// `kind` views it; each value made inside it that it views is bound
@@ -731,17 +724,8 @@ fn madeAt(self: *const Checker, node: Sexp, pos: u32) ?Sexp {
 /// view of a temporary (`diag.boundEach`). Nothing for a statement of
 /// several lines.
 pub fn boundFirst(self: *Checker, pos: u32, kind: state.LoanKind, temp: []const u8, ty: ?sema.TypeId) Error![]const u8 {
-    var binds: [4]diag.Bind = undefined;
     const shown = if (ty) |t| try sema.formatTypeIn(self.sema, self.arena(), t) else "";
-    binds[0] = .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?', .ty = shown };
-    var n: usize = 1;
-    var made = madeAt(self, self.cur_stmt, pos);
-    while (n < binds.len) : (n += 1) {
-        const inner = viewedMade(self, made orelse break) orelse break;
-        binds[n] = .{ .pos = startOf(self, inner), .text = spanText(self, inner) };
-        made = inner;
-    }
-    return diag.boundEach(self.arena(), self.source, binds[0..n]);
+    return hoist.boundFirst(self.sema, self.arena(), self.cur_stmt, .{ .pos = pos, .text = temp, .sigil = if (kind == .write) '!' else '?', .ty = shown });
 }
 
 /// The end of a bind-first error: `clause`, then the binding of
@@ -765,7 +749,10 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
     // which holds the temporary.
     const site = bindSite(self, l, at, len) orelse return "";
     const found = site.found;
-    if (!hoistable(self, found.stmt, site.at, site.at + site.len)) return "";
+    // Held by a temporary made before it, it is dropped too early because
+    // it is made second: making it first is the fix.
+    const held = if (holder) |h| self.isStmtTemp(h) and self.vars.items[h].name.len > 0 else false;
+    if (!hoist.hoistable(self.sema, found.stmt, site.at, site.at + site.len, held)) return "";
     // A statement whose value is taken may give the view past a name
     // bound in its block.
     if (found.taken) return "";
@@ -833,12 +820,12 @@ pub fn finishBinds(self: *Checker) Error!void {
         }
         // The function's last statement gives its value back.
         const stmts = b.body.items();
-        if (b.gives and stmts.len > 1 and mentions(self, stmts[stmts.len - 1], names.items)) leaves = true;
+        if (b.gives and stmts.len > 1 and hoist.mentions(self.sema, stmts[stmts.len - 1], names.items)) leaves = true;
         const outside = leaves or for (names.items) |sym| {
             const at = self.sema.symbols.items[sym].decl_pos;
             if (!lowered(self, sym) and (at < b.lo or at >= b.hi)) break true;
         } else for (b.defers) |d| {
-            if (mentions(self, d, names.items)) break true;
+            if (hoist.mentions(self.sema, d, names.items)) break true;
         } else false;
         if (!outside) continue;
         for (self.diagnostics.items) |*d| if (d.message.ptr == b.message and d.message.len == b.len) {
@@ -856,14 +843,14 @@ pub fn finishBinds(self: *Checker) Error!void {
 fn spread(self: *Checker, node: Sexp, names: *std.ArrayList(SymbolId), leaves: *bool, gives: bool) Error!void {
     if (node != .list) return;
     if (node.isKind(.set)) {
-        if (mentions(self, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
+        if (hoist.mentions(self.sema, ir.Set.value(node), names.items)) try add(self, rootName(self, ir.Set.target(node)), names);
     } else if (node.isKind(.call) or node.isKind(.write)) {
-        if (mentions(self, node, names.items)) try written(self, node, names);
-    } else if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return") and gives) {
+        if (hoist.mentions(self.sema, node, names.items)) try written(self, node, names);
+    } else if (node.isKind(.@"break") and hoist.keyword(self.sema, node, "break") or node.isKind(.@"return") and hoist.keyword(self.sema, node, "return") and gives) {
         // A lowering's own `break` (a chain's) gives nothing out.
-        if (mentions(self, node, names.items)) leaves.* = true;
+        if (hoist.mentions(self.sema, node, names.items)) leaves.* = true;
     } else if (headerOf(node) != .nil) {
-        if (mentions(self, headerOf(node), names.items)) try declared(self, node, names);
+        if (hoist.mentions(self.sema, headerOf(node), names.items)) try declared(self, node, names);
     }
     for (node.items()) |c| try spread(self, c, names, leaves, gives);
 }
@@ -910,17 +897,6 @@ fn add(self: *Checker, sym: ?SymbolId, names: *std.ArrayList(SymbolId)) Error!vo
     if (std.mem.findScalar(SymbolId, names.items, s) == null) try names.append(self.arena(), s);
 }
 
-/// Whether `node` names one of `names`.
-fn mentions(self: *const Checker, node: Sexp, names: []const SymbolId) bool {
-    return switch (node) {
-        .src => if (self.sema.symbolOf(node)) |sym| std.mem.findScalar(SymbolId, names, sym) != null else false,
-        .list => for (node.items()) |c| {
-            if (mentions(self, c, names)) break true;
-        } else false,
-        else => false,
-    };
-}
-
 /// The name var `v` binds, when the function being walked declares it
 /// (not a parameter of a function a call walks into).
 fn ownName(self: *const Checker, v: Var) ?SymbolId {
@@ -940,64 +916,18 @@ fn lowered(self: *const Checker, sym: SymbolId) bool {
 
 /// Where a temporary is written (`at`, `len` bytes), and the statement
 /// a binding of it goes before.
-const Site = struct { at: u32, len: u32, found: Found };
+const Site = struct { at: u32, len: u32, found: hoist.Found };
 
 /// The site of the temporary of loan `l`, written at `at` (its var's
 /// declaration, or the value a chain makes) or where the view is made:
 /// the first that a statement starts the line of; null for neither.
 fn bindSite(self: *const Checker, l: Loan, at: u32, len: u32) ?Site {
     for ([_]u32{ at, l.pos }) |pos| {
-        const found = stmtAround(self, self.fn_body, pos, null, self.func.ret_may_view, false, .{});
-        if (found.stmt != .nil and lineStart(self.source, pos) == lineStart(self.source, startOf(self, found.stmt)))
+        const found = hoist.stmtAround(self.sema, self.fn_body, pos, null, self.func.ret_may_view, false, .{});
+        if (found.stmt != .nil and hoist.lineStart(self.source, pos) == hoist.lineStart(self.source, startOf(self, found.stmt)))
             return .{ .at = pos, .len = if (pos == at) len else @intCast(self.vars.items[l.root].name.len), .found = found };
     }
     return null;
-}
-
-/// A statement, the block it is of, and whether its value is taken (as
-/// its block's, where that block's value is).
-const Found = struct { stmt: Sexp = .nil, block: Sexp = .nil, taken: bool = false };
-
-/// The statement a binding of the value made at `pos` goes before: the
-/// innermost one in `node` around it that starts a line of a block
-/// written on lines of its own (not a postfix `if`'s, nor one after
-/// `else`), and its block; `best` for none. `owner` is the start of the
-/// line of the statement a block of `node` belongs to; `taken`, whether
-/// `node`'s value is (a function body's is when it returns one);
-/// `nested`, whether `node` is an item of a block.
-fn stmtAround(self: *const Checker, node: Sexp, pos: u32, owner: ?usize, taken: bool, nested: bool, best: Found) Found {
-    if (node != .list) return best;
-    // A block in a block is a lowering's (a `for` over a chain), of the
-    // statement it stands for.
-    const block = node.isKind(.block) and !nested;
-    const items = node.items();
-    for (items, 0..) |c, i| {
-        // Its source: a statement's keyword (`if`, `match`) and a
-        // literal's bracket are no leaves of it.
-        const sp = span(self, c);
-        if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
-        // A name deferred code binds and views is rejected there today
-        // (a false rejection): offer no binding in it.
-        if (c.isKind(.@"defer") or c.isKind(.@"errdefer")) return .{};
-        const lo = sp.start;
-        const line = lineStart(self.source, lo);
-        // A mark before it (`!w.push(x)`) is of it.
-        const starts = block and (owner == null or owner.? < line) and std.mem.trim(u8, self.source[line..lo], " \t!?<+*").len == 0;
-        // A block's last statement gives its value; a loop's body gives
-        // none, and a branch gives the value of what it is a branch of.
-        const branch = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.arm);
-        const loop = node.isKind(.@"while") or node.isKind(.@"for") or node.isKind(.loop);
-        const takes = if (block)
-            taken and i == items.len - 1
-        else if (loop and c.isKind(.block))
-            false
-        else if (branch and (c.isKind(.block) or c.isKind(.arm)))
-            taken
-        else
-            true;
-        return stmtAround(self, c, pos, if (block) owner else lineStart(self.source, startOf(self, node)), takes, node.isKind(.block), if (starts) .{ .stmt = c, .block = node, .taken = takes } else best);
-    }
-    return best;
 }
 
 /// The first var of the block a binding before `stmt` goes in: the
@@ -1012,85 +942,6 @@ fn stmtBlock(self: *const Checker, stmt: Sexp) u32 {
         return sc.start;
     }
     return 0;
-}
-
-/// Whether `node` is written with keyword `word` (after a `?` or `+`).
-fn keyword(self: *const Checker, node: Sexp, word: []const u8) bool {
-    const at = startOf(self, node);
-    if (at >= self.source.len) return false;
-    return std.mem.startsWith(u8, std.mem.trimStart(u8, self.source[at..], "?+"), word);
-}
-
-/// Whether the value made at `pos` (to `end`) in `node` is made each
-/// time `node` runs, once, before anything else may stop it: not in a
-/// `while`'s header (made each pass), a loop's or branch's body, a
-/// `match`'s arm, the right side of `and`, `or`, `??` or `catch`, or a
-/// closure, where a binding before the statement would run it when the
-/// statement does not, or once where it runs it again; nor in a value a
-/// `break` or `return` gives, which leaves the binding's block. And
-/// whether what runs before it in `node` is plain (`plain`), naming
-/// nothing it names, so making it first changes no order.
-fn hoistable(self: *const Checker, node: Sexp, pos: u32, end: u32) bool {
-    if (node != .list) return true;
-    const items = node.items();
-    for (items, 0..) |c, i| {
-        const sp = span(self, c);
-        if (sp.end <= sp.start or pos < sp.start or pos >= sp.end) continue;
-        // A chain's walk is lowered to a `while` no source writes: it
-        // runs the value it walks once.
-        if (node.isKind(.@"while") and keyword(self, node, "while") or node.isKind(.loop) and keyword(self, node, "loop") or node.isKind(.lambda)) return false;
-        // A value a `break` or `return` gives leaves the block.
-        if (node.isKind(.@"break") and keyword(self, node, "break") or node.isKind(.@"return") and keyword(self, node, "return")) return false;
-        const first: usize = if (node.isKind(.@"for")) 4 else 1;
-        const guards = node.isKind(.@"if") or node.isKind(.match) or node.isKind(.@"for") and keyword(self, node, "for") or
-            node.isKind(.@"and") or node.isKind(.@"or") or node.isKind(.@"??") or node.isKind(.@"catch");
-        if (guards and i != first) return false;
-        // What runs before it: an assignment's place (written after its
-        // value, so only plain), or the items before it (a call's callee
-        // and its earlier arguments, an operator's left side); a `for`'s
-        // names run nothing.
-        if (node.isKind(.set)) {
-            if (i == 4 and !plain(ir.Set.target(node))) return false;
-        } else if (!guards) for (items[1..i]) |b| {
-            if (!plain(b)) return false;
-            const sym = rootName(self, if (b.isKind(.kwarg)) ir.Kwarg.value(b) else b) orelse continue;
-            if (mentions(self, c, &[_]SymbolId{sym})) return false;
-        };
-        // The temporary itself (`a if c else b`) is bound whole.
-        if (sp.start == pos and sp.end <= end) return true;
-        return hoistable(self, c, pos, end);
-    }
-    return true;
-}
-
-/// Whether evaluating `node` does nothing and sees nothing a call made
-/// after it could change: a name, a literal, or a field path of one
-/// (`a.b`, `?a.b`); not a call, a `!` or `?` that may return, nor a
-/// write view.
-fn plain(node: Sexp) bool {
-    if (node != .list) return true;
-    const items = node.items();
-    if (node.isKind(.member) or node.isKind(.read) or node.isKind(.paren) or node.isKind(.neg)) return items.len > 1 and plain(items[1]);
-    if (node.isKind(.kwarg)) return items.len > 2 and plain(items[2]);
-    return node.isKind(.enum_lit) and items.len <= 2;
-}
-
-/// Where the line holding `pos` starts.
-fn lineStart(source: []const u8, pos: u32) usize {
-    return if (std.mem.findScalarLast(u8, source[0..@min(pos, source.len)], '\n')) |i| i + 1 else 0;
-}
-
-/// The value made in its statement that call `call` views through an
-/// argument its result carries (`String("a")` in `mk(?String("a"))`).
-fn viewedMade(self: *Checker, call: Sexp) ?Sexp {
-    if (!call.isKind(.call)) return null;
-    const params = self.sema.callParamsOf(call) orelse return null;
-    for (ir.Call.args(call), 0..) |arg, i| {
-        const x = if (arg.isKind(.kwarg)) ir.get(arg, .value) else arg;
-        if (!params.resultCarries(i) or !(x.isKind(.read) or x.isKind(.write))) continue;
-        if (sema.madeIn(self.sema, x)) |m| return m;
-    }
-    return null;
 }
 
 /// The join kept value `expr` is, or a field or element of one is

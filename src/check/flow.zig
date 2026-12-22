@@ -9,6 +9,7 @@ const sema = @import("../sema.zig");
 const lowering = @import("../lower.zig");
 const resolve = @import("../resolve.zig");
 const diag = @import("../diag.zig");
+const hoist = @import("../hoist.zig");
 const fixits = @import("../fixits.zig");
 const Sexp = parser.Sexp;
 const ir = parser.ir;
@@ -1078,15 +1079,21 @@ pub fn madeIteratorFix(self: *Checker, head: []const u8, shown: []const u8, sour
 
 /// A name, or fields from one: the places a loop over an iterator
 /// advances where they stand.
-/// `: `t = TEMP`, then `LINE``, the fix that binds `node`, written as
-/// `shown`, to a name first, the name in its place marked with `sigil`
-/// (`diag.boundFirst`).
-fn boundFirst(self: *Checker, node: Sexp, shown: []const u8, sigil: u8) Error![]const u8 {
-    return diag.boundFirst(self.ctx.arena.allocator(), self.ctx.source, self.startOf(node), shown, sigil);
-}
-
 pub fn isFieldPath(e: Sexp) bool {
     return e == .src or (e.isKind(.member) and isFieldPath(ir.Member.object(e)));
+}
+
+/// `: `t = TEMP`, then `LINE``, the fix that binds `node`, written as
+/// `shown` in a `for`'s header, to a name first, the name in its place
+/// marked with `sigil`. "" where the binding would change the order the
+/// header runs in, or would be deferred code's, which may not view a name
+/// it binds (`hoist.stmtAround`, `hoist.hoistable`).
+fn boundFirst(self: *Checker, node: Sexp, shown: []const u8, sigil: u8) Error![]const u8 {
+    const sp = self.ctx.span(node);
+    const stmt = hoist.stmtAround(self.ctx, self.tree, sp.start, null, false, false, .{}).stmt;
+    if (stmt == .nil or hoist.lineStart(self.ctx.source, sp.start) != hoist.lineStart(self.ctx.source, self.startOf(stmt))) return "";
+    if (!hoist.hoistable(self.ctx, stmt, sp.start, sp.end, false)) return "";
+    return hoist.boundFirst(self.ctx, self.ctx.arena.allocator(), stmt, .{ .pos = sp.start, .text = shown, .sigil = sigil });
 }
 
 /// Whether a `for` is a loop over an iterator `it`, which is the
