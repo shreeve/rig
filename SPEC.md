@@ -6821,6 +6821,7 @@ A block form takes the sigil before its keyword: `?if c`, `?match n`,
 `?loop`, and `?$out: loop` are the block with `?` on each leaf, and
 `+if c`, `+match n`, and `+loop` with `+` on each, a leaf of a nested
 block or of a `break` to the loop included. `<` and `!` go on each leaf.
+A labeled loop takes the sigil after `=` or `return` only.
 
 ```rig
 sub main()
