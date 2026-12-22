@@ -18977,13 +18977,50 @@ pub fn keptJoinText(ctx: *const SemContext, a: std.mem.Allocator, value: Sexp, a
         try fix.print(a, "`?{s}` to view it", .{shown});
         if (clones) try fix.print(a, " or `+{s}` to clone it", .{shown});
     } else {
-        // A block form takes the `?` on each leaf a name holds that is no
-        // view already: no `?` goes before `if` or `match` (PR C's).
-        try viewEachLeaf(ctx, a, join, owned, &fix);
-        if (clones) try cloneEachLeaf(ctx, a, join, &fix);
+        var each: std.ArrayList(u8) = .empty;
+        if (clones) try cloneEachLeaf(ctx, a, join, &each);
+        if (try takesBlockSigil(ctx, a, join)) {
+            // `?match r`, `+match r`: the sigil before the block.
+            try fix.print(a, "`?{s}` to view it", .{shown});
+            if (each.items.len > 0) try fix.print(a, " or `+{s}` to clone it", .{shown});
+        } else {
+            // Each leaf a name holds that is no view already takes its `?`.
+            try viewEachLeaf(ctx, a, join, owned, &fix);
+            try fix.appendSlice(a, each.items);
+        }
     }
     if (fix.items.len > 0) try msg.print(a, ": write {s}", .{fix.items});
     return msg.items;
+}
+
+/// Whether M1 offers block form `join` a sigil before it (`?match r`,
+/// `+if c`), the one that goes on each of its leaves. Not where its
+/// header has a written view (`match ?r`: the sigil goes on the owner
+/// leaves), nor where a leaf has a `!` or `<` of its own, nor a `catch`
+/// with a block handler, which takes none.
+fn takesBlockSigil(ctx: *const SemContext, a: std.mem.Allocator, join: Sexp) std.mem.Allocator.Error!bool {
+    switch (join.kind() orelse return false) {
+        .match => if (headerViews(ctx, join)) return false,
+        .@"if" => if (headerWritesView(ctx, ir.If.cond(join))) return false,
+        .@"while", .labeled => {},
+        else => return false,
+    }
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try yieldedLeaves(a, ctx.source, join, &leaves);
+    for (leaves.items) |leaf| if (leaf.isKind(.write) or leaf.isKind(.move)) return false;
+    return true;
+}
+
+/// Whether an `if` header writes a view it binds (`if ?o as x`).
+fn headerWritesView(ctx: *const SemContext, e: Sexp) bool {
+    if (e != .list) return false;
+    if (e.isKind(.read) or e.isKind(.write)) {
+        const c = ctx.source[ctx.span(e).start];
+        return c == '?' or c == '!';
+    }
+    if (e.isKind(.call) or e.isKind(.lambda)) return false;
+    for (e.items()) |c| if (headerWritesView(ctx, c)) return true;
+    return false;
 }
 
 /// Whether `list` holds `text`.

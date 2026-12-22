@@ -612,6 +612,7 @@ pub fn writeSlice(self: *Checker, slice: Sexp) Error!TypeId {
 /// (`rejectMadeParts`); the ownership checker decides the rest.
 pub fn synthMove(self: *Checker, e: Sexp) Error!TypeId {
     const operand = ir.Move.operand(e);
+    if (Projection.blockSigil(self, e)) return Projection.rejectBlockSigil(self, e);
     // A join one of whose leaves is a view gives no value `<` can take
     // (`<` stays on each leaf): a view cannot give up what it views.
     if (Projection.spreads(operand) and self.ctx.quiet == 0 and self.tentative == 0 and try Projection.meetsAsView(self, operand)) {

@@ -4006,6 +4006,11 @@ pub const Parser = struct {
         /// place is read in place (a clone, a comparison, a hash), emit
         /// writes the bare place's code (`isProjected`).
         projected,
+        /// A sigil before a block `if`, `match`, or `loop` (rig.grammar's
+        /// `bform`), not over a join in parentheses: `?` and `+` go on
+        /// each of its leaves (`Checker.dropBlockSigils`,
+        /// `Checker.spreadClones`), and `<` and `!` are rejected.
+        block_sigil,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -5294,6 +5299,12 @@ pub const Parser = struct {
             .clone => if (joinForm(unparen(walked[ir.slot(.clone, .operand)])) or pathFromBranches(walked[ir.slot(.clone, .operand)])) {
                 self.rewritable += 1;
             },
+            // `?` before a block form is written on each leaf, and goes.
+            .read => if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) {
+                self.rewritable += 1;
+                try self.mark(.block_sigil, sexp);
+            },
+            .move, .write => if (blockForm(walked[1]) and !sexp.items()[1].isKind(.paren)) try self.mark(.block_sigil, sexp),
             // A `for` with two names over an iterator, a chain, or a Map is
             // the loop of a chain (`Checker.countedLoop`).
             .@"for" => if (ir.For.index(sexp) != .nil) {

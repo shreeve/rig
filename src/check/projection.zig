@@ -879,6 +879,57 @@ pub fn distribute(self: *Checker, operand: Sexp, kind: Checker.ViewKind) Error!v
     try spread(self, root, true, false);
 }
 
+/// Whether `e` is a sigil written before a block `if`, `match`, or
+/// `loop` (`rig.Parser.Mark.block_sigil`).
+pub fn blockSigil(self: *const Checker, e: Sexp) bool {
+    const p = self.ctx.parser orelse return false;
+    return p.marked(.block_sigil, e);
+}
+
+/// `?J` of a block form `J` (`?match n`, `?if c`, `?loop`) is `J` with
+/// a `?` on each leaf (CORE §8), as though written so: each is viewed
+/// where it is, a value made there too, and `J` is checked. The
+/// statement is then checked again as `J` alone
+/// (`Checker.dropBlockSigils`), so the loan and keep checks, the
+/// ownership checker, and emit see the per-leaf program and no other.
+/// A check that is not the statement's own (a quiet one) only learns
+/// `J`'s type.
+pub fn synthBlockView(self: *Checker, e: Sexp) Error!TypeId {
+    const block = ir.Read.operand(e);
+    try spread(self, block, true, true);
+    if (self.rewrites_open > 0 and self.ctx.quiet == 0 and self.tentative == 0) try self.block_views.append(self.ctx.allocator, e.list.id);
+    return PatternCheck.synthExpr(self, block);
+}
+
+/// `<J` and `!J` of a block form `J`, rejected: each changes its source,
+/// so it is written on each leaf a name holds, which the message names.
+pub fn rejectBlockSigil(self: *Checker, e: Sexp) Error!TypeId {
+    const a = self.ctx.arena.allocator();
+    const block = ir.get(e, .operand);
+    const sigil: u8 = if (e.isKind(.move)) '<' else '!';
+    const text = CallCheck.sourceText(self, block);
+    const head = std.mem.trimEnd(u8, text[0 .. std.mem.indexOfScalar(u8, text, '\n') orelse text.len], " :");
+    const part = if (block.isKind(.match)) "arm" else if (block.isKind(.@"if")) "branch" else "`break`";
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, block, &leaves);
+    var each: std.ArrayList([]const u8) = .empty;
+    next: for (leaves.items) |leaf| {
+        if (partKind(self, leaf) != .held) continue;
+        const shown = try a.print("`{c}{s}`", .{ sigil, CallCheck.sourceText(self, leaf) });
+        for (each.items) |seen| if (std.mem.eql(u8, seen, shown)) continue :next;
+        try each.append(a, shown);
+    }
+    const does = if (sigil == '<') "moves" else "changes";
+    const what = if (sigil == '<') "value" else "source";
+    if (each.items.len == 0) {
+        try self.errAt(e, "`{c}` before `{s}` {s} each {s}'s {s}, and none is a name's: drop the `{c}`", .{ sigil, head, does, part, what, sigil });
+    } else {
+        try self.errAt(e, "`{c}` before `{s}` {s} each {s}'s {s}: write it on each {s}, {s}", .{ sigil, head, does, part, what, part, try std.mem.join(a, " and ", each.items) });
+    }
+    return self.t().invalid_id;
+}
+
 /// A branch given bare where a read view goes, `ln(a if c else b)` with
 /// `ln(s: ?String)`, is `ln(?a if c else ?b)`, as a bare name there is
 /// `ln(?a)`: each part is viewed for the call (a `?T` of a `T` that

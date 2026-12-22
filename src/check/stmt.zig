@@ -26,8 +26,14 @@ const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
 const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
+const Projection = @import("projection.zig");
 const StdFormCheck = @import("stdforms.zig");
 const ViewCheck = @import("views.zig");
+
+/// The word block form `e` starts with.
+fn blockWord(e: Sexp) []const u8 {
+    return if (e.isKind(.match)) "match" else if (e.isKind(.@"if")) "if" else "loop";
+}
 
 pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
     const head = stmt.kind() orelse return checkExprStmt(self, stmt);
@@ -201,6 +207,11 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
             } else try self.errAt(stmt, "this expression does nothing as a statement; `{s}` is dropped with what holds it, or replaced by assigning to it", .{shown});
         } else try self.errAt(stmt, "this expression does nothing as a statement: `{s}` negates a value and discards it", .{CallCheck.sourceText(self, stmt)});
         return;
+    }
+    // `?match` as a statement: its value goes nowhere, so its `?` does nothing.
+    if (stmt.isKind(.read) and Projection.blockSigil(self, stmt)) {
+        const word = blockWord(ir.Read.operand(stmt));
+        return self.errAt(stmt, "`?{s}` keeps nothing: write `{s}`", .{ word, word });
     }
     const saved = self.expect.discarded;
     defer self.expect.discarded = saved;

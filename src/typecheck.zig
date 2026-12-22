@@ -479,6 +479,10 @@ pub const Checker = struct {
     /// statement is checked again with a `+` on each leaf and none over
     /// the join (`spreadClones`), as though written so.
     clone_spreads: std.ArrayList(CloneSpread) = .empty,
+    /// Each `?` before a block form found so (`Projection.synthBlockView`),
+    /// by its node id: each leaf has its `?`, and the statement is
+    /// checked again without the one before the block (`dropBlockSigils`).
+    block_views: std.ArrayList(parser.NodeId) = .empty,
     /// The `+J`s whose spread was not made (`spreadClones` found no
     /// `+J` to drop): checked whole from then on, so a statement is
     /// checked again a bounded number of times.
@@ -1044,6 +1048,7 @@ pub const Checker = struct {
         self.maker_calls.deinit(a);
         self.maker_nodes.deinit(a);
         self.clone_spreads.deinit(a);
+        self.block_views.deinit(a);
         self.clone_whole.deinit(a);
         self.spread_undo.deinit(a);
         self.projections.deinit(a);
@@ -2744,10 +2749,10 @@ pub const Checker = struct {
 
     /// How many rewrites of each kind the statements being checked have
     /// found (`checkUnderMark`).
-    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize };
+    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize, block_views: usize };
 
     pub fn rewritesFound(self: *const Checker) Rewrites {
-        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len };
+        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len, .block_views = self.block_views.items.len };
     }
 
     /// Forget the rewrites found since `found`, unmade.
@@ -2758,6 +2763,7 @@ pub const Checker = struct {
         self.prelude_calls.shrinkRetainingCapacity(found.prelude_calls);
         self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
         self.clone_spreads.shrinkRetainingCapacity(found.clone_spreads);
+        self.block_views.shrinkRetainingCapacity(found.block_views);
     }
 
     /// What a check has recorded so far, to take back whole
@@ -2805,6 +2811,7 @@ pub const Checker = struct {
             const typed = self.arg_typed.items.len;
             const maker_calls = self.maker_calls.items.len;
             const clone_spreads = self.clone_spreads.items.len;
+            const block_views = self.block_views.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             // A statement rejected as written keeps its `+J`s whole, so its
@@ -2814,22 +2821,22 @@ pub const Checker = struct {
             // first: a string literal beside the `+`s is a `String` once
             // it is made one (`Projection.literalsOwned`).
             var respread = false;
-            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
+            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls or self.block_views.items.len > block_views;
             if (!other and (self.clone_spreads.items.len > clone_spreads or self.spread_undo.items.len > undo) and diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..])) {
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
                 if (self.spread_undo.items.len > undo) {
                     try self.undoSpreads(undo);
-                    self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
+                    self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
                     respread = true;
                 }
             }
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
-            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !respread) {
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and self.block_views.items.len == block_views and !options and !respread) {
                 self.ctx.commit(m);
                 return result;
             }
             if (self.untyped_params > 0 and !options and !respread) {
-                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
+                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
                 self.ctx.commit(m);
                 return result;
             }
@@ -2851,6 +2858,12 @@ pub const Checker = struct {
             for (self.maker_calls.items[maker_calls..]) |c| try self.maker_nodes.put(self.ctx.allocator, c.node, {});
             try p.makerCalls(slot, self.maker_calls.items[maker_calls..]);
             self.maker_calls.shrinkRetainingCapacity(maker_calls);
+            if (self.block_views.items.len > block_views) {
+                self.dropBlockSigils(@constCast(slot), self.block_views.items[block_views..]);
+                self.block_views.shrinkRetainingCapacity(block_views);
+                // A `+J` around one is found again, with its leaves as they now are.
+                self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+            }
             if (self.clone_spreads.items.len > clone_spreads) {
                 try self.spreadClones(@constCast(slot), self.clone_spreads.items[clone_spreads..]);
                 self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
@@ -2888,6 +2901,19 @@ pub const Checker = struct {
             // assignment is no constant: folding then would run a
             // compile-time function while it is checked.
             if (decl and rig.isModuleConst(slot.*)) try resolve.refoldModuleConsts(self.ctx);
+        }
+    }
+
+    /// Each `?` before a block form in `found` taken out of `slot`'s tree,
+    /// the block in its place: its `?` stands on each leaf
+    /// (`Projection.synthBlockView`), so the statement is the one written
+    /// with a `?` on each.
+    fn dropBlockSigils(self: *Checker, slot: *Sexp, found: []const parser.NodeId) void {
+        @branchHint(.cold);
+        _ = self;
+        for (found) |id| {
+            const at = nodeSlot(slot, id) orelse continue;
+            at.* = ir.Read.operand(at.*);
         }
     }
 
@@ -3006,8 +3032,16 @@ pub const Checker = struct {
     /// it is not there.
     fn cloneSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {
         if (slot.* != .list) return null;
-        if (slot.list.id == id and slot.isKind(.clone)) return slot;
-        for (@constCast(slot.list.items())) |*c| if (cloneSlot(c, id)) |found| return found;
+        const at = nodeSlot(slot, id) orelse return null;
+        return if (at.isKind(.clone)) at else null;
+    }
+
+    /// The slot of the list with node id `id` in `slot`'s tree; null if
+    /// it is not there.
+    fn nodeSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {
+        if (slot.* != .list) return null;
+        if (slot.list.id == id) return slot;
+        for (@constCast(slot.list.items())) |*c| if (nodeSlot(c, id)) |found| return found;
         return null;
     }
 
