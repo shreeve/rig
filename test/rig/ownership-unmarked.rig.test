@@ -158,7 +158,7 @@ fail "what a loop's header views is not changed in the loop", "5:3: cannot chang
     print(line)
     !sep.append("d")
 
-fail "a loop over a view of a value made in its header names the value first", "4:10: the loop would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for l in t.lines()`", errors: 1
+fail "a loop over a view of a value made in its header names the value first", "4:10: the loop would view `mk()` after it is dropped; bind it to a name first: `t = mk()`, then `for l in ?t.lines()`", errors: 1
   fun mk() -> String
     String("a\nb")
 

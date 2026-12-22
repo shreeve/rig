@@ -7524,6 +7524,11 @@ pub const Emitter = struct {
     fn partOfUse(self: *Emitter, sexp: Sexp) Error!bool {
         if (self.use_node == .nil) return false;
         if (sameNode(sexp, self.use_node)) return true;
+        // A `raw` block gives what its body gives.
+        if (self.use_node.isKind(.raw_block)) {
+            const body = ir.RawBlock.body(self.use_node);
+            return sameNode(sexp, body) or sameNode(sexp, facts.syntax.tailOf(body));
+        }
         if (self.use_node.isKind(.match)) {
             const parts = try self.matchParts(self.use_node);
             const tail = facts.syntax.tailOf(sexp);

@@ -35,8 +35,12 @@ NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def skip_string(text, i):
-    """The index past the string literal opening at `i`."""
+    """The index past the string literal opening at `i`, a block of
+    lines between three quotes (a test case's expected text) among them."""
     q = text[i]
+    if text.startswith(q * 3, i):
+        end = text.find(q * 3, i + 3)
+        return len(text) if end < 0 else end + 3
     i += 1
     while i < len(text) and text[i] != q:
         i += 2 if text[i] == "\\" else 1
