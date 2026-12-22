@@ -9,8 +9,6 @@
 source "$ROOT/test/cli/_lib.sh"
 
 cat > hang.rig <<'RIG'
-use std.task
-
 fun waiter(c: *Cell[Int]) -> Int
   spins = 0
   while c.get() == 0

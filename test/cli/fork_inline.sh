@@ -53,7 +53,7 @@ count() { sed -n "s/.*[ ,]$1 \([0-9]*\).*/\1/p" "$2" | paste -sd+ - | bc; }
 # Each program is built first, and only its run has the per-run limit: a
 # build slowed by a loaded machine counts against the script's limit.
 # build <name> <out> [flag]: builds <name>.rig to the executable <out>.
-build() { rig build $3 -o "$2" "$1.rig" >"build-$2.txt" 2>&1 || fail $? "build $2: $(cat "build-$2.txt")"; }
+build() { rig build ${3:-} -o "$2" "$1.rig" >"build-$2.txt" 2>&1 || fail $? "build $2: $(cat "build-$2.txt")"; }
 
 for mode in debug release; do
     flag=""; [[ $mode == release ]] && flag="--release"
