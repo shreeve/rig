@@ -87,7 +87,7 @@ test "review-while-step-w41-single-drop-binding-step-grows-ok", '''
     i += 1
   print(i, w.len)
 
-fail "review-while-step-w42-step-temp-view", "a view of the temporary `mkv(i)` outlives its statement, which drops it; bind the value to a name first"
+fail "review-while-step-w42-step-temp-view", "a view of the temporary `mkv(i)` outlives its statement, which drops it"
   # The step stores a view of a temporary in an outer slice, which the
   # body reads on the next iteration.
   #

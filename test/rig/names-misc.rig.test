@@ -224,3 +224,36 @@ fail "type param before decl", "parameter `Thing` has the same name as the modul
     a
 
   print(1)
+
+fail "keyword parameter used in a nested block of a header over lines", "`type` is a keyword and cannot name a parameter", errors: 1
+  # The body reads `type` as the keyword, so the parse fails there; the
+  # message names the parameter, whose header may take several lines.
+  fun pick(
+    n: Int,  # (how many
+    type: Int
+  ) -> Int
+    if n > 0
+      for i in 0..n
+        return type + i
+    0
+
+  sub main()
+    print(pick(1, 2))
+
+fail "keyword parameter no body uses", "`panic` is a keyword and cannot name a parameter", errors: 1
+  # The same message where the body never names it, as for one it uses.
+  fun pick(panic: Int) -> Int
+    1
+
+  print(pick(1))
+
+fail "keyword that jumps assigned", "`return` is a keyword; choose another name", errors: 1
+  # No jump goes on with a `=`, so a keyword before one is a name.
+  return = 3
+
+fail "`panic` with no operand is no name", "unexpected end of block; expected `(`", errors: 1
+  # Nothing here names a thing `panic`, so the message asks for its operand.
+  sub f(n: Int)
+    print(n) if n > 0 else panic
+
+  f(1)

@@ -2459,7 +2459,7 @@ test "review-copies-2-q05g-catch-copyout-handler-temp", "tmp 7"
   v: N = get(?a, false) catch ?N(s: "tmp", k: 7)
   print(v.s, v.k)
 
-fail "review-copies-2-q05h-coalesce-copyout-temp-text", "a view of the temporary `mk(3)` outlives its statement, which drops it; bind the value to a name first"
+fail "review-copies-2-q05h-coalesce-copyout-temp-text", "a view of the temporary `mk(3)` outlives its statement, which drops it"
   error Bad
     oops
 
@@ -2478,7 +2478,7 @@ fail "review-copies-2-q05h-coalesce-copyout-temp-text", "a view of the temporary
   v: N = o ?? ?N(s: ?mk(3), k: 7)
   print(v.s, v.k)
 
-fail "review-copies-2-q05i-catch-copyout-temp-text", "a view of the temporary `mk(3)` outlives its statement, which drops it; bind the value to a name first"
+fail "review-copies-2-q05i-catch-copyout-temp-text", "a view of the temporary `mk(3)` outlives its statement, which drops it"
   error Bad
     oops
 

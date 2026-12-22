@@ -27,8 +27,27 @@ the `rig` to check with).
 ### Fixed
 
 - **A method written outside its type may use its option group or a spread:** `fun Bag.opt(?@, ..o: Opts)` that reads `o.add`, or a body that calls `f(..x)`, stopped the build with an internal or a Zig error, where the same method written inside `obj Bag` built.
+- **A `raw` block's name moves out of a branch that is a value:** `y = if c`, then a `raw` block whose last line is a name it declares, stopped the compiler with an internal error. A `raw` block gives what its last statement gives, as any block does (SPEC §15), so the name now moves out.
 - `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
 - A statement whose `+` over a join is accepted only whole (`+(h.t if c else h.xs[0]).tag(s)`) is checked as it was written: the check of the form with a `+` on each leaf no longer leaves anything in it, where it could leave a view of a view (`??h.t`) or a chain already made a loop. No program's result changes.
+
+### Changed
+
+Error messages only: no program's verdict changes.
+
+- **A keyword used as a name is reported at the name.** `type`, `drop`, or `panic` as a parameter says `` `type` is a keyword and cannot name a parameter `` at the parameter, not at the body's first use of it; as an error's name it says what it cannot name, as a variant's did; and `panic = 10` says `panic` is a keyword.
+- **A view kept from a header over a chain** (`if m.values().find(f) as v`) quotes the chain, from its source, where it quoted the file from its top.
+- **A `for`'s element returned bare** is no longer said to belong to the function when the caller owns the List: the message asks for `?x`.
+- **`for v in ?f(m).values()`** offers the loop without the `?`, which compiles; the binding it offered did not.
+- **`+x` of a type with no clone** offers `<x` only where a move is allowed: not for a capture, nor in a loop for a name from outside it. A join written over several lines is quoted on one.
+- **A `<` over a branching value** (`x = <(a if c else b)`) offers a fix that fits how each name is used later. A use in the same statement counts (`two(<(a if c else b), ?a.name)`); only a name used later is cloned (`` write `+a if c else <b` ``); and a name beside a field that cannot move is cloned in its branch, not moved.
+- **A field or element before `?` that would be copied** (`x = b.o?`) is offered its move in parentheses, `(<b.o)?`, as a name is: `<b.o?` is rejected.
+- **A "bind it to a name first" hint gives the whole fix** (#1595): a view of a temporary kept past its statement, a view reached through a temporary view, a `match` that reads a view into a header's temporary, and a `for` whose source must be a name (an iterator, a Map, a List of resources) now end with the binding and the statement written again, the name marked as the view the statement needs: `` bind the value to a name first: `t = mk()`, then `r = keep(?t)` ``, `` `t = mk().a`, then `for n in !t` ``. A temporary inside the bound one that it views is bound before it (`` `t1 = String("a")`, `t = mkg(?t1)`, then `match pickf(?t)` ``); the name is one the program does not use (`t`, `t1`, ...), and a template is quoted between double backticks. The hint named only the binding, and the bound name, then used bare, was rejected. A bare variant is bound with its type (`t: E = .a(n: 1)`). A hint never suggests code that is rejected or that behaves differently, so the binding is offered only before a statement that starts its own line of a block (not out of a `while` header, a loop's condition, the right side of `and` or `or`, a postfix `if`, an `else if`, or deferred code), only where all the statement runs before the temporary is a name, a literal, a field path or a view of one, whose variable the temporary does not name (a call, or a `!` or `?` that may return, would run after it; a temporary held by one made before it is dropped too early because of that order, so there the binding is the fix), and only where no name the view flows into (by assignment, a call that writes it, a header's binding) is declared outside that block, leaves by `break` or `return`, or is read by a `defer`, and where the statement does not give the view as its block's value; elsewhere the error no longer says to bind it, or, for a `for` whose source must be a name, names the temporary alone. A loop's temporary (0.7.6 item 6) and the chain message take the same rule.
+
+### Tools
+
+- `test/hints.py` runs a binding a hint offers, applied, within a time limit (60 s), and a fix that is still running fails; a `fail` case with a `test "NAME fixed"` twin also has the fixed program's output compared with the twin's.
+- `tools/migrate-select.py` reads the text between a test case's `'''` lines as one string, so an apostrophe in it no longer hides the names after it.
 
 ## v0.7.7 (2026-12-22)
 
