@@ -6455,6 +6455,17 @@ test/reject/ownership/generic_held_g25_review_a12n_closure_holder_chain.rig put
 test/reject/ownership/generic_held_g25_review_a12o_closure_list_of_views.rig put
 test/reject/ownership/generic_held_g25_review_a12p_closure_passed.rig put
 test/reject/ownership/generic_held_g25_review_a12q_method_closure_self.rig Box.set
+test/reject/ownership/generic_held_n1_a_field_of_a_field.rig main
+test/reject/ownership/generic_held_n1_a_write_view_parameter_field_beside.rig main
+test/reject/ownership/generic_held_n1_an_element,_then_cleared.rig main
+test/reject/ownership/generic_held_n1_the_holder_a_field_of_a_local.rig main
+test/reject/ownership/generic_held_n1_the_whole_parameter,_written_by_a_method.rig main
+test/reject/ownership/generic_held_n2_a_field_of_a_field.rig main
+test/reject/ownership/generic_held_n2_a_result_with_a_view_field_and_a_K.rig main
+test/reject/ownership/generic_held_n2_a_variant_arm.rig main
+test/reject/ownership/generic_held_n2_in_a_closure.rig main
+test/reject/ownership/generic_held_n2_one_generic_deeper.rig main
+test/reject/ownership/generic_held_n2_two_results.rig main
 test/reject/ownership/generic_value_from_a_local_into_self.rig main
 test/reject/ownership/generic_value_from_a_result_kept_in_self.rig main
 test/reject/ownership/generic_value_in_a_method's_element.rig main

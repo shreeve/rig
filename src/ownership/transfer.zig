@@ -2833,10 +2833,15 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // parameter's type for the enclosing body, which holds it, returns
     // it or stores it where it tracks no view: each instance's must hold
     // none, as for the call outside a closure.
-    // Only a result the enclosing body tracks no loan in, as outside a
-    // closure (`generic.genericType`): a view type's own loans are kept.
-    if (self.func.in_closure) if (value_ty) |t| if (generic.holdsGeneric(self, types.exprType(self, node)) and !sema.mayHoldView(self.sema, types.exprType(self, node).?) and types.viewsOwnedOrWritten(self, carried)) {
-        try generic.requireResult(self, notes.startOf(self, node), t, carried);
+    // A result that holds a view of its own beside a value of a type
+    // parameter's type (`Pr[K]` with `s: ?String`, `(K, ?String)`)
+    // keeps the loans the view field needs, but a `K` read out of it
+    // (`mk(?t).k`) carries none: the same holds of it, inside a closure
+    // or out. Only a `K` the result makes, not one it views
+    // (`sema.carriesUnownedParam`): a view type's `K` is what it views.
+    if (value_ty) |t| if (types.exprType(self, node)) |rty| {
+        if ((self.func.in_closure or types.mayCarryLoan(self, rty)) and sema.carriesUnownedParam(self.sema, rty) and types.viewsOwnedOrWritten(self, carried))
+            try generic.requireResult(self, notes.startOf(self, node), t, carried);
     };
     if (!types.mayCarryLoan(self, types.exprType(self, node))) {
         // A function value's result, held as a value of a type
