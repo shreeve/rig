@@ -44,9 +44,9 @@ expect_has "$out" "MISSED cli.lsp" "a death outside the selection"
 grep -q "MISSED types-cell" <<<"$out" && fail "a death inside the selection was MISSED: $out"
 out=$(cd "$ROOT" && "$G" shadow "$OLDPWD/run" src/sema.zig) || fail $? "shadow mode on a compiler change"
 expect_has "$out" "every job" "a compiler change selects every job"
-exit 0
 
 # A library parts of a split script source is no job; its parts are.
 got=$(python3 "$ROOT/tools/gate-select" plan test/cli/_pgo_lib.sh) || fail $? "plan of a script library"
 expect_has "$got" "id:cli.pgo_strip" "a part that sources the library"
 [[ $got != *id:cli._* ]] || fail "a library was selected as a job: $got"
+exit 0
