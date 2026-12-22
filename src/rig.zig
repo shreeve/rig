@@ -4032,8 +4032,13 @@ pub const Parser = struct {
 
     /// Whether `node` has mark `m`.
     pub fn marked(self: *const Parser, m: Mark, node: Sexp) bool {
+        return node == .list and self.markedId(m, node.list.id);
+    }
+
+    /// `marked`, of the node whose id is `id`.
+    pub fn markedId(self: *const Parser, m: Mark, id: parser.NodeId) bool {
         const bits = self.marks.getPtrConst(m);
-        return node == .list and node.list.id < bits.bit_length and bits.isSet(node.list.id);
+        return id < bits.bit_length and bits.isSet(id);
     }
 
     pub fn init(alloc: std.mem.Allocator, source: []const u8) Parser {
