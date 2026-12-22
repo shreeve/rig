@@ -55,9 +55,12 @@ previous agents' private notes: what was decided is in this repository.
   panic-trace memo (#1617); the runner's shared `rig:unit` job (#1615);
   and the reference checker's 0.7.5 blind spots closed (#1560-#1573,
   #1578).
-- **Not in 0.7.6, moved to 0.7.7:** the block sigils (`?if`, `?match`,
-  `?loop` and their `+` forms, branch `prop-c`), the remaining
-  diagnostics, and removing `RIG_PROJECTION=0`.
+- **0.7.6 is a safety release** (the owner, 2026-12-22: "Tag safety,
+  defer rest"). Moved to 0.7.7: the block sigils (`?if`, `?match`,
+  `?loop` and `+if`, `+match`, `+loop`, branch `prop-c`), removing
+  `RIG_PROJECTION=0` (ACCEPTANCE §9), the §7 loop case below, and the
+  other open [ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
+  boxes, which stay open there.
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
   it, Trig was pinned to a3415225f. Its one g25 body
@@ -91,10 +94,11 @@ merged ones (`release-0.7.6`, `g25-held`, `g25-api`,
 ([ROADMAP.md](docs/ROADMAP.md)):
 
 1. **The open soundness and agreement items first.** The compiler and
-   the reference checker must agree on a generic loop over a `?` view of
-   a value its header makes ([ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
-   §7, last box; [weak-spots.md](docs/internals/weak-spots.md)), and the
-   oracle's remaining generic abstentions fall
+   CORE must agree on a generic loop over a `?` view of a value its
+   header makes: the compiler accepts it, safely, where CORE and the
+   reference checker reject it ([ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
+   §7, last box; [weak-spots.md](docs/internals/weak-spots.md)). Then the
+   reference checker's remaining generic abstentions go
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
 2. **The seven debt items** in ROADMAP, with #1619 for item 4 and the
    `RIG_PROJECTION=0` removal for item 5.
