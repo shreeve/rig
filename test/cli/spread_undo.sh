@@ -104,3 +104,29 @@ for p in place leaf argument; do
   d=$(doubled "$p.rig")
   [ -z "$d" ] || fail "$p.rig: a view of a view stays at nodes: $d"
 done
+
+# A `+` over a join in a declaration, outside a body: a constant, a field's
+# or a parameter's default, a group's field's. Each is refused, so a
+# declaration's own check never spreads one (`Checker.checkUnderMark`, where
+# a self-checking build panics if it accepts one), and no group's rewrite
+# meets a spread.
+n=0
+refused() {
+  printf '%s\n' 'A = "aa"' 'B = "bb"' 'C = true' 'N = 1' 'M = 2' 'obj Q' '  s: ?String = A' "$@" 'sub main()' '  print(N)' >decl.rig
+  out=$("$RIG" check decl.rig 2>&1) && fail "accepted in a declaration: $*"
+  grep -q '^decl.rig:[0-9]*:[0-9]*: error: ' <<<"$out" || fail "no error: $*: $out"
+  if grep -q 'panic' <<<"$out"; then fail "$*: $out"; fi
+  n=$((n + 1))
+}
+for j in '+(A if C else B)' '+(N if C else M)' '+(Q() if C else Q(s: B))' '+(Q() if C else Q(s: B)).s' '+(match C { true => A, false => B })'; do
+  refused "K = $j"
+  refused "K: String = $j"
+  refused "K = [$j, $j]"
+  refused "K = Q(s: $j)"
+  refused 'obj O' "  f: String = $j"
+  refused 'obj O' "  f: Int = $j"
+  refused "fun f(s: String = $j) -> Int" '  s.len'
+  refused 'obj O' "  f: String = $j" 'fun f(o: *O) -> Int' '  o.f.len'
+  refused 'obj O' '  f: Int = 1' '  fun g(?@, s: String = '"$j"') -> Int' '    s.len'
+done
+[ "$n" -eq 45 ] || fail "$n declarations checked, not 45"

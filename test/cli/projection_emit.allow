@@ -9,12 +9,6 @@
 # is far from the size limit). Not slow-rows 9b's call slot: the walker's
 # count of a read inside a branch, kept for 0.8 with the written-`?` count.
 trig	module	frames	1	`try_load_input_file_for_path` 148 vs 146 ops: `"." if entry == "" else entry` read leaf by leaf; the same Zig both ways
-# `Float(x)` of a BigInt place reads it in place, but the count takes the
-# projected `?` for an operation: `takesInPlace` (accounts.zig) knows String's
-# conversions and not a number's. The Zig is the same both ways. The count is
-# one high for each such conversion, as in 0.7.6, which can only keep a body
-# at the size limit out of line. The fix is planned for 0.7.8.
-bigint/bench.rig	bench	frames	1	`Float(a[j])` of a BigInt: 16 vs 15 ops; the same Zig both ways
 # These tests of the projection give a view a place written with no `?`, which
 # only the rule accepts, so there is no rule-off package to compare. Nothing
 # else may stop checking with the rule off: a line here names a program whose
