@@ -92,6 +92,46 @@ fail "chan select arms of closures", "8:17: an arm of `task.select` takes no fun
   fun pick(v: Int?) -> Int
     v ?? 0
 
+fail "chan select arms of closures on a channel that is a branch or a failing call", "8:17: an arm of `task.select` takes no function: name the arm, `arm: !(a if k else b).on_recv()`, and `match`", "9:17: an arm of `task.select` takes no function: name the arm, `arm: !(ch2(?a)!).on_recv()`, and `match`", "10:17: an arm of `task.select` takes no function: name the arm, `arm: !(ch2(?a)!).on_send(2)`, and `match`", "11:17: an arm of `task.select` takes no function: name the arm, `b: !b.on_send(2)`, and `match`", "12:17: an arm of `task.select` takes no function: name the arm, `arm: !(o ?? b).on_recv()`, and `match`", "13:20: a named arm gives what it receives to the `match` on the select's value, and takes no function: `x: !(a if k else b).on_recv()`", "14:20: a named arm sends one value and takes no function: `x: !(ch2(?a)!).on_send(<v)`", "15:21: an arm receives or sends, which changes the channel: mark it, `!(a if k else b).on_recv(...)`", errors: 8
+  # What the error suggests compiles: the channel keeps the parentheses
+  # it needs, and a send's value is the one given as `value`, wherever
+  # it stands ("chan select named arms on a branch or a failing call").
+  k = true
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  o: (*Chan[Int])? = +a
+  _ = task.select((!(a if k else b)).on_recv(|v| 1))!
+  _ = task.select((!ch2(?a)!).on_recv(|v| 1))!
+  _ = task.select((!ch2(?a)!).on_send(f: || 1, value: 2))!
+  _ = task.select((!b).on_send(f: || 1, value: 2))!
+  _ = task.select((!(o ?? b)).on_recv(|v| 1))!
+  _ = task.select(x: (!(a if k else b)).on_recv(|v| 1))!
+  _ = task.select(x: (!ch2(?a)!).on_send(2, || 1))!
+  _ = task.select(x: (a if k else b).on_recv())!
+
+  fun ch2(c: ?*Chan[Int]) -> *Chan[Int]!
+    +c
+
+test "chan select named arms on a branch or a failing call", "5 6 7 true"
+  k = true
+  a = *Chan[Int](1)
+  b = *Chan[Int](1)
+  o: (*Chan[Int])? = +a
+  !a.send(5)!
+  x = match task.select(arm: !(a if k else b).on_recv())!
+    .arm(v) => v ?? 0
+  sent = match task.select(arm: !(ch2(?a)!).on_send(6))!
+    .arm => true
+  y = match task.select(arm: !(ch2(?a)!).on_recv())!
+    .arm(v) => v ?? 0
+  !a.send(7)!
+  z = match task.select(arm: !(o ?? b).on_recv())!
+    .arm(v) => v ?? 0
+  print(x, y, z, sent)
+
+  fun ch2(c: ?*Chan[Int]) -> *Chan[Int]!
+    +c
+
 test "chan select calls a closure in any arm", seeds: 20, "1007 2007"
   # The winner's body runs on the task that selects, and calls a closure
   # the arms do not hold, for the first arm as well as the rest.
