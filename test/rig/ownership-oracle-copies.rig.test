@@ -104,7 +104,7 @@ test "oracle copy of a view of a `T`, returned as that view", "a b", release: tr
     z = String("none")
     print(first(?l), maybe(?o) ?? ?z)
 
-fail "oracle copy of a `T` beside a view of one, returned", "11:18: `fun loop_first[T]` copies a `T`: write `[T: Copy]`", "17:17: `fun loop_last[T]` copies a `T`: write `[T: Copy]`", errors: 2
+fail "oracle copy of a `T` beside a view of one, returned", "13:18: `fun loop_first[T]` copies a `T`: write `[T: Copy]`", "19:17: `fun loop_last[T]` copies a `T`: write `[T: Copy]`", "25:17: `fun pay_first[T]` copies a `T`: write `[T: Copy]`", "31:16: `fun pay_last[T]` copies a `T`: write `[T: Copy]`", errors: 4
   # Each result is judged by the part declared in its place: a `?T`
   # beside it lets no `T` be copied. Methods, as tools/generic-diff.py
   # can write no view instance of a function that gives a `T` out of a
@@ -112,6 +112,8 @@ fail "oracle copy of a `T` beside a view of one, returned", "11:18: `fun loop_fi
   #
   # oracle: Pick.loop_first reject C2
   # oracle: Pick.loop_last reject C2
+  # oracle: Pick.pay_first reject C2
+  # oracle: Pick.pay_last reject C2
   obj Pick
     n: Int
 
@@ -126,6 +128,18 @@ fail "oracle copy of a `T` beside a view of one, returned", "11:18: `fun loop_fi
         for y in ys
           return x, y
       panic("none")
+
+    fun pay_first[T](?@, a: ?T?, b: ?T?) -> (T, ?T)? from a, b
+      if a as v
+        if b as w
+          return v, w
+      none
+
+    fun pay_last[T](?@, a: ?T?, b: ?T?) -> (?T, T)? from a, b
+      if a as v
+        if b as w
+          return v, w
+      none
 
   sub main()
     print(Pick(n: 1).n)
