@@ -1933,10 +1933,17 @@ pub fn isSelfSigil(self: *Checker, node: Sexp) bool {
     return p.marked(.self_sigil, node);
 }
 
+/// Whether `recv`'s `?` is one a `?` before a block (`?match n`) put on
+/// a leaf's self, which the source does not write there.
+fn blockSelf(self: *const Checker, recv: Sexp) bool {
+    return recv.isKind(.read) and self.madeRead(recv) and self.writtenRead(recv);
+}
+
 /// `?p.m(...)`, `!p.m(...)`, or `<p.m(...)` where `m` takes no
 /// self the sigil could apply to.
 pub fn misplacedSigil(self: *Checker, recv: Sexp, method: []const u8, why: []const u8) Error!void {
-    try self.errAt(recv, "`{s}` {s}; remove the `{s}`", .{ method, why, CompatCheck.sigilText(recv) });
+    const which = if (blockSelf(self, recv)) " before the block" else "";
+    try self.errAt(recv, "`{s}` {s}; remove the `{s}`{s}", .{ method, why, CompatCheck.sigilText(recv), which });
 }
 
 /// `!p.f(...)` or `<p.f[i](...)`, where `f` is a field holding
@@ -1971,6 +1978,10 @@ pub fn checkSelfSigil(self: *Checker, recv: Sexp, mode: SelfMode, returns: TypeI
     const name = diag.textOf(self.ctx.source, at);
     if (recv.isKind(.read)) {
         if (mode == .read) return false;
+        if (blockSelf(self, recv)) {
+            try self.errAt(recv, "`{s}` {s} `self`, which the `?` before the block only reads: remove that `?`", .{ method, if (mode == .write) "writes" else "consumes" });
+            return true;
+        }
         const hint = if (returns == self.t().void_id) "" else try self.ctx.arena.allocator().print("; to make a view of the call's result, write `?({s})`", .{try FlowCheck.callWith(self, recv, name, method)});
         if (mode == .write) {
             try self.errAt(recv, "`{s}` writes `self`: write `{s}`{s}", .{ method, try FlowCheck.writeCallText(self, recv, method, returns), hint });

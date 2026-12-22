@@ -1218,13 +1218,31 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
     if (written) for (parts.unwraps.items) |u| if (u.list.id != 0) try self.viewed_unwraps.put(self.ctx.allocator, u.list.id, {});
     const p = self.ctx.parser orelse return;
     for (parts.slots.items) |s| {
-        const read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
+        var read = try p.base.newNode(.read, &.{s.*}, p.span(s.*));
         s.* = read;
+        // `?x.f()` is a `?` on `x`, a method's self, so a block's `?` is
+        // too; a module's or a type's function has none.
+        if (made_alone and written and !calledOnNoValue(self, chainHead(ir.Read.operand(read)))) {
+            s.* = try p.selfSigil(read);
+            read = chainHead(s.*);
+        }
         if (written) {
             try self.projected.put(self.ctx.allocator, read.list.id, {});
             if (made_alone) try p.mark(.leaf_viewed, read);
         } else try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
     }
+}
+
+/// What a chain of calls and paths starts at: `x` of `x.f().name`, the
+/// `(read x)` of `(?x).f().name` (`Parser.selfSigil`'s), or `e` itself.
+fn chainHead(e: Sexp) Sexp {
+    var at = e;
+    while (true) at = switch (at.kind() orelse return at) {
+        .propagate, .propagate_none => ir.get(at, .value),
+        .member, .index, .inst => ir.get(at, .object),
+        .call => ir.Call.callee(at),
+        else => return at,
+    };
 }
 
 /// The value that is one of its parts (`a if c else b`, a `match`, and
@@ -1269,12 +1287,34 @@ fn partKind(self: *Checker, part: Sexp) enum { held, made, keep } {
         .branches => return .keep,
         .place, .part_of_made => {},
     }
-    const root = sema.pathRoot(part);
-    if (self.ctx.symbolOf(root)) |sym| switch (self.ctx.symbols.items[sym].kind) {
-        .type_alias, .generic_type, .nominal_type, .module, .api, .function, .@"extern" => return .keep,
-        else => {},
-    };
+    if (namesNoValue(self, sema.pathRoot(part))) return .keep;
     return .held;
+}
+
+/// Whether `head`, what a chain of calls starts at, is a module or a type
+/// (`P.of(x)`), a built-in one too, not a value. Not checked yet, a name
+/// is looked up as its check would.
+fn calledOnNoValue(self: *Checker, head: Sexp) bool {
+    if (head != .src) return false;
+    const text = self.text(head);
+    if (sema.isStringLiteralText(text) or sema.isLiteralLeafText(text)) return false;
+    if (self.ctx.symbolOf(head) != null) return namesNoValue(self, head);
+    const sym = CallCheck.lookupQuiet(self, head) orelse return true;
+    return kindNamesNoValue(self.ctx.symbols.items[sym].kind);
+}
+
+/// Whether `root`, the name a path starts at, is a module's, a type's, or
+/// a function's, no value's.
+fn namesNoValue(self: *Checker, root: Sexp) bool {
+    const sym = self.ctx.symbolOf(root) orelse return false;
+    return kindNamesNoValue(self.ctx.symbols.items[sym].kind);
+}
+
+fn kindNamesNoValue(kind: sema.SymbolKind) bool {
+    return switch (kind) {
+        .type_alias, .generic_type, .nominal_type, .module, .api, .function, .@"extern" => true,
+        else => false,
+    };
 }
 
 /// Whether `leaf`, a value a branch may give, is a read view already

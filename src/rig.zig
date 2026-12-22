@@ -6819,7 +6819,7 @@ pub const Parser = struct {
     /// chain whose head is called (`<f(x).g()`), and one whose spine is
     /// parenthesized (`!(v.pop())`): the chain stops at a `paren`, which
     /// links of a chain keep until this rule has read them (`parenSlot`).
-    fn selfSigil(self: *Parser, node: Sexp) std.mem.Allocator.Error!Sexp {
+    pub fn selfSigil(self: *Parser, node: Sexp) std.mem.Allocator.Error!Sexp {
         const tag: parser.Tag = node.kind().?;
         // `!` makes a write view of any value, so its chain may start from a
         // value no name holds: a call that is no method call
