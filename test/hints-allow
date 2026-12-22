@@ -7,7 +7,7 @@
 # have (`v`, `T`) is a template, never listed.
 # The fixes no one tries are a ratchet (test/cli/hints_count.sh): no count
 # changes but by lowering it here, in the change that places more.
-# record: unplaced 196, none 82, template 207
+# record: unplaced 175, none 82, template 207
 SPEC.md: L11208	+h	tool: the place is `h`, and `!(+h).set(5)` compiles: the applier writes the clone without the parentheses its call needs; family "cannot make a write view through a read view `…`"
 SPEC.md: L11505	*w	tool: the code after `with` is the form, and the fix is the example after the colon (`if *w as s`); family "a weak handle `…` reaches its value only once upgraded with `…`"
 SPEC.md: L11963	*Cell[Int]	tool: the fix is the element type (`List[*Counter]`), and the applier replaces the whole type at the error's column; placed by hand it compiles; family "a value of `…` holds a Cell, so it lives only behind a shared handle"
@@ -92,7 +92,6 @@ ownership-misc-1: break value branch leaves	<b	hint: the move fix `<x` where the
 ownership-misc-1: capture fix by type	~h	hint: it offers `+count` or `~count`, and the weak one does not fit where a strong handle goes; family "`…` is captured by the closure, which keeps it for every call, so a call argumen"
 ownership-misc-1: consume self catch	<d	hint: the move fix `<x` where the program uses `x` after it: the move is no fix here, or the hint needs a clone; family "`…` owns a `…`, which can't be copied into an argument"
 ownership-misc-1: consume self nullish	<b	hint: the move fix `<x` where the program uses `x` after it: the move is no fix here, or the hint needs a clone; family "`…` owns a `…`, which can't be copied into an argument"
-ownership-misc-1: consume self optional field	<h.o	hint: the view or move fix (`?v`, `<m?`) leaves a copy out of a view, or a temporary, the place cannot take; family "`…` owns a `…`, which can't be copied into an argument"
 ownership-misc-1: consume self ternary	<a	hint: the move fix `<x` where the program uses `x` after it: the move is no fix here, or the hint needs a clone; family "`…` owns a `…`, which can't be copied into an argument"
 ownership-misc-1: copy into generic param	<v	hint: the move fix `<x` where the program uses `x` after it: the move is no fix here, or the hint needs a clone; family "`…` takes ownership of a `…`, and `…` can't be copied"
 ownership-misc-1: copy write view duplicated	<w2	hint: the move fix `<x` where the program uses `x` after it: the move is no fix here, or the hint needs a clone; family "bare use of write view `…` in binding would copy it, and a write view never copi"
