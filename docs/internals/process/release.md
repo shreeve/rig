@@ -89,9 +89,9 @@ host.
   against itself with it off, over `examples/` and `bench/`. Any
   difference turns it red, and each program is printed with both verdicts.
   A views-full program that the last release's own `test/views` does not
-  generate (one of a new form, which that rig cannot parse) is new: the
-  gate names it, and holds this rig with the projection off against
-  itself with it on. The two trees decide which programs are new, never
+  generate under any name (one of a new form, which that rig cannot
+  parse) is new: the gate names it, and holds this rig with the
+  projection off against itself with it on. The two trees decide which programs are new, never
   a rig's answer, so an old program that stops parsing stays red. An old
   program that this tree no longer generates, or generates with another
   text, is red unless `tools/release/proj/gone` lists it with a reason; a

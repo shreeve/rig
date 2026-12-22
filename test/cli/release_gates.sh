@@ -253,12 +253,12 @@ out=$(python3 "$off" corpus c.jsonl base.res base.res); expect_rc $? 0 "the same
 out=$(python3 "$off" corpus c.jsonl base.res head.res); expect_rc $? 1 "a verdict that differs: $out"
 expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
 out=$(python3 "$off" corpus c.jsonl base.res short.res); expect_rc $? 1 "a row with no verdict: $out"
-# views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (ID or ID=TEXT each), the list of those gone, and findings
-# (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
+# views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (each ID=TEXT, or ID, its text its name), the list of those
+# gone, and findings (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
 vw() {
     rm -rf v; python3 - "$@" <<'P'
 import gzip, json, os, sys, zlib
-trees = dict(zip(("base", "head"), (dict((x.split("=") + ["text"])[:2] for x in a.split()) for a in sys.argv[1:3])))
+trees = dict(zip(("base", "head"), (dict((x.split("=") * 2)[:2] for x in a.split()) for a in sys.argv[1:3])))
 for t, ps in trees.items():
     os.makedirs(f"tree.{t}/test/views", exist_ok=True)
     json.dump(ps, open(f"tree.{t}/test/views/p.json", "w"))
@@ -299,6 +299,18 @@ vw "f:1" "f:1 n:1" "" "head n:1" "on n:1"; expect_rc $rc 0 "a new program, the s
 vw "f:1" "f:1 n:1" "" "base n:1" "head n:1"; expect_rc $rc 1 "a new program, refused with the projection off alone: $out"; expect_has "$out" "CHANGED n:1 (new" "off alone"
 vw "f:1" "f:1 n:1" "" "on n:1"; expect_rc $rc 1 "a new program, refused with the projection on alone: $out"
 vw "f:1" "f:1 n:1" "" "on n"; expect_rc $rc 1 "a new family's finding, on alone: $out"
+# A new program in an old family: the family's findings are held both ways.
+vw "f:1" "f:1 f:n" "" "on f"; expect_rc $rc 1 "an old family with a new program, its finding on alone: $out"; expect_has "$out" "CHANGED f (new" "an old family, on alone"
+vw "f:1" "f:1 f:n" "" "head f" "on f"; expect_rc $rc 1 "an old family with a new program, its finding in head alone: $out"
+vw "f:1" "f:1 f:n" "" "base f" "head f" "on f"; expect_rc $rc 0 "an old family with a new program, the same finding everywhere: $out"
+# A renamed program is not new: its text was the base's, so it is held base against head.
+vw "f:1 f:2=t" "f:1 g:2=t" "f:2 renamed g:2
+"; expect_rc $rc 0 "a renamed program: $out"; expect_has "$out" "2 held base against head, 0 new" "a renamed program"; expect_has "$out" "RENAMED g:2" "a renamed program"
+for x in g:2 g; do
+    vw "f:1 f:2=t" "f:1 g:2=t" "f:2 renamed g:2
+" "head $x" "on $x"; expect_rc $rc 1 "a renamed program that head refuses, on and off ($x): $out"; expect_has "$out" "CHANGED $x" "a renamed program that head refuses"
+done
+vw "f:1 f:2=t" "f:1 g:2=t" ""; expect_rc $rc 1 "a renamed program, its old name not listed: $out"
 # A program gone from head's tree, or with another text.
 vw "f:1 f:2" "f:1" ""; expect_rc $rc 1 "a program gone: $out"; expect_has "$out" "GONE f:2: head has no such program; NOT LISTED" "a program gone"
 vw "f:1 f:2" "f:1" "f:2 its form is no longer in the language

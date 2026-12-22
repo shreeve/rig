@@ -3,8 +3,9 @@
 comparisons. Each program that differs is printed with both sides; exit 1 when one does, or when a row, a program or a shard is
 missing.
 
-A views-full program is held base against head when the base's own tree generates it, and otherwise (it is new) head with the
-projection off against head with it on. Only the two trees decide which: never what a compiler says of a program, so one that
+A views-full program is held base against head when the base's own tree generates it, by its name or by its text (it may have
+been renamed), and otherwise (it is new) head with the projection off against head with it on. A finding that names a family is
+held both ways when the family has both kinds. Only the two trees decide which: never what a compiler says of a program, so one that
 stops parsing is a difference.
   rows   writes every program TREE's test/views generates to DIR/programs
   plan   splits them (DIR/base/programs, DIR/head/programs), names the new ones, writes the shards that hold them to DIR/on.shards,
@@ -52,9 +53,15 @@ def programs(top, arm):
     return out
 
 
+def new_in(B, H):
+    """The programs of head that the base's tree generates under no name."""
+    texts = {s for _, _, s in B.values()}
+    return [i for i in H if i not in B and H[i][2] not in texts]
+
+
 def plan(top, gone, *shards):
     B, H = programs(top, 'base'), programs(top, 'head'); bad = 0
-    new = [i for i in H if i not in B]
+    new = new_in(B, H); renamed = [i for i in H if i not in B and i not in set(new)]
     lost = {i: 'head has no such program' for i in B if i not in H}
     lost.update({i: 'its text is another in head' for i in B if i in H and B[i][2] != H[i][2]})
     listed = {}
@@ -69,6 +76,7 @@ def plan(top, gone, *shards):
     print(f'  programs: base {len(B)}, head {len(H)}; {len(H) - len(new)} held base against head, {len(new)} new, held off against on; '
           f'{len(lost)} of the base gone, {len(lost) - len(red)} of them listed')
     for i in new: print(f'  NEW {i}')
+    for i in renamed: print(f'  RENAMED {i}: the base has its text under another name; held base against head')
     for i in lost: print(f'  GONE {i}: {lost[i]}' + (f'; listed: {listed[i]}' if i in listed else '; NOT LISTED'))
     with open(f'{top}/on.shards', 'w') as f:
         f.writelines(f'{k}\n' for k in sorted({H[i][0] for i in new} & set(map(int, shards))))
@@ -77,10 +85,11 @@ def plan(top, gone, *shards):
 
 def views(top, *shards):
     B, H = programs(top, 'base'), programs(top, 'head'); shards = set(map(int, shards)); bad = 0
-    fams = {f for _, f, _ in B.values()}
+    new = set(new_in(B, H)); newfams = {H[i][1] for i in new}
+    oldfams = {f for _, f, _ in B.values()} | {H[i][1] for i in H if i not in new}
     F, seen = {}, {}
     todo = {i for i, (k, _, _) in H.items() if k in shards}
-    want = {'base': (shards, todo), 'head': (shards, todo), 'on': ({H[i][0] for i in todo - set(B)}, todo - set(B))}
+    want = {'base': (shards, todo), 'head': (shards, todo), 'on': ({H[i][0] for i in todo & new}, todo & new)}
     for a, (ks, ids) in want.items():
         F[a] = collections.defaultdict(dict); seen[a] = set(); n = 0
         for k in ks:
@@ -92,10 +101,11 @@ def views(top, *shards):
         miss = sorted(ids - seen[a])
         if miss: print(f'  views-full {a}: {len(miss)} programs were not checked: {" ".join(miss[:5])}')
         bad |= n != len(ks) or bool(miss) or (a != 'on' and not ids)
-    # A finding names a program, or a family.
-    old = lambda i: i in B or i in fams
+    # A finding names a program, or a family. One that names neither is held base against head.
+    young = lambda i: i in new or i in newfams
+    old = lambda i: i not in new and (i in oldfams or i not in newfams)
     diff = [('base', 'head', i) for i in sorted(set(F['base']) | set(F['head'])) if old(i) and set(F['base'].get(i, ())) != set(F['head'].get(i, ()))]
-    diff += [('on', 'head', i) for i in sorted(set(F['on']) | set(F['head'])) if not old(i) and set(F['on'].get(i, ())) != set(F['head'].get(i, ()))]
+    diff += [('on', 'head', i) for i in sorted(set(F['on']) | set(F['head'])) if young(i) and set(F['on'].get(i, ())) != set(F['head'].get(i, ()))]
     print(f'  views-full: the findings of {len(diff)} programs or families differ')
     for a, b, i in diff:
         print(f'  CHANGED {i}' + (' (new: head with the projection on, then off)' if a == 'on' else ''))
