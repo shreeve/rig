@@ -211,5 +211,58 @@ fun bf[K: Copy](mk: ?fun(?String) -> Pr[K]) -> K
   the two-result form, with the sanitizer clean for the owned callers.
 - **Fixed in 0.7.6.** The fix refuses the view instance at the call.
 
+A third and a fourth review of the fix found the same hole through
+associated types.
+
+**An API method's result, given a view of a local.** The body calls a
+method of the API it is bound by, passing a view of a local, and holds
+the result as the associated type:
+
+```
+api Maker
+  type Item
+  fun make(?@, s: ?String) -> Item from s
+
+fun bf[M: Maker, M.Item: Copy](m: ?M) -> M.Item
+  t = String("abc")
+  m.make(?t)   # at an M whose make returns s (Item = ?String), a view of t
+```
+
+The same happens with the static form `Maker.make(?m, ?t)`, and with a
+function value whose result is the associated type,
+`f: ?fun(?String) -> M.Item` (or `-> List[M.Item]`), called with `?t`.
+
+**An API default method.** A default body does the same through `@`:
+
+```
+api Dm
+  type Item
+  fun make(?@, s: ?String) -> Item from s
+
+  fun dflt(?@) -> Item from @
+    t = String("abc")
+    @make(?t)  # at a type whose make returns s, d.dflt() views a freed t
+```
+
+- **Affected:** 0.7.4, 0.7.5 and main accept all of these at a type
+  whose `make` returns its argument (`-> ?String from s`). The sanitizer
+  reports a read of freed memory, and a debug run prints empty bytes.
+  The default is affected however it is reached: `d.dflt()`,
+  `Dm.dflt(?d)`, from a generic body (`m.dflt()`), or from a method of
+  a generic type.
+- **Not affected:** a type whose associated type owns what it holds
+  (`make` returning an `Int` or a `String`), and a type that gives its
+  own `dflt`.
+- **What to do until the fix ships:** for a generic function, bound the
+  associated type `Owned`: `fun bf[M: Maker, M.Item: Copy + Owned](…)`.
+  The compiler then refuses `bf[Mv]` at the call, and callers whose
+  `Item` is owned build and run as before. An API cannot bound its own
+  associated type, so for a default give each type whose `make` returns
+  a view its own `dflt`. Both were checked on 0.7.4, 0.7.5 and main,
+  with the sanitizer clean for the owned callers and the type's own
+  `dflt`.
+- **Fixed in 0.7.6.** The fix refuses the instance at the call, and a
+  call of the default at such a type.
+
 This is the second advisory today; see also
 [a view of a loop over a temporary](2026-12-19-loop-temporary.md).
