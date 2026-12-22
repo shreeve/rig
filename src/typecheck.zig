@@ -475,6 +475,10 @@ pub const Checker = struct {
     /// statement is checked again with a `+` on each leaf and none over
     /// the join (`spreadClones`), as though written so.
     clone_spreads: std.ArrayList(CloneSpread) = .empty,
+    /// Each `?` before a block form found so (`Projection.synthBlockView`),
+    /// by its node id: each leaf has its `?`, and the statement is
+    /// checked again without the one before the block (`dropBlockSigils`).
+    block_views: std.ArrayList(parser.NodeId) = .empty,
     /// The `+J`s whose spread was not made (`spreadClones` found no
     /// `+J` to drop): checked whole from then on, so a statement is
     /// checked again a bounded number of times.
@@ -1028,6 +1032,7 @@ pub const Checker = struct {
         self.maker_calls.deinit(a);
         self.maker_nodes.deinit(a);
         self.clone_spreads.deinit(a);
+        self.block_views.deinit(a);
         self.clone_whole.deinit(a);
         self.projections.deinit(a);
         self.projected.deinit(a);
@@ -2727,10 +2732,10 @@ pub const Checker = struct {
 
     /// How many rewrites of each kind the statements being checked have
     /// found (`checkUnderMark`).
-    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize };
+    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize, block_views: usize };
 
     pub fn rewritesFound(self: *const Checker) Rewrites {
-        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len };
+        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len, .block_views = self.block_views.items.len };
     }
 
     /// Forget the rewrites found since `found`, unmade.
@@ -2741,6 +2746,7 @@ pub const Checker = struct {
         self.prelude_calls.shrinkRetainingCapacity(found.prelude_calls);
         self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
         self.clone_spreads.shrinkRetainingCapacity(found.clone_spreads);
+        self.block_views.shrinkRetainingCapacity(found.block_views);
     }
 
     /// What a check has recorded so far, to take back whole
@@ -2789,6 +2795,7 @@ pub const Checker = struct {
             const typed = self.arg_typed.items.len;
             const maker_calls = self.maker_calls.items.len;
             const clone_spreads = self.clone_spreads.items.len;
+            const block_views = self.block_views.items.len;
             const returns = if (self.body.returns) |r| r.items.len else 0;
             const result = try @call(.auto, check, .{ self, slot.* } ++ args);
             // A statement rejected as written keeps its `+J`s whole, so its
@@ -2797,7 +2804,7 @@ pub const Checker = struct {
             // pass that found other rewrites is checked again with them
             // first: a string literal beside the `+`s is a `String` once
             // it is made one (`Projection.literalsOwned`).
-            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls;
+            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls or self.block_views.items.len > block_views;
             const failed = diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..]);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
             // A `+J` is spread in the statement that holds it, never in a
@@ -2810,13 +2817,13 @@ pub const Checker = struct {
             const rejected = !decl and !other and failed and (self.clone_spreads.items.len > clone_spreads or spread != null);
             if (decl or rejected) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
             const back = spread != null and rejected;
-            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
-            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and !options and !back) {
+            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and self.block_views.items.len == block_views and !options and !back) {
                 self.ctx.commit(m);
                 return result;
             }
             if (self.untyped_params > 0 and !options and !back) {
-                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads });
+                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
                 self.ctx.commit(m);
                 return result;
             }
@@ -2844,6 +2851,12 @@ pub const Checker = struct {
             for (self.maker_calls.items[maker_calls..]) |c| try self.maker_nodes.put(self.ctx.allocator, c.node, {});
             try p.makerCalls(slot, self.maker_calls.items[maker_calls..]);
             self.maker_calls.shrinkRetainingCapacity(maker_calls);
+            if (self.block_views.items.len > block_views) {
+                try self.dropBlockSigils(@constCast(slot), self.block_views.items[block_views..]);
+                self.block_views.shrinkRetainingCapacity(block_views);
+                // A `+J` around one is found again, with its leaves as they now are.
+                self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
+            }
             if (self.clone_spreads.items.len > clone_spreads) {
                 if (spread == null) spread = try .take(self, @constCast(slot));
                 try self.spreadClones(@constCast(slot), self.clone_spreads.items[clone_spreads..], &spread.?.clones, spread.?.arena.allocator());
@@ -2882,6 +2895,19 @@ pub const Checker = struct {
             // assignment is no constant: folding then would run a
             // compile-time function while it is checked.
             if (decl and rig.isModuleConst(slot.*)) try resolve.refoldModuleConsts(self.ctx);
+        }
+    }
+
+    /// Each `?` before a block form in `found` taken out of `slot`'s tree,
+    /// the block in its place: its `?` stands on each leaf
+    /// (`Projection.synthBlockView`), so the statement is the one written
+    /// with a `?` on each.
+    fn dropBlockSigils(self: *Checker, slot: *Sexp, found: []const parser.NodeId) Error!void {
+        @branchHint(.cold);
+        for (found) |id| {
+            const at = nodeSlot(slot, id) orelse continue;
+            at.* = ir.Read.operand(at.*);
+            try self.ctx.parser.?.mark(.block_viewed, at.*);
         }
     }
 
@@ -2978,12 +3004,28 @@ pub const Checker = struct {
         return p.span(e).start == p.span(ir.Read.operand(e)).start;
     }
 
+    /// Whether `e`, a `(read x)`, is one the program wrote on `x`: `?x`,
+    /// or the `?` before the block form `x` is a leaf of (`?match n`).
+    pub fn writtenRead(self: *const Checker, e: Sexp) bool {
+        if (self.ctx.source[self.ctx.span(e).start] == '?') return true;
+        const p = self.ctx.parser orelse return false;
+        return p.marked(.leaf_viewed, e);
+    }
+
     /// The slot of the `+J` with node id `id` in `slot`'s tree; null if
     /// it is not there.
     fn cloneSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {
         if (slot.* != .list) return null;
-        if (slot.list.id == id and slot.isKind(.clone)) return slot;
-        for (@constCast(slot.list.items())) |*c| if (cloneSlot(c, id)) |found| return found;
+        const at = nodeSlot(slot, id) orelse return null;
+        return if (at.isKind(.clone)) at else null;
+    }
+
+    /// The slot of the list with node id `id` in `slot`'s tree; null if
+    /// it is not there.
+    fn nodeSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {
+        if (slot.* != .list) return null;
+        if (slot.list.id == id) return slot;
+        for (@constCast(slot.list.items())) |*c| if (nodeSlot(c, id)) |found| return found;
         return null;
     }
 

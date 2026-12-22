@@ -162,6 +162,9 @@ const Loop = struct {
     /// The region depth a `continue` unwinds to, when it differs.
     cont_depth: ?usize = null,
     value: ?VarId,
+    /// How a `break` value goes into `value`: taken, as a result is, or,
+    /// for a loop a `?` is before (`?loop`), viewed (`viewJoin`).
+    view: bool = false,
 };
 
 /// Lower one function to the core. Rules once planned and now built hold
@@ -578,6 +581,9 @@ const Lowerer = struct {
     loops: std.ArrayList(Loop) = .empty,
     /// The label of the statement being lowered, from `(labeled ...)`.
     label: ?[]const u8 = null,
+    /// The loop being lowered is a value read in place (`?loop`): its
+    /// `break` values are viewed into it, as an `if`'s branches are.
+    loop_view: bool = false,
     write_params: std.ArrayList(VarId) = .empty,
     /// Roots whose places are being found while an index runs.
     finding: std.ArrayList(VarId) = .empty,
@@ -1222,8 +1228,23 @@ const Lowerer = struct {
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
                 const lambda = rhs.isKind(.lambda);
-                const v = if (lambda) try self.closure(rhs, false) else try self.storedValue(rhs, sym.ty);
+                const viewed = if (ir.Set.@"type"(s) == .nil) try self.viewedJoin(rhs) else null;
+                const v = if (lambda) try self.closure(rhs, false) else if (viewed) |ty| blk: {
+                    const t = try self.viewTemp(ty, .read_view, pos);
+                    try self.valueInto(rhs, .take, t);
+                    break :blk t;
+                } else try self.storedValue(rhs, sym.ty);
                 const x = try self.bind(target, 1);
+                // It holds the view, whatever type the compiler gave the name.
+                if (viewed) |ty| {
+                    const xv = &self.f.vars.items[x];
+                    const tv = self.f.vars.items[v.?];
+                    xv.ty = ty;
+                    xv.kind = tv.kind;
+                    xv.holds_views = tv.holds_views;
+                    xv.holds_pointers = tv.holds_pointers;
+                    xv.drop_reads = tv.drop_reads;
+                }
                 if (lambda) {
                     try self.closure_bindings.put(self.a, x, {});
                     // The binding holds the environment, and drops it.
@@ -1284,6 +1305,62 @@ const Lowerer = struct {
         const deref = p.via == .write or write_in;
         const through: []const VarId = if (deref) try self.one(p.root) else &.{};
         try self.emit(.{ .pos = pos, .what = .assign, .moves = try self.list(v), .uses = try self.one(p.root), .weak = p.root, .through = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = deref, .kind = .write } });
+    }
+
+    /// The type of the view a name bound to `e` holds where `e` is an
+    /// `if`, a `match`, or a loop each leaf of which has a `?` (Core §8:
+    /// `k = ?a if c else ?b`, and `k = ?match n` is a `?` on each arm's
+    /// value): `k` views the leaf taken, a number's or a Bool's too. Told
+    /// from the leaves, never from the type the compiler gave `k` or `e`,
+    /// so one it reads through to a copy is a difference. A `?` before a
+    /// method call is the self's, so its leaf is what the call gives. Null
+    /// for any other value, and where every leaf is a `Static`.
+    fn viewedJoin(self: *Lowerer, e: Sexp) Error!?TypeId {
+        var leaves: std.ArrayList(Sexp) = .empty;
+        defer leaves.deinit(self.a);
+        if (!try self.joinLeaves(e, &leaves)) return null;
+        var ty: ?TypeId = null;
+        for (leaves.items) |leaf| {
+            if (leaf == .nil or self.givesNothing(leaf)) continue;
+            if (!leaf.isKind(.read)) return null;
+            const x = ir.Read.operand(leaf);
+            if (x.isKind(.call) and ir.Call.callee(x).isKind(.member)) return null;
+            // A `Static`'s view limits no place: the others' type is the join's.
+            const t = self.ctx.typeOf(leaf) orelse return null;
+            if (ty == null and sema.unwrapViews(self.ctx, t) != self.ctx.types.static_id) ty = t;
+        }
+        return ty;
+    }
+
+    /// The leaves of `e`, an `if` with an `else`, a `match`, a loop with
+    /// `break` values, or a `raw` block, or of one that is such a leaf;
+    /// false for any other.
+    fn joinLeaves(self: *Lowerer, e: Sexp, out: *std.ArrayList(Sexp)) Error!bool {
+        var parts: std.ArrayList(Sexp) = .empty;
+        defer parts.deinit(self.a);
+        if (e.isKind(.@"if") and ir.If.@"else"(e) != .nil) {
+            try parts.append(self.a, blockTail(ir.If.then(e)));
+            try parts.append(self.a, blockTail(ir.If.@"else"(e)));
+        } else if (e.isKind(.match)) {
+            for (ir.Match.arms(e)) |arm| try parts.append(self.a, blockTail(ir.Arm.body(arm)));
+        } else if (e.isKind(.raw_block)) {
+            try parts.append(self.a, blockTail(ir.RawBlock.body(e)));
+        } else if (self.valueLoop(e)) {
+            try self.breakValues(e, &parts);
+        } else return false;
+        for (parts.items) |p| if (!try self.joinLeaves(p, out)) try out.append(self.a, p);
+        return true;
+    }
+
+    /// Whether leaf `e` ends its path (`return`, `break`, a call that never
+    /// returns) or is `none`: no value a name bound to the join holds.
+    fn givesNothing(self: *Lowerer, e: Sexp) bool {
+        if (e == .src) return std.mem.eql(u8, leafText(e, self.src), "none");
+        return switch (e.kind() orelse return false) {
+            .@"return", .@"break", .@"continue" => true,
+            .call => self.ctx.neverReturns(e),
+            else => false,
+        };
     }
 
     /// The value `_ = e` wants of `e`: as `x = e` does (Core s1), a
@@ -2478,7 +2555,7 @@ const Lowerer = struct {
         const x = try self.newBlock();
         const st = try self.newBlock();
         // A jump in the condition (`?? break`) leaves the loop too.
-        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = st, .depth = self.regions.items.len, .value = loop_value });
+        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = st, .depth = self.regions.items.len, .value = loop_value, .view = self.takeLoopView() });
         try self.header(cond);
         if (forever) try self.goto(b) else try self.branch(b, x);
         const step = ir.While.step(s);
@@ -2510,7 +2587,7 @@ const Lowerer = struct {
         self.cur = h;
         const x = try self.newBlock();
         const st = try self.newBlock();
-        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = st, .depth = self.regions.items.len, .value = loop_value });
+        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = st, .depth = self.regions.items.len, .value = loop_value, .view = self.takeLoopView() });
         const base = self.regions.items.len;
         const mark = self.kinds.narrowed.items.len;
         const pushed = try self.condChain(ir.While.cond(s), x, true);
@@ -2636,7 +2713,7 @@ const Lowerer = struct {
         const b = try self.newBlock();
         const x = try self.newBlock();
         try self.branch(b, x);
-        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = h, .depth = self.regions.items.len, .value = loop_value });
+        try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = h, .depth = self.regions.items.len, .value = loop_value, .view = self.takeLoopView() });
         self.cur = b;
         try self.pushRegion();
         // Each element: a copy, or owned when the source is, or else a
@@ -2684,6 +2761,12 @@ const Lowerer = struct {
         return abstain("a jump to an unknown loop");
     }
 
+    /// Whether the loop being entered is a value read in place, once.
+    fn takeLoopView(self: *Lowerer) bool {
+        defer self.loop_view = false;
+        return self.loop_view;
+    }
+
     fn jump(self: *Lowerer, s: Sexp) Error!void {
         const pos = self.posOf(s);
         if (s.isKind(.@"continue")) {
@@ -2711,7 +2794,11 @@ const Lowerer = struct {
             const vty = try self.typeOf(v);
             const held: ?VarId = if (self.ctx.types.get(vty) == .write_view and self.f.vars.items[lv].kind != .write_view) try self.newVar("the break value", vty, true, self.posOf(v)) else null;
             const into = held orelse lv;
-            if (local) |x| try self.store(into, try self.moveWhole(x, self.posOf(v)), self.posOf(v)) else try self.storeTaken(v, into);
+            if (lp.view) {
+                // `?loop`: each `break` value is a leaf of the view, read
+                // where it is (Core §3), as a branch of `?(a if c else b)`.
+                try self.valueInto(v, .view, into);
+            } else if (local) |x| try self.store(into, try self.moveWhole(x, self.posOf(v)), self.posOf(v)) else try self.storeTaken(v, into);
             if (held) |h| {
                 try self.unwind(lp.depth, pos, false);
                 try self.store(lv, h, pos);
@@ -2905,8 +2992,68 @@ const Lowerer = struct {
             },
             .@"return", .panic => try self.stmtIn(e),
             .@"break", .@"continue" => try self.jump(e),
+            // A loop a `?` is before (`?loop`), or one that is a leaf of a
+            // join a `?` is before: its `break` values are its leaves.
+            .@"while", .labeled => if (how == .view and self.valueLoop(e)) {
+                const loop = if (k == .labeled) ir.Labeled.stmt(e) else e;
+                if (k == .labeled) self.label = leafText(ir.Labeled.label(e), self.src);
+                self.loop_view = true;
+                if (loop.isKind(.@"while")) try self.whileStmt(loop, j) else try self.forStmt(loop, j);
+            } else try self.storeValue(e, how, j),
             else => if (self.ctx.neverReturns(e)) try self.stmtIn(e) else try self.storeValue(e, how, j),
         }
+    }
+
+    /// A loop, labeled or not, that a `break` leaves with a value: the
+    /// one loop a sigil goes before (`?loop`, `<loop`).
+    fn valueLoop(self: *const Lowerer, e: Sexp) bool {
+        const label: ?[]const u8 = if (e.isKind(.labeled)) leafText(ir.Labeled.label(e), self.src) else null;
+        const loop = if (e.isKind(.labeled)) ir.Labeled.stmt(e) else e;
+        if (!loop.isKind(.@"while") and !loop.isKind(.@"for")) return false;
+        var breaks: std.ArrayList(Sexp) = .empty;
+        defer breaks.deinit(self.a);
+        self.loopBreaks(ir.get(loop, .body), label, true, &breaks) catch return false;
+        return breaks.items.len > 0;
+    }
+
+    /// The `break` values of `e`, a loop with some (`valueLoop`).
+    fn breakValues(self: *const Lowerer, e: Sexp, out: *std.ArrayList(Sexp)) Error!void {
+        const label: ?[]const u8 = if (e.isKind(.labeled)) leafText(ir.Labeled.label(e), self.src) else null;
+        const loop = if (e.isKind(.labeled)) ir.Labeled.stmt(e) else e;
+        var breaks: std.ArrayList(Sexp) = .empty;
+        defer breaks.deinit(self.a);
+        try self.loopBreaks(ir.get(loop, .body), label, true, &breaks);
+        for (breaks.items) |b| try out.append(self.a, ir.Break.value(b));
+    }
+
+    /// The `break`s with a value in `e` that leave the loop whose body
+    /// `e` is (labeled `label`), in source order: an unlabeled one not
+    /// inside an inner loop (`top`), and one naming `label` from any
+    /// depth (`$out: loop`'s, an inner loop's included), unless an inner
+    /// loop is labeled `label` too. A closure's or `defer`'s body is its own.
+    fn loopBreaks(self: *const Lowerer, e: Sexp, label: ?[]const u8, top: bool, out: *std.ArrayList(Sexp)) error{OutOfMemory}!void {
+        const k = e.kind() orelse return;
+        switch (k) {
+            .@"break" => {
+                if (ir.Break.value(e) == .nil) return;
+                const l = ir.Break.label(e);
+                const ours = if (l == .nil) top else label != null and std.mem.eql(u8, leafText(l, self.src), label.?);
+                if (ours) try out.append(self.a, e);
+                return;
+            },
+            .lambda, .@"defer", .@"errdefer" => return,
+            // A loop inside labeled `label` too: every jump inside names it.
+            .labeled => if (label != null and std.mem.eql(u8, leafText(ir.Labeled.label(e), self.src), label.?)) return,
+            // An inner `for`'s source is outside it.
+            .@"for" => {
+                try self.loopBreaks(ir.For.source(e), label, top, out);
+                return self.loopBreaks(ir.For.body(e), label, false, out);
+            },
+            else => {},
+        }
+        // Inside an inner loop, an unlabeled jump is that loop's.
+        const inner = top and k != .@"while";
+        for (e.items()[1..]) |c| try self.loopBreaks(c, label, inner, out);
     }
 
     /// `a ?? b` and `e catch h`: the left value when it is there, else
@@ -3171,7 +3318,7 @@ const Lowerer = struct {
                     if (n == .src and self.ctx.symbolOf(n) == null) return null;
                 }
                 const p = try self.place(operand) orelse blk: {
-                    if (isBranching(operand)) return try self.viewJoin(try self.typeOf(e), operand, pos);
+                    if (isBranching(operand) or self.valueLoop(operand)) return try self.viewJoin(try self.typeOf(e), operand, pos);
                     const t = try self.eval(operand, .take, null) orelse return null;
                     break :blk Place{ .root = t, .path = &.{}, .ty = self.f.vars.items[t].ty };
                 };
@@ -4049,6 +4196,8 @@ const Lowerer = struct {
     /// constant does (Core s7), and a branching value may be a name's.
     fn writePlace(self: *Lowerer, e: Sexp) Error!Place {
         if (try self.place(e)) |p| return p;
+        // `!loop`: the compiler takes `!` only on each `break` value.
+        if (self.valueLoop(e)) return abstain("a write view of a loop's value");
         // A branching value every value of which is made there is one
         // temporary (Core §3), taken branch by branch.
         if (isBranching(e)) {
@@ -4224,7 +4373,7 @@ const Lowerer = struct {
         if (self.declaredFunction(operand)) return self.found(.C3, pos, "a function lives for the whole program; `<` cannot end it", .{});
         // A branching value gives up only its leaves made there; `<` would
         // leave any other leaf as it was (Core §3: `<a if c else <b`).
-        if (isBranchingValue(operand)) {
+        if (isBranchingValue(operand) or operand.isKind(.match) or self.valueLoop(operand)) {
             if (try self.keptLeaf(operand)) |leaf| return self.found(.C3, self.posOf(leaf), "`<` of a branching value leaves this leaf as it was; move it inside the branch", .{});
         }
         if (operand == .src) {
@@ -4339,6 +4488,15 @@ const Lowerer = struct {
     /// The first leaf of branching value `e` that is not a value made
     /// there: a name, a field or element, or a constant.
     fn keptLeaf(self: *Lowerer, e: Sexp) Error!?Sexp {
+        // A `match`'s arms and a loop's `break` values (`<match`, `<loop`).
+        var more: std.ArrayList(Sexp) = .empty;
+        defer more.deinit(self.a);
+        if (e.isKind(.match)) {
+            for (ir.Match.arms(e)) |arm| try more.append(self.a, blockTail(ir.Arm.body(arm)));
+        } else if (self.valueLoop(e)) {
+            try self.breakValues(e, &more);
+        }
+        if (more.items.len > 0) return self.keptLeafOf(more.items);
         const leaves: [2]Sexp = switch (e.kind().?) {
             .@"if" => .{ blockTail(ir.If.then(e)), blockTail(ir.If.@"else"(e)) },
             .@"??" => .{ ir.get(e, .left), ir.get(e, .right) },
@@ -4347,9 +4505,14 @@ const Lowerer = struct {
             .propagate_none => .{ ir.PropagateNone.value(e), .nil },
             else => unreachable,
         };
+        return self.keptLeafOf(&leaves);
+    }
+
+    /// The first of `leaves` (or of their leaves) `<` would leave as it was.
+    fn keptLeafOf(self: *Lowerer, leaves: []const Sexp) Error!?Sexp {
         for (leaves) |leaf| {
             if (leaf == .nil) continue;
-            if (isBranchingValue(leaf)) {
+            if (isBranchingValue(leaf) or leaf.isKind(.match) or self.valueLoop(leaf)) {
                 if (try self.keptLeaf(leaf)) |l| return l;
                 continue;
             }

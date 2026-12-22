@@ -26,8 +26,14 @@ const ExprCheck = @import("expr.zig");
 const FlowCheck = @import("flow.zig");
 const NeverCheck = @import("never.zig");
 const PatternCheck = @import("patterns.zig");
+const Projection = @import("projection.zig");
 const StdFormCheck = @import("stdforms.zig");
 const ViewCheck = @import("views.zig");
+
+/// The word block form `e` starts with.
+fn blockWord(e: Sexp) []const u8 {
+    return if (e.isKind(.match)) "match" else if (e.isKind(.@"if")) "if" else "loop";
+}
 
 pub fn checkStmt(self: *Checker, stmt: Sexp) Error!void {
     const head = stmt.kind() orelse return checkExprStmt(self, stmt);
@@ -201,6 +207,12 @@ pub fn checkExprStmt(self: *Checker, stmt: Sexp) Error!void {
             } else try self.errAt(stmt, "this expression does nothing as a statement; `{s}` is dropped with what holds it, or replaced by assigning to it", .{shown});
         } else try self.errAt(stmt, "this expression does nothing as a statement: `{s}` negates a value and discards it", .{CallCheck.sourceText(self, stmt)});
         return;
+    }
+    // `?match` as a statement: its value goes nowhere, so its `?` does nothing.
+    if (stmt.isKind(.read) and Projection.blockSigil(self, stmt)) {
+        const word = blockWord(ir.Read.operand(stmt));
+        try self.errAt(stmt, "`?{s}` keeps nothing: write `{s}`", .{ word, word });
+        return Projection.readsOf(self, ir.Read.operand(stmt), checkStmt);
     }
     const saved = self.expect.discarded;
     defer self.expect.discarded = saved;
@@ -1040,8 +1052,10 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
     // A leaf counts only where its text starts with a `?` sigil, which
     // stands alone or beside `??` in a run of 3 or more: a join whose
-    // text has only runs of exactly 2, `??` itself, has none.
-    if (!hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
+    // text has only runs of exactly 2, `??` itself, has none. The `?` of
+    // `?match n` stands before the block's text.
+    const block = if (self.ctx.parser) |p| p.marked(.block_viewed, rhs) else false;
+    if (!block and !hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
     const Leaves = struct {
         c: *Checker,
         views: usize = 0,
@@ -1056,7 +1070,7 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
             if (v.other) return;
             const e = s.*;
             const method = e.isKind(.read) and ir.Read.operand(e).isKind(.call) and ir.Call.callee(ir.Read.operand(e)).isKind(.member);
-            if (e.isKind(.read) and !method and v.c.ctx.source[v.c.ctx.span(e).start] == '?') {
+            if (e.isKind(.read) and !method and v.c.writtenRead(e)) {
                 v.views += 1;
                 return;
             }

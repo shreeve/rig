@@ -290,7 +290,7 @@ pub fn blockOf(self: *const Checker, e: Expr) ?lir.RegionId {
         if (reg.kind == .block and (r == e.r or sema.decisionKeyOf(reg.node) == key)) return r;
         if (lastRegion(reg.steps.items)) |sub| {
             r = sub;
-        } else switch (b.f.exprs.items[reg.value orelse return null]) {
+        } else switch (b.f.exprs.items[under(b, reg.value orelse return null)]) {
             .block => |sub| r = sub,
             else => return null,
         }

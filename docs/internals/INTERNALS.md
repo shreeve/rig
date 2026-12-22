@@ -1572,6 +1572,25 @@ asks it, and nothing else decides it:
   result (`isReturnLeaf`) hands its views to the caller and is not
   asked.
 
+A sigil before a block form (`?match n`, `+if c`, `?loop`, and the
+rejected `<` and `!`) parses as the sigil over the block, and the parser
+marks the node (`Mark.block_sigil`). `Projection.synthBlockView` puts the
+`?` on each leaf and records the node in `Checker.block_views`;
+`checkUnderMark` takes the statement's check back, puts the block where
+`?block` stood (`Checker.dropBlockSigils`, which marks it `block_viewed`
+for the messages), and checks the statement again. So the loan and keep
+checks, the ownership checker, and emit see the program with a `?` on
+each leaf and no other, and `src/lower.zig` panics on a sigil left over a
+block. The `?` put on a leaf has none in the source, so it is marked
+(`Mark.leaf_viewed`) and counts as written (`Checker.writtenRead`): a name
+bound to the block holds the view of a number too. Before a method call
+it goes on the self, as `?x.f()` does (`Parser.selfSigil`), but for a
+module's or a type's function, which has none.
+`+` before a block goes the way of any `+` over a join
+(`ViewCheck.cloneEachLeaf`, `Checker.spreadClones`).
+`Projection.rejectBlockSigil` rejects `<` and `!` and names each leaf to
+write it on.
+
 So the header deciders never see a view of a branch of places, and a
 viewed subject is viewed in place, so its plain parts are not copied out
 and are no exemption. Leaves that are themselves views stay allowed:

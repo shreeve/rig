@@ -1077,7 +1077,7 @@ fail "cause C residue: a branch-local write view as the leaf of a kept join", "`
 # declares that views a place outside the join (`w = !dp`) outlives it as
 # that view, so the `?` on each leaf is offered beside the clone; the
 # `?` fix is applied in "cause C residue's fix" below and in causec_q.
-fail "M1 offers the view fix for a branch-local view of an outer place (causec)", "`if c` may give `a` or `w`: write `?a` and `?w` to view it, or `+a` and `+w` to clone it"
+fail "M1 offers the view fix for a branch-local view of an outer place (causec)", "`if c` may give `a` or `w`: write `?if c` to view it or `+if c` to clone it"
   obj P
     name: String
 
@@ -1448,7 +1448,7 @@ code "`+` of a made value clones it", "var x = rig.cloneValue(&(__rig_tmp_1));"
 
 # PR B (design 2.4, M1): a leaf two arms give is named once, and its
 # clone once.
-fail "M1: a kept bare match whose arms give the same owner", "`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+fail "M1: a kept bare match whose arms give the same owner", "`match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it"
   sub main()
     a = List[Int]()
     b = List[Int]()
@@ -2353,7 +2353,7 @@ fail "M1 names a leaf reached through a write view (h17c)", "`(a if c else w).na
     y = P(name: String("bee"))
     show(?x, !y, false)
 
-fail "M1 on a block form puts the `?` on each owner leaf until `?match` parses", "`match n` may give `a` or `b`: write `?a` and `?b` to view it, or `+a` and `+b` to clone it"
+fail "M1 on a block form offers the sigil before the block", "`match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it"
   sub main()
     a = String("ay")
     b = String("bee")
