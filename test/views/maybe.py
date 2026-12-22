@@ -248,9 +248,10 @@ STMT = {
 }
 # A block that is a value, with a `?` or a `+` on each value it may give (SPEC "Block expressions"): the part is in one of them.
 SEEN = 'fun seen(n: Int, v: ?String) -> ?String from v\n  print("seen", n)\n  v\n\n'
-for name, sigil in (('v', '?'), ('c', '+')):
-    STMT[name + 'if'] = f'y = mk(8)\nr = {sigil}if yes(k)\n  seen(P, ?y.t)\nelse\n  y.t\nprint(r)'
-    STMT[name + 'match'] = f'y = mk(8)\nr = {sigil}match k\n  2 => seen(P, ?y.t)\n  _ => y.t\nprint(r)'
+# A `+` block's value is written as a view where it is one: a bare `y.t` beside a `?String` is one only by the read-view projection.
+for name, sigil, own in (('v', '?', 'y.t'), ('c', '+', '?y.t')):
+    STMT[name + 'if'] = f'y = mk(8)\nr = {sigil}if yes(k)\n  seen(P, ?y.t)\nelse\n  {own}\nprint(r)'
+    STMT[name + 'match'] = f'y = mk(8)\nr = {sigil}match k\n  2 => seen(P, ?y.t)\n  _ => {own}\nprint(r)'
     STMT[name + 'loop'] = f'y = mk(8)\nr = {sigil}loop\n  break seen(P, ?y.t)\nprint(r)'
 def ind(s, n=1): return ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def program(st, sn):

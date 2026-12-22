@@ -2217,6 +2217,41 @@ test "a clone of text through a write view is its own", '''
     v = String("v")
     go(!p, ?v, true)
 
+# The same beside a `?String`, of a name's own field: `y.t` with no `?` is
+# the text to clone.
+test "a name's own text field beside a `?String`, cloned by a `+` block", '''
+  seen 1
+  seen 1
+  text 8 text 8 new
+  text 8 text 8 new
+'''
+  obj T
+    t: String
+    n: Int
+
+  fun mk(n: Int) -> T
+    T(t: String(`text {n}`), n: n)
+
+  fun seen(n: Int, v: ?String) -> ?String from v
+    print("seen", n)
+    v
+
+  sub go(k: Int)
+    y = mk(8)
+    a = +if k > 0
+      seen(k, ?y.t)
+    else
+      y.t
+    b = +match k
+      1 => seen(k, ?y.t)
+      _ => y.t
+    y.t = String("new")
+    print(a, b, y.t)
+
+  sub main()
+    go(1)
+    go(0)
+
 fail "`?if` over text through a write view, then a write", "cannot assign to `w.name` while a read view of it is still in use", errors: 1
   # oracle: go reject C4
   obj P
