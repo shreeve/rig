@@ -224,9 +224,14 @@ suite() {
 run_suite() {
   local label=$1 rc
   shift
+  local watch=
   finished=0
+  # Cases that wait on an idle host leave one `ripsaw status --json` in the
+  # run's record (tools/gate-stall), which says what held them.
+  if [ -x tools/gate-stall ]; then tools/gate-stall "$runs" $$ > /dev/null 2>&1 & watch=$!; fi
   suite "$@" > "$label.out" 2>&1
   rc=$?
+  [ -n "$watch" ] && { kill "$watch"; wait "$watch"; } 2>/dev/null
   ran "$label.out" || return 1
   finished=1
   if ((rc != 0)) && [[ -z $(ls .swarm/died 2>/dev/null) ]]; then
@@ -236,6 +241,7 @@ run_suite() {
   fi
   return 0
 }
+runs=${RIG_GATE_RUNS:-$HOME/gate-logs/runs}/$S10-$$
 workers=${RIG_SUITE_W:-$((4 * $(nproc)))}
 ((bisect)) && workers=8
 run_suite suite "$workers" "$@" || return 1
@@ -244,7 +250,6 @@ dead=$(ls .swarm/died 2>/dev/null)
 # ~/gate-logs/runs) under SHA10-PID: each job's milliseconds (`times`),
 # the jobs that passed and died, and errors.log. Two runs' records
 # compare verdicts job by job; a few hundred KB a gate.
-runs=${RIG_GATE_RUNS:-$HOME/gate-logs/runs}/$S10-$$
 if mkdir -p "$runs"; then
   ls .swarm/done > "$runs/done" 2>/dev/null
   ls .swarm/died > "$runs/died" 2>/dev/null
@@ -295,6 +300,9 @@ if [ -n "$dead" ]; then
   fi
 fi
 echo "burst-core: $(( $(date +%s) - start )) s in all"
+for f in "$runs"/stall-*.json; do
+  [ -e "$f" ] && echo "burst-core: STALL: cases waited over a minute on an idle host; the pool's status then is in $f"
+done
 # Every generated ownership test against test/views/known.txt: `+ CLASS ID`
 # a finding it does not list, `- CLASS ID` one it lists that is gone;
 # `test/views/views.py --apply FILE` applies the lines to known.txt.
