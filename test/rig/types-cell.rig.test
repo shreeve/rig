@@ -732,13 +732,13 @@ test "generic signal `$plain` in its own branch", '''
   # In the branch `T` copies, so `Signal[T]` needs no bound there. A
   # closure written in the branch is made only where `T` is plain, so it
   # may outlive the branch: no other instance has it.
-  fun held[T](x: ?T) -> Int
+  fun held[T](x: T) -> Int
     if $plain(T)
       s: (*Signal[T])? = none
       return 1 if s == none
     0
 
-  fun mk[T](x: ?T) -> (*fun() -> Int)?
+  fun mk[T](x: T) -> (*fun() -> Int)?
     if $plain(T)
       return *||
         s: (*Signal[T])? = none
@@ -746,8 +746,8 @@ test "generic signal `$plain` in its own branch", '''
     none
 
   t = String("a")
-  print(held(?t), held(3))
-  g = mk(?t)
+  print(held(+t), held(3))
+  g = mk(<t)
   h = mk(3)
   if h as f
     print("none" if g == none else "some", f())
