@@ -6857,7 +6857,9 @@ bee
 A block form takes the sigil before its keyword: `?if c`, `?match n`,
 `?loop`, and `?$out: loop` are the block with `?` on each leaf, and
 `+if c`, `+match n`, and `+loop` with `+` on each, a leaf of a nested
-block or of a `break` to the loop included. `<` and `!` go on each leaf.
+block or of a `break` to the loop included. A string literal among the
+leaves of a `+` is a `String`, as the other leaves' clones are. `<` and
+`!` go on each leaf.
 A labeled loop takes the sigil after `=` or `return` only.
 
 ```rig
