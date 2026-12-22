@@ -312,8 +312,8 @@ for k in $kinds; do
             [ "$1" = woke ] && [ "$3" = true ] || fail $? "$k, run $i: $out"
             woke="$woke $2"
             [ "$2" -le 25 ] && break
-            [ "$4" = mid ] && stopped=1
-            grep -q 'preempted [1-9]' err.txt && stopped=1
+            [ "$4" = mid ] && stopped="in run $try"
+            grep -q 'preempted [1-9]' err.txt && stopped="in run $try"
             [ "${PREEMPT_COVER_STRICT:-}" = 1 ] && fail "$k, run $i: the 20 ms sleeper woke after $2 ms, beside a computation in $k"
         done
         [ "$2" -le 25 ] && continue
@@ -325,7 +325,7 @@ for k in $kinds; do
             set -- $out
             [ "$2" -gt 25 ] && late="$late $2 ($c)"
         done
-        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}; stopped: ${stopped:+yes}${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
+        [ -n "$late" ] && [ -n "$stopped" ] || fail 1 "$k, run $i: the 20 ms sleeper woke after$woke ms in five runs, beside a computation in $k (alone or beside $other, late after:${late:- none}; stopped: ${stopped:-in no run}); its signals were declined in: $(where ./cover | tr '\n' ';')"
         echo "note: $k, run $i: the 20 ms sleeper woke after$woke ms beside a computation that was stopped, and after$late ms: a loaded machine" >&2
     done
 done
