@@ -1084,7 +1084,9 @@ fail "notes bind first none in a for after a call that runs before it", /^a loop
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1119,7 +1121,9 @@ test "notes bind first none in a for after a call that runs before it fixed", ''
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1151,7 +1155,9 @@ fail "notes bind first none in a for before a name an earlier argument reads", /
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1188,7 +1194,9 @@ test "notes bind first none in a for before a name an earlier argument reads fix
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1222,7 +1230,9 @@ fail "notes bind first none in a for in deferred code", /^a loop over a List of 
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1258,7 +1268,9 @@ test "notes bind first none in a for in deferred code fixed", '''
 
   fun mk(n: Int) -> W
     print("mk", n)
-    W(items: [D(n: n)])
+    xs = List[D]()
+    !xs.push(D(n: n))
+    W(items: <xs)
 
   fun mki(n: !Int) -> W
     n += 1
@@ -1323,7 +1335,8 @@ test "notes bind first none in a for of two names over a view of a second tempor
 
   n = say(2)
   t = qq(1)
-  for k, v in ?qv(n, ?t)
+  m = qv(n, ?t)
+  for k, v in ?m
     print(k, v)
 
 fail "notes bind first beside a write view and a function named twice", "8:12: a view of the temporary `mk(1)` outlives its statement, which drops it; bind the value to a name first: `t = mk(1)`, then `!v.push(tail(tail(?t)))`", errors: 1
