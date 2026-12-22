@@ -1377,7 +1377,7 @@ test "r3-s36-reads-q14 view temp arg", '''
   print(idp2(?mk(7)))
   print("after")
 
-fail "r3-s36-reads-q15 while as header view", "a view of the temporary `B(n: i)` outlives its statement, which drops it; bind the value to a name first"
+fail "r3-s36-reads-q15 while as header view", "a view of the temporary `B(n: i)` outlives its statement, which drops it"
   obj B
     n: Int
 

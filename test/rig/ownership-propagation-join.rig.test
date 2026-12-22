@@ -4015,10 +4015,10 @@ fail "a move over `catch` with an owner handler", "`<` here would copy `b` out w
     print(x.name)
 
 # F2b: where a name `<` would move is used later (a later use, or the
-# next turn of a loop), moving each branch is no fix: a value with a
-# clone is cloned on each branch, one that copies is copied (the `<`
-# removed), and one with neither gets no fix.
-fail "a move over a join whose name is used later: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
+# next turn of a loop), moving it is no fix: a value with a clone is
+# cloned on that branch, one that copies is copied (the `<` removed),
+# and one with neither gets no fix.
+fail "a move over a join whose name is used later: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
   obj P
     name: String
 
@@ -4047,7 +4047,7 @@ fail "a move over a join of copies whose name is used later: remove the `<`", "`
     x = <(n if c else 5)
     print(x, n)
 
-fail "a move over a join whose name a live view reads later: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
+fail "a move over a join whose name a live view reads later: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
   obj P
     name: String
 
@@ -4059,7 +4059,7 @@ fail "a move over a join whose name a live view reads later: clone each branch",
     x = <(a if c else b)
     print(x.name, r.name)
 
-fail "a move over a join whose name a closure called later captures: clone each branch", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else +b` to clone each branch"
+fail "a move over a join whose name a closure called later captures: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
   obj P
     name: String
 
@@ -4114,6 +4114,132 @@ fail "a move over a join of a type with no clone, whose name is used later: no f
     b = R(n: 2)
     c = a.n > 0
     x = <(a if c else b)
+    print(x.n, a.n)
+
+# A later use may be in the same statement: an argument after the join,
+# one before it that still views the name, or the place assigned.
+fail "a move over a join whose name a later argument views: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
+  obj P
+    name: String
+
+  sub two(p: P, s: ?String)
+    print(p.name, s)
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    two(<(a if c else b), ?a.name)
+
+fail "a move over a join whose name an earlier argument views: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
+  obj P
+    name: String
+
+  sub two(s: ?String, p: P)
+    print(p.name, s)
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    two(?a.name, <(a if c else b))
+
+test "a move over a join whose name an earlier argument copies: each branch moves", "1 b"
+  obj P
+    name: String
+    n: Int
+
+  sub two(n: Int, p: P)
+    print(n, p.name)
+
+  sub main()
+    a = P(name: String("a"), n: 1)
+    b = P(name: String("b"), n: 2)
+    c = a.n > 5
+    two(a.n, (<a if c else <b))
+
+fail "a move over a join whose name an earlier argument copies: move each branch", "`<` here would copy `a` out without moving it; move each branch: `<a if c else <b`"
+  obj P
+    name: String
+    n: Int
+
+  sub two(n: Int, p: P)
+    print(n, p.name)
+
+  sub main()
+    a = P(name: String("a"), n: 1)
+    b = P(name: String("b"), n: 2)
+    c = a.n > 5
+    two(a.n, <(a if c else b))
+
+fail "a move over a join whose name an earlier argument writes: no fix", "`<` here would copy `a` out without moving it, and a name it would move is used later", errors: 1
+  obj P
+    name: String
+
+  sub two(w: !P, p: P)
+    w.name = +p.name
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    two(!a, <(a if c else b))
+
+fail "a move over a join into a part of a name it would move: clone it", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `+a if c else <b` to clone the name used later"
+  obj P
+    name: String
+
+  fun name(p: P) -> String
+    +p.name
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    a.name = name(<(a if c else b))
+
+fail "a move over a join whose second name is used later clones that one", "`<` here would copy `a` out without moving it, and a name it would move is used later; write `<a if c else +b` to clone the name used later"
+  obj P
+    name: String
+
+  sub main()
+    a = P(name: String("a"))
+    b = P(name: String("b"))
+    c = a.name.len > 5
+    x = <(a if c else b)
+    print(x.name, b.name)
+
+# Where a leaf beside it cannot move, a name used later is cloned in its
+# branch, or has no fix.
+fail "a move over a join with a field, whose name is used later: clone it in its branch", "`<` here would copy `a` out without moving it, and it is used later; clone it inside the branch: `+a`"
+  obj P
+    name: String
+
+  obj H
+    q: P
+
+  sub main()
+    h = H(q: P(name: String("hq")))
+    a = P(name: String("a"))
+    c = a.name.len > 5
+    x = <(a if c else h.q)
+    print(x.name, a.name)
+
+fail "a move over a join with a field, of a type with no clone, whose name is used later: no fix", "`<` here would copy `a` out without moving it, and a name it would move is used later", errors: 1, whole: true
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    q: R
+
+  sub main()
+    h = H(q: R(n: 1))
+    a = R(n: 2)
+    c = a.n > 5
+    x = <(a if c else h.q)
     print(x.n, a.n)
 
 # The sigil on each branch compiles, and each value drops once: `!a if c

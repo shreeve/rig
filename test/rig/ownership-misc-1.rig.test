@@ -3763,7 +3763,7 @@ fail "consume self nullish", "11:8: `o` owns a `Bag?`, which can't be copied int
   print((o ?? b).total())
   print(b.items.len)
 
-fail "consume self optional field", "13:8: `h.o` owns a `Bag?`, which can't be copied into an argument: write `<h.o` to take it out (leaving `none`) or `+h.o` to pass a clone", errors: 1
+fail "consume self optional field", "13:8: `h.o` owns a `Bag?`, which can't be copied into an argument: write `(<h.o)` to take it out (leaving `none`) or `+h.o` to pass a clone", errors: 1
   # `h.o?` as a consuming self would copy the value out of the field
   # without moving it.
   obj Bag
