@@ -6499,6 +6499,16 @@ test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig kept
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig outer
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig own
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig param
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig blocked
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig changed
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig generic
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig generic_loop
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig looped
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig optional
+test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig passed
+test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig elements
+test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig kept
+test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig named
 test/reject/probes/rev215-a04_closure_local.rig pick
 test/reject/probes/rev255-f11_generic_mk_store.rig fill
 test/reject/probes/rev255-q07_generic_swap_self.rig Bag.take_all

@@ -2470,7 +2470,6 @@ const Lowerer = struct {
                         // type parameter is read as its value below.
                         if (try self.copiesByBounds(source)) {
                             taken = true;
-                            if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                             break :blk try self.eval(source, .take, null);
                         }
                         if (isBranching(source)) break :blk try self.viewJoin(try self.typeOf(source), source, pos);
@@ -2497,7 +2496,10 @@ const Lowerer = struct {
                 .iter => if (source.isKind(.@"..")) try self.eval(source, .read, null) else if (self.madeSubject(source)) blk: {
                     // A value the header makes is taken, and so is the made
                     // value the source is a part of; a branching value is
-                    // taken leaf by leaf (Core §3).
+                    // taken leaf by leaf (Core §3). A part that copies is
+                    // taken alone, as `k = mk().v` takes it, with the loans
+                    // of the views it holds and none of the whole's.
+                    if (try self.copiesByBounds(source)) break :blk try self.eval(source, .take, null);
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
@@ -5416,8 +5418,9 @@ const Lowerer = struct {
             // one (`h1: R[W[T]]`, a closure over `T`s) owns no memory a
             // view `T` views at an instance of its own, so the loan stands
             // for what that place holds, as for a copy, which carries
-            // only what the copied `T` carried.
-            if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
+            // only what the copied `T` carried. An array of such `T`s,
+            // held and not viewed, is as many of them.
+            if (try self.copiesOfTypeVar(v) or self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
                 const made = self.strict;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
@@ -5460,6 +5463,18 @@ const Lowerer = struct {
         }
         self.f.keep = keep;
         self.f.keep_loans = nl;
+    }
+
+    /// Whether `v` holds an array of `T`s, `T` bounded `Copy`, itself: not
+    /// a view of one, which points at the array.
+    fn copiesOfTypeVar(self: *Lowerer, v: core.Var) Error!bool {
+        if (v.kind != .owning) return false;
+        var ty = v.ty;
+        while (true) switch (self.ctx.types.get(ty)) {
+            .array => |arr| ty = arr.elem,
+            .type_var => return ty != v.ty and (try self.kinds.of(ty)).kind == .read_view,
+            else => return false,
+        };
     }
 
     fn shapesOf(self: *Lowerer, ctx: *const sema.SemContext, params: []const TypeId) Error![]const Shape {
