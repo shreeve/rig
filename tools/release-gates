@@ -208,8 +208,8 @@ verdict() {
 }
 
 CLEAN_burst='
-d=$HOME/cpuq/worktrees; p=$d/rg-proj-$2
-if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi
+d=$HOME/cpuq/worktrees
+for p in "$d/rg-proj-$2" "$d/rg-ruleoff-$2"; do if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi; done
 ls "$d"'
 CLEAN_pup='
 w=$HOME/$1/pin-${2:0:9}

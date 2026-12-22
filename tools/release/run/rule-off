@@ -1,0 +1,5 @@
+#!/bin/bash
+# The last release against this commit, both with the read-view projection off (self-check builds).
+d=$HOME/cpuq/worktrees/rg-ruleoff-${SHA:0:10}
+mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$d/bin/" || exit 2
+exec bash "$d/bin/ruleoff.sh" "$BASE" "$SHA"

@@ -6,14 +6,14 @@
 # ~/cpuq/worktrees/rg-proj-HEAD10/{base,head}, builds both (rig:build, -j8), then runs, each through Ripsaw:
 # Corpus (tools/proj-corpus), Traps, Join shapes, Examples and bench, Verify, zig.py, run.py. "dry" runs the
 # same steps on small slices (corpus -k 3, verify every 1000th row, zig.py and run.py on what 3 slices accepted).
-# Rule off (the projection off, in self-check builds) is not here: by hand, docs/internals/process/release.md, `rule-off`.
+# Rule off (the projection off, in self-check builds) is not here: ruleoff.sh.
 # Last line: "proj GREEN" or "proj RED: <gates>". Exit 0 GREEN, 1 RED, 2 setup.
 set -u
 BS=${1:?base sha}; HS=${2:?head sha}; MODE=${3:-full}
 [[ $BS =~ ^[0-9a-f]{40}$ && $HS =~ ^[0-9a-f]{40}$ ]] || { echo "proj.sh: give full shas"; exit 2; }
 case $MODE in
   full|dry) ;;
-  rule-off) echo "proj.sh: rule-off is not run here, and a plain build has no off mode: run it by hand (docs/internals/process/release.md, rule-off)"; exit 2 ;;
+  rule-off) echo "proj.sh: rule-off is not run here, and a plain build has no off mode: ruleoff.sh runs it"; exit 2 ;;
   *) echo "proj.sh: no mode '$MODE': full or dry"; exit 2 ;;
 esac
 [ "${RIPSAW_ACTIVE:-}" != 1 ] || { echo "proj.sh: run outside Ripsaw"; exit 2; }
