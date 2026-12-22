@@ -1,7 +1,7 @@
 # names: each name a place where a name stands rejects, with the
 # diagnostic it gives. Written by test/cli/_name_grid.py --cases;
 # test/cli/name_grid.sh checks it is what that writes. A keyword of
-# Rig's own may draw any diagnostic, "".
+# Rig's own draws what its form expects there, at the place pinned.
 
 fail "name grid local none", "`none` is the absent optional"
   error LE0
@@ -101,7 +101,7 @@ fail "name grid local _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid local type", ""
+fail "name grid local type", "12:8: a prefix `+` touches its operand"
   error LE0
     bad
 
@@ -150,7 +150,7 @@ fail "name grid local type", ""
   sub main()
     t0()
 
-fail "name grid local drop", ""
+fail "name grid local drop", "12:3: unexpected keyword `drop`; expected a statement or the end of the block"
   error LE0
     bad
 
@@ -199,7 +199,7 @@ fail "name grid local drop", ""
   sub main()
     t0()
 
-fail "name grid local panic", ""
+fail "name grid local panic", "12:9: a prefix `+` touches its operand"
   error LE0
     bad
 
@@ -337,7 +337,7 @@ fail "name grid flag _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid flag type", ""
+fail "name grid flag type", "5:3: `type` is a keyword; choose another name"
   fun take0(s: String) -> Int
     s.len
 
@@ -357,7 +357,7 @@ fail "name grid flag type", ""
   sub main()
     t0()
 
-fail "name grid flag drop", ""
+fail "name grid flag drop", "5:3: unexpected keyword `drop`; expected a statement or the end of the block"
   fun take0(s: String) -> Int
     s.len
 
@@ -377,7 +377,7 @@ fail "name grid flag drop", ""
   sub main()
     t0()
 
-fail "name grid flag panic", ""
+fail "name grid flag panic", "5:9: unexpected `=`; expected `(`"
   fun take0(s: String) -> Int
     s.len
 
@@ -499,7 +499,7 @@ fail "name grid method _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid method type", ""
+fail "name grid method type", "8:5: `type` is a keyword; choose another name"
   obj M0
     v: Int
 
@@ -540,7 +540,7 @@ fail "name grid method type", ""
   sub main()
     t0()
 
-fail "name grid method drop", ""
+fail "name grid method drop", "8:5: unexpected keyword `drop`; expected a statement or the end of the block"
   obj M0
     v: Int
 
@@ -581,7 +581,7 @@ fail "name grid method drop", ""
   sub main()
     t0()
 
-fail "name grid method panic", ""
+fail "name grid method panic", "8:11: unexpected `=`; expected `(`"
   obj M0
     v: Int
 
@@ -767,7 +767,7 @@ fail "name grid variant from_int", "from_int"
   sub main()
     t0()
 
-fail "name grid variant type", ""
+fail "name grid variant type", "3:3: `type` is a keyword, so it cannot name a variant; choose another name"
   enum K0
     zz
     type
@@ -819,7 +819,7 @@ fail "name grid variant type", ""
   sub main()
     t0()
 
-fail "name grid variant drop", ""
+fail "name grid variant drop", "3:3: `drop` is a keyword, so it cannot name a variant; choose another name"
   enum K0
     zz
     drop
@@ -871,7 +871,7 @@ fail "name grid variant drop", ""
   sub main()
     t0()
 
-fail "name grid variant panic", ""
+fail "name grid variant panic", "3:3: `panic` is a keyword, so it cannot name a variant; choose another name"
   enum K0
     zz
     panic
@@ -956,7 +956,7 @@ fail "name grid error none", "none"
   sub main()
     t0()
 
-fail "name grid error type", ""
+fail "name grid error type", "3:3: unexpected keyword `type`; expected a member"
   error E0
     zz
     type
@@ -989,7 +989,7 @@ fail "name grid error type", ""
   sub main()
     t0()
 
-fail "name grid error drop", ""
+fail "name grid error drop", "3:7: unexpected end of block; expected a parameter list"
   error E0
     zz
     drop
@@ -1022,7 +1022,7 @@ fail "name grid error drop", ""
   sub main()
     t0()
 
-fail "name grid error panic", ""
+fail "name grid error panic", "3:3: unexpected keyword `panic`; expected a member"
   error E0
     zz
     panic
@@ -2091,7 +2091,7 @@ fail "name grid tparam void", "a type parameter starts with a capital letter"
   sub main()
     t0()
 
-fail "name grid tparam type", ""
+fail "name grid tparam type", "1:9: unexpected keyword `type`; expected a name"
   obj GT0[type]
     x: type
 
@@ -2595,7 +2595,7 @@ fail "name grid tparam rig", "a type parameter starts with a capital letter"
   sub main()
     t0()
 
-fail "name grid tparam panic", ""
+fail "name grid tparam panic", "1:9: unexpected keyword `panic`; expected a name"
   obj GT0[panic]
     x: panic
 
@@ -2987,7 +2987,7 @@ fail "name grid tparam from_int", "a type parameter starts with a capital letter
   sub main()
     t0()
 
-fail "name grid tparam drop", ""
+fail "name grid tparam drop", "1:9: unexpected keyword `drop`; expected a name"
   obj GT0[drop]
     x: drop
 
@@ -3329,7 +3329,7 @@ fail "name grid type _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid type type", ""
+fail "name grid type type", "1:5: unexpected keyword `type`"
   obj type
     v: Int
 
@@ -3360,7 +3360,7 @@ fail "name grid type type", ""
   sub main()
     t0()
 
-fail "name grid type drop", ""
+fail "name grid type drop", "1:5: unexpected keyword `drop`"
   obj drop
     v: Int
 
@@ -3391,7 +3391,7 @@ fail "name grid type drop", ""
   sub main()
     t0()
 
-fail "name grid type panic", ""
+fail "name grid type panic", "1:5: unexpected keyword `panic`"
   obj panic
     v: Int
 
@@ -3516,7 +3516,7 @@ fail "name grid root_const _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid root_const type", ""
+fail "name grid root_const type", "1:1: `type` is a keyword; choose another name"
   type = 10
   types = [type, 2]
 
@@ -3532,7 +3532,7 @@ fail "name grid root_const type", ""
   sub main()
     t0()
 
-fail "name grid root_const drop", ""
+fail "name grid root_const drop", "1:1: unexpected keyword `drop`; expected a statement or end of input"
   drop = 10
   drops = [drop, 2]
 
@@ -3548,7 +3548,7 @@ fail "name grid root_const drop", ""
   sub main()
     t0()
 
-fail "name grid root_const panic", ""
+fail "name grid root_const panic", "1:7: unexpected `=`; expected `(`"
   panic = 10
   panics = [panic, 2]
 
@@ -3602,7 +3602,7 @@ fail "name grid root_fun _", "`_` discards a value"
   sub main()
     t0()
 
-fail "name grid root_fun type", ""
+fail "name grid root_fun type", "1:5: unexpected keyword `type`; expected a name"
   fun type(x: Int) -> Int
     x * 2
 
@@ -3613,7 +3613,7 @@ fail "name grid root_fun type", ""
   sub main()
     t0()
 
-fail "name grid root_fun drop", ""
+fail "name grid root_fun drop", "1:5: unexpected keyword `drop`; expected a name"
   fun drop(x: Int) -> Int
     x * 2
 
@@ -3624,7 +3624,7 @@ fail "name grid root_fun drop", ""
   sub main()
     t0()
 
-fail "name grid root_fun panic", ""
+fail "name grid root_fun panic", "1:5: unexpected keyword `panic`; expected a name"
   fun panic(x: Int) -> Int
     x * 2
 
@@ -3742,7 +3742,7 @@ fail "name grid module none", "`none` is the absent optional"
     pub fun two() -> Int
       2
 
-fail "name grid module type", ""
+fail "name grid module type", "2:5: unexpected keyword `type`; expected a name"
   use lib
   use type
 
@@ -3810,7 +3810,7 @@ fail "name grid module type", ""
     pub fun two() -> Int
       2
 
-fail "name grid module drop", ""
+fail "name grid module drop", "2:5: unexpected keyword `drop`; expected a name"
   use lib
   use drop
 
@@ -3878,7 +3878,7 @@ fail "name grid module drop", ""
     pub fun drop(x: Int) -> Int
       x + 100
 
-fail "name grid module panic", ""
+fail "name grid module panic", "2:5: unexpected keyword `panic`; expected a name"
   use lib
   use panic
 
@@ -4434,7 +4434,7 @@ fail "name grid alias none", "`none` is the absent optional"
     pub obj Box
       pub v: Int = 4
 
-fail "name grid alias type", ""
+fail "name grid alias type", "1:14: unexpected keyword `type`; expected a name"
   use small as type
 
   sub t0()
@@ -4449,7 +4449,7 @@ fail "name grid alias type", ""
     pub obj Box
       pub v: Int = 4
 
-fail "name grid alias drop", ""
+fail "name grid alias drop", "1:14: unexpected keyword `drop`; expected a name"
   use small as drop
 
   sub t0()
@@ -4464,7 +4464,7 @@ fail "name grid alias drop", ""
     pub obj Box
       pub v: Int = 4
 
-fail "name grid alias panic", ""
+fail "name grid alias panic", "1:14: unexpected keyword `panic`; expected a name"
   use small as panic
 
   sub t0()
