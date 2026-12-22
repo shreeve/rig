@@ -73,7 +73,7 @@ fun hit_actors(keys: ?List[String], s: ?List[*Actor[Ints]], w: Int, n: Int) -> I
   sum = 0
   for _ in 0..n
     x = next(x)
-    k = ?keys[pick(x)]
+    k = keys[pick(x)]
     sum += s[Int(k.hash() % U64(s.len))].get(k) ?? 0
   sum
 
@@ -104,8 +104,8 @@ fun mixed_actors(keys: ?List[String], s: ?List[*Actor[Ints]], w: Int, n: Int) ->
   for _ in 0..n
     x = next(x)
     i = pick(x)
-    k = ?keys[i]
-    c = ?s[Int(k.hash() % U64(s.len))]
+    k = keys[i]
+    c = s[Int(k.hash() % U64(s.len))]
     if c.get(k) as v
       sum += v
     else

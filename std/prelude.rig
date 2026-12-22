@@ -62,7 +62,7 @@ pub obj Map[K: Hash, V]
 
   # The value of the key `k`, viewed where the Map holds it, or `none`.
   pub inline fun get(?@, k: ?K) -> (?V)? from @
-    ?@t.get(k)
+    @t.get(k)
 
   # A write view of the value of the key `k` where the Map holds it, or
   # `none`.
@@ -171,7 +171,7 @@ pub obj Map[K: Hash, V]
   pub fun entry_at(?@, i: Int) -> (?K, ?V)? from @
     return none if i < 0 or i >= @len
     j = @t.nth(i)
-    return ?@t.key(j), ?@t.value(j)
+    return @t.key(j), @t.value(j)
 
   # The entries, in the order their keys were first put in: each an
   # `Item` viewing its key and value.
@@ -269,7 +269,7 @@ pub obj Items[K, V]
       return none if @next_at >= @end
     j = @next_at
     @next_at += 1
-    Item(key: ?@map.t.key(j), value: ?@map.t.value(j))
+    Item(key: @map.t.key(j), value: @map.t.value(j))
 
 # The keys of a Map, in order (`Map.keys`).
 pub obj Keys[K, V]
@@ -286,7 +286,7 @@ pub obj Keys[K, V]
       return none if @next_at >= @end
     j = @next_at
     @next_at += 1
-    ?@map.t.key(j)
+    @map.t.key(j)
 
 # The values of a Map, in order (`Map.values`).
 pub obj Values[K, V]
@@ -303,7 +303,7 @@ pub obj Values[K, V]
       return none if @next_at >= @end
     j = @next_at
     @next_at += 1
-    ?@map.t.value(j)
+    @map.t.value(j)
 
 # The keys of a Set, in order (`Set.items`), by runs as a Map's.
 pub obj Members[K]
@@ -320,7 +320,7 @@ pub obj Members[K]
       return none if @next_at >= @end
     j = @next_at
     @next_at += 1
-    ?@set.t.key(j)
+    @set.t.key(j)
 
 # A hash table of keys and values in no order a program can rely on: a
 # Map's members but `at`, which an order gives, and faster than a Map
@@ -355,7 +355,7 @@ pub obj HashMap[K: Hash, V]
   # The value of the key `k`, viewed where the HashMap holds it, or
   # `none`.
   pub inline fun get(?@, k: ?K) -> (?V)? from @
-    ?@t.get(k)
+    @t.get(k)
 
   # A write view of the value of the key `k` where the HashMap holds it,
   # or `none`.
@@ -531,7 +531,7 @@ pub obj HashItems[K, V]
   pub inline fun next(!@) -> Item[?K, ?V]? from @map
     j = @map.t.next_slot(!@group, !@lanes)
     return none if j < 0
-    Item(key: ?@map.t.key(j), value: ?@map.t.value(j))
+    Item(key: @map.t.key(j), value: @map.t.value(j))
 
 # The keys of a HashMap (`HashMap.keys`).
 pub obj HashKeys[K, V]
@@ -542,7 +542,7 @@ pub obj HashKeys[K, V]
   pub inline fun next(!@) -> (?K)? from @map
     j = @map.t.next_slot(!@group, !@lanes)
     return none if j < 0
-    ?@map.t.key(j)
+    @map.t.key(j)
 
 # The values of a HashMap (`HashMap.values`).
 pub obj HashValues[K, V]
@@ -553,7 +553,7 @@ pub obj HashValues[K, V]
   pub inline fun next(!@) -> (?V)? from @map
     j = @map.t.next_slot(!@group, !@lanes)
     return none if j < 0
-    ?@map.t.value(j)
+    @map.t.value(j)
 
 # The keys of a HashSet (`HashSet.items`).
 pub obj HashMembers[K]
@@ -564,7 +564,7 @@ pub obj HashMembers[K]
   pub inline fun next(!@) -> (?K)? from @set
     j = @set.t.next_slot(!@group, !@lanes)
     return none if j < 0
-    ?@set.t.key(j)
+    @set.t.key(j)
 
 # The true lanes of a mask, lowest first (`m.lanes()`). `bits` holds a
 # bit for each lane not yet given, lane `k` at bit `k << shift`, in the

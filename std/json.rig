@@ -182,7 +182,7 @@ pub obj Doc
     e = @tape[i]
     at = e >> 31
     n = (e >> 4) & MAX_STRING
-    return ?@text[at..at + n] if e & 15 == T_ESC_STR
+    return @text[at..at + n] if e & 15 == T_ESC_STR
     @src[at..at + n]
 
   # The index just past the value at `i`: past its end entry, for an
