@@ -1,0 +1,195 @@
+# ownership: tests whose names start `oracle tail`: the reference
+# checker's own verdicts (`# oracle:`) on a name that a branch of a value
+# hands on as its last value, through `?`, `!`, and `??`. A name the
+# block or arm declares leaves with the value (Core s1); one declared
+# outside it, and a name in a condition, a subject, or an argument, does
+# not.
+test "oracle tail of a branch, before `?`", "make 2\nuse 2\ndrop 2\nmake 2\nuse 2\ndrop 2\nmake 2\ndrop 2\nnone\nmake 6\nuse 6\ndrop 6\nmake 2\nuse 2\ndrop 2\nend\nmake 2\nmake 3\ndrop 2\nuse 3\ndrop 3\nmake 2\nuse 2\ndrop 2\nmake 2\nuse 2\ndrop 2\nmake 6\ndrop 6\nnone\nmake 2\ndrop 2\nuse 5\ndrop 5\nend", release: true
+  # oracle: then_arm accept
+  # oracle: both_arms accept
+  # oracle: else_arm accept
+  # oracle: payload accept
+  # oracle: twice accept
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(n: Int, c: Bool) -> R?
+    return none if not c
+    print("make", n)
+    R(n: n)
+
+  sub show(r: ?(R?))
+    if r as x
+      print("use", x.n)
+    else
+      print("none")
+
+  fun then_arm(c: Bool, d: Bool) -> R?
+    r = if c
+      v = mk(2, true)
+      (v if d else mk(3, true))?
+    else
+      R(n: 4)
+    <r
+
+  fun both_arms(c: Bool, d: Bool) -> R?
+    r = if c
+      v = mk(2, true)
+      (v if d else v)?
+    else
+      R(n: 4)
+    <r
+
+  fun else_arm(c: Bool, d: Bool) -> R?
+    r = if c
+      R(n: 4)
+    else
+      v = mk(2, true)
+      (none if d else v)?
+    <r
+
+  fun payload(o: R?, d: Bool) -> R?
+    r = if <o as v
+      w: R? = <v
+      (w if d else none)?
+    else
+      R(n: 4)
+    <r
+
+  fun twice(c: Bool, d: Bool) -> R?
+    r = if c
+      v = mk(2, true)
+      ((v if d else none)? if d else R(n: 5))
+    else
+      R(n: 4)
+    <r
+
+  sub main()
+    for d in [true, false]
+      show(?then_arm(true, d))
+      show(?both_arms(true, d))
+      show(?else_arm(false, d))
+      show(?payload(mk(6, true), d))
+      show(?twice(true, d))
+      print("end")
+
+fail "oracle tail in a branch's condition or an argument", "25:21: `yes` takes ownership of an `R`, and `v` can't be copied: write `<v` to move it", "33:15: `yes` takes ownership of an `R`, and `v` can't be copied: write `<v` to move it", "43:12: `opt` takes ownership of an `R`, and `v` can't be copied: write `<v` to move it", "54:9: `opt` takes ownership of an `R`, and `v` can't be copied: write `<v` to move it", "62:9: `opt` takes ownership of an `R`, and `v` can't be copied: write `<v` to move it", errors: 5
+  # Only the branch's last value leaves: `v` in the condition or the
+  # subject above it, or in the argument of a call `?` or `??` unwraps,
+  # is no last value, and a function that takes it needs `<v`.
+  #
+  # oracle: cond reject C2
+  # oracle: subject reject C2
+  # oracle: binding reject C2
+  # oracle: fallback_arg reject C2
+  # oracle: propagated_arg reject C2
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun yes(r: R) -> Bool
+    r.n > 1
+
+  fun opt(r: R) -> R?
+    <r
+
+  fun cond(c: Bool, d: Bool) -> R
+    r = if c
+      v = R(n: 1)
+      (R(n: 2) if yes(v if d else R(n: 3)) else R(n: 4))
+    else
+      R(n: 5)
+    <r
+
+  fun subject(c: Bool, d: Bool) -> R
+    r = if c
+      v = R(n: 1)
+      match yes(v if d else R(n: 3))
+        true => R(n: 2)
+        false => R(n: 4)
+    else
+      R(n: 5)
+    <r
+
+  fun binding(c: Bool, d: Bool) -> R
+    r = if c
+      v = R(n: 1)
+      if opt(v if d else R(n: 3)) as w
+        <w
+      else
+        R(n: 4)
+    else
+      R(n: 5)
+    <r
+
+  fun fallback_arg(c: Bool, d: Bool) -> R
+    r = if c
+      v = R(n: 1)
+      opt(v if d else R(n: 3)) ?? R(n: 4)
+    else
+      R(n: 5)
+    <r
+
+  fun propagated_arg(c: Bool, d: Bool) -> R?
+    r = if c
+      v = R(n: 1)
+      opt(v if d else R(n: 3))?
+    else
+      R(n: 5)
+    <r
+
+  sub main()
+    print(cond(true, true).n, subject(true, true).n, binding(true, true).n)
+    print(fallback_arg(true, true).n, propagated_arg(true, true) == none)
+
+fail "oracle tail of a name declared outside the branch", "18:7: `if c` may give `v`: write `<v` to move it", "25:7: `if c` may give `v`: write `<v` to move it", "33:4: `v` owns an `R?`, which can't be copied out by `return`", "38:10: `v` owns an `R?`, which can't be copied by `=`", errors: 4
+  # `v` outlives the branch, or is the function's own: it takes `<v`.
+  #
+  # oracle: outer reject C2
+  # oracle: param reject C2
+  # oracle: own reject C2
+  # oracle: kept reject C2
+  obj R
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(n: Int) -> R?
+    R(n: n)
+
+  fun outer(c: Bool, d: Bool) -> R?
+    v = mk(1)
+    r = if c
+      (v if d else none)?
+    else
+      R(n: 5)
+    <r
+
+  fun param(v: R?, c: Bool, d: Bool) -> R?
+    r = if c
+      (v if d else none)?
+    else
+      R(n: 5)
+    <r
+
+  fun own(d: Bool) -> R?
+    v = mk(1)
+    (v if d else mk(2))?
+
+  fun kept(c: Bool, d: Bool) -> R?
+    r = if c
+      v = mk(1)
+      k = (v if d else none)?
+      <k
+    else
+      R(n: 5)
+    <r
+
+  sub main()
+    print(outer(true, true) == none, param(mk(1), true, true) == none, own(true) == none, kept(true, true) == none)
