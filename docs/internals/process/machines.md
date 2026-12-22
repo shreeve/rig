@@ -166,10 +166,12 @@ burst is stopped almost all the time and costs money while up.
   `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA < tools/burst-core`.
 - Each gate's first pass (`times`, `done`, `died`, `errors.log`) is kept
   in `~/gate-logs/runs/SHA10-PID` (`RIG_GATE_RUNS`), so two gates compare
-  job by job. When cases wait over a minute while under half the CPUs
-  are busy, `tools/gate-stall` saves one `ripsaw status --json` there
-  (`stall-HHMMSS.json`) and the gate prints its path: `memory_turn` and
-  each run's `held` say what the cases waited for.
+  job by job. When the gate's cases wait over a minute while under half
+  the CPUs are busy, `tools/gate-stall` saves one `ripsaw status --json`
+  there (`stall-HHMMSS.json`) and the gate prints `STALL:`, what held
+  them, and its path. When only its compiler build waits (four at a time
+  on burst), the line is `waiting for the build: label limit`, and the
+  file `build-wait-HHMMSS.json`.
 - Stopping a local `ssh burst ... < tools/burst-core` does not stop the
   suite on burst: find its processes there
   (`ps -eo pid,ppid,args | grep "bash -s SHA"`) and stop those PIDs.
