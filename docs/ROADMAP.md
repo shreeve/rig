@@ -26,15 +26,16 @@ change, so that a program migrates once for each:
   was gated by then ([release notes](releases/v0.7.6.md)).
 - **0.7.7, the smaller release: done** (owner, 2026-12-22). The
   rule-off mode is out of every build a user runs (debt item 5 below),
-  the closure arms of `task.select` are gone, a generic that names a
-  `Signal[T]` states `T: Copy`, and the scheduler's tests hold under load
-  (item 4) ([release notes](releases/v0.7.7.md)).
+  the closure arms of `task.select` are gone, two memory-safety bugs are
+  fixed, and the scheduler's tests hold under load (item 4) ([release notes](releases/v0.7.7.md)).
 - **0.7.8, the last 0.7.x release** (owner, 2026-12-22: what 0.7.7 did
   not carry). The block sigils, `?if`/`?match`/`?loop` and
   `+if`/`+match`/`+loop` (branches `prop-c` and `block-marks`); the
   error-message cleanup ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md)
   §8's open boxes, #1595); the checker's rewriting and undoing (item 1);
-  the reference checker's generic abstentions; the allocator's settings
+  the reference checker's generic abstentions; the generic loop over a
+  `?` of a value its header makes, where the compiler accepts what CORE
+  rejects (ACCEPTANCE §7, last box); the allocator's settings
   (item 3) and the dead variables (item 6), which need not hold its tag;
   and the operation count of `Float(x)` on a BigInt place, one too high
   (`test/cli/projection_emit.allow`). The debt items were named on

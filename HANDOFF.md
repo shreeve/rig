@@ -39,8 +39,8 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.7 holds** ([CHANGELOG](CHANGELOG.md)): `RIG_PROJECTION=0` gone
   (only a self-check build keeps the off mode, for `tools/emit-equal`);
-  `task.select`'s closure arms gone; `T: Copy` written where a generic
-  names a `Signal[T]`; the scheduler's tests and three preemption gaps
+  `task.select`'s closure arms gone; two memory-safety fixes
+  ([advisories](docs/advisories/)); the scheduler's tests and three preemption gaps
   (#1619); and a faster test suite and release (`tools/release-gates`,
   `tools/burst-core`'s kept builds).
 - **Both memory-safety advisories are fixed in 0.7.6**
@@ -89,6 +89,7 @@ merged ones. What is left is 0.7.8 work:
 | `prop-c` | none | Block sigils: tests, grammar and oracle done; the checker side not started. |
 | `block-marks` | #1632 draft | Block sigils, the compiler's checker side, continuing `prop-c`; paused. |
 | `sched-watch-test` | #1634 draft | A scheduler unit test that fails under heavy load; needs a check that isn't wall time. |
+| `core-loop-ref` | none | The reference checker accepts a loop over a `?` of a made value that copies (ACCEPTANCE §7, last box). |
 | `debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
 | `bind-first` | #1595 draft | Bind-first hints. Changes requested: a hint must never suggest code that is rejected **or behaves differently**. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
@@ -106,15 +107,18 @@ the standard library only, follows it.
    item 1): make undo restore everything, or stop rewriting.
 4. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-5. **The allocator's settings and the dead variables** (debt items 3 and
+5. **The loop case** (`core-loop-ref`): the compiler, CORE, and the
+   reference checker agree on a loop over a `?` of a value its header
+   makes.
+6. **The allocator's settings and the dead variables** (debt items 3 and
    6), which need not hold the tag.
-6. **Smaller:** `Float(x)` of a BigInt place counts one operation too many
+7. **Smaller:** `Float(x)` of a BigInt place counts one operation too many
    (its `.allow` line in `test/cli/projection_emit.allow` goes with the
    fix); the `check` bench guard's baseline, taken on the old Mac;
    whether a release should gate the Trig that ships (one unit, PGO, and
    BOLT), which no gate builds; and a list of expected differences for
    the release's Examples check, which the owner sees first.
-7. **The release gates and the tag,** then Trig's pin.
+8. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
 (`misc/agents/rig/`).
