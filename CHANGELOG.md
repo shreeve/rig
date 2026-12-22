@@ -18,11 +18,11 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## Unreleased (0.7.7)
+## Unreleased (0.7.8)
 
 ### Breaking
 
-- **A generic that names or makes a `Signal[T]` states `T: Copy`.** A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+- **A generic that names or makes a `Signal[T]` states `T: Copy`.** A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. A type whose method alone names one takes the bound too, for every instance; a function beside the type keeps it off. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 
 ## v0.7.6 (2026-12-22)
 

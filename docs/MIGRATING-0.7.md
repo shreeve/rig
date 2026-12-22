@@ -656,16 +656,23 @@ name first, `path = mk()`, then `for p in ?path.pts`, or keep a copy,
 accepted these and kept a pointer into the header's temporary. Nothing in
 std, the docs, examples, bench, or Trig changes.
 
-## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.7)
+## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.8)
 
 A Signal's value copies, so a generic with a `Signal` of its type
 parameter in its signature, its fields, or its body writes the bound:
 `fun mk[T: Owned](v: T) -> *Signal[T]` is `fun mk[T: Copy + Owned](v:
 T) -> *Signal[T]`. The error gives the bounds to write, and its fix
 (`bounds.write`) writes them, so `tools/migrate-0.7.py` applies it where
-it is exact; on a `pub` declaration it is a suggestion. An instance that
-worked before works still, since a Signal of an owner was always
-rejected. `Cell[T]` asks for no bound: a Cell may hold an owner.
+it is exact; on a `pub` declaration it is a suggestion. `Cell[T]` asks
+for no bound: a Cell may hold an owner.
+
+A Signal of an owner was always rejected, so an instance that makes or
+reads one works as before. One kind of program changes by hand: a generic
+type used at an owner, `Bag[String]`, where only a method names
+`Signal[T]`, or a type that holds one, and that instance never calls it.
+The bound goes on the type, so `Bag[String]` is now rejected. Make that
+method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
+(*Signal[T])?`, and the type needs no bound.
 
 ## `os.exit` never returns
 
