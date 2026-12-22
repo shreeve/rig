@@ -106,7 +106,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             }
             try checkCopies(self, f.site, shown, param, arg, f.inst.subst());
             try checkViews(self, f.site, shown, param, arg, f.inst.subst());
-            try checkCallables(self, f.site, shown, param, arg, f.inst.subst(), false);
+            try checkCallables(self, f.site, shown, param, arg, f.inst.subst(), null);
             if (try checkItems(self, f.site, shown, param, arg, f.inst.subst())) if (f.via) |via| {
                 const by = switch (via) {
                     .type => |t| try sema.formatTypeIn(ctx, self.arena(), t),
@@ -140,7 +140,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             const subst: sema.TypeSubst = .{ .params = sema.paramRefs(ctx, pn.sym), .args = pn.args };
             try checkCopies(self, site, shown, param, arg, subst);
             try checkViews(self, site, shown, param, arg, subst);
-            try checkCallables(self, site, shown, param, arg, subst, true);
+            try checkCallables(self, site, shown, param, arg, subst, pn.sym);
             _ = try checkItems(self, site, shown, param, arg, subst);
         }
     }
@@ -203,9 +203,10 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
 /// owns and may put it in a `param` the body holds by value
 /// (`PlainRequirement.callable`): refused where the function value's
 /// type, at the instance, may keep the view there. At a type's
-/// instance (`at_type`), a requirement a method's body makes is left
-/// to each call of the method (`checkReaches`).
-pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, at_type: bool) Error!void {
+/// instance (`of`), a requirement a method's body makes is left to where
+/// the program reaches the method (`checkReaches`), but for one that
+/// gives the type a built-in API's meaning (`ownsApiAt`).
+pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, of: ?SymbolRef) Error!void {
     // An API method's result may hold a view though the argument holds
     // none: `M = Mv` whose `Item` is a `?String`.
     const carries = types.mayCarryLoan(self, arg);
@@ -214,12 +215,24 @@ pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: Symbo
         const r = on.on(self.sema, r0, param) orelse continue;
         if (r.callable == null) continue;
         if (!carries and !r.api and !r.assoc) continue;
-        if (at_type and r.method != null) continue;
+        if (of) |sym| if (r.method) |m| if (!ownsApiAt(self.sema, sym, m)) continue;
         if (try callableRefuses(self, r, subst)) |inst| {
             try reportCallable(self, on.home, site, shown, r, arg, inst);
             return;
         }
     }
+}
+
+/// Whether the method at `pos` gives the type `sym` a built-in API's
+/// meaning (`sema.ownApiMethod`): `print(x)`, `a == b`, a Set's hash,
+/// and a sort run it where the program writes no call of it, so every
+/// instance of the type reaches it.
+fn ownsApiAt(ctx: *const sema.SemContext, sym: SymbolRef, pos: u32) bool {
+    const decl = sema.symbolAt(ctx, sym).*;
+    for (std.enums.values(sema.Api)) |api| {
+        if (sema.ownApiMethod(decl, api)) |m| if (m.decl_pos == pos) return true;
+    }
+    return false;
 }
 
 /// The type of requirement `r`'s function value at `subst`, when that
@@ -425,9 +438,9 @@ pub fn checkDefaults(self: *Checker) Error!void {
     };
 }
 
-/// Each method of a generic type the program calls (`BodyReach`), in
-/// any spelling (`x.go(v)`, `G[S].go(v)`, through a handle or an alias),
-/// meets what the method's body requires
+/// Each method of a generic type the program reaches (`BodyReach`), by
+/// a call in any spelling (`x.go(v)`, `G[S].go(v)`, through a handle, an
+/// alias, or an API), meets what the method's body requires
 /// (`PlainRequirement.method`) at the arguments self's type gives:
 /// refused where the program reaches it, or, where those arguments are
 /// a generic body's own parameters, required of that body in turn.
@@ -447,9 +460,10 @@ pub fn checkReaches(self: *Checker) Error!void {
         changed = false;
         for ([_][]const sema.BodyReach{ ctx.generic_reaches.items, ctx.body_reaches.items, ctx.repeat_reaches.items }) |reaches| for (reaches) |reach| {
             // One a generic body's instance reaches is required of that
-            // body, which the instance answers.
-            if (reach.via != null) continue;
-            const at = reach.call orelse continue;
+            // body, which the instance answers; an API's method the body
+            // calls is known only there.
+            if (reach.via != null and reach.call != null) continue;
+            const at = reach.call orelse reach.site;
             const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
             // Another module's method's requirements are its module's.
             const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;

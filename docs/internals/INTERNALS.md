@@ -4319,14 +4319,16 @@ the result can hold a view. Then the value's own loans need no `keeps`:
 a result that can hold none carries none. A built-in table's `update`
 and `retain` record it at their call (`Field.views_entries`). A
 requirement a method of a generic type makes (`method`) is checked
-at each call of the method (`checkReaches`), with the
+where the program reaches the method (`checkReaches`), with the
 self's type's arguments, not at each instance of the type, so a
 `Map[String, (?String)?]` is refused only where `update`, `retain`, or
 `ensure_with` is called on one; at a caller's own parameters it becomes
-the caller's requirement, until no call adds one. Typecheck records
-every call (`sema.BodyReach`), whatever its spelling: `x.go(v)`,
-`G[S].go(v)`, an alias, or a handle, so the ownership checker tells
-none apart. A method of the type
+the caller's requirement, until no reach adds one. Typecheck records
+every reach (`sema.BodyReach`), whatever its spelling: `x.go(v)`,
+`G[S].go(v)`, an alias, a handle, or an API's call, so the ownership
+checker tells none apart. A method that gives the type its own `print`,
+`==`, hash, or order (`ownsApiAt`) is run with no call of it written,
+so each instance of the type is checked. A method of the type
 argument whose result views self or an argument, held as a `T` the
 body holds, is refused by typecheck (`checkMethodCall`), beside one
 that keeps an argument's view.

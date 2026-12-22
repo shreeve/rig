@@ -150,6 +150,353 @@ fail "generic reach through a handle or a box", "39:3: `H[S]` cannot use `T = S`
     b = ^H[S](f: make)
     b.hn()
 
+fail "generic reach through a bound", "45:3: `H[S]` cannot use `T = S`", errors: 1
+  # The call names the API, not the method of `H[S]` it runs.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us[A: Hn](a: ?A)
+    a.hn()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+fail "generic reach through an API's own body", "44:3: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us[A: Hn](a: ?A)
+    a.two()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+fail "generic reach through a value of an API", "41:14: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub main()
+    h: H[S] = H(f: make)
+    o: ^{Hn} = ^<h
+    o.hn()
+
+fail "generic reach through a view of an API", "44:6: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us(a: ?{Hn})
+    a.hn()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+fail "generic reach through the type's own print", "37:6: `H[S]` cannot use `T = S`", errors: 1
+  # No method is called by name: the type of the value is refused.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Print
+    x: T
+    n: Int = 0
+
+    sub print(?@, out: !Printer)
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      !out.text("h")
+
+  sub main()
+    h: H[S] = H(x: S())
+    print(h)
+
+fail "generic reach through the type's own equality", "36:6: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Eq
+    x: T
+    n: Int = 0
+
+    fun eq(?@, o: ?Self) -> Bool
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      @n == o.n
+
+  sub main()
+    h: H[S] = H(x: S())
+    print(h == h)
+
+fail "generic reach through the type's own hash", "39:10: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Eq + Hash
+    x: T
+    n: Int = 0
+
+    fun eq(?@, o: ?Self) -> Bool
+      @n == o.n
+
+    sub hash_into(?@, h: !Hasher)
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      !h.add(@n)
+
+  sub main()
+    m: Set[H[S]] = Set()
+    _ = !m.add(H(x: S()))
+    print(m.len)
+
+fail "generic reach through the type's own order", "36:11: `H[S]` cannot use `T = S`", errors: 1
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way + Ord
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Ord
+    x: T
+    n: Int = 0
+
+    fun order(?@, o: ?Self) -> Order
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      @n.order(?o.n)
+
+  sub main()
+    l: List[H[S]] = List()
+    !l.push(H(x: S()))
+    !l.push(H(x: S(), n: 1))
+    !l.sort()
+    print(l.len)
+
 fail "generic reach through a table's type", "16:3: `Map[String, W]` cannot use `V = W`", "19:3: `Map[String, W]` cannot use `V = W`", "20:7: `Map[String, W]` cannot use `V = W`", "26:3: `HashMap[String, W]` cannot use `V = W`", "27:3: `HashMap[String, W]` cannot use `V = W`", "28:7: `HashMap[String, W]` cannot use `V = W`", "17:3: `Map[String, W]` cannot use `V = W`", "18:3: `Map[String, W]` cannot use `V = W`", errors: 8
   # `Map[K, V].update(!m, f)` is `!m.update(f)`: `f` is given a view of a key
   # the table holds beside a write view of its value.
@@ -400,6 +747,379 @@ test "generic reach through a handle or a box, owned", '''
       h.hn()
     b = ^H[S](f: make)
     b.hn()
+
+test "generic reach through a bound, owned", '''
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us[A: Hn](a: ?A)
+    a.hn()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+test "generic reach through an API's own body, owned", '''
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us[A: Hn](a: ?A)
+    a.two()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+test "generic reach through a value of an API, owned", '''
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub main()
+    h: H[S] = H(f: make)
+    o: ^{Hn} = ^<h
+    o.hn()
+
+test "generic reach through a view of an API, owned", '''
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+    sub two(?@)
+      @hn()
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  sub us(a: ?{Hn})
+    a.hn()
+
+  sub main()
+    h: H[S] = H(f: make)
+    us(?h)
+
+test "generic reach through the type's own print, owned", '''
+  20
+  a text long enough 1
+  h
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Print
+    x: T
+    n: Int = 0
+
+    sub print(?@, out: !Printer)
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      !out.text("h")
+
+  sub main()
+    h: H[S] = H(x: S())
+    print(h)
+
+test "generic reach through the type's own equality, owned", '''
+  20
+  a text long enough 1
+  true
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Eq
+    x: T
+    n: Int = 0
+
+    fun eq(?@, o: ?Self) -> Bool
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      @n == o.n
+
+  sub main()
+    h: H[S] = H(x: S())
+    print(h == h)
+
+test "generic reach through the type's own hash, owned", '''
+  20
+  a text long enough 1
+  1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Eq + Hash
+    x: T
+    n: Int = 0
+
+    fun eq(?@, o: ?Self) -> Bool
+      @n == o.n
+
+    sub hash_into(?@, h: !Hasher)
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      !h.add(@n)
+
+  sub main()
+    m: Set[H[S]] = Set()
+    _ = !m.add(H(x: S()))
+    print(m.len)
+
+test "generic reach through the type's own order, owned", '''
+  20
+  a text long enough 1
+  2
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way + Ord
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way + Clone]: Ord
+    x: T
+    n: Int = 0
+
+    fun order(?@, o: ?Self) -> Order
+      s = text()
+      y = (+@x).withv(?s)
+      done(<s)
+      y.show()
+      @n.order(?o.n)
+
+  sub main()
+    l: List[H[S]] = List()
+    !l.push(H(x: S()))
+    !l.push(H(x: S(), n: 1))
+    !l.sort()
+    print(l.len)
 
 test "generic reach through a table's type, owned", '''
   a text long enough 1
