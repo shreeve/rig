@@ -6488,6 +6488,7 @@ test/reject/ownership/generic_value_through_a_generic_function_that_keeps.rig ma
 test/reject/ownership/fallback_of_an_owned_payload.rig main
 test/reject/ownership/fallback_of_an_owned_payload_as_a_result.rig f
 test/reject/ownership/fallback_of_a_value_block's_owner.rig main
+test/reject/ownership/fallback_of_a_generic_payload.rig pick
 test/reject/ownership/propagating_an_owned_payload.rig f
 test/reject/ownership/labeled_loop_tail_views_a_local.rig f
 test/reject/ownership/labeled_loop_tail_views_a_local_from_an_inner_loop.rig f
