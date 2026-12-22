@@ -139,6 +139,9 @@ pub fn makeViewOf(self: *Checker, e: Sexp, kind: Checker.ViewKind) Error!TypeId 
         return self.t().invalid_id;
     }
     if (kind == .write and self.ctx.types.get(inner) == .read_view) {
+        // The name was bound to a kept join M1 reported: the write view
+        // is that one mistake, and its fix is M1's (`set(!k)`).
+        if (place.sym) |sym| if (self.ctx.m1_kept.contains(sym)) return self.t().invalid_id;
         const handle_hint: []const u8 = if (StmtCheck.viewsHandle(self, place)) "; take a write view, or share a handle of your own with `+h`" else "";
         try self.errAt(operand, "cannot make a write view through a read view `{s}`{s}{s}", .{ try self.tyName(inner), try PatternCheck.readMatchHint(self, place.sym), handle_hint });
         return self.t().invalid_id;
