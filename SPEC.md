@@ -7551,7 +7551,7 @@ obj Bag
   xs: List[Int]
 
   fun each(?@) -> Cur from @
-    Cur(xs: ?@xs, i: 0)
+    Cur(xs: @xs, i: 0)
 
 sub main()
   b = Bag(xs: List())
@@ -8494,8 +8494,8 @@ fun inner(e: ?E) -> ?Res
 
 fun name(e: ?E) -> ?String
   match e
-    .a(r) => ?r.t
-    .b(r) => ?r.t
+    .a(r) => r.t
+    .b(r) => r.t
 
 sub main()
   e = E.a(r: Res(n: 1, t: String("hi")))
@@ -10231,7 +10231,7 @@ obj S
   t: String
 
   fun name(?@) -> ?String
-    ?@t
+    @t
 
 sub main()
   a = S(t: String("aa"))

@@ -1,7 +1,9 @@
-# The missing marks with the read-view projection off (`RIG_PROJECTION=0`,
-# kept for one release): the same keeps are asked for their `?`, and so are
+# The missing marks with the read-view projection off
+# (`RIG_SELF_CHECK_PROJECTION=0`, which only a self-check
+# build, as the suite's rig, reads): what tools/emit-equal
+# compares with. The same keeps are asked for their `?`, and so are
 # those the projection reads as views.
-# env: RIG_PROJECTION=0
+# env: RIG_SELF_CHECK_PROJECTION=0
 
 fail "a text element `find` over an owner, kept, with the rule off", "15:9: `v` is for use: the `as` that binds it reads `xs` with no `?`; to keep it in `k`, write `?v`, or `?xs.find(|q| q.len > 2) as v`"
   fun mk(s: ?String) -> String

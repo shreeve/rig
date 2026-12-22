@@ -1775,7 +1775,7 @@ pub const Checker = struct {
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
         try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
-        if (sema.projection) try self.boundErrorAlone(diag_start);
+        if (sema.projection()) try self.boundErrorAlone(diag_start);
     }
 
     /// With the projection on, a place of a `T` reached through a read
@@ -2725,7 +2725,7 @@ pub const Checker = struct {
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         // The projection rewrites the tree through the parser: a check
         // given none (a unit test's) checks the program as written.
-        if (sema.projection and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
+        if (sema.projection() and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
         if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
     }

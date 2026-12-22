@@ -78,8 +78,13 @@ host.
   of a program under `examples/` or `bench/` turns `proj` red, an intended
   one too: there is no list of expected differences.
 - **`rule-off`, by hand:** the last release's rig against this one, both
-  with `RIG_PROJECTION=0`: the corpus verdicts, and the findings of all
-  views-full shards. Its line goes when the switch does (0.7.7).
+  self-check builds (`-Dself-check=true`) with the projection off: the
+  corpus verdicts, and the findings of all views-full shards. Set both
+  `RIG_SELF_CHECK_PROJECTION=0`, the name since 0.7.7, and
+  `RIG_PROJECTION=0`, which 0.7.4 to 0.7.6 read and a later rig ignores.
+  First run `tools/no-projection-switch` on the new rig: it must refuse it
+  (exit 1), or the rule is still on. `projection_emit` does not cover
+  this row: it reads neither the corpus nor views-full.
 
 ## 3. Merge and tag
 
