@@ -1,7 +1,7 @@
 # Safety advisory: a generic function can return a view its signature doesn't name
 
 **Published:** 2026-12-19. **Affects:** Rig 0.3.0 through 0.7.5. **Fixed
-in:** the next release (the fix is in review). **Severity:** memory safety.
+in:** 0.7.6 (PR #1604). **Severity:** memory safety.
 An accepted program can read freed memory and print wrong values.
 
 ## What is wrong
@@ -56,8 +56,8 @@ each that parameter never supplies a `T`.
 
 ## What to do
 
-Upgrade when the fix ships. The compiler then rejects such a function.
-Until then, name every parameter the `T` can come from in the clause:
+Upgrade to 0.7.6, which rejects such a function.
+On an earlier release, name every parameter the `T` can come from in the clause:
 `from a, mk` (or `keeps a, mk`). The compiler then checks each caller and
 rejects one that frees the argument too early.
 
