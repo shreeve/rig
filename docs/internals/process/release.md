@@ -99,7 +99,8 @@ host.
   longer applies is red too. So is a corpus row whose class of error
   changed (`OWN`, what it views goes too soon, or `MARK`, any other
   error), unless `tools/release/proj/changed` lists it with both classes,
-  a reason, and this release's whole answer. A row that either release
+  a reason, and this release's whole answer (each error's line and
+  message). A row that either release
   accepts can't be listed.
 
 ## 3. Merge and tag
