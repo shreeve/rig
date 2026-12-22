@@ -450,23 +450,7 @@ fail "fallback of a value block's owner", "8:5: `o` owns a `String?`, which can'
       String("other")
     print(y)
 
-fail "fallback of a branch in a value block", "8:6: `o` owns a `String?`, which can't be copied out: write `<o` to move it or `+o` to clone it", errors: 1
-  # A branch on the left of `??` passes its names through too.
-  fun mo() -> String?
-    String("a string long enough to live on the heap, not inline")
-
-  fun f(k: Bool) -> String
-    y = if k
-      o = mo()
-      (o if k else mo()) ?? String("none")
-    else
-      String("other")
-    y
-
-  sub main()
-    print(f(true))
-
-fail "propagating an owned payload", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `<v` to move it or `+v` to clone it", errors: 1
+fail "propagating an owned payload", "11:14: `v` owns a `String?`, which can't be copied out by `return`: write `(<v)` to move it or `+v` to clone it", errors: 1
   # `v?` gives what is inside `v` as `??` does.
   enum E
     a
@@ -724,3 +708,30 @@ fail "raw block gives an owned fallback out", "4:5: `o` owns a `String?`, which 
 
   sub main()
     print(f(String("a string long enough to live on the heap, not inline")))
+
+test "fallback of a branch in a value block", '''
+  first
+  second
+  none
+  7
+'''
+  # A branch's tail moves out, on the left of `??` as anywhere: the name
+  # the branch takes is moved, and the other stays its block's to drop.
+  fun some(s: ?String) -> String?
+    +s
+
+  fun f(k: Int) -> String
+    y = if k < 9
+      o = some("first")
+      q = some("second")
+      p: String? = none
+      (o if k == 1 else (q if k == 2 else p)) ?? String("none")
+    else
+      String("other")
+    y
+
+  sub main()
+    print(f(1))
+    print(f(2))
+    print(f(3))
+    print(7)

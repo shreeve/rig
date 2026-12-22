@@ -458,7 +458,7 @@ pub fn copiedOut(self: *Checker, reached: TypeId, temps_start: usize, v: Value) 
 /// it is. `t` consumes the form's value, if anything does.
 pub fn walkPayloadHolder(self: *Checker, node: Sexp, he: lowered.Expr, t: ?Tail) Error!Value {
     const ctx = self.sema;
-    if (!ctx.copiesPayload(node)) return walkTailPartE(self, he, passedOn(t));
+    if (!ctx.copiesPayload(node)) return walkTailPartE(self, he, passedOn(t, .fallback));
     const temps_start = self.temps.items.len;
     const v = try walkE(self, he);
     const viewed = sema.payloadViewed(ctx, ctx.typeOf(he.node) orelse return v) orelse return v;
@@ -641,19 +641,21 @@ pub fn markTail(self: *Checker, expr: Sexp, t: Tail) void {
     self.tail.?.reads = t.reads or self.sema.readsThrough(expr);
 }
 
-/// `t` for what a form consumed as `t` says passes through: the left of
-/// `??`, and the value of `catch`, `e!`, and `e?` (`Tail.passed`).
-fn passedOn(t: ?Tail) ?Tail {
+/// `t` for what a form consumed as `t` says passes through whole, as `how`
+/// says.
+fn passedOn(t: ?Tail, how: state.Passed) ?Tail {
     var p = t orelse return null;
-    p.passed = true;
+    p.passed = how;
     return p;
 }
 
 /// The consuming context of the branching `node`, if any.
 pub fn takeTail(self: *Checker, node: Sexp) ?Tail {
-    const t = self.tail orelse return null;
+    var t = self.tail orelse return null;
     if (t.node != node.list.id) return null;
     self.tail = null;
+    // What `node` gives is its parts' tails, which move out.
+    t.passed = .no;
     return t;
 }
 
@@ -689,14 +691,14 @@ pub fn consumeTailName(self: *Checker, node: Sexp, t: Tail) Error!void {
     const v = self.vars.items[id];
     if (v.decl != ctx.symbols.items[sym].decl_pos) return;
     if (!self.flowLive(id)) return;
-    if (t.passed) {
+    if (t.passed != .no) {
         // `sink`'s check found no var for a name the value declares.
         if (id < t.vars) return;
         const saved = self.copy_reads;
         defer self.copy_reads = saved;
         self.copy_reads = t.reads;
-        self.inner_name = true;
-        defer self.inner_name = false;
+        self.inner_name = t.passed;
+        defer self.inner_name = .no;
         return rules.checkNoImplicitCopy(self, node, sink, false);
     }
     if (!v.payload_view) {
@@ -3549,7 +3551,7 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
     // `m?` copies out the value inside `m`, which matters only where that
     // value owns or holds a write view (`checkNoImplicitCopy`).
     const copies = node.isKind(.propagate_none) and types.owningKind(self, ty) == null and !types.carriesWriteView(self, ty);
-    const v = try walkTailPartE(self, lowered.operand(self, ex, 0), if (copies) null else passedOn(t));
+    const v = try walkTailPartE(self, lowered.operand(self, ex, 0), if (copies) null else passedOn(t, .propagated));
     if (self.reachable) {
         const at = self.point;
         defer self.point = at;

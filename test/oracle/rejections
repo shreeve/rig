@@ -6488,7 +6488,6 @@ test/reject/ownership/generic_value_through_a_generic_function_that_keeps.rig ma
 test/reject/ownership/fallback_of_an_owned_payload.rig main
 test/reject/ownership/fallback_of_an_owned_payload_as_a_result.rig f
 test/reject/ownership/fallback_of_a_value_block's_owner.rig main
-test/reject/ownership/fallback_of_a_branch_in_a_value_block.rig f
 test/reject/ownership/propagating_an_owned_payload.rig f
 test/reject/ownership/fallback_of_a_raw_block's_owner.rig f
 test/reject/ownership/raw_block_gives_a_field_out.rig f

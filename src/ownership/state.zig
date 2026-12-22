@@ -497,6 +497,10 @@ pub const Owning = union(enum) {
 
 /// The consuming context of a value that yields through its parts
 /// (`sema.eachTailPart`); `node` is its list.
+/// What passes a value through whole (`Tail.passed`): the left of `??`
+/// and the value of `catch`, or the operand of `e!` and `e?`.
+pub const Passed = enum { no, fallback, propagated };
+
 pub const Tail = struct {
     /// The node (`if`, `match`, block, ...) consumed by `sink`.
     node: parser.NodeId,
@@ -504,10 +508,11 @@ pub const Tail = struct {
     /// The vars `>= vars` are declared inside the value, after `sink`
     /// checked its names: a tail name among them moves out.
     vars: u32,
-    /// The node is what `??`, `catch`, `e!`, or `e?` passes through: a
-    /// name there does not move out, and one that would copy an owner is
-    /// reported (`Checker.checkNoImplicitCopy`).
-    passed: bool = false,
+    /// The node is what a form passes through: a name there does not move
+    /// out, and one that would copy an owner is reported
+    /// (`Checker.checkNoImplicitCopy`). The tail of a branch, an arm, or a
+    /// block there moves out as any (`takeTail`).
+    passed: Passed = .no,
     /// A node around the name reads the value a view reaches
     /// (`SemContext.readsThrough`).
     reads: bool = false,
@@ -727,10 +732,10 @@ pub const Checker = struct {
     /// `checkNoImplicitCopy` is inside an expression whose context reads
     /// the value a view reaches (`SemContext.readsThrough`).
     copy_reads: bool = false,
-    /// The name `checkNoImplicitCopy` is asked about is declared inside
-    /// the value (`Tail.passed`), so a view of it would not outlive the
-    /// value, and no message offers one.
-    inner_name: bool = false,
+    /// How the name `checkNoImplicitCopy` is asked about, declared inside
+    /// the value, passes through it (`Tail.passed`): a view of it would not
+    /// outlive the value, so no message offers one. `.no` for any other.
+    inner_name: Passed = .no,
     /// The next value `walkConsumedE` takes is read the same way: a
     /// `break` or `else` value of a loop whose value is read.
     value_reads: bool = false,
