@@ -1882,7 +1882,7 @@ fail "`?loop` over an element of type Bool, written while the view is kept", "ca
     go(true)
     go(false)
 
-fail "`?if` over numbers gives a view, which nothing is added to", "`k` is a `?Int`", errors: 1
+fail "`?if` over numbers gives a view, which nothing is added to", "`+=` requires a numeric target; `k` has type `?Int`", errors: 1
   sub main()
     c = 1 < 2
     n = 1

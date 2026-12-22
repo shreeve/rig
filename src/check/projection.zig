@@ -1189,8 +1189,9 @@ fn mayMeet(self: *Checker, node: Sexp) Error!bool {
 /// The `?` on each part of `root` (`distribute`): `written` when the
 /// program wrote it over the branch, so it counts as written there. The
 /// parts are the leaves the loan and keep checks see (`sema.eachYieldedLeaf`).
-/// With `made_alone`, they are viewed where only made ones are
-/// (`meetJoin`), too.
+/// With `made_alone`, the `?` is a block form's, which goes: they are
+/// viewed where only made ones are (`meetJoin`), too, and each `?` is as
+/// one written on its part (`Checker.writtenRead`).
 fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!void {
     const Parts = struct {
         c: *Checker,
@@ -1221,6 +1222,7 @@ fn spread(self: *Checker, root: Sexp, written: bool, made_alone: bool) Error!voi
         s.* = read;
         if (written) {
             try self.projected.put(self.ctx.allocator, read.list.id, {});
+            if (made_alone) try p.mark(.leaf_viewed, read);
         } else try self.bare_parts.put(self.ctx.allocator, read.list.id, {});
     }
 }

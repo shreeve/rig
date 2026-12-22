@@ -1052,8 +1052,10 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
     if (!(loop or rhs.isKind(.@"??") or rhs.isKind(.@"catch") or rhs.isKind(.match) or (rhs.isKind(.@"if") and ir.If.@"else"(rhs) != .nil))) return false;
     // A leaf counts only where its text starts with a `?` sigil, which
     // stands alone or beside `??` in a run of 3 or more: a join whose
-    // text has only runs of exactly 2, `??` itself, has none.
-    if (!hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
+    // text has only runs of exactly 2, `??` itself, has none. The `?` of
+    // `?match n` stands before the block's text.
+    const block = if (self.ctx.parser) |p| p.marked(.block_viewed, rhs) else false;
+    if (!block and !hasSigilRun(self.ctx.source, self.ctx.span(rhs))) return false;
     const Leaves = struct {
         c: *Checker,
         views: usize = 0,
@@ -1068,7 +1070,7 @@ pub fn writtenViewJoin(self: *Checker, rhs: Sexp) Error!bool {
             if (v.other) return;
             const e = s.*;
             const method = e.isKind(.read) and ir.Read.operand(e).isKind(.call) and ir.Call.callee(ir.Read.operand(e)).isKind(.member);
-            if (e.isKind(.read) and !method and v.c.ctx.source[v.c.ctx.span(e).start] == '?') {
+            if (e.isKind(.read) and !method and v.c.writtenRead(e)) {
                 v.views += 1;
                 return;
             }

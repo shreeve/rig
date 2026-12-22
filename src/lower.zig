@@ -1561,7 +1561,7 @@ const Lowerer = struct {
         if (o.kind == .view and l.ctx.isProjected(e)) l.f.projected = true;
         // `?match` is a `?` on each leaf, and no `?` over the block, once its
         // statement is checked (`Checker.dropBlockSigils`).
-        if (l.ctx.parser) |p| if (!e.isKind(.clone) and p.marked(.block_sigil, e)) std.debug.panic("{s}: internal error: lir: a sigil before a block form was not written on its leaves", .{l.ctx.name});
+        if (e.isKind(.read) or e.isKind(.write) or e.isKind(.move)) if (l.ctx.parser) |p| if (p.marked(.block_sigil, e)) std.debug.panic("{s}: internal error: lir: a sigil before a block form was not written on its leaves", .{l.ctx.name});
         if (o.kind == .call) {
             o.aux = @intCast(l.f.calls.items.len);
             try l.f.calls.append(l.a, l.callRecord(e));

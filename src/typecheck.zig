@@ -3004,6 +3004,14 @@ pub const Checker = struct {
         return p.span(e).start == p.span(ir.Read.operand(e)).start;
     }
 
+    /// Whether `e`, a `(read x)`, is one the program wrote on `x`: `?x`,
+    /// or the `?` before the block form `x` is a leaf of (`?match n`).
+    pub fn writtenRead(self: *const Checker, e: Sexp) bool {
+        if (self.ctx.source[self.ctx.span(e).start] == '?') return true;
+        const p = self.ctx.parser orelse return false;
+        return p.marked(.leaf_viewed, e);
+    }
+
     /// The slot of the `+J` with node id `id` in `slot`'s tree; null if
     /// it is not there.
     fn cloneSlot(slot: *Sexp, id: parser.NodeId) ?*Sexp {

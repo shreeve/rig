@@ -4016,6 +4016,11 @@ pub const Parser = struct {
         /// A block form that had a `?` before it, now on each leaf
         /// (`Checker.dropBlockSigils`): a message says it was written.
         block_viewed,
+        /// A `(read leaf)` the `?` before a block form put on one of its
+        /// leaves (`Projection.synthBlockView`): it counts as written
+        /// there (`Checker.writtenRead`), so a leaf that copies is kept
+        /// as a view too.
+        leaf_viewed,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
