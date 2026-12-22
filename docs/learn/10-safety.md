@@ -99,8 +99,7 @@ sub main()
 call to extern function `abs` requires `raw` block
 ```
 
-C data, `extern optind: I32`, needs `raw` for any use of its name. Only
-integers, floats, and `Bool` cross into C.
+Only integers, floats, and `Bool` cross into C.
 
 Notice what `raw` does not do. It does not switch the checker off.
 Everything else inside the block is still checked, so a use after a move

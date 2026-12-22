@@ -15517,8 +15517,7 @@ it, and only there, a program may:
 
 - call one of Zig's builtins (`$intCast`, `$bitCast`, ...;
   [§5](#builtins));
-- call an `extern` function;
-- use C data, by the name an `extern` declares.
+- call an `extern` function.
 
 An `extern` function can only be called; it cannot be bound, passed,
 or stored as a value, even inside `raw`. Rig has no raw pointers yet ([roadmap](docs/ROADMAP.md)).
@@ -15574,7 +15573,8 @@ sub main()
 `extern fun name(params) -> R` and `extern sub name(params)` declare C
 functions; `extern name: T` declares C data, which is an integer, a
 float, or a `Bool`. Only integers, floats, and `Bool` cross the C boundary, and a C function
-cannot return a Rig error union. An `extern` is visible to importers
+cannot return a Rig error union. A call to a C function and a use of C
+data both need `raw`. An `extern` is visible to importers
 only through `pub` wrappers.
 
 ```rig reject
@@ -15586,37 +15586,6 @@ sub main()
 
 ```error
 call to extern function `abs` requires `raw` block
-```
-
-C data needs `raw` wherever its name is used, to read it, write it, or
-view it. Only the declaration says what the C holds, and C may change it
-at any time, so a function whose body is a `raw` block gives safe code
-its value:
-
-```rig
-extern optind: I32
-
-fun next_index() -> I32
-  raw
-    optind
-
-sub main()
-  print(next_index())
-```
-
-```output
-1
-```
-
-```rig reject
-extern optind: I32
-
-sub main()
-  print(optind)
-```
-
-```error
-`optind` is C data, which Rig cannot check, so its use requires a `raw` block
 ```
 
 C links a name only as it is spelled, so a C declaration cannot take a
