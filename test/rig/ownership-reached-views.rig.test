@@ -278,9 +278,9 @@ test "reached view through a loop name over a read view", "4", release: true, wh
     print(q13d(?rs))
 
 fail "reached view rejected where the holder or a made value is still viewed", "50:3: cannot reassign `t` while a read view of it is still in use", "58:3: cannot reassign `rr` while a read view of it is still in use", "65:3: cannot reassign `rr` while a read view of it is still in use", "74:5: cannot change `il` while a read view of it is still in use", "79:12: a view of the temporary `mkr(\"abc\")` outlives its statement, which drops it; bind the value to a name first", "89:3: cannot reassign `rs` while a read view of it is still in use", errors: 6, whole: true
-  # The source the field views changes while the copy lives; an untyped
-  # `k = r.h` of a field that holds a view is a view of `rr` (SPEC
-  # "Views"); a result whose signature views its parameter; the List a
+  # The source the field views changes while the copy lives; `k = ?r.h`
+  # of a field that holds a view is a view of `rr` (SPEC "Views"; bare
+  # `k = r.h` copies it, as it copies); a result whose signature views its parameter; the List a
   # field views cleared in the loop over it; a view of a value made in the
   # statement stored in a field; and an owner replaced while a List holds
   # views of it.
@@ -334,7 +334,7 @@ fail "reached view rejected where the holder or a made value is still viewed", "
     t = mk("tt")
     rr = RH(name: mk("a"), h: H(hv: ?t))
     r = ?rr
-    k = r.h
+    k = ?r.h
     rr = RH(name: mk("b"), h: H(hv: ?t))
     print(k.hv, rr.name)
 
@@ -1115,3 +1115,119 @@ fail "a call's result reached through a held write view keeps its write loan liv
     c_made_write()
     c_two_reads()
     c_task_copy()
+
+test "reached view held by a plain object copied through a read view", "tt! tt! tt! t! b!\n1760\ntt! tt! tt! t! b!\ntt! tt! tt! t! b!\n1760\ntt! tt! tt! t! b!", release: true, whole: true
+  # `r = ?rr`, then `k: H = r.h` and bare `b = r.h` copy the object in
+  # `rr`'s field `h`, and `H(hv: r.h.hv)` and `r.h.hv[1..]` copy the view
+  # it holds: each holds the views `rr` holds (here a view of `t`), not a
+  # view of `rr` (Core sentence 7), so `rr` may be replaced while they
+  # live, as after `k: H = rr.h`, though `rr` owns a String of its own.
+  # oracle: q6h accept
+  # oracle: clobber accept
+  # oracle: main accept
+  obj H
+    hv: ?String
+
+  obj RH
+    name: String
+    h: H
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  called fun clobber(n: Int) -> Int
+    buf = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
+    s = 0
+    for v in buf
+      s += v
+    s + (clobber(n - 1) if n > 0 else 0)
+
+  called sub q6h(d: Int)
+    if d > 0
+      q6h(d - 1)
+      return
+    t = mk("tt")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k: H = r.h
+    b = r.h
+    j = H(hv: r.h.hv)
+    s = r.h.hv[1..]
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k.hv, b.hv, j.hv, s, rr.name)
+    print(clobber(10))
+    print(k.hv, b.hv, j.hv, s, rr.name)
+
+  sub main()
+    q6h(0)
+    q6h(3)
+
+fail "reached view held by a plain object stays a view where it is not copied", "27:4: cannot drop `t` while a read view of it is still in use", "35:3: cannot reassign `rr` while a read view of it is still in use", "43:3: cannot reassign `rr` while a read view of it is still in use", "52:3: cannot reassign `rr` while a read view of `rr.name` is still in use", "60:3: cannot reassign `rr` while a read view of it is still in use", errors: 5, whole: true
+  # A copy still views `t`; `?r.h` and `?r.h.hv` view the field in `rr`,
+  # and `idh(?r.h)` returns that view; and a view of `rr`'s own String
+  # keeps `rr`.
+  # oracle: r1 reject C4
+  # oracle: r2 reject C4
+  # oracle: r3 reject C4
+  # oracle: r4 reject C4
+  # oracle: r5 reject C4
+  obj H
+    hv: ?String
+
+  obj RH
+    name: String
+    h: H
+
+  fun mk(s: Static) -> String
+    String(s, "!")
+
+  fun idh(h: ?H) -> ?H
+    h
+
+  sub r1()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k: H = r.h
+    <t
+    print(k.hv)
+
+  sub r2()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k = ?r.h
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k.hv)
+
+  sub r3()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k = idh(?r.h)
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k.hv)
+
+  sub r4()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k: H = r.h
+    k2 = H(hv: ?rr.name)
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k.hv, k2.hv)
+
+  sub r5()
+    t = mk("t")
+    rr = RH(name: mk("a"), h: H(hv: ?t))
+    r = ?rr
+    k = ?r.h.hv
+    rr = RH(name: mk("b"), h: H(hv: "y"))
+    print(k)
+
+  sub main()
+    r1()
+    r2()
+    r3()
+    r4()
+    r5()

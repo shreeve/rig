@@ -353,6 +353,8 @@ pub const ParamSites = struct {
     stored_in: [@bitSizeOf(sema.ParamMask)][]const u8 = @splat(""),
 };
 
+pub const WrittenReq = struct { pos: u32, callable: TypeId, in_result: bool = true };
+
 pub const FnCtx = struct {
     /// The return type can carry views: returned values are checked
     /// for loans on locals.
@@ -373,6 +375,10 @@ pub const FnCtx = struct {
     /// `recordStore`).
     returned: sema.ParamMask = 0,
     stored: sema.ParamMask = 0,
+    /// Those of `stored` kept somewhere whose own type may hold a view,
+    /// not only through a type parameter: bounding that parameter
+    /// `Owned` would not stop the store (`checkOrigins`'s hint).
+    stored_viewing: sema.ParamMask = 0,
     /// Where each was first returned or stored, for the diagnostic,
     /// made at the first (`Checker.paramSites`).
     sites: ?*ParamSites = null,
@@ -386,6 +392,11 @@ pub const FnCtx = struct {
     /// (`noteGenericStore`).
     generic_stores: [4]GenericStore = undefined,
     generic_store_count: u8 = 0,
+    /// The body writes through one of its write view parameters, or
+    /// hands one on (`rules.conflictingLoan`), anywhere.
+    writes_param: bool = false,
+    /// Where its entries in `Checker.written_reqs` start.
+    written_reqs_start: u32 = 0,
     /// A method whose `from` names paths of self (`from @text`): its
     /// self, and those paths, which the loans the caller handed in
     /// through self are tagged with where a place of self is viewed or
@@ -558,6 +569,12 @@ pub const Checker = struct {
     /// What generic bodies copy: this module's, found while walking them,
     /// then those of other modules' bodies its instances use.
     plain_reqs: std.ArrayList(PlainRequirement) = .empty,
+    /// What a function value's result, held as a value of a type
+    /// parameter's type, requires of each instance where it views only
+    /// what a write view parameter sees: required at the body's end if
+    /// the body writes through one (`FnCtx.writes_param`), as what it
+    /// views may then change while the value lives.
+    written_reqs: std.ArrayList(WrittenReq) = .empty,
     /// A value that yields through its parts (`if`, `match`, a block,
     /// ...) whose result is taken (bound, passed, returned): the tails
     /// of its parts leave them. Set just before walking that node; see
@@ -793,6 +810,7 @@ pub const Checker = struct {
         self.vars.deinit(self.gpa);
         self.syms.deinit(self.gpa);
         self.plain_reqs.deinit(self.gpa);
+        self.written_reqs.deinit(self.gpa);
         self.old_nones.deinit(self.gpa);
         if (self_check) self.views_walked.deinit(self.gpa);
         self.method_calls.deinit(self.gpa);

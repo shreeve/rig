@@ -4460,6 +4460,9 @@ pub const NoLoanHome = enum {
     actor_made,
     /// The elements of a slice copied into a List, `!xs.extend(?s)`.
     list_extend,
+    /// A value of the body's that holds `T`s, into which a call keeps a
+    /// view of memory the body owns (a `keeps` of what views it).
+    kept,
 
     /// What the body does with a value of parameter `pname`, after
     /// "the generic body".
@@ -4472,6 +4475,7 @@ pub const NoLoanHome = enum {
             .channel_made => std.fmt.allocPrint(a, "makes a channel of `{s}`", .{pname}),
             .actor_made => std.fmt.allocPrint(a, "makes an actor whose value holds a `{s}`", .{pname}),
             .list_extend => std.fmt.allocPrint(a, "copies `{s}`s into a List with `extend`", .{pname}),
+            .kept => std.fmt.allocPrint(a, "lets a call keep a view of memory it owns in a value that holds `{s}`s", .{pname}),
         };
     }
 
@@ -4480,6 +4484,7 @@ pub const NoLoanHome = enum {
         return switch (h) {
             .channel_made, .actor_made => "made here",
             .list_extend => "copied here",
+            .kept => "kept here",
             else => "stored here",
         };
     }
@@ -4494,6 +4499,7 @@ pub const NoLoanHome = enum {
             .channel, .channel_made => "a channel",
             .actor_made => "an actor's value",
             .list_extend => "a List's `extend`",
+            .kept => "the body's own value",
         };
     }
 };
@@ -9827,6 +9833,24 @@ pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
     }
     var it: TypeChildren = .{ .ty = t };
     while (it.next()) |c| if (holdsUnownedParam(ctx, c)) return true;
+    return false;
+}
+
+/// Whether a value of `ty` may carry a value of a type parameter that
+/// may hold a view in an instance (`holdsUnownedParam`) other than
+/// through a view: one it makes, not one it views (`Pr[K]` with a view
+/// field beside its `K`, `(K, ?String)`, `List[K]`, `K?`; not `?H[K]`,
+/// whose `K` is what it views).
+pub fn carriesUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
+    if (!ctx.typeInfo(ty).has_type_var) return false;
+    const t = ctx.types.get(ty);
+    switch (t) {
+        .type_var => return holdsUnownedParam(ctx, ty),
+        .function, .ct_param, .read_view, .write_view => return false,
+        else => {},
+    }
+    var it: TypeChildren = .{ .ty = t };
+    while (it.next()) |c| if (carriesUnownedParam(ctx, c)) return true;
     return false;
 }
 

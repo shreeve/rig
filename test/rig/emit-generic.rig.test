@@ -71,6 +71,10 @@ test "generic closure passes match binding capture", "4 x"
 
   g2: G[P] = G.a(P(n: 4, t: String("x")))
   poke(!g2, show)
+  # The oracle abstains on an instance at an owner, whose check it does
+  # not model (g25 record): the body is decided, the instance not.
+  # oracle: poke accept
+  # oracle: main unknown
 
 test "generic closure passes read view capture", "1 ab"
   # A generic closure passes on a `|?w|` capture of a read view to a function taking `?T`.
