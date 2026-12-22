@@ -40,6 +40,7 @@ One command runs them all, on burst, pup, and dude:
 
 ```sh
 tools/release-gates start FULL_SHA BRANCH --base vX.Y.Z --pin PR   # the last release; Trig's pin PR
+# ... --private: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own copy
 tools/release-gates wait FULL_SHA        # a line a gate, then the verdict; `status` prints it at once
 tools/release-gates clean FULL_SHA       # after reading them: the hosts' worktrees go, the logs stay
 ```

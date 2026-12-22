@@ -187,6 +187,37 @@ expect_has "$out" "a release lock with a dead driver" "a start beside a dead dri
 rm "$B/LOCK" burst/alpha.sh
 begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $out"
 
+# ---- --private: the commit is only in this clone. GitHub is never asked for it, and every gate's git finds it under Rig's address.
+(
+    mkdir priv && cp -R tools priv/ && cd priv || exit 1
+    g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+    printf '#!/bin/bash\n' >tools/burst-core
+    git init -q -b main . && git add . && g commit -qm public && git clone -q --bare . "$T/hub.git"
+    git remote add origin "$T/hub.git" && git fetch -q origin && echo secret >secret && git add secret && g commit -qm private
+)
+SHA=$(git -C priv rev-parse HEAD) S10=${SHA:0:10}
+cat >bin/sshp <<'S'
+#!/bin/bash
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$T/hub.git.insteadOf" GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git
+exec "$T/bin/ssh" "$@"
+S
+printf '#!/bin/bash\necho "$*" >>"$T/gh.log"\nexec "$T/bin/gh" "$@"\n' >bin/ghlog; mkdir binp; mv bin/ghlog binp/gh; chmod +x bin/sshp binp/gh
+cat >pup/gamma.sh <<'S'
+d=$(mktemp -d); git clone -q git@github.com:shreeve/rig.git "$d/a" && git -C "$d/a" fetch -q origin rel && git -C "$d/a" checkout -q --detach "$SHA" && cat "$d/a/secret" || exit 1
+git init -q "$d/b" && git -C "$d/b" fetch -q https://github.com/shreeve/rig.git "+refs/heads/*:refs/remotes/origin/*" && [ "$(git -C "$d/b" rev-parse origin/rel)" = "$SHA" ] || exit 1
+git -C "$d/b" rev-parse -q --verify origin/main >/dev/null || exit 1
+S
+cp pup/gamma.sh burst/alpha.sh
+prg() { RELEASE_SSH=$T/bin/sshp PATH=$T/binp:$PATH "$T/priv/tools/release-gates" "$@" 2>&1; }
+out=$(prg start $SHA rel --base v0.0.1 --private); expect_rc $? 0 "a private start: $out"
+out=$(prg wait $SHA); expect_rc $? 0 "private gates: $out"
+expect_has "$(cat "$P/$S10/gamma.log")" secret "a gate's clone holds the private commit"
+grep -q "$SHA" gh.log && fail "a private start named the commit to GitHub: $(cat gh.log)"
+git -C hub.git cat-file -e "$SHA" 2>/dev/null && fail "the private commit reached GitHub's stand-in"
+out=$(prg clean $SHA); [ ! -e "$P/$S10/rig.git" ] || fail "clean left the private copy: $out"
+rm -f pup/gamma.sh burst/alpha.sh
+SHA=0123456789abcdef0123456789abcdef01234567 S10=0123456789
+
 # ---- The Examples gate counts every difference, an emit that starts to fail too.
 mkdir -p ex/examples; echo x >ex/examples/a.rig
 printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || exit 1\n' >ex/head; chmod +x ex/base ex/head
