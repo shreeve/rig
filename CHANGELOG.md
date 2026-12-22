@@ -35,7 +35,6 @@ The summary is in [docs/releases/v0.7.7.md](docs/releases/v0.7.7.md).
 ### Key points
 
 - `task.select` takes named arms alone; `tools/migrate-select.py` rewrites the old closure arms.
-- A generic that names or makes a `Signal[T]` states `T: Copy`.
 - `RIG_PROJECTION=0` is gone; no program's verdict or Zig changes.
 - A loop of text appends, a long comparison, or a large Map's rebuild no longer holds its worker past its turn.
 
