@@ -5311,13 +5311,15 @@ const Lowerer = struct {
             // Checked as an instance whose types may hold views
             // (`strict`), a `T` a call made may view what the call was
             // given (`mk(t)` of a `t: String`): it keeps a loan on a place
-            // of a type with no type parameter. A place whose type holds
+            // of a type with no type parameter, and so does a `T` copied
+            // out of what such a call made (`mk(?t).k` of a `Pr[T]`, whose
+            // view field keeps the loan on `t`). A place whose type holds
             // one (`h1: R[W[T]]`, a closure over `T`s) owns no memory a
             // view `T` views at an instance of its own, so the loan stands
             // for what that place holds, as for a copy, which carries
             // only what the copied `T` carried.
             if (self.ctx.types.get(v.ty) == .type_var and (kind.kind == .read_view or (v.made_t and v.kind == .owning))) {
-                const made = self.strict and kind.kind != .read_view;
+                const made = self.strict;
                 for (self.f.loans.items, 0..) |l, li| {
                     if (l.external or l.deref or l.ty == sema.type_invalid) continue;
                     if (made and !self.ctx.typeInfo(l.ty).has_type_var) continue;

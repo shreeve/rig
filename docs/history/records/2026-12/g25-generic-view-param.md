@@ -471,6 +471,41 @@ the sanitizer. All were in the PR's own classes:
 - **L1, `S.Item`.** The oracle misses g25 through an associated type
   `S.Item` (also on main). This is logged for 0.7.7.
 
+## The second final review (12-21)
+
+The re-review at 85790a0be found the reviewer's whole corpus closed and
+the L2 narrowing holding against 10 fresh write routes, but two new
+holes in the same classes. Each was accepted there, on main and on
+0.7.5, and read freed memory under the sanitizer:
+
+- **N1, a view of a write view parameter beside.** `prep(!ks, ?w.name)`,
+  then `w.name = …`, then `shw(?ks)`. The beside rule asked only for
+  views of memory the body owns. A loan on what a write view parameter
+  sees was recorded as that parameter's store and never required. The
+  body can change that memory while `ks` holds the view. Such a loan is
+  now required of each instance, deferred as the L2 result route is: it
+  applies if the body writes through a write view parameter anywhere
+  (`requireWritten`, `WrittenReq.in_result`). A read view parameter
+  beside stays accepted, as the body cannot change it.
+- **N2, a result that holds a view of its own beside a `K`.**
+  `mk: ?fun(?String) -> Pr[K]` with `obj Pr[K] (s: ?String, k: K)`, then
+  `mk(?t).k` returned. The result rule fired only where the result type
+  is a type parameter, or holds one with no view (`genericType`). It now
+  fires wherever the result carries a type parameter the call makes,
+  not one it views (`sema.carriesUnownedParam`, which stops at a view
+  type: `?H[K]`'s `K` is what it views). This covers a field of a field,
+  a `List[K]` or `K?` beside a view, several results (`-> (K, ?String)`,
+  whose parts `requireCallable` now walks one by one), a variant arm, a
+  generic method body, a function value a generic holder keeps, and a
+  chain of generic bodies. The closure guard is the same predicate.
+- **The oracle** abstained on m01–m03: in its strict check a `T` copied
+  out of a value kept no loan. A `T` copied out of what a call made now
+  keeps the loans on places whose type has no type parameter, as a `T`
+  the call made does. It rejects m01–m03, N1 and most of the boundary
+  programs. It still abstains on a few (a `T` read through a `List[K]`
+  field, a generic method body, a chain, a kept function value), where
+  the compiler rejects.
+
 ## Lessons
 
 1. **Agreement with the oracle can't catch a gap both share.** The oracle

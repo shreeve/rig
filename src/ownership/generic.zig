@@ -273,8 +273,10 @@ pub fn requireCallable(self: *Checker, pos: u32, callable: TypeId, in_result: bo
     if (!ctx.typeInfo(callable).has_type_var) return;
     const f = sema.calledFn(ctx, callable) orelse return;
     var held: std.ArrayList(SymbolId) = .empty;
-    if (in_result) {
-        try sema.reachedTypeVars(ctx, f.returns, &held, self.arena());
+    // Each of several results (`-> (K, ?String)`), as one.
+    if (in_result) switch (ctx.types.get(f.returns)) {
+        .results => |parts| for (parts) |part| try sema.reachedTypeVars(ctx, part, &held, self.arena()),
+        else => try sema.reachedTypeVars(ctx, f.returns, &held, self.arena()),
     } else for (f.params) |pt| {
         if (types.carriesWriteView(self, pt)) try sema.reachedTypeVars(ctx, pt, &held, self.arena());
     }
@@ -296,8 +298,8 @@ pub fn requireResult(self: *Checker, pos: u32, callable: TypeId, carried: state.
 }
 
 /// At the end of a body (a function's or a closure's), what its
-/// `requireResult` calls deferred: required if it writes through a write
-/// view parameter anywhere.
+/// `requireResult` and `heldStore` calls deferred: required if it
+/// writes through a write view parameter anywhere.
 pub fn requireWritten(self: *Checker) Error!void {
     const start = self.func.written_reqs_start;
     // A closure's are the enclosing body's too, whose write view
@@ -306,7 +308,7 @@ pub fn requireWritten(self: *Checker) Error!void {
     if (!self.func.writes_param and self.func.in_closure) return;
     defer self.written_reqs.shrinkRetainingCapacity(start);
     if (!self.func.writes_param) return;
-    for (self.written_reqs.items[start..]) |r| try requireCallable(self, r.pos, r.callable, true);
+    for (self.written_reqs.items[start..]) |r| try requireCallable(self, r.pos, r.callable, r.in_result);
 }
 
 pub fn hasRequirement(self: *const Checker, req: PlainRequirement) bool {
@@ -616,7 +618,9 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
 /// write argument's own and is on memory the body owns (for a view
 /// parameter `id`, the parameter itself or a value of the body's),
 /// each instance's type of the function value must keep none there
-/// (`requireCallable`), as for any other loan not on a parameter. A
+/// (`requireCallable`), as for any other loan not on a parameter. One
+/// on what a write view parameter sees is required so if the body
+/// writes through one (`requireWritten`), as for a result. A
 /// loan on another view parameter stays tracked, as any view is: a
 /// view parameter `id` records it
 /// (`recordStore`), and a value of the body's carries it as a value
@@ -625,8 +629,19 @@ pub fn genericStoreIn(self: *Checker, id: VarId, stored: Value, pos: u32, depth:
 pub fn heldStore(self: *Checker, id: VarId, stored: Value, viewed: bool) Error!void {
     const hs = self.held_store orelse return;
     var required = false;
+    var deferred = false;
     for (stored.loans) |l| {
         if (containsLoan(hs.own, l)) continue;
+        // A view of what a write view parameter sees (`prep(!ks,
+        // ?w.name)`), which the body may change while the value it is
+        // put in lives (`w.name = …`): required at the body's end if it
+        // writes through one (`requireWritten`), as for a result.
+        if (l.root != id and !types.ownsLoan(self, l, 0) and types.viewsOwnedOrWritten(self, .{ .loans = &.{l} })) {
+            if (!deferred) try self.written_reqs.append(self.gpa, .{ .pos = hs.pos, .callable = hs.callable, .in_result = false });
+            deferred = true;
+            if (origins.paramOf(self, l)) |i| self.func.generic |= sema.paramBit(i);
+            continue;
+        }
         if (viewed) {
             if (l.root != id and !origins.isLocalLoan(self, l)) continue;
         } else if (!types.ownsLoan(self, l, 0)) if (origins.paramOf(self, l)) |i| {
