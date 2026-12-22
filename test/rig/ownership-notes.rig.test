@@ -131,19 +131,14 @@ fail "notes call", "6:16: cannot use `v` while a write view of it is still in us
   v: List[Int] = List()
   print(grow(!v, v.len))
 
-fail "notes select", "10:18: cannot change `n` while a write view of it is still in use", "6:18: a write view of `n` is made here", "5:5: still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
-  a = *Chan[Int](1)
-  b = *Chan[Int](1)
-  !b.send(7)!
-  n = 0
-  x = task.select(
-    (!a).on_recv(|!n, v|
-      n += 1
-      n
-    ),
-    (!b).on_recv(|!n, v|
-      n += 2
-      n
-    ),
-  )!
-  print(x, n)
+fail "notes select", "8:53: cannot change `w` while a write view of it is still in use", "8:29: a write view of `w` is made here", "8:9: still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
+  obj W
+    ch: *Chan[Int]
+
+  fun via(w: !W) -> !*Chan[Int]
+    !w.ch
+
+  w = W(ch: *Chan[Int](1))
+  match task.select(x: !via(!w).on_recv(), y: !via(!w).on_send(1))!
+    .x(v) => print(v ?? 0)
+    .y => print("sent")

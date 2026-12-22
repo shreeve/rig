@@ -55,73 +55,89 @@ test "chan select", seeds: 20, '''
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !b.send(7)!
-  got = task.select(
-    (!a).on_recv(|v| (v ?? 0) + 100),
-    (!b).on_recv(|v| (v ?? 0) + 200),
-  )!
+  got = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => (v ?? 0) + 100
+    .b(v) => (v ?? 0) + 200
   print(got)
   full = *Chan[String](1)
   !full.send(String("hello"))!
-  sent = task.select(
-    (!full).on_send(String("lost"), || 0),
-    (!a).on_send(5, || 1),
-  )!
+  sent = match task.select(full: !full.on_send(String("lost")), a: !a.on_send(5))!
+    .full => 0
+    .a => 1
   print("sent", sent)
   print((!full).recv()! ?? String("none"))
   !b.close()
-  closed = task.select((!b).on_recv(|v| "none" if v == none else "value"))!
+  closed = match task.select(b: !b.on_recv())!
+    .b(v) => "none" if v == none else "value"
   print(closed)
 
-test "chan select a closure's view in any arm", seeds: 20, "1007 2007"
-  # An arm runs on the task that selects, so a closure's view goes to
-  # any arm, the first as well as the rest.
+fail "chan select arms of closures", "8:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`, and `match` on the select's value, whose `.a(v) => ...` runs when it wins (tools/migrate-select.py rewrites the old form)", "9:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "10:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "11:20: an arm of `task.select` takes no function: name the arm, `b: !b.on_send(<s)`, and `match` on the select's value, whose `.b => ...` runs when it wins", "12:20: an arm of `task.select` takes no function: name the arm, `arm: !xs[0].on_recv()`", "13:38: each arm of `task.select` has a name, the variant its value matches in a `match`: `b: !b.on_send(\"x\")`", "14:23: a named arm gives what it receives to the `match` on the select's value, and takes no function: `a: !a.on_recv()`", "15:23: a named arm sends one value and takes no function: `b: !b.on_send(<v)`", "16:18: an arm of `task.poll` takes no function: name the arm, `a: !a.on_recv()`", errors: 9
+  # The old spelling of a select gave each arm a function: a closure, a
+  # closure's view, or a function's name.
+  a = *Chan[Int](1)
+  b = *Chan[String](1)
+  xs = [+a]
+  s = String("x")
+  g = |v: Int?| v ?? 0
+  _ = task.select((!a).on_recv(|v| v ?? 0), (!b).on_send(<s, || 0))!
+  _ = task.select((!a).on_recv(?g))!
+  _ = task.select((!a).on_recv(pick))!
+  _ = task.select((!b).on_send(<s, || 0), (!a).on_recv(|!s, v| 1))!
+  _ = task.select((!xs[0]).on_recv(|v| 1))!
+  _ = task.select(a: !a.on_recv(), !b.on_send("x"))!
+  _ = task.select(a: (!a).on_recv(|v| v ?? 0))!
+  _ = task.select(b: (!b).on_send(<s, || 0))!
+  _ = task.poll((!a).on_recv(|v| v ?? 0))
+
+  fun pick(v: Int?) -> Int
+    v ?? 0
+
+test "chan select calls a closure in any arm", seeds: 20, "1007 2007"
+  # The winner's body runs on the task that selects, and calls a closure
+  # the arms do not hold, for the first arm as well as the rest.
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   k = 1000
   g = |?k, v: Int?| (v ?? 0) + k
   !b.send(7)!
-  first = task.select(
-    (!b).on_recv(?g),
-    (!a).on_recv(|v| (v ?? 0) + 100),
-  )!
+  first = match task.select(b: !b.on_recv(), a: !a.on_recv())!
+    .b(v) => g(v)
+    .a(v) => (v ?? 0) + 100
   !b.send(7)!
-  second = task.select(
-    (!a).on_recv(|v| (v ?? 0) + 100),
-    (!b).on_recv(?g),
-  )!
+  second = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => (v ?? 0) + 100
+    .b(v) => g(v)
   print(first, second + 1000)
 
-test "chan select arms that capture", seeds: 20, "12 8 1011"
-  # The select makes every arm, then runs the one it commits: each arm's
-  # closure environment lives until the select returns.
+test "chan select bodies that use the scope", seeds: 20, "12 8 1011"
+  # A body reads the scope the select stands in, in a select of its own
+  # as well.
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   c = *Chan[Int](1)
   k = 7
   s = String("abc")
   !a.send(5)!
-  first = task.select((!a).on_recv(|+k, v| k + (v ?? 0)))!
+  first = match task.select(a: !a.on_recv())!
+    .a(v) => k + (v ?? 0)
   !b.send(5)!
-  second = task.select(
-    (!a).on_recv(|?s, v| s.len),
-    (!b).on_recv(|?s, v| s.len + (v ?? 0)),
-  )!
+  second = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => s.len
+    .b(v) => s.len + (v ?? 0)
   !b.send(7)!
   !c.send(1)!
   big = 1000
-  third = task.select(
-    (!a).on_recv(|v| v ?? 0),
-    (!b).on_recv(|?s, +big, +c, v|
-      inner = task.select((!c).on_recv(|+big, w| big + (w ?? 0))) catch -1
+  third = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => v ?? 0
+    .b(v) =>
+      inner = match task.select(c: !c.on_recv())!
+        .c(w) => big + (w ?? 0)
       inner + s.len + (v ?? 0)
-    ),
-  )!
   print(first, second, third)
 
-test "chan select arm typed by the join", seeds: 20, "true 0"
-  # An arm whose closure needs the type the arms give, `.blue` or
-  # `List()`, takes it from their join, as the first arm gives it: its
-  # own check without that type is not its last.
+test "chan select body typed by the join", seeds: 20, "true 0"
+  # A body that needs the type the bodies give, `.blue` or `List()`,
+  # takes it from the first's.
   enum Color
     red
     blue
@@ -129,15 +145,20 @@ test "chan select arm typed by the join", seeds: 20, "true 0"
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !a.send(1)!
-  got = task.select((!a).on_recv(|v| Color.red), (!b).on_recv(|v| .blue))!
+  got = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => Color.red
+    .b => .blue
   !a.send(1)!
-  xs = task.select((!a).on_recv(|v| List[Int]()), (!b).on_recv(|v| List()))!
+  xs = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => List[Int]()
+    .b => List()
   print(got == .red, xs.len)
 
-fail "chan select arm that propagates reports its own error alone", "3:45: type `Int` has no method `nope`", errors: 1
+fail "chan select body that propagates reports its own error alone", "4:21: type `Int` has no method `nope`", errors: 1
   a = *Chan[Int](1)
   !a.send(1)!
-  got = task.select((!a).on_recv(|v| (v ?? 0).nope()!))!
+  got = match task.select(a: !a.on_recv())!
+    .a(v) => (v ?? 0).nope()!
   print(got)
 
 test "chan select arm fails after a send arm's value", seeds: 20, "2 -1"
@@ -154,10 +175,9 @@ test "chan select arm fails after a send arm's value", seeds: 20, "2 -1"
     a = *Chan[String](1)
     b = *Chan[Int](1)
     !a.send(String("full"))!
-    task.select(
-      (!a).on_send(String("lost"), || 1),
-      (!b).on_send(mk(n)!, || 2),
-    )!
+    match task.select(a: !a.on_send(String("lost")), b: !b.on_send(mk(n)!))!
+      .a => 1
+      .b => 2
 
   print(run(3) catch -1, run(-1) catch -1)
 
@@ -186,75 +206,70 @@ test "chan select makes its arms in order", seeds: 20, '''
   for 0..3
     !chs.push(*Chan[Int](4))
   s = String("a String long enough to be held on the heap")
-  x = task.select(
-    (!chs[at("self 1", 0)]).on_send(at("arg 1", 5), || 1),
-    (!chs[at("self 2", 1)]).on_recv(|?s, v| s.len),
-    (!chs[at("self 3", 2)]).on_send(at("arg 3", 5), || 3),
+  x = match task.select(
+    one:   !chs[at("self 1", 0)].on_send(at("arg 1", 5)),
+    two:   !chs[at("self 2", 1)].on_recv(),
+    three: !chs[at("self 3", 2)].on_send(at("arg 3", 5)),
   )!
+    .one => 1
+    .two => s.len
+    .three => 3
   print(x)
   for 0..4
     !chs[1].send(7)!
   i = 0
-  y = task.select(
-    (!chs[i]).on_recv(|?s, v| v ?? -1),
-    (!chs[1]).on_send(bump(!i), || 100),
-  )!
+  y = match task.select(got: !chs[i].on_recv(), put: !chs[1].on_send(bump(!i)))!
+    .got(v) => v ?? -1
+    .put => 100
   print(y, i)
 
-fail "chan select arm views what another arm moves", "10:17: cannot move `s` while a read view of it is still in use", errors: 1
+fail "chan select arm views what another arm moves", "6:62: cannot move `a` while", "still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
   # Every arm is made before the select runs one: the first arm's view
-  # of `s` lives while the second takes `s`.
+  # of `a` lives while the second takes `a`.
   a = *Chan[Int](1)
-  b = *Chan[String](1)
-  !a.send(7)!
-  !b.send(String("full"))!
-  s = String("a String long enough to be held on the heap")
-  x = task.select(
-    (!a).on_recv(|?s, v| s.len + (v ?? 0)),
-    (!b).on_send(<s, || 0),
-  )!
+  b = *Chan[*Chan[Int]](1)
+  x = match task.select(got: !a.on_recv(), put: !b.on_send(<a))!
+    .got(v) => v ?? 0
+    .put => 0
   print(x)
 
-fail "chan select arms make write views", "13:18: cannot change `n` while a write view of it is still in use: `task.select` makes every arm before it runs one, so two arms cannot each hold a write view of `n`; let one arm write it, or have each arm give a value and write `n` after the select", errors: 1
+fail "chan select arms make write views", "12:53: cannot change `w` while a write view of it is still in use: `task.select` makes every arm before it runs one, so two arms cannot each hold a write view of `w`; let one arm write it, or write `w` after the select", errors: 1
   # oracle: main reject C4
-  # Only one arm runs, but every arm's closure is made before the select
-  # runs one, so two write captures of `n` would live at once (CORE §4).
+  # Only one arm wins, but every arm is made before the select runs one,
+  # so two write views of `w` would live at once (CORE §4).
+  obj W
+    ch: *Chan[Int]
+
+  fun via(w: !W) -> !*Chan[Int]
+    !w.ch
+
+  w = W(ch: *Chan[Int](1))
+  !w.ch.send(7)!
+  match task.select(x: !via(!w).on_recv(), y: !via(!w).on_send(1))!
+    .x(v) => print(v ?? 0)
+    .y => print("sent")
+
+test "chan select bodies write one place", "2 2", seeds: 20
+  # No arm holds a body, so each body may write `n`.
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !b.send(7)!
   n = 0
-  x = task.select(
-    (!a).on_recv(|!n, v|
+  x = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a =>
       n += 1
-      n
-    ),
-    (!b).on_recv(|!n, v|
+      1
+    .b =>
       n += 2
-      n
-    ),
-  )!
+      2
   print(x, n)
 
-test "chan select arms give values", "2 2", seeds: 20
-  # The rewrite the error above names: each arm gives a value, and `n`
-  # is written after the select.
-  a = *Chan[Int](1)
-  b = *Chan[Int](1)
-  !b.send(7)!
-  n = 0
-  x = task.select(
-    (!a).on_recv(|v| 1),
-    (!b).on_recv(|v| 2),
-  )!
-  n += x
-  print(x, n)
-
-test "chan select arms join their types", seeds: 20, '''
+test "chan select bodies that can fail", seeds: 20, '''
   7 7
   Worse.no
 '''
-  # Every arm gives the same type: one that can fail and one that cannot
-  # join as one that can, in either order, and two sets as any error.
+  # A body that can fail stands beside one that cannot, in either order,
+  # and two that fail with members of two sets fail with any error.
   error Bad
     no
 
@@ -271,38 +286,36 @@ test "chan select arms join their types", seeds: 20, '''
       return Worse.no
     n
 
+  fun either(a: *Chan[Int], b: *Chan[Int]) -> Int!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) => chk(v ?? 0)!
+      .b(v) => worse(v ?? 0)!
+
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !b.send(7)!
-  first = task.select(
-    (!a).on_recv(|v| v ?? 0),
-    (!b).on_recv(|v| chk(v ?? 0)!),
-  )!
+  first = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => v ?? 0
+    .b(v) => chk(v ?? 0)!
   !b.send(7)!
-  second = task.select(
-    (!b).on_recv(|v| chk(v ?? 0)!),
-    (!a).on_recv(|v| v ?? 0),
-  )!
+  second = match task.select(b: !b.on_recv(), a: !a.on_recv())!
+    .b(v) => chk(v ?? 0)!
+    .a(v) => v ?? 0
   print(first, second)
   !b.send(-1)!
-  third = task.select(
-    (!a).on_recv(|v| chk(v ?? 0)!),
-    (!b).on_recv(|v| worse(v ?? 0)!),
-  ) catch |e|
+  third = either(+a, +b) catch |e|
     print(e)
     0
   _ = third
 
-test "chan select arm that panics joins nothing", seeds: 20, "7"
-  # An arm that never returns gives no value, so it decides no type, in
-  # either order.
+test "chan select body that panics joins nothing", seeds: 20, "7"
+  # A body that never returns gives no value, so it decides no type.
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !b.send(7)!
-  x = task.select(
-    (!a).on_recv(|v| panic("no")),
-    (!b).on_recv(|v| v ?? 0),
-  )!
+  x = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => panic("no")
+    .b(v) => v ?? 0
   print(x)
 
 test "chan deadline and cancel", seeds: 20, '''
@@ -347,9 +360,10 @@ fail "chan receive marked", "method `recv` needs a write view of `self`; write `
   v = c.recv() catch none
   print(v ?? 0)
 
-fail "chan select arm marked", "an arm receives or sends, which changes the channel: mark it, `(!c).on_recv(...)`"
+fail "chan select arm marked", "an arm receives or sends, which changes the channel: mark it, `!c.on_recv(...)`"
   fun pick(c: *Chan[Int]) -> Int!
-    task.select(c.on_recv(|v| v ?? 0))!
+    match task.select(got: c.on_recv())!
+      .got(v) => v ?? 0
 
   _ = pick(*Chan[Int](1))
 
@@ -418,24 +432,24 @@ fail "chan select arm through a read view however reached", "15:25: cannot make 
     g()
 
   sub spelled(ch: ?*Chan[Int])!
-    print(task.select((!ch).on_recv(|v| v ?? 0))!)
+    print("got" if task.select(got: !ch.on_recv())! matches .got(_?) else "none")
 
   print(1)
 
 fail "chan send arm stores no view", "9:36: cannot store a view of `s` in a `Chan`", "13:33: cannot store a view of `s` in a `Chan`", errors: 2
   # A send arm's value goes into its channel as `send`'s does, so it is
-  # checked the same way, in both spellings.
+  # checked the same way, in a poll as in a select.
   # oracle: stash reject C8
-  # oracle: old reject C8
+  # oracle: polled reject C8
   use std.task
 
   sub stash(ch: *Chan[?String])!
     s = String("text on the heap")
     _ = task.select(put: !ch.on_send(?s))!
 
-  sub old(ch: *Chan[?String])!
+  sub polled(ch: *Chan[?String])
     s = String("text on the heap")
-    _ = task.select((!ch).on_send(?s, || 0))!
+    _ = task.poll(put: !ch.on_send(?s))
 
   print(1)
 
@@ -524,13 +538,14 @@ test "chan select arm on a temporary handle", seeds: 20, '''
     .got => print("got")
     .put => print("put")
   print((!ch).recv()! ?? -1)
-  print(task.select((!full()!).on_recv(|v| v ?? 0))!)
+  match task.select(got: !(full()!).on_recv())!
+    .got(v) => print(v ?? 0)
 
 test "chan select arm on a branch", seeds: 20, '''
   7
   2
 '''
-  # An arm's handle may be a branch of handles, in both spellings.
+  # An arm's handle may be a branch of handles, in any arm.
   use std.task
 
   a = *Chan[Int](1)
@@ -541,9 +556,11 @@ test "chan select arm on a branch", seeds: 20, '''
     .got(v?) => print(v)
     .got(none) => print("closed")
   !b.send(2)!
-  print(task.select((!(a if not k else b)).on_recv(|v| v ?? 0))!)
+  match task.select(a: !a.on_recv(), got: !(a if not k else b).on_recv())!
+    .a(v) => print("a", v ?? 0)
+    .got(v) => print(v ?? 0)
 
-fail "chan select arm on what is no channel", "6:25: `n` is a `Int`, not a channel", "7:25: `flag` is a `Bool`, not a channel", "9:21: `k` is a `Int`, not a channel", "12:25: `ch` is a `T`, not a channel", "15:25: `ch` is a `?T`, not a channel", errors: 5
+fail "chan select arm on what is no channel", "6:25: `n` is a `Int`, not a channel", "7:25: `flag` is a `Bool`, not a channel", "9:26: `k` is a `Int`, not a channel", "12:25: `ch` is a `T`, not a channel", "15:25: `ch` is a `?T`, not a channel", errors: 5
   # What an arm names is a channel first: no advice on viewing what is
   # no channel comes before that.
   use std.task
@@ -552,7 +569,7 @@ fail "chan select arm on what is no channel", "6:25: `n` is a `Int`, not a chann
     _ = task.select(got: !n.on_recv())!
     _ = task.select(got: !flag.on_recv())!
     k = 5
-    _ = task.select((!k).on_recv(|v| 1))!
+    _ = task.select(got: !k.on_recv())!
 
   sub g[T](ch: T)!
     _ = task.select(got: !ch.on_recv())!
@@ -851,10 +868,9 @@ test "chan select of an object with a niche", seeds: 20, '''
   a = *Chan[Res](1)
   b = *Chan[Res](1)
   !b.send(Res(slot: 7, name: String("b")))!
-  got = task.select(
-    (!a).on_recv(|v| -1 if v == none else 1),
-    (!b).on_recv(|v| slot(?v)),
-  )!
+  got = match <task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a(v) => -1 if v == none else 1
+    .b(v) => slot(?v)
   print(got)
   !a.send(Res(slot: 3))!
   !b.send(Res(slot: 8))!
@@ -1347,7 +1363,9 @@ test "chan select races two write views", seeds: 20, timeout: 10, "3 3"
     n
 
   fun first(a: !Chan[Int], b: !Chan[Int]) -> Int!
-    task.select((!a).on_recv(|v| v ?? -1), (!b).on_recv(|v| v ?? -2))!
+    match task.select(a: !a.on_recv(), b: !b.on_recv())!
+      .a(v) => v ?? -1
+      .b(v) => v ?? -2
 
   a = *Chan[Int](4)
   b = *Chan[Int](4)
