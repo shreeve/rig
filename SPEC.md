@@ -6817,6 +6817,30 @@ bee
 bee
 ```
 
+A block form takes the sigil before its keyword: `?if c`, `?match n`,
+`?loop`, and `?$out: loop` are the block with `?` on each leaf, and
+`+if c`, `+match n`, and `+loop` with `+` on each, a leaf of a nested
+block or of a `break` to the loop included. `<` and `!` go on each leaf.
+
+```rig
+sub main()
+  a = String("ay")
+  b = String("bee")
+  n = 1
+  k = ?match n
+    1 => a
+    _ => b
+  i = 0
+  c = +loop
+    i += 1
+    break b if i > 2
+  print(k, c)
+```
+
+```output
+ay bee
+```
+
 A join kept where it cannot be gets one message, which names the
 leaves an owner holds and offers only fixes that compile (test/hints.py
 applies each one):
@@ -6827,9 +6851,9 @@ applies each one):
   own owner takes no clause (`` `(o ?? d)` may give `d` ``), a leaf
   reached through a write view is named so (`` may give `w.name`,
   through the write view `w` ``), and a type with no clone gets no
-  clone half. A block form is named by its first line, and the `?` and
-  `+` go on each leaf: `` `match n` may give `a` or `b`: write `?a` and
-  `?b` to view it, or `+a` and `+b` to clone it ``.
+  clone half. A block form is named by its first line, and the `?` or
+  `+` goes before it: `` `match n` may give `a` or `b`: write `?match n`
+  to view it or `+match n` to clone it ``.
 - Beside a value made there, no `?` is offered, since it would view a
   temporary: `` `(load(p) catch dflt)` may give `dflt`: write `catch
   <dflt` to move it or `catch +dflt` to clone it ``.
