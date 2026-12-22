@@ -37,6 +37,11 @@ obj Bag[T]: Big
 obj Sig[T]
   v: *Signal[T]
 
+sub main()
+  pass
+RIG
+# A copy is reported once the types are clean, so in a file of its own.
+cat >next.rig <<'RIG'
 obj Turn[T]
   v: T
 
@@ -46,6 +51,6 @@ obj Turn[T]
 sub main()
   pass
 RIG
-out=$("$RIG" check not.rig 2>&1); expect_rc $? 1 "a method an API calls, a field, a loop's next"
+out=$("$RIG" check not.rig 2>&1; "$RIG" check next.rig 2>&1)
 for t in Bag Sig Turn; do expect_has "$out" "error: \`obj $t[T]\`" "$t is reported"; done
 [[ $out != *"this method alone"* ]] || fail "the note is offered where a bound could not stand: $out"

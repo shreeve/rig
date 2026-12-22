@@ -5718,7 +5718,7 @@ pub const SemContext = struct {
     /// binds tighter than `and` and `or`.
     fn negated(self: *SemContext, arg: Sexp, text: []const u8) std.mem.Allocator.Error![]const u8 {
         const a = self.arena.allocator();
-        if (arg.isKind(.@"not") and std.mem.startsWith(u8, text, "not")) {
+        if (arg.isKind(.not) and std.mem.startsWith(u8, text, "not")) {
             const rest = std.mem.trimStart(u8, text["not".len..], " \t");
             if (rest.len > 0) return rest;
         }
@@ -21446,21 +21446,19 @@ test "one leaf walk: what a `?` spreads to against what the loan check sees" {
     // slot). A slot alone on
     // its line takes a block form too; any other only a one-line form.
     const forms = [_][]const u8{
-        "(@ if c else #)",                          "(# if c else @)",
-        "(@ ?? #)",                                 "(# ?? @)",
-        "(& catch #)",                              "($ catch @)",
-        "(@?)",                                     "(&!)",
-        "(@ if c else W)",                          "(W ?? @)",
-        "if c\n  @\nelse\n  #",                     "if c\n  #\nelse\n  @",
-        "match n\n  0 => #\n  _ =>\n    @",         "match n\n  0 =>\n    @\n  _ => #",
-        "& catch |e|\n  #",                         "$ catch |e|\n  @",
-        "loop\n  if c\n    break @\n  break #",     "loop\n  if c\n    break #\n  break @",
+        "(@ if c else #)",                                  "(# if c else @)",
+        "(@ ?? #)",                                         "(# ?? @)",
+        "(& catch #)",                                      "($ catch @)",
+        "(@?)",                                             "(&!)",
+        "(@ if c else W)",                                  "(W ?? @)",
+        "if c\n  @\nelse\n  #",                             "if c\n  #\nelse\n  @",
+        "match n\n  0 => #\n  _ =>\n    @",                 "match n\n  0 =>\n    @\n  _ => #",
+        "& catch |e|\n  #",                                 "$ catch |e|\n  @",
+        "loop\n  if c\n    break @\n  break #",             "loop\n  if c\n    break #\n  break @",
         // A label's `break` from a loop inside it; the inner loop's own
         // `break`s give it no value.
-        "$a: loop\n  while c\n    break $a @\n  break #",
-        "loop\n  for i in n\n    break\n  while c\n    break\n  break @",
-        "$a: loop\n  $b: loop\n    break $b\n  break $a @",
-        "loop\n  raw\n    pass\n  break @",
+        "$a: loop\n  while c\n    break $a @\n  break #",   "loop\n  for i in n\n    break\n  while c\n    break\n  break @",
+        "$a: loop\n  $b: loop\n    break $b\n  break $a @", "loop\n  raw\n    pass\n  break @",
     };
     const written = "?(w if c else w)";
     const a = std.testing.allocator;
