@@ -29,7 +29,8 @@ RIG
 # with no local task: where preemption is built (Linux x86-64, arm64
 # macOS), a signal stops it and the other runs, and the scheduler's
 # counts show a task preempted; elsewhere the yield checks hand over.
-on=$(RIG_SCHED_STATS=1 run_started 60 rig run --release spin.rig 2>err-spin.txt) || fail $? "spin.rig (timeout 60 s): $on $(cat err-spin.txt)"
+rig build --release -o spin spin.rig >build-spin.txt 2>&1 || fail $? "build spin.rig: $(cat build-spin.txt)"
+on=$(RIG_SCHED_STATS=1 "$TIMEOUT_CMD" 60 ./spin 2>err-spin.txt) || fail $? "spin.rig (timeout 60 s): $on $(cat err-spin.txt)"
 expect_eq "$on" "0 1" "spin.rig"
 case "$(uname -s)/$(uname -m)" in
     Linux/x86_64 | Darwin/arm64)
