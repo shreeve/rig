@@ -514,18 +514,12 @@ buildLauncher = ->
   return launcher unless isRipsaw(launcher)
   [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--disk-need', '512M', '--max-label', '2', '-t', '30m', '--']
 buildJobs = -> zigJobs()
-# Two kinds of task are jobs of their own beside rig:unit, each run named
-# for its case (`caseLabel`), when the launcher is the default one (a
-# RIG_UNIT_LAUNCHER says how every task runs, so it is left as given):
-#   rig:wait  a concurrency case's program. Most of them sleep, so they
-#             hold Ripsaw's live slots and no CPU: a gate on burst had all
-#             480 slots full and about 15 CPUs busy. At most `waitMax` run
-#             at a time, over every suite on the host.
-#   rig:pack  a pack's build. Its peak is up to 853 MiB (burst, 12-22),
-#             and the cases' learned need (128 MiB) hid that. 1G is only
-#             the need until Ripsaw has learned the job's own.
-waitMax = 200
-waitLauncher = -> if ownLauncher or not isRipsaw(launcher) then launcher else [launcher[0], 'run', '-j', 'rig:wait', '--name', jobNow.name, '--max-job', String(waitMax), '--']
+# A pack's build is a job of its own beside rig:unit, `rig:pack`, each run
+# named for its pack, when the launcher is the default one (a
+# RIG_UNIT_LAUNCHER says how every task runs, so it is left as given). Its
+# peak is up to 853 MiB (burst, 12-22), and the cases' learned need
+# (128 MiB) hid that. 1G is only the need until Ripsaw has learned the
+# job's own.
 packLauncher = -> if ownLauncher or not isRipsaw(launcher) then launcher else [launcher[0], 'run', '-j', 'rig:pack', '--name', jobNow.name, '--']
 
 # This runner's hash: what it writes changes with it.
@@ -1426,7 +1420,7 @@ checkRunWith = (c, seedEnv, seedNote) ->
   # with RIG_NO_CRASH_REPORT=1.
   quiet = if c.verb is 'bomb' or c.opts.exit? then { RIG_NO_CRASH_REPORT: '1' } else {}
   expectExit = if c.verb is 'bomb' then Number(c.opts.exit ?? 134) else null
-  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv, ...(c.env ?? {}) }, seconds, root, true, (if inPack and basename(c.file).startsWith('concurrency-') then waitLauncher() else launcher), { expect: expectExit })
+  r = run(cmd, { RIG_SANITIZE: '1', RIG_OUT_DIR: outDirOf(c, (if c.release then '.release' else '.debug')), ...quiet, ...seedEnv, ...(c.env ?? {}) }, seconds, root, true, launcher, { expect: expectExit })
   mode = (if c.release then ' (release)' else '') + seedNote
   throw Error.new("#{r.ended}#{mode}") unless r.code?
   throw Error.new("#{r.scheduler.trim()}#{mode}") if r.scheduler isnt ''
