@@ -494,6 +494,7 @@ put = (path, text) ->
 defaultLauncher = ->
   return 'ripsaw run -l rig:unit --' if Bun.which('ripsaw')
   throw Error.new('rig.rip: Ripsaw unavailable, refusing an unpooled suite. Set RIG_UNIT_LAUNCHER= explicitly for local execution.')
+ownLauncher = process.env.RIG_UNIT_LAUNCHER?
 launcher = (process.env.RIG_UNIT_LAUNCHER ?? defaultLauncher()).trim().split(/\s+/).filter(Boolean)
 isRipsaw = (via) -> via.length > 0 and basename(via[0]) is 'ripsaw'
 if isRipsaw(launcher) and process.env.RIPSAW_ACTIVE is '1'
@@ -513,6 +514,13 @@ buildLauncher = ->
   return launcher unless isRipsaw(launcher)
   [launcher[0], 'run', '-l', 'rig:build', ...memoryArgs('16G'), '--disk-need', '512M', '--max-label', '2', '-t', '30m', '--']
 buildJobs = -> zigJobs()
+# A pack's build is a job of its own beside rig:unit, `rig:pack`, each run
+# named for its pack, when the launcher is the default one (a
+# RIG_UNIT_LAUNCHER says how every task runs, so it is left as given). Its
+# peak is up to 853 MiB (burst, 12-22), and the cases' learned need
+# (128 MiB) hid that. 1G is only the need until Ripsaw has learned the
+# job's own.
+packLauncher = -> if ownLauncher or not isRipsaw(launcher) then launcher else [launcher[0], 'run', '-j', 'rig:pack', '--name', jobNow.name, '--']
 
 # This runner's hash: what it writes changes with it.
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
@@ -904,10 +912,13 @@ setup = ->
     # `# memory: 8G` raises the script's memory cap under Ripsaw on Linux
     # (`--memory-max`; 4G when unmarked).
     memory = text.match(/^# memory:[ \t]*(\d+[KMG])[ \t]*$/m)
+    # `# memory-need: 5G` is the script's expected peak, pinned for Ripsaw
+    # (`--memory-need 5G!`); without it a marked cap counts as the need.
+    need = text.match(/^# memory-need:[ \t]*(\d+[KMG])[ \t]*$/m)
     # `# disk: 512M` is what the script writes, for Ripsaw (`--disk-need`;
     # none when unmarked): on the scripts that wrote over 256 MiB cold.
     disk = text.match(/^# disk:[ \t]*(\d+[KMG])[ \t]*$/m)
-    todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), disk: (if disk then disk[1] else undefined) } }))
+    todo(id, JSON.stringify({ file: "test/cli/#{f}", name: f.slice(0, -3), verb: 'script', line: 1, path, env, opts: { timeout: String(if full then Math.min(limit * 10, 3600) else limit), cpus: (if cpus then Number(cpus[1]) else 1), memory: (if memory then memory[1] else undefined), need: (if need then need[1] + '!' else undefined), disk: (if disk then disk[1] else undefined) } }))
   # Its id sorts before every other job's, as Swarm starts them in that
   # order: the slowest job, a compile of minutes when the compiler changed,
   # runs beside the rest instead of after them.
@@ -1335,7 +1346,7 @@ notOwn = (c) ->
 # whose case's file holds another program once it is built: the pack may
 # hold that program, so no key records it, and a later run builds it again.
 checkPack = (c) ->
-  build = (cases) -> run([rig, 'batch', 'build', ...c.flags, c.dir, ...cases], { ...c.env, RIG_BUILD_STORE: store }, Number(c.opts.timeout))
+  build = (cases) -> run([rig, 'batch', 'build', ...c.flags, c.dir, ...cases], { ...c.env, RIG_BUILD_STORE: store }, Number(c.opts.timeout), root, true, packLauncher(), { memory: '4G', need: '1G' })
   r = build(c.cases)
   # A pack Zig will not build is built again without the programs its
   # errors name (`pN/`, program N's own files), so only those run alone.
@@ -1529,7 +1540,7 @@ checkScript = (c) ->
   mkdirSync(join(out, 'work'), { recursive: true })
   seconds = Number(c.opts.timeout)
   timeoutCmd = (Bun.which('timeout') ?? Bun.which('gtimeout')) ?? 'timeout'
-  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), isRipsaw(launcher) or (c.opts.cpus ?? 1) <= 1, launcher, { memory: c.opts.memory, disk: c.opts.disk })
+  r = run(['bash', c.path], { ROOT: root, RIG: rig, ZIG: 'zig', RIG_OUT_DIR: out, RIG_TESTS: join(work, 'tree'), TIMEOUT_CMD: timeoutCmd, ...(c.env ?? {}) }, seconds, join(out, 'work'), isRipsaw(launcher) or (c.opts.cpus ?? 1) <= 1, launcher, { memory: c.opts.memory, need: c.opts.need, disk: c.opts.disk })
   throw Error.new(r.ended) unless r.code?
   unless r.code is 0
     all = r.out + r.err
@@ -1580,10 +1591,16 @@ passedNow = (c, key) -> writeFileSync(join(work, 'oracle', "#{c.name}.passed"), 
 endedBy = (r) ->
   "exit #{r.code}" + (if r.code is 137 then ' (SIGKILL: out of memory or external kill)' else '') + (if r.scheduler isnt '' then ': ' + r.scheduler.trim() else '')
 
+# Each oracle job's memory need, pinned (`!`) so it is neither the 8G cap
+# (Ripsaw counts a cap with no need as the need) nor the learned need of
+# rig:unit, which the small cases set (128 MiB): peaks on burst 12-22,
+# tests 939 MiB, docs and matrix under 100 MiB.
+oracleNeed = { tests: '1536M!', docs: '512M!' }
+
 checkOracle = (c) ->
   key = oracleInputs([c.name, readFileSync(c.path, 'utf8')], readFileSync(c.path, 'utf8').split('\n').filter((l) -> l isnt '').map((l) -> l.split('\t')[1]))
   return if passedBefore(c, key)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G', need: oracleNeed[c.name] ?? '1536M!' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0
@@ -1651,7 +1668,7 @@ checkTrig = (c) ->
 checkMatrix = (c) ->
   key = oracleInputs([c.name, readFileSync(join(root, 'test', 'matrix.py'))], [])
   return if passedBefore(c, key)
-  r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G' })
+  r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G', need: '512M!' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   unless r.code is 0

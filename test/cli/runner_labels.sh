@@ -3,7 +3,8 @@
 # becomes `-l rig:t --name JOB`, JOB the case's job in .swarm
 # (`notice.000`, `cli.small`), and the job rig:t stays shared so Ripsaw
 # learns one memory need for it. A launcher that sets `--max-label` gets
-# no name.
+# no name. With the default launcher (RIG_UNIT_LAUNCHER unset) a pack's
+# build is a job of its own, rig:pack.
 source "$ROOT/test/cli/_lib.sh"
 
 mkdir -p r/test/rig r/test/cli r/docs r/examples r/fake r/bin r/tools
@@ -13,6 +14,15 @@ printf '#!/bin/sh\nexit 0\n' >r/bin/rig-oracle
 cat >r/bin/rig <<'EOF2'
 #!/bin/sh
 [ "$1 $2" = "check --fixes=rules" ] && exit 0
+if [ "$1 $2" = "batch build" ]; then
+  shift 2
+  while [ "${1#--}" != "$1" ]; do shift; done
+  dir=$1; shift; n=0
+  mkdir -p "$dir/bin"; : >"$dir/programs"
+  for f; do printf '%s\t%s\n' "$n" "$f" >>"$dir/programs"; n=$((n + 1)); done
+  exit 0
+fi
+[ "$1 $2" = "batch run" ] && { echo ok; exit 0; }
 [ "$1" = check ] && { echo "$2:1:1: error: no"; exit 1; }
 exit 0
 EOF2
@@ -44,4 +54,16 @@ out=$(run two "-l rig:t --max-label 3"); expect_rc $? 0 "the cases pass under a 
 log=$(cat two.log)
 expect_has "$log" "-l rig:t --max-label 3 " "a label under --max-label stays shared"
 grep -q -- "--name" <<<"$log" && fail "a run under --max-label was named: $log"
+
+# The default launcher: a cold pack build is a rig:pack, its case and a
+# check are rig:units.
+printf 'test "ok", "ok"\n  print("ok")\n' >r/test/rig/plain.rig.test
+out=$(cd r && unset RIG_UNIT_LAUNCHER && PATH="$PWD/fake:$PATH" RIPSAW_ACTIVE= RIPSAW_LOG="$PWD/../three.log" RIG_BUILD_STORE="$PWD/../store" swarm test/rig.rip notice plain -q 2>&1)
+expect_rc $? 0 "the cases pass under the default launcher: $out"
+log=$(cat three.log)
+expect_has "$log" "-l rig:unit --name plain.000 " "a case's program is a rig:unit"
+expect_has "$log" "-l rig:unit --name notice.000 " "a check is a rig:unit"
+expect_has "$log" "-j rig:pack --name build.zig." "a pack's build is a rig:pack"
+grep -q -- "rig:unit --name build.zig" <<<"$log" && fail "a pack's build ran as a rig:unit: $log"
+[[ $(uname) != Linux ]] || expect_has "$(grep rig:pack <<<"$log")" "--memory-need 1G " "a pack's build needs 1G until Ripsaw learns it"
 exit 0
