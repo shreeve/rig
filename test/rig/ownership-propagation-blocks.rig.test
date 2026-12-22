@@ -2027,3 +2027,252 @@ fail "`?match` with a sum of numbers as a leaf, kept", "a view of the temporary 
 
   sub main()
     go(true)
+
+# `?x.num()` is `(?x).num()`: the `?` is the method's self's, so the leaf
+# is what the call gives, a value of its own here. A later write to `x`
+# leaves it as it was.
+test "`?` before a block with a method's own result as a leaf", '''
+  7 4 x x 7
+  3 7 r x 3
+'''
+  obj P
+    name: String
+    n: Int
+
+    fun num(?@) -> Int
+      @n
+
+    fun own(?@) -> String
+      +@name
+
+  sub go(r: ?P, c: Bool)
+    x = P(name: String("x"), n: 7)
+    n = 3
+    k = ?if c
+      x.num()
+    else
+      n
+    m = ?match c
+      true => 4
+      false => x.num()
+    s = ?if c
+      x.own()
+    else
+      r.own()
+    t = ?loop
+      break x.own()
+    l = ?loop
+      if c
+        break x.num()
+      break r.num()
+    x.name = String("y")
+    x.n = 9
+    print(k, m, s, t, l)
+
+  sub main()
+    r = P(name: String("r"), n: 3)
+    go(?r, true)
+    go(?r, false)
+
+test "`?if` over a field of what a method gives a view of", '''
+  x
+  y
+'''
+  obj P
+    name: String
+
+    fun me(?@) -> ?P
+      ?@
+
+  sub go(x: ?P, y: ?P, c: Bool)
+    k = ?if c
+      x.me().name
+    else
+      y.me().name.trim()
+    print(k)
+
+  sub main()
+    x = P(name: String("x"))
+    y = P(name: String(" y "))
+    go(?x, ?y, true)
+    go(?x, ?y, false)
+
+fail "`?if` over a field of what a method gives a view of, then a write", "cannot assign to `x.name` while a read view of `x` is still in use", errors: 1
+  # oracle: go reject C4
+  obj P
+    name: String
+
+    fun me(?@) -> ?P
+      ?@
+
+  sub go(c: Bool)
+    x = P(name: String("x"))
+    y = P(name: String("y"))
+    k = ?if c
+      x.me().name
+    else
+      y.name
+    x.name = String("z")
+    print(k)
+
+  sub main()
+    go(true)
+
+fail "`?if` over a method's own `String` beside a view, kept", "a view of the temporary `x.own()` outlives its statement", errors: 1
+  # oracle: go reject C5
+  obj P
+    name: String
+
+    fun own(?@) -> String
+      +@name
+
+  sub go(c: Bool)
+    x = P(name: String("x"))
+    k = ?if c
+      x.own()
+    else
+      x.name
+    print(k)
+
+  sub main()
+    go(true)
+
+fail "`?if` over a method that writes its self", "`bump` writes `self`, which the `?` before the block only reads: remove that `?`", errors: 1
+  obj P
+    n: Int
+
+    fun bump(!@) -> Int
+      @n += 1
+      @n
+
+  sub main()
+    x = P(n: 1)
+    k = ?if x.n > 0
+      x.bump()
+    else
+      3
+    print(k)
+
+# A field reached through a `!P`, or a `!String`, beside a `?String`: both
+# are text, before a block, before `(`, and with no sigil.
+test "text through a write view beside a `?String`", '''
+  p v p v p s 1
+  v p v s v v 1
+'''
+  obj P
+    name: String
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub go(w: !P, ws: !String, v: ?String, c: Bool)
+    a = +if c
+      w.name
+    else
+      v
+    b = +match c
+      true => v
+      false => w.name
+    d = +(w.name if c else v)
+    e = +loop
+      if c
+        break v
+      break ws
+    f = ?if c
+      w.name
+    else
+      v
+    g = String("")
+    if c
+      g = +(ws if c else v)
+    else
+      g = +(v if not c else ws)
+    print(a, b, d, e, f, g, size(ws if c else v))
+    w.name = String("new")
+    ws = String("new")
+
+  sub main()
+    v = String("v")
+    for c in [true, false]
+      p = P(name: String("p"))
+      s = String("s")
+      go(!p, !s, ?v, c)
+
+test "a clone of text through a write view is its own", '''
+  p new
+'''
+  obj P
+    name: String
+
+  sub go(w: !P, v: ?String, c: Bool)
+    a = +if c
+      w.name
+    else
+      v
+    w.name = String("new")
+    print(a, w.name)
+
+  sub main()
+    p = P(name: String("p"))
+    v = String("v")
+    go(!p, ?v, true)
+
+fail "`?if` over text through a write view, then a write", "cannot assign to `w.name` while a read view of it is still in use", errors: 1
+  # oracle: go reject C4
+  obj P
+    name: String
+
+  sub go(w: !P, v: ?String, c: Bool)
+    a = ?if c
+      w.name
+    else
+      v
+    w.name = String("new")
+    print(a)
+
+  sub main()
+    p = P(name: String("p"))
+    v = String("v")
+    go(!p, ?v, true)
+
+fail "text through a write view beside a `?String`, kept with no sigil", "`(ws if c else v)` may give `ws`: write `?(ws if c else v)` to view it or `+(ws if c else v)` to clone it", errors: 1
+  sub go(ws: !String, v: ?String, c: Bool)
+    k = ws if c else v
+    print(k)
+
+  sub main()
+    s = String("s")
+    v = String("v")
+    go(!s, ?v, true)
+
+fail "`?match` over a number's method, which takes no `?`", "`abs` does not consume `self`; remove the `?` before the block", errors: 1
+  sub main()
+    n = -3
+    k = ?match n
+      0 => n
+      _ => n.abs()
+    print(k)
+
+# A type's or a module's function has no self: the `?` is on what it gives.
+test "`?if` over a type's function that gives a view", '''
+  a
+  b
+'''
+  obj P
+    name: String
+
+    fun of(p: ?P) -> ?String
+      ?p.name
+
+  sub go(p: ?P, q: ?P, c: Bool)
+    k = ?if c
+      P.of(p)
+    else
+      q.name
+    print(k)
+
+  sub main()
+    p = P(name: String("a"))
+    q = P(name: String("b"))
+    go(?p, ?q, true)
+    go(?p, ?q, false)
