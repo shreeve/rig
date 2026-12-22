@@ -588,7 +588,7 @@ test "a method written outside its type takes a group, or spreads one", '''
   obj Box[T]
     v: T
 
-  pub sub Box[T].show(?@, n: Int, ..w: Wide)
+  sub Box[T].show(?@, n: Int, ..w: Wide)
     print(n, w.width)
 
   sub Box[T: Print + Ord].least(?@, y: T, ..w: Wide)

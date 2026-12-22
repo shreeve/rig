@@ -22,6 +22,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- **A method written outside its type may use its option group or a spread:** `fun Bag.opt(?@, ..o: Opts)` that reads `o.add`, or a body that calls `f(..x)`, stopped the build with an internal or a Zig error, where the same method written inside `obj Bag` built.
 - `Float(x)` of a `BigInt` field or element reached through a read view counts toward the inlining size rule as the place it reads, as `x.f()` does: it counted one operation too many, which could keep a function at the size limit from being inlined. No program's behavior changes.
 
 ## v0.7.7 (2026-12-22)
