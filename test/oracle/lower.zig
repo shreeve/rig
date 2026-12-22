@@ -1256,7 +1256,7 @@ const Lowerer = struct {
     /// from the leaves, never from the type the compiler gave `k` or `e`,
     /// so one it reads through to a copy is a difference. A `?` before a
     /// method call is the self's, so its leaf is what the call gives. Null
-    /// for any other value; of a jump, `none` and a literal nothing is said.
+    /// for any other value, and where every leaf is a `Static`.
     fn viewedJoin(self: *Lowerer, e: Sexp) Error!?TypeId {
         var leaves: std.ArrayList(Sexp) = .empty;
         defer leaves.deinit(self.a);
@@ -1267,7 +1267,9 @@ const Lowerer = struct {
             if (!leaf.isKind(.read)) return null;
             const x = ir.Read.operand(leaf);
             if (x.isKind(.call) and ir.Call.callee(x).isKind(.member)) return null;
-            if (ty == null) ty = self.ctx.typeOf(leaf) orelse return null;
+            // A `Static`'s view limits no place: the others' type is the join's.
+            const t = self.ctx.typeOf(leaf) orelse return null;
+            if (ty == null and t != self.ctx.types.static_id) ty = t;
         }
         return ty;
     }
