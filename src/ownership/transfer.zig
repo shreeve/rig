@@ -158,11 +158,13 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
     const saved_func = self.func;
     const saved_body = self.fn_body;
+    const saved_start = self.fn_start;
     const saved_loop = self.loop;
     const saved_reachable = self.reachable;
     defer {
         self.func = saved_func;
         self.fn_body = saved_body;
+        self.fn_start = saved_start;
         self.loop = saved_loop;
         self.reachable = saved_reachable;
     }
@@ -170,6 +172,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     const returns_value = returns != .nil and !types.isVoid(self, ret_ty);
     self.func = .{ .ret_may_view = returns_value and types.returnMayView(self, ret_ty, returns), .ret_ty = if (returns_value) ret_ty else null, .origins = origins.declOrigins(self, name), .written_reqs_start = @intCast(self.written_reqs.items.len) };
     self.fn_body = body;
+    self.fn_start = notes.startOf(self, root);
     self.loop = null;
     // The body runs when called, not here: its effects on anything
     // outside it are undone afterwards.
@@ -196,6 +199,7 @@ pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params
     try generic.requireWritten(self);
     if (name != .nil) try origins.checkOrigins(self, name, params);
     try self.rewind(outer);
+    if (top) try notes.finishBinds(self);
     // Nothing allocated for a module-level function outlives it.
     if (self.fn_depth == 1) _ = self.fn_arena_state.reset(.{ .retain_with_limit = 1 << 20 });
 }
@@ -4135,8 +4139,10 @@ const Subject = struct {
 /// holds loan `l` on a temporary the header dropped.
 fn readsDropped(self: *Checker, match: Sexp, l: Loan) Error!void {
     const word = if (rig.isMatchesTest(match)) "matches" else "match";
-    const temp = self.vars.items[l.root].name;
-    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first", .{ word, temp, temp });
+    const v = self.vars.items[l.root];
+    const fix = try notes.bindTail(self, l, null, v.name, "");
+    try notes.err(self, l.pos, "this `{s}` reads the view its subject returns after its header drops the temporary `{s}` it points into; bind `{s}` to a name first{s}", .{ word, v.name, v.name, fix });
+    try notes.pendBind(self, l, fix);
 }
 
 /// Walk `scrut_e`, the subject of `match`: a bare place is matched as

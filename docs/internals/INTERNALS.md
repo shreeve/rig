@@ -1535,7 +1535,7 @@ around the rule.
   - has an error of its own, in its view or after it;
   - is spread over lines or at module level;
   - meets a context no plain form fits.
-- **The suite enforces the hints.** `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
+- **The suite enforces the hints.** A hint never suggests code that is rejected or that behaves differently. `test/hints.py` applies each fix every error of a reject test offers, these among them, and fails if what it rewrote then draws an error it did not draw before, at the same place with the same text, unless `test/hints-allow` lists it, a bad hint or a fix the tool cannot place (docs/internals/tests.md, "Other checks"). The rewritten line's columns are mapped through the rewrite.
 
 A branch is a value, never a place (Core §3), so every in-place read
 of one is a view of it, and a view of a branch views each branch.
@@ -7726,8 +7726,11 @@ for the call and never of itself (Core §7), and an environment holding a value 
 is dropped; lets no value carrying a loan, and no task, which may always
 carry one, into a Cell, a Signal, an owned closure, an actor's value, or
 a channel (Core s9; docs/design/concurrency.md, rule 3); and checks a generic body once, each type parameter
-owning and holding no view, with a copy of one left to each instance
-(SPEC "Generic bodies"), and a call of a generic function or type at
+owning and holding no view: a copy of one its function declares, with no
+bound that says it copies, is C2 there, and a copy of one its type
+declares is left to each instance (SPEC "Generic bodies"); checks a `raw`
+block as the block it is, a builtin or `extern` call in it reading its
+operands; and checks a call of a generic function or type at
 type arguments of plain data, or of owners where the bodies it runs
 never copy a type parameter, a task or a set of tasks among them, whose
 loans the signature's types carry as a type parameter may hold anything.
