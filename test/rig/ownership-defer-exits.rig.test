@@ -1,0 +1,911 @@
+# ownership: ways out of deferred code and what it drops. An exit in a
+# `defer` body leaves scopes of that body: their defers run and their
+# values drop there, as at any exit (Core §3). A value that deferred code
+# replaces is dropped there, and what was declared after the `defer` is
+# gone by then.
+
+fail "deferred code left early", "57:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "66:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "75:28: deferred code reads `s` through `ys`, but `s` is declared after the `defer` and dropped before it runs", "89:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "98:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "108:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "119:30: deferred code reads `s` through `ys`, but `s` is declared after the `defer` and dropped before it runs", "131:19: `s` is dropped before `h`, whose `drop` body could still read it through this view", "140:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "153:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "164:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "173:28: use of `s` after drop", "184:30: deferred code reads `s` through `ys`, but `s` is declared after the `defer` and dropped before it runs", "197:19: `s` is dropped before `h`, whose `drop` body could still read it through this view", "207:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "219:19: `s` is dropped before `h`, whose `drop` body could still read it through this view", "228:28: use of `s` after drop", "237:28: deferred code reads `s` through `ys`, but `s` is declared after the `defer` and dropped before it runs", "248:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "259:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", "271:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", errors: 21
+  # The holder is declared before what it views, or a `defer` reads what
+  # is dropped or moved before it runs.
+  # oracle: break_drop reject C5
+  # oracle: cont_for_drop reject C5
+  # oracle: cont_step_inner reject C5
+  # oracle: cont_as_drop reject C5
+  # oracle: break_val_drop reject C5
+  # oracle: break_arm_drop reject C5
+  # oracle: labeled_inner reject C5
+  # oracle: labeled_cont_drop reject C5
+  # oracle: break_catch_drop reject C5
+  # oracle: break_none_drop reject C5
+  # oracle: closure_ret_drop reject C5
+  # oracle: closure_ret_moved reject C1
+  # oracle: closure_loop_inner reject C5
+  # oracle: inner_defer_drop reject C5
+  # oracle: at_return_drop reject C5
+  # oracle: defer_in_closure_drop reject C5
+  # oracle: break_moved reject C1
+  # oracle: break_inner reject C5
+  # oracle: errdefer_drop reject C5
+  # oracle: propagate_drop reject C5
+  # oracle: task_break reject C5
+
+  error E
+    bad
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun fl(k: Int) -> Int!
+    return E.bad if k > 0
+    3
+
+  fun op(k: Int) -> Int?
+    return none if k > 0
+    3
+
+  sub break_drop(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+
+  sub cont_for_drop(k: Int)
+    defer
+      for _ in 0..k
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        continue
+    print("body", k)
+
+  sub cont_step_inner(k: Int)
+    defer
+      i = 0
+      while i < k : i += 1
+        ys: List[?String] = List()
+        defer print("inner", ys)
+        s = mks()
+        !ys.push(?s)
+        continue
+    print("body", k)
+
+  sub cont_as_drop(k: Int)
+    defer
+      i = 0
+      while op(i + 1 - k) as z
+        i += 1
+        print(z)
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        continue
+    print("body", k)
+
+  sub break_val_drop(k: Int)
+    defer
+      v = loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        break 3
+      print(v)
+    print("body", k)
+
+  sub break_arm_drop(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        match k > 0
+          true => break
+          false => break
+    print("body", k)
+
+  sub labeled_inner(k: Int)
+    defer
+      $o: loop
+        loop
+          ys: List[?String] = List()
+          defer print("inner", ys)
+          s = mks()
+          !ys.push(?s)
+          break $o
+    print("body", k)
+
+  sub labeled_cont_drop(k: Int)
+    defer
+      $o: for _ in 0..k
+        loop
+          h = mkk()
+          s = mks()
+          !h.keeps_(?s)
+          continue $o
+    print("body", k)
+
+  sub break_catch_drop(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        n = fl(k) catch |e|
+          print(e)
+          break
+        print(n)
+        break
+    print("body", k)
+
+  sub break_none_drop(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        n = op(k) ?? break
+        print(n)
+        break
+    print("body", k)
+
+  sub closure_ret_drop(k: Int)
+    defer
+      f = |a: Int|
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        return
+      f(1)
+    print("body", k)
+
+  sub closure_ret_moved(k: Int)
+    defer
+      f = |a: Int|
+        s = mks()
+        defer print("inner", s)
+        <s
+        return
+      f(1)
+    print("body", k)
+
+  sub closure_loop_inner(k: Int)
+    defer
+      f = |a: Int|
+        loop
+          ys: List[?String] = List()
+          defer print("inner", ys)
+          s = mks()
+          !ys.push(?s)
+          break
+      f(1)
+    print("body", k)
+
+  sub inner_defer_drop(k: Int)
+    defer
+      defer
+        loop
+          h = mkk()
+          s = mks()
+          !h.keeps_(?s)
+          break
+      print("mid")
+    print("body", k)
+
+  sub at_return_drop(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+    return if k > 0
+    print("not")
+
+  sub defer_in_closure_drop(k: Int)
+    f = |a: Int|
+      defer
+        loop
+          h = mkk()
+          s = mks()
+          !h.keeps_(?s)
+          break
+      print(a)
+    f(k)
+
+  sub break_moved(k: Int)
+    defer
+      loop
+        s = mks()
+        defer print("inner", s)
+        <s
+        break
+    print("body", k)
+
+  sub break_inner(k: Int)
+    defer
+      loop
+        ys: List[?String] = List()
+        defer print("inner", ys)
+        s = mks()
+        !ys.push(?s)
+        break
+    print("body", k)
+
+  fun errdefer_drop(k: Int) -> Int!
+    errdefer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+    n = fl(k)!
+    n
+
+  fun propagate_drop(k: Int) -> Int!
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+    n = fl(k)!
+    n
+
+  sub task_break(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        t = fl(0)&
+        !h.keeps_(?s)
+        print(>t catch -1)
+        break
+    print("body", k)
+
+  sub main()
+    break_drop(1)
+    cont_for_drop(1)
+    cont_step_inner(1)
+    cont_as_drop(1)
+    break_val_drop(1)
+    break_arm_drop(1)
+    labeled_inner(1)
+    labeled_cont_drop(1)
+    break_catch_drop(1)
+    break_none_drop(1)
+    closure_ret_drop(1)
+    closure_ret_moved(1)
+    closure_loop_inner(1)
+    inner_defer_drop(1)
+    at_return_drop(1)
+    defer_in_closure_drop(1)
+    break_moved(1)
+    break_inner(1)
+    print(errdefer_drop(1) catch -1)
+    print(propagate_drop(1) catch -1)
+    task_break(1)
+
+fail "deferred code replaces a holder", "56:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "64:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "71:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "79:12: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "90:5: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "99:7: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "101:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "108:7: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "110:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "115:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "124:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "134:13: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "142:9: deferred code reads `s` through `b`, but `s` is declared after the `defer` and dropped before it runs", "144:15: `s` is dropped before `b`, whose `drop` body could still read it through this view", "150:9: deferred code reads `s` through `hs`, but `s` is declared after the `defer` and dropped before it runs", "152:17: `s` is dropped before `hs`, whose `drop` body could still read it through this view", "158:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "159:7: deferred code reads `s` through `g`, but `s` is declared after the `defer` and dropped before it runs", "162:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "168:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "170:5: deferred code reads `s` through `f`, but `s` is declared after the `defer` and dropped before it runs", "172:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "178:9: deferred code reads `s` through `w`, but `s` is declared after the `defer` and dropped before it runs", "180:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "185:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", errors: 25
+  # The old value views `s`, which is dropped before the deferred code
+  # runs, and its `drop` body would read it.
+  # oracle: reassign reject C5
+  # oracle: reassign_break reject C5
+  # oracle: reassign_return reject C5
+  # oracle: reassign_errdefer reject C5
+  # oracle: reassign_block reject C5
+  # oracle: reassign_if reject C5
+  # oracle: reassign_loop reject C5
+  # oracle: reassign_none reject C5
+  # oracle: nested_set reject C5
+  # oracle: nested_in_loop reject C5
+  # oracle: field reject C5
+  # oracle: elem_list reject C5
+  # oracle: pattern_set reject C5
+  # oracle: closure_set reject C5
+  # oracle: through reject C5
+  # oracle: defer_set reject C5
+
+  error E
+    bad
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  obj Box
+    k: K
+    o: K?
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun fl(k: Int) -> Int!
+    return E.bad if k > 0
+    3
+
+  fun yes(k: Int) -> Bool
+    k > 0
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  sub reassign(k: Int)
+    h = mkk()
+    defer h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub reassign_break(k: Int)
+    loop
+      h = mkk()
+      defer h = mkk()
+      s = mks()
+      !h.keeps_(?s)
+      break
+
+  sub reassign_return(k: Int)
+    h = mkk()
+    defer h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    return if k > 0
+    print("not")
+
+  fun reassign_errdefer(k: Int) -> Int!
+    h = mkk()
+    errdefer h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    n9 = fl(k)!
+    h = mkk()
+    n9
+
+  sub reassign_block(k: Int)
+    h = mkk()
+    defer
+      print("d")
+      h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub reassign_if(k: Int)
+    h = mkk()
+    defer
+      if k > 0
+        h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub reassign_loop(k: Int)
+    h = mkk()
+    defer
+      for _ in 0..2
+        h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub reassign_none(k: Int)
+    h: K? = mkk()
+    defer h = none
+    s = mks()
+    if !h as g
+      !g.keeps_(?s)
+    print("body", k)
+
+  sub nested_set(k: Int)
+    h = mkk()
+    defer
+      defer h = mkk()
+      print("d")
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub nested_in_loop(k: Int)
+    h = mkk()
+    defer
+      loop
+        defer h = mkk()
+        break
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub field(k: Int)
+    b = Box(k: mkk(), o: none)
+    defer b.k = mkk()
+    s = mks()
+    !b.k.keeps_(?s)
+    print("body", k)
+
+  sub elem_list(k: Int)
+    hs = List[K]()
+    !hs.push(mkk())
+    defer hs[0] = mkk()
+    s = mks()
+    !hs[0].keeps_(?s)
+    print("body", k)
+
+  sub pattern_set(k: Int)
+    h: K? = mkk()
+    defer
+      if !h as g
+        g = mkk()
+    s = mks()
+    if !h as g
+      !g.keeps_(?s)
+    print("body", k)
+
+  sub closure_set(k: Int)
+    h = mkk()
+    defer
+      f = |!h|
+        h = mkk()
+      f()
+    s = mks()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub through(k: Int)
+    h = mkk()
+    w = !h
+    defer w = mkk()
+    s = mks()
+    !w.keeps_(?s)
+    print("body", k)
+
+  sub defer_set(k: Int)
+    h = mkk()
+    defer h = mkk()
+    s = mks()
+    !h.keeps_(?s)
+    eat(<h) if yes(k)
+    print("end")
+
+  sub main()
+    reassign(1)
+    reassign_break(1)
+    reassign_return(1)
+    print(reassign_errdefer(1) catch -1)
+    reassign_block(1)
+    reassign_if(1)
+    reassign_loop(1)
+    reassign_none(1)
+    nested_set(1)
+    nested_in_loop(1)
+    field(1)
+    elem_list(1)
+    pattern_set(1)
+    closure_set(1)
+    through(1)
+    defer_set(1)
+
+test "deferred code left early, what it views dropped last", release: true, '''
+  body 1
+  drop text on the heap, 12345
+  body 0
+  drop text on the heap, 12345
+  body 1
+  inner ["text on the heap, 12345"]
+  body 0
+  body 1
+  drop text on the heap, 12345
+  body 0
+  body 1
+  drop text on the heap, 12345
+  body 0
+  3
+  drop text on the heap, 12345
+  body 1
+  drop text on the heap, 12345
+  body 0
+  drop text on the heap, 12345
+  body 1
+  mid
+  drop text on the heap, 12345
+  body 0
+  mid
+  drop text on the heap, 12345
+  body 1
+  23
+  inner text on the heap, 12345
+  body 0
+  not
+  23
+  inner text on the heap, 12345
+  body 1
+  drop text on the heap, 12345
+  -1
+  body 0
+  3
+  body 1
+  drop text on the heap, 12345
+  body 0
+  drop text on the heap, 12345
+  body 1
+  drop text on the heap, 12345
+  body 0
+  drop text on the heap, 12345
+  drop text on the heap, 12345
+  -1
+  drop text on the heap, 12345
+  3
+  body 1
+  body 0
+  body 1
+  text on the heap, 12345
+  body 0
+  text on the heap, 12345
+  body 1
+  drop text on the heap, 12345
+  23
+  body 0
+  drop text on the heap, 12345
+  23
+  body 1
+  text on the heap, 12345
+  body 0
+  text on the heap, 12345
+  body 1
+  ["text on the heap, 12345"]
+  body 0
+  ["text on the heap, 12345"]
+  body 1
+  text on the heap, 12345
+  text on the heap, 12345
+  body 0
+  text on the heap, 12345
+  text on the heap, 12345
+'''
+  # The same exits and replacements where what is viewed outlives the
+  # view, and deferred code that views its own locals.
+  # oracle: break_drop accept
+  # oracle: cont_for_inner accept
+  # oracle: labeled_cont_drop accept
+  # oracle: break_none_drop accept
+  # oracle: closure_ret_drop accept
+  # oracle: inner_defer_drop accept
+  # oracle: at_return_moved accept
+  # oracle: errdefer_drop accept
+  # oracle: reassign_older accept
+  # oracle: reassign_none_older accept
+  # oracle: reassign_errdefer accept
+  # oracle: view_list accept
+  # oracle: own_view accept
+  # oracle: own_holder_set accept
+  # oracle: own_closure accept
+  # oracle: own_list accept
+  # oracle: own_loop accept
+
+  error E
+    bad
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun fl(k: Int) -> Int!
+    return E.bad if k > 0
+    3
+
+  fun op(k: Int) -> Int?
+    return none if k > 0
+    3
+
+  sub break_drop(k: Int)
+    defer
+      loop
+        s = mks()
+        h = mkk()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+
+  sub cont_for_inner(k: Int)
+    defer
+      for _ in 0..k
+        ys: List[?String] = List()
+        s = mks()
+        defer print("inner", ys)
+        !ys.push(?s)
+        continue
+    print("body", k)
+
+  sub labeled_cont_drop(k: Int)
+    defer
+      $o: for _ in 0..k
+        loop
+          s = mks()
+          h = mkk()
+          !h.keeps_(?s)
+          continue $o
+    print("body", k)
+
+  sub break_none_drop(k: Int)
+    defer
+      loop
+        s = mks()
+        h = mkk()
+        !h.keeps_(?s)
+        n = op(k) ?? break
+        print(n)
+        break
+    print("body", k)
+
+  sub closure_ret_drop(k: Int)
+    defer
+      f = |a: Int|
+        s = mks()
+        h = mkk()
+        !h.keeps_(?s)
+        return
+      f(1)
+    print("body", k)
+
+  sub inner_defer_drop(k: Int)
+    defer
+      defer
+        loop
+          s = mks()
+          h = mkk()
+          !h.keeps_(?s)
+          break
+      print("mid")
+    print("body", k)
+
+  sub at_return_moved(k: Int)
+    defer
+      loop
+        s = mks()
+        defer print("inner", s)
+        print(s.len)
+        break
+    print("body", k)
+    return if k > 0
+    print("not")
+
+  fun errdefer_drop(k: Int) -> Int!
+    errdefer
+      loop
+        s = mks()
+        h = mkk()
+        !h.keeps_(?s)
+        break
+    print("body", k)
+    n = fl(k)!
+    n
+
+  sub reassign_older(k: Int)
+    s = mks()
+    h = mkk()
+    defer h = mkk()
+    !h.keeps_(?s)
+    print("body", k)
+
+  sub reassign_none_older(k: Int)
+    s = mks()
+    h: K? = mkk()
+    defer h = none
+    if !h as g
+      !g.keeps_(?s)
+    print("body", k)
+
+  fun reassign_errdefer(k: Int) -> Int!
+    s = mks()
+    h = mkk()
+    errdefer h = mkk()
+    !h.keeps_(?s)
+    n9 = fl(k)!
+    n9
+
+  sub view_list(k: Int)
+    p: List[?String] = List()
+    s = mks()
+    defer p = List()
+    !p.push(?s)
+    print("body", k)
+
+  sub own_view(k: Int)
+    defer
+      s = mks()
+      v = ?s
+      print(v)
+    print("body", k)
+
+  sub own_holder_set(k: Int)
+    defer
+      s = mks()
+      h = mkk()
+      !h.keeps_(?s)
+      h = mkk()
+      print(s.len)
+    print("body", k)
+
+  sub own_closure(k: Int)
+    defer
+      s = mks()
+      f = |?s| print(s)
+      f()
+    print("body", k)
+
+  sub own_list(k: Int)
+    defer
+      xs: List[?String] = List()
+      s = mks()
+      !xs.push(?s)
+      print(xs)
+    print("body", k)
+
+  sub own_loop(k: Int)
+    defer
+      xs = [mks(), mks()]
+      for x in xs
+        y = ?x
+        print(y)
+        continue
+    print("body", k)
+
+  sub main()
+    break_drop(1)
+    break_drop(0)
+    cont_for_inner(1)
+    cont_for_inner(0)
+    labeled_cont_drop(1)
+    labeled_cont_drop(0)
+    break_none_drop(1)
+    break_none_drop(0)
+    closure_ret_drop(1)
+    closure_ret_drop(0)
+    inner_defer_drop(1)
+    inner_defer_drop(0)
+    at_return_moved(1)
+    at_return_moved(0)
+    print(errdefer_drop(1) catch -1)
+    print(errdefer_drop(0) catch -1)
+    reassign_older(1)
+    reassign_older(0)
+    reassign_none_older(1)
+    reassign_none_older(0)
+    print(reassign_errdefer(1) catch -1)
+    print(reassign_errdefer(0) catch -1)
+    view_list(1)
+    view_list(0)
+    own_view(1)
+    own_view(0)
+    own_holder_set(1)
+    own_holder_set(0)
+    own_closure(1)
+    own_closure(0)
+    own_list(1)
+    own_list(0)
+    own_loop(1)
+    own_loop(0)
+
+fail "a holder moved on some paths only in deferred code", "32:17: `s` is dropped before `h`, whose `drop` body could still read it through this view", errors: 1
+  # The exit in the deferred code drops `s` before `h` where `h` is kept.
+  # oracle: defer_exit reject C5
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  fun yes(k: Int) -> Bool
+    k > 0
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  sub defer_exit(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        eat(<h) if yes(k)
+        break
+    print("end")
+
+  sub main()
+    defer_exit(1)
+
+test "a holder moved on every path in deferred code", release: true, '''
+  end
+  eat
+  drop text on the heap, 12345
+  end
+  eat
+  drop text on the heap, 12345
+'''
+  # Nothing is left to drop where the deferred code ends.
+  # oracle: defer_exit_every accept
+
+  obj K
+    ss: List[?String]
+
+    sub keeps_(!@, v: ?String) keeps v
+      !@ss.push(v)
+
+    drop(!@)
+      for s in ?@ss
+        print("drop", s)
+
+  fun mkk() -> K
+    K(ss: List())
+
+  fun mks() -> String
+    String("text on the heap, ", 12345)
+
+  sub eat(h: K)
+    print("eat")
+    _ = <h
+
+  sub defer_exit_every(k: Int)
+    defer
+      loop
+        h = mkk()
+        s = mks()
+        !h.keeps_(?s)
+        eat(<h)
+        break
+    print("end")
+
+  sub main()
+    defer_exit_every(1)
+    defer_exit_every(0)

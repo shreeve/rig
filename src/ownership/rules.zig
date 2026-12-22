@@ -62,7 +62,7 @@ pub fn checkLive(self: *Checker, id: VarId, pos: u32) Error!bool {
 /// or that overlaps a field moved out of it (`Flow.parts`): a use
 /// touches the path it names (Core §5). Returns whether it is usable.
 pub fn checkLivePath(self: *Checker, id: VarId, path: PathId, pos: u32) Error!bool {
-    if (self.defer_floor) |floor| try checkDeferredReach(self, id, floor, pos);
+    try checkDeferredReach(self, id, pos);
     if (self.flowLive(id)) return checkParts(self, id, path, pos);
     const v = self.vars.items[id];
     if (v.once) {
@@ -97,15 +97,16 @@ pub fn checkParts(self: *Checker, id: VarId, path: PathId, pos: u32) Error!bool 
 
 /// Deferred code reading `id` reads what it views, directly or
 /// through what that views, which must not be a var declared after
-/// the `defer` (from `floor` on): that is dropped before it runs.
-pub fn checkDeferredReach(self: *Checker, id: VarId, floor: u32, pos: u32) Error!void {
+/// the `defer`: that is dropped before it runs (`DroppedBefore`).
+pub fn checkDeferredReach(self: *Checker, id: VarId, pos: u32) Error!void {
+    const dropped = self.dropped_before orelse return;
     var reach: std.ArrayList(VarId) = .empty;
     try reach.append(self.arena(), id);
     var k: usize = 0;
     while (k < reach.items.len) : (k += 1) {
         for (self.flows.items[reach.items[k]].loans) |l| {
             if (l.ext or std.mem.findScalar(VarId, reach.items, l.root) != null) continue;
-            if (l.root >= floor) {
+            if (dropped.has(l.root)) {
                 try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer` and dropped before it runs", .{ self.vars.items[l.root].name, self.vars.items[id].name, self.vars.items[l.root].name });
                 try notes.noteLoan(self, l);
                 return;

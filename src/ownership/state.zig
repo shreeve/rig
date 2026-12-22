@@ -175,6 +175,9 @@ pub const Part = struct { path: PathId, at: u32 };
 /// loop fixpoint.
 pub const Flow = struct {
     status: Status = .live,
+    /// Of a var moved or dropped on some paths here: another path still
+    /// holds its value, which its scope's end drops there.
+    kept: bool = false,
     /// Position of the move or drop that produced `status`.
     at: u32 = 0,
     /// Loans held by the var's current value. Arena-owned, immutable.
@@ -187,6 +190,11 @@ pub const Flow = struct {
     /// (`noneAt`). An assignment to one drops no old value
     /// (`SemContext.old_nones`). Arena-owned, immutable.
     nones: []const PathId = &.{},
+
+    /// Whether some path here still holds the var's value.
+    pub fn held(f: Flow) bool {
+        return f.status == .live or f.kept;
+    }
 };
 
 pub const VarKind = enum { local, param, capture, pattern, loop_elem, hidden };
@@ -547,6 +555,22 @@ pub const Tail = struct {
 
 pub const PlainRequirement = sema.PlainRequirement;
 
+/// The vars dropped before deferred code runs at an exit: those declared
+/// after its `defer`, from `from` on, and before the exit, below `to`; a
+/// var from `to` on is the deferred code's own. A `defer` in deferred code
+/// runs with those of the code it is in dropped too (`outer`).
+pub const DroppedBefore = struct {
+    from: u32,
+    to: u32,
+    outer: ?*const DroppedBefore,
+
+    pub fn has(d: *const DroppedBefore, id: VarId) bool {
+        var at: ?*const DroppedBefore = d;
+        while (at) |x| : (at = x.outer) if (id >= x.from and id < x.to) return true;
+        return false;
+    }
+};
+
 /// A call of a method of a generic type (`Checker.method_calls`): where
 /// it is, the method it reaches, self's type and the arguments
 /// it gives the type's parameters, and the method of a generic type the
@@ -781,9 +805,12 @@ pub const Checker = struct {
     hidden: ?struct { lo: usize, hi: usize } = null,
     /// Walking a deferred body.
     in_defer: bool = false,
-    /// Re-checking a deferred body at a scope exit: vars from this one on
-    /// were declared after the `defer`, so they are dropped before it runs.
-    defer_floor: ?u32 = null,
+    /// The index the first scope of that body has: an exit in it leaves
+    /// scopes from there on only. 0 outside deferred code.
+    defer_scope: usize = 0,
+    /// Re-checking a deferred body at a scope exit: the vars dropped before
+    /// it runs.
+    dropped_before: ?*const DroppedBefore = null,
     /// Whether the last error was recorded (notes attach only to a
     /// recorded error; duplicates from re-walked code are dropped).
     last_err_kept: bool = false,
@@ -1134,6 +1161,12 @@ pub const Checker = struct {
         return self.flows.items[id].status == .live;
     }
 
+    /// Whether leaving var `id`'s scope here may drop its value: some path
+    /// here still holds it. A use asks `flowLive`, that every path does.
+    pub fn mayDrop(self: *const Checker, id: VarId) bool {
+        return self.flows.items[id].held();
+    }
+
     /// Add (or remove) `loans` to (from) `loan_counts`.
     pub fn countLoans(self: *Checker, loans: []const Loan, add: bool) void {
         for (loans) |l| {
@@ -1298,7 +1331,8 @@ pub const Checker = struct {
     }
 
     /// The single merge operator of the analysis: moved or dropped on
-    /// either path is moved or dropped, and loans are unioned. `a` and `b`
+    /// either path is moved or dropped, and `kept` where the other still
+    /// holds the value, and loans are unioned. `a` and `b`
     /// are relative to one point, which must be the current state.
     pub fn join(self: *Checker, a: State, b: State) Error!State {
         if (!a.reachable) return b;
@@ -1316,6 +1350,7 @@ pub const Checker = struct {
         const status: Status = @fromBackingInt(@intCast(@max(@backingInt(fa.status), @backingInt(fb.status))));
         return .{
             .status = status,
+            .kept = status != .live and (fa.held() or fb.held()),
             .at = if (fa.status == status) fa.at else fb.at,
             .loans = try self.unionLoans(fa.loans, fb.loans),
             .parts = try self.unionParts(fa.parts, fb.parts),
@@ -1490,7 +1525,7 @@ pub fn containsLoan(set: []const Loan, l: Loan) bool {
 /// Two flows agree for the analysis (the position of a move is only
 /// for messages).
 pub fn flowEql(a: Flow, b: Flow) bool {
-    return a.status == b.status and loanSetEql(a.loans, b.loans) and partSetEql(a.parts, b.parts) and pathSetEql(a.nones, b.nones);
+    return a.status == b.status and a.kept == b.kept and loanSetEql(a.loans, b.loans) and partSetEql(a.parts, b.parts) and pathSetEql(a.nones, b.nones);
 }
 
 pub fn pathSetEql(a: []const PathId, b: []const PathId) bool {
