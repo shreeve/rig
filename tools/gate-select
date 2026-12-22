@@ -1,0 +1,410 @@
+#!/usr/bin/env python3
+"""tools/gate-select: which of the core suite's jobs a change can affect,
+from the files it touches (docs/internals/process/gates.md, "Selection").
+
+  tools/gate-select changed [BASE]      the files HEAD changed since BASE
+                                        (default: its merge base with
+                                        origin/main); nothing when HEAD is
+                                        on origin/main (a release gate)
+  tools/gate-select plan FILE...        the rule each file meets, and the
+                                        selection, as text
+  tools/gate-select fast FILE...        when every file is a doc (`*.md`
+                                        outside src/ and std/): the areas
+                                        `swarm test/rig.rip` runs for it,
+                                        one a line; else nothing, exit 1
+  tools/gate-select shadow SWARM FILE...  a finished run's jobs (SWARM/done,
+                                        SWARM/died) against the selection:
+                                        how many it would run, and each
+                                        death outside it (`MISSED JOB`);
+                                        exits 0 (shadow mode decides nothing)
+  tools/gate-select jobs SWARM          each job of a run, `ID<TAB>VERB<TAB>FILE`
+  tools/gate-select replay JOBS [N]     the selection for the last N (30)
+                                        merged PRs of origin/main, counted
+                                        against JOBS (the output of `jobs`)
+  tools/gate-select readers             the scripts of test/cli that read
+                                        the docs, the test cases, or each
+                                        repository path they name
+
+Run from the checkout. A path no rule knows selects everything, and so
+does any change to the runner, the build, the compiler's shared passes, or
+std. Only the docs rule is acted on (tools/burst-core runs `fast`'s areas);
+every other rule runs in shadow mode: burst-core still runs every job and
+logs what the selection would have skipped and any death it would have
+missed.
+"""
+
+import fnmatch
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+ALL = "ALL"
+
+# A doc: Markdown outside the compiler and std (std's .md would be
+# embedded with it). Its examples are the doc-* areas and the oracle's
+# `docs` set; the scripts that read the docs are found by `readers`.
+def is_doc(path):
+    return path.endswith(".md") and not path.startswith(("src/", "std/"))
+
+# The verbs of jobs that run a built program, or build one: what a change
+# to the runtime alone can affect. The rest (`fail`, `fix`, `warn`,
+# `code`, `accept`, `parse`, `facts`, `lint`, `generated`, `oracle`,
+# `oracle-trig`) only call the checker.
+RUNS = {"test", "bomb", "pack", "torture", "script", "unit", "views", "matrix", "matrix-run", "proofs"}
+
+# The map from what a change touches to the jobs it can affect. Each entry
+# is (globs, selectors, why); the first entry a path meets decides it.
+# Selectors: ALL; `id:GLOB` (a job's id); `area:GLOB` (the part of an id
+# before its number, `ownership-cell` of `ownership-cell.024r`); `verb:V`;
+# `runs` (the verbs above); `refs` (every script of test/cli that names the
+# path or a folder of it, through the helpers and tools it runs: see
+# `readers`); `cases` (the scripts that read the test cases, $RIG_TESTS);
+# `docs` (the scripts that read the docs); `area-of-file` (a test file's
+# own area, its packs, and generated.AREA); `cli-of-file` (a script's own
+# job).
+#
+# How it was derived (2026-12-22, main bb19ffff0): the runner and the
+# build are read by every job; src/ files were traced by their imports
+# (`@import("X.zig")` across src/, build.zig and test/oracle): lsp.zig and
+# pgo.zig, bolt.zig, macho_seal.zig and map_trace.zig are imported only by
+# main.zig (editor.zig only by lsp.zig), and only their commands reach
+# them; runtime.zig is imported by the checker too (sema, typecheck,
+# resolve, names, ...), and tasks.zig by lower.zig, so those rows are
+# runs-only by intent, unverified, and stay in shadow mode until many
+# gates show no miss. Everything else in src/ is shared by every command.
+# The test files map to their own areas; test/oracle builds rig-oracle,
+# which the oracle jobs, the views shards, and scripts naming it run.
+MAP = [
+    (["test/rig.rip", "test/hints.py", "test/README.md", "build.zig", "build.zig.zon", "rig.grammar", "mise.toml", "tools/no-swap", "tools/gitdir", "tools/store-trim"],
+     [ALL], "the runner, the build, the grammar"),
+    (["src/lsp.zig", "src/editor.zig"], ["id:cli.lsp*", "id:build.unit", "refs"], "imported only through main.zig's `lsp` command"),
+    (["src/pgo.zig", "src/pgo_dump.c"], ["id:cli.pgo*", "id:build.unit", "refs"], "imported only by main.zig, for --pgo"),
+    (["src/bolt.zig"], ["id:cli.bolt*", "id:build.unit", "refs"], "imported only by main.zig, for --bolt"),
+    (["src/macho_seal.zig"], ["id:cli.*seal*", "id:build.unit", "runs", "refs"], "imported only by main.zig; seals macOS builds"),
+    (["src/map_trace.zig"], ["id:cli.map_trace*", "id:build.unit", "refs"], "imported only by main.zig, for RIG_MAP_TRACE"),
+    (["src/runtime.zig", "src/sched.zig", "src/alloc.zig", "src/tasks.zig", "src/net.zig"],
+     ["runs", "area:doc-*", "id:oracle.*", "refs"], "the runtime: built into every program (unverified: the checker imports runtime.zig, lower imports tasks.zig)"),
+    (["src/*", "src/**", "std/*", "std/**"], [ALL], "the compiler's shared passes, or std"),
+    (["test/hints-allow"], ["verb:fail", "verb:fix", "id:cli.hints*", "refs"], "the fixes test/hints.py may leave failing"),
+    (["test/rig/*.rig.test"], ["area-of-file", "id:oracle.tests", "id:oracle.lint", "cases", "refs"], "a test file: its own cases"),
+    (["test/oracle/*", "test/oracle/**"], ["id:oracle.*", "area:views", "refs"], "rig-oracle, which the oracle and views jobs run"),
+    (["test/views/*", "test/views/**"], ["area:views", "refs"], "the generated ownership tests"),
+    (["test/matrix.py"], ["id:oracle.matrix", "area:matrix*", "refs"], "the matrix"),
+    (["test/torture/*"], ["area:torture", "refs"], "the torture programs"),
+    (["test/cli/*.sh"], ["cli-of-file", "refs"], "a script: its own job"),
+    (["test/cli/*", "test/cli/**"], ["refs"], "a script's helper or data"),
+    (["examples/*", "examples/**"], ["area:examples", "id:oracle.tests", "area:doc-examples-*", "refs"], "examples/"),
+    (["tools/*", "bench/*", "bench/**", "formal/*", "formal/**", "editors/*", "editors/**", "docs/**"],
+     ["refs", "generated-of-file"], "read only by the scripts that name it"),
+    ([".claude/*", ".claude/**", ".gitignore", "migrate-0.7.ledger"], ["refs"], "read only by the scripts that name it"),
+]
+
+# ---- What each script reads --------------------------------------------------
+
+COMMENT = {".sh": re.compile(r"^\s*#"), ".py": re.compile(r"^\s*#"), ".rip": re.compile(r"^\s*#"), ".zig": re.compile(r"^\s*//")}
+# A repository path a line names: `$ROOT/tools/x.py`, `"$ROOT"/bench`,
+# `join(ROOT, 'std')`, or a bare path of two parts or more (`tools/x`; a
+# bare `test` is a word, not the folder).
+TOPS = "bench|docs|editors|examples|formal|src|std|test|tools"
+NAMED = re.compile(r"(?:\$\{?ROOT\}?\"?/|ROOT,\s*['\"])((?:%s)(?:/[\w.*+-]+)*)|(?<![\w.$/-])((?:%s)(?:/[\w.*+-]+)+)" % (TOPS, TOPS))
+# A line that reads the docs: a Markdown file, docs/, every tracked file,
+# the runner's mirror of the docs' reject blocks (doc-reject, beside
+# $RIG_TESTS), or a walk of the whole checkout. (A walk of a folder of its own, src/,
+# or an output directory reads no doc.)
+DOCS = re.compile(r"\.md\b|(?<![\w-])docs/|['\"]docs['\"]|ls-files|README|doc-reject|\.\./doc|os\.walk\(\s*ROOT\s*\)|\bfind\s+\"?\$\{?ROOT\}?\"?(\s|$)")
+# A line that reads the test cases.
+CASES = re.compile(r"RIG_TESTS|test/rig\b|\.rig\.test")
+
+
+def code_lines(path):
+    """A file's lines but its comments and, in Python, its docstrings."""
+    ext = os.path.splitext(path)[1] or ".sh"
+    skip = COMMENT.get(ext, COMMENT[".sh"])
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        return []
+    python = ext == ".py" or text.startswith("#!/usr/bin/env python")
+    out, quoted = [], False
+    for l in text.split("\n"):
+        if python and l.count('"""') % 2 == 1:
+            quoted = not quoted
+            continue
+        if not quoted and not skip.match(l):
+            out.append(l)
+    return out
+
+
+# What a scan follows: the scripts and programs of tools/ and test/, not
+# their data (lists, expected outputs, test files), and not the runner,
+# which a script that runs it runs on areas it names.
+def followed(p):
+    if not (p.startswith(("tools/", "test/")) and os.path.isfile(os.path.join(ROOT, p))):
+        return False
+    if p == "test/rig.rip" or p.startswith("test/oracle/"):
+        return False
+    if p.endswith((".sh", ".py", ".rip")):
+        return True
+    if os.path.splitext(p)[1]:
+        return False
+    with open(os.path.join(ROOT, p), "rb") as f:
+        return f.read(2) == b"#!"
+
+
+def scan(rel, seen):
+    """What one file and the files it names (transitively) read: (named
+    paths, reads docs, reads cases)."""
+    if rel in seen:
+        return set(), False, False
+    seen.add(rel)
+    named, docs, cases = set(), False, False
+    for line in code_lines(os.path.join(ROOT, rel)):
+        docs = docs or bool(DOCS.search(line))
+        cases = cases or bool(CASES.search(line))
+        for m in NAMED.finditer(line):
+            p = (m.group(1) or m.group(2)).rstrip("/.")
+            named.add(p)
+            # A file of tools/ or test/ it runs or sources is read as well.
+            if followed(p):
+                n, d, c = scan(p, seen)
+                named |= n
+                docs, cases = docs or d, cases or c
+    return named, docs, cases
+
+
+def scripts():
+    d = os.path.join(ROOT, "test", "cli")
+    return sorted(f[:-3] for f in os.listdir(d) if f.endswith(".sh") and not f.startswith("_"))
+
+
+_readers = None
+
+
+def readers():
+    """Each script's `(named paths, reads docs, reads cases)`."""
+    global _readers
+    if _readers is None:
+        _readers = {}
+        for s in scripts():
+            # A script sources test/cli/_lib.sh, which every one shares;
+            # its own text is what tells them apart.
+            _readers[s] = scan("test/cli/%s.sh" % s, {"test/cli/_lib.sh"})
+    return _readers
+
+
+def naming(path):
+    """The scripts that name `path`, or a folder that holds it."""
+    out = set()
+    for s, (named, _, _) in readers().items():
+        for p in named:
+            if path == p or path.startswith(p + "/") or ("*" in p and fnmatch.fnmatch(path, p)):
+                out.add("id:cli." + s)
+                break
+    return out
+
+
+# ---- The selection ---------------------------------------------------------------
+
+
+def rule_of(path):
+    if is_doc(path):
+        return ["area:doc-*", "id:oracle.docs", "id:oracle.lint", "docs", "refs"], "a doc: its examples, and the scripts that read the docs"
+    for globs, sel, why in MAP:
+        if any(fnmatch.fnmatchcase(path, g) for g in globs):
+            return sel, why
+    return [ALL], "no rule knows this path"
+
+
+def generated_of(path):
+    """generated.AREA for each test file whose first line says this tool
+    writes it."""
+    out = set()
+    d = os.path.join(ROOT, "test", "rig")
+    for f in sorted(os.listdir(d)):
+        if f.endswith(".rig.test"):
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as h:
+                first = h.readline()
+            if ("written by %s" % path) in first:
+                out.add("id:generated." + f[: -len(".rig.test")])
+    return out
+
+
+def selection(files):
+    """(selectors, [(file, why)]): ALL among the selectors means every job."""
+    sel, why = set(), []
+    for path in files:
+        s, w = rule_of(path)
+        why.append((path, w))
+        for x in s:
+            if x == "refs":
+                sel |= naming(path)
+            elif x == "docs":
+                sel |= {"id:cli." + n for n, (_, d, _) in readers().items() if d}
+            elif x == "cases":
+                sel |= {"id:cli." + n for n, (_, _, c) in readers().items() if c}
+            elif x == "area-of-file":
+                area = os.path.basename(path)[: -len(".rig.test")]
+                family = area.split("-")[0]
+                sel |= {"area:" + area, "pack:" + family, "id:generated." + area}
+            elif x == "cli-of-file":
+                sel.add("id:cli." + os.path.basename(path)[:-3])
+            elif x == "generated-of-file":
+                sel |= generated_of(path)
+            else:
+                sel.add(x)
+    return sel, why
+
+
+def area_of(job):
+    return re.sub(r"\.\d+r?$", "", job)
+
+
+def selects(sel, job, verb):
+    if ALL in sel:
+        return True
+    for s in sel:
+        kind, _, glob = s.partition(":")
+        if kind == "id" and fnmatch.fnmatchcase(job, glob):
+            return True
+        if kind == "area" and fnmatch.fnmatchcase(area_of(job), glob):
+            return True
+        if kind == "verb" and verb == glob:
+            return True
+        if s == "runs" and verb in RUNS:
+            return True
+        # A family's packs: build.zig.NNN.FAMILY-K[~p].MODE, or .FAMILY.env-K.
+        if kind == "pack" and re.match(r"build\.zig\.\d+\.%s[-.]" % re.escape(glob), job):
+            return True
+    return False
+
+
+# ---- Commands --------------------------------------------------------------------
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True).stdout
+
+
+def changed(base=None):
+    head = git("rev-parse", "HEAD").strip()
+    if base is None:
+        base = git("merge-base", "HEAD", "origin/main").strip()
+        if not base or base == head:
+            return []
+    return [l for l in git("diff", "--name-only", base, head).split("\n") if l]
+
+
+def fast(files):
+    """The areas a docs-only change runs, or None."""
+    if not files or not all(is_doc(f) for f in files):
+        return None
+    sel, _ = selection(files)
+    areas = ["doc", "oracle.docs", "oracle.lint"]
+    areas += sorted(s[3:] for s in sel if s.startswith("id:cli."))
+    return areas
+
+
+def job_list(swarm):
+    """(id, verb, file) for each job a run finished, and whether it died."""
+    out = []
+    for kind in ("done", "died"):
+        d = os.path.join(swarm, kind)
+        if not os.path.isdir(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            verb, file = "?", "?"
+            try:
+                with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                    j = json.loads(f.read())
+                verb, file = j.get("verb", "?"), j.get("file", "?")
+            except (OSError, ValueError):
+                pass
+            out.append((name, verb, file, kind == "died"))
+    return out
+
+
+def count(sel, jobs):
+    return sum(1 for j in jobs if selects(sel, j[0], j[1]))
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "changed":
+        print("\n".join(changed(rest[0] if rest else None)))
+    elif cmd == "plan":
+        sel, why = selection(rest)
+        for f, w in why:
+            print("%s: %s" % (f, w))
+        print("selection: " + ("everything" if ALL in sel or not rest else " ".join(sorted(sel))))
+    elif cmd == "fast":
+        areas = fast(rest)
+        if areas is None:
+            return 1
+        print("\n".join(areas))
+    elif cmd == "jobs":
+        for name, verb, file, _ in job_list(rest[0]):
+            print("%s\t%s\t%s" % (name, verb, file))
+    elif cmd == "shadow":
+        swarm, files = rest[0], rest[1:]
+        jobs = job_list(swarm)
+        if not files:
+            print("gate-select: shadow: no change against origin/main: every job")
+            return 0
+        sel, why = selection(files)
+        if ALL in sel:
+            reasons = sorted({w for f, w in why if rule_of(f)[0] == [ALL]})
+            print("gate-select: shadow: every job (%s)" % "; ".join(reasons))
+            return 0
+        picked = [j for j in jobs if selects(sel, j[0], j[1])]
+        print("gate-select: shadow: would run %d of %d jobs (%d files changed)" % (len(picked), len(jobs), len(files)))
+        for f, w in why:
+            print("  %s: %s" % (f, w))
+        missed = [j for j in jobs if j[3] and not selects(sel, j[0], j[1])]
+        for j in missed:
+            print("MISSED %s (%s, %s): died, outside the selection" % (j[0], j[1], j[2]))
+        if not missed:
+            print("gate-select: shadow: no death outside the selection")
+    elif cmd == "replay":
+        jobs = []
+        with open(rest[0]) as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if len(p) >= 2:
+                    jobs.append((p[0], p[1], p[2] if len(p) > 2 else "?", False))
+        n = int(rest[1]) if len(rest) > 1 else 30
+        log = git("log", "--first-parent", "--merges", "-n", str(n), "--format=%H %s", "origin/main").strip().split("\n")
+        total = 0
+        print("PR\tfiles\tjobs\tshare\trule")
+        for line in log:
+            sha, subject = line.split(" ", 1)
+            m = re.search(r"#(\d+)", subject)
+            base = git("merge-base", sha + "^1", sha + "^2").strip()
+            files = [l for l in git("diff", "--name-only", base, sha + "^2").split("\n") if l]
+            sel, why = selection(files)
+            if fast(files) is not None:
+                rule = "docs (fast path)"
+            elif ALL in sel:
+                rule = "everything: " + "; ".join(sorted({w for f, w in why if rule_of(f)[0] == [ALL]}))
+            else:
+                rule = "shadow: " + "; ".join(sorted({w for _, w in why}))
+            k = len(jobs) if ALL in sel else count(sel, jobs)
+            total += k
+            print("#%s\t%d\t%d\t%.0f%%\t%s" % (m.group(1) if m else sha[:10], len(files), k, 100.0 * k / max(len(jobs), 1), rule))
+        print("all\t\t%d of %d\t%.0f%%" % (total, len(jobs) * len(log), 100.0 * total / max(len(jobs) * len(log), 1)))
+    elif cmd == "readers":
+        for s, (named, docs, cases) in readers().items():
+            print("cli.%s\t%s%s\t%s" % (s, "docs " if docs else "", "cases" if cases else "", " ".join(sorted(named))))
+    else:
+        sys.exit(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

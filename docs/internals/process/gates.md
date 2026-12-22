@@ -92,6 +92,44 @@ lists main's commits since BASE that touch the branch's files and exits
 1 when there are any: read them, merge main, and rerun the gates they
 touch.
 
+### Selection
+
+`tools/burst-core` chooses jobs by the files a commit changed since it
+left `origin/main` (`tools/gate-select changed`), through the map in
+`tools/gate-select` (`MAP`, with how each row was derived). A gate given
+areas, a `--bisect` gate, a commit on `origin/main` (a release gate),
+and `RIG_GATE_FULL=1` run every job.
+
+- **Docs alone** (every changed file `*.md`, outside `src/` and `std/`):
+  the gate runs only `doc` (every doc's examples), `oracle.docs`,
+  `oracle.lint`, and the scripts of `test/cli` that read the docs, and
+  says `SELECTED` and, if green, `(selected: a change to docs alone)`.
+  A script reads the docs when a code line of it, or of a script or tool
+  it runs (transitively), names a `.md` file, `docs/`, `README`, `git
+  ls-files`, the runner's `doc-reject` mirror, or walks the whole
+  checkout (`tools/gate-select readers` lists them; comments and Python
+  docstrings do not count). No compiler, std, or runner code reads a
+  doc: `src/` embeds no `.md`, and std's `.md` is not a doc here.
+- **Anything else runs every job, in shadow mode.** After the first
+  pass, the gate prints what the map would have run (`would run N of M
+  jobs`) and each death outside it (`MISSED JOB`), and keeps both in
+  `~/gate-logs/select/SHA10-PID.txt` (its job list beside it,
+  `.jobs.tsv`). A row moves out of shadow mode only with the owner's
+  approval, after many gates with no `MISSED`.
+
+The map: the runner, the build, the grammar, `std/`, and every `src/`
+file but those below select everything, as does a path no row knows.
+`src/lsp.zig` and `editor.zig`, `pgo.zig`, `bolt.zig`, `macho_seal.zig`,
+and `map_trace.zig` are imported only through `main.zig` (traced by
+`@import`), so their rows select their own scripts and the unit tests.
+The runtime row (`runtime.zig`, `sched.zig`, `alloc.zig`, `tasks.zig`,
+`net.zig`) selects the jobs that build or run a program, but the
+checker imports `runtime.zig` and `lower.zig` imports `tasks.zig`, so it
+is unverified. A test file selects its own area, its family's packs,
+`oracle.tests`, and the scripts that read the cases (`$RIG_TESTS`); a
+script, its own job; a tool, bench, formal, or editors path, the scripts
+that name it.
+
 ### A crash that passes on rerun
 
 The owner's rule (2026-12-18): an unexpected crash, sanitizer finding,

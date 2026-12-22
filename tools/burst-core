@@ -147,6 +147,27 @@ finished=1
 export TRIG=$D/trig RIG_BUILD_STORE=$D/store
 cd "$D/rig" || return 1
 echo "burst-core: Ripsaw, rig $(git rev-parse --short=10 HEAD), trig main $(git -C "$D/trig" rev-parse --short=10 HEAD) (pins rig $(cut -c1-10 < "$D/trig/tools/rig-pin"))"
+# Selection by the files the commit changed since it left origin/main
+# (tools/gate-select; docs/internals/process/gates.md, "Selection"), for
+# a gate given no areas, at a revision that has the tool, unless
+# RIG_GATE_FULL=1. A change to docs alone runs the docs' examples, the
+# oracle's docs and lint, and the scripts that read the docs. Any other
+# change runs every job, and the selection runs in shadow mode: after the
+# first pass, what it would have run, and each death outside it (`MISSED`),
+# go to the log and to RIG_GATE_SELECT_LOG (default ~/gate-logs/select).
+# A commit on origin/main (a release gate) runs everything.
+changed=() selected=""
+if ((! bisect)) && (($# == 0)) && [ -x tools/gate-select ] && [ "${RIG_GATE_FULL:-}" != 1 ]; then
+  mapfile -t changed < <(tools/gate-select changed)
+  if ((${#changed[@]})) && selected=$(tools/gate-select fast "${changed[@]}"); then
+    mapfile -t picked <<<"$selected"
+    set -- "${picked[@]}"
+    echo "burst-core: SELECTED, a change to docs alone (${#changed[@]} files): $*"
+    echo "burst-core: (RIG_GATE_FULL=1 runs every job)"
+  else
+    selected=""
+  fi
+fi
 start=$(date +%s)
 # A run that ended with no summary, or with jobs left to do, did not run
 # them all: a killed swarm leaves its queue in .swarm/todo.
@@ -187,6 +208,12 @@ workers=${RIG_SUITE_W:-$((4 * $(nproc)))}
 ((bisect)) && workers=8
 run_suite suite "$workers" "$@" || return 1
 dead=$(ls .swarm/died 2>/dev/null)
+if [ -z "$selected" ] && ((${#changed[@]})); then
+  slog=${RIG_GATE_SELECT_LOG:-$HOME/gate-logs/select}
+  mkdir -p "$slog" && tools/gate-select jobs .swarm > "$slog/$S10-$$.jobs.tsv"
+  tools/gate-select shadow .swarm "${changed[@]}" > "$slog/$S10-$$.txt" 2>&1
+  head -60 "$slog/$S10-$$.txt" | sed 's/^/burst-core: /'
+fi
 # Each first-pass death is kept whole before the rerun clears .swarm,
 # in a folder of this host's that nothing deletes, and classed: a crash
 # (a signal, an unexpected panic, a sanitizer finding) or a hang (a
@@ -253,6 +280,7 @@ fi
 if ((bisect)); then
   echo "burst-core: BISECT passed (one Ripsaw job per Swarm run)"
 else
+  [ -n "$selected" ] && echo "burst-core: (selected: a change to docs alone)"
   echo "burst-core: GREEN"
 fi
 }
