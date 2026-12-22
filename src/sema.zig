@@ -5265,13 +5265,14 @@ pub const SemContext = struct {
         self.arena.deinit();
     }
 
-    /// Whether this module's only errors are
+    /// With the projection on, whether this module's only errors are
     /// stated bounds a body's copies asked for, each a resolved fix (and
     /// lints): the check went on as though the bounds were written, so
     /// the types are settled, and the ownership checker still runs, so
     /// that each function's own errors show beside the bound
     /// (`ModuleGraph.check`).
     pub fn onlyCopyBoundErrors(self: *const SemContext) bool {
+        if (!projection()) return false;
         var any = false;
         for (self.diagnostics.items, 0..) |d, i| {
             if (d.severity != .@"error" or d.lint) continue;
@@ -16121,13 +16122,25 @@ pub fn maybeDropGlue(ctx: *const SemContext, ty: TypeId) bool {
     return !info.glue and info.holds_type_var;
 }
 
-/// `RIG_PROJECTION_STATS=1` prints each written `?` the read-view
-/// projection (`check/projection.zig`) makes redundant
-/// (`Projection.noteWritten`): a count, no more.
+/// Whether the implicit read-view projection (`check/projection.zig`) is
+/// on: always, but in a self-check build (`-Dself-check=true`, which a
+/// debug build is by default), whose own checks turn it off
+/// (`RIG_SELF_CHECK_PROJECTION=0`) to compare the Zig, the frame accounts,
+/// and the `inline` decisions of a bare place with a projected one's
+/// (`tools/emit-equal`). In any other build this is `true` at compile
+/// time, so neither the off mode nor a switch for it is there
+/// (`test/plain_build.zig`, `tools/no-projection-switch`).
+pub inline fn projection() bool {
+    return if (comptime projection_can_be_off) !projection_off else true;
+}
+pub const projection_can_be_off = @import("build_options").self_check;
+pub var projection_off: if (projection_can_be_off) bool else void = if (projection_can_be_off) false else {};
+/// With the projection on, `RIG_PROJECTION_STATS=1` prints each written
+/// `?` it makes redundant (`Projection.noteWritten`): a count, no more.
 pub var projection_stats: bool = false;
-/// `RIG_PROJECTION_VERIFY=1` checks each place the projection decides
-/// against the rule as the whole statement finds it, and prints each that
-/// disagrees (`Projection.verify`).
+/// With the projection on, `RIG_PROJECTION_VERIFY=1` checks each place it
+/// decides against the rule as the whole statement finds it, and prints
+/// each that disagrees (`Projection.verify`).
 pub var projection_verify: bool = false;
 /// `RIG_CLOSURE_MEMO_VERIFY=1` checks each closure body again where a
 /// kept quiet check would answer (`Checker.ClosureMemo`), and prints a

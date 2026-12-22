@@ -352,7 +352,7 @@ pub obj Interner
     # The end first, so `ends` is read through one pointer load.
     end = Int(@ends[i])
     start = 0 if i == 0 else Int(@ends[i - 1])
-    @bytes[start..end]
+    ?@bytes[start..end]
 
   # Make room for `n` more strings whose text takes `bytes` bytes in all.
   pub sub reserve(!@, n: Int, bytes: Int = 0)
@@ -366,14 +366,14 @@ pub obj Interner
 
   fun find(?@, s: ?String, h: U64) -> U32?
     if @table.tags.len == 0
-      hs = @hs[..]
+      hs = ?@hs[..]
       j = 0
       while 0 <= j and j < hs.len
         if hs[j] == h
           return U32(j) if @text(U32(j)) == s
         j += 1
       return none
-    ts = @table.tags[..]
+    ts = ?@table.tags[..]
     tag = id_tag_of(h)
     i = Int(h & U64(ts.len - 1))
     for _ in 0..2
@@ -413,7 +413,7 @@ obj IdTable
   # whose test is the bounds test, so a step reads a tag with no other
   # check; past both, -1 would fail the caller's bounds check.
   fun free_slot(?@, h: U64) -> Int
-    ts = @tags[..]
+    ts = ?@tags[..]
     i = Int(h & U64(ts.len - 1))
     for _ in 0..2
       while 0 <= i and i < ts.len

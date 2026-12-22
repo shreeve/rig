@@ -22,7 +22,7 @@ the `rig` to check with).
 
 ### Removed
 
-- **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for one release, to compare and to bisect. A place reached through a read view is always a read view; the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. `tools/drop-redundant-views` no longer keeps a mark only the rule-off build needed.
+- **`RIG_PROJECTION=0`, the switch that turned the read-view projection off.** 0.7.4 kept it for users to compare and to bisect. A place reached through a read view is now always a read view, and the variable is no longer read (`test/cli/projection_always.sh`). No program's verdict or Zig changes: with the switch unset, 0.7.6 did the same. `RIG_PROJECTION_STATS=1` and `RIG_PROJECTION_VERIFY=1` stay. The off mode is only in a self-check build of the compiler (`-Dself-check=true`, which a debug build is by default; a plain or release build never is), under the internal name `RIG_SELF_CHECK_PROJECTION=0`: Rig's own suite compares the Zig, the frame accounts, and the `inline` decisions of both modes with it (`tools/emit-equal`).
 
 ## v0.7.6 (2026-12-22)
 

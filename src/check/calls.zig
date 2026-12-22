@@ -1531,7 +1531,7 @@ pub fn synthIndex(self: *Checker, e: Sexp) Error!TypeId {
     if (try instTarget(self, object)) |target| {
         if (target != .value_member) return misusedInstance(self, e, target);
         // The place the projection made `?e` of, its object typed as found.
-        if (e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
+        if (sema.projection() and e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
         // `value.name[...]`: a method's compile-time arguments, which
         // only a call takes, or an element of a field.
         const inner = ir.Member.object(object);
@@ -1545,17 +1545,17 @@ pub fn synthIndex(self: *Checker, e: Sexp) Error!TypeId {
         };
         const field_ty = try memberOf(self, object, inner, inner_ty);
         try self.ctx.recordType(object, field_ty);
-        if (e.isKind(.index)) if (try Projection.place(self, e, field_ty)) |ty| return ty;
+        if (sema.projection() and e.isKind(.index)) if (try Projection.place(self, e, field_ty)) |ty| return ty;
         return indexInto(self, e, field_ty);
     }
-    if (e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
+    if (sema.projection() and e.isKind(.index)) if (Projection.typedObject(self, object)) |obj_ty| return indexInto(self, e, obj_ty);
     // An element of a temporary is read where it stands, and the
     // statement drops the temporary.
     const saved_path_object = self.expect.path_object;
     self.expect.path_object = object;
     const obj_ty = if (!ViewCheck.hands(self, object).hasStorage() and e.isKind(.index)) try ViewCheck.synthReadTemp(self, object) else try ViewCheck.synthOperand(self, object);
     self.expect.path_object = saved_path_object;
-    if (e.isKind(.index)) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
+    if (sema.projection() and e.isKind(.index)) if (try Projection.place(self, e, obj_ty)) |ty| return ty;
     return indexInto(self, e, obj_ty);
 }
 
@@ -1789,7 +1789,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
     const used = !written and usedSlice(self, e);
     const arg = !written and (used or CompatCheck.sameExpr(e, self.expect.view_arg));
     // The slice the projection made `?e` of, its object typed as found.
-    const found: ?TypeId = if (written) Projection.typedObject(self, object) else null;
+    const found: ?TypeId = if (sema.projection() and written) Projection.typedObject(self, object) else null;
     const storage = found == null and ViewCheck.hands(self, object).hasStorage();
     // A slice of a temporary is reported below, once. An argument's
     // is viewed only where the slice views what it slices.
@@ -1799,7 +1799,7 @@ pub fn synthSlice(self: *Checker, e: Sexp, written: bool) Error!TypeId {
         if (!self.isPoison(ty) and !sliceViewsObject(self, ty)) try ViewCheck.rejectResourceTemporary(self, object, ty);
         break :blk ty;
     };
-    if (storage and !written) if (try Projection.slicePlace(self, e, obj_ty)) |ty| return ty;
+    if (sema.projection() and storage and !written) if (try Projection.slicePlace(self, e, obj_ty)) |ty| return ty;
     const viewed = written or (arg and !self.isPoison(obj_ty) and sliceViewsObject(self, obj_ty));
     try checkSliceRange(self, range);
     if (self.isPoison(obj_ty)) return obj_ty;
@@ -2542,7 +2542,7 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
     const mark = self.ctx.diagnostics.items.len;
     const saved_slot = self.expect.slot;
     defer self.expect.slot = saved_slot;
-    try argBranches(self, args, f, info);
+    if (sema.projection()) try argBranches(self, args, f, info);
     self.expect.slot = .{ .call = call orelse .nil, .params = site.declared, .views = try argViews(self, args, f, info) };
     const retains = StdFormCheck.callRetains(self, f, self.expect.view_recv);
     const recv_param = self.expect.view_recv;
@@ -2868,7 +2868,7 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
             }
             // A bare join given where a kept view goes asks for each
             // `?`, as a bare owner does (`Projection.distributeArgs`).
-            if (recorded.keepsViewed(i) or viewed) {
+            if (sema.projection() and (recorded.keepsViewed(i) or viewed)) {
                 var joined: std.ArrayList(Sexp) = .empty;
                 defer joined.deinit(self.ctx.allocator);
                 try Projection.bareParts(self, value, &joined);

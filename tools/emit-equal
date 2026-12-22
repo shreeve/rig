@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/emit-equal: the Zig each program makes is the same with the read-view
-projection on and off (RIG_PROJECTION=0), debug and --release.
+projection on and off, debug and --release.
 
     tools/emit-equal [-j N] [--rig BIN] [--allow FILE] [--trig DIR] ROOT...
 
@@ -10,6 +10,12 @@ or a file of tests (any other .rig file): each is written by `rig build`
 its package and nothing is compiled. With --trig DIR (a Trig checkout), Trig's
 release program is one more root, laid out as Trig's tools/bench/burst-build
 lays it out, with its libtrees made once by the projection-on Rig.
+
+Only a self-check build of rig (`zig build -Dself-check=true`, as the suite's
+is; a debug build is one by default) can turn the projection off
+(RIG_SELF_CHECK_PROJECTION=0; `sema.projection`): the off mode is kept for
+Rig's own checks. Any other rig is refused, since it would be compared with
+itself.
 
 A program that checks only with the rule on (the projection accepts it, as
 it is meant to) is counted and skipped; one that checks only with the rule
@@ -83,7 +89,7 @@ class Runner:
         out = os.path.join(self.work, "out", key, ("on" if on else "off") + ("-release" if release else "-debug"))
         os.makedirs(out)
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "ZIG", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
+        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_OUT_DIR=out, RIG_NO_CRASH_REPORT="1", ZIG=self.fake)
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -105,7 +111,7 @@ class Runner:
         operations, bytes and reach, a line `MODULE L:C owner ...` each (or
         None when it does not check)."""
         env = {k: v for k, v in os.environ.items() if k not in ("RIG_BUILD_STORE", "RIG_SEED", "RIG_PROJECTION_STATS", "RIG_PROJECTION_VERIFY")}
-        env.update(RIG_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
+        env.update(RIG_SELF_CHECK_PROJECTION="1" if on else "0", RIG_NO_CRASH_REPORT="1")
         if extra_env:
             env.update(extra_env)
         target = os.path.join(root, "main.rig") if os.path.isdir(root) else root
@@ -140,8 +146,8 @@ sub main()
 """
 
 def require_rule_off(r):
-    """Dies unless the rig has a rule-off mode: one that does not read
-    RIG_PROJECTION=0 emits every program twice alike, so the comparison
+    """Dies unless the rig has a rule-off mode: one that is
+    no self-check build emits every program twice alike, so the comparison
     would be of the rig with itself, and always EQUAL."""
     p = os.path.join(r.work, "needs_rule.rig")
     with open(p, "w") as f:
@@ -149,7 +155,7 @@ def require_rule_off(r):
     if r.facts(p, True) is None:
         die("the program that needs the projection does not check with it on")
     if r.facts(p, False) is not None:
-        die("%s has no rule-off mode (RIG_PROJECTION=0 changes nothing), so nothing was compared" % r.rig)
+        die("%s has no rule-off mode (build it with -Dself-check=true), so nothing was compared" % r.rig)
 
 def files_of(top):
     found = {}
@@ -292,7 +298,7 @@ def trig_root(trig, work, rig):
             shutil.copytree(os.path.join(tree, "src", n), os.path.join(src, n))
     shutil.copytree(os.path.join(tree, "tools", "trig", "release", "checks"), os.path.join(src, "checks"))
     shutil.copy(os.path.join(tree, "tools", "trig", "main.rig"), os.path.join(src, "main.rig"))
-    env = dict(os.environ, RIG=rig, TRIG_RIG_OVERRIDE="1", RIG_PROJECTION="1", RIG_OUT_DIR=os.path.join(work, "libtrees-out"))
+    env = dict(os.environ, RIG=rig, TRIG_RIG_OVERRIDE="1", RIG_SELF_CHECK_PROJECTION="1", RIG_OUT_DIR=os.path.join(work, "libtrees-out"))
     g = subprocess.run([os.path.join(tree, "tools", "trig", "gen-libtrees"), src], env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     if g.returncode:
@@ -304,7 +310,7 @@ def trig_root(trig, work, rig):
     here = os.path.dirname(os.path.abspath(__file__))
     m = subprocess.run([sys.executable, os.path.join(here, "migrate-0.7.py"), "--apply", "--once-steps=off",
                         "--only=view.kept,view.returned", "--rig", rig, "--ledger", os.path.join(work, "ledger"), src],
-                       env=dict(os.environ, RIG_PROJECTION="0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       env=dict(os.environ, RIG_SELF_CHECK_PROJECTION="0"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True, errors="replace")
     if m.returncode:
         die("migrate-marks on Trig failed:\n" + m.stdout[-2000:])

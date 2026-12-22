@@ -1,6 +1,8 @@
 # tools/drop-redundant-views: it removes each written `?` that the
-# projection makes redundant, and only where the Zig stays the same; a
-# file whose removal changes it is put back whole and named with why; test/, a `*_test.rig` file, and a `test` block are never
+# projection makes redundant, and only where the Zig stays the same, and a
+# program that checked with the rule off (RIG_SELF_CHECK_PROJECTION=0, which
+# only a self-check build, as the suite's rig, has) still does; a file whose removal breaks either is put back whole and named
+# with why; test/, a `*_test.rig` file, and a `test` block are never
 # edited; a Markdown file's ```rig blocks are, a `reject` block never; a
 # dry run changes nothing.
 source "$ROOT/test/cli/_lib.sh"
@@ -155,6 +157,43 @@ expect_eq "$(sed -n 5p docs/learn/r.rig)" "  print(r.name)" "docs/learn's mark"
 out=$(tool --write --rig "$RIG" docs/history docs/releases/r.rig 2>err.txt)
 grep -q "^docs" <<<"$out" && fail "naming docs/history or a file of docs/releases reads it: $out"
 cmp -s docs.before/history/r.rig docs/history/r.rig || fail $? "docs/history, named, was written"
+# ---- an edit must leave a program that checks with the rule off
+# (RIG_SELF_CHECK_PROJECTION=0) checking so: a kept `?r.name` the rule makes
+# redundant is needed with it off, so its file is put back. A program
+# that already needs the rule is not held to it: `p2.rig`'s use mark goes.
+mkdir -p off
+cat >off/main.rig <<'RIG'
+obj R
+  name: String
+
+fun nm(r: ?R) -> ?String
+  ?r.name
+
+sub main()
+  print(nm(?R(name: String("o"))))
+RIG
+cat >off/p2.rig <<'RIG'
+obj R
+  name: String
+
+fun nm(r: ?R) -> ?String
+  r.name
+
+sub show(r: ?R)
+  print(?r.name)
+
+sub main()
+  r = R(name: String("p"))
+  print(nm(?r))
+  show(?r)
+RIG
+cp -R off off.before
+out=$(tool --write --rig "$RIG" off 2>err.txt)
+expect_rc $? 1 "--write off: $(cat err.txt)"
+expect_has "$out" "REVERTED off/main.rig (1 marks): the program no longer checks with RIG_SELF_CHECK_PROJECTION=0: " "why main.rig is put back"
+cmp -s off.before/main.rig off/main.rig || fail $? "off/main.rig was written"
+expect_eq "$(sed -n 8p off/p2.rig)" "  print(r.name)" "a program that needs the rule"
+
 # ---- a `*_test.rig` file and a `test` block are tests, wherever they are.
 mkdir -p tb
 cat >tb/lib.rig <<'RIG'

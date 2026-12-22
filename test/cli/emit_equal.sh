@@ -9,14 +9,14 @@ source "$ROOT/test/cli/_projection_emit_lib.sh"
 cat >rig-stub <<'SH'
 #!/bin/bash
 # As a rig with a rule-off mode answers emit-equal's first question.
-[[ $1 == check && $RIG_PROJECTION == 0 && ${*: -1} == */needs_rule.rig && $PLAY != no-off ]] && exit 1
+[[ $1 == check && $RIG_SELF_CHECK_PROJECTION == 0 && ${*: -1} == */needs_rule.rig && $PLAY != no-off ]] && exit 1
 if [[ $1 == check ]]; then echo "== main"; echo "1:1 main ops=1 bytes=1 reach=1"; exit 0; fi
 case $PLAY in
   full) echo "error: cannot write \`$RIG_OUT_DIR/rig/runtime.zig\`: NoSpaceLeft" >&2; exit 1 ;;
-  full-off) [[ $RIG_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
+  full-off) [[ $RIG_SELF_CHECK_PROJECTION == 0 ]] && { echo "error: cannot write \`$RIG_OUT_DIR/x.zig\`: NoSpaceLeft" >&2; exit 1; } ;;
   killed) kill -KILL $$ ;;
 esac
-n=1; [[ $PLAY == differ && $RIG_PROJECTION == 0 ]] && n=2
+n=1; [[ $PLAY == differ && $RIG_SELF_CHECK_PROJECTION == 0 ]] && n=2
 echo "pub fn main() void { _ = $n; }" >"$RIG_OUT_DIR/__rig_main.zig"
 exit 1
 SH

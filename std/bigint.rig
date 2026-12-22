@@ -38,7 +38,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
     if n <= 8
       q = [8 of U64(0)]
       groups = [10 of U64(0)]
-      !q[..n].copy_from(@limbs)
+      !q[..n].copy_from(?@limbs)
       g = to_groups(!q[..n], !groups)
       write_groups(!out, @neg, ?groups[..g])
       return out
@@ -50,12 +50,12 @@ pub obj BigInt: Eq + Ord + Hash + Print
 
   # Whether this number equals `other`: the same sign and limbs.
   fun eq(?@, other: ?BigInt) -> Bool
-    @neg == other.neg and @limbs[..] == other.limbs[..]
+    @neg == other.neg and ?@limbs[..] == ?other.limbs[..]
 
   # The sign and the limbs, which equal numbers share.
   sub hash_into(?@, h: !Hasher)
     !h.add(@neg)
-    !h.add(@limbs[..])
+    !h.add(?@limbs[..])
 
   # Whether this number is below, equal to, or above `other`.
   pub fun order(?@, other: ?BigInt) -> Order
@@ -89,8 +89,8 @@ pub obj BigInt: Eq + Ord + Hash + Print
 
   # The product. Allocates the result.
   pub fun mul(?@, other: ?BigInt) -> BigInt
-    x = @limbs[..]
-    y = other.limbs[..]
+    x = ?@limbs[..]
+    y = ?other.limbs[..]
     if x.len == 0 or y.len == 0
       return zero()
     z = List.filled(x.len + y.len, U64(0))
@@ -103,7 +103,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
   pub fun shl(?@, n: Int) -> BigInt
     if n < 0
       panic("bigint.shl: the shift is negative")
-    x = @limbs[..]
+    x = ?@limbs[..]
     if x.len == 0
       return zero()
     q = n / 64
@@ -128,7 +128,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
   pub fun shr(?@, n: Int) -> BigInt
     if n < 0
       panic("bigint.shr: the shift is negative")
-    x = @limbs[..]
+    x = ?@limbs[..]
     q = n / 64
     r = n % 64
     if q >= x.len
@@ -165,7 +165,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
     if e < 0
       panic("bigint.pow: the power is negative")
     neg = @neg and e % 2 == 1
-    x = @limbs[..]
+    x = ?@limbs[..]
     if e == 0
       return of_int(1)
     if x.len == 0
@@ -207,7 +207,7 @@ pub obj BigInt: Eq + Ord + Hash + Print
   # JavaScript's `Number` round: an infinity when the number is too
   # large for one.
   pub fun to_float(?@) -> Float
-    x = @limbs[..]
+    x = ?@limbs[..]
     n = x.len
     if n == 0
       return 0.0

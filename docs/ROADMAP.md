@@ -59,7 +59,12 @@ change, so that a program migrates once for each:
      about 1 of 20 runs on two pinned CPUs with four busy loops. Fault
      the pages in by pieces with a check between, or off the task.
   5. The rule-off mode (`RIG_PROJECTION=0`) could not build Trig, so it
-     was no full comparison. **Done:** the switch is gone (0.7.7).
+     was no full comparison. **Done:** `tools/emit-equal` compares Trig
+     in both modes, and since 0.7.7 only a self-check build of the
+     compiler (a debug build is one by default) has the off mode, for
+     that comparison. It can go
+     once a written `?` that the rule makes redundant emits and counts as
+     the bare place does (item 6): then the two spellings can be compared.
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.

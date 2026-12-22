@@ -133,7 +133,26 @@ pub fn build(b: *std.Build) void {
     const run_char_unit = b.addRunArtifact(char_unit);
     run_char_unit.has_side_effects = true;
     test_step.dependOn(&run_char_unit.step);
-    // `zig build test-bin` compiles the same two test binaries without
+    // A plain build (no self-checks) has no way to turn the read-view
+    // projection off. The options here are a plain build's whatever this
+    // build's are; Zig compiles only what the file names, so it is quick.
+    const plain_options = b.addOptions();
+    plain_options.addOption([]const u8, "version", version);
+    plain_options.addOption(bool, "self_check", false);
+    const plain_mod = b.createModule(.{ .root_source_file = b.path("src/lib.zig"), .target = target, .optimize = optimize });
+    plain_mod.addOptions("build_options", plain_options);
+    plain_mod.addImport("rig_std", b.createModule(.{ .root_source_file = b.path("std/embed.zig") }));
+    plain_mod.addImport("rig_char", char_mod);
+    const plain_unit = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/plain_build.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "rig_plain", .module = plain_mod }},
+    }) });
+    plain_unit.step.dependOn(parser_gen);
+    test_step.dependOn(&b.addRunArtifact(plain_unit).step);
+
+    // `zig build test-bin` compiles the first two test binaries without
     // running them and installs them as zig-out/bin/rig-unit and
     // zig-out/bin/rig-char-unit, so a shared machine can build them on
     // one CPU and run them apart (AGENTS.md, "pup").

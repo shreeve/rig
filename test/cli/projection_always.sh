@@ -1,8 +1,15 @@
-# The read-view projection is the rule, with no switch: `RIG_PROJECTION=0`
-# in the environment changes nothing `rig` says or writes. The program
-# keeps what a header reads through a read view with no `?`
+# The read-view projection is the rule, with no switch for users:
+# `RIG_PROJECTION=0` (0.7.4 to 0.7.6) in the environment changes nothing
+# `rig` says or writes, in any build. The program keeps
+# what a header reads through a read view with no `?`
 # (`qb.xs.find(..) as v`, then `k = v`), and compares, clones, and hashes
-# places reached through one: with the projection off it would not check.
+# places reached through one: with the projection off it does not check.
+#
+# The off mode itself is only in a self-check build, as the suite's rig is
+# (`RIG_SELF_CHECK_PROJECTION=0`, for tools/emit-equal). That a plain build
+# has none: `zig build test` compiles test/plain_build.zig as one, and
+# tools/no-projection-switch runs one, by hand and before a release; the end
+# of this script shows that tool refuses a rig that has the mode.
 source "$ROOT/test/cli/_lib.sh"
 
 cat >kept.rig <<'RIG'
@@ -61,3 +68,7 @@ for f in kept zig frames owned; do
         cmp -s "$f.unset" "$f.$v" || fail $? "RIG_PROJECTION=$v changes $f: $(diff "$f.unset" "$f.$v" | head -10)"
     done
 done
+
+got=$("$ROOT/tools/no-projection-switch" "$RIG" 2>&1)
+expect_rc $? 1 "tools/no-projection-switch of a self-check build: $got"
+expect_has "$got" "as only a self-check build does" "why it is refused"

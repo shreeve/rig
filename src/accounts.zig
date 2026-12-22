@@ -349,7 +349,7 @@ const Walker = struct {
                 w.ops += 1;
                 // A view held inside an optional (lowering's `.viewed`
                 // var) holds the place a projected `?` reads, by pointer,
-                // as a bare place is held: no copy (`bare`).
+                // as the rule-off body holds it: no copy (`bare`).
                 const held = if (w.f.projected) w.bare(h.value) else h.value;
                 try w.expr(held, bound, copied and held == h.value, slots);
             },
@@ -476,10 +476,9 @@ const Walker = struct {
     /// bodies that hold one, `lir.Func.projected`). Emit writes such a `?`
     /// as the bare place where its context reads it in place (an argument
     /// of `takesInPlace`, a `match` subject, a method's self), so the walk
-    /// does too, and counts what the bare place takes: its ops, its
-    /// copies, its reach. So reading a place through a view adds nothing
-    /// to its body's account and changes no `inline` decision (slow-rows
-    /// row 9b).
+    /// does too, and counts what the rule-off body counts: its ops, its
+    /// copies, its reach. So the rule changes no body's account and no
+    /// `inline` decision (slow-rows row 9b).
     ///
     /// `bare(id)`: the place, when `id` is such a `?` or a coercion of one
     /// (its coercion is not counted either: `expr`, `.coerce`); else `id`.
@@ -496,8 +495,8 @@ const Walker = struct {
     }
 
     /// Whether `o` is a projected `?` of a place (`bare`). Not one of a
-    /// range (`x[1..]`): a slice is a view op whether or not its `?` is
-    /// written, and the projected one is that op.
+    /// range (`x[1..]`): the rule-off body already holds a view op there,
+    /// which the projected one takes the place of, one for one.
     inline fn projectedRead(w: *const Walker, o: lir.Expr.Op) bool {
         return o.kind == .view and o.args.len == 1 and o.node.isKind(.read) and w.ctx.isProjected(o.node) and
             !rig.isRangeIndex(ir.Read.operand(o.node));
@@ -515,7 +514,7 @@ const Walker = struct {
         };
     }
 
-    /// A method's self node, `recv`, as the walk counts it: its bare
+    /// A method's self node, `recv`, as the rule-off body has it: its bare
     /// place when it is a projected `?` (`projectedRead`).
     fn bareSelf(w: *const Walker, recv: Sexp) Sexp {
         if (!recv.isKind(.read) or !w.ctx.isProjected(recv) or !w.ctx.isSelfSigil(recv)) return recv;
@@ -654,7 +653,8 @@ inline fn copiedIn(ctx: *SemContext, parent: Sexp, kind: Tag, child: Sexp) bool 
 /// calls write. Emit writes a projected `?` there as the code of its bare
 /// place: by `emit.zig`'s `seeProjected` (a clone, a comparison, the self
 /// of `order` and `hash`) or by the path it takes for the place's value
-/// (the rest). The count follows (`Walker.bare`).
+/// (the rest). The count follows (`Walker.bare`); `tools/emit-equal`
+/// holds the two to the rule-off Zig and frame accounts.
 fn takesInPlace(ctx: *SemContext, node: Sexp, kind: Tag) bool {
     return switch (kind) {
         .clone, .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .as, .template => true,

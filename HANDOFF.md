@@ -58,7 +58,8 @@ previous agents' private notes: what was decided is in this repository.
 - **0.7.6 is a safety release** (the owner, 2026-12-22: "Tag safety,
   defer rest"). Moved to 0.7.7: the block sigils (`?if`, `?match`,
   `?loop` and `+if`, `+match`, `+loop`, branch `prop-c`), removing
-  `RIG_PROJECTION=0` (ACCEPTANCE §9, done), the §7 loop case below, and the
+  `RIG_PROJECTION=0` (ACCEPTANCE §9, done: only a self-check build
+  keeps the off mode, for `tools/emit-equal`), the §7 loop case below, and the
   other open [ACCEPTANCE](docs/history/records/2026-12/v075-plan/ACCEPTANCE.md)
   boxes, which stay open there.
 - **Trig** moves onto the release commit by its pin PR

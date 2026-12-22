@@ -10421,7 +10421,7 @@ pub const Emitter = struct {
             },
             // `rig.orderOf(a, b)`: an `Order` (`Checker.orderCall`). A
             // projected self is its place, as the bare self is; the
-            // argument is written as a bare one is (a String's
+            // argument is written as rule off writes it (a String's
             // `.bytes()`), so the projection changes neither.
             .order => {
                 try self.w.writeAll(rt(.orderOf) ++ "(");
@@ -13059,7 +13059,8 @@ pub const Emitter = struct {
     /// the place does. The inlining count walks the same contexts as the
     /// place (`accounts.zig`: `takesInPlace`, a `match` subject, a method's
     /// self), and those where emit makes the place's code by another path
-    /// (`as`, a template, print and String calls).
+    /// (`as`, a template, print and String calls); `tools/emit-equal`
+    /// holds both to the rule-off Zig and frame accounts.
     fn seeProjected(self: *Emitter, e: Sexp) Sexp {
         return if (e.isKind(.read) and self.facts.node(.isProjected, e)) ir.Read.operand(e) else e;
     }

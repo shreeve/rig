@@ -527,7 +527,7 @@ pub const Checker = struct {
     /// through a read view it unwraps to a view of the value inside, plain
     /// data too (`ExprCheck.unwrapThrough`), as `?(oi ?? 0)` views `oi`'s.
     viewed_unwraps: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
-    /// Each header's subject (`Projection.madeBase`):
+    /// With the projection on, each header's subject (`Projection.madeBase`):
     /// one reached through a view a made value holds is left as written.
     header_subjects: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     pretyped: Sexp = .nil,
@@ -857,9 +857,10 @@ pub const Checker = struct {
         /// branch there is read in place, by address, never copied
         /// (`cellMadeAway`).
         in_place: Sexp = .nil,
-        /// The object of the field or element being checked, or the
-        /// operand of the view being made: read as its path's object or
-        /// as written, never as `?x` (`Projection.place` leaves it before finding its slot).
+        /// With the projection on, the object of the field or element
+        /// being checked, or the operand of the view being made: read as
+        /// its path's object or as written, never as `?x`
+        /// (`Projection.place` leaves it before finding its slot).
         path_object: Sexp = .nil,
         /// How the element `index_use.at` is used (`indexUse`), so the error
         /// for a type with no index names the form that fits that use.
@@ -1774,11 +1775,11 @@ pub const Checker = struct {
         // A Zig-backed declaration's body is its Zig function.
         if (ir.get(node, .body) == .nil) return;
         try self.checkBody(ir.get(node, .body), .{ .ret = ret, .is_sub = is_sub, .fail_to = if (fallible) .caller else .{ .infallible = name }, .name = name, .never = never });
-        try self.boundErrorAlone(diag_start);
+        if (sema.projection()) try self.boundErrorAlone(diag_start);
     }
 
-    /// A place of a `T` reached through a read view is a view of it, so a
-    /// body that copies a `T` its bounds do
+    /// With the projection on, a place of a `T` reached through a read
+    /// view is a view of it, so a body that copies a `T` its bounds do
     /// not let copy meets that view where a `T` goes, and draws errors
     /// whose fixes are wrong (`?x if c else ?best`, `expected ?T, got
     /// T`). Once the function's stated error asks for `Copy`, the errors
@@ -2724,12 +2725,12 @@ pub const Checker = struct {
     pub inline fn checkRewritten(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         // The projection rewrites the tree through the parser: a check
         // given none (a unit test's) checks the program as written.
-        if (comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
+        if (sema.projection() and comptime !isDeclCheck(check)) if (self.ctx.parser != null) return self.checkProjecting(slot, check, args);
         if (!self.mayRewrite(slot.*)) return @call(.auto, check, .{ self, slot.* } ++ args);
         return self.checkUnderMark(slot, check, args);
     }
 
-    /// `checkRewritten` of a statement the parser made: it is the one
+    /// `checkRewritten` with the projection on: the statement is the one
     /// a place's slot is found in (`Projection.place`).
     fn checkProjecting(self: *Checker, slot: *const Sexp, comptime check: anytype, args: anytype) @typeInfo(@TypeOf(check)).@"fn".return_type.? {
         const saved = self.stmt_root;
