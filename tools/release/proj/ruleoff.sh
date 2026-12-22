@@ -1,7 +1,8 @@
 #!/bin/bash
 # ruleoff.sh BASE_SHA HEAD_SHA [SHARDS]: the last release against this commit, both with the read-view projection off
 # (gates.md, "Rule off"): the verdicts of the projection corpus, and the findings of every views-full shard. It prints
-# each program that differs with both sides' verdicts, for a person to read: any difference is RED. A views-full program
+# each program that differs with both sides' verdicts, for a person to read: any difference is RED, unless both sides reject the
+# program and `changed`, beside this, lists it with this commit's answer and a reason. A views-full program
 # that the last release's own tree does not generate is new: it is named, and held with the projection off against on, both
 # this commit. One that only the last release's tree generates is RED unless `gone`, beside this, lists it with a reason. Run
 # ON burst, outside Ripsaw, from the folder it was copied to, beside offcmp.py. SHARDS (a list, "3 77") runs those of 256 alone.
@@ -83,7 +84,7 @@ python3 "$D/head/test/views/views.py" --set full --shard "$k/256" --rig "$D/$r/b
 S
 export V D
 ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label 72 --memory-max 8G --memory-need 1G -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
-python3 "$HERE/offcmp.py" views "$V" $shards | tee "$O/views.report"
+python3 "$HERE/offcmp.py" views "$V" "$HERE/changed" $shards | tee "$O/views.report"
 [ "${PIPESTATUS[0]}" = 0 ] || red+=" views"
 grep -ho "CPU [0-9.]* s" "$O/views.log" | awk '{s += $2} END {printf "  views-full: %d CPU seconds\n", s}'
 step end

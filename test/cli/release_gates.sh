@@ -274,7 +274,9 @@ co 1 head.res base.res 'a OWN OK a reason => ANS\n'; expect_has "$out" "CHANGED 
 co 1 base.res short.res 'b OWN GONE a reason => ANS\n'; expect_has "$out" "CHANGED b: OWN -> GONE" "no verdict, listed"
 printf '["a", []]\n["b", [["CRASH", "x"]]]\n' >crash.res; co 1 base.res crash.res 'b OWN CRASH a reason => x\n'; expect_has "$out" "CHANGED b: OWN -> CRASH" "a crash, listed"
 # views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (each ID=TEXT, or ID, its text its name), the list of those
-# gone, and findings (ARM ID); every program is checked in every arm. It leaves the output in $out and the status in $rc.
+# gone, and findings (ARM ID, of class 3, or ARM ID CLASS TEXT; `ARM ID ok` is a program that arm accepts); every program is checked
+# in every arm. The reviewed list is $LIST's lines. It leaves the output in $out and the status in $rc.
+LIST=
 vw() {
     rm -rf v; python3 - "$@" <<'P'
 import gzip, json, os, sys, zlib
@@ -291,19 +293,20 @@ def prepare():
     return w + "/rows", None
 """)
 open("gone", "w").write("# a comment\n" + sys.argv[3])
-found = [x.split(" ", 1) for x in sys.argv[4:]]
+found = [(x.split(" ", 3) + ["3", "safe, rejected"][len(x.split(" ", 3)) - 2:])[:4] if not x.endswith(" ok") else x.split(" ") for x in sys.argv[4:]]
+took = {(x[0], x[1]) for x in found if x[2] == "ok"}
 for arm in ("base", "head", "on"):
     os.makedirs(f"v/{arm}/out/full")
     for k in range(1, 257):
         ids = [i for i in trees["head"] if zlib.crc32(i.rsplit(":", 1)[0].encode()) % 256 + 1 == k]
-        d = [["3", i, "safe, rejected"] for a, i in found if a == arm and (i in ids or i in {x.rsplit(":", 1)[0] for x in ids})]
-        json.dump({"domain": {"oracle": ids}, "details": d}, gzip.open(f"v/{arm}/out/full/0256-{k:04d}.json.gz", "wt"))
+        d = [[x[2], i, x[3]] for x in found for a, i in [x[:2]] if x[2] != "ok" and a == arm and (i in ids or i in {x.rsplit(":", 1)[0] for x in ids})]
+        json.dump({"domain": {"oracle": ids, "run": [i for i in ids if (arm, i) in took]}, "details": d}, gzip.open(f"v/{arm}/out/full/0256-{k:04d}.json.gz", "wt"))
 P
     for t in base head; do python3 "$off" rows "tree.$t" "v/$t" || fail $? "offcmp.py rows"; done
     out=$(python3 "$off" plan v gone $(seq 256)); rc=$?
     vw_only
 }
-vw_only() { local o r; o=$(python3 "$off" views v $(seq 256)); r=$?; out+=$'\n'$o; ((rc)) || rc=$r; }
+vw_only() { local o r; printf '%s' "$LIST" >changed; o=$(python3 "$off" views v changed ${SHARDS:-$(seq 256)}); r=$?; out+=$'\n'$o; ((rc)) || rc=$r; }
 vw "f:1 f:2" "f:1 f:2" "" "base f:1" "head f:1"; expect_rc $rc 0 "the same findings: $out"
 expect_has "$out" "2 held base against head, 0 new" "the same findings"; expect_eq "$(cat v/on.shards)" "" "no new program, no shard to run on"
 vw "f:1 f:2" "f:1 f:2" "" "head f:1"; expect_rc $rc 1 "a finding that differs: $out"
@@ -352,9 +355,42 @@ vw "f:1" "" "f:1 it went
 for a in base head on; do
     vw "f:1" "f:1 n:1" ""; expect_rc $rc 0 "all there: $out"
     k=$(python3 -c 'import sys, zlib; print("%04d" % (zlib.crc32(sys.argv[1].encode()) % 256 + 1))' "$([ $a = on ] && echo n || echo f)")
-    python3 -c 'import gzip, json, sys; json.dump({"domain": {"oracle": []}, "details": []}, gzip.open(sys.argv[1], "wt"))' "v/$a/out/full/0256-$k.json.gz"
+    python3 -c 'import gzip, json, sys; json.dump({"domain": {"oracle": [], "run": []}, "details": []}, gzip.open(sys.argv[1], "wt"))' "v/$a/out/full/0256-$k.json.gz"
     out=; rc=0; vw_only; expect_rc $rc 1 "$a: a program not checked: $out"; expect_has "$out" "views-full $a: 1 programs were not checked" "$a: a program not checked"
     rm "v/$a/out/full/0256-$k.json.gz"
     out=; rc=0; vw_only; expect_rc $rc 1 "$a: a missing shard: $out"; expect_has "$out" "views-full $a: no shard" "$a: a missing shard"
 done
+# A program both reject with another finding passes only when `changed` lists it with head's; one that either accepts never does.
+# vl RC LIST FINDINGS...: f:1 and f:2 in both trees.
+vl() { local rc0=$1; LIST=$2; shift 2; vw "f:1 f:2" "f:1 f:2" "" "$@"; LIST=; expect_rc $rc "$rc0" "views, changed, findings '$*': $out"; }
+new='head f:1 4 OWN: 3: ends' line='views f:1 - 4 a reason => 4 OWN: 3: ends
+'
+vl 1 '# none
+' "$new"; expect_has "$out" "CHANGED f:1" "another finding, not listed"
+vl 0 "$line" "$new"; expect_has "$out" "LISTED f:1" "another finding, listed"
+vl 0 'views f:1 4 - a reason => no finding: as wanted
+' 'base f:1 4 OWN: 3: ends'; expect_has "$out" "LISTED f:1" "a finding gone, listed"
+vl 1 "$line" "$new" 'head f:2 4 OWN: 3: ends'; expect_has "$out" "LISTED f:1" "one of two listed"; expect_has "$out" "CHANGED f:2" "one of two listed"
+for e in 'OWN: 4: ends' 'OWN: 3: ends now' 'OTHER: 3: ends'; do vl 1 "$line" "head f:1 4 $e"; expect_has "$out" "CHANGED f:1" "listed, with another message: $e"; done
+vl 1 "$line" 'head f:1 5 OWN: 3: ends'; expect_has "$out" "CHANGED f:1" "listed, with another class"
+vl 1 "$line" "$new" 'head f:1 ostrict fn'; expect_has "$out" "CHANGED f:1" "listed, with one more finding"
+for a in base head; do vl 1 "$line" "$new" "$a f:1 ok"; expect_has "$out" "CHANGED f:1 (accepted by $a)" "listed, and $a accepts it"; done
+for c in 0 1 1b 2 run out oracle place zig; do vl 1 "views f:1 - $c a reason => $c OWN: 3: ends
+" "head f:1 $c OWN: 3: ends"; expect_has "$out" "BAD LINE" "class $c, listed"; expect_has "$out" "CHANGED f:1" "class $c, listed"; done
+for l in 'views f:1 - 4' 'views f:1 - 4 => 4 OWN: 3: ends' 'views f:1 - 4 a reason' 'views f:1 - 4 a reason => '; do vl 1 "$l
+" "$new"; expect_has "$out" "BAD LINE" "no reason or no answer: '$l'"; done
+vl 1 "$line$line" "$new"; expect_has "$out" "listed twice" "a views line listed twice"
+vl 1 "$line"; expect_has "$out" "STALE LINE, the program did not change so: f:1" "a program that did not change"
+vl 1 "${line}views z:1 - 4 a reason => 4 OWN: 3: ends
+" "$new"; expect_has "$out" "STALE LINE, the program did not change so: z:1" "a program no tree has"
+vl 1 "${line#views }" "$new"; expect_has "$out" "CHANGED f:1" "a corpus line does not list a views-full program"
+vl 1 'views f - 4 a reason => 4 OWN: 3: ends
+' 'head f 4 OWN: 3: ends'; expect_has "$out" "CHANGED f" "a family, listed"
+LIST='views n:1 - 4 a reason => 4 OWN: 3: ends
+'; vw "f:1" "f:1 n:1" "" "head n:1 4 OWN: 3: ends"; LIST=; expect_rc $rc 1 "a new program, off alone, listed: $out"; expect_has "$out" "CHANGED n:1 (new" "a new program, listed"
+# A line of a program in no shard that ran says nothing; and each half leaves the other's lines alone.
+k=$(python3 -c 'import zlib; print(zlib.crc32(b"f") % 256 + 1)'); SHARDS=$((k % 256 + 1)); LIST=$line; vw "f:1 n:1" "f:1 n:1" ""; [[ $out != *"STALE LINE"* ]] || fail 1 "a line of a shard that did not run: $out"; SHARDS= LIST=
+co 0 base.res mark.res "${line}b OWN MARK a reason => ANS\\n"
+vl 0 "${line}b OWN MARK a reason => 3:1 x
+" "$new"
 cd ..
