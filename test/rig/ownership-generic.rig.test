@@ -723,7 +723,7 @@ fail "generic stores a view where none may go", "13:7: `cell[?List[Int]]` instan
     c = *Cell(x)
     1
 
-  fun signal[T](x: T) -> Int
+  fun signal[T: Copy](x: T) -> Int
     s = *Signal(x)
     1
 

@@ -223,13 +223,13 @@ show which case a task is, and Ripsaw learns one memory need for
 `rig:unit`. A pack's build is a job of its own, `rig:pack`, named the
 same way, so Ripsaw learns its memory need apart from the cases'. A job shared under `--max-label` (`rig:build`, `rig:views`,
 `rig:oracle-trig`) gets no name. Queue time does not count against its attempt limit. A build
-of `rig` uses the `rig:build` label, at most two active builds at a time
-(`--max-label 2`, the cap every compiler build on a host shares), and a
+of `rig` uses the `rig:build` label, at most two active builds at a time,
+or four on a Linux host with 64 CPUs and 128 GiB (`--max-label`, the cap every compiler build on a host shares; the lowest one asked for holds), and a
 30-minute attempt timeout. Zig chooses its own parallelism. Ripsaw
 measures the whole process family, including CPU-wide CLI tests.
 The driver needs the Ripsaw executable on PATH. It can start a cold
 pool. `tools/baseline` builds under the same `rig:build` label, with
-`--max-label 2`, so a baseline build shares the cap on compiler builds
+the same `--max-label`, so a baseline build shares the cap on compiler builds
 instead of adding to it; on Linux each is limited to 16 GiB. Each uses a private
 build directory and publishes its executable by atomic rename. The
 `rig:build` cap applies on both platforms. The generated ownership tests'

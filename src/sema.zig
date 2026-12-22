@@ -11453,6 +11453,9 @@ fn boundsHold(ctx: *SemContext, given_params: []const SymbolRef, given_args: []c
         if (!hasBounds(sym) and sym.implied.count() == 0) continue;
         const arg = args[i];
         if (containsPoison(ctx, arg)) continue;
+        // A built-in type's element rule judges an element that names no
+        // type parameter (`resolve.builtinElementError`), and says more.
+        if (sym.decl_pos == builtin_decl_pos and sym.assoc_of == null and !containsTypeVar(ctx, arg)) continue;
         if (sym.assoc_of) |assoc| if (try assocViewsBase(ctx, params, args, home.ref(assoc.base), assoc, arg)) |base| {
             try ctx.item_views.put(ctx.allocator, .{ .assoc = param_ref, .base = base }, arg);
         };

@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## Unreleased (0.7.8)
 
+### Breaking
+
+- **A generic that names or makes a `Signal[T]` states `T: Copy`**, unless its surroundings already establish it: another type in its signature or fields that has the bound, or a condition that tests `$plain(T)`. A Signal's value copies, which a generic's signature did not say: an instance at an owner failed where it was made. Now the declaration is rejected, `` `fun mk[T: Owned]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy + Owned]` ``, and the error's fix writes the bound. `Cell[T]` still asks for no bound: a Cell may hold an owner. The bound is the whole type's, even where a single method names the Signal; a function beside the type keeps it off. Nothing in std, the examples, bench, Trig, or loco named one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
 ### Added
 
 - **`?` and `+` before a block that gives a value** (design "propagation"): `k = ?match n`, `?if c`, and `?loop` put the `?` on each value the block may give, and `+match n`, `+if c`, and `+loop` the `+`, as `?(a if c else b)` and `+(a if c else b)` do over the one-line forms. The Zig is the per-leaf spelling's. A kept block's message offers the short form (`` `match n` may give `a` or `b`: write `?match n` to view it or `+match n` to clone it ``), and `<` or `!` before a block is an error that says to put it on each value.
