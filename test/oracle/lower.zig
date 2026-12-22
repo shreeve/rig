@@ -636,6 +636,9 @@ const Lowerer = struct {
     module: ?*const lib.modules.Module = null,
     /// The result type the function or closure declares.
     ret_ty: ?TypeId = null,
+    /// While lowering a value the function returns: the result declared
+    /// in its place, `ret_ty` or, of several, its part.
+    ret_part: ?TypeId = null,
     /// The type parameters the function declares that nothing says copy
     /// (`uncopiedParams`).
     uncopied: []const sema.SymbolId = &.{},
@@ -1540,15 +1543,13 @@ const Lowerer = struct {
         }
     }
 
-    /// Whether a result the function declares is a read view of a `ty`,
-    /// alone or in an optional or a fallible: a name that sees a `ty`
-    /// through a view leaves by it as that view, and copies nothing.
+    /// Whether the result declared where the value being returned goes
+    /// (`ret_part`) is a read view of a `ty`, alone or in an optional or
+    /// a fallible: a name that sees a `ty` through a view leaves by it as
+    /// that view, and copies nothing. Another result's view says nothing
+    /// of this one (`return x, y` of a `(T, ?T)` copies `x`).
     fn resultViews(self: *Lowerer, ty: TypeId) bool {
-        const rt = self.ret_ty orelse return false;
-        for (sema.resultsOf(self.ctx, rt) orelse &.{rt}) |part| {
-            if (self.viewUnder(part, ty) != null) return true;
-        }
-        return false;
+        return self.viewUnder(self.ret_part orelse return false, ty) != null;
     }
 
     /// Whether every type parameter `ty` holds is bounded `Copy`.
@@ -2706,6 +2707,9 @@ const Lowerer = struct {
     /// left, then the return (Core s3, s7).
     fn retValue(self: *Lowerer, e: Sexp) Error!void {
         const r = try self.newVar("the result", try self.viewedResultType(e), true, self.posOf(e));
+        const part = self.ret_part;
+        self.ret_part = self.ret_ty;
+        defer self.ret_part = part;
         try self.pushRegion();
         if (if (self.ret_ty) |rt| try self.bareView(e, rt) else null) |w| try self.store(r, try self.viewBare(e, w), self.posOf(e)) else try self.valueInto(e, .ret, r);
         try self.popRegion(self.posOf(e));
@@ -2727,8 +2731,11 @@ const Lowerer = struct {
         const values = ir.Results.values(e);
         if (values.len != declared.len) return abstain("a `return` of as many results as are not declared");
         const rs = try self.a.alloc(VarId, values.len);
+        const part = self.ret_part;
+        defer self.ret_part = part;
         try self.pushRegion();
         for (values, declared, rs) |v, d, *r| {
+            self.ret_part = d;
             r.* = try self.newVar("a result", try self.viewedAs(v, try self.resultTypeAs(try self.typeOf(v), d), d), true, self.posOf(v));
             if (try self.bareView(v, d)) |w| try self.store(r.*, try self.viewBare(v, w), self.posOf(v)) else try self.valueInto(v, .ret, r.*);
         }
@@ -2995,8 +3002,12 @@ const Lowerer = struct {
 
     fn storeValue(self: *Lowerer, e: Sexp, how: How, j: VarId) Error!void {
         const floor = self.tail_floor;
-        // `(v if c else w)?` gives its branches' last values, so they
-        // leave as they would without the `?` (`eval`).
+        // In a value block, `(v if c else w)?` gives its branches' last
+        // values as it would without the `?` (`eval`). As the function's
+        // own last value it does not: a bare `v` there is C2. Core s1
+        // ("the last value of the function or block that declares `x`")
+        // does not tell the two places apart: this follows the compiler
+        // for now, and the rule is open.
         if (!e.isKind(.propagate) and !e.isKind(.propagate_none)) self.tail_floor = null;
         defer self.tail_floor = floor;
         if (how == .take and floor != null and e == .src) if (self.varOf(e)) |x| {
