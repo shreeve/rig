@@ -1,0 +1,416 @@
+# A `for`'s `?` on a place in a value its header makes (CORE §3): rejected,
+# also where the value copies. The loop takes such a value with no `?`, and
+# no `?` there keeps a view past it. A `?` on anything else stays legal, one
+# that changes nothing among them: on a place, on a whole value made there,
+# on a method's self, and on what a view reaches.
+
+fail "loop mark: a field of a made value", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for x in ?t1.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?trio(1).xs
+    print(x)
+
+fail "loop mark: a field of a constructor", "this `?` views a part of `Trio(xs: [1, 2, 3], n: 1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `Trio(xs: [1, 2, 3], n: 1)` to a name first: `t1 = Trio(xs: [1, 2, 3], n: 1)`, then `for x in ?t1.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?Trio(xs: [1, 2, 3], n: 1).xs
+    print(x)
+
+fail "loop mark: an element of a literal", "this `?` views a part of `[[1, 2], [3, 4]]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[[1, 2], [3, 4]]` to a name first: `t1 = [[1, 2], [3, 4]]`, then `for x in ?t1[0]`", errors: 1
+  for x in ?[[1, 2], [3, 4]][0]
+    print(x)
+
+fail "loop mark: a field of an element", "this `?` views a part of `[trio(1), trio(2)]`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `[trio(1), trio(2)]` to a name first: `t1 = [trio(1), trio(2)]`, then `for x in ?t1[0].xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?[trio(1), trio(2)][0].xs
+    print(x)
+
+fail "loop mark: a field of a field", "this `?` views a part of `grid()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `grid()` to a name first: `t1 = grid()`, then `for x in ?t1.t.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Grid
+    t: Trio
+
+  fun grid() -> Grid
+    Grid(t: trio(7))
+
+  for x in ?grid().t.xs
+    print(x)
+
+fail "loop mark: a unique value of plain data", "this `?` views a part of `un()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `un()` to a name first: `t1 = un()`, then `for x in ?t1.xs`", errors: 1
+  # It does not copy; the loop takes it all the same.
+  obj Un unique
+    xs: [3]Int
+
+  fun un() -> Un
+    Un(xs: [1, 2, 3])
+
+  for x in ?un().xs
+    print(x)
+
+fail "loop mark: a clone", "this `?` views a part of `+t`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `+t` to a name first: `t1 = +t`, then `for x in ?t1.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  for x in ?(+t).xs
+    print(x + t.n)
+
+fail "loop mark: a branch of made values", "this `?` views a part of `trio(1) if c else trio(2)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1) if c else trio(2)` to a name first: `t1 = trio(1) if c else trio(2)`, then `for x in ?t1.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  c = true
+  for x in ?(trio(1) if c else trio(2)).xs
+    print(x)
+
+fail "loop mark: a part beside a view", "this `?` views a part of `wrap(?t)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `wrap(?t)` to a name first: `t1 = wrap(?t)`, then `for x in ?t1.xs`", errors: 1
+  # `xs` is in the value `wrap` makes, though another field views `t`.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Hold
+    r: ?Trio
+    xs: [2]Int
+
+  fun wrap(t: ?Trio) -> Hold
+    Hold(r: ?t, xs: [1, 2])
+
+  t = trio(1)
+  for x in ?wrap(?t).xs
+    print(x)
+
+fail "loop mark: elements that are views", "this `?` views a part of `pair(?s, ?u)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `pair(?s, ?u)` to a name first: `t1 = pair(?s, ?u)`, then `for x in ?t1.vs`", errors: 1
+  # With no `?`, `k = x` still keeps the view each element is (below).
+  obj Pair
+    vs: [2]?String
+
+  fun pair(a: ?String, b: ?String) -> Pair
+    Pair(vs: [?a, ?b])
+
+  s = String("a")
+  u = String("b")
+  k: ?String = ?s
+  for x in ?pair(?s, ?u).vs
+    k = x
+  print(k)
+
+fail "loop mark: a method's result on a made value", "this `?` views a part of `trio(1).twin()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1).twin()` to a name first: `t1 = trio(1).twin()`, then `for x in ?t1.xs`", errors: 1
+  # `?f(x).g()` is a `?` on the whole (`Parser.selfSigil`).
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for x in ?trio(1).twin().xs
+    print(x)
+
+fail "loop mark: with an index", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for i, x in ?t1.xs`", errors: 1
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  for i, x in ?trio(1).xs
+    print(i, x)
+
+fail "loop mark: in a generic body, by its bounds", "this `?` views a part of `gen(a)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `gen(a)` to a name first: `t1 = gen(a)`, then `for x in ?t1.xs`", errors: 1
+  obj Gen[T: Copy]
+    xs: [2]T
+
+  fun gen[T: Copy](a: T) -> Gen[T]
+    Gen(xs: [a, a])
+
+  sub show[T: Copy + Print](a: T)
+    for x in ?gen(a).xs
+      print(x)
+
+  show(1)
+
+fail "loop mark: reported once, with the element kept", "this `?` views a part of `trio(1)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `trio(1)` to a name first: `t1 = trio(1)`, then `for x in ?t1.xs`", errors: 1
+  # The element kept is reported once the `?` is gone.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(0)
+  k = ?t.n
+  for x in ?trio(1).xs
+    k = ?x
+  print(k)
+
+test "loop mark: the loops with no mark", "1\n2\n3\n7\n8\nb"
+  # What the message says to write, `?x` within the pass among it.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Pair
+    vs: [2]?String
+
+  fun pair(a: ?String, b: ?String) -> Pair
+    Pair(vs: [?a, ?b])
+
+  s = String("a")
+  u = String("b")
+  k: ?String = ?s
+  for x in trio(1).xs
+    y = ?x
+    print(y)
+  for x in [[7, 8], [9, 9]][0]
+    print(x)
+  for x in pair(?s, ?u).vs
+    k = x
+  print(k)
+
+test "loop mark: a name first", "3"
+  # The way to keep a view past the loop.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  k = ?t.n
+  for x in ?t.xs
+    k = ?x
+  print(k)
+
+test "loop mark: a whole value made there", "1\n2\n7\n8\n4\n5"
+  # Not a part of one: the `?` changes nothing, and stays legal.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  fun arr() -> [2]Int
+    [7, 8]
+
+  sub main()
+    c = false
+    for x in ?[1, 2]
+      print(x)
+    for x in ?arr()
+      print(x)
+    for x in ?([1, 2] if c else [4, 5])
+      print(x)
+
+test "loop mark: a view a call returns", "1\n2\n3\n1\n2\n3\n1\n2\n3"
+  # The loop walks `t.xs`, so the `?` is on a place a name holds.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  fun same(t: ?Trio) -> ?Trio
+    ?t
+
+  fun part(t: ?Trio) -> ?[3]Int
+    ?t.xs
+
+  t = trio(1)
+  for x in ?same(?t).xs
+    print(x)
+  for x in ?part(?t)
+    print(x)
+  for x in ?[same(?t)][0].xs
+    print(x)
+
+test "loop mark: through a view a made value holds", "1\n2\n3\n3"
+  # `r` views `t`: what the path reaches is in `t`, not in the value made.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  obj Via
+    r: ?Trio
+
+  fun via(t: ?Trio) -> Via
+    Via(r: ?t)
+
+  t = trio(1)
+  k = ?t.n
+  for x in ?via(?t).r.xs
+    k = ?x
+    print(x)
+  print(k)
+
+test "loop mark: a slice a made value holds", "4\n5\n5"
+  # The elements are in `v`.
+  obj Sl
+    xs: []Int
+
+  fun sl(v: ?List[Int]) -> Sl
+    Sl(xs: ?v[0..])
+
+  v: List[Int] = List()
+  !v.push(4)
+  !v.push(5)
+  k = ?v[0]
+  for x in ?sl(?v).xs
+    k = ?x
+    print(x)
+  print(k)
+
+test "loop mark: a method's self", "1\n2\n3\n1\n2\n3"
+  # `?t.twin().xs` is `(?t).twin().xs`: the `?` is on `t`.
+  obj Trio
+    xs: [3]Int
+    n: Int
+
+    fun all(?@) -> []Int from @
+      ?@xs
+
+    fun twin(?@) -> Trio
+      Trio(xs: @xs, n: @n)
+
+  fun trio(n: Int) -> Trio
+    Trio(xs: [n, n + 1, n + 2], n: n)
+
+  t = trio(1)
+  for x in ?t.twin().xs
+    print(x)
+  for x in ?t.all()
+    print(x)
