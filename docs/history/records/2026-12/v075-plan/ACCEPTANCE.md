@@ -605,7 +605,8 @@ Out of scope: changes to the compiler.
       (4 pairs) are gone, and `differences` went from 170 entries
       (main d39040cc2, before #1604) to 129. The oracle rejects `|<mk|`
       and `|?x|` (probes nb_q6, and ret1's g6 and g7).)
-- [ ] Generic bare loop views over a header's made value
+- [ ] Moved to 0.7.7 (owner, 2026-12-22).
+      Generic bare loop views over a header's made value
       (check/flow.zig ~820): prod accepts, safe because emit keeps the
       temporary alive, but CORE and the oracle reject. The cases are
       g_q_body, g_q_plain, g_q_copy (noted in test/oracle/differences by
@@ -686,6 +687,8 @@ apart from the lines it targets.
 [item1/REVIEW-1524.md](item1/REVIEW-1524.md) (L1).
 
 ## 9. Remove `RIG_PROJECTION=0`, then drop the redundant marks
+
+Moved to 0.7.7 (owner, 2026-12-22).
 
 **Scope:** delete the one-release off switch and its code paths; then
 run `tools/drop-redundant-views` over the trees whose 47 marks 0.7.4
