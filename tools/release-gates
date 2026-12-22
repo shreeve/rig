@@ -2,7 +2,7 @@
 # tools/release-gates: every gate of a release (docs/internals/process/gates.md)
 # on one commit, on burst, pup, and dude, from one command on the Mac.
 #
-#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR] [--trig SHA] [--redo NAME]... [--afresh]
+#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR] [--trig SHA] [--redo NAME]... [--afresh] [--private]
 #   tools/release-gates status SHA            one line a gate, then the verdict
 #   tools/release-gates wait SHA [-t HOURS]   poll each minute until all have ended (default 4)
 #   tools/release-gates clean SHA             remove what the gates left on the hosts
@@ -11,6 +11,13 @@
 # release's tag, for the projection gates; --pin Trig's pin PR, whose
 # tools/rig-pin is SHA (without it gate-merge and pup-suites are RED);
 # --trig the commit of Trig to test with (Trig's main when not given).
+#
+# --private is for a commit that must not be on GitHub yet (it fixes a
+# safety bug whose advisory is not out): the Mac's clone has it, each host
+# gets a bare copy of Rig with it at ~/gate-logs/release/SHA10/rig.git, and
+# the driver has git read that copy wherever a gate names Rig's address on
+# GitHub (url.*.insteadOf, in the environment). Nothing is sent to GitHub.
+# The pin PR still is there, and names SHA.
 #
 # `start` refuses when a Rig or Trig suite or gate driver is live or waiting
 # on a host, when a release holds one, or when a host does not answer.
@@ -78,6 +85,19 @@ old=$d.$(date +%Y%m%d-%H%M%S); mv "$d" "$old" && mkdir "$d" || exit 1
 if [ -f "$old/made-rig" ]; then touch "$d/made-rig"; fi
 echo "the old results are in ~/${old#$HOME/}"'
 
+# A bare copy of Rig, GitHub's branches and tags and this one commit, from the bundle on stdin.
+MIRROR='
+set -e
+d=$HOME/$1; mkdir -p "$d"; cat >"$d/rig.bundle"
+[ -d "$d/rig.git" ] || git clone -q --bare git@github.com:shreeve/rig.git "$d/rig.git"
+git -C "$d/rig.git" fetch -q --no-prune "$d/rig.bundle" "+refs/heads/$2:refs/heads/$2"
+rm -f "$d/rig.bundle"
+[ "$(git -C "$d/rig.git" rev-parse "refs/heads/$2")" = "$3" ]'
+
+# Lines of `env` for --private: git reads that copy for either address of Rig on GitHub.
+REDIRECT='export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.$D/rig.git.insteadOf" GIT_CONFIG_KEY_1="url.$D/rig.git.insteadOf"
+export GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git GIT_CONFIG_VALUE_1=https://github.com/shreeve/rig.git'
+
 launch() { # HOST TAR
   on "$1" '
     set -e
@@ -90,12 +110,13 @@ subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL,
 }
 
 start() {
-  local h t out was bad=0 pin inputs afresh=
+  local h t out was bad=0 pin inputs afresh= private=
   PIN= PIN_BRANCH= PIN_SHA= BASE= REDO= TRIG_SHA=
   BRANCH=${1:-}; [ -n "$BRANCH" ] || die "start SHA BRANCH --base vX.Y.Z [--pin PR]"; shift
   while [ $# -gt 0 ]; do
     case $1 in
     --afresh) afresh=1; shift; continue ;;
+    --private) private=1; shift; continue ;;
     --trig) TRIG_SHA=${2:?} ;;
     --pin) PIN=${2:?} ;;
     --base) BASE=${2:?} ;;
@@ -105,7 +126,11 @@ start() {
     shift 2
   done
   [ -n "$BASE" ] || die "give the last release, --base vX.Y.Z (the projection gates compare with it)"
-  [ "$(gh api "repos/shreeve/rig/commits/$SHA" -q .sha 2>/dev/null)" = "$SHA" ] || die "$SHA is not on GitHub: push it first"
+  if [ -n "$private" ]; then
+    git -C "$here" cat-file -e "$SHA^{commit}" 2>/dev/null || die "$SHA is not in this clone"
+  else
+    [ "$(gh api "repos/shreeve/rig/commits/$SHA" -q .sha 2>/dev/null)" = "$SHA" ] || die "$SHA is not on GitHub: push it first, or --private"
+  fi
   BASE_SHA=$(gh api "repos/shreeve/rig/commits/$BASE" -q .sha 2>/dev/null) || die "no $BASE on GitHub"
   TRIG_SHA=$(gh api "repos/shreeve/trig/commits/${TRIG_SHA:-main}" -q .sha) || die "cannot read Trig's commit"
   if [ -n "$PIN" ]; then
@@ -144,11 +169,19 @@ start() {
 
   # What each host gets: this folder, burst-core as the commit has it, Trig's tools, the Rust loc.
   mkdir -p "$t/s/bin"; cp -R "$here/release/." "$t/s/bin/"
-  gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/rig/contents/tools/burst-core?ref=$SHA" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
+  if [ -n "$private" ]; then
+    git -C "$here" show "$SHA:tools/burst-core" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
+    git init -q --bare "$t/one.git"
+    git -C "$here" push -q "$t/one.git" "$SHA:refs/heads/$BRANCH" && git -C "$t/one.git" bundle create -q "$t/rig.bundle" "refs/heads/$BRANCH" "^$(git -C "$here" merge-base "$SHA" origin/main)" || die "could not bundle $SHA"
+    for h in $todo; do on "$h" "$MIRROR" "$ROOT/$S10" "$BRANCH" "$SHA" <"$t/rig.bundle" || die "$h: no private copy of Rig; nothing was launched"; done
+  else
+    gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/rig/contents/tools/burst-core?ref=$SHA" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
+  fi
   cp "$t/others" "$t/s/others"; echo "$inputs" >"$t/s/inputs"
   for h in $todo; do
     { printf '%s=%q\n' HOST "$h"; for v in SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE_SHA TRIG_SHA; do printf '%s=%q\n' "$v" "${!v}"; done
-      echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'; } >"$t/s/env"
+      echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'
+      [ -z "$private" ] || printf '%s\n' "$REDIRECT"; } >"$t/s/env"
     rm -rf -- "${t:?}/s/trig" "${t:?}/s/loc"
     case $h in
     burst) mkdir "$t/s/trig"; gh api "repos/shreeve/trig/tarball/$TRIG_SHA" >"$t/trig.tgz" && mkdir -p "$t/trig" && tar -xzf "$t/trig.tgz" -C "$t/trig" --strip-components 1 && cp -R "$t/trig/tools" "$t/s/trig/" || die "cannot fetch Trig's tools" ;;
@@ -223,6 +256,7 @@ clean() { # the logs stay; Trig keeps its own ~/cpuq/worktrees/rig-SHA10 while i
   local h v
   for h in $HOSTS; do
     [ "$(on "$h" "$MINE" "$ROOT/$S10")" = idle ] || { say "$h: its driver is running, or it does not answer; not cleaned"; continue; }
+    on "$h" 'if [ -d "$HOME/$1/rig.git" ]; then rm -rf -- "${HOME:?}/${1:?}/rig.git"; fi' "$ROOT/$S10"
     v=CLEAN_$h; on "$h" "${!v}" "$ROOT/$S10" "$S10" && say "$h: cleaned (logs stay in ~/$ROOT/$S10)"
   done
 }
