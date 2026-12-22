@@ -12,21 +12,10 @@
 # Zig writes the bitcode with none of LLVM's passes
 # (`-fopt-bisect-limit=0`), whose names LLVM prints as it leaves each
 # out: the build shows none of them, and when Zig fails, what Zig said.
+# Stripping, the bitcode step, and a program of tasks on the Mac:
+# pgo_strip.sh.
 # timeout: 900
-source "$ROOT/test/cli/_lib.sh"
-
-cat >p.rig <<'EOF2'
-fun step(n: Int) -> Int
-  if n % 3 == 0
-    return n / 3
-  n * 2 + 1
-
-sub main()
-  s = 0
-  for i in 0..200000
-    s += step(i) % 7
-  print(s)
-EOF2
+source "$ROOT/test/cli/_pgo_lib.sh"
 
 out=$("$RIG" build --release --pgo -o prog p.rig 2>&1); expect_rc $? 2 "--pgo without a workload"
 expect_has "$out" "needs a workload" "--pgo without a workload"
@@ -39,11 +28,7 @@ case $(uname -s) in
 Linux)
     prf_sections() { readelf -S "$1" | grep __llvm_prf; } ;;
 Darwin)
-    prf_sections() { otool -l "$1" | grep __llvm_prf; }
-    if ! xcrun --find llvm-profdata >/dev/null 2>&1; then
-        echo "note: no Apple command-line tools: the optimized build is not checked"
-        exit 0
-    fi ;;
+    prf_sections() { otool -l "$1" | grep __llvm_prf; } ;;
 *)
     out=$("$RIG" build --release --pgo -o prog p.rig -- ./prog 2>&1); expect_rc $? 1 "--pgo elsewhere"
     expect_has "$out" "needs Linux or the Mac" "--pgo elsewhere"
@@ -52,7 +37,6 @@ esac
 
 # A Zig whose clang is LLVM 99: no such llvm-profdata, and the error
 # names the version and what to install.
-zig=$(command -v "${ZIG:-zig}")
 if [[ $(uname -s) == Linux ]]; then
 cat >zig99 <<EOF2
 #!/bin/sh
@@ -62,16 +46,9 @@ EOF2
 chmod +x zig99
 out=$(ZIG=$PWD/zig99 "$RIG" build --release --pgo -o prog p.rig -- ./prog 2>&1); expect_rc $? 1 "--pgo with no tools of Zig's LLVM"
 expect_has "$out" "needs LLVM 99's llvm-profdata" "--pgo with no tools of Zig's LLVM"
-
-llvm=$("$zig" cc --version | sed -n 's/.*clang version \([0-9]*\)\..*/\1/p' | head -1)
-if ! command -v "llvm-profdata-$llvm" >/dev/null && [[ ! -x /usr/lib/llvm-$llvm/bin/llvm-profdata ]]; then
-    echo "note: no llvm-profdata of LLVM $llvm (Zig's): the optimized build is not checked"
-    exit 0
 fi
-fi
-want=$(rig run --release p.rig 2>&1) || fail $? "rig run: $want"
-out=$(rig build --release --pgo --pgo-profile=p.profdata -o prog p.rig -- ./prog 2>&1); expect_rc $? 0 "build --pgo: $out"
-expect_eq "$(./prog)" "$want" "the optimized program"
+need_tools
+build_prog
 [[ -s p.profdata ]] || fail $? "--pgo-profile kept no profile"
 [[ -z $(prf_sections prog) ]] || fail $? "the optimized program still counts: $(prf_sections prog)"
 left=$(find "$RIG_OUT_DIR/programs" -mindepth 2 -maxdepth 2 -type d -name pgo)
@@ -143,67 +120,4 @@ want=$(rig run --release q.rig 2>&1); expect_rc $? 3 "rig run q"
 out=$(rig build --release --pgo -o qprog q.rig -- ./qprog 2>&1); expect_rc $? 0 "build --pgo by a workload that exits by os.exit: $out"
 out=$(./qprog); expect_rc $? 3 "the optimized program's os.exit"
 expect_eq "$out" "$want" "the optimized program that exits by os.exit"
-
-# Without debug information: the same program, and none in it.
-out=$(rig build --release --pgo --strip -o lean p.rig -- ./lean 2>&1); expect_rc $? 0 "build --pgo --strip: $out"
-expect_eq "$(./lean)" "$(./prog)" "the optimized program without debug information"
-case $(uname -s) in
-Linux) debug_info() { readelf -S "$1" | grep -c '\.debug_info'; } ;;
-Darwin) debug_info() { nm -ap "$1" | grep -c ' OSO '; } ;;
-esac
-[[ $(debug_info prog) -gt 0 ]] || fail $? "the optimized program has no debug information to tell a stripped one by"
-expect_eq "$(debug_info lean)" 0 "debug information in the optimized program built with --strip"
-
-# The bitcode step runs no pass of LLVM's and shows none of their names.
-cat >zig-listed <<EOF2
-#!/bin/sh
-case "\$*" in *-femit-llvm-bc=*) echo "\$*" >>"$PWD/zig.log" ;; esac
-exec "$zig" "\$@"
-EOF2
-chmod +x zig-listed
-: >zig.log
-out=$(ZIG=$PWD/zig-listed rig build --release --pgo --pgo-profile=p.profdata -o prog4 p.rig 2>&1); expect_rc $? 0 "build by a saved profile, Zig listed: $out"
-expect_eq "$(grep -c . zig.log)" 1 "bitcode steps of a build"
-expect_has "$(cat zig.log)" "-fopt-bisect-limit=0" "the bitcode step"
-[[ $(cat zig.log) == *-fstrip* ]] && fail "the bitcode step of a build without --strip leaves out debug information: $(cat zig.log)"
-[[ $out == *BISECT* ]] && fail "the build shows the passes LLVM left out: $(head -3 <<<"$out")"
-expect_eq "$(./prog4)" "$(./prog)" "the program built by a saved profile, Zig listed"
-: >zig.log
-out=$(ZIG=$PWD/zig-listed rig build --release --pgo --pgo-profile=p.profdata --strip -o lean4 p.rig 2>&1); expect_rc $? 0 "build by a saved profile with --strip, Zig listed: $out"
-expect_has "$(cat zig.log)" "-fstrip" "the bitcode step of a build with --strip"
-# A bitcode step that fails: what Zig said, without the passes' names.
-cat >zig-failing <<EOF2
-#!/bin/sh
-case "\$*" in *-femit-llvm-bc=*) echo "BISECT: NOT running pass (1) x on [module]" >&2; echo "error: no bitcode today" >&2; exit 1 ;; esac
-exec "$zig" "\$@"
-EOF2
-chmod +x zig-failing
-out=$(ZIG=$PWD/zig-failing rig build --release --pgo --pgo-profile=p.profdata -o prog5 p.rig 2>&1); expect_rc $? 1 "build whose bitcode step fails"
-expect_has "$out" "error: no bitcode today" "build whose bitcode step fails"
-[[ $out == *BISECT* ]] && fail "a failed bitcode step shows the passes LLVM left out: $out"
-
-# On the Mac a program of tasks keeps its section apart, x15 is its own,
-# and the profile holds what the workload ran.
-if [[ $(uname -s) == Darwin ]]; then
-    cat >tasks.rig <<'EOF2'
-fun work(n: Int) -> Int
-  s = 0
-  for i in 0..n
-    s += i % 7
-  s
-
-sub main()
-  a = work(200000)&
-  b = work(300000)&
-  print(>a + >b)
-EOF2
-    want=$(rig run --release tasks.rig 2>&1) || fail $? "rig run tasks: $want"
-    out=$(rig build --release --pgo --pgo-profile=tasks.profdata -o tprog tasks.rig -- ./tprog 2>&1); expect_rc $? 0 "build --pgo of a program of tasks: $out"
-    expect_eq "$(./tprog)" "$want" "the optimized program of tasks"
-    [[ -d tprog.dSYM ]] || fail $? "--pgo wrote no .dSYM for a program whose section is kept apart"
-    otool -l tprog | grep -q __rig_text || fail $? "the optimized program has no __rig_text"
-    used=$(xcrun llvm-objdump -d --section=__rig_text tprog | grep -cE '\b[xw]15\b')
-    [[ $used == 0 ]] || fail $? "the optimized program's own code uses x15 $used times"
-    xcrun llvm-profdata show tasks.profdata | grep -q "Total functions: [1-9]" || fail $? "the profile holds no functions"
-fi
 exit 0
