@@ -1927,7 +1927,10 @@ pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
 
 /// The hidden var lowering made for statement temporary `node`.
 fn tempOf(self: *const Checker, node: Sexp) ?lir.VarId {
-    return lowered.hiddenOf(self, node, .temp) orelse lowered.hiddenOf(self, node, .zig_temp);
+    const b = self.lir_body orelse return null;
+    const lv = if (b.temps.count() == 0) null else b.temps.get(sema.decisionKeyOf(node) orelse return null);
+    if (self_check and lv != (lowered.hiddenOf(self, node, .temp) orelse lowered.hiddenOf(self, node, .zig_temp))) std.debug.panic("internal error: `{s}` has another temporary's var", .{notes.spanText(self, node)});
+    return lv;
 }
 
 /// The hidden var of statement temporary `node`, which views `loans`,
@@ -1957,7 +1960,8 @@ pub fn beforeParts(self: *Checker, parts: []const Sexp) Error!state.Point {
             if (liveTemp(v.c, e, lv) == null) _ = try addTempVar(v.c, e, lv, &.{});
         }
     };
-    for (parts) |part| try sema.eachOfStmt(part, Make{ .c = self });
+    const makes = if (self.lir_body) |b| b.temps.count() > 0 else false;
+    if (makes) for (parts) |part| try sema.eachOfStmt(part, Make{ .c = self });
     return self.here();
 }
 

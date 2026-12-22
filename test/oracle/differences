@@ -255,3 +255,11 @@ test/reject/ownership/generic_held_q1_a_method_on_self.rig main prod-rejects ref
 test/reject/ownership/generic_held_q1_through_another_generic.rig main prod-rejects ref-gap `inner(m)` returns `m.make(?t)` of `inner`'s local, at `M.Item = ?String`
 test/reject/ownership/generic_held_q1_a_function_value_giving_a_List_of_an_associated_type.rig main prod-rejects ref-gap `f(?t)` of `f: ?fun(?String) -> List[M.Item]`, at `M.Item = ?String`
 test/reject/ownership/generic_held_r1_an_API_default_on_a_generic_type.rig main prod-rejects ref-gap `d.dflt()` of a `Dg[Int]` whose `Item` is a `?String`
+
+# A statement's temporaries are dropped before the deferred code of a
+# scope it leaves runs (Core §3); the compiler checks that code with them
+# still held, where a part that runs on some paths only made them as where
+# every path does.
+test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig returned prod-rejects prod-strict a `defer` past a `return` changes what the temporary `mkh()` holds a view of
+test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig failed prod-rejects prod-strict an `errdefer` past a `!` changes what the temporary `mkh()` holds a view of
+test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig ended prod-rejects prod-strict a `defer` past the last value changes what the temporary `mkh()` holds a view of

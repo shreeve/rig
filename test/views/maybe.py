@@ -9,9 +9,6 @@ import json, sys
 HEAD = '''error E
   bad
 
-error Told
-  told(why: String)
-
 obj T
   t: String
   n: Int
@@ -103,6 +100,15 @@ fun optt(n: Int) -> T?
   return none if n < 0
   mk(n)
 
+fun change(t: !T) -> Int
+  t.t = String("another text, long enough for the heap")
+  t.n
+
+'''
+# What only a handler that reads its error needs: an error with a field, which a pack of programs cannot hold (views.py runs those alone).
+TOLD = '''error Told
+  told(why: String)
+
 fun tell(e: ?Told) -> Int
   match e
     .told(why) => why.len
@@ -110,10 +116,6 @@ fun tell(e: ?Told) -> Int
 fun rest(n: Int) -> Int!Told
   return Told.told(why: String("a reason long enough for the heap {n}")) if n < 0
   n
-
-fun change(t: !T) -> Int
-  t.t = String("another text, long enough for the heap")
-  t.n
 
 '''
 # What the part makes, an `Int`: (text, whether it holds a view of `x`, whether that is bad by itself).
@@ -158,7 +160,7 @@ STMT = {
 }
 def ind(s, n=1): return ''.join('  ' * n + l + '\n' for l in s.split('\n') if l)
 def program(st, sn):
-    return HEAD + 'fun bit(b: Bool) -> Int\n  return 1 if b\n  0\n\n' + f'fun go(k: Int, m: Int) -> Int!\n  x = mk(7)\n' + ind(st) + ('' if sn in ('return', 'last') else '  9\n') + '\nsub main()\n  print(go(2, -1) catch -5)\n'
+    return HEAD + (TOLD if 'rest(' in st else '') + 'fun bit(b: Bool) -> Int\n  return 1 if b\n  0\n\n' + f'fun go(k: Int, m: Int) -> Int!\n  x = mk(7)\n' + ind(st) + ('' if sn in ('return', 'last') else '  9\n') + '\nsub main()\n  print(go(2, -1) catch -5)\n'
 def rows():
     r = []
     for mn, (e, views, bad) in MAKE.items():

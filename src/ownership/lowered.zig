@@ -40,6 +40,9 @@ pub const Body = struct {
     /// The checker var the walk made last for each hidden var, by LIR
     /// var (`noteMade`); empty until it makes one.
     made: []state.VarId = &.{},
+    /// The var of each statement temporary of it, with a slot (`.temp`)
+    /// or none (`.zig_temp`), by its node's key.
+    temps: sema.FastMap(u64, lir.VarId) = .empty,
     /// Its points in the order they run, built where liveness is first
     /// asked (`live.Flow`), in `arena`, which lives while the walk does.
     flow: ?*live.Flow = null,
@@ -554,6 +557,11 @@ pub fn enter(self: *Checker, root: Sexp) Error!*Body {
     const a = if (root.isKind(.module)) self.const_arena_state.allocator() else self.fn_arena_state.allocator();
     const out = try a.create(Body);
     out.* = .{ .f = f, .arena = a, .outer = self.lir_body, .outer_point = self.point };
+    for (f.vars.items, 0..) |*v, i| {
+        if (v.name != .hidden or (v.name.hidden != .temp and v.name.hidden != .zig_temp)) continue;
+        const slot = try out.temps.getOrPut(a, sema.decisionKeyOf(v.node) orelse continue);
+        if (!slot.found_existing or v.name.hidden == .temp) slot.value_ptr.* = @intCast(i);
+    }
     for (f.regions.items) |r| {
         if (r.kind == .call) if (sema.decisionKeyOf(r.node)) |key| try out.calls.put(a, key, {});
         for (r.steps.items) |s| switch (s) {

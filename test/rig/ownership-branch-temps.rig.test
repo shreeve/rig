@@ -528,6 +528,130 @@ fail "branch temporaries, a view of a name the part binds", "`v` is dropped here
 
   kept(1)
 
+fail "branch temporaries, a view of what a deferred body changes", "cannot change `x` while a read view of `x.t` is still in use", "bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", errors: 3
+  # The statement's temporaries are dropped before the deferred body
+  # runs, so the Core allows these; the compiler checks the body with
+  # them still held, as it does one made on every path
+  # (test/oracle/differences). `named_before`, below, is the fix.
+  # oracle: returned accept
+  # oracle: failed accept
+  # oracle: ended accept
+
+  error E
+    bad
+
+  error Told
+    told(why: String)
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v)
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+  obj P
+    v: ?String
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("holds", v.v)
+
+  fun mk(n: Int) -> T
+    T(t: String(`t{n}`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.vs.push(v)
+    h
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun optt(n: Int) -> T?
+    return none if n < 0
+    mk(n)
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun told(n: Int) -> Int!Told
+    return Told.told(why: String(`why{n}`)) if n < 0
+    n
+
+  fun why(e: ?Told) -> ?String from e
+    match e
+      .told(w) => w
+
+  fun eat(t: T) -> Int
+    t.n
+
+  fun change(t: !T) -> Int
+    t.t = String("new")
+    t.n
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  fun returned(k: Int) -> Int
+    x = mk(7)
+    defer print(change(!x))
+    return opt(k) ?? !mkh().keep(?x.t)
+
+  fun failed(k: Int) -> Int!
+    x = mk(7)
+    errdefer print(change(!x))
+    both(opt(k) ?? !mkh().keep(?x.t), res(k)!)
+
+  fun ended(k: Int) -> Int
+    x = mk(7)
+    defer print(change(!x))
+    opt(k) ?? !mkh().keep(?x.t)
+
+  print(returned(1))
+
 test "branch temporaries, what they may hold", release: true, '''
   true
   drop 1
@@ -579,6 +703,11 @@ test "branch temporaries, what they may hold", release: true, '''
   1
   holds t11
   drop 11
+  holds t14
+  14
+  14
+  drop 14
+  -1
   1
   holds t12
   drop 12
@@ -594,6 +723,7 @@ test "branch temporaries, what they may hold", release: true, '''
   # oracle: leaves accept
   # oracle: named accept
   # oracle: named_result accept
+  # oracle: named_before accept
   # oracle: nested_handler accept
 
   error E
@@ -753,6 +883,13 @@ test "branch temporaries, what they may hold", release: true, '''
     print((hold(?x.t) if yes(k) else hold("none")).vs.len)
     print((res(-k) catch (hold(?x.t) if yes(k) else hold("none")).vs.len))
 
+  fun named_before(k: Int) -> Int!
+    x = mk(14)
+    defer print(change(!x))
+    errdefer print(change(!x))
+    n = opt(-k) ?? !mkh().keep(?x.t)
+    both(n, res(-k)!)
+
   sub nested_handler(k: Int)
     print((res(-k) catch (hold(?mk(12).t) if yes(k) else hold(?mk(13).t)).vs.len))
 
@@ -765,4 +902,5 @@ test "branch temporaries, what they may hold", release: true, '''
   print(leaves(1))
   named(1)
   named_result(1)
+  print(named_before(1) catch -1)
   nested_handler(1)

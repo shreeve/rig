@@ -1151,7 +1151,7 @@ pub const Checker = struct {
         }
         self.trail.shrinkRetainingCapacity(p.trail);
         // A temporary made since is gone, not back to the value it had.
-        for (self.vars.items[p.vars..], p.vars..) |v, id| if (v.temp_value) self.replaceFlow(@intCast(id), .{ .status = .dropped, .at = v.decl });
+        for (self.vars.items[p.vars..], p.vars..) |*v, id| if (v.temp_value) self.replaceFlow(@intCast(id), .{ .status = .dropped, .at = v.decl });
         self.temps.clearRetainingCapacity();
         try self.temps.appendSlice(self.gpa, p.temps);
         self.reachable = p.reachable;
@@ -1240,7 +1240,7 @@ pub const Checker = struct {
             std.debug.panic("{s}:{d}:{d}: internal error: the temporary `{s}` ends with a part of its statement", .{ self.sema.name, at.line, at.col, v.name });
         };
         if (self.sema.facts.erasures.count() == 0 or !self.viewedFrom(start)) return;
-        for (self.vars.items[0..start], 0..) |v, id| {
+        for (self.vars.items[0..start], 0..) |*v, id| {
             if (!v.temp_value) continue;
             var f = self.flows.items[id];
             while (for (f.loans) |l| {

@@ -478,8 +478,20 @@ def build_and_run(args, srcs, mode, tmp):
                     res[name[f]] = [p.returncode, p.stdout[:2000], p.stderr[:1200]]
                 except subprocess.TimeoutExpired:
                     res[name[f]] = ["TIMEOUT", "", ""]
+        # A program a pack cannot hold (its errors carry fields) is built
+        # and run alone; any other reason to leave one out is a finding.
         for c in cases:
-            res.setdefault(name[c], ["BUILD", "", "the pack left it out"])
+            if name[c] in res:
+                continue
+            why = [l for l in r.stderr.split("\n") if os.sep + os.path.relpath(c, d) + ":" in l]
+            if not any("built alone" in l for l in why):
+                res[name[c]] = ["BUILD", "", "the pack left it out: " + "; ".join(why)[:600]]
+                continue
+            try:
+                p = subprocess.run([args.rig, "run"] + (["--release"] if mode == "rel" else []) + [c], capture_output=True, text=True, timeout=600, env=env, errors="replace", stdin=subprocess.DEVNULL)
+                res[name[c]] = [p.returncode, p.stdout[:2000], p.stderr[:1200]]
+            except subprocess.TimeoutExpired:
+                res[name[c]] = ["TIMEOUT", "", ""]
         shutil.rmtree(d, ignore_errors=True)
     return res
 
