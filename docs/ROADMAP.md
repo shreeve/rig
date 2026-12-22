@@ -20,11 +20,18 @@ change, so that a program migrates once for each:
   ([release notes](releases/v0.6.0.md), [MIGRATING-0.6](MIGRATING-0.6.md)).
 - **0.7, syntax and errors: done** (2026-12-13)
   ([release notes](releases/v0.7.0.md), [MIGRATING-0.7](MIGRATING-0.7.md)).
-- **0.7.6, the remaining language rules.** Read views of a branch
-  (joins), `?if`/`?match`/`?loop`, the §8 diagnostics, the §9 rows,
-  and the rule-off mode removed last.
+- **0.7.6, the safety release: done** (owner, 2026-12-22). The
+  generic-view family (g25) and the loop-temporary fix, with their
+  [advisories](advisories/), and item 6; with them, the joins work that
+  was gated by then ([release notes](releases/v0.7.6.md)).
 - **0.7.7, technical debt and the last breaking syntax** (owner,
-  2026-12-18). The two breaking items under "Language" below:
+  2026-12-18). Moved here from 0.7.6 (owner, 2026-12-22): the block
+  sigils, `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop` (branch
+  `prop-c`); removing the rule-off mode (`RIG_PROJECTION=0`, debt item 5
+  below); the agreement of the compiler and CORE on a generic loop's
+  view over its header's temporary ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md) §7, last box); and the
+  other open ACCEPTANCE boxes, the §8 diagnostics among them. The two
+  breaking items under "Language" below:
   options by name (326 call sites migrate) and the removal of
   `task.select`'s closure arms. And seven debt items, named on
   2026-12-17 (the seventh on 2026-12-19), each fixed or decided before 0.9's freeze:
@@ -47,8 +54,8 @@ change, so that a program migrates once for each:
      under load on 12-18, and again on 12-19 (burst `core` of
      5e19c0406, kept as gate-logs/flaky/5e19c04061-3644193: "no stop
      at an unaligned stack pointer"; it passed on rerun). Make them reliable under load.
-  5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.6
-     removes the mode last; until then it is no full comparison.
+  5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.7
+     removes it (owner, 2026-12-22); until then it is no full comparison.
   6. Dead variables the generated code still has after the tmp-slots
      PR, for calls through function values and fallible views: two
      spellings of one program emit slightly different code.
