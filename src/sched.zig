@@ -2942,7 +2942,7 @@ const Poller = struct {
     /// what the system said (`rc`, the call's result).
     fn failed(comptime call: []const u8, rc: i32) noreturn {
         @branchHint(.cold);
-        const e: std.posix.E = if (linux) @enumFromInt(-rc) else std.posix.errno(rc);
+        const e: std.posix.E = if (linux) @fromBackingInt(@intCast(-rc)) else std.posix.errno(rc);
         var buf: [96]u8 = undefined;
         @panic(std.fmt.bufPrint(&buf, "the scheduler's {s} failed: {t}", .{ call, e }) catch call);
     }
@@ -3195,7 +3195,6 @@ const watcher = split.cell(&watcher_var, "sched.watcher");
 /// How long at most the watching worker sleeps between looks.
 const watch_every: i96 = std.time.ns_per_ms;
 
-
 /// Whether a worker other than `w`, awake, holds descriptors: what the
 /// watcher looks at every poller for. A watcher letting go reads the
 /// counts sequentially consistent (`counted`), against a worker that
@@ -3234,7 +3233,9 @@ fn sleepIn(w: *Worker, timeout: ?i96) void {
         if (held) watcher.store(null, .seq_cst);
         if (watchWanted(w) and watcher.cmpxchgStrong(null, w, .seq_cst, .monotonic) == null) {
             for (workersNow()) |*v| v.watch_mark.store(v.slept.load(.monotonic), .monotonic);
-            _ = w.poller.poll(if (timeout) |t| @min(t, watch_every) else watch_every);
+            const wait = if (timeout) |t| @min(t, watch_every) else watch_every;
+            if (builtin.is_test) if (watch_hook_for_test) |hook| hook(wait);
+            _ = w.poller.poll(wait);
             if (keeps_short) w.short.watch_look = true;
             defer if (keeps_short) {
                 w.short.watch_look = false;
@@ -3688,7 +3689,10 @@ fn serviceAll() void {
     const now = nowNs();
     for (workersNow()) |*v| {
         _ = v.timers.fire(now);
-        if (v.poller.count.load(.monotonic) != 0 and !(keeps_short and skipsLook(v, by, now))) _ = v.poller.poll(0);
+        if (v.poller.count.load(.monotonic) != 0 and !(keeps_short and skipsLook(v, by, now))) {
+            if (builtin.is_test) if (look_hook_for_test) |hook| hook(v);
+            _ = v.poller.poll(0);
+        }
     }
 }
 
@@ -3988,7 +3992,6 @@ fn monitor(p: *Pool) void {
         rt.io().futexWaitTimeout(u32, &p.monitor_word.raw, seen, .{ .duration = .{ .raw = .{ .nanoseconds = wait_for }, .clock = .awake } }) catch {};
     }
 }
-
 
 /// A call for the blocking pool: how to run it, and how to end the wait
 /// of the fiber that made it.
@@ -4652,7 +4655,7 @@ fn startWorkers() void {
 /// Once the program is ending (`programEnding`) it maps and starts no
 /// more, and no monitor: `main`'s end then waits on no thread start. An
 /// `os.exit` that tears down claims every worker whose thread has not
-/// yet run (`initWorker`), started or not, so its wait (`exit_stop_wait`)
+/// yet run (`initWorker`), started or not, so its wait (`exitStopWait`)
 /// is for the workers that run, not for threads still to start.
 fn startRest(n: usize) void {
     defer {
@@ -5249,6 +5252,7 @@ fn sleep(w: *Worker) void {
                 timeout = if (timeout) |t| @min(t, left) else left;
             }
             sleepIn(w, timeout);
+            if (builtin.is_test) if (wake_hook_for_test) |hook| hook(w);
             w.sleep_due.store(awake, .seq_cst);
             // On the Mac (`keeps_short`): a batch kept past `help_after`
             // whose worker has not switched since, as one in a long fiber
@@ -5405,6 +5409,16 @@ fn trimIdle(w: *Worker) void {
 var trim_worker_for_test: std.atomic.Value(?*Worker) = .init(null);
 var trim_hook_for_test: ?*const fn () void = null;
 
+/// Test only: called by a worker as it wakes in its sleep (`sleep`), from
+/// a kick or an event, before it looks whether it was woken for work.
+/// Never in a split build, as the two above.
+var wake_hook_for_test: ?*const fn (*Worker) void = null;
+/// Test only: called by a worker about to watch, with how long it asks
+/// to sleep before it looks (`sleepIn`), and by one about to look at
+/// `v`'s poller (`serviceAll`). Never in a split build, either.
+var watch_hook_for_test: ?*const fn (i96) void = null;
+var look_hook_for_test: ?*const fn (*Worker) void = null;
+
 fn waitWoken(w: *Worker) void {
     while (w.woken.load(.seq_cst) == 0) _ = w.poller.poll(null);
 }
@@ -5508,8 +5522,14 @@ const exit_helpers = 4;
 const teardown_min_us = 400;
 
 /// How long `os.exit` waits for the other workers to stop before it ends
-/// the process as before.
-const exit_stop_wait: i96 = 2 * std.time.ns_per_ms;
+/// the process as before: 2 ms. A run that asks for the teardown's report
+/// (`RIG_SCHED_STATS=1`) may wait `RIG_EXIT_STOP_US` microseconds, so a
+/// test sees the teardown where the system is slow to run the workers.
+const exit_stop_wait_us = 2_000;
+
+fn exitStopWait() i96 {
+    return if (statsWanted()) envUs("RIG_EXIT_STOP_US", exit_stop_wait_us) else exit_stop_wait_us * std.time.ns_per_us;
+}
 
 /// The address space one page-table page maps: 32 MiB with the Mac's
 /// 16 KiB pages (2048 entries of 8 bytes), 2 MiB with 4 KiB ones. Pieces
@@ -5596,7 +5616,7 @@ fn tearDownAll() ?[]const u8 {
         wakeWorker(v);
     };
     _ = ex.stopped.fetchAdd(claimed, .seq_cst);
-    const until = nowReal() + exit_stop_wait;
+    const until = nowReal() + exitStopWait();
     while (ex.stopped.load(.seq_cst) < ws.len - 1) {
         if (othersRun(w, ws)) return giveUp("a task runs");
         if (nowReal() > until) return giveUp("the workers did not stop");
@@ -10979,45 +10999,80 @@ test "a busy worker's descriptors stay watched when the sleeper kicked to watch 
         /// The worker the computing task ran on.
         var spun_on = std.atomic.Value(?*Worker).init(null);
         var done = std.atomic.Value(bool).init(false);
-        /// How long after the byte was written another worker's look at
-        /// this one's poller saw it.
-        var seen_after: i96 = -1;
+        /// Whether another worker's look at this one's poller saw the byte.
+        var seen = false;
+        /// Set as the bell rings: the next sleeper to wake is held, awake
+        /// and still listed, until it is popped for work.
+        var holding = std.atomic.Value(bool).init(false);
+        /// The sleeper held; whether it was let go, and whether by a pop.
+        var held = std.atomic.Value(?*Worker).init(null);
+        var let_go = std.atomic.Value(bool).init(false);
+        var popped = std.atomic.Value(bool).init(false);
+        /// From just after the byte is written: the looks at this
+        /// worker's poller that began with the byte unseen.
+        var counting = std.atomic.Value(bool).init(false);
+        var byte_reg: *Registration = undefined;
+        var unseen: u32 = undefined;
+        var looks = std.atomic.Value(u32).init(0);
+        /// The longest a watcher asked to sleep before a look.
+        var longest = std.atomic.Value(i64).init(0);
+        /// Ends a run that is stuck, however slowly the system runs these
+        /// threads: no check rests on how long anything took.
+        const stuck = 20 * std.time.ns_per_s;
         const Unit = struct {};
         /// Waits on the blocking pool for the bell to wake this worker,
         /// then computes without a check.
         fn spinner(_: *Unit) u8 {
             _ = blocking(ringer, .{});
             spun_on.store(me(), .seq_cst);
-            const give_up = nowNs() + 500 * std.time.ns_per_ms;
+            const give_up = nowNs() + 3 * stuck;
             while (!done.load(.seq_cst) and nowNs() < give_up) std.atomic.spinLoopHint();
             return 0;
+        }
+        /// `wake_hook_for_test`: the sleeper this worker kicks to watch
+        /// (`passWatch`) goes no further until `notify` has popped it. One
+        /// that woke of itself, to trim its heap, may be held instead: the
+        /// task then runs on the other, and the round does not count.
+        fn hold(w: *Worker) void {
+            if (w == home or !holding.swap(false, .seq_cst)) return;
+            held.store(w, .seq_cst);
+            const give_up = nowNs() + stuck;
+            while (w.woken.load(.seq_cst) == 0 and spun_on.load(.seq_cst) == null and nowNs() < give_up) std.atomic.spinLoopHint();
+            popped.store(w.woken.load(.seq_cst) != 0, .seq_cst);
+            let_go.store(true, .seq_cst);
+        }
+        /// `watch_hook_for_test`.
+        fn asked(wait: i96) void {
+            _ = longest.fetchMax(@intCast(wait), .seq_cst);
+        }
+        /// `look_hook_for_test`.
+        fn looking(v: *Worker) void {
+            if (v != home or !counting.load(.seq_cst)) return;
+            if (edges(byte_reg, Registration.readable) == unseen) _ = looks.fetchAdd(1, .seq_cst);
         }
         /// Off the workers: once every worker sleeps with no deadline and
         /// none watches, ring the bell, which only this worker's own wait
         /// sees. It leaves its wait and kicks a sleeper to watch
-        /// (`passWatch`); then this call returns, and its task, queued
-        /// from off the workers, pops that sleeper (`notify`), still
-        /// listed, before it can watch.
+        /// (`passWatch`), which is held; then this call returns, and its
+        /// task, queued from off the workers, pops that sleeper
+        /// (`notify`), still listed, before it can watch.
         fn ringer() u8 {
-            set.store(testSpinUntilUnwatched(null, nowReal() + 2 * std.time.ns_per_s) and home.?.poller.count.load(.seq_cst) == 2 and rung.?.waiting.load(.seq_cst) != 0, .seq_cst);
+            const quiet = testSpinUntilUnwatched(null, nowReal() + stuck) and home.?.poller.count.load(.seq_cst) == 2 and rung.?.waiting.load(.seq_cst) != 0;
+            set.store(quiet, .seq_cst);
+            holding.store(quiet, .seq_cst);
             _ = std.posix.system.write(bell[1], "x", 1);
-            const by = nowReal() + 2 * std.time.ns_per_s;
-            while (!kicked() and nowReal() < by) std.atomic.spinLoopHint();
+            const by = nowNs() + stuck;
+            while (quiet and held.load(.seq_cst) == null and nowNs() < by) std.atomic.spinLoopHint();
             return 0;
-        }
-        /// Whether a worker other than this one has a kick standing.
-        fn kicked() bool {
-            for (workersNow()) |*v| {
-                if (v != home and v.poller.kicked.load(.seq_cst)) return true;
-            }
-            return false;
         }
         fn first(_: *anyopaque) callconv(.c) void {
             // Pinned, so it holds the descriptors, registered here.
             home = pinHere();
             _ = workersRunning();
+            // Nearly every round sets up: 1 of 20,000 did not on 8 CPUs that
+            // 24 busy loops shared.
             var rounds: u32 = 0;
-            while (rounds < 10 and !set.load(.seq_cst)) : (rounds += 1) round();
+            while (rounds < 100 and !set.load(.seq_cst)) : (rounds += 1) round();
         }
         fn round() void {
             const fds = testPipe();
@@ -11025,6 +11080,9 @@ test "a busy worker's descriptors stay watched when the sleeper kicked to watch 
             bell = testPipe();
             rung = register(bell[0]).?;
             spun_on.store(null, .seq_cst);
+            held.store(null, .seq_cst);
+            let_go.store(false, .seq_cst);
+            popped.store(false, .seq_cst);
             done.store(false, .seq_cst);
             testNapUntilOthersSleep();
             // This worker runs the task, which waits on the pool, then
@@ -11035,29 +11093,38 @@ test "a busy worker's descriptors stay watched when the sleeper kicked to watch 
             const j = spawn(u8, Unit, spinner, .{}, .{}, false, false, false).job;
             _ = waitReady(rung.?, Registration.readable, edges(rung.?, Registration.readable), null, false);
             if (set.load(.seq_cst)) {
-                const by = nowNs() + 100 * std.time.ns_per_ms;
-                while (spun_on.load(.seq_cst) == null and nowNs() < by) std.atomic.spinLoopHint();
-                if (spun_on.load(.seq_cst) == null) set.store(false, .seq_cst);
+                const by = nowNs() + stuck;
+                while ((spun_on.load(.seq_cst) == null or !let_go.load(.seq_cst)) and nowNs() < by) std.atomic.spinLoopHint();
+                if (spun_on.load(.seq_cst) == null or !popped.load(.seq_cst)) set.store(false, .seq_cst);
             }
             if (set.load(.seq_cst)) {
-                // No check from here: only the third worker's look at this
-                // one's poller sees the byte. The limit only ends a run
-                // whose watch is lost.
-                const before = edges(r, Registration.readable);
-                const wrote = nowNs();
+                // Two workers compute, making no check, until the byte
+                // is seen: only the third worker's look at this one's
+                // poller sees it, and with the watch lost none ever looks.
+                byte_reg = r;
+                unseen = edges(r, Registration.readable);
                 _ = std.posix.system.write(fds[1], "x", 1);
-                const give_up = wrote + 300 * std.time.ns_per_ms;
-                while (edges(r, Registration.readable) == before and nowNs() < give_up) std.atomic.spinLoopHint();
-                if (edges(r, Registration.readable) != before) seen_after = nowNs() - wrote;
+                counting.store(true, .seq_cst);
+                const give_up = nowNs() + stuck;
+                while (edges(r, Registration.readable) == unseen and nowNs() < give_up) std.atomic.spinLoopHint();
+                seen = edges(r, Registration.readable) != unseen;
+                counting.store(false, .seq_cst);
             }
             done.store(true, .seq_cst);
             _ = j.join();
+            holding.store(false, .seq_cst);
             j.free();
             deregister(r);
             deregister(rung.?);
             for ([_]i32{ fds[0], fds[1], bell[0], bell[1] }) |fd| _ = std.posix.system.close(fd);
         }
     };
+    wake_hook_for_test = Run.hold;
+    defer wake_hook_for_test = null;
+    watch_hook_for_test = Run.asked;
+    defer watch_hook_for_test = null;
+    look_hook_for_test = Run.looking;
+    defer look_hook_for_test = null;
     workers_override.* = 3;
     defer workers_override.* = null;
     const s = takeStack();
@@ -11065,8 +11132,13 @@ test "a busy worker's descriptors stay watched when the sleeper kicked to watch 
     runMain(&dummy, Run.first, s.top(), .{});
     try std.testing.expect(Run.set.load(.seq_cst));
     try std.testing.expect(Run.spun_on.load(.seq_cst) != Run.home);
-    try std.testing.expect(Run.seen_after >= 0);
-    try std.testing.expect(Run.seen_after < 50 * std.time.ns_per_ms);
+    try std.testing.expect(Run.seen);
+    // How soon it is seen, in what the watcher does and not in time: it
+    // asked to sleep a millisecond at most before each look, and few
+    // looks began after the byte was written and missed it.
+    try std.testing.expect(Run.longest.load(.seq_cst) > 0);
+    try std.testing.expect(Run.longest.load(.seq_cst) <= std.time.ns_per_ms);
+    try std.testing.expect(Run.looks.load(.seq_cst) <= 2);
 }
 
 test "a busy worker that took its first descriptor has a sleeping worker watch it" {
