@@ -47,6 +47,12 @@ change, so that a program migrates once for each:
      under load on 12-18, and again on 12-19 (burst `core` of
      5e19c0406, kept as gate-logs/flaky/5e19c04061-3644193: "no stop
      at an unaligned stack pointer"; it passed on rerun). Make them reliable under load.
+     #1619 did; one part is left. On Linux a large allocation's
+     prefault (`alloc.prefault`, `madvise(MADV_POPULATE_WRITE)`) runs
+     6-13 ms outside the program's section, where no signal can stop
+     the task, so `cli.preempt_cover`'s map kind still woke late in
+     about 1 of 20 runs on two pinned CPUs with four busy loops. Fault
+     the pages in by pieces with a check between, or off the task.
   5. The rule-off mode (`RIG_PROJECTION=0`) cannot build Trig. 0.7.6
      removes the mode last; until then it is no full comparison.
   6. Dead variables the generated code still has after the tmp-slots
