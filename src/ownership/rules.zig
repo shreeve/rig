@@ -331,7 +331,7 @@ pub fn conflictingLoan(self: *Checker, id: VarId, path: PathId, access: Access, 
     // runs one, so the views two arms make live at once: the fix moves
     // the use out of one.
     if (access == .write and l.kind == .write and !l.place_hold and l.held_read == .none) if (notes.selectWith(self, self.cur_stmt, pos, l.pos)) |sel| {
-        try notes.errLoan(self, pos, l, "cannot change `{s}` while {s} is still in use: `{s}` makes every arm before it runs one, so two arms cannot each hold a write view of `{s}`; let one arm write it, or have each arm give a value and write `{s}` after the {s}", .{ name, view, notes.selectName(self, sel), name, name, if (self.sema.isPoll(sel)) "poll" else "select" });
+        try notes.errLoan(self, pos, l, "cannot change `{s}` while {s} is still in use: `{s}` makes every arm before it runs one, so two arms cannot each hold a write view of `{s}`; let one arm hold it, and change `{s}` again after the {s}", .{ name, view, notes.selectName(self, sel), name, name, if (self.sema.isPoll(sel)) "poll" else "select" });
         return l;
     };
     if (access != .read and l.place_hold)

@@ -131,7 +131,7 @@ fail "notes call", "6:16: cannot use `v` while a write view of it is still in us
   v: List[Int] = List()
   print(grow(!v, v.len))
 
-fail "notes select", "8:53: cannot change `w` while a write view of it is still in use", "8:29: a write view of `w` is made here", "8:9: still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
+fail "notes select", "8:51: cannot change `w` while a write view of it is still in use", "8:28: a write view of `w` is made here", "8:7: still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
   obj W
     ch: *Chan[Int]
 

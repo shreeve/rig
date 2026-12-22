@@ -6279,14 +6279,15 @@ that is a recorded fact.
   to a call makes the call's arguments hoisted: in source order, its
   environment `var __rig_env_N = struct {...}{...}` (dropped at the end
   of the call's block when it owns captures) and then the `FnRef` over
-  it. An arm of `task.select` keeps its `FnRef` until the select runs
-  it, so the select's block holds every arm's parts (their life is
-  `select`): in each arm's turn, its channel (held as a call's self is,
-  `lower.heldSelf`), then its arguments; and the ownership checker
-  holds an arm's loans until the select returns. Sema records which
+  it. Sema records which
   expressions are viewed this way (`SemContext.viewOf`, the `callable`
-  row). A select of named arms (`task.select(got: !a.on_recv(), late:
-  time.after(ms: 50))`, `Checker.taskSelectNamed`) holds no function: its
+  row).
+- **Selects.** The block of a select (`task.select(got: !a.on_recv(),
+  late: time.after(ms: 50))`, `Checker.taskSelectNamed`) holds every
+  arm's parts (their life is `select`): in each arm's turn, its channel
+  (held as a call's self is, `lower.heldSelf`), then what it sends; and
+  the ownership checker holds an arm's loans until the select returns.
+  No arm holds a function. Its
   value's type is an enum made once per list of names and payloads
   (`sema.selectType`, flagged `select_result`, named `select(got,
   late)`), which emit writes as `rig.Select(&.{ names }, &.{ payloads
@@ -7734,8 +7735,7 @@ method `T` declares, and as a task it keeps none of the handle: the
 call gives the actor a count of its own (SPEC "Actors"). An arm of
 `task.select` (`!ch.on_recv()`, `!ch.on_send(<v)`, `?t.on_end()`) is a
 value holding the read view of the place that holds its channel or
-task, what it sends, and its function's captures, read by the select,
-so each stays viewed and taken until the select returns (SPEC
+task and what it sends, read by the select, so each stays viewed and taken until the select returns (SPEC
 "Channels"); the select commits one arm alone, which changes its
 channel there. A marked change through a handle that the place as
 written sees through a read view (a `?T` or a `[]T` on its path) is

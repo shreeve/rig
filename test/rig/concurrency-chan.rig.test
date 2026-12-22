@@ -71,7 +71,7 @@ test "chan select", seeds: 20, '''
     .b(v) => "none" if v == none else "value"
   print(closed)
 
-fail "chan select arms of closures", "8:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`, and `match` on the select's value, whose `.a(v) => ...` runs when it wins (tools/migrate-select.py rewrites the old form)", "9:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "10:20: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "11:20: an arm of `task.select` takes no function: name the arm, `b: !b.on_send(<s)`, and `match` on the select's value, whose `.b => ...` runs when it wins", "12:20: an arm of `task.select` takes no function: name the arm, `arm: !xs[0].on_recv()`", "13:38: each arm of `task.select` has a name, the variant its value matches in a `match`: `b: !b.on_send(\"x\")`", "14:23: a named arm gives what it receives to the `match` on the select's value, and takes no function: `a: !a.on_recv()`", "15:23: a named arm sends one value and takes no function: `b: !b.on_send(<v)`", "16:18: an arm of `task.poll` takes no function: name the arm, `a: !a.on_recv()`", errors: 9
+fail "chan select arms of closures", "8:17: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`, and `match` on the select's value, whose `.a(v) => ...` runs when it wins (tools/migrate-select.py rewrites the old form)", "9:17: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "10:17: an arm of `task.select` takes no function: name the arm, `a: !a.on_recv()`", "11:17: an arm of `task.select` takes no function: name the arm, `b: !b.on_send(<s)`, and `match` on the select's value, whose `.b => ...` runs when it wins", "12:17: an arm of `task.select` takes no function: name the arm, `arm: !xs[0].on_recv()`", "13:35: each arm of `task.select` has a name, the variant its value matches in a `match`: `b: !b.on_send(\"x\")`", "14:20: a named arm gives what it receives to the `match` on the select's value, and takes no function: `a: !a.on_recv()`", "15:20: a named arm sends one value and takes no function: `b: !b.on_send(<v)`", "16:15: an arm of `task.poll` takes no function: name the arm, `a: !a.on_recv()`", errors: 9
   # The old spelling of a select gave each arm a function: a closure, a
   # closure's view, or a function's name.
   a = *Chan[Int](1)
@@ -136,8 +136,8 @@ test "chan select bodies that use the scope", seeds: 20, "12 8 1011"
   print(first, second, third)
 
 test "chan select body typed by the join", seeds: 20, "true 0"
-  # A body that needs the type the bodies give, `.blue` or `List()`,
-  # takes it from the first's.
+  # A body that needs a type, `.blue` or `List()`, takes it from what
+  # the `match` is bound as.
   enum Color
     red
     blue
@@ -145,12 +145,12 @@ test "chan select body typed by the join", seeds: 20, "true 0"
   a = *Chan[Int](1)
   b = *Chan[Int](1)
   !a.send(1)!
-  got = match task.select(a: !a.on_recv(), b: !b.on_recv())!
-    .a => Color.red
+  got: Color = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => .red
     .b => .blue
   !a.send(1)!
-  xs = match task.select(a: !a.on_recv(), b: !b.on_recv())!
-    .a => List[Int]()
+  xs: List[Int] = match task.select(a: !a.on_recv(), b: !b.on_recv())!
+    .a => List()
     .b => List()
   print(got == .red, xs.len)
 
@@ -223,7 +223,7 @@ test "chan select makes its arms in order", seeds: 20, '''
     .put => 100
   print(y, i)
 
-fail "chan select arm views what another arm moves", "6:62: cannot move `a` while", "still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
+fail "chan select arm views what another arm moves", "5:59: cannot move `a` while a write view of it is still in use", "still used here: `task.select` makes every arm before it runs one, and each arm's views last until it returns", errors: 1
   # Every arm is made before the select runs one: the first arm's view
   # of `a` lives while the second takes `a`.
   a = *Chan[Int](1)
@@ -233,7 +233,7 @@ fail "chan select arm views what another arm moves", "6:62: cannot move `a` whil
     .put => 0
   print(x)
 
-fail "chan select arms make write views", "12:53: cannot change `w` while a write view of it is still in use: `task.select` makes every arm before it runs one, so two arms cannot each hold a write view of `w`; let one arm write it, or write `w` after the select", errors: 1
+fail "chan select arms make write views", "12:51: cannot change `w` while a write view of it is still in use: `task.select` makes every arm before it runs one, so two arms cannot each hold a write view of `w`; let one arm hold it, and change `w` again after the select", errors: 1
   # oracle: main reject C4
   # Only one arm wins, but every arm is made before the select runs one,
   # so two write views of `w` would live at once (CORE §4).
@@ -393,7 +393,7 @@ fail "chan select send through a read view", "6:27: cannot make a write view thr
   ch = *Chan[Int](1)
   give(?ch)!
 
-fail "chan select arm through a read view however reached", "15:25: cannot make a write view through a read view", "18:25: cannot make a write view through a read view", "22:27: cannot make a write view through a read view", "26:38: cannot make a write view through a read view", "31:27: cannot make a write view through a read view", "35:27: cannot make a write view through a read view", "39:23: cannot make a write view through a read view", errors: 7
+fail "chan select arm through a read view however reached", "15:25: cannot make a write view through a read view", "18:25: cannot make a write view through a read view", "22:27: cannot make a write view through a read view", "26:38: cannot make a write view through a read view", "31:27: cannot make a write view through a read view", "35:27: cannot make a write view through a read view", "39:36: cannot make a write view through a read view", errors: 7
   # A receive or send arm changes its channel, as `!ch.recv()` does: a
   # read view of a handle changes nothing, whatever path reaches it.
   # The compiler's types stop at the arm's `!` (the select is left
@@ -436,7 +436,7 @@ fail "chan select arm through a read view however reached", "15:25: cannot make 
 
   print(1)
 
-fail "chan send arm stores no view", "9:36: cannot store a view of `s` in a `Chan`", "13:33: cannot store a view of `s` in a `Chan`", errors: 2
+fail "chan send arm stores no view", "9:36: cannot store a view of `s` in a `Chan`", "13:34: cannot store a view of `s` in a `Chan`", errors: 2
   # A send arm's value goes into its channel as `send`'s does, so it is
   # checked the same way, in a poll as in a select.
   # oracle: stash reject C8
@@ -560,7 +560,7 @@ test "chan select arm on a branch", seeds: 20, '''
     .a(v) => print("a", v ?? 0)
     .got(v) => print(v ?? 0)
 
-fail "chan select arm on what is no channel", "6:25: `n` is a `Int`, not a channel", "7:25: `flag` is a `Bool`, not a channel", "9:26: `k` is a `Int`, not a channel", "12:25: `ch` is a `T`, not a channel", "15:25: `ch` is a `?T`, not a channel", errors: 5
+fail "chan select arm on what is no channel", "6:25: `n` is a `Int`, not a channel", "7:25: `flag` is a `Bool`, not a channel", "9:25: `k` is a `Int`, not a channel", "12:25: `ch` is a `T`, not a channel", "15:25: `ch` is a `?T`, not a channel", errors: 5
   # What an arm names is a channel first: no advice on viewing what is
   # no channel comes before that.
   use std.task
@@ -868,7 +868,7 @@ test "chan select of an object with a niche", seeds: 20, '''
   a = *Chan[Res](1)
   b = *Chan[Res](1)
   !b.send(Res(slot: 7, name: String("b")))!
-  got = match <task.select(a: !a.on_recv(), b: !b.on_recv())!
+  got = match task.select(a: !a.on_recv(), b: !b.on_recv())!
     .a(v) => -1 if v == none else 1
     .b(v) => slot(?v)
   print(got)

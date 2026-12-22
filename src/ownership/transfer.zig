@@ -2637,9 +2637,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     }
     // Every handle to a Cell, Signal, or channel reaches what it
     // holds, so what goes in (`Cell(v)`, `set`, `swap`, `subscribe`,
-    // `send`) may not hold a view. Of an arm of `task.select`, a send
-    // arm's value goes into its channel as `send`'s does, and its
-    // function and a receive arm's go to the select, which calls them.
+    // `send`) may not hold a view. Of the arms of `task.select`, only a
+    // send's puts a value in its channel, as `send` does.
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
     const into = if (arm != null and arm.? != .send)
         null
@@ -2871,9 +2870,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             return .{};
         };
         generic.taintGeneric(self, types.exprType(self, node), if (field_call) from_args else result);
-        // An arm of `task.select` views until the select returns,
-        // which runs the arm it commits after making every arm (the
-        // arm's storage lives for the select): the select ends them.
+        // An arm of `task.select` views until the select returns, which
+        // makes every arm before it waits (the arm's storage lives for
+        // the select): the select ends them.
         if (arm == null) self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
         return .{};
     }

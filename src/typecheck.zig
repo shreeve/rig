@@ -3420,8 +3420,7 @@ pub const Checker = struct {
     /// What a function value is where a call runs it: the one classifier
     /// for every call that runs a function on another task or on several
     /// at once (a task's or an actor's argument, `par.map` and
-    /// `par.each`, `http.serve`, `task.isolate` and `task.supervise`) and
-    /// for `task.select`'s arms.
+    /// `par.each`, `http.serve`, `task.isolate` and `task.supervise`).
     pub const FnArg = enum {
         /// A closure written in the call: its captures are checked
         /// where it goes.

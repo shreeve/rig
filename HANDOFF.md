@@ -103,8 +103,7 @@ merged ones (`release-0.7.6`, `g25-held`, `g25-api`,
 2. **The seven debt items** in ROADMAP, with #1619 for item 4 and the
    `RIG_PROJECTION=0` removal for item 5.
 3. **The block sigils** (`prop-c`) and the remaining diagnostics.
-4. **Options by name** and the removal of `task.select`'s closure arms,
-   the two breaking items, each with its migration script.
+4. **Options by name,** a breaking item, with its migration script.
 5. **The release gates and the 0.7.7 tag,** then Trig's pin. 0.8 is the
    standard library.
 

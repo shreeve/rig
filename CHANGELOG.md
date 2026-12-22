@@ -18,6 +18,16 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased (0.7.7)
+
+### Breaking
+
+- **`task.select` takes named arms alone.** An arm that gives a function, `!ch.on_recv(f)` or `!ch.on_send(<v, f)`, the old spelling, is rejected; the error names the arm and the `match` that runs what `f` did (`x = match task.select(a: !a.on_recv(), b: !b.on_send(<s))!` with `.a(v) => f(v)` and `.b => 0`). `tools/migrate-select.py` rewrites a program ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the examples, bench, Trig, or loco used it.
+
+### Fixed
+
+- **An error between two named arms of `task.select` or `task.poll` says why.** Two arms that each make a write view of one place, or one that takes what another views, are reported with the select, which makes every arm before it runs one, as two closure arms were; named arms gave only "still used here, by the call".
+
 ## v0.7.6 (2026-12-22)
 
 > **Safety release.** 0.7.6 fixes the two memory-safety advisories of

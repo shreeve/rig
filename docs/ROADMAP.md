@@ -30,10 +30,9 @@ change, so that a program migrates once for each:
   `prop-c`); removing the rule-off mode (`RIG_PROJECTION=0`, debt item 5
   below); the agreement of the compiler and CORE on a generic loop's
   view over its header's temporary ([ACCEPTANCE](history/records/2026-12/v075-plan/ACCEPTANCE.md) §7, last box); and the
-  other open ACCEPTANCE boxes, the §8 diagnostics among them. The two
-  breaking items under "Language" below:
-  options by name (326 call sites migrate) and the removal of
-  `task.select`'s closure arms. And seven debt items, named on
+  other open ACCEPTANCE boxes, the §8 diagnostics among them. One
+  breaking item under "Language" below: options by name (326 call sites
+  migrate). And seven debt items, named on
   2026-12-17 (the seventh on 2026-12-19), each fixed or decided before 0.9's freeze:
   1. The checker rewrites a program while checking it (chains become
      loops), then undoes the rewrite and checks again. Each redo must
@@ -118,7 +117,6 @@ Trig are done (owner, 2026-11-07).
 - **Per-server `http.serve` limits**: arguments to `http.serve` that set the header, body, and timeout limits for one server; the environment sets them for the whole process today ([STD, std.http](STD.md#stdhttp)).
 - **Constant tables**: module constants built from constructors of plain types, for Trig's diagnostics catalog.
 - **`none =>` in a `match` of a poll**: `match task.poll(...)` with `none =>` beside the arms' variants, the surface the owner approved for `task.poll(...)` (built, its value taken out with `if ... as r` today; records/2026-11/revamp-compiler/panel-select-designer.md), which needs `match` to take an optional subject (SPEC "Channels", pending example).
-- **The closure arms of `task.select` go** (0.7.7): the old spelling, `!ch.on_recv(f)`, is removed; `tools/migrate-select.py` rewrites it to named arms (SPEC "Channels").
 - **A failure's trace** (the owner, 2026-11-22, before datetime's phase 4; [design/datetime.md](design/datetime.md) 10.5): when a failure leaves `main`, print each `f()!` site it passed through, not only `error: E.name`, from Zig's error return trace. No syntax.
 - **Constant arguments to std's makers** (the owner, 2026-11-22; [design/datetime.md](design/datetime.md) 10.6): a listed maker whose arguments are all constants that pass its check, `Date.new(2026, 1, 31)`, returns the plain type and takes no `!`; a bad constant is a compile error.
 - **Options by name** (0.7.7; the owner, 2026-11-22; [design/options.md](design/options.md), the build plan's step 1): a parameter with a default is an option, given by name, with no first-parameter exemption, and a trailing closure fills its callback parameter; `connect(host, 5432, 30, true)` is refused for `connect(host, 5432, timeout: 30, retry: true)`. 326 call sites migrate first, by a script driven by the compiler's errors; std's datetime makers and `DateTime.add(duration:)` change with it, and `ArgCheck`'s positional checks go.
