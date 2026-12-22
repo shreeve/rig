@@ -1091,25 +1091,82 @@ fn cloneEachLeaf(self: *Checker, e: Sexp, operand: Sexp) Error!void {
 }
 
 /// The name `+operand` would move instead, as `<name`: a name, read as
-/// it is, not through a view (`inner` its type); else null, and the
-/// message offers no move.
+/// it is, not through a view (`inner` its type), that a move may take
+/// there (`movesHere`); else null, and the message offers no move.
 fn moveName(self: *Checker, operand: Sexp, inner: TypeId) ?[]const u8 {
+    if (sema.unwrapViews(self.ctx, inner) != inner) return null;
+    const at = clonedName(self, operand) orelse return null;
+    return if (movesHere(self, at)) CallCheck.sourceText(self, at) else null;
+}
+
+/// The name `+operand` clones: `x` of `+x`, `+?x` a check wrote, and
+/// `+(x)`.
+fn clonedName(self: *Checker, operand: Sexp) ?Sexp {
     var at = operand;
     while (true) {
         if (self.madeRead(at)) at = ir.Read.operand(at) else if (at.isKind(.paren)) at = ir.Paren.value(at) else break;
     }
-    if (at != .src or sema.unwrapViews(self.ctx, inner) != inner) return null;
+    if (at != .src) return null;
     const name = CallCheck.sourceText(self, at);
-    if (name.len == 0 or !(std.ascii.isAlphabetic(name[0]) or name[0] == '_')) return null;
-    return name;
+    return if (name.len > 0 and rig.isIdentStart(name[0])) at else null;
+}
+
+/// Whether `<name` may take the binding here: not a capture, which its
+/// closure keeps for every call, nor a name from outside a loop around
+/// the code, which the next turn would find moved.
+fn movesHere(self: *Checker, name: Sexp) bool {
+    const id = self.ctx.symbolOf(name) orelse return true;
+    const sym = self.ctx.symbols.items[id];
+    if (sym.kind == .capture and !self.ctx.isOnceCapture(id)) return false;
+    var frame = self.body.loops;
+    while (frame) |f| : (frame = f.parent) {
+        if (f.is_loop and f.part != .source and sym.decl_pos < self.startOf(f.node)) return false;
+    }
+    return true;
 }
 
 /// `+x`, the clone `e` of `operand`, as written: `+(a if c else b)` with
 /// its parentheses, and a `+` the check put on a leaf as `+a`.
 fn cloneText(self: *Checker, e: Sexp, operand: Sexp) Error![]const u8 {
-    const text = CallCheck.sourceText(self, e);
+    const text = try oneLine(self, CallCheck.sourceText(self, e));
     if (text.len > 0 and text[0] == '+') return text;
-    return std.fmt.allocPrint(self.ctx.arena.allocator(), "+{s}", .{CallCheck.sourceText(self, operand)});
+    return std.fmt.allocPrint(self.ctx.arena.allocator(), "+{s}", .{try oneLine(self, CallCheck.sourceText(self, operand))});
+}
+
+/// `text`, source written over several lines, as one: without its
+/// comments, and with each line's end and indentation one space, or
+/// none beside a bracket.
+fn oneLine(self: *Checker, text: []const u8) Error![]const u8 {
+    if (std.mem.findScalar(u8, text, '\n') == null) return text;
+    var out: std.ArrayList(u8) = .empty;
+    const a = self.ctx.arena.allocator();
+    var quote: u8 = 0;
+    var i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const c = text[i];
+        if (quote != 0) {
+            if (c == '\\' and i + 1 < text.len) {
+                try out.append(a, c);
+                i += 1;
+            } else if (c == quote) quote = 0;
+            try out.append(a, text[i]);
+            continue;
+        }
+        if (c == '"' or c == '\'') quote = c;
+        if (c != '\n' and c != '#') {
+            try out.append(a, c);
+            continue;
+        }
+        // To the next line's text, past this one's comment.
+        while (i < text.len and text[i] != '\n') i += 1;
+        while (i < text.len and std.mem.findScalar(u8, " \t\r\n", text[i]) != null) i += 1;
+        while (out.items.len > 0 and std.mem.findScalar(u8, " \t\r", out.items[out.items.len - 1]) != null) _ = out.pop();
+        const before: u8 = if (out.items.len > 0) out.items[out.items.len - 1] else '(';
+        const after: u8 = if (i < text.len) text[i] else ')';
+        if (std.mem.findScalar(u8, "([{", before) == null and std.mem.findScalar(u8, ")]}", after) == null and after != '#') try out.append(a, ' ');
+        i -= 1;
+    }
+    return out.items;
 }
 
 /// `+operand`, the clone `e`, of type `inner`: the clone of the value it
@@ -1120,9 +1177,11 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
     // would be a second path to them.
     if (sema.writeSliceElem(self.ctx, inner) != null) {
         const plus = try cloneText(self, e, operand);
-        if (moveName(self, operand, sema.unwrapViews(self.ctx, inner))) |n|
-            try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; move it with `<{s}`, or take a read slice with `?{s}[..]`", .{ plus, try self.tyName(inner), n, n })
-        else
+        if (clonedName(self, operand)) |at| {
+            const n = CallCheck.sourceText(self, at);
+            const move = if (movesHere(self, at)) try self.ctx.arena.allocator().print("move it with `<{s}`, or ", .{n}) else "";
+            try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; {s}take a read slice with `?{s}[..]`", .{ plus, try self.tyName(inner), move, n });
+        } else
             try self.errAt(operand, "`{s}` cannot clone a `{s}`: it is a write view of elements it does not own; take a read slice of it", .{ plus, try self.tyName(inner) });
         return self.t().invalid_id;
     }
@@ -1158,7 +1217,7 @@ fn cloneOf(self: *Checker, e: Sexp, operand: Sexp, inner: TypeId) Error!TypeId {
             // A value made or moved there is one of its own already; an
             // optional of a view a call gives is not.
             if (what == value and try ownValue(self, operand)) {
-                try self.errAt(operand, "`{s}` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ plus, shown, CallCheck.sourceText(self, operand) });
+                try self.errAt(operand, "`{s}` cannot clone a `{s}`, which has no clone; `{s}` is a value of its own already: drop the `+`", .{ plus, shown, try oneLine(self, CallCheck.sourceText(self, operand)) });
                 return self.t().invalid_id;
             }
             // Why, and whether a view of it may be passed instead: not of
