@@ -871,6 +871,10 @@ const Lowerer = struct {
             .labeled => self.loopValueType(ir.Labeled.stmt(s)) != null,
             .set, .destructure, .drop, .pass, .rarely, .@"for", .@"return", .@"break", .@"continue", .panic, .@"defer", .@"errdefer" => false,
             .@"if" => ir.If.@"else"(s) != .nil,
+            .raw_block => blk: {
+                const stmts = ir.Block.stmts(ir.RawBlock.body(s));
+                break :blk stmts.len > 0 and self.isValue(stmts[stmts.len - 1]);
+            },
             else => true,
         };
     }
@@ -1142,7 +1146,8 @@ const Lowerer = struct {
             .labeled => {
                 const inner = ir.Labeled.stmt(s);
                 if (inner.isKind(.block)) return self.labeledBlock(leafText(ir.Labeled.label(s), self.src), inner);
-                if (!inner.isKind(.@"while") and !inner.isKind(.@"for") and !inner.isKind(.match)) return abstain("a labeled `raw` block");
+                if (inner.isKind(.raw_block)) return self.labeledBlock(leafText(ir.Labeled.label(s), self.src), ir.RawBlock.body(inner));
+                if (!inner.isKind(.@"while") and !inner.isKind(.@"for") and !inner.isKind(.match)) return abstain("an unusual labeled statement");
                 self.label = leafText(ir.Labeled.label(s), self.src);
                 try self.stmtIn(inner);
             },
@@ -1152,7 +1157,10 @@ const Lowerer = struct {
                 const scope = &self.regions.items[self.regions.items.len - 2];
                 try scope.defers.append(self.a, .{ .body = ir.get(s, .body), .err = k == .@"errdefer", .at = scope.vars.items.len });
             },
-            .raw_block => return abstain("`raw`"),
+            // What a `raw` block may do besides is call a builtin of Zig's
+            // or an `extern` function; everything else in it is checked
+            // as in any block (SPEC §15).
+            .raw_block => try self.blockStmts(ir.RawBlock.body(s)),
             // Several results a statement discards, each dropped with it.
             else => if (self.givesResults(s)) {
                 _ = try self.resultsValue(s, self.regions.items.len - 1);
@@ -2859,6 +2867,9 @@ const Lowerer = struct {
             .@"if" => try self.ifInto(e, how, j),
             .match => try self.matchInto(e, how, j),
             .@"??", .@"catch" => try self.fallback(e, how, j),
+            // A `raw` block gives its last statement's value as any block
+            // does (SPEC §15: "A `raw` block can yield a value").
+            .raw_block => try self.valueInto(ir.RawBlock.body(e), how, j),
             .block => {
                 const stmts = ir.Block.stmts(e);
                 if (stmts.len == 0) return abstain("an empty block value");
@@ -3056,6 +3067,25 @@ const Lowerer = struct {
         return t;
     }
 
+    /// A call of a builtin of Zig's (`$intCast(n)`, in `raw`): it reads
+    /// its operands where they stand and keeps none of them. A result
+    /// that may hold a view or own something says nothing of where it
+    /// came from (`$bitCast` to a `?T`): only that is left unchecked.
+    fn zigBuiltin(self: *Lowerer, e: Sexp) Error!?VarId {
+        const pos = self.posOf(e);
+        var reads: std.ArrayList(VarId) = .empty;
+        for (ir.Builtin.args(e)) |arg| {
+            // An operand that names a type (`$sizeOf(Int)`).
+            if (self.ctx.typeOf(arg) == null) continue;
+            if (try self.eval(arg, .read, null)) |v| try reads.append(self.a, v);
+        }
+        try self.emit(.{ .pos = pos, .what = .use, .uses = reads.items });
+        const ty = self.ctx.typeOf(e) orelse return null;
+        if (ty == self.ctx.types.void_id) return null;
+        if ((try self.kinds.of(ty)).kind != .plain) return abstain("a builtin's result that is no plain data");
+        return null;
+    }
+
     /// `e`, what `e!`, `e?`, `e ?? d`, or `e catch h` unwraps: a
     /// branching value's own leaves are last values (`tail_floor`); any
     /// other operand (`f(v)?`, a bare `v?`) is unwrapped where it is
@@ -3146,7 +3176,7 @@ const Lowerer = struct {
                 try self.emit(.{ .pos = pos, .what = .make, .reads = try self.one(p.root), .def = t, .unpoint = through, .access = .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write or p.under_write, .kind = .read }, .made = try madeOfTypeVars(self, self.f.vars.items[t]) });
                 return t;
             },
-            .@"if", .block, .match, .@"??", .@"catch" => {
+            .@"if", .block, .raw_block, .match, .@"??", .@"catch" => {
                 // A branching value read where it stands is copied there;
                 // a Cell of an owner in the copy shares what a later read
                 // view of its place may change (Core s9), which the oracle
@@ -3294,8 +3324,7 @@ const Lowerer = struct {
             },
             // `$plain(T)`: a `Bool` each instance knows when it compiles,
             // which views nothing.
-            .builtin => if (self.plainTestOf(e) != null or self.isPlainBuiltin(e)) return null else return abstain("`raw`"),
-            .raw_block => return abstain("`raw`"),
+            .builtin => return if (self.plainTestOf(e) != null or self.isPlainBuiltin(e)) null else try self.zigBuiltin(e),
             .inst => return abstain("compile-time arguments"),
             .kwarg => return abstain("a keyword argument out of place"),
             .@"while", .@"for" => {
@@ -3345,7 +3374,7 @@ const Lowerer = struct {
     fn isBranching(e: Sexp) bool {
         const k = e.kind() orelse return false;
         return switch (k) {
-            .@"if", .@"??", .@"catch", .propagate, .propagate_none, .match, .block => true,
+            .@"if", .@"??", .@"catch", .propagate, .propagate_none, .match, .block, .raw_block => true,
             else => false,
         };
     }
@@ -4028,6 +4057,7 @@ const Lowerer = struct {
             .@"??" => self.madeEverywhere(ir.get(e, .left)) and self.madeEverywhere(ir.get(e, .right)),
             .@"catch" => self.madeEverywhere(ir.Catch.value(e)) and self.madeEverywhere(ir.Catch.handler(e)),
             .propagate, .propagate_none => self.madeEverywhere(ir.get(e, .value)),
+            .raw_block => self.madeEverywhere(ir.RawBlock.body(e)),
             .block => blk: {
                 const stmts = ir.Block.stmts(e);
                 break :blk stmts.len > 0 and self.isValue(stmts[stmts.len - 1]) and self.madeEverywhere(stmts[stmts.len - 1]);
@@ -4515,6 +4545,10 @@ const Lowerer = struct {
                     const at = if (home != self.ctx) home.symbols.items[s.from.sym].decl_pos else s.decl_pos;
                     sig = .{ .ctx = self.ctx, .f = ft.function, .from = declaredFrom(home, at), .keeps = declaredKeeps(home, at) orelse 0 };
                 },
+                // Only integers, floats and `Bool` cross the C boundary
+                // (SPEC §15): its arguments are read, and its result is
+                // plain.
+                .@"extern" => all_read = true,
                 .nominal_type, .generic_type, .type_alias => {
                     is_ctor = true;
                     // An actor's value is a shared home too (SPEC "Actors").
