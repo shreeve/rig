@@ -631,12 +631,13 @@ for its run time.
 4's site 5) are done there. Out of scope: rows marked "can wait",
 unless the lead moves one in.
 
-**Done means:**
+**Done means:** (0.7.8: a tick is done in #1638, with #1595 and the
+messages left from #1618 in the PR after it)
 
-- [ ] For each row: a `fail` case with the exact new message, in the
+- [x] For each row: a `fail` case with the exact new message, in the
       area's test file, its name starting with the row's id (`D3 ...`),
       failing on main first.
-- [ ] Every fix a changed message offers compiles: a `fix` case, or the
+- [x] Every fix a changed message offers compiles: a `fix` case, or the
       fixed twin as a run case.
 - [ ] No verdict changes: only text. `tools/emit-diff` identical, and
       test/views moves only in class 5, 7 or 8 (message classes).
@@ -644,7 +645,7 @@ unless the lead moves one in.
       names, "messages' vocabulary").
 - [ ] Gates: the compiler set; views (sample) and views-full if the
       view checker's messages change.
-- [ ] DIAGNOSTICS.md updated: each row done with its PR, or moved with
+- [x] DIAGNOSTICS.md updated: each row done with its PR, or moved with
       a reason.
 - [ ] CHANGELOG. Independent review.
 

@@ -20,15 +20,22 @@ the `rig` to check with).
 
 ## Unreleased (0.7.8)
 
+### Fixed
+
+- **A `raw` block's name moves out of a branch that is a value:** `y = if c`, then a `raw` block whose last line is a name it declares, stopped the compiler with an internal error. A `raw` block gives what its last statement gives, as any block does (SPEC §15), so the name now moves out.
+
 ### Changed
 
-Error messages only: no program's verdict changes.
+These are error messages only: no program's verdict changes.
 
+- **A `<` over a branching value** (`x = <(a if c else b)`) offers a fix that fits how each name is used later. A use in the same statement counts (`two(<(a if c else b), ?a.name)`); only a name used later is cloned (`` write `+a if c else <b` ``); and a name beside a field that cannot move is cloned in its branch, not moved.
+- **A field or element before `?` that would be copied** (`x = b.o?`) is offered its move in parentheses, `(<b.o)?`, as a name is: `<b.o?` is rejected.
 - **A "bind it to a name first" hint gives the whole fix** (#1595): a view of a temporary kept past its statement, a view reached through a temporary view, a `match` that reads a view into a header's temporary, and a `for` whose source must be a name (an iterator, a Map, a List of resources) now end with the binding and the statement written again, the name marked as the view the statement needs: `` bind the value to a name first: `t = mk()`, then `r = keep(?t)` ``, `` `t = mk().a`, then `for n in !t` ``. A temporary inside the bound one that it views is bound before it (`` `t1 = String("a")`, `t = mkg(?t1)`, then `match pickf(?t)` ``); the name is one the program does not use (`t`, `t1`, ...), and a template is quoted between double backticks. The hint named only the binding, and the bound name, then used bare, was rejected. A bare variant is bound with its type (`t: E = .a(n: 1)`). A hint never suggests code that is rejected or that behaves differently, so the binding is offered only before a statement that starts its own line of a block (not out of a `while` header, a loop's condition, the right side of `and` or `or`, a postfix `if`, an `else if`, or deferred code), only where all the statement runs before the temporary is a name, a literal or a field path that the temporary does not name (a call, a `!` or `?` that may return, or a write view run first would run after it), and only where no name the view flows into (by assignment, a call that writes it, a header's binding) is declared outside that block, leaves by `break` or `return`, or is read by a `defer`, and where the statement does not give the view as its block's value; elsewhere the error no longer says to bind it. A loop's temporary (0.7.6 item 6) and the chain message take the same rule.
 
 ### Tools
 
 - `test/hints.py` runs a binding a hint offers, applied, within a time limit (60 s), and a fix that is still running fails; a `fail` case with a `test "NAME fixed"` twin also has the fixed program's output compared with the twin's.
+- `tools/migrate-select.py` reads the text between a test case's `'''` lines as one string, so an apostrophe in it no longer hides the names after it.
 
 ## v0.7.7 (2026-12-22)
 
