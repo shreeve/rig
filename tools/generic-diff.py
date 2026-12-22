@@ -28,9 +28,11 @@ is not checked for ownership, and is left out, as SKIPS counts).
 
 A copy refused at its lines where the generic body is not is a FLAG,
 unless a wrapper with the copy's signature that only calls the generic
-function (or method) is refused for the same stores, or refused at the
-view instance itself (`cannot use `K = ?String``): the body leaves them
-to each call. Errors no view decides are left out (IGNORE).
+function (or method) is refused for the same stores, or the program
+refuses the generic at a view instance itself (`cannot use `K =
+?String``, said once, at the instance's first call), or the copy is
+refused only as it makes another generic's view instance: the body
+leaves them to each call. Errors no view decides are left out (IGNORE).
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
@@ -67,7 +69,7 @@ TAIL = ("error GdErr__", "  oops", "", "obj GdView__: Ord + Hash", "  s: ?String
 # `GdHold__` (a `$plain(T)` branch the copy does not narrow).
 IGNORE = re.compile(r"never read|it copies, so `<`|which can't be copied")
 STORE = re.compile(r"stores a view of `(\w+)` in `(\w+)`")
-INSTANCE = re.compile(r"`[\w.]+\[[^`]*\]` cannot use `[\w.]+ = ")
+INSTANCE = re.compile(r"`([\w.]+)\[[^`]*\]` cannot use `[\w.]+ = ")
 CANARY = 'sub gd_canary__()\n  s = String("canary")\n  v = ?s\n  <s\n  print(v)\n'
 
 
@@ -330,20 +332,26 @@ def verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, tail):
             if w:
                 at = (len(wrapped) + 1, len(wrapped) + len(w))
                 wrapped += w + [""]
-            judged.append((c["name"], at, h))
+            judged.append((c["name"], c["generic"], at, h))
     werrs, _ = checked(rig, ws, wrapped, tail)
     stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
     left = {}
-    for name, at, h in judged:
+    # The generics refused at a view instance (`bf[?String]` cannot use
+    # `K = ?String`), said once for the program, at its first call: no
+    # caller makes the instance whose copy is refused.
+    refused_at = {m.group(1) for _, msg in (werrs or []) for m in [INSTANCE.search(msg)] if m}
+    for name, generic, at, h in judged:
         if werrs is not None and at:
             said = [msg for ln, msg in werrs if at[0] <= ln <= at[1]]
             if said and stores(m for _, m in h) <= stores(said):
                 continue
-            # The wrapper's call refused at the view instance itself
-            # (`bf[?String]` cannot use `K = ?String`): no caller makes
-            # the instance whose copy is refused.
-            if any(INSTANCE.search(msg) for msg in said):
+            if generic in refused_at:
                 continue
+        # The copy refused only as it makes another generic's view
+        # instance (`inner[?String]`), which the instance check refuses
+        # wherever it is made.
+        if all(INSTANCE.search(m) for _, m in h):
+            continue
         left.setdefault(name, []).extend(h)
     if not left:
         return ("refused" if refused else "deferred"), []
