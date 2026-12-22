@@ -192,3 +192,21 @@ mkdir -p ex/examples; echo x >ex/examples/a.rig
 printf '#!/bin/sh\necho zig\n' >ex/base; printf '#!/bin/sh\n[ "$1" = check ] || exit 1\n' >ex/head; chmod +x ex/base ex/head
 out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/base"); expect_has "$out" "programs 1; check verdict changes 0; emit diffs base/head 0" "the same rig twice"
 out=$(python3 "$ROOT/tools/release/proj/ex.py" ex ex/log "$PWD/ex/base" "$PWD/ex/head"); expect_has "$out" "check verdict changes 0; emit diffs base/head 1" "an emit that starts to fail"
+
+# ---- wait-rig: release-check and gate-merge start on the Rig trig-unit builds, whole and of this commit, and not on its tests' end.
+W=$T/wr; mkdir -p "$W/d"; w=$W/home/cpuq/worktrees; mkdir -p "$w"
+git init -q "$W/seed" && git -C "$W/seed" -c user.name=x -c user.email=x@x commit -q --allow-empty -m x
+c=$(git -C "$W/seed" rev-parse HEAD)
+wr() { HOME=$W/home D=$W/d SHA=$1 bash "$ROOT/tools/release/run/wait-rig"; }
+(sleep 2; git clone -q "$W/seed" "$w/rig-${c:0:10}"; mkdir "$w/rig-${c:0:10}/bin"; sleep 1; touch "$W/built"
+ printf '#!/bin/sh\n' >"$W/rig"; chmod +x "$W/rig"; mv "$W/rig" "$w/rig-${c:0:10}/bin/rig") &
+wr "$c"; expect_rc $? 0 "wait-rig, a Rig built while it waits"
+[ -f "$W/built" ] || fail 1 "wait-rig: it did not wait for bin/rig"
+wait
+echo 1 >"$W/d/trig-unit.rc"
+out=$(wr "$SHA"); expect_rc $? 1 "wait-rig, trig-unit ended with no Rig: $out"
+expect_has "$out" "left no Rig" "wait-rig"
+# setup-burst takes away the Rig of an earlier start only when trig-unit is to run again.
+su() { HOME=$W/home D=$W/d SHA=$c bash "$ROOT/tools/release/run/setup-burst"; }
+touch "$W/d/made-rig"; su; [ -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst removed the Rig of a trig-unit that ended"
+rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst left a half-built Rig"
