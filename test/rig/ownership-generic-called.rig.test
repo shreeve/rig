@@ -1,0 +1,1501 @@
+# A generic method of an object, given at a type whose items may hold a
+# view: refused where a call reaches it there, however the call is made
+# (on the type, by the API's name, under a bound, by a default, through an
+# API object), and only there. An object that is made an API object, or
+# whose method no call reaches at a view, runs.
+
+test "generic called a method whose rule only a view breaks, never called, through an API's object", "3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called a method whose rule only a view breaks, never called, on the type", "3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.run(!q))
+
+test "generic called a method whose rule only a view breaks, called at an owned type, through an API's object", "4"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      w = Own(n: 3)
+      !@go(!w) + q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called a method whose rule only a view breaks, called at an owned type, called on the type", "1 3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    w = Own(n: 3)
+    print(!p.go(!w), q.n)
+
+fail "generic called at a view, through an API's object", "29:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called at a view, called by a default", "29:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.run(!q))
+
+fail "generic called at a view, called on the type", "37:12: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.go(!q))
+
+fail "generic called at a view, called on the type, which an API object holds too", "37:12: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.go(!q))
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called at a view, named by its API", "37:12: `Go.go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(Go.go(!p, !q))
+
+fail "generic called at a view, under a bound", "43:9: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(by(!p, !q))
+
+fail "generic called at a view, under a bound, on a type an API object holds too", "43:9: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(by(!p, !q))
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called at an owned type, under a bound, on a type an API object holds too", '''
+  1
+  3
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    w = Own(n: 3)
+    print(by(!p, !w))
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called the view in a List, never called, through an API's object", "3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      l: List[I.Item] = List()
+      !l.push(<y)
+      z = (!u).next()
+      keep(<l)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called the view in a List, called at an owned type, through an API's object", "4"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      l: List[I.Item] = List()
+      !l.push(<y)
+      z = (!u).next()
+      keep(<l)
+
+    fun run(!@, q: !Words) -> Int
+      w = Own(n: 3)
+      !@go(!w) + q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called the view in a List, called at a view, through an API's object", "31:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      l: List[I.Item] = List()
+      !l.push(<y)
+      z = (!u).next()
+      keep(<l)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called the view in a List, called at a view, called on the type", "39:12: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      l: List[I.Item] = List()
+      !l.push(<y)
+      z = (!u).next()
+      keep(<l)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.go(!q))
+
+fail "generic called the view in a List, called at a view, under a bound", "45:9: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      l: List[I.Item] = List()
+      !l.push(<y)
+      z = (!u).next()
+      keep(<l)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(by(!p, !q))
+
+test "generic called the view across a loop, never called, through an API's object", "3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      n = 0
+      y = (!u).next()
+      while n < 2
+        n += 1
+        _ = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called the view across a loop, called at an owned type, through an API's object", "4"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      n = 0
+      y = (!u).next()
+      while n < 2
+        n += 1
+        _ = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      w = Own(n: 3)
+      !@go(!w) + q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called the view across a loop, called at a view, through an API's object", "32:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      n = 0
+      y = (!u).next()
+      while n < 2
+        n += 1
+        _ = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called the view across a loop, called at a view, called on the type", "40:12: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      n = 0
+      y = (!u).next()
+      while n < 2
+        n += 1
+        _ = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.go(!q))
+
+fail "generic called the view across a loop, called at a view, under a bound", "46:9: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      n = 0
+      y = (!u).next()
+      while n < 2
+        n += 1
+        _ = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(by(!p, !q))
+
+test "generic called what another method gives, never called, through an API's object", "3"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun hold[I: Iter](!@, u: !I) -> I.Item? from u
+      y = (!u).next()
+      z = (!u).next()
+      y
+
+    fun go[I: Iter](!@, u: !I) -> Int
+      keep(!@hold(!u))
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic called what another method gives, called at an owned type, through an API's object", "4"
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun hold[I: Iter](!@, u: !I) -> I.Item? from u
+      y = (!u).next()
+      z = (!u).next()
+      y
+
+    fun go[I: Iter](!@, u: !I) -> Int
+      keep(!@hold(!u))
+
+    fun run(!@, q: !Words) -> Int
+      w = Own(n: 3)
+      !@go(!w) + q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called what another method gives, called at a view, through an API's object", "32:7: `go[Words]` cannot use `I = Words`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `Words` it is a `(?String)?`, which can hold the view; use a `I` whose method's result owns what it holds", "40:14: `hold[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun hold[I: Iter](!@, u: !I) -> I.Item? from u
+      y = (!u).next()
+      z = (!u).next()
+      y
+
+    fun go[I: Iter](!@, u: !I) -> Int
+      keep(!@hold(!u))
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic called what another method gives, called at a view, called on the type", "40:12: `go[Words]` cannot use `I = Words`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `Words` it is a `(?String)?`, which can hold the view; use a `I` whose method's result owns what it holds", "40:12: `hold[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun hold[I: Iter](!@, u: !I) -> I.Item? from u
+      y = (!u).next()
+      z = (!u).next()
+      y
+
+    fun go[I: Iter](!@, u: !I) -> Int
+      keep(!@hold(!u))
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(!p.go(!q))
+
+fail "generic called what another method gives, called at a view, under a bound", "46:9: `go[Words]` cannot use `I = Words`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `Words` it is a `(?String)?`, which can hold the view; use a `I` whose method's result owns what it holds", "46:9: `hold[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `Words` itself, or give items that own what they hold", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    fun hold[I: Iter](!@, u: !I) -> I.Item? from u
+      y = (!u).next()
+      z = (!u).next()
+      y
+
+    fun go[I: Iter](!@, u: !I) -> Int
+      keep(!@hold(!u))
+
+    fun run(!@, q: !Words) -> Int
+      q.n
+
+  obj P: Go
+    n: Int
+
+  fun by[G: Go, J: Iter](g: !G, q: !J) -> Int
+    !g.go(!q)
+
+  obj Seen: Go
+    text: ?String
+
+  sub main()
+    q = Words(s: String("a long string that lives in heap memory, not inline"), n: 3)
+    p = P(n: 1)
+    print(by(!p, !q))
+
+test "generic called an associated type of the object, never called, through an API's object", '''
+  1
+  1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      1
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    _ = !p.run()
+    print(!w.go(1))
+
+test "generic called an associated type of the object, never called", '''
+  1
+  1 1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      1
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    print(!p.run(), !w.go(1))
+
+fail "generic called an associated type of the object, called on the type", "52:12: `P.go` breaks a rule in the generic body, where `Item = ?String` can hold a view: cannot change `@` while a read view of it is still in use", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      1
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    print(!p.go(1), w.n)
+
+fail "generic called an associated type of the object, called by a default", "33:7: `P.go` breaks a rule in the generic body, where `Item = ?String` can hold a view: cannot change `@` while a read view of it is still in use", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      !@go(1)
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    print(!p.run(), w.n)
+
+fail "generic called an associated type of the object, under a bound", "50:6: `P.go` breaks a rule in the generic body, where `Item = ?String` can hold a view: cannot change `@` while a read view of it is still in use", errors: 1
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      1
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  fun by[G: Go](g: !G) -> Int
+    !g.go(1)
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    print(by(!p), by(!w))
+
+test "generic called an associated type of the object, on a type that gives an owned one", '''
+  1
+  1 1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      @s = String("another long string {@n} that lives in heap memory, not inline")
+      ?@s
+
+  api Go
+    type Item
+
+    fun nx(!@) -> Item? from @
+    fun go[I: Print](!@, i: I) -> Int
+      y = !@nx() ?? return 0
+      z = !@nx()
+      print(i)
+      keep(<y)
+
+    fun run(!@) -> Int
+      1
+
+  obj P: Go
+    s: String
+
+    fun nx(!@) -> (?String)? from @
+      @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+  obj W: Go
+    n: Int
+
+    fun nx(!@) -> Int?
+      @n += 1
+      @n
+
+  fun by[G: Go](g: !G) -> Int
+    !g.go(1)
+
+  sub main()
+    p = P(s: String("a long string that lives in heap memory, not inline"))
+    w = W(n: 1)
+    print(by(!w), !p.run())
