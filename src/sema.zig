@@ -3452,6 +3452,11 @@ pub const CallParams = struct {
         return self.filled(.{ .arg = @intCast(arg) }, self.origins.stores & self.origins.viewed);
     }
 
+    /// Whether `what` fills a view parameter of a declared callee.
+    pub fn fillsView(self: CallParams, what: ParamFill) bool {
+        return self.filled(what, self.origins.viewed);
+    }
+
     /// Whether the argument at index `arg` fills a parameter the callee
     /// calls at most once (`Origins.once`).
     pub fn fillsOnce(self: CallParams, arg: usize) bool {

@@ -15589,8 +15589,9 @@ sub main()
 functions; `extern name: T` declares C data, which is an integer, a
 float, or a `Bool`. Only integers, floats, and `Bool` cross the C boundary, and a C function
 cannot return a Rig error union. A call to a C function and a use of C
-data both need `raw`. An `extern` is visible to importers
-only through `pub` wrappers.
+data both need `raw`. A view of C data is only a call's argument or self,
+inside `raw`, where the call keeps no view of it and gives none back.
+An `extern` is visible to importers only through `pub` wrappers.
 
 ```rig reject
 extern fun abs(n: I32) -> I32
