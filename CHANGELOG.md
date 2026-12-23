@@ -23,6 +23,7 @@ the `rig` to check with).
 ### Fixed
 
 - **`rig check` no longer crashes on a hint about another module's type parameter.** Where a call through a type of another module gives another type than the place it goes to expects, the hint names the type parameter an argument filled. Its name was looked up among this module's names: `if Map.remove(<m, 2)` with a `Map[Int, Int]` stopped `rig check` with an internal panic, and `w: lib.Wrap[U8] = lib.Wrap.make(n)` could say that `lib.Wrap.make` takes `main = Int`. It now says `Elem = Int`, the name `lib` gives it.
+- **The advice for a `?` on a List a loop's header makes keeps the loop's index.** `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`.
 
 ## v0.7.10 (2026-12-23)
 
