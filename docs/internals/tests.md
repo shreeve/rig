@@ -592,10 +592,26 @@ compiler rejects a function the oracle accepts, the set fails unless
 `test/oracle/differences` lists it (`STRICTER`, with the line to add):
 each entry is `program function prod-rejects CLASS note`, the class
 `prod-strict` (a compiler rejection the Core allows), `ref-gap` (an
-oracle gap), or `core-gap` (a question the Core leaves open). The list
+oracle gap), `core-gap` (a question the Core leaves open), or the name
+of a rule by which SPEC "Generic bodies" refuses an instance more
+strictly than its written form: `function-value`, `keeps-call`, or
+`result` (a line under one of these also fails once no body the function
+reaches has a call of that rule). The list
 is exact: a set also fails when a listed difference is gone
 (`FIXED`), or when the oracle decides fewer functions than the set's
 floor in `test/oracle/coverage`.
+
+For a generic instance the oracle takes the simplest reference there is
+(`test/oracle/instances.zig`): for each call of a generic body, and each
+type made of a generic one, it writes the body again with its types
+written out, has the front end read the program with these copies, and
+checks each as an ordinary function, and the calls it makes in turn. A
+function whose instance is refused is refused. An instance it can't
+write (a generic of another module, a type with no name in the source),
+or whose written form the front end stops at, is undecided, never agreed
+on: the run prints how many were checked and how many not, `--stats` by
+reason, and `-v` at each program. So is a copy `test/oracle/generic-diff`
+lists as refused for more than the instance needs.
 
 A test may state the oracle's own verdict on one of its functions, in
 a comment line the oracle checks on every run, whatever the compiler
@@ -609,9 +625,8 @@ The word after the function is `accept`, or `reject` with the rule
 the oracle names (C1–C10, B1–B4, T1, an API object given to a task
 without the crossing bound its form needs, and T2, a task holding a write view
 moved from where it is bound), or `unknown`, which pins an abstention
-the oracle is known to make (a generic instance at an owner or a view,
-whose instance check it does not model), so that one turning into a
-verdict shows. A different verdict, or none, fails
+the oracle is known to make (a call through a method of a handle), so
+that one turning into a verdict shows. A different verdict, or none, fails
 the set. These lines are
 the oracle's own tests: each of the oracle's header rules (a subject
 that is a place, a made value, a part of one, a view of one, or a
