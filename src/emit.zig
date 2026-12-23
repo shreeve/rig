@@ -1756,10 +1756,20 @@ pub const Emitter = struct {
     }
 
     /// `__rig_plain_T`, or `__rig_plain_I_Item` for an associated type:
-    /// the bit a generic takes of its parameter's `$plain`.
+    /// the bit a generic takes of its parameter's `$plain`. Two APIs among
+    /// the bounds may each give `I` an `Item`: those after the first are
+    /// told apart by their place, `__rig_plain_I_Item_1`.
     fn writePlainBitName(self: *Emitter, sym: SymbolId) Error!void {
         const s = self.facts.symbols.items[sym];
-        if (s.assoc_of) |of| return self.w.print("__rig_plain_{s}_{s}", .{ self.facts.symbols.items[of.base].name, of.name });
+        if (s.assoc_of) |of| {
+            const base = self.facts.symbols.items[of.base];
+            try self.w.print("__rig_plain_{s}_{s}", .{ base.name, of.name });
+            for (base.assoc, 0..) |other, i| {
+                if (other == sym) return;
+                if (std.mem.eql(u8, self.facts.symbols.items[other].assoc_of.?.name, of.name)) return self.w.print("_{d}", .{std.mem.findScalarPos(SymbolId, base.assoc, i, sym).?});
+            }
+            return;
+        }
         try self.w.print("__rig_plain_{s}", .{s.name});
     }
 

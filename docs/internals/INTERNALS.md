@@ -1302,7 +1302,10 @@ later pass reads. It runs these steps in order:
    (`resolve.registerBuiltins`), and every module's table starts with
    its symbols, at the same ids, and its scope with their names, so a
    built-in is `ctx.builtins.list`, a ref in module 0, in every module
-   (`program.Types.builtins`). `Cell[T]`, `List[T]`,
+   (`program.Types.builtins`). A symbol's number (`SymbolId`) is its place in
+   its module's table and names nothing outside it: what goes from
+   module to module (a type, a walk's path or `seen` set) holds a
+   `SymbolRef`, or the module's context beside the number. `Cell[T]`, `List[T]`,
    `^T`, and `Signal[T]` are registered as generic types whose methods are
    ordinary method fields, so calls to them go through the same lookup
    and substitution as user generics, and `Endian`, `Arch`, `Os`, and
@@ -1345,6 +1348,12 @@ later pass reads. It runs these steps in order:
    `frozenIn`, `unprintedIn`, `deepCloneable`) goes through them
    (`assocParts`) beside the type arguments, so a value holds what its
    fields hold at its instance.
+   An associated type is its base, the API that declares it, and its name:
+   two of `M`'s bounds may each give it an `Item`, and `Q[M]` with `obj
+   Q[M: Mk]` holds the one of `Mk` (`assocApiBy`). One that can't be found
+   is `StandIn.unresolved`, a type that holds everything: each walk
+   answers for it the safe way. It follows an error, or `reportUnresolved`
+   makes it one, in every build.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
