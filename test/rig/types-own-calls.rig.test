@@ -1313,32 +1313,32 @@ test "a call through the type infers as the dotted call does", '''
       print(i, x)
     print(String.trim(" a "))
 
-fail "a call through the type needs the same permission", errors: 3, "2:14: cannot make a write view through a read view `?List[Int]`", "5:13: `swap` writes the elements; make a write view of `self` with `!`: `List.swap(!xs, 0, 1)`", "9:13: `swap` writes the elements; make a write view of `self` with `!`: `List.swap(!xs, 0, 1)`"
+fail "a call through the type needs the same permission", errors: 3, "2:14: cannot make a write view through a read view `?List[Int]`", "5:13: write `List.sort(!xs)`: the call writes `xs`", "9:8: method `sort` needs a write view of `self`; write `List.sort(!xs)`"
   sub zero(xs: ?List[Int])
     List.fill(!xs, 0)
 
   sub plain(xs: !List[Int])
-    List.swap(xs, 0, 1)
+    List.sort(xs)
 
   sub main()
     xs = List([1, 2])
-    List.swap(xs, 0, 1)
+    List.sort(xs)
     v = ?xs
     List.fill(!xs, 0)
     print(v)
     ys = List([1, 2])
     List.fill(!ys, 0)
 
-fail "a dotted call needs the same permission", errors: 3, "2:4: cannot make a write view through a read view `?List[Int]`", "5:3: `swap` writes the elements; make a write view of `self` with `!`: `!xs.swap(0, 1)`", "9:3: `swap` writes the elements; make a write view of `self` with `!`: `!xs.swap(0, 1)`"
+fail "a dotted call needs the same permission", errors: 3, "2:4: cannot make a write view through a read view `?List[Int]`", "5:3: write `!xs.sort()`: the call writes `xs`", "9:6: method `sort` needs a write view of `self`; write `!xs.sort()`"
   sub zero(xs: ?List[Int])
     !xs.fill(0)
 
   sub plain(xs: !List[Int])
-    xs.swap(0, 1)
+    xs.sort()
 
   sub main()
     xs = List([1, 2])
-    xs.swap(0, 1)
+    xs.sort()
     v = ?xs
     !xs.fill(0)
     print(v)
@@ -1443,7 +1443,7 @@ fail "a clash over a method with compile-time arguments offers them", errors: 1,
     b = List[U8]([1, 2, 3, 4])
     print(b.read[U16, .little](0))
 
-fail "a call through the type with another type first, or of no method", errors: 12, "4:18: `List.sum` takes its self first, a `List`; `m` is a `Map[Int, Int]`", "4:30: `Int.abs` takes its self first, an `Int`; `2.5` is a `Float`", "4:50: `U8.count_ones` takes its self first, a `U8`; `3` is an `Int`", "4:59: no method `foo` on type `List`", "4:76: `Map.sum` takes its self first, a `Map`; `xs` is a `List[Int]`", "5:28: `List[String].count` takes its self first, a `List[String]`; `xs` is a `List[Int]`", "5:70: `String.is_empty` takes its self first, a `String`; `xs[1..]` is a `[]Int`", "5:94: `List.contains` takes its self first, a `List`; `xs[1..]` is a `[]Int`", "6:21: use of unbound name `nope`", "6:52: use of unbound name `nope`", "6:65: no method `len` on type `List[Int]`; `len` is a field: write `xs.len`", "6:81: no method `text` on type `Symbol`; a variant's name is a member, read without a call: `:a.text`"
+fail "a call through the type with another type first, or of no method", errors: 12, "4:18: `List.sum` takes its self first, a `List`; `m` is a `Map[Int, Int]`", "4:30: `Int.abs` takes its self first, an `Int`; `2.5` is a `Float`", "4:50: `U8.count_ones` takes its self first, a `U8`; `3` is an `Int`", "4:59: no method `foo` on type `List`", "4:76: `Map.sum` takes its self first, a `Map`; `xs` is a `List[Int]`", "5:28: `List[String].count` takes its self first, a `List[String]`; `xs` is a `List[Int]`", "5:70: `String.is_empty` takes its self first, a `String`; `xs[1..]` is a `[]Int`", "5:94: `List.contains` takes its self first, a `List`; `xs[1..]` is a `[]Int`", "6:21: use of unbound name `nope`", "6:52: use of unbound name `nope`", "6:60: `List.len` is no method; `len` is a field: write `xs.len`", "6:81: no method `text` on type `Symbol`; a variant's name is a member, read without a call: `:a.text`"
   sub main()
     xs = List([3, 1, 2])
     m = Map[Int, Int]()

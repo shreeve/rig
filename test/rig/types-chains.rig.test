@@ -874,8 +874,8 @@ fail "a type's own method and an addition's of one name clash at the start of a 
     fun next(!@) -> Int?
       none
 
-    fun take(!@, n: Int) -> Int
-      n
+    fun take(!@, n: Int) -> List[Int]
+      List([n, n])
 
   add It[T: Clone]: Tk
     fun take(?@, n: Int) -> List[Int]
@@ -1175,3 +1175,14 @@ test "longer chains: the own name is called at the start, and each word after it
     r = Own(n: 0, v: 2)
     s = Own(n: 0, v: 2)
     print("generic", mine(!q), total(!q), (!r).map(|x| x).filter(|x| x > 1).sum(), theirs(!s))
+
+test "what a call through an API gives is a chain's source, though the API's method has a stage's name", "2 15 1"
+  api Tk
+    fun take(?@, n: Int) -> List[Int]
+      List([n, n + n])
+
+  add List[T]: Tk
+
+  sub main()
+    xs = List([1, 2, 3])
+    print(Tk.take(xs, 5).count(), Tk.take(xs, 5).filter(|x| x > 1).sum(), List.take(xs, 1).count())

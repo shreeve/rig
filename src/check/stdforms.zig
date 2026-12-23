@@ -3067,6 +3067,8 @@ fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, given: Giv
 fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []const u8, args: []const Sexp, through: []const u8) Error![]const u8 {
     const a = self.ctx.arena.allocator();
     const plain = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
+    // A String has no `push` but an error that says to `append`.
+    if (value == self.t().string_id and std.mem.eql(u8, method, "push")) return a.print("`{s}`", .{through});
     // A length and a variant's name are read, not called.
     if ((std.mem.eql(u8, method, "len") and ApiCheck.builtinMember(self.ctx, value, method)) or
         (std.mem.eql(u8, method, "text") and (value == self.t().symbol_id or (try CallCheck.findMethod(self, value, method) == null and CallCheck.hasVariantNames(self, value)))))
@@ -3217,6 +3219,10 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
         return try CallCheck.skipCall(self, args);
     }
     if (!try hasName(self, value, method)) return null;
+    if (std.mem.eql(u8, method, "len")) {
+        try self.errAt(callee, "`{s}.len` is no method; `len` is a field: write `{s}.len`", .{ shown, try ViewCheck.plainText(self, CompatCheck.stripSigil(args[0])) });
+        return try CallCheck.skipCall(self, args);
+    }
     for (self.own_calls.items) |id| if (id == call.list.id) return self.t().unknown_id;
     try self.own_calls.append(self.ctx.allocator, call.list.id);
     return self.t().unknown_id;
@@ -4180,8 +4186,9 @@ fn ownsWord(self: *Checker, root: Sexp, word: Sexp, name: []const u8) Error!bool
     if (root.isKind(.@"..")) return false;
     const id = CompatCheck.nodeId(word);
     if (id != 0 and self.own_words.contains(id)) return true;
-    // A module's or a type's function (`par.map(xs, f)`) is no stage.
-    if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return true;
+    // A module's, a type's, or an API's function (`par.map(xs, f)`,
+    // `Tk.take(xs, 1)`) is no stage.
+    if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null or (try apiNamedCallee(self, root)) != null) return true;
     const ty = try synthSource(self, root);
     if (self.isPoison(ty) or !try ownsName(self, sema.unwrapViews(self.ctx, ty), name)) return false;
     if (id != 0) try self.own_words.put(self.ctx.allocator, id, {});

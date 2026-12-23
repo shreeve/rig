@@ -223,12 +223,12 @@ sub main()
   print(Shouter.shout(s), Twicer.twice(n), Loud.shout(t))
 EOF2
 out=$(RIG_STD="$PWD/lib" "$RIG" check calls.rig 2>&1); expect_rc $? 1 "additions called"
-expect_has "$out" "\`s.shout()\` could be a String's own \`shout\` or \`Shouter.shout\`, which \`Shouter\` adds; write \`Shouter.shout(s)\`" "declares"
-expect_has "$out" "\`n.twice()\` could be an Int's own \`twice\` or \`Twicer.twice\`, which \`Twicer\` adds; write \`Twicer.twice(n)\`" "adopts"
-expect_has "$out" "\`!xs.sort2()\` could be a List's own \`sort2\` or \`Sorter.sort2\`, which \`Sorter\` adds; write \`Sorter.sort2(!xs)\`" "List"
-expect_has "$out" "\`!s.clear()\` could be a String's own \`clear\` or \`Clr.clear\`, which \`Clr\` adds; write \`Clr.clear(!s)\`" "built-in default"
-expect_has "$out" "\`t.shout()\` could be a Static's own \`shout\` or \`Loud.shout\`, which \`Loud\` adds; write \`Loud.shout(t)\`" "Static"
-expect_has "$out" "\`t.first_word()\` could be a Static's own \`first_word\` or \`Firsts.first_word\`, which \`Firsts\` adds; write \`Firsts.first_word(t)\`" "Static default"
+expect_has "$out" "\`s.shout()\` could be a String's own \`shout\` or \`Shouter.shout\`, which \`Shouter\` adds; write \`String.shout(s)\` or \`Shouter.shout(s)\`" "declares"
+expect_has "$out" "\`n.twice()\` could be an Int's own \`twice\` or \`Twicer.twice\`, which \`Twicer\` adds; write \`Int.twice(n)\` or \`Twicer.twice(n)\`" "adopts"
+expect_has "$out" "\`!xs.sort2()\` could be a List's own \`sort2\` or \`Sorter.sort2\`, which \`Sorter\` adds; write \`List.sort2(!xs)\` or \`Sorter.sort2(!xs)\`" "List"
+expect_has "$out" "\`!s.clear()\` could be a String's own \`clear\` or \`Clr.clear\`, which \`Clr\` adds; write \`String.clear(!s)\` or \`Clr.clear(!s)\`" "built-in default"
+expect_has "$out" "\`t.shout()\` could be a Static's own \`shout\` or \`Loud.shout\`, which \`Loud\` adds; write \`String.shout(t)\` or \`Loud.shout(t)\`" "Static"
+expect_has "$out" "\`t.first_word()\` could be a Static's own \`first_word\` or \`Firsts.first_word\`, which \`Firsts\` adds; write \`String.first_word(t)\` or \`Firsts.first_word(t)\`" "Static default"
 
 # The prelude's hidden \`use\` is the compiler's: no program names it,
 # for the prelude's objects of methods or for its types.
