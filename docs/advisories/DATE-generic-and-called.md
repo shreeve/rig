@@ -1,0 +1,293 @@
+# Safety advisory: generic code, calls through a type, and closures can keep a view of memory that is no longer valid
+
+**Published:** [GAP: date]. **Affects:** every release tested, Rig 0.3.0
+through 0.7.8. **Fixed in:** 0.7.9. **Severity:** memory safety. An accepted
+program can read memory that is no longer valid, and code with no `raw` can
+change a C program's data.
+
+Tested: every tagged release, 0.3.0, 0.4.0, 0.4.1, 0.5.0, 0.5.1, 0.6.0, and
+0.7.0 through 0.7.8, each built from its tag. Not every form is in every
+release: [Which releases](#which-releases) lists them.
+
+**Some of these are regressions of ours.** 0.7.0, 0.7.2, 0.7.5, and 0.7.8 each
+began to accept unsafe programs that the release before rejected. The one in
+0.7.8 came with our own fix for deferred code.
+
+## What is wrong
+
+A value may hold a view, and what it views must last as long as the value is
+used. In five places the compiler lost track of a view, or did not ask.
+
+The first and the fourth use this code. `S` keeps the view it is given:
+
+```
+api Keeps
+  sub keep(!@, v: ?String) keeps v
+
+  sub show(?@)
+
+obj S: Keeps
+  v: ?String = ""
+
+  sub keep(!@, v: ?String) keeps v
+    @v = v
+
+  sub show(?@)
+    print(@v)
+
+obj Beside[T]
+  a: T
+  v: ?String = ""
+
+fun text() -> String
+  String("a text long enough for the heap, ", 1)
+```
+
+### 1. A generic body whose type argument can hold a view
+
+A generic body was checked once, as if a `T` held no view. Few of the questions
+that only the type argument can answer were asked. Here `S` holds a view of
+`s`, which ends with the function:
+
+```
+fun go[T: Keeps](x: T) -> T
+  s = text()
+  h = Beside(a: <x)
+  !h.a.keep(?s)
+  <h.a                       # returns a view of `s`
+
+sub main()
+  r = go(S())
+  r.show()                   # reads freed memory
+```
+
+The view can also be read by a `drop` body, or after `s` is moved or changed.
+It can go in through a write view that a method of `T` returns, through a
+function value, or as an item of an associated type (`List[M.Item]`).
+
+### 2. A field whose type is an associated type
+
+A type with a field `it: J.Item` was taken to hold no view and to own nothing,
+whatever `Item` is. This needs no generic body:
+
+```
+api Maker
+  type Item
+
+  fun make(?@) -> Item from @
+
+obj M: Maker
+  s: String
+
+  fun make(?@) -> ?String from @
+    ?@s
+
+obj Hold[J: Maker]
+  it: J.Item
+
+fun get() -> Hold[M]
+  m = M(s: String("a text long enough for the heap, ", 1))
+  Hold[M](it: ?m.make())     # returns a view of `m`
+
+sub main()
+  h = get()
+  print(h.it)                # reads freed memory
+```
+
+Where `Item` owns memory, a copy of such a value was accepted too, and leaked.
+
+### 3. A call that is not written as a plain method call
+
+The compiler checks what a method keeps, and what its body needs of a type
+argument, where the method is called. It missed calls spelled other ways:
+
+```
+sub eat(s: String)
+  print(s.len)
+
+sub main()
+  s = String("a text long enough for the heap, ", 1)
+  start: ?String = ""
+  c = *Cell(start)
+  Cell[?String].set(!c, ?s)  # `!c.set(?s)` is rejected
+  eat(<s)
+  print(c.get())             # reads freed memory
+```
+
+- **Through the type:** `Cell[?String].set(!c, ?s)`, the same for a `Signal`,
+  `Map[String, W].update(!m, f)`, the same for a `HashMap`, and `G[S].go(x)` of
+  your own generic type. The first four need no generic code of yours.
+- **Through a shared handle** (`*H[S]`), **or through an API** that the type
+  provides.
+- **By an operator or by `print`,** where the type has its own `print`, `==`,
+  hash, or order.
+- **Through `Iter`:** a `for` loop or a `next` call, in a generic body, on a
+  type with its own `next`.
+
+### 4. A closure that stores a view of its captured value
+
+A value may not hold a view of itself. The compiler checks that where code
+stores one, and missed it in a closure. No generic code is needed:
+
+```
+obj Slot
+  v: ?String
+
+  sub put(!@, v: ?String) keeps v
+    @v = v
+
+obj Pair
+  slot: Slot
+  text: String
+
+sub main()
+  p = Pair(slot: Slot(v: ""), text: String("a text long enough for the heap, ", 1))
+  f = |!p| !p.slot.put(?p.text)
+  f()
+  p.text = String("another text long enough for it, ", 2)
+  print(p.slot.v)            # reads freed memory
+```
+
+In a generic body, a closure can also store a view of another value in a `T`:
+
+```
+fun go[T: Keeps](x: T) -> T
+  s = text()
+  h = <x
+  f = |!h, ?s| !h.keep(?s)
+  f()
+  h                          # returns a view of `s`
+
+sub main()
+  r = go(S())
+  r.show()                   # reads freed memory
+```
+
+### 5. C data without `raw`
+
+`extern name: T` declares a C variable. Rig cannot check it, as it cannot check
+a C function, but only the function's call needed a `raw` block. Code with no
+`raw` could read, change, and view C's data:
+
+```
+extern environ: Int          # C's own pointer to the environment
+
+sub inc(n: !Int)
+  n += 1
+
+sub main()
+  inc(!environ)              # now it points elsewhere
+```
+
+## Which releases
+
+| Form | Accepted by |
+|---|---|
+| 1. Most generic bodies | 0.3.0 through 0.7.8 |
+| 1. The value goes into a `Map` or `HashMap`, and its `drop` body reads the view | **0.7.5** through 0.7.8: a regression (ed968b66a) |
+| 2. A field of an associated type | 0.3.0 through 0.7.8 |
+| 3. Calls through a type, a handle, an API, an operator, or `Iter` | 0.3.0 through 0.7.8 |
+| 4. A closure stores a view of its captured value in that value | **0.7.0** through 0.7.8: a regression (e3b2f1913) |
+| 4. In a generic body, a closure stores a view in a `T` that is a field of a holder | **0.7.2** through 0.7.8: a regression (548470abf) |
+| 4. The same, in a name that is a `T` itself, or in a `List[T]` | 0.3.0 through 0.6.0, and **0.7.2** through 0.7.8: 0.7.0 and 0.7.1 reject it, and 0.7.2 lost that (548470abf) |
+| 4. The same, where the closure is in deferred code | **0.7.8** alone: no earlier release tested accepts it. Our own fix for deferred code in 0.7.8 opened it (0efcc4937) |
+| 5. C data without `raw` | 0.3.0 through 0.7.8 |
+
+Some of the programs did not compile on an early release for another reason,
+such as a method it did not have yet. Those were written again in that
+release's spelling before we counted it.
+
+- **What happens:** the code reads memory that was freed. With the sanitizer
+  on, a read of freed memory stops the program.
+- **Where the sanitizer does not help:** where the memory is not freed, or is
+  not read on that run, it reports nothing. Of 162 generated programs that are
+  regressions, 0.7.8 accepts all, and 116 stopped at a read of freed memory
+  when run. The sanitizer does not report a change to C's data.
+
+## Not affected
+
+- A generic body used only at types that hold no view: numbers, a `String`, a
+  `List[String]`, or an object of such fields.
+- A program that spells its calls as `!c.set(?s)`, declares no field of an
+  associated type, and stores no view in a closure, outside generic code.
+- A program with no `extern name: T`. An `extern` function was always checked.
+
+[GAP: whether std, the examples, bench, and Trig compile unchanged with the final
+fix]
+
+## How to find it in your code
+
+1. Look for generic types and functions used at a type that holds a view: a
+   `?T`, a `?String`, or an object, `List`, or optional of one. In the body,
+   look for a call that keeps a view in a `T`, or in an item of an associated
+   type.
+2. Look for a field whose type is an associated type, `it: J.Item`.
+3. Look for a method called through its type: `Cell[`, `Signal[`, `Map[`, or
+   `HashMap[`, then `].set(` or `].update(`, and the same for your own generic
+   types.
+4. Look for a closure that captures a value by `!` and calls a method that
+   `keeps` its argument.
+5. Look for `extern` with a `:` after the name.
+
+## What to do
+
+Upgrade to 0.7.9. The compiler then rejects every program shown here. For a generic body,
+the error names the type argument and the line in the body.
+
+Until then:
+
+- **Write the types out.** Affected compilers do reject the first example as
+  `fun go(x: S) -> S`, with `h.a` as its last line, and the second with
+  `it: ?String`. They reject the generic closure of part 4 so too, also in
+  deferred code.
+- **Let the type own its text.** Then there is no view to lose:
+
+```
+obj S: Keeps
+  v: String = ""
+
+  sub keep(!@, v: ?String)   # and no `keeps v` in the API
+    @v = String(v)
+```
+
+  Before 0.7.1, a `String` field's default is written `String()`.
+
+- **Or store the view before the generic call,** where the compiler tracks it:
+
+```
+sub main()
+  s = text()
+  x = S()
+  !x.keep(?s)
+  r = go(<x)                 # and no `keep` in `go`
+  r.show()
+```
+
+- **Write a call as a method call,** `!c.set(?s)` and `!m.update(f)`. The
+  compiler then checks it. This does not help inside a generic body.
+- **Do not store a view in a closure.** Call the method directly,
+  `!p.slot.put(?p.text)`, and the compiler rejects it; or let the field own its
+  text.
+- **Use C data only in a `raw` block,** and give other code its value:
+
+```
+extern optind: I32
+
+fun next_index() -> I32
+  raw
+    optind
+```
+
+## How it was found
+
+By checking each generic body against the same body with its types written out,
+and by reading how the compiler checks a call. [GAP: how many generated
+programs 0.7.9 was checked with, and how many of those it accepts were run]
+
+The rule 0.7.9 uses for generic bodies is proved in Lean, for a small model of
+the language. The proof says that the rule is right in that model. It does not
+say that the compiler follows the rule, and it leaves out some of the language,
+such as tasks and write views held in values.
+
+A clean sanitizer run is evidence of successful execution under the
+conditions tested. It is never proof of memory safety.

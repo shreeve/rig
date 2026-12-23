@@ -677,6 +677,35 @@ The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
 
+## A view is tracked in generic code, calls, and closures (0.7.9)
+
+Each kind of program below could read memory that was no longer valid
+([advisory](advisories/DATE-generic-and-called.md)), and is now an error.
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| in `go[T: Keeps](x: T)`: `s = text()`, then `!h.a.keep(?s)` with `h.a` a `T`, used at a type that holds a view | store it before the call, `!x.keep(?s)`, then `go(<x)`; or let the type own its text, `v: String` |
+| `Hold[M](it: ?m.make())` returned from the function that declares `m` | declare `m` where the value is used, or give `M` an `Item` that owns |
+| `Cell[?String].set(!c, ?s)` | a `Cell[String]`, and `!c.set(+s)` |
+| `Map[String, W].update(!m, \|k, w\| w.v = k)`, with `v: ?String` | `v: String`, and `!m.update(\|k, w\| w.v = String(k))` |
+| `f = \|!p\| !p.slot.put(?p.text)` | let the field own its text: `v: String`, and `@v = String(v)` in `put` |
+
+For a generic body, the error names the instance and the line:
+`` `go[S]` breaks a rule in the generic body, where `T = S` can hold a
+view ``. Three more ways out work where the first does not fit:
+
+- keep the view in a field of the holder's own, `!h.ss.push(?s)`, not in
+  the `T`;
+- write the types out, `fun go(x: S)`. The compiler then tracks each view,
+  and accepts the body where it is safe;
+- use the generic at a type that holds no view. Such an instance is
+  accepted as before.
+
+Having the caller pass the view, `go(<x, ?s)`, does not help.
+
+[GAP: the list of safe programs that 0.7.9 newly refuses, and the rewrite of
+each]
+
 ## C data needs `raw` (0.7.9)
 
 A name `extern name: T` declares is C's variable, which Rig cannot check.
