@@ -42,7 +42,7 @@ the `rig` to check with).
 
 - `api Mb: Mk + Mj`, where each declares a `type Item`, means what `M: Mk + Mj` means. A type that provided `Mb` did not build. The same goes for two APIs that each declare a method of one name: an API that builds on both did not build either.
 - `obj X: A + B`, where `B` builds on `A` and `A` declares a `type Item`, builds under every bound. A call of a function bounded by `B + A` that names `M.Item` failed in Zig.
-- A method two APIs declare is checked against both. Under an API that builds on the two, only the first was, and a type that broke the second failed in Zig.
+- A method two APIs declare is checked against both. Under an API that builds on the two, only the first was, and a type that broke the second failed in Zig. Where the two differ so that no one method meets both, the error names both; for a type that provides the two, it said to write what one of them asks for, which broke the other.
 - The error for an `M.Item` that could be either of two names both APIs, with a note at each declaration, and says how to name one.
 - Too many or too few arguments for a generic type of an imported module, `lib.G[Int, Int]`, always give the error that says how many it takes; the compiler could stop with an internal error instead, or call a type argument a compile-time one, as the number of types before it had it.
 - Calling one default of an API, or one method of an addition, no longer asks of the type what the others make. With a default that makes a `Table[Item, 10]`, `a.ok()`, another default, was refused at an `Item` that no slot of a `Table` can hold.

@@ -5187,8 +5187,9 @@ test "apis one name a default the type writes over, `A + B`", "6 6 6 true 6 6"
     v: ?{C} = ?x
     print(x.area(), A.area(x), B.area(x), both(?x), A.area(v), B.area(v))
 
-fail "apis one name a method that meets one API of two, `A + B`", errors: 1, "`X.area` gives `Int`, but `B` declares `area(?@) -> String`; a method meets its API with the same result: write `-> String`"
-  # Each API is checked, whichever is named first.
+fail "apis one name a method that meets one API of two, `A + B`", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # Each API is checked, whichever is named first. The error names both:
+  # what `B` asks for would break `A`.
 
   api A
     fun area(?@) -> Int
@@ -5300,8 +5301,9 @@ test "apis one name a default the type writes over, `B + A`", "6 6 6 true 6 6"
     v: ?{C} = ?x
     print(x.area(), A.area(x), B.area(x), both(?x), A.area(v), B.area(v))
 
-fail "apis one name a method that meets one API of two, `B + A`", errors: 1, "`X.area` gives `Int`, but `B` declares `area(?@) -> String`; a method meets its API with the same result: write `-> String`"
-  # Each API is checked, whichever is named first.
+fail "apis one name a method that meets one API of two, `B + A`", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # Each API is checked, whichever is named first. The error names both:
+  # what `B` asks for would break `A`.
 
   api A
     fun area(?@) -> Int
@@ -5323,6 +5325,104 @@ fail "apis one name a method that meets one API of two, `B + A`", errors: 1, "`X
 
   sub main()
     print(X(n: 1).size())
+
+fail "apis one name a method that meets one API of two, `obj X: A + B`", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  api A
+    fun area(?@) -> Int
+
+  api B
+    fun area(?@) -> String
+
+  obj X: A + B
+    n: Int
+
+    fun area(?@) -> String
+      String("s")
+
+  sub main()
+    print(X(n: 1).n)
+
+fail "apis one name a method that meets one API of two, `obj X: B + A`", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+
+  api A
+    fun area(?@) -> Int
+
+  api B
+    fun area(?@) -> String
+
+  obj X: B + A
+    n: Int
+
+    fun area(?@) -> String
+      String("s")
+
+  sub main()
+    print(X(n: 1).n)
+
+fail "apis one name a method that meets neither of two APIs", errors: 1, "`X.area` is to meet `A`, which declares `area(?@) -> Int`, and `B`, which declares `area(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types"
+  # Neither is what it should write, since the other would still be broken.
+
+  api A
+    fun area(?@) -> Int
+
+  api B
+    fun area(?@) -> String
+
+  api C: B + A
+    fun size(?@) -> Int
+      1
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Bool
+      true
+
+  sub main()
+    print(X(n: 1).n)
+
+fail "apis one name a parameter two APIs name apart", errors: 1, "`X.put` is to meet `A`, which declares `put(?@, a: Int) -> Int`, and `B`, which declares `put(?@, b: Int) -> Int`; only a parameter named `_` meets both"
+
+  api A
+    fun put(?@, a: Int) -> Int
+
+  api B
+    fun put(?@, b: Int) -> Int
+
+  api C: B + A
+    fun size(?@) -> Int
+      1
+
+  obj X: C
+    n: Int
+
+    fun put(?@, a: Int) -> Int
+      a
+
+  sub main()
+    print(X(n: 1).n)
+
+test "apis one name a parameter two APIs name apart, as `_`", "1"
+
+  api A
+    fun put(?@, a: Int) -> Int
+
+  api B
+    fun put(?@, b: Int) -> Int
+
+  api C: B + A
+    fun size(?@) -> Int
+      1
+
+  obj X: C
+    n: Int
+
+    fun put(?@, _: Int) -> Int
+      1
+
+  sub main()
+    print(X(n: 1).n)
 
 fail "apis own associated type matched exactly", "`Count.put` takes `x` as `String`, but `Source` declares `put(!@, x: Item)`"
   # What a provider's methods give an associated type, they give it
