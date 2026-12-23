@@ -83,7 +83,10 @@ host.
   base, pin PR, pin head, or Trig commit is refused, and prints both. When
   only Trig's main has moved, `--trig SHA` goes on with the commit recorded.
   `--afresh` sets the old results aside and runs every gate.
-- **The CPUs and the memory of burst decide how much runs at once.**
+- **The CPUs and the memory of burst decide how much runs at once,** but
+  `all` runs at most 32 views shards, so that `rule-off`, the longest
+  chain, gets its CPUs: this should save about 15 minutes, an estimate
+  from the rehearsal for 0.7.10, which ran 96.
   `RIG_VIEWS_MAX` (the views shards) and `RIG_PROJ_MAX` (a projection
   run's tasks) given to `start` hold it lower, as when `/tmp`, which is
   memory there, fills: a live views shard takes about 0.3 GB of it.
