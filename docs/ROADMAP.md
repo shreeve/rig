@@ -38,11 +38,20 @@ change, so that a program migrates once for each:
   memory-safety holes found in generic code, calls, closures, and C data closed
   ([advisory](advisories/2026-12-23-generic-and-called.md),
   [release notes](releases/v0.7.9.md)).
-- **0.7.10, the last of the language work** (owner, 2026-12-22: all of
-  it finishes in 0.7.x). A bound on one method is being tried; the reference
-  checker's generic abstentions; and the generic loop over a `?` of a
-  value its header makes, where the compiler accepts what CORE rejects
-  (ACCEPTANCE §7, last box). The allocator's settings (item 3) and the
+- **0.7.10, safety, and what a call and a loop mean: done** (owner,
+  2026-12-23). Nine memory-safety holes closed; the
+  [advisory](advisories/2026-12-23-views-of-gone-values.md) has seven
+  parts, two of which cover two holes each. A call that could mean two methods is an
+  error, a type's name reaches every method Rig gives the type, a `for` names
+  its variable, and a `$plain` that a generic body cannot answer is an error
+  ([release notes](releases/v0.7.10.md)).
+- **0.7.11, the last of the language work** (owner, 2026-12-23), before 0.8.0
+  starts. A bound on one method; APIs that share a name; no answer depends on
+  where a type is declared; and the compiler stops where it has not
+  established an answer. Two fixes that 0.7.9's notes promised: `compare_swap`
+  on a `Cell[T]` in a generic body, and a task that can fail given to a generic
+  function as a plain `T`. The reference checker's generic abstentions go on
+  beside it. The allocator's settings (item 3) and the
   dead variables (item 6) need not hold its tag. The debt items were
   named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
   before 0.9's freeze:

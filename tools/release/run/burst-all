@@ -1,4 +1,9 @@
 #!/bin/bash
-# Core, the matrix, views-full: burst-core as the release commit has it, every build cold.
+# Core, the matrix, views-full: burst-core as the release commit has it. Every build is of this release: its rig and
+# rig-oracle share Zig's cache with rule-off's, made new for this commit, and the packs have a store of their own.
 bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
+c=$HOME/cpuq/caches/release-${SHA:0:10}
+mkdir -p "$c/zig" || exit 2
+# 32 views shards at once, not one a CPU: at 96, the corpora of rule-off, the longest chain, and proj took 21.5 minutes, not 3.5.
+export ZIG_LOCAL_CACHE_DIR=$c/zig RIG_GATE_BUILT="bash $D/bin/run/same-rigs $c" RIG_VIEWS_MAX=${RIG_VIEWS_MAX:-32}
 RIG_RELEASE=$SHA RIG_GATE_CACHE= exec bash "$D/bin/burst-core" "$SHA" all

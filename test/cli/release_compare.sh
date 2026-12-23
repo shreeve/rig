@@ -4,18 +4,19 @@
 # rest of the release gates' tests are in release_gates.sh; this half runs
 # beside it, since each check starts Python once or more.
 source "$ROOT/test/cli/_lib.sh"
-unset RIPSAW_ACTIVE RIG_RELEASE
+unset RIPSAW_ACTIVE; no_release
 
 # ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
 off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
 printf '{"id": "a", "src": ""}\n{"id": "b", "src": ""}\n' >c.jsonl
-printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res; : >none
+printf '["a", []]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >base.res; printf '["a", [["2:5", "`k` outlives `y`"]]]\n["b", [["3:1", "`v` outlives `x`"]]]\n' >head.res; head -1 base.res >short.res; printf '["a", []]\n["b", []]\n' >none.res; : >none
 out=$(python3 "$off" corpus c.jsonl base.res base.res none); expect_rc $? 0 "the same verdicts: $out"; expect_has "$out" "  corpus: 2 rows, 0 verdicts differ" "the same verdicts"
 out=$(python3 "$off" corpus c.jsonl base.res head.res none); expect_rc $? 1 "a verdict that differs: $out"
 expect_has "$out" "CHANGED a: OK -> OWN" "a verdict that differs"; expect_has "$out" "base: accepted" "a verdict that differs"; expect_has "$out" 'head: rejected: 2:5 `k` outlives `y`' "a verdict that differs"
 out=$(python3 "$off" corpus c.jsonl base.res short.res none); expect_rc $? 1 "a row with no verdict: $out"
 out=$(python3 "$off" corpus c.jsonl short.res short.res none); expect_rc $? 1 "a row with no verdict on both sides: $out"; expect_has "$out" "1 rows have no verdict on a side" "a row with no verdict on both sides"
-# A row both reject with another class passes only when `changed` lists it with head's whole answer; one that either accepts never does.
+# A row both reject with another class passes only when `changed` lists it with head's whole answer. So does one that the base
+# refused for a MARK and head accepts, with the answer `accepted`; one that the base accepts never does.
 printf '["a", []]\n["b", [["3:1", "keeps it, so it is written `?x`"]]]\n' >mark.res
 # co RC BASE HEAD LINES: ANS in LINES is mark.res's answer.
 co() { local m='3:1 keeps it, so it is written `?x`'; printf "${4//ANS/$m}" >changed; out=$(python3 "$off" corpus c.jsonl $2 $3 changed); expect_rc $? "$1" "corpus, changed '$4': $out"; }
@@ -31,9 +32,36 @@ co 1 base.res mark.res 'b MARK OWN a reason => ANS\n'; expect_has "$out" "CHANGE
 co 1 base.res mark.res 'b OWN MARK a reason => ANS\nz OWN MARK a reason => ANS\n'; expect_has "$out" "STALE LINE, the row did not change so: z" "a row the corpus lacks"
 co 1 base.res base.res 'b OWN MARK a reason => ANS\n'; expect_has "$out" "STALE LINE" "a row that did not change"
 for l in 'a OK OWN' 'a OWN MARK'; do co 1 base.res head.res "$l a reason => 2:5 \`k\` outlives \`y\`\n"; expect_has "$out" "CHANGED a: OK -> OWN" "newly rejected, listed as '$l'"; done
-co 1 head.res base.res 'a OWN OK a reason => ANS\n'; expect_has "$out" "CHANGED a: OWN -> OK" "newly accepted, listed"
+co 1 head.res base.res 'a OWN OK a reason => ANS\n'; expect_has "$out" "CHANGED a: OWN -> OK" "newly accepted, once OWN, listed"
+co 1 mark.res none.res '# none\n'; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, not listed"
+co 0 mark.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "LISTED b: MARK -> OK" "newly accepted, listed"; expect_has "$out" "head: accepted" "newly accepted, listed"
+# Head must accept it, the line must say so and nothing else, and it has a reason.
+for l in 'b MARK OK a reason => ANS' 'b MARK OK a reason => accepted now' 'b MARK OK a reason => rejected: accepted' 'b MARK OK => accepted' 'b MARK OK a reason' 'b OK OK a reason => accepted' 'b OWN OK a reason => accepted' 'b GONE OK a reason => accepted' 'b CRASH OK a reason => accepted'; do
+    co 1 mark.res none.res "$l\n"; expect_has "$out" "BAD LINE" "newly accepted, listed as '$l'"; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, listed as '$l'"
+done
+# A row is MARK as soon as one of its errors is, so one refused for what it views as well, in either order, can't be listed.
+own='["4:1", "`v` outlives `x`"]' mk='["3:1", "keeps it, so it is written `?x`"]'
+for e in "$own, $mk" "$mk, $own" "$mk, $own, $mk"; do
+    printf '["a", []]\n["b", [%s]]\n' "$e" >mixed.res; co 1 mixed.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, refused before for what it views too: $e"
+done
+printf '["a", []]\n["b", [%s, %s]]\n' "$mk" "$mk" >marks.res; co 0 marks.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "LISTED b: MARK -> OK" "newly accepted, two errors before"
+co 1 mark.res none.res 'b MARK OWN a reason => accepted\n'; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, listed as another class"
+# The other way round, the base accepts and head refuses: no line of either form lists it, not even one with head's own answer.
+for l in 'b OK MARK a reason => ANS' 'b OK MARK a reason => accepted' 'b MARK OK a reason => accepted' 'b MARK OK a reason => ANS' 'b OWN MARK a reason => ANS' 'b MARK MARK a reason => ANS'; do
+    co 1 none.res mark.res "$l\n"; expect_has "$out" "CHANGED b: OK -> MARK" "newly rejected, listed as '$l'"; [[ $out != *LISTED\ * ]] || fail 1 "newly rejected, listed as '$l': $out"
+    [[ $l != *" OK MARK "* ]] || expect_has "$out" "BAD LINE" "newly rejected, listed as '$l'"
+done
+# A line whose row no longer differs, was refused otherwise, crashed, has no verdict, is in no corpus, or is of views-full.
+ok='b MARK OK a reason => accepted\n'
+co 1 none.res none.res "$ok"; expect_has "$out" "STALE LINE, the row did not change so: b" "newly accepted, listed, and both accept it"
+co 1 mark.res mark.res "$ok"; expect_has "$out" "STALE LINE, the row did not change so: b" "newly accepted, listed, and both refuse it"
+co 1 base.res none.res "$ok"; expect_has "$out" "CHANGED b: OWN -> OK" "newly accepted, listed, and the base says OWN"
+co 1 mark.res short.res "$ok"; expect_has "$out" "CHANGED b: MARK -> GONE" "newly accepted, listed, and head has no verdict"
+co 1 mark.res none.res "${ok}z MARK OK a reason => accepted\n"; expect_has "$out" "STALE LINE, the row did not change so: z" "newly accepted, a row the corpus lacks"
+co 1 mark.res none.res "$ok$ok"; expect_has "$out" "listed twice" "newly accepted, listed twice"
+co 1 mark.res none.res "views $ok"; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, listed as a program of views-full"
 co 1 base.res short.res 'b OWN GONE a reason => ANS\n'; expect_has "$out" "CHANGED b: OWN -> GONE" "no verdict, listed"
-printf '["a", []]\n["b", [["CRASH", "x"]]]\n' >crash.res; co 1 base.res crash.res 'b OWN CRASH a reason => x\n'; expect_has "$out" "CHANGED b: OWN -> CRASH" "a crash, listed"
+printf '["a", []]\n["b", [["CRASH", "x"]]]\n' >crash.res; co 1 mark.res crash.res "$ok"; expect_has "$out" "CHANGED b: MARK -> CRASH" "newly accepted, listed, and head crashes"; co 1 crash.res none.res "$ok"; expect_has "$out" "CHANGED b: CRASH -> OK" "newly accepted, listed, and the base crashes"; co 1 base.res crash.res 'b OWN CRASH a reason => x\n'; expect_has "$out" "CHANGED b: OWN -> CRASH" "a crash, listed"
 # views-full. vw BASE HEAD GONE FINDINGS...: two trees' programs (each ID=TEXT, or ID, its text its name), the list of those
 # gone, and findings (ARM ID, of class 3, or ARM ID CLASS TEXT; `ARM ID ok` is a program that arm accepts); every program is checked
 # in every arm. The reviewed list is $LIST's lines. It leaves the output in $out and the status in $rc.
@@ -138,6 +166,11 @@ vl 1 "$line" "$new" 'head f:1 ostrict fn'; expect_has "$out" "CHANGED f:1" "list
 for a in base head; do vl 1 "$line" "$new" "$a f:1 ok"; expect_has "$out" "CHANGED f:1 (accepted by $a)" "listed, and $a accepts it"; done
 for c in 0 1 1b 2 run out oracle place zig; do vl 1 "views f:1 - $c a reason => $c OWN: 3: ends
 " "head f:1 $c OWN: 3: ends"; expect_has "$out" "BAD LINE" "class $c, listed"; expect_has "$out" "CHANGED f:1" "class $c, listed"; done
+# The form for a newly accepted row is the corpus's alone.
+for c in 'MARK OK' '3 OK' 'OK 3'; do vl 1 "views f:1 $c a reason => accepted
+" 'base f:1' 'head f:1 ok'; expect_has "$out" "BAD LINE" "views, listed as '$c'"; expect_has "$out" "CHANGED f:1" "views, listed as '$c'"; done
+vl 1 'f:1 MARK OK a reason => accepted
+' 'base f:1' 'head f:1 ok'; expect_has "$out" "CHANGED f:1" "views, listed as a newly accepted corpus row"
 for l in 'views f:1 - 4' 'views f:1 - 4 => 4 OWN: 3: ends' 'views f:1 - 4 a reason' 'views f:1 - 4 a reason => '; do vl 1 "$l
 " "$new"; expect_has "$out" "BAD LINE" "no reason or no answer: '$l'"; done
 vl 1 "$line$line" "$new"; expect_has "$out" "listed twice" "a views line listed twice"

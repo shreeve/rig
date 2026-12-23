@@ -856,6 +856,7 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .not_error => ctx.types.get(ty) != .any_error and !sema.isErrorSet(ctx, ty),
         .error_set => sema.isErrorValue(ctx, ty),
         .not_function => ctx.types.get(ty) != .function,
+        .no_write_view => !sema.nestsWriteView(ctx, ty),
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
