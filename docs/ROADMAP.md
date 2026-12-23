@@ -48,7 +48,9 @@ change, so that a program migrates once for each:
 - **0.7.11, the last of the language work** (owner, 2026-12-23), before 0.8.0
   starts. A bound on one method; APIs that share a name; no answer depends on
   where a type is declared; and the compiler stops where it has not
-  established an answer. The reference checker's generic abstentions go on
+  established an answer. Two fixes that 0.7.9's notes promised: `compare_swap`
+  on a `Cell[T]` in a generic body, and a task that can fail given to a generic
+  function as a plain `T`. The reference checker's generic abstentions go on
   beside it. The allocator's settings (item 3) and the
   dead variables (item 6) need not hold its tag. The debt items were
   named on 2026-12-17 (the seventh on 2026-12-19), each fixed or decided
