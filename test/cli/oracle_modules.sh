@@ -122,8 +122,9 @@ expect_has "$out" " 0 accepted with an instance undecided" "its instances are wr
 
 # A body says some things otherwise at the types written out: a view it
 # returns gets its `?`, plain data has nothing to drop, a method's `from`
-# names no field of its first parameter, and a `!V` at a `?String` has no
-# spelling of its own.
+# names no field of its first parameter, a text given for a compile-time
+# parameter is no type, and a `!V` at a `?String` or a
+# `Bool` has no spelling of its own.
 cat >forms.rig <<'RIG'
 obj Slot[V]
   value: V?
@@ -144,10 +145,17 @@ obj Slots[V: Copy]
     @items[i].value = <v
     <old
 
-  fun edit(!@, i: Int) -> !V from @spare
+  fun edit(!@, i: Int) -> (!V)? from @spare
+    return none if i >= @spare.len
     !@spare[i]
 
+fun has[set: ?String](s: ?String) -> Bool
+  for i in 0..s.len
+    return true if s[i] == set[0]
+  false
+
 sub main()
+  print(has["a,"]("b,"))
   a = Slots[Int?]()
   one: Int? = 1
   print(a.value(0, ?one) == 1)
@@ -155,11 +163,52 @@ sub main()
   print(b.value(0, "a"))
   c = Slots[Int]()
   print(c.value(0, 1))
+  d = Slots[Bool]()
+  print(d.value(0, true))
 RIG
 "$RIG" check forms.rig >check.out 2>&1 || fail 1 "the program of forms: $(cat check.out)"
 out=$("$ORACLE" -v forms.rig 2>&1)
 expect_has "$out" "forms.rig main prod=accept ref=accept" "what its instances are written as"
 expect_has "$out" " 0 accepted with an instance undecided" "none is left open"
+
+# An index into a constant, or into a text written there, is run as any
+# other is: what it takes is gone, and what it writes no view may see.
+cat >constants.rig <<'RIG'
+K: [3]Int = [1, 2, 3]
+
+fun eat(l: List[Int]) -> Int
+  l.len
+
+fun grow(l: !List[Int]) -> Int
+  !l.push(1)
+  0
+
+sub right()
+  l = List([1])
+  print("abc"[l.len], "abc".len, "abc"[1..].len, K[eat(<l)])
+
+sub gone()
+  l = List([1])
+  print(K[eat(<l)], l.len)
+
+sub gone_text()
+  l = List([1])
+  print("abc"[eat(<l)], l.len)
+
+sub viewed()
+  l = List([1])
+  v = ?l[0]
+  print("abc"[grow(!l)])
+  print(v)
+
+sub main()
+  right()
+RIG
+out=$("$ORACLE" -v constants.rig 2>&1)
+expect_has "$out" "constants.rig right prod=accept ref=accept" "indexes that only read"
+expect_has "$out" "constants.rig gone prod=reject ref=reject C1" "an index that takes a name, into a constant"
+expect_has "$out" "constants.rig gone_text prod=reject ref=reject C1" "one into a text"
+expect_has "$out" "constants.rig viewed prod=reject ref=reject C4" "one that writes what a view sees"
 
 # A generic of a std module is not written out: the function that calls it
 # is no accept, and the floor of those decided whole says so.

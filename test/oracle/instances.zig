@@ -112,6 +112,8 @@ pub const Rules = std.EnumSet(Rule);
 pub const Result = struct {
     answers: std.StringHashMapUnmanaged(Answer) = .empty,
     written: u32 = 0,
+    /// The bodies decided at some instance, by their places.
+    reached: std.ArrayList(u32) = .empty,
     /// The instances that can't be written, by reason, one for each call.
     undecided: std.ArrayList([]const u8) = .empty,
     /// Why none of the module's instances could be written: then every
@@ -134,8 +136,9 @@ const Form = struct {
     /// The form with the `?` of each view it keeps written, once the front
     /// end has asked for one (`sayViews`).
     said: ?[]const u8 = null,
-    /// Each `T` that is a read view is written as an object that holds one
-    /// (`write`), as the front end has no `!?String` (`relax`).
+    /// Each `T` that is a read view, or a `Bool`, is written as an object
+    /// that holds one (`write`), as the front end has no `!?String` and
+    /// reads `!x` of a `Bool` as a slip for `not x` (`relax`).
     held: bool = false,
 
     /// Write the `?` the front end's error `d` asks for on the object of a
@@ -189,7 +192,9 @@ const Form = struct {
             return leaveOut(a, &f.not_kept, message["`keeps ".len..]);
         if (std.mem.startsWith(u8, message, "`") and std.mem.find(u8, message, "cannot hold a view of what") != null)
             return leaveOut(a, &f.not_from, message[1..]);
-        if (!f.held and std.mem.startsWith(u8, message, "`!") and std.mem.find(u8, message, "` cannot be written: a `") != null) {
+        if (!f.held and std.mem.startsWith(u8, message, "`!") and
+            (std.mem.find(u8, message, "` cannot be written: a `") != null or std.mem.startsWith(u8, message, "`!` makes a write view; use `not`")))
+        {
             f.held = true;
             return true;
         }
@@ -586,7 +591,7 @@ const Program = struct {
                 if (v.index >= own_params.len) continue;
                 const n = paramName(own_params[v.index], p.m.source) orelse continue;
                 const text = v.text orelse return w.undecided(pos, "a compile-time value the call does not write");
-                try subst.names.append(p.a, .{ .name = n, .text = if (oneWord(text)) text else try p.a.print("({s})", .{text}) });
+                try subst.names.append(p.a, .{ .name = n, .text = if (oneWord(text)) text else try p.a.print("({s})", .{text}), .value = true });
             }
             if (outer != .nil or added) {
                 const ty = recv orelse return w.undecided(pos, "a type the call does not say");
@@ -956,7 +961,8 @@ const Subst = struct {
     at: usize = 0,
 
     /// `views`: the type may hold a view.
-    const Name = struct { name: []const u8, text: []const u8, views: bool = false, plain: bool = false };
+    /// `value`: a compile-time value, not a type.
+    const Name = struct { name: []const u8, text: []const u8, views: bool = false, plain: bool = false, value: bool = false };
 
     fn get(s: *const Subst, name: []const u8) ?[]const u8 {
         if (s.module) |names| return names.get(name);
@@ -1105,7 +1111,7 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
     // one, so in such a form each is written as that object, everywhere.
     var held: std.ArrayList(Subst.Name) = .empty;
     if (form.held) for (form.s.names.items) |n| {
-        if (n.text.len == 0 or n.text[0] != '?') continue;
+        if (!std.mem.startsWith(u8, n.text, "?") and !std.mem.eql(u8, n.text, "Bool")) continue;
         const again = for (held.items) |x| {
             if (std.mem.eql(u8, x.text, n.text)) break true;
         } else false;
@@ -1116,8 +1122,8 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
     };
     for (form.s.names.items, 0..) |given_name, k| {
         var n = given_name;
-        for (held.items) |x| n.text = try std.mem.replaceOwned(u8, a, n.text, x.text, x.name);
-        const simple = for (n.text) |c| {
+        for (held.items) |x| n.text = try withType(a, n.text, x.text, x.name);
+        const simple = n.value or for (n.text) |c| {
             if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '.') break false;
         } else true;
         if (simple) {
@@ -1140,7 +1146,7 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
         const sigil: ?u8 = if (params[0] == '@') 0 else if (params.len > 1 and params[1] == '@') params[0] else null;
         if (sigil) |c| {
             var ty = form.self_ty orelse return null;
-            for (held.items) |x| ty = try std.mem.replaceOwned(u8, a, ty, x.text, x.name);
+            for (held.items) |x| ty = try withType(a, ty, x.text, x.name);
             params = params[if (c == 0) 1 else 2..];
             const mark: []const u8 = switch (c) {
                 '!' => "!",
@@ -1184,6 +1190,26 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
     }
     try rewrite(a, src[head..end], &s, col, &out);
     return out.items;
+}
+
+/// The type `text` with `new` in place of each `old` in it.
+fn withType(a: std.mem.Allocator, text: []const u8, old: []const u8, new: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (std.mem.findPos(u8, text, i, old)) |at| {
+        const end = at + old.len;
+        const within = at > 0 and partOfName(old[0]) and (partOfName(text[at - 1]) or text[at - 1] == '.') or
+            end < text.len and (partOfName(text[end]) or text[end] == '.');
+        try out.appendSlice(a, text[i..at]);
+        try out.appendSlice(a, if (within) old else new);
+        i = end;
+    }
+    try out.appendSlice(a, text[i..]);
+    return out.items;
+}
+
+fn partOfName(c: u8) bool {
+    return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
 /// A clause naming what the declaration's does, `named`, and `given`, less
@@ -1635,6 +1661,7 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
         res.written += 1;
     };
     for (p.copies.items) |c| {
+        if (c.failed == null) try res.reached.append(a, c.decl_pos);
         const why = if (c.failed) |x| x else if (c.refused_as_declared)
             "its body is refused as declared"
         else if (c.known and c.verdict == .reject)

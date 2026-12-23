@@ -3551,7 +3551,10 @@ const Lowerer = struct {
         switch (k) {
             .member, .index => {
                 if (k == .member and try self.constant(e)) return null;
-                if (self.constRooted(e)) return null;
+                if (self.constRooted(e)) {
+                    try self.constIndexes(e);
+                    return null;
+                }
                 const p = try self.place(e) orelse return abstain("an unusual access");
                 return try self.placeValue(p, how, want, e);
             },
@@ -3832,10 +3835,26 @@ const Lowerer = struct {
         };
     }
 
+    /// Run the indexes of `e`, a part of a constant: they are any code.
+    fn constIndexes(self: *Lowerer, e: Sexp) Error!void {
+        if (!e.isKind(.member) and !e.isKind(.index)) return;
+        try self.constIndexes(ir.get(e, .object));
+        if (!e.isKind(.index)) return;
+        const idx = ir.Index.index(e);
+        if (idx.isKind(.@"..")) {
+            _ = try self.valueOpt(ir.get(idx, .left), .read);
+            _ = try self.valueOpt(ir.get(idx, .right), .read);
+        } else _ = try self.eval(idx, .read, null);
+    }
+
     fn constRooted(self: *Lowerer, e: Sexp) bool {
         switch (e) {
             .src => {
-                const sym_id = self.ctx.symbolOf(e) orelse return false;
+                // A text literal is a constant of its own.
+                const sym_id = self.ctx.symbolOf(e) orelse return switch (leafText(e, self.src)[0]) {
+                    '"', '\'' => true,
+                    else => false,
+                };
                 const sym = self.ctx.symbols.items[sym_id];
                 if (self.vars.contains(sym_id)) return false;
                 return sym.kind == .local and sym.scope == sema.module_scope or ctParam(sym);

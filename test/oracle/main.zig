@@ -147,6 +147,8 @@ const Options = struct {
     /// `--inside`: the module's file, and the text read after its own.
     inside: ?[]const u8 = null,
     inside_text: []const u8 = "",
+    /// `--drivers`: the directory of the texts for std's modules.
+    drivers: ?[]const u8 = null,
     allow: ?[]const u8 = null,
     rejects: ?[]const u8 = null,
     coverage: ?[]const u8 = null,
@@ -194,7 +196,7 @@ pub fn main(init: std.process.Init) !u8 {
     while (i < args.len) : (i += 1) {
         const a: []const u8 = args[i];
         const needs_value = std.mem.eql(u8, a, "--list") or std.mem.eql(u8, a, "--allow") or std.mem.eql(u8, a, "--rejects") or
-            std.mem.eql(u8, a, "--coverage") or std.mem.eql(u8, a, "--set") or std.mem.eql(u8, a, "--explain") or std.mem.eql(u8, a, "--inside");
+            std.mem.eql(u8, a, "--coverage") or std.mem.eql(u8, a, "--set") or std.mem.eql(u8, a, "--explain") or std.mem.eql(u8, a, "--inside") or std.mem.eql(u8, a, "--drivers");
         if (needs_value) {
             i += 1;
             if (i >= args.len) return usage(io, "missing value after an option");
@@ -209,7 +211,11 @@ pub fn main(init: std.process.Init) !u8 {
                     };
                     try programs.append(arena, .{ line[0..tab], line[tab + 1 ..] });
                 }
-            } else if (std.mem.eql(u8, a, "--allow")) opts.allow = v else if (std.mem.eql(u8, a, "--rejects")) opts.rejects = v else if (std.mem.eql(u8, a, "--coverage")) opts.coverage = v else if (std.mem.eql(u8, a, "--set")) opts.set = v else if (std.mem.eql(u8, a, "--inside")) {
+            } else if (std.mem.eql(u8, a, "--allow")) opts.allow = v else if (std.mem.eql(u8, a, "--rejects")) opts.rejects = v else if (std.mem.eql(u8, a, "--coverage")) opts.coverage = v else if (std.mem.eql(u8, a, "--set")) opts.set = v else if (std.mem.eql(u8, a, "--drivers")) {
+                const eq = std.mem.findScalar(u8, v, '=') orelse return usage(io, "--drivers needs STD=DIR");
+                instances.std_dir = v[0..eq];
+                opts.drivers = v[eq + 1 ..];
+            } else if (std.mem.eql(u8, a, "--inside")) {
                 const eq = std.mem.findScalar(u8, v, '=') orelse return usage(io, "--inside needs FILE=TEXT");
                 opts.inside = v[0..eq];
                 instances.std_dir = std.fs.path.dirname(v[0..eq]);
@@ -263,7 +269,18 @@ pub fn main(init: std.process.Init) !u8 {
             try out.flush();
             continue;
         }
-        try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &known, &reasons, &unwritten, &incomplete, arena, out, &totals);
+        if (opts.drivers) |dir| {
+            for (try stdFiles(arena, io, prog[1])) |file| {
+                var o = opts;
+                o.inside = file.path;
+                o.inside_text = std.Io.Dir.cwd().readFileAlloc(io, try arena.print("{s}/{s}.rig", .{ dir, file.name }), arena, .limited(16 << 20)) catch |err| switch (err) {
+                    error.FileNotFound => "",
+                    else => |e| return e,
+                };
+                _ = program_arena.reset(.retain_capacity);
+                try checkProgram(program_arena.allocator(), io, prog[0], prog[1], o, &allow, &rejects, &known, &reasons, &unwritten, &incomplete, arena, out, &totals);
+            }
+        } else try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &known, &reasons, &unwritten, &incomplete, arena, out, &totals);
         try out.flush();
     }
 
@@ -477,6 +494,26 @@ fn exportProgram(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []con
     }
 }
 
+const StdFile = struct { name: []const u8, path: []const u8 };
+
+/// The std modules the program at `path` uses, each by its name and the
+/// file a text read inside it follows: its own, or its directory's last.
+fn stdFiles(a: std.mem.Allocator, io: std.Io, path: []const u8) ![]const StdFile {
+    var graph = modules.ModuleGraph.init(a, io);
+    graph.std_dir = instances.std_dir;
+    graph.loadRoot(path) catch return error.CannotLoad;
+    var out: std.ArrayList(StdFile) = .empty;
+    for (graph.modules.items) |m| if (m.is_std) {
+        try out.append(a, .{ .name = std.mem.cutPrefix(u8, m.name, "std.") orelse m.name, .path = fileOf(m) });
+    };
+    return out.items;
+}
+
+/// The file a text read inside module `m` follows.
+fn fileOf(m: modules.Module) []const u8 {
+    return if (m.parts.len > 0) m.parts[m.parts.len - 1].path else m.display;
+}
+
 fn checkProgram(
     a: std.mem.Allocator,
     io: std.Io,
@@ -511,7 +548,7 @@ fn checkProgram(
     // The generic bodies a call may run, in any module of the program.
     lower.setProgram(a, graph.modules.items);
     if (opts.inside) |file| for (graph.modules.items) |m| {
-        if (std.mem.eql(u8, m.display, file)) break;
+        if (std.mem.eql(u8, fileOf(m), file)) break;
     } else {
         try out.print("FAIL {s}: uses no module `{s}`, so nothing is judged\n", .{ name, file });
         totals.failures += 1;
@@ -520,7 +557,7 @@ fn checkProgram(
     for (graph.modules.items) |m| own += @intFromBool(!m.is_std);
     const all: ?std.AutoHashMapUnmanaged(modules.ModuleId, instances.Result) = if (own > 1 and opts.inside == null and !opts.std_bodies) try instances.checkAll(a, io, name, path, known, graph.modules.items) else null;
     for (graph.modules.items) |*m| {
-        if (if (opts.inside) |file| !std.mem.eql(u8, m.display, file) else m.is_std != opts.std_bodies) continue;
+        if (if (opts.inside) |file| !std.mem.eql(u8, fileOf(m.*), file) else m.is_std != opts.std_bodies) continue;
         if (m.ir == .nil) {
             totals.unparsed += 1;
             continue;
@@ -538,6 +575,16 @@ fn checkProgram(
                 if (opts.stats) try tally(keep, unwritten, why);
             }
         }
+        // A generic no driver reaches is one that no instance of is judged.
+        if (opts.drivers != null) for (units.items) |unit| if (isGeneric(unit)) {
+            const span = m.parser.span(unit.decl);
+            const reached = if (written) |w| for (w.reached.items) |pos| {
+                if (pos >= span.start and pos < span.end) break true;
+            } else false else false;
+            if (reached) continue;
+            try out.print("FAIL {s} {s}.{s}: a generic no driver reaches, so no instance of it is judged\n", .{ name, m.name, unit.name });
+            totals.failures += 1;
+        };
         try checkStated(a, m, units.items, name, written, out, totals);
         for (units.items) |unit| {
             totals.functions += 1;
