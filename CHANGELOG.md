@@ -75,6 +75,7 @@ The summary is in [docs/releases/v0.7.10.md](docs/releases/v0.7.10.md).
 - A generic object that holds only views of its `T`, as `vs: List[?T]`, may be declared before the `T`; it was refused with "`k` is dropped before `v`, whose `drop` body could still read it through this view".
 - `(v if c else w)?` hands on the place it names, as `v?` does, where the value owns something; it was "can't be copied out by `return`: write `<v` to move it".
 - Calls through a type's name that `rig check` accepted and Zig stopped: `M.update(!m, f)` with `type M = Map[String, Int]`, `Task[Int!].cancel(<t)`, and `Tasks[Int!].wait_first(<ts)`.
+- The error of a generic body that copies, clones, or keeps an `M.Item` no longer says to write a bound that the program cannot write. Where two bounds of `M` each name an `Item`, and where the bound is a method's own (`fun Bg[M: Mk].copy`), `[M.Item: Copy]` is itself an error. It says there to move the value (`<a`), and gives the header to write, `obj Bg[M: Mk, M.Item: Copy]`, or the bounds a body that needs one of the two can have.
 
 ## v0.7.9 (2026-12-23)
 
