@@ -411,7 +411,7 @@ fn objectFieldsBlock(ctx: *const SemContext, ty: TypeId, sym: sema.SymbolId, sha
 /// in whichever module declares them.
 const Scan = struct {
     a: std.mem.Allocator,
-    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool }, void) = .empty,
+    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool, bool }, void) = .empty,
     unsupported: ?[]const u8 = null,
     drop_body: bool = false,
     /// A task or a set of tasks it holds, not through a view or handle.
@@ -422,9 +422,12 @@ const Scan = struct {
     under_weak: bool = false,
     /// Walking what a read view or a handle reaches, which is only read.
     read_only: bool = false,
+    /// Walking what a view reaches, which dropping the view never drops
+    /// (Core s6): only a drop body its holder's own drop runs uses views.
+    under_view: bool = false,
 
     fn walk(self: *Scan, ctx: *const SemContext, ty: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
-        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only });
+        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only, self.under_view });
         if (gop.found_existing) return;
         switch (ctx.types.get(ty)) {
             .invalid, .unknown => self.mark("a type with an error"),
@@ -466,20 +469,31 @@ const Scan = struct {
             // or a handle reaches could only be read, which the oracle
             // does not model.
             .write_view => |inner| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
                 if (self.read_only) self.mark("a write view seen through a read view or a handle");
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .read_view => |inner| {
                 const saved = self.read_only;
+                const saved_view = self.under_view;
                 self.read_only = true;
+                self.under_view = true;
                 defer self.read_only = saved;
+                defer self.under_view = saved_view;
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .optional, .range => |inner| try self.walk(ctx, inner, depth + 1, in_generic),
             .fallible => |inner| try self.walk(ctx, inner.ok, depth + 1, in_generic),
             // Several results are held together, as an object's fields.
             .results => |parts| for (parts) |part| try self.walk(ctx, part, depth + 1, in_generic),
-            .slice => |s| try self.walk(ctx, s.elem, depth + 1, in_generic),
+            .slice => |s| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
+                try self.walk(ctx, s.elem, depth + 1, in_generic);
+            },
             .array => |arr| try self.walk(ctx, arr.elem, depth + 1, in_generic),
             .nominal => |in| if (ctx.owns(in)) try self.fields(ctx, in.sym, depth, in_generic) else {
                 const foreign = ctx.foreign_semas.get(in.module_id) orelse return self.mark("an unknown module's type");
@@ -542,7 +556,7 @@ const Scan = struct {
             return self.mark("an imported generic type");
         }
         for (sym.fields orelse &.{}) |*f| {
-            if (f.is_drop_method and !self.under_weak) self.drop_body = true;
+            if (f.is_drop_method and !self.under_weak and !self.under_view) self.drop_body = true;
             for (sema.dataFields(f)) |d| try self.walk(ctx, d.ty, depth + 1, in_generic);
         }
     }

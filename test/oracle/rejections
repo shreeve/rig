@@ -6997,4 +6997,8 @@ test/reject/probes/seam3-holder-stack.rig main
 test/reject/std/hint_opaque_takes_an_owned_value_by_move.rig main
 test/reject/ownership/generic_again_place_add_list_K.rig main
 test/reject/ownership/generic_again_place_object_add_K.rig main
+test/reject/ownership/generic_again_views_and_owned.rig main
+test/reject/ownership/a_value_whose_drop_reaches_a_`drop`_body,_declared_before_what_it_views.rig own_body
+test/reject/ownership/a_value_whose_drop_reaches_a_`drop`_body,_declared_before_what_it_views.rig holds_own
+test/reject/ownership/a_value_whose_drop_reaches_a_`drop`_body,_declared_before_what_it_views.rig handle
 test/reject/ownership/generic_reach_through_a_bound,_and_on.rig main

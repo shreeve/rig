@@ -2756,3 +2756,78 @@ fail "generic again views and owned", "`go[K]` breaks a rule in the generic body
     two(K(v: "d"))
     swapped(K(v: "e"))
     item(?RK())
+
+test "a List of views declared before a value with a `drop` body", '''
+  1
+  k a
+  1
+  k b
+'''
+  # Dropping a List of views frees the List and drops nothing its views
+  # reach, so it may be declared before what they view (CORE §6).
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("k", @v)
+
+  obj Views
+    vs: List[?K]
+
+  sub plain(t: K)
+    h = Views(vs: List())
+    x = <t
+    !h.vs.push(?x)
+    print(h.vs.len)
+
+  sub bare(t: K)
+    h: List[?K] = List()
+    x = <t
+    !h.push(?x)
+    print(h.len)
+
+  sub main()
+    plain(K(v: "a"))
+    bare(K(v: "b"))
+
+fail "a value whose drop reaches a `drop` body, declared before what it views", "24:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "29:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "34:17: `x` is dropped before `l`, whose `drop` body could still read it through this view", errors: 3
+  # The body is the value's own, an element's it owns, or behind a handle,
+  # whose last count drops it.
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("k", @v)
+
+  obj Log
+    at: ?K
+
+    drop(!@)
+      print("log", @at.v)
+
+  obj Own
+    ks: List[K]
+
+  obj Shared
+    k: *K
+
+  sub own_body(t: K, u: K)
+    h = Log(at: ?u)
+    x = <t
+    h.at = ?x
+
+  sub holds_own(s: String)
+    h = Own(ks: List())
+    x = +s
+    !h.ks.push(K(v: ?x))
+
+  sub handle(s: String)
+    l: List[*K] = List()
+    x = +s
+    !l.push(*K(v: ?x))
+    print(l.len)
+
+  sub main()
+    own_body(K(v: "a"), K(v: "b"))
+    holds_own(String("c"))
+    handle(String("d"))
