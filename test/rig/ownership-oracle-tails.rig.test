@@ -297,7 +297,7 @@ test "oracle tail of what a function returns, before `?`", "drop 2\nlast gives 1
         show("closure", closure(d, n))
         print("end")
 
-fail "oracle tail of what a function returns, before `?`, read by a defer or kept", "29:3: `v` owns an `R?`, which can't be copied out by `return`", "34:4: `v` owns", "34:16: `w` owns", "38:15: use of `v` after move", "44:4: use of `v` after move", "48:8: `v` owns an `R?`, which can't be copied by `=`", "54:12: `v` owns an `R?`, which can't be copied out by `break`", "58:9: `give` takes ownership of an `R?`, and `v` can't be copied", "62:18: `v` is captured by the closure", errors: 9
+fail "oracle tail of what a function returns, before `?`, read by a defer or kept", "29:3: `v` owns an `R?`, which can't be copied out by `return`: write `(<v)` to move it", "34:4: `v` owns", "34:16: `w` owns", "38:15: use of `v` after move", "44:4: use of `v` after move", "48:8: `v` owns an `R?`, which can't be copied by `=`", "54:12: `v` owns an `R?`, which can't be copied out by `break`", "58:9: `give` takes ownership of an `R?`, and `v` can't be copied", "62:18: `v` is captured by the closure", errors: 9
   # What the function returns leaves for good; what still reads it, or
   # keeps it, is an error, as without the `?`.
   #

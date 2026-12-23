@@ -6680,6 +6680,14 @@ test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig kept
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig outer
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig own
 test/reject/ownership/oracle_tail_of_a_name_declared_outside_the_branch.rig param
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig bare
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig bound
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig captured
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig fallback
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig left
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig moved
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig passed
+test/reject/ownership/oracle_tail_of_what_a_function_returns,_before_`?`,_read_by_a_defer_or_kept.rig read_later
 test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig blocked
 test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig changed
 test/reject/ownership/oracle_store_of_a_view_of_plain_data_in_a_Map.rig generic
