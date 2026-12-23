@@ -3949,3 +3949,55 @@ fail "generic instance with a method whose signature stacks two holdings", "11:7
   sub main()
     a = Bg(g: *String("a text long enough for the heap"))
     print(a.g)
+
+fail "another module's type parameter in a hint", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+  # A hint names the type parameter as the module that declares it
+  # does, not by what has the same number in this one.
+
+  use lib
+
+  sub main()
+    n = 5
+    w: lib.Wrap[U8] = lib.Wrap.make(n)
+    print(w.v)
+
+  file "lib.rig"
+    pub obj Wrap[Elem]
+      pub v: Elem
+
+      pub fun make(v: Elem) -> Self
+        Wrap(v: <v)
+
+fail "another module's type parameter in a hint, past the end of this module's names", "8:21: type mismatch: expected `lib.Wrap[U8]`, got `lib.Wrap[Int]`; `lib.Wrap.make` takes `Elem = Int` from argument 1; to pass `U8` on to it, name the type: `lib.Wrap[U8].make(...)`"
+  # The other module declares more than this one: its parameter's number
+  # is none of this module's.
+
+  use lib
+
+  sub main()
+    n = 5
+    w: lib.Wrap[U8] = lib.Wrap.make(n)
+    print(w.v)
+
+  file "lib.rig"
+    pub obj Wide[A, B, C, D, E, F, G, H]
+      a: A
+      b: B
+      c: C
+      d: D
+      e: E
+      f: F
+      g: G
+      h: H
+
+    pub obj Wrap[Elem]
+      pub v: Elem
+
+      pub fun make(v: Elem) -> Self
+        Wrap(v: <v)
+
+fail "a Map's type parameter in a hint", "3:17: type mismatch: expected `!Map[Int, Int]`, got `Map[Int, Int]`", "3:6: type mismatch: expected `Bool`, got `Int?`; `Map.remove` takes `V = Int` from argument 1; to pass `Bool` on to it, name the type: `Map[Int, Bool].remove(...)`"
+  sub main()
+    s = Map[Int, Int]()
+    if Map.remove(<s, 2)
+      print("yes")
