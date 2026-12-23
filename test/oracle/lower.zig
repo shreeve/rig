@@ -722,6 +722,10 @@ const Lowerer = struct {
         }
         if (kind == .fun) if (ir.get(decl, .name) == .src) {
             self.f.from = declaredFrom(self.ctx, ir.get(decl, .name).src.pos);
+            // The body is held to the clause as declared.
+            if (self.f.from) |*from| for (unit.from_too) |n| {
+                from.* |= namedParams(ir.get(decl, .params), n, self.src);
+            };
             self.ret_ty = self.declaredReturn(ir.get(decl, .name));
         };
         if ((kind == .fun or kind == .sub) and ir.get(decl, .name) == .src) {
@@ -2427,6 +2431,61 @@ const Lowerer = struct {
         return null;
     }
 
+    /// Whether match `e` tests only the tag, or plain fields, of a generic
+    /// type's value at a view its header makes over a temporary. INTERNALS
+    /// ("Header subjects") allows that test once the temporary is dropped;
+    /// Core s5, which the oracle keeps to, does not say so. A value of any
+    /// other type is refused there (C5).
+    fn testsGoneView(self: *Lowerer, e: Sexp) Error!bool {
+        const subject_ = ir.Match.subject(e);
+        if (!subject_.isKind(.call) or sema.firstStmtTemp(self.ctx, subject_) == null) return false;
+        const ty = try self.typeOf(subject_);
+        if (self.ctx.types.get(ty) != .parameterized_nominal or !(try self.kinds.of(ty)).holds_views) return false;
+        for (ir.Match.arms(e)) |arm| if (!self.patternOwn(ir.Arm.pattern(arm), ty)) return false;
+        return true;
+    }
+
+    fn patternOwn(self: *Lowerer, pattern: Sexp, ty: TypeId) bool {
+        if (pattern == .src) return !self.bindsName(pattern);
+        switch (pattern.kind() orelse return false) {
+            .enum_lit => return true,
+            .alt_pattern => {
+                for (ir.AltPattern.alts(pattern)) |alt| if (!self.patternOwn(alt, ty)) return false;
+                return true;
+            },
+            .variant_pattern => {
+                for (self.ctx.payloadBindings(pattern) orelse &.{}) |b| if (b == .src and self.bindsName(b)) return false;
+                for (self.ctx.payloadValues(pattern) orelse &.{}, 0..) |v, i| {
+                    if (v == .nil) continue;
+                    const field = self.payloadOf(ty, pattern, i) orelse return false;
+                    if (!self.heldAsValue(field)) return false;
+                }
+                return true;
+            },
+            else => return false,
+        }
+    }
+
+    /// Whether comparing a field of `ty` reads the field alone: a number,
+    /// `Bool`, or an enum without payloads, or a read view of one, which
+    /// holds its value.
+    fn heldAsValue(self: *Lowerer, ty: TypeId) bool {
+        var t = ty;
+        while (true) switch (self.ctx.types.get(t)) {
+            .optional, .read_view => |inner| t = inner,
+            .int, .float, .bool => return true,
+            .nominal => {
+                const d = sema.nominalDecl(self.ctx, t) orelse return false;
+                for (d.symbol().fields orelse return false) |*f| {
+                    if (f.is_method) continue;
+                    if (!f.is_variant or sema.dataFields(f).len > 0) return false;
+                }
+                return true;
+            },
+            else => return false,
+        };
+    }
+
     /// A `match`, as a statement (`j` null) or a value stored in `j`.
     /// The subject is a header held in a hidden var; each arm tests it,
     /// binds its payloads (owned when the subject is, views of it
@@ -2440,6 +2499,7 @@ const Lowerer = struct {
         self.tail_floor = null;
         defer self.tail_floor = floor;
         try self.pushRegion();
+        if (try self.testsGoneView(e)) return abstain("match on the tag of a gone view");
         const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
         try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = null, .depth = self.regions.items.len, .value = j });
@@ -3589,7 +3649,7 @@ const Lowerer = struct {
                 try self.emit(.{ .pos = pos, .what = .make, .reads = try self.pair(n, v), .def = t });
                 return t;
             },
-            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@">>", .@".." => {
+            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@".." => {
                 // An operand is read as its value (SPEC §7).
                 const l = try self.readOpt(ir.get(e, .left));
                 const r = try self.readOpt(ir.get(e, .right));
@@ -3740,7 +3800,8 @@ const Lowerer = struct {
             .src => {
                 const sym_id = self.ctx.symbolOf(e) orelse return false;
                 const sym = self.ctx.symbols.items[sym_id];
-                return sym.kind == .local and sym.scope == sema.module_scope and !self.vars.contains(sym_id);
+                if (self.vars.contains(sym_id)) return false;
+                return sym.kind == .local and sym.scope == sema.module_scope or ctParam(sym);
             },
             .list => {
                 const k = e.kind() orelse return false;
@@ -3765,6 +3826,9 @@ const Lowerer = struct {
         // A module's constant lives for the whole program (Core s7).
         const v = self.vars.get(sym_id) orelse {
             if (sym.scope == sema.module_scope) return null;
+            // A compile-time parameter (`set: ?String` in brackets) is what
+            // each instance writes there, a constant.
+            if (ctParam(sym)) return null;
             return abstain("a name the lowering did not bind");
         };
         const p = self.rootPlace(v);
@@ -4772,7 +4836,8 @@ const Lowerer = struct {
             .src => {
                 const sym_id = self.ctx.symbolOf(e) orelse return false;
                 const sym = self.ctx.symbols.items[sym_id];
-                return sym.kind == .local and sym.scope == sema.module_scope and !self.vars.contains(sym_id);
+                if (self.vars.contains(sym_id)) return false;
+                return sym.kind == .local and sym.scope == sema.module_scope or ctParam(sym);
             },
             .list => {
                 const k = e.kind() orelse return false;
@@ -4927,7 +4992,9 @@ const Lowerer = struct {
                 // A conversion, `Int(x)`, reads its argument.
                 all_read = true;
             } else if (sym) |s| switch (s.kind) {
-                .function => {
+                // One written in Zig has no body to check: its signature
+                // is its contract, clauses and all.
+                .function, .@"extern" => {
                     const ft = self.ctx.types.get(s.ty);
                     if (ft != .function) return abstain("an unusual callee");
                     shapes = try self.shapesOf(self.ctx, ft.function.params);
@@ -4936,10 +5003,6 @@ const Lowerer = struct {
                     const at = if (home != self.ctx) home.symbols.items[s.from.sym].decl_pos else s.decl_pos;
                     sig = .{ .ctx = self.ctx, .f = ft.function, .from = declaredFrom(home, at), .keeps = declaredKeeps(home, at) orelse 0 };
                 },
-                // Only integers, floats and `Bool` cross the C boundary
-                // (SPEC §15): its arguments are read, and its result is
-                // plain.
-                .@"extern" => all_read = true,
                 .nominal_type, .generic_type, .type_alias => {
                     is_ctor = true;
                     // An actor's value is a shared home too (SPEC "Actors").
@@ -4983,8 +5046,15 @@ const Lowerer = struct {
             const obj = ir.Member.object(callee);
             const obj_sym: ?sema.Symbol = if (obj == .src) if (self.ctx.symbolOf(obj)) |id| self.ctx.symbols.items[id] else null else null;
             // `Simd[T, n].splat(x)` is a function of a vector type.
-            const splat = if (self.ctx.elemCallOf(callee)) |ec| ec.op == .splat else false;
-            const static = splat or if (obj_sym) |os| switch (os.kind) {
+            // So is `U64.wrap(x)` of an integer's, named by no symbol.
+            const splat = if (self.ctx.elemCallOf(callee)) |ec| ec.op == .splat or (ec.op.isTypeFn() and self.ctx.typeOf(obj) == null) else false;
+            // `Bag[String].first(?b)`: a function of a generic type's
+            // instance.
+            const inst: ?TypeId = if (self.ctx.instanceOf(obj)) |x| switch (x) {
+                .type => |t| t,
+                .function => null,
+            } else null;
+            const static = splat or inst != null or if (obj_sym) |os| switch (os.kind) {
                 .module, .nominal_type, .type_alias, .generic_type, .api => true,
                 else => false,
             } else obj.isKind(.member) and self.ctx.typeOf(obj) == null;
@@ -5007,6 +5077,13 @@ const Lowerer = struct {
                     // A generic function's callee has its instance's
                     // signature; only a plain one says what it was declared.
                     if (ft.?.function.ct_params.len == 0) sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = self.staticFrom(callee), .keeps = self.staticKeeps(callee) };
+                    if (inst) |t| if (try self.instanceFn(e, callee, t)) |fp| {
+                        if (fp.builtin) {
+                            const st = try self.a.alloc(bool, ps.len);
+                            for (st, 0..) |*x, i| x.* = i < fp.full.params.len and fp.ctx.types.get(fp.full.params[i]) == .type_var;
+                            if (!cell_store) stored = st;
+                        } else sig = .{ .ctx = fp.ctx, .f = fp.full, .from = declaredFrom(fp.home orelse fp.ctx, fp.decl_pos), .keeps = declaredKeeps(fp.home orelse fp.ctx, fp.decl_pos) orelse 0 };
+                    };
                     // `Shape.area(c)`: the API's declaration says what it
                     // keeps and views, read from the call's dispatch.
                     if (self.apiMethodOf(e)) |am| sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0 };
@@ -5033,6 +5110,8 @@ const Lowerer = struct {
                     // keep (Core s7).
                     if (fp.type_param) {
                         sig = .{ .ctx = fp.ctx, .f = fp.full, .receiver = true };
+                    } else if (self.tableSig(recv_ty, fp, leafText(ir.Member.name(callee), self.src))) |ts| {
+                        sig = ts;
                     } else if (!fp.builtin) sig = .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = declaredFrom(fp.home orelse fp.ctx, fp.decl_pos), .keeps = declaredKeeps(fp.home orelse fp.ctx, fp.decl_pos) orelse 0, .paths = try declaredPaths(self.a, fp.home orelse fp.ctx, fp.decl_pos) };
                     // A built-in generic's `T` parameter stores what it is
                     // given (`push`, `insert`, a Cell's `set`), and a send
@@ -6187,7 +6266,10 @@ const Lowerer = struct {
             owners = true;
         }
         if (!owners and !own_params) return;
-        const callee = self.calleeDecl(e) orelse return abstain("a generic instance at an owner of an unusual callee");
+        const callee = self.calleeDecl(e) orelse {
+            if (self.externCallee(e)) return;
+            return abstain("a generic instance at an owner of an unusual callee");
+        };
         // A call in code `$plain` narrowed, at narrowed parameters, runs
         // only in instances where they are plain data.
         if (own_params and !try self.argsNarrowed(type_args)) try self.t_calls.append(self.a, callee);
@@ -6411,6 +6493,75 @@ const Lowerer = struct {
         }
     }
 
+    /// Whether a call's callee is a function written in Zig (`extern
+    /// zig`), which has no body here: its signature is its contract.
+    fn externCallee(self: *Lowerer, e: Sexp) bool {
+        const callee = self.ctx.calleeOf(e);
+        const m, const pos = if (callee == .src) blk: {
+            const sym = self.ctx.symbols.items[self.ctx.symbolOf(callee) orelse return false];
+            if (!sema.isAlias(sym)) break :blk .{ self.module orelse return false, sym.decl_pos };
+            const fm = moduleById(sym.from.module_id) orelse return false;
+            break :blk .{ fm, fm.sema.symbols.items[sym.from.sym].decl_pos };
+        } else blk: {
+            if (!callee.isKind(.member) or ir.Member.object(callee) != .src) return false;
+            const mid = self.ctx.module_refs.get(self.ctx.symbolOf(ir.Member.object(callee)) orelse return false) orelse return false;
+            const fm = moduleById(mid) orelse return false;
+            const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(ir.Member.name(callee), self.src)) orelse return false;
+            break :blk .{ fm, fm.sema.symbols.items[id].decl_pos };
+        };
+        const d = findFun(m.ir, pos) orelse return false;
+        return d.isKind(.extern_fun) or d.isKind(.extern_sub);
+    }
+
+    /// The body of the method a call's callee names: of a value, or of a
+    /// type by its name (`Bag.first(?b)`, a prelude method's hidden owner);
+    /// null for the compiler's own, and for one an API's name reaches.
+    fn methodDecl(self: *Lowerer, e: Sexp, callee: Sexp) ?Callee {
+        if (self.ctx.dispatchOf(e)) |d| if (d.viaApi()) return null;
+        const obj = ir.Member.object(callee);
+        const name = leafText(ir.Member.name(callee), self.src);
+        const ctx, const fields = if (obj.isKind(.member) and self.ctx.typeOf(obj) == null) blk: {
+            if (ir.Member.object(obj) != .src) return null;
+            const mid = self.ctx.module_refs.get(self.ctx.symbolOf(ir.Member.object(obj)) orelse return null) orelse return null;
+            const fm = moduleById(mid) orelse return null;
+            const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(ir.Member.name(obj), self.src)) orelse return null;
+            break :blk .{ @as(*const sema.SemContext, fm.sema), fm.sema.symbols.items[id].fields orelse return null };
+        } else blk: {
+            if (self.ctx.typeOf(obj) == null and self.ctx.instanceOf(obj) == null) {
+                const id = self.ctx.symbolOf(obj) orelse return null;
+                break :blk .{ self.ctx, self.ctx.symbols.items[id].fields orelse return null };
+            }
+            const ty = if (self.ctx.instanceOf(obj)) |x| switch (x) {
+                .type => |t| t,
+                .function => return null,
+            } else sema.unwrapViews(self.ctx, self.ctx.typeOf(obj).?);
+            const d = sema.nominalDecl(self.ctx, ty) orelse return null;
+            break :blk .{ homeOf(d.ctx, d.symbol()), d.symbol().fields orelse return null };
+        };
+        const pos = for (fields) |f| {
+            if (f.is_method and !f.is_drop_method and std.mem.eql(u8, f.name, name)) break f.decl_pos;
+        } else return null;
+        const m = for (program_modules) |*m| {
+            if (m.sema == ctx) break m;
+        } else return null;
+        if (m.ir == .nil or pos == sema.builtin_decl_pos) return null;
+        for (ir.Module.decls(m.ir)) |d0| {
+            const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+            switch (d.kind() orelse continue) {
+                .@"struct", .@"enum", .generic_struct, .generic_enum => {},
+                else => continue,
+            }
+            for (ir.rest(d, .members)) |c0| {
+                const c = if (c0.isKind(.@"pub")) ir.Pub.decl(c0) else c0;
+                if (!c.isKind(.fun) and !c.isKind(.sub)) continue;
+                const n = ir.get(c, .name);
+                if (n != .src or n.src.pos != pos or ir.get(c, .body) == .nil) continue;
+                return .{ .module = m, .decl = c, .owner = if (d.isKind(.generic_struct) or d.isKind(.generic_enum)) d else .nil };
+            }
+        }
+        return null;
+    }
+
     /// The declaration a call's callee names: a function of this module,
     /// or of a module it uses.
     fn calleeDecl(self: *Lowerer, e: Sexp) ?Callee {
@@ -6429,9 +6580,8 @@ const Lowerer = struct {
         }
         if (!callee.isKind(.member)) return null;
         const obj = ir.Member.object(callee);
-        if (obj != .src) return null;
-        const obj_sym = self.ctx.symbolOf(obj) orelse return null;
-        const mid = self.ctx.module_refs.get(obj_sym) orelse return null;
+        const obj_sym = if (obj == .src) self.ctx.symbolOf(obj) else null;
+        const mid = self.ctx.module_refs.get(obj_sym orelse return self.methodDecl(e, callee)) orelse return self.methodDecl(e, callee);
         const fm = moduleById(mid) orelse return null;
         return findDecl(fm, leafText(ir.Member.name(callee), self.src), null);
     }
@@ -6679,6 +6829,57 @@ const Lowerer = struct {
         return abstain("a method reached through a handle");
     }
 
+    /// The function of generic type instance `ty` the call `e` names
+    /// through it (`Bag[String].first(?b)`): the type is checked as a
+    /// method's receiver is, and its declaration says what the function
+    /// takes, keeps and views. Null for one without a declaration.
+    fn instanceFn(self: *Lowerer, e: Sexp, callee: Sexp, ty: TypeId) Error!?MethodParams {
+        const name = leafText(ir.Member.name(callee), self.src);
+        self.plainInstance(ty) catch |err| {
+            if (err == error.Abstain) if (try self.viewMethod(ty, name)) |c| try self.viewInstance(e, c);
+            return err;
+        };
+        if (self.deferred != null) if (try self.viewMethod(ty, name)) |c| try self.viewInstance(e, c);
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        for (decl.symbol().fields orelse &.{}) |f| {
+            if (!f.is_method or f.is_drop_method or !std.mem.eql(u8, f.name, name)) continue;
+            const ft = decl.ctx.types.get(f.ty);
+            if (ft != .function) return abstain("an unusual method");
+            const fp: MethodParams = .{ .ctx = decl.ctx, .params = ft.function.params, .full = ft.function, .builtin = decl.symbol().decl_pos == sema.builtin_decl_pos, .decl_pos = f.decl_pos, .home = homeOf(decl.ctx, decl.symbol()) };
+            if (f.self_mode != .none) try self.entryViews(callee, ty, fp);
+            return fp;
+        }
+        return null;
+    }
+
+    /// What a method of a table behind a Map, Set, HashMap or HashSet
+    /// keeps of its arguments and views, which its Zig says and no Rig
+    /// declaration does; null for every other method. Read in
+    /// src/ordered.zig and src/unordered.zig, each function by its name:
+    /// the key a lookup is asked with is hashed and compared, and neither
+    /// kept nor returned, whether it is found or not.
+    ///
+    /// - `find` gives an index; `get` and `edit` view the entry's value in
+    ///   the table.
+    /// - `take` gives back the value the table held (a set's: the key it
+    ///   held, not the one asked with).
+    /// - The unordered `ensure` views the entry's value, which is `v` when
+    ///   the key is new; it only writes the count to `len`.
+    fn tableSig(self: *const Lowerer, recv_ty: TypeId, fp: MethodParams, name: []const u8) ?Sig {
+        const decl = sema.nominalDecl(self.ctx, recv_ty) orelse return null;
+        if (!fp.builtin) return null;
+        const table = for ([_][]const u8{ "OrderedMap", "OrderedSet", "UnorderedMap", "UnorderedSet" }) |n| {
+            if (std.mem.eql(u8, n, decl.symbol().name)) break true;
+        } else false;
+        if (!table) return null;
+        for ([_][]const u8{ "find", "get", "edit", "take" }) |n| {
+            if (std.mem.eql(u8, n, name)) return .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = 0b1, .keeps = 0 };
+        }
+        // Self, the key and the value; not `len`.
+        if (std.mem.eql(u8, name, "ensure")) return .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = 0b111, .keeps = 0 };
+        return null;
+    }
+
     /// An arm of `task.select` (SPEC "Channels"), which the select makes
     /// before it waits: `!ch.on_recv()`, `!ch.on_send(<v)`, which takes
     /// `v`, and `?t.on_end()`. The select commits one arm alone, which
@@ -6731,6 +6932,11 @@ const Lowerer = struct {
         return null;
     }
 };
+
+/// Whether `sym` is a compile-time value parameter of a declaration.
+fn ctParam(sym: sema.Symbol) bool {
+    return sym.kind == .param and sym.flags.comptime_known;
+}
 
 /// Whether `e` is a task's call, `f(x)&`, whose task a binding of it
 /// keeps where it is made (T2).
