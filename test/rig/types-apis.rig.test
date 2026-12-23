@@ -1636,6 +1636,88 @@ fail "apis own add has a built-in member", errors: 4, "`!s.push('b')` could be a
 # compiles, `Api.name(x)` and a bounded `T` call the API's, and a call by
 # the name alone is an error that names both.
 
+test "apis own clash uncalled, in one file", '''
+  7 7 7
+  1000 1000 1000 1000 1000
+  1000 1000 1000
+  6 true 2
+'''
+  # The same in one module, which test/cli/generic_diff.sh can judge: a type
+  # that holds a view provides both APIs on its header.
+
+  api Tk
+    fun sum(?@) -> Int
+
+    fun contains(?@, x: Int) -> Int
+
+    fun len(?@) -> Int
+
+    fun swap(?@) -> Int
+
+  api Num2
+    fun abs(?@) -> Int
+
+    fun pow(?@, k: Int) -> Int
+
+    fun hash(?@) -> Int
+      1000
+
+  add List[T]: Tk
+    fun sum(?@) -> Int
+      1000
+
+    fun contains(?@, x: Int) -> Int
+      1000
+
+    fun len(?@) -> Int
+      1000
+
+    fun swap(?@) -> Int
+      1000
+
+  add Int: Num2
+    fun abs(?@) -> Int
+      1000
+
+    fun pow(?@, k: Int) -> Int
+      1000
+
+  obj Named: Tk + Num2
+    name: ?String
+
+    fun sum(?@) -> Int
+      7
+
+    fun contains(?@, x: Int) -> Int
+      7
+
+    fun len(?@) -> Int
+      7
+
+    fun swap(?@) -> Int
+      7
+
+    fun abs(?@) -> Int
+      7
+
+    fun pow(?@, k: Int) -> Int
+      7
+
+  fun total[X: Tk](x: ?X) -> Int
+    x.sum()
+
+  fun size[X: Num2](x: ?X) -> Int
+    x.abs()
+
+  sub main()
+    xs = List([3, 2, 1])
+    n = -5
+    t = String("t")
+    print(total(Named(name: ?t)), size(Named(name: ?t)), Named(name: ?t).sum())
+    print(Tk.sum(xs), Tk.contains(xs, 9), Tk.len(xs), Tk.swap(xs), total(xs))
+    print(Num2.abs(n), Num2.pow(n, 2), size(n))
+    print(xs[..].sum(), xs[..].any(|x| x > 2), xs.filter(|x| x > 1).count())
+
 test "apis own clash uncalled", '''
   1000 1000 1000 1000 1000
   1000 1000 1000
