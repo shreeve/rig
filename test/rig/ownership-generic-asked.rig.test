@@ -886,3 +886,391 @@ fail "generic asked a freeze of an API's `Self`, at an addition", "30:9: `List[K
     f = <g ?? return
     f.all()
     print(t.len)
+
+fail "generic asked a bound through an API: an implementation's `U.Item`", "45:9: `P.go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj Q: Source
+    xs: List[String]
+
+    fun take(!@) -> String?
+      !@xs.pop()
+
+  obj B: Source
+    s: String
+
+    fun take(!@) -> (?String)? from @
+      ?@s
+
+  obj I: Source
+    n: Int
+
+    fun take(!@) -> Int?
+      7
+
+  api Go
+    fun go[U: Source](?@, u: !U) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go[U: Source, U.Item: Copy](?@, u: !U) -> Int
+      y = (!u).take() ?? return 0
+      a = y
+      b = y
+      1
+
+  fun run[X: Go, U: Source](x: ?X, u: !U) -> Int
+    x.go(!u)
+
+  fun run1[X: Go](x: ?X, u: !Q) -> Int
+    x.go(!u)
+
+  sub main()
+    p = P(n: 1)
+    q = Q(xs: xs0())
+    print(run(?p, !q))
+
+  fun xs0() -> List[String]
+    l: List[String] = List()
+    !l.push(String("a long text for the heap, ", 3))
+    l
+
+fail "generic asked a bound through an API, at a known argument", "40:5: `P.go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj Q: Source
+    xs: List[String]
+
+    fun take(!@) -> String?
+      !@xs.pop()
+
+  obj B: Source
+    s: String
+
+    fun take(!@) -> (?String)? from @
+      ?@s
+
+  obj I: Source
+    n: Int
+
+    fun take(!@) -> Int?
+      7
+
+  api Go
+    fun go[U: Source](?@, u: !U) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go[U: Source, U.Item: Copy](?@, u: !U) -> Int
+      y = (!u).take() ?? return 0
+      a = y
+      b = y
+      1
+
+  fun run[X: Go, U: Source](x: ?X, u: !U) -> Int
+    x.go(!u)
+
+  fun run1[X: Go](x: ?X, u: !Q) -> Int
+    x.go(!u)
+
+  sub main()
+    p = P(n: 1)
+    q = Q(xs: xs0())
+    print(run1(?p, !q))
+
+  fun xs0() -> List[String]
+    l: List[String] = List()
+    !l.push(String("a long text for the heap, ", 3))
+    l
+
+fail "generic asked a bound through an API: of `Iter`", "29:9: `P.go[Q]` cannot use `I.Item = String`: `String` cannot be copied", errors: 1
+  api Go
+    fun go[I: Iter](?@, u: !I) -> Int
+
+  obj Q
+    xs: List[String]
+
+    fun next(!@) -> String?
+      !@xs.pop()
+
+  obj P: Go
+    n: Int
+
+    fun go[I: Iter, I.Item: Copy + Print](?@, u: !I) -> Int
+      y = !u.next() ?? return 0
+      if true
+        a = y
+      t = String("another text to take its place", 2)
+      print(y)
+      t.len
+
+  fun run[X: Go, I: Iter](x: ?X, u: !I) -> Int
+    x.go(!u)
+
+  sub main()
+    l: List[String] = List()
+    !l.push(String("a long text for the heap, ", 3))
+    p = P(n: 1)
+    q = Q(xs: <l)
+    print(run(?p, !q))
+
+fail "generic asked a bound through an API: of an addition", "45:9: `List[Int].go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj Q: Source
+    xs: List[String]
+
+    fun take(!@) -> String?
+      !@xs.pop()
+
+  obj B: Source
+    s: String
+
+    fun take(!@) -> (?String)? from @
+      ?@s
+
+  obj I: Source
+    n: Int
+
+    fun take(!@) -> Int?
+      7
+
+  api Go
+    fun go[U: Source](?@, u: !U) -> Int
+
+  add List[T]: Go
+    fun go[U: Source, U.Item: Copy + Print](?@, u: !U) -> Int
+      y = (!u).take() ?? return 0
+      if true
+        a = y
+      t = String("another text to take its place", 2)
+      print(y)
+      t.len
+
+  fun run[X: Go, U: Source](x: ?X, u: !U) -> Int
+    x.go(!u)
+
+  fun run1[X: Go](x: ?X, u: !Q) -> Int
+    x.go(!u)
+
+  sub main()
+    p = List([1])
+    q = Q(xs: xs0())
+    print(run(?p, !q))
+
+  fun xs0() -> List[String]
+    l: List[String] = List()
+    !l.push(String("a long text for the heap, ", 3))
+    l
+
+fail "generic asked of an addition's method with its own parameter, after another", "38:20: `List[K].two` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Bad
+    fun ok(?@) -> Int
+
+    fun bad(!@) -> Int
+
+    fun two[U: Copy](!@, u: U) -> Int
+
+  add List[T: Show + Syncs]: Bad
+    fun ok(?@) -> Int
+      1
+
+    fun bad(!@) -> Int
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      1
+
+    fun two[U: Copy](!@, u: U) -> Int
+      _ = u
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      2
+
+  sub main()
+    s = String("a", 3)
+    a: List[K] = List()
+    !a.push(K(v: ?s))
+    print(a.ok(), !a.two(1), !a.two(true))
+
+fail "generic asked of an addition's method called in a closure", "38:15: `List[K].bad` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Bad
+    fun ok(?@) -> Int
+
+    fun bad(!@) -> Int
+
+    fun two[U: Copy](!@, u: U) -> Int
+
+  add List[T: Show + Syncs]: Bad
+    fun ok(?@) -> Int
+      1
+
+    fun bad(!@) -> Int
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      1
+
+    fun two[U: Copy](!@, u: U) -> Int
+      _ = u
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      2
+
+  sub main()
+    s = String("a", 3)
+    a: List[K] = List()
+    !a.push(K(v: ?s))
+    f = |!a| !a.bad()
+    print(f())
+
+fail "generic asked of an addition's method called in a default", "36:8: `List[K].bad` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Bad
+    fun ok(?@) -> Int
+
+    fun bad(!@) -> Int
+
+    fun two[U: Copy](!@, u: U) -> Int
+
+  add List[T: Show + Syncs]: Bad
+    fun ok(?@) -> Int
+      1
+
+    fun bad(!@) -> Int
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      1
+
+    fun two[U: Copy](!@, u: U) -> Int
+      _ = u
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      2
+
+  api Def
+    fun go(?@, a: !List[K]) -> Int
+      !a.bad()
+
+  obj D: Def
+    n: Int = 0
+
+  sub main()
+    s = String("a", 3)
+    a: List[K] = List()
+    !a.push(K(v: ?s))
+    print(D().go(!a))
+
+fail "generic asked of an addition's method called two generic functions down", "35:6: `List[K].two` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Bad
+    fun ok(?@) -> Int
+
+    fun bad(!@) -> Int
+
+    fun two[U: Copy](!@, u: U) -> Int
+
+  add List[T: Show + Syncs]: Bad
+    fun ok(?@) -> Int
+      1
+
+    fun bad(!@) -> Int
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      1
+
+    fun two[U: Copy](!@, u: U) -> Int
+      _ = u
+      y = !@pop() ?? return 0
+      f = *Frozen(<y)
+      _ = ?f
+      2
+
+  fun g1[X: Show + Syncs](a: !List[X]) -> Int
+    !a.two(1)
+
+  fun g2[Y: Show + Syncs](a: !List[Y]) -> Int
+    g1(!a)
+
+  sub main()
+    s = String("a", 3)
+    a: List[K] = List()
+    !a.push(K(v: ?s))
+    print(a.ok(), g2(!a))
+
+fail "generic asked an argument through an API, reported once", "21:5: `{S}` has no size of its own, so it is no type argument", errors: 1
+  api S
+    sub s(?@)
+
+  obj Q: S
+    n: Int = 0
+
+    sub s(?@)
+      print(@n)
+
+  api Go
+    fun go[U](?@, u: ?U) -> Int
+
+  obj P: Go
+    v: ?String
+
+    fun go[U](?@, u: ?U) -> Int
+      _ = u
+      @v.len
+
+  fun k[X: Go](x: ?X, q: ?{S}) -> Int
+    x.go(q)
+
+  sub main()
+    s = String("a", 1)
+    print(k(?P(v: ?s), ?Q()))

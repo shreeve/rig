@@ -2663,6 +2663,7 @@ const CheckList = enum {
     instantiation_sites,
     fn_instances,
     fn_instance_set,
+    repeat_instances,
     generic_fn_uses,
     generic_fn_uses_in,
     generic_fn_uses_guard,
@@ -3250,6 +3251,11 @@ pub const FnInstance = struct {
     params: []const SymbolRef,
     args: []const TypeId,
     own: u32,
+    /// The method it is an instance of; null for a function. No part of
+    /// what makes two instances one: the methods of an addition that take
+    /// no parameters of their own share their instance at its arguments
+    /// (`SemContext.repeat_instances`).
+    body: ?FnRef = null,
     /// How many of its last arguments its name shows, where fewer than
     /// `own`: an addition's method shows its own, and its name the
     /// addition's, its type's (`List[Float].first`). Null for `own`.
@@ -4964,6 +4970,10 @@ pub const SemContext = struct {
     /// already, at the same arguments: each is refused where it is
     /// (`ownership/generic.checkReaches`).
     repeat_reaches: std.ArrayList(BodyReach) = .empty,
+    /// In a self-checking build, the instances made that `fn_instances`
+    /// holds already, maybe of another method (`FnInstance.body`), which
+    /// `check/generics.assertAsked` reads.
+    repeat_instances: std.ArrayList(FnInstance) = .empty,
     /// The calls of generic functions a generic body makes at its own
     /// parameters (`spawn(?x)` in `outer[U]`): each callee parameter's
     /// argument, where, and the method of a generic type whose body makes
@@ -5340,6 +5350,7 @@ pub const SemContext = struct {
         self.bound_methods.deinit(self.allocator);
         self.body_reaches.deinit(self.allocator);
         self.repeat_reaches.deinit(self.allocator);
+        self.repeat_instances.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
@@ -7353,8 +7364,17 @@ pub const SemContext = struct {
         return self.recordInstanceOf(inst, site, via, true);
     }
 
+    /// Note an instance made that the program has already
+    /// (`repeat_instances`).
+    fn noteRepeat(self: *SemContext, inst: FnInstance) !void {
+        if (self_check and !argsHaveTypeVar(self, inst.args)) try self.add(.repeat_instances, try self.ownFnInstance(inst));
+    }
+
     fn recordInstanceOf(self: *SemContext, inst: FnInstance, site: u32, via: ?InstanceRoot, through_api: bool) !bool {
-        if (self.fn_instance_set.contains(inst)) return false;
+        if (self.fn_instance_set.contains(inst)) {
+            try self.noteRepeat(inst);
+            return false;
+        }
         self.stillExpanding();
         const owned = try self.ownFnInstance(inst);
         _ = try self.addNew(.fn_instance_set, owned);
@@ -7528,7 +7548,7 @@ pub const SemContext = struct {
 
     fn ownFnInstance(self: *SemContext, inst: FnInstance) !FnInstance {
         const a = self.arena.allocator();
-        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .shown = inst.shown };
+        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .body = inst.body, .shown = inst.shown };
     }
 
     pub fn intern(self: *SemContext, ty: Type) std.mem.Allocator.Error!TypeId {
@@ -8575,7 +8595,7 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         // An instance at a renaming of the callee's parameters expands
         // as the callee at its own does, which is kept once.
         if (reached != null and isRenaming(ctx, args)) try ownParamArgs(ctx, use.params, args);
-        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .shown = use.shown };
+        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown };
         if (reached == null and ctx.uses_plain_bits) {
             if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
         }
@@ -8854,8 +8874,12 @@ fn implReach(ctx: *SemContext, call: ApiCall, site: u32, via: ?InstanceRoot, mod
         .params = try std.mem.concat(a, SymbolRef, &.{ outer.params, own }),
         .args = try std.mem.concat(a, TypeId, &.{ outer.args, call.args }),
         .own = own_n,
+        .body = fun,
     };
-    if (mode != .over_params and ctx.fn_instance_set.contains(inst)) return null;
+    if (mode != .over_params and ctx.fn_instance_set.contains(inst)) {
+        try ctx.noteRepeat(inst);
+        return null;
+    }
     // An addition's instance is named by its type's arguments, which are
     // the addition's: `List[Float].first`, `Map[Int, Int].look[Float]`.
     const shown = try formatType(ctx, call.recv);
