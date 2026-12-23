@@ -557,3 +557,42 @@ test "module-level bindings are visible in functions but cannot be consumed" {
         \\
     , "cannot move module-level `limit` inside a function");
 }
+
+/// The declarations of the two tests below.
+const optional_view_prelude =
+    \\obj Bx
+    \\  s: String
+    \\
+    \\  fun text(?@) -> (?String)? from @
+    \\    ?@s
+    \\
+    \\obj Hold
+    \\  v: ?(?String)?
+    \\
+    \\fun mk(n: Int) -> Bx
+    \\  Bx(s: String("text ", n))
+    \\
+    \\fun text(x: ?Bx) -> (?String)? from x
+    \\  ?x.s
+    \\
+    \\sub main()
+    \\  b = mk(1)
+    \\
+;
+
+/// Ways to keep a read view of an optional view a call gives, and to
+/// read it: `r` is a copy of the optional, whose loan is on `b`.
+const optional_view_kept = [_][2][]const u8{
+    .{ "  r = ?(?b.text())\n", "  print(r ?? \"\")\n" },
+    .{ "  r = ?text(?b)\n", "  print(r ?? \"\")\n" },
+    .{ "  h = Hold(v: ?text(?b))\n", "  print(h.v ?? \"\")\n" },
+    .{ "  xs = [?text(?b)]\n", "  print(xs[0] ?? \"\")\n" },
+};
+
+test "a read view of a call's optional view needs only what that views" {
+    inline for (optional_view_kept) |kept| try expectCleanWithSema(optional_view_prelude ++ kept[0] ++ kept[1] ++ "  b = mk(2)\n  print(b.s)\n");
+}
+
+test "a read view of a call's optional view holds what that views" {
+    inline for (optional_view_kept) |kept| try expectErrorWithSema(optional_view_prelude ++ kept[0] ++ "  b = mk(2)\n" ++ kept[1] ++ "  print(b.s)\n", "cannot reassign `b` while a read view of it is still in use");
+}
