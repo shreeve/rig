@@ -6358,6 +6358,9 @@ that is a recorded fact.
     `(@as(Q, if (c) mkq(5) else b)).me()` (never of a `Q` that holds a
     Cell by value, which no temporary is), or on a value made there that
     no slot keeps, `(mkq(6)).me()`;
+  - an array of plain data that branches, copied before an index that may
+    change what it is read from (`lower.copiedBase`), where its length may
+    be 0: `rig.elems(&@as([n]i64, o orelse d))[i]`;
   - the values the labeled value blocks (`__rig_blk_N`, `__rig_if_N`)
     yield, where an address of them is taken other than as a leaf.
 

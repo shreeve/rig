@@ -2350,3 +2350,82 @@ test "the length of a read view of a String place: `?s.f.is_empty()`", "false tr
     k = K(value: String("x"))
     z = K(value: String())
     print(k.empty(), z.empty(), ?z.value.is_empty())
+
+test "a branching value is copied before an index that changes its place", whole: true, '''
+  1
+  1
+  1
+  1
+  1
+  1
+  1 51
+  1
+  1
+  9
+'''
+  # Plain data read as a value is copied where it stands (Core §6), a
+  # value that branches too, so an index that changes the place it was read
+  # from changes nothing the element is read from. A place is indexed after
+  # its index has run (the last line).
+  obj Row
+    k: [4]Int
+    m: [2][4]Int
+    o: ([4]Int)?
+    n: Int
+
+  fun row(n: Int) -> Row
+    Row(k: [4 of n], m: [2 of [4 of n]], o: [4 of n], n: n)
+
+  fun num(z: !Row) -> Int
+    z = row(9)
+    1
+
+  fun grow(v: !List[Row]) -> Int
+    for _ in 0..50
+      !v.push(row(9))
+    1
+
+  fun flag() -> Bool
+    true
+
+  obj Few[n: Int]
+    k: [n]Int
+    o: ([n]Int)?
+
+  fun nums[n: Int](z: !Few[n]) -> Int
+    z.k = [n of 9]
+    z.o = [n of 9]
+    1
+
+  fun few[n: Int](z: !Few[n], q: Few[n], c: Bool) -> Int
+    (z.k if c else q.k)[nums(!z)]
+
+  fun or_few[n: Int](z: !Few[n], q: Few[n]) -> Int
+    (z.o ?? q.k)[nums(!z)]
+
+  sub main()
+    z = row(1)
+    q = row(5)
+    print((z.k if flag() else q.k)[num(!z)])
+    z = row(1)
+    print((z.o ?? [4 of 0])[num(!z)])
+    z = row(1)
+    print((z if flag() else q).m[0][num(!z)])
+    z = row(1)
+    print((z.m if flag() else q.m)[num(!z)][num(!z)])
+    z = row(1)
+    y = ?z
+    print((y.k if flag() else q.k)[num(!z)])
+    v = List[Row]()
+    !v.push(row(1))
+    print((v[0].k if flag() else q.k)[grow(!v)])
+    w = List[Row]()
+    !w.push(row(1))
+    x = ?w[0]
+    print((x.o ?? [4 of 0])[grow(!w)], w.len)
+    u = Few[4](k: [4 of 1], o: [4 of 1])
+    print(few(!u, Few[4](k: [4 of 5], o: none), true))
+    u = Few[4](k: [4 of 1], o: [4 of 1])
+    print(or_few(!u, Few[4](k: [4 of 5], o: none)))
+    z = row(1)
+    print(z.k[num(!z)])
