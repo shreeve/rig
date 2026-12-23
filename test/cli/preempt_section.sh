@@ -45,7 +45,7 @@
 source "$ROOT/test/cli/_lib.sh"
 
 command -v objdump >/dev/null || exit 0
-objdump --version 2>/dev/null | grep -q LLVM || [[ $(uname -s) == Linux ]] || exit 0
+objdump --version 2>/dev/null | has LLVM || [[ $(uname -s) == Linux ]] || exit 0
 
 # The functions of sched.zig whose code may sit in the program's section;
 # `frameRecord` and `filled` are a fork's record made in its maker's
@@ -70,7 +70,7 @@ functions() {
 # check BIN SECTION NAME: the scheduler's code in BIN's SECTION, as above.
 check() {
     local bin=$1 sect=$2 p=$3
-    objdump -h "$bin" | grep -q " $sect " || fail $? "bench/$p has no $sect section"
+    objdump -h "$bin" | has " $sect " || fail $? "bench/$p has no $sect section"
     dis="$p$sect.dis"
     objdump -d -l --section="$sect" "$bin" >"$dis"
     grep -qE '[[:space:]]x[0-9]+,' "$dis" || [[ $sect != __rig_text ]] || fail $? "bench/$p: no arm64 instructions read from $bin's $sect"
