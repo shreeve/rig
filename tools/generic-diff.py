@@ -254,6 +254,22 @@ def compiled(body, subst):
     return out
 
 
+def type_bounds(lines, name, k):
+    """The bounds of parameter `k` of the type `name`: those its header and
+    its methods' brackets write (`fun Bg[M: Mk].q` of `obj Bg[M]`), since one
+    type stands for it in all of them."""
+    out = []
+    for line in lines:
+        m = DECL.match(line)
+        if not m or m.group(3) != name:
+            continue
+        close_at = bracket(line, m.end() - 1)
+        params = split_top(line[m.end():close_at - 1]) if close_at > 0 else []
+        if k < len(params):
+            out += [b.strip() for b in params[k].partition(":")[2].split("+")]
+    return out
+
+
 def concrete(lines, start, plan, given={}):
     """The copy of the generic declaration at lines[start], each type
     parameter written as `given` gives for an API that bounds it, each
@@ -291,13 +307,17 @@ def concrete(lines, start, plan, given={}):
             continue
         held = bool(re.search(r"[?!*]%s\b|\b%s\?" % (pname, pname), text))
         copies = bool(re.search(r"\bCopy\b", bounds))
-        apis = [b.strip() for b in bounds.split("+") if b.strip() in given]
+        # Its own bounds, and after them those the type's others give it.
+        apis = [b for b in [b.strip() for b in bounds.split("+")] + type_bounds(lines, name, k) if b in given]
         api = apis[0] if apis else None
         # An API built on `Owned` gives it (`api Job: Owned`).
         owned = {"Owned"} | {a.group(1) for a in map(API.match, lines) if a and re.search(r"\bOwned\b", a.group(2) or "")}
         subst[pname] = "Int" if any(b.strip() in owned for b in bounds.split("+")) else given[api][0] if api else plan[(copies, held)]
         if api and subst[pname] == given[api][0]:
-            items.update(("%s.%s" % (pname, a), t) for b in apis if given[b][0] == given[api][0] for a, t in given[b][1].items())
+            for b in apis:
+                if given[b][0] == given[api][0]:
+                    for a, t in given[b][1].items():
+                        items.setdefault("%s.%s" % (pname, a), t)
     copy_name = name + "__S"
     brackets = "[%s]" % ", ".join(kept) if kept else ""
     body = [head[:m.start(3)] + copy_name + brackets + head[close_at:]] + lines[start + 1:end]
@@ -798,6 +818,12 @@ def self_test():
         got, want = "|".join(imported(["use lib", "use std.hash", "obj X: lib.B"], tmp)), "pub api lib.A|  type Item||  fun make(?@) -> Item from @|pub api lib.B: lib.A|  fun b(?@) -> Int"
     if got != want:
         print("self-test: imported gives %r, wanted %r" % (got, want))
+        bad.append(None)
+    # A method's own bound is its type's too: one object stands for both.
+    lines, given = ["obj Bg[M]", "  g: M", "", "fun Bg[M: Mk].q(?@) -> Q[M]", "  Q[M](x: ?@g.make())"], {"Mk": ("V", {"Item": "?String"})}
+    got = [concrete(lines, i, INSTANCES[0], given)["inst"] for i in (0, 3)]
+    if got != ["Bg[V]", "Bg[V]"]:
+        print("self-test: concrete gives %r at a method's own bound, wanted Bg[V]" % got)
         bad.append(None)
     for inst, hit, said, want in filter(None, bad):
         print("self-test: excused(%r, %r, %r) is %s, wanted %s" % (inst, hit, said, not want, want))

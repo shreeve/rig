@@ -62,6 +62,7 @@ the compiler's:
 | `RIG_GATE_ZIG_CACHE_GB` | the size at which `tools/burst-core` starts Zig's cache afresh (24) |
 | `RIG_GATE_RUNS` | where `tools/burst-core` keeps each gate's first-pass record (`~/gate-logs/runs`) |
 | `RIG_SUITE_W` | `tools/burst-core`'s worker count (64) |
+| `RIG_VIEWS_MAX`, `RIG_PROJ_MAX` | the most views shards, and the most tasks of one projection run, live at once; given to `tools/release-gates start`, they hold a release's gates below what the CPUs and the memory allow |
 
 `RIG_NO_CPUQ` is still set by older scripts (`tools/generic-diff.py`
 among them); the compiler no longer reads it.
