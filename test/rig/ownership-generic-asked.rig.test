@@ -596,10 +596,6 @@ fail "generic asked of an addition in another module, called directly", "6:6: `L
         _ = ?f
         print("frozen")
 
-    pub sub hide[X: Two](x: X)
-      o: ^{Two} = ^<x
-      !o.froze()
-
     pub fun two() -> Int
       2
 
@@ -628,10 +624,6 @@ fail "generic asked of an addition in another module, through a view of an API",
         _ = ?f
         print("frozen")
 
-    pub sub hide[X: Two](x: X)
-      o: ^{Two} = ^<x
-      !o.froze()
-
     pub fun two() -> Int
       2
 
@@ -658,6 +650,16 @@ fail "generic asked of an addition in another module, erased in a generic body t
         f = *Frozen(<y)
         _ = ?f
         print("frozen")
+
+    # At this one tools/generic-diff.py compares `hide`.
+    pub obj Shown: Two
+      pub v: ?String
+
+      pub fun plain(?@) -> Int
+        @v.len
+
+      pub sub froze(!@)
+        print(@v)
 
     pub sub hide[X: Two](x: X)
       o: ^{Two} = ^<x
