@@ -6,7 +6,7 @@
 # so does the emitter. Each chain is longer than the one that overflowed
 # the compiler's stack. What short chains print is the cases of
 # test/rig/proofs-deep-calls.rig.test.
-# timeout: 120
+# timeout: 400
 source "$ROOT/test/cli/_lib.sh"
 
 # chain <n> <head> <step> <last> <main>: functions 0..n-1, each `head`

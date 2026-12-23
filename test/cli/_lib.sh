@@ -37,6 +37,12 @@ expect_eq() { [[ "$1" == "$2" ]] || fail $? "$3: expected [$2], got [$1]"; }
 # expect_has <text> <substring> <what>
 expect_has() { grep -qF -- "$2" <<<"$1" || fail $? "$3: lacks [$2] in: $1"; }
 
+# has [grep options] <pattern>: standard input has a line that matches, as
+# `cmd | has X`. It reads its input to the end first: `cmd | grep -q X`
+# ends at the first match, and where `cmd` still writes, SIGPIPE ends it,
+# which pipefail counts as no match, now and then.
+has() { local text; text=$(cat) && grep -q "$@" <<<"$text"; }
+
 # expect_rc <actual> <expected> <what>
 expect_rc() { [[ "$1" -eq "$2" ]] || fail $? "$3: exit status $1, expected $2"; }
 

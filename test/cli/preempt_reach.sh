@@ -33,7 +33,7 @@ sub main()
 RIG
 
 # section BIN: whether BIN has a `__rig_text` section.
-section() { otool -l "$1" | grep -q 'sectname __rig_text'; }
+section() { otool -l "$1" | has 'sectname __rig_text'; }
 
 # signaled FILE: the signals every worker's line in a RIG_SCHED_STATS
 # report says it was sent, summed.
