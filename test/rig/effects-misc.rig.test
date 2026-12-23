@@ -1693,13 +1693,12 @@ fail "C data outside raw", "`optind` is C data, which Rig cannot check, so its u
       print(i)
     print($size($type(optind)))
 
-fail "C data outside raw in another file of its module", "`errors` is C data", "`m.errors` is not public; mark it `pub` in module `m`"
-  # The files of a directory module share the name, and an importer has
-  # none: a wrapper gives it the value.
+fail "C data outside raw in another file of its module", errors: 1, "`errors` is C data"
+  # The files of a directory module share the name.
   use m
 
   sub main()
-    print(m.count(), m.errors)
+    print(m.count())
 
   file "m/a.rig"
     extern errors: I32
@@ -1707,6 +1706,24 @@ fail "C data outside raw in another file of its module", "`errors` is C data", "
   file "m/b.rig"
     pub fun count() -> I32
       errors
+
+fail "C data through its module", errors: 1, "`m.errors` is not public; mark it `pub` in module `m`"
+  # An importer has no such name, in `raw` or not: a wrapper gives it the
+  # value.
+  use m
+
+  sub main()
+    print(m.count())
+    raw
+      print(m.errors)
+
+  file "m/a.rig"
+    extern errors: I32
+
+  file "m/b.rig"
+    pub fun count() -> I32
+      raw
+        errors
 
 test "C data inside raw", '''
   1 2 4
