@@ -9611,7 +9611,7 @@ fail "apis two of one addition whose methods of one name differ", "10:7: `Int.sa
   sub main()
     print(1)
 
-fail "apis an associated type of the one built on, written alone", "12:20: `Item` alone is an associated type this API declares, and it takes this one from an API it builds on: write `Self.Item`", "14:19: `Other` alone is an associated type this API declares, and it takes this one from an API it builds on: write `Self.Other`", errors: 2
+fail "apis an associated type of the one built on, written alone", "12:20: `Item` alone is an associated type this API declares, and it takes this one from an API it builds on, whose name here is `Self.Item`", "14:19: `Other` alone is an associated type this API declares, and it takes this one from an API it builds on, whose name here is `Self.Other`", errors: 2
   # `Self.Item` names it, as `D` does.
 
   api Mk
