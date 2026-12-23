@@ -4282,16 +4282,25 @@ fn recordArgsPlain(ctx: *SemContext, params: []const SymbolRef, args: []const Ty
 /// a compile-time Bool (`plain_bits`). `out` grows on `ctx.allocator`.
 pub fn plainLeaves(ctx: *SemContext, ty: TypeId, out: *std.ArrayList(SymbolId)) std.mem.Allocator.Error!bool {
     out.clearRetainingCapacity();
-    if (!ctx.typeInfo(ty).has_type_var) return isPlain(ctx, ty);
-    // Another module's parameter stays in the type below: not plain.
-    try reachedVars(ctx, ty, out, ctx.allocator, true);
+    const leaves = (try plainLeafRefs(ctx, ty)) orelse return false;
+    // Another module's parameter has no bit here: not plain.
+    for (leaves) |l| if (!ctx.owns(l)) return false;
+    for (leaves) |l| try out.append(ctx.allocator, l.sym);
+    return true;
+}
+
+/// `plainLeaves` of a type any module's body writes, each parameter with
+/// its module; null when no instance of it is plain.
+fn plainLeafRefs(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]const SymbolRef {
+    if (!ctx.typeInfo(ty).has_type_var) return if (try isPlain(ctx, ty)) &.{} else null;
+    const a = ctx.arena.allocator();
+    var out: std.ArrayList(SymbolRef) = .empty;
+    try reachedRefs(ctx, ty, &out, a);
     // Plain where each is: as it is where each is an `Int`.
-    const ints = try ctx.arena.allocator().alloc(TypeId, out.items.len);
+    const ints = try a.alloc(TypeId, out.items.len);
     @memset(ints, ctx.types.int_id);
-    const skeleton = try substituteType(ctx, ty, .{ .params = try ctx.refs(out.items), .args = ints });
-    if (!ctx.typeInfo(skeleton).has_type_var and try isPlain(ctx, skeleton)) return true;
-    out.clearRetainingCapacity();
-    return false;
+    const skeleton = try substituteType(ctx, ty, .{ .params = out.items, .args = ints });
+    return if (!ctx.typeInfo(skeleton).has_type_var and try isPlain(ctx, skeleton)) out.items else null;
 }
 
 /// Whether type parameter `sym` of module `ctx` (or an associated type)
@@ -4491,21 +4500,20 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
     if (callee_params.len == 0 or generic_args.len != args.len) return true;
     const generic_all = try withAssoc(ctx, callee_params, generic_args);
     const all = try withAssoc(ctx, callee_params, args);
-    var leaves: std.ArrayList(SymbolId) = .empty;
-    defer leaves.deinit(ctx.allocator);
     for (all.params, 0..) |p, i| {
         if (i >= all.args.len or i >= generic_all.args.len or !needsPlainBitAt(ctx, p)) continue;
         if (!ctx.typeInfo(generic_all.args[i]).has_type_var or ctx.typeInfo(all.args[i]).has_type_var) continue;
-        var bit = try plainLeaves(ctx, generic_all.args[i], &leaves);
-        var owner: ?SymbolId = null;
-        if (bit) for (leaves.items) |l| {
-            if (!try paramPlain(ctx, ctx.ref(l), subst.params, subst.args)) {
+        const leaves = try plainLeafRefs(ctx, generic_all.args[i]);
+        var bit = leaves != null;
+        var owner: ?SymbolRef = null;
+        for (leaves orelse &.{}) |l| {
+            if (!try paramPlain(ctx, l, subst.params, subst.args)) {
                 bit = false;
                 owner = owner orelse l;
             }
-        };
+        }
         if (bit == try isPlain(ctx, all.args[i])) continue;
-        const leaf = if (owner) |o| ctx.symbols.items[o].name else "its type parameters";
+        const leaf = if (owner) |o| symbolAt(ctx, o).name else "its type parameters";
         try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether `{s}` is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), try formatType(ctx, generic_all.args[i]), leaf });
         return false;
     }
@@ -17577,18 +17585,29 @@ pub fn heldTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(Symb
 /// (`heldTypeVars`): where the loans a value carries matter, this is the
 /// walk.
 pub fn reachedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
-    return reachedVars(ctx, ty, out, a, false);
-}
-
-/// `reachedTypeVars`; `others`: another module's are left out (`plainLeaves`).
-fn reachedVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator, others: bool) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     switch (ctx.types.get(ty)) {
-        .type_var => |sym| if (ctx.owns(sym) or !others) try addTypeVar(ctx, sym, out, a),
+        .type_var => |sym| try addTypeVar(ctx, sym, out, a),
         else => {
             var parts: TypeChildren = .held(ctx, ty);
             defer parts.close();
-            while (parts.next()) |part| try reachedVars(ctx, part, out, a, others);
+            while (parts.next()) |part| try reachedTypeVars(ctx, part, out, a);
+        },
+    }
+}
+
+/// `reachedTypeVars`, each with its module.
+fn reachedRefs(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolRef), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    switch (ctx.types.get(ty)) {
+        .type_var => |sym| {
+            for (out.items) |seen| if (seen == sym) return;
+            try out.append(a, sym);
+        },
+        else => {
+            var parts: TypeChildren = .held(ctx, ty);
+            defer parts.close();
+            while (parts.next()) |part| try reachedRefs(ctx, part, out, a);
         },
     }
 }
