@@ -1706,11 +1706,12 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
 /// temporary self's (calls.zig), which its statement drops at its end
 /// (`make().pragmas()[i]`, `first(mklist())`). A view with no `from` may
 /// view any argument, and every temporary argument keeps its slot, so the
-/// view lives no longer than any of them. A call through a function value
-/// is typed by its type's parameters as a named callee's is, and is taken
-/// alike (`c(mklist()).inn.get()`, `c: ?fun(?List[R]) -> ?R`). Only
-/// `[]T!E`, which is not a view, keeps its no-op slot. With the rule on or
-/// off alike.
+/// view lives no longer than any of them. A `?` of such an optional is a
+/// copy of it, and keeps the same loans (`sema.TargetWalk.copied`). A call
+/// through a function value is typed by its type's parameters as a named
+/// callee's is, and is taken alike (`c(mklist()).inn.get()`,
+/// `c: ?fun(?List[R]) -> ?R`). Only `[]T!E`, which is not a view, keeps
+/// its no-op slot. With the rule on or off alike.
 fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
     if (!base.isKind(.call)) return false;
     const view = switch (self.ctx.types.get(ty)) {

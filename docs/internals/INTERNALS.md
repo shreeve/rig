@@ -4682,7 +4682,10 @@ held in a value (`ViewNode.held`), a named function's address, nowhere
 (CORE §7). A slice's targets
 are elements: an array's, a slice's, or a generic instance's argument
 (`elem_view`), never a field, so an object's `n: Int` cannot be what an
-`[]Int` views. A holder type
+`[]Int` views. A `?T` whose `T` a read view copies (`copiedByReadView`: a
+view, or an optional of one) also points where that copy's own views do:
+a `?(?String)?` views the text, whichever optional it was copied from.
+A holder type
 reaches a target `owned` when a path of parts it holds by value (fields,
 payloads, an optional's, array's, List's, box's, Cell's or Signal's
 contents, a handle's) and write views leads to memory of the target's
