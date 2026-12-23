@@ -5178,6 +5178,7 @@ pub fn memberType(self: *Checker, foreign: ?Checker.ForeignFields, ty: TypeId) E
 /// Self `obj` of a built-in method that only reads it, typed: a value made
 /// there is a temporary, which its statement drops.
 fn readSelf(self: *Checker, obj: Sexp) Error!void {
+    // Avoids recording a read of a value that is stored; no program is known to show it.
     if (!ViewCheck.hands(self, obj).hasStorage()) try ViewCheck.readLeaf(self, obj);
 }
 
