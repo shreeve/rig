@@ -7555,13 +7555,52 @@ does. A branching value that may be a name's (`a if c else b`) is a
 value, never a place, so walking it in place would make a view of it,
 which is rejected ([§7](#views)): put the sigil on each branch,
 `for e in ?a if c else ?b`.
-A List whose elements move (a `List[String]`, a List of
-owners) is walked only where it outlives the loop's header: where a
-name holds it, a field or element of one, or a view of places alone
-reaches it (CORE §9), as a view a call returns does
-(`for x in first(?ls)` walks `ls[0]`). A List a call makes, a part of a
-value made there (`mk().items`), and a List a view of a value made
-there reaches (`first(?mk())`) are bound to a name first:
+A List whose elements move (a `List[String]`, a List of owners) is
+walked in place where it outlives the loop's header: where a name holds
+it, a field or element of one, where a view of places alone reaches it
+(CORE §9), as a view a call returns does (`for x in first(?ls)` walks
+`ls[0]`), or where the loop holds the value it is a part of
+(`mk().items`), written with no sigil. Each name then views its element,
+or copies it where a plain use copies.
+A List a call makes (`names()`) is consumed, whatever its elements, a
+type parameter's included: each name owns its element. It may move it on
+(`<x`) and, where the element is an owner, change it in place
+(`x.n = 9`), though no loop name is assigned anew. What it still has is
+dropped at the end of its turn; `break`, `return`, and an error drop the
+rest. A List a view of a value made there reaches (`first(?mk())`) is
+bound to a name first:
+
+```rig
+obj H
+  items: List[String]
+
+fun names() -> List[String]
+  v: List[String] = List()
+  !v.push(String("ada"))
+  !v.push(String("grace"))
+  v
+
+fun mk() -> H
+  H(items: names())
+
+sub main()
+  kept: List[String] = List()
+  for i, x in names()
+    !x.append("!")
+    print(i, x)
+    !kept.push(<x)
+  for t in mk().items
+    print(t.len)
+  print(kept)
+```
+
+```output
+0 ada!
+1 grace!
+3
+5
+["ada!", "grace!"]
+```
 
 ```rig reject
 obj H
@@ -7570,18 +7609,21 @@ obj H
 fun mk() -> H
   H(items: List())
 
+fun first(h: ?H) -> ?List[String]
+  ?h.items
+
 sub main()
   a: List[Int] = List()
   b: List[Int] = List()
   for e in ?(a if a.len > 0 else b)
     print(e)
-  for t in mk().items
+  for t in first(?mk())
     print(t)
 ```
 
 ```error
 cannot make a view of `a if a.len > 0 else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if a.len > 0 else ?b`
-a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in ?t1.items`
+a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in first(?t1)`
 ```
 
 An iterator is a value whose type declares `next(!@) -> T?`. A

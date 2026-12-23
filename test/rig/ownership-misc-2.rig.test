@@ -1989,24 +1989,18 @@ test "vec for moving elements bound", '''
   for x in w
     print(x)
 
-fail "vec for moving elements source", "25:10: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first", "27:11: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first", "29:11: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first", "31:11: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first", "35:10: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mkh()` to a name first", "37:10: cannot make a view of `v if c else k`: it may be `v`, a value a name holds, which a view of the branching value would copy; put the sigil on", errors: 6
+fail "vec for moving elements source", "19:11: the loop would walk a view of the temporary `mk()` after its header drops it; take it with `for x in mk()`, or bind it to a name first", "21:11: a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t = mk()`, then `for x in !t`", "25:10: cannot make a view of `v if c else k`: it may be `v`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?v if c else ?k`", errors: 3
   # A loop over a List whose elements move walks a List a name holds, a
   # field or element of one, or one a view of only places reaches (`items(?v,
-  # ?k)`, CORE §9). Any other source, a List made here (bare, taken, or
-  # viewed), a part of a value made here, or a branching value, gets one
-  # diagnostic, whose hint compiles (`test/behavior/ownership/vec_for_moving_
-  # elements_bound.rig`); a branching value is a view of a name it may be.
-
-  obj H
-    items: List[String]
+  # ?k)`, CORE §9), or takes one made here (ownership-made-list). One
+  # made here with a `?` or `!` gets one diagnostic, whose hint compiles
+  # (`test/behavior/ownership/vec_for_moving_elements_bound.rig`); a branching
+  # value is a view of a name it may be.
 
   fun mk() -> List[String]
     v: List[String] = List()
     !v.push(String("a"))
     v
-
-  fun mkh() -> H
-    H(items: mk())
 
   fun items(v: ?List[String], k: ?List[String]) -> ?List[String]
     v
@@ -2014,24 +2008,18 @@ fail "vec for moving elements source", "25:10: a loop over a List of `String` wa
   v = mk()
   k = mk()
   c = v.len > 0
-  for x in mk()
-    print(x)
-  for x in <mk()
-    print(x)
   for x in ?mk()
     print(x)
   for x in !mk()
     print(x)
   for x in items(?v, ?k)
     print(x)
-  for x in mkh().items
-    print(x)
   for x in v if c else k
     print(x)
 
-fail "vec for non bare source", "8:12: a loop over a List of `*sub()` walks a List that a name holds, or a field or element of one; bind `makeSubs()` to a name first", errors: 1
-  # Iterating a List of resources needs a List binding (or a field of one) as
-  # the source, not a call result.
+fail "vec for non bare source", "8:12: the loop would walk a view of the temporary `makeSubs()` after its header drops it; take it with `for cb in makeSubs()`, or bind it to a name first", errors: 1
+  # A `?` on a List of resources a call makes would view what ends with the
+  # header: the loop takes the List with no `?`.
 
   fun makeSubs() -> List[*sub()]
     v: List[*sub()] = List()
