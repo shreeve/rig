@@ -31,6 +31,14 @@ quiet() {
     RIG_NO_CRASH_REPORT=1 "$@"
 }
 
+# no_release: unset what a release run sets, for a test that runs the gates' own
+# tools: burst's suite runs inside a release's burst-all. These are the names
+# tools/release-gates writes in a host's `env` and tools/release/run/burst-all adds.
+no_release() {
+    unset D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE BASE_SHA TRIG_SHA GIT_CONFIG_COUNT
+    unset RIG_RELEASE RIG_GATE_BUILT RIG_GATE_CACHE RIG_VIEWS_MAX RIG_PROJ_MAX ZIG_LOCAL_CACHE_DIR
+}
+
 # expect_eq <actual> <expected> <what>
 expect_eq() { [[ "$1" == "$2" ]] || fail $? "$3: expected [$2], got [$1]"; }
 

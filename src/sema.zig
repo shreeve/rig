@@ -1573,13 +1573,146 @@ pub fn formatBounds(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, m
     return out.items;
 }
 
-/// The error that a body does with type parameter `sym` what `api` gives
+/// The error that a body does with type parameter `param` what `api` gives
 /// (`what`), and its bounds do not name it, with the bound to add; an
-/// associated type with no bound of its own is given one.
-pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, api: Api, what: []const u8) std.mem.Allocator.Error![]const u8 {
+/// associated type with no bound of its own is given one, or, where none
+/// can be written, what to do instead: `at` is where the value the body
+/// copies or clones stands, null where a move is no way out.
+pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, api: Api, what: []const u8, at: ?u32) std.mem.Allocator.Error![]const u8 {
+    const sym = ctx.symbols.items[param];
     const written = try formatBounds(ctx, a, sym, null);
-    if (written.len == 0) return a.print("`{s}` has no bound, so it does not give {s}; give it one: `[{s}: {s}]`", .{ sym.name, what, sym.name, @tagName(api) });
+    if (written.len == 0) {
+        if (try unwritableBound(ctx, a, param, api)) |instead| {
+            const move = if (at) |pos| try moveInstead(ctx, a, pos) else "";
+            const either = move.len > 0 and std.mem.startsWith(u8, instead, "; bound it");
+            return a.print("`{s}` has no bound, so it does not give {s}{s}{s}{s}", .{ sym.name, what, move, if (either) "; or" else "", if (either) instead[1..] else instead });
+        }
+        return a.print("`{s}` has no bound, so it does not give {s}; give it one: `[{s}: {s}]`", .{ sym.name, what, sym.name, @tagName(api) });
+    }
     return a.print("`{s}` is bounded by `{s}`, which does not give {s}; add `{s}` to its bounds: `[{s}: {s}]`", .{ sym.name, written, what, @tagName(api), sym.name, try formatBounds(ctx, a, sym, api) });
+}
+
+/// What a body that copies or clones the value at `pos` can do instead:
+/// move it, by name where it is a local.
+fn moveInstead(ctx: *const SemContext, a: std.mem.Allocator, pos: u32) std.mem.Allocator.Error![]const u8 {
+    const src = ctx.source;
+    var end = pos;
+    while (end < src.len and (std.ascii.isAlphanumeric(src[end]) or src[end] == '_')) end += 1;
+    const whole = end == src.len or std.mem.findScalar(u8, ".[(@", src[end]) == null;
+    if (end == pos or !whole) return "; where the body owns the value and is done with it, move it";
+    const name = src[pos..end];
+    return a.print("; where the body owns `{s}` and is done with it, `<{s}` moves it", .{ name, name });
+}
+
+/// What to do where a body needs `api` of associated type `param`, for the
+/// end of an error, when the program can write no bound on it there: two
+/// bounds of its base each name one (`M: Mk + Mj`, both with an `Item`), or
+/// a bound of the method's own does (`fun Bg[M: Mk].d`), whose brackets
+/// take none for it. Null where `[M.Item: Copy]` can be written.
+pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, api: Api) std.mem.Allocator.Error!?[]const u8 {
+    const sym = ctx.symbols.items[param];
+    const of = sym.assoc_of orelse return null;
+    const base = ctx.symbols.items[of.base];
+    // The base's bounds as its own declaration writes them.
+    const header = headerBounds(ctx, of.base);
+    if (try assocApiIn(ctx, header, of.api, of.name) == null) if (typeOfParam(ctx, of.base)) |type_sym| {
+        if (try namesOne(ctx, try withAssocApi(a, header, of.api), of.api, of.name)) {
+            const decl = ctx.symbols.items[type_sym];
+            const is_enum = for (decl.fields orelse &.{}) |f| {
+                if (f.is_variant) break true;
+            } else false;
+            const by = try assocApiName(ctx, of.api);
+            return try a.print("; bound it in its type's header `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, of.base, of.api), sym.name, @tagName(api), by, base.name });
+        }
+    };
+    if (try namesOne(ctx, header, of.api, of.name)) return null;
+    // The bounds without the others that name one.
+    var one = base;
+    var kept: std.ArrayList(ApiRef) = .empty;
+    var others: std.ArrayList(u8) = .empty;
+    for (base.user_apis) |b| {
+        const via = of.api == .user and of.api.user.via.eql(b);
+        const also = !via and for (try apiClosure(ctx, a, b)) |c| {
+            if (apiDeclaresAssoc(ctx, c, of.name)) break true;
+        } else false;
+        if (also) try others.print(a, "{s}`{s}`", .{ if (others.items.len > 0) " or " else "", try apiName(ctx, b) }) else try kept.append(a, b);
+    }
+    one.user_apis = kept.items;
+    if (of.api != .iter and base.apis.contains(.Iter) and std.mem.eql(u8, of.name, "Item")) {
+        one.apis.remove(.Iter);
+        try others.print(a, "{s}`Iter`", .{if (others.items.len > 0) " or " else ""});
+    }
+    const why = try a.print("; no bound can be written on it where two bounds of `{s}` name an associated type `{s}`", .{ base.name, of.name });
+    if (!try namesOne(ctx, one, of.api, of.name)) return why;
+    return try a.print("{s}; a body that needs no {s} can say `[{s}: {s}, {s}: {s}]`", .{ why, others.items, base.name, try formatBounds(ctx, a, one, null), sym.name, @tagName(api) });
+}
+
+/// Whether the bounds of `sym` give one associated type `name`, that of
+/// `api`.
+fn namesOne(ctx: *const SemContext, sym: Symbol, api: AssocApi, name: []const u8) std.mem.Allocator.Error!bool {
+    return switch (try assocApiOfSym(ctx, sym, name)) {
+        .one => |x| x.sameApi(api),
+        else => false,
+    };
+}
+
+fn assocApiName(ctx: *const SemContext, api: AssocApi) std.mem.Allocator.Error![]const u8 {
+    return switch (api) {
+        .iter => "Iter",
+        .user => |u| apiName(ctx, u.via),
+    };
+}
+
+/// Type parameter `param` with the bounds its own declaration gives it,
+/// without those of the method being checked (`widenOwnerBounds`).
+fn headerBounds(ctx: *const SemContext, param: SymbolId) Symbol {
+    var sym = ctx.symbols.items[param];
+    if (!ownerWidened(ctx, param)) return sym;
+    const params = ctx.symbols.items[typeOfParam(ctx, param) orelse return sym].type_params.?;
+    for (ctx.method_bounds) |b| if (b.param < params.len and params[b.param] == param) {
+        sym.user_apis = sym.user_apis[0 .. sym.user_apis.len - b.user_apis.len];
+        sym.apis = sym.apis.differenceWith(b.apis);
+    };
+    return sym;
+}
+
+/// The generic type of this module that `param` is a parameter of.
+fn typeOfParam(ctx: *const SemContext, param: SymbolId) ?SymbolId {
+    for (ctx.symbols.items, 0..) |s, i| {
+        if (s.kind != .generic_type or isAlias(s)) continue;
+        if (std.mem.findScalar(SymbolId, s.type_params orelse continue, param) != null) return @intCast(i);
+    }
+    return null;
+}
+
+/// Type parameter `sym` with the bound by which it has `api`'s associated
+/// type added.
+fn withAssocApi(a: std.mem.Allocator, sym: Symbol, api: AssocApi) std.mem.Allocator.Error!Symbol {
+    var out = sym;
+    switch (api) {
+        .iter => out.apis.insert(.Iter),
+        .user => |u| out.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, &.{u.via} }),
+    }
+    return out;
+}
+
+/// The parameters of generic type `decl` as its header writes them, the
+/// bounds on associated types last, with that by which `param` has `api`'s
+/// associated type added.
+fn headerWith(ctx: *const SemContext, a: std.mem.Allocator, decl: Symbol, param: SymbolId, api: AssocApi) std.mem.Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    const params = decl.type_params orelse &.{};
+    for (params, 0..) |p, i| {
+        const own = headerBounds(ctx, p);
+        const sym = if (p == param) try withAssocApi(a, own, api) else own;
+        const written = if (sym.kind == .generic_param) try formatBounds(ctx, a, sym, null) else try formatTypeIn(ctx, a, sym.ty);
+        try out.print(a, "{s}{s}{s}{s}", .{ if (i > 0) ", " else "", sym.name, if (written.len > 0) ": " else "", written });
+    }
+    for (params) |p| for (ctx.symbols.items[p].assoc) |x| {
+        const item = ctx.symbols.items[x];
+        if (item.apis.count() > 0) try out.print(a, ", {s}: {s}", .{ item.name, try formatBounds(ctx, a, item, null) });
+    };
+    return out.items;
 }
 
 /// What a body does with a `T` that `api` gives, as the error that a
@@ -13035,11 +13168,17 @@ pub fn apiDeclaresAssoc(ctx: *const SemContext, ref: ApiRef, name: []const u8) b
 /// The API through which type parameter `base`'s bounds give it the
 /// associated type `name`: one of a program's own that declares it, or
 /// `Iter` for `Item`. Null when none does; `ambiguous` when two do.
-pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.mem.Allocator.Error!union(enum) { none, ambiguous, one: AssocApi } {
+pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.mem.Allocator.Error!AssocNamed {
+    return assocApiOfSym(ctx, ctx.symbols.items[base], name);
+}
+
+pub const AssocNamed = union(enum) { none, ambiguous, one: AssocApi };
+
+/// `assocApiOf` a parameter with the bounds `sym` has.
+pub fn assocApiOfSym(ctx: *const SemContext, sym: Symbol, name: []const u8) std.mem.Allocator.Error!AssocNamed {
     var found: ?AssocApi = null;
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    const sym = ctx.symbols.items[base];
     for (sym.user_apis) |b| for (try apiClosure(ctx, scratch.allocator(), b)) |c| {
         if (!apiDeclaresAssoc(ctx, c, name)) continue;
         const here: AssocApi = .{ .user = .{ .api = c, .via = b } };
@@ -13060,7 +13199,11 @@ pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.
 /// (`assocApiOf`), but a type it names holds one of them, `Q[M]` with
 /// `obj Q[M: Mk]` the one of `Mk`.
 fn assocApiBy(ctx: *const SemContext, base: SymbolId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?AssocApi {
-    const sym = ctx.symbols.items[base];
+    return assocApiIn(ctx, ctx.symbols.items[base], api, name);
+}
+
+/// `assocApiBy` a parameter with the bounds `sym` has.
+pub fn assocApiIn(ctx: *const SemContext, sym: Symbol, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?AssocApi {
     if (api == .iter) return if (boundApis(ctx, sym).contains(.Iter)) .iter else null;
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
@@ -13445,6 +13588,7 @@ fn preludeComparer(ctx: *SemContext, of: InstanceRoot) std.mem.Allocator.Error!?
 pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error![]const u8 {
     if (lack.bound) {
         const sym = ctx.types.get(lack.ty).type_var;
+        if (ctx.owns(sym)) if (try unwritableBound(ctx, a, sym.sym, api)) |instead| return instead;
         return a.print("; add `{s}` to its bounds: `[{s}: {s}]`", .{ @tagName(api), symbolAt(ctx, sym).name, try formatBounds(ctx, a, symbolAt(ctx, sym).*, api) });
     }
     if (lack.own_eq) return "";
