@@ -130,7 +130,7 @@ before every item below, with an advisory.
    expected differences for the release's Examples check, which the owner
    sees first.
 7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
-   owner accepted, and 0.7.9 with 0.57% more again [RECHECK: R]; bring the sum back
+   owner accepted, and 0.7.9 with 0.57% more again; bring the sum back
    under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 and 12).
 8. **The release gates and the tag,** then Trig's pin.
 
