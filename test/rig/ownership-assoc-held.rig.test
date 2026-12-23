@@ -1,0 +1,337 @@
+# ownership: tests whose names start `assoc held`: what an associated type
+# in a type's field holds, its holder holds.
+
+test "assoc held", '''
+  a text long enough for the heap, 1 a text long enough for the heap, 1
+  1 a text long enough for the heap, 1
+  a text long enough for the heap, 1 a text long enough for the heap, 1
+  1 1 0
+'''
+  # What an associated type lets its holder do: an owner's is moved, cloned
+  # and dropped once, one that views nothing outlives what made it, a view's
+  # is copied, and an instance may be held by its own associated type.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Hold[J: Mk]
+    it: J.Item
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj M: Mk
+    s: String
+
+    fun make(?@) -> String
+      +@s
+
+  obj V: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
+  obj R: Mk
+    n: Int
+
+    fun make(?@) -> List[Hold[R]]
+      List()
+
+  obj Many[J: Mk]
+    its: List[J.Item]
+
+  fun away() -> Hold[M]
+    m = M(s: text())
+    Hold[M](it: ?m.make())
+
+  fun all() -> Many[M]
+    m = M(s: text())
+    l: List[String] = List()
+    !l.push(?m.make())
+    Many[M](its: <l)
+
+  sub main()
+    h = away()
+    g = +h
+    print(h.it, g.it)
+    a = all()
+    b = +a
+    print(a.its.len, b.its[0])
+    v = V(s: text())
+    w = Hold[V](it: ?v.make())
+    x = w
+    print(w.it, x.it)
+    r = R(n: 1)
+    q = Hold[R](it: ?r.make())
+    !q.it.push(Hold[R](it: ?r.make()))
+    p = +q
+    print(q.it.len, p.it.len, p.it[0].it.len)
+
+fail "assoc held views", "42:16: cannot return a view of `m`, which belongs to this function", "46:15: cannot return a view of `m`, which belongs to this function", "51:12: cannot return a view of `m`, which belongs to this function", "56:27: cannot return a view of `m`, which belongs to this function", "60:17: cannot return a view of `m`, which belongs to this function", "64:18: cannot return a view of `m`, which belongs to this function", "69:24: cannot return a view of `m`, which belongs to this function", "75:3: cannot assign to `m.s` while a read view of `m` is still in use", errors: 8
+  # A value holds what its fields hold, and a field of an associated type
+  # holds what that type is at the instance: here a view, which is neither
+  # returned past what it views nor kept past a change of it, wherever the
+  # associated type stands in the field, in a type the field holds too.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Hold[J: Mk]
+    it: J.Item
+
+  obj Opt[J: Mk]
+    it: J.Item?
+
+  obj Many[J: Mk]
+    its: List[J.Item]
+
+  obj Nest[J: Mk]
+    h: Hold[J]
+    n: Int
+
+  enum Ev[J: Mk]
+    one(v: J.Item)
+    other
+
+  obj Boxed[J: Mk]
+    it: ^J.Item
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj M: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
+  fun plain() -> Hold[M]
+    m = M(s: text())
+    Hold[M](it: ?m.make())
+
+  fun opt() -> Opt[M]
+    m = M(s: text())
+    Opt[M](it: ?m.make())
+
+  fun many() -> Many[M]
+    m = M(s: text())
+    l: List[?String] = List()
+    !l.push(?m.make())
+    Many[M](its: <l)
+
+  fun nest() -> Nest[M]
+    m = M(s: text())
+    Nest[M](h: Hold[M](it: ?m.make()), n: 1)
+
+  fun ev() -> Ev[M]
+    m = M(s: text())
+    Ev[M].one(v: ?m.make())
+
+  fun boxed() -> Boxed[M]
+    m = M(s: text())
+    Boxed[M](it: ^?m.make())
+
+  fun held() -> List[Hold[M]]
+    m = M(s: text())
+    l: List[Hold[M]] = List()
+    !l.push(Hold[M](it: ?m.make()))
+    l
+
+  sub main()
+    m = M(s: text())
+    h = Hold[M](it: ?m.make())
+    m.s = String("another")
+    print(h.it)
+    print(plain().it, opt().it == none, many().its.len, nest().n, held().len)
+    _ = ev()
+    _ = boxed()
+
+fail "assoc held view of an iterator item", "48:44: cannot return a view of `w`, which belongs to this function", "52:32: cannot return a view of `l`, which belongs to this function", errors: 2
+  # An iterator's `Item` is an associated type too, and so is the `Item` of
+  # one: `S.Item.Item`, held through a type of its own.
+
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
+  obj Peek[I: Iter]
+    it: I
+    peek: I.Item?
+
+  obj Views
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Views from @
+      Views(s: ?@s)
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  fun peeked() -> Peek[Words]
+    w = Words(s: text())
+    Peek[Words](it: Words(s: text()), peek: !w.next())
+
+  fun deep() -> Deep[Text]
+    l = Text(s: text())
+    Deep[Text](it: One[Views](p: ?l.s))
+
+  sub main()
+    print(peeked().it.n)
+    _ = deep()
+
+fail "assoc held owner", "24:7: `h` owns a `Hold[M]`, which can't be copied by `=`: write `<h` to move it, `+h` to clone it, or `?h` to view it", "27:8: `k` owns a `Hold[M]`, which can't be copied into a counted handle: write `<k` to move it or `+k` to clone it", errors: 2
+  # An associated type that owns makes its holder an owner: it moves, and is
+  # never copied.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Hold[J: Mk]
+    it: J.Item
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj M: Mk
+    s: String
+
+    fun make(?@) -> String
+      +@s
+
+  sub main()
+    m = M(s: text())
+    h = Hold[M](it: ?m.make())
+    g = h
+    print(g.it)
+    k = Hold[M](it: ?m.make())
+    c = *k
+    print(c.it)
+
+fail "assoc held drop body", "30:11: `m` is dropped before `h`, whose `drop` body could still read it through this view", errors: 1
+  # A `drop` body an associated type's value brings runs as its holder is
+  # dropped, so what it reads must outlive the holder.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Hold[J: Mk]
+    it: J.Item?
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Noisy
+    v: ?String
+
+    drop(!@)
+      print(@v)
+
+  obj M: Mk
+    s: String
+
+    fun make(?@) -> Noisy from @
+      Noisy(v: ?@s)
+
+  sub main()
+    h = Hold[M](it: none)
+    m = M(s: text())
+    h.it = ?m.make()
+
+fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hold[M]` cannot be sent to another task; it holds a `*fun() -> Int`", "58:3: `syncs[Hold[M]]` cannot use `T = Hold[M]`: `Hold[M]` cannot be read by several tasks at once; it holds a `*fun() -> Int`", "60:3: `owned[Hold[V]]` cannot use `T = Hold[V]`: `Hold[V]` may hold a view", "62:3: `clones[Hold[N]]` cannot use `T = Hold[N]`: `Hold[N]` cannot be cloned", "63:3: `copies[Hold[N]]` cannot use `T = Hold[N]`: `Hold[N]` cannot be copied", errors: 5
+  # Whether a type may be copied, cloned, sent, read by several tasks or own what it
+  # holds is asked of its associated types too.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Hold[J: Mk]
+    it: J.Item
+
+  fun text() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj M: Mk
+    n: Int
+
+    fun make(?@) -> *fun() -> Int
+      n = @n
+      *|+n| n
+
+  obj V: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
+  obj N: Mk
+    s: String
+
+    fun make(?@) -> Loud
+      Loud(n: 1)
+
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print(@n)
+
+  sub sends[T: Sends](x: T)
+    _ = <x
+
+  sub syncs[T: Syncs](x: T)
+    _ = <x
+
+  sub owned[T: Owned](x: T)
+    _ = <x
+
+  sub copies[T: Copy](x: T)
+    _ = x
+
+  sub clones[T: Clone](x: T)
+    _ = <x
+
+  sub main()
+    m = M(n: 1)
+    sends(Hold[M](it: ?m.make()))
+    syncs(Hold[M](it: ?m.make()))
+    v = V(s: text())
+    owned(Hold[V](it: ?v.make()))
+    n = N(s: text())
+    clones(Hold[N](it: ?n.make()))
+    copies(Hold[N](it: ?n.make()))
