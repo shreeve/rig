@@ -3,4 +3,5 @@
 bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
 d=$HOME/cpuq/worktrees/rg-proj-${SHA:0:10}
 mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$d/bin/" || exit 2
+export PLAIN=$HOME/cpuq/worktrees/rig-${SHA:0:10} # trig-unit's checkout, with this commit's plain Rig
 exec bash "$d/bin/proj.sh" "$BASE" "$SHA" full

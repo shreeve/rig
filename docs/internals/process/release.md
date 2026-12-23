@@ -61,7 +61,11 @@ host.
   projects' jobs do not. While it runs, `tools/burst-core` refuses to
   start on burst.
 - **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
-  (empty), so no release rests on a build a merge gate kept. By hand,
+  (empty), so no release rests on a build a merge gate kept. This
+  commit's Rig is built once a kind: `proj` builds with the Zig cache of
+  `trig-unit`'s checkout (the plain Rig), `rule-off` and `all` with one
+  made new for the release (the self-check Rig and `rig-oracle`), and
+  each compares the files' sha256 with the other gate's. By hand,
   give it too: `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA all < tools/burst-core`.
 - **A dropped link to the Mac stops nothing.** Each host runs its own
   gates; the Mac only asks.
@@ -72,6 +76,10 @@ host.
   base, pin PR, pin head, or Trig commit is refused, and prints both. When
   only Trig's main has moved, `--trig SHA` goes on with the commit recorded.
   `--afresh` sets the old results aside and runs every gate.
+- **The CPUs and the memory of burst decide how much runs at once.**
+  `RIG_VIEWS_MAX` (the views shards) and `RIG_PROJ_MAX` (a projection
+  run's tasks) given to `start` hold it lower, as when `/tmp`, which is
+  memory there, fills: a live views shard takes about 0.3 GB of it.
 - **Projection gates:** the verdict checks their mechanical bars; the
   judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
   Any difference from the last release in the verdict or the emitted Zig
