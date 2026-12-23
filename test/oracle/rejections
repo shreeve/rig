@@ -2000,6 +2000,8 @@ test/reject/ownership/assoc_held_by_a_type_of_another_module,_an_item_that_is_a_
 test/reject/ownership/assoc_held_by_a_type_of_another_module,_copied_and_kept_past_a_change Bg.two
 test/reject/ownership/assoc_held_by_a_type_of_another_module,_copied_and_kept_past_a_change free
 test/reject/ownership/assoc_held_by_a_type_of_another_module,_copied_and_kept_past_a_change main
+test/reject/ownership/assoc_held_in_a_type_nested_in_itself.rig thrice
+test/reject/ownership/assoc_held_in_a_type_nested_in_itself.rig twice
 test/reject/ownership/assoc_held_two_APIs,_a_copy.rig back
 test/reject/ownership/assoc_held_two_APIs,_a_copy.rig two
 test/reject/ownership/assoc_held_two_APIs,_an_item_past_a_change_of_its_base.rig main

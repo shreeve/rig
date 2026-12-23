@@ -644,7 +644,7 @@ pub const Held = struct {
     /// Why what a value holds could not be read.
     unread: ?[]const u8 = null,
     /// The instances being walked, innermost last.
-    open: std.ArrayList(struct { of: sema.SymbolRef, args: []const TypeId, in: *const SemContext }) = .empty,
+    open: std.ArrayList(Written) = .empty,
 
     /// `root`, a type parameter of the body, or the associated type
     /// `path` leads to from it: `M.Item` is `Mk`'s `Item` of `M`.
@@ -677,7 +677,9 @@ pub const Held = struct {
     /// What a generic type's parameters stand for: `args`, written in
     /// `ctx`, whose own parameters `outer` gives; null in the body.
     const Env = struct { params: []const sema.SymbolRef, args: []const TypeId, ctx: *const SemContext, outer: ?*const Env };
-    const Given = union(enum) { variable: Var, ty: struct { ctx: *const SemContext, ty: TypeId, env: ?*const Env } };
+    const Given = union(enum) { variable: Var, ty: Written };
+    /// A type written in `ctx`, whose type parameters `env` gives.
+    const Written = struct { ctx: *const SemContext, ty: TypeId, env: ?*const Env };
 
     pub fn walk(self: *Held, ctx: *const SemContext, ty: TypeId, env: ?*const Env) std.mem.Allocator.Error!void {
         if (self.unread != null) return;
@@ -701,10 +703,13 @@ pub const Held = struct {
                 }
                 if (sema.isAlias(sym.*)) return self.mark("an imported generic type");
                 // A type inside itself adds nothing its first visit
-                // doesn't find.
-                for (self.open.items) |x| if (x.of == pn.sym and x.in == ctx and std.mem.eql(TypeId, x.args, pn.args)) return;
+                // doesn't find: the same type once its parameters are
+                // given, not one written the same (`P[P[M]]`, whose
+                // field is an `R[T]`, holds an `R[P[M]]` and an `R[M]`).
+                const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
+                for (self.open.items) |x| if (try self.same(x, here)) return;
                 if (self.open.items.len > 32) return self.mark("a type nested too deep");
-                try self.open.append(self.a, .{ .of = pn.sym, .args = pn.args, .in = ctx });
+                try self.open.append(self.a, here);
                 defer _ = self.open.pop();
                 const inside: Env = .{ .params = sema.paramRefs(ctx, pn.sym), .args = pn.args, .ctx = ctx, .outer = env };
                 const home = sema.homeOf(ctx, pn.sym);
@@ -716,6 +721,34 @@ pub const Held = struct {
             // it leads to.
             else => {},
         }
+    }
+
+    /// Whether `p` and `q` are one type in the body.
+    fn same(self: *Held, p: Written, q: Written) std.mem.Allocator.Error!bool {
+        const x = try self.resolved(p) orelse return false;
+        const y = try self.resolved(q) orelse return false;
+        if (x == .variable or y == .variable) return x == .variable and y == .variable and x.variable.eql(y.variable);
+        const s = x.ty;
+        const t = y.ty;
+        if (!s.ctx.typeInfo(s.ty).has_type_var or !t.ctx.typeInfo(t.ty).has_type_var) return s.ty == t.ty;
+        const a = s.ctx.types.get(s.ty);
+        const b = t.ctx.types.get(t.ty);
+        if (std.meta.activeTag(a) != std.meta.activeTag(b)) return false;
+        if (a == .parameterized_nominal and a.parameterized_nominal.sym != b.parameterized_nominal.sym) return false;
+        var i = sema.typeChildren(s.ctx, s.ty);
+        var j = sema.typeChildren(t.ctx, t.ty);
+        while (i.next()) |c| {
+            const d = j.next() orelse return false;
+            if (!try self.same(.{ .ctx = s.ctx, .ty = c, .env = s.env }, .{ .ctx = t.ctx, .ty = d, .env = t.env })) return false;
+        }
+        return j.next() == null;
+    }
+
+    fn resolved(self: *Held, t: Written) std.mem.Allocator.Error!?Given {
+        return switch (t.ctx.types.get(t.ty)) {
+            .type_var => |v| try self.given(t.ctx, v, t.env),
+            else => .{ .ty = t },
+        };
     }
 
     /// What `v`, written in `ctx`, stands for in the body.
