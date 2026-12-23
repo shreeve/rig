@@ -91,6 +91,35 @@ expect_has "$out" "main.rig lib.both prod=reject ref=reject" "the module with an
 expect_has "$out" "main.rig lib.one prod=accept ref=accept" "its other function"
 expect_has "$out" " 0 accepted with an instance undecided" "nothing left open"
 
+# Every kind of text, with what would be code outside it: a brace, a quote,
+# a `#`; and names both modules use in a template's slots and its specs.
+cat >lib.rig <<'RIG'
+pub fun first[T: Copy](x: T, y: T) -> T
+  _ = y
+  x
+
+limit: Int = 7
+wide: Int = 4
+
+pub sub texts()
+  print("{", "\"}", '\', '"{', 'it''s #1', `#{limit} \{ \` {limit:>{wide}} {List([limit]).len:3}`)
+  print("""
+    } "one" # {
+      limit
+    """, '''
+    '} \ {limit}
+    ''')
+  print(`
+    #{limit:<{wide}}|
+      \} {first("}", "{")}
+    `)
+RIG
+printf 'use lib\n\nlimit: Int = 2\nwide: Int = 1\n\nsub main()\n  print(limit, wide)\n  lib.texts()\n' >main.rig
+"$RIG" check main.rig >check.out 2>&1 || fail 1 "the texts' program: $(cat check.out)"
+out=$("$ORACLE" -v main.rig 2>&1)
+expect_has "$out" "main.rig lib.texts prod=accept ref=accept" "a module of texts"
+expect_has "$out" " 0 accepted with an instance undecided" "its instances are written"
+
 # A generic of a std module is not written out: the function that calls it
 # is no accept, and the floor of those decided whole says so.
 cat >opaque.rig <<'RIG'

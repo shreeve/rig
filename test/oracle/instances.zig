@@ -249,7 +249,8 @@ const Program = struct {
             for (diags) |d| {
                 if (d.severity != .@"error" or d.lint) continue;
                 if (d.pos < p.at + p.base.len) {
-                    p.unread = try p.a.print("the program does not check as the oracle writes it: {s}", .{d.message});
+                    const line = text.items[if (std.mem.findScalarLast(u8, text.items[0..@min(d.pos, text.items.len)], '\n')) |k| k + 1 else 0..];
+                    p.unread = try p.a.print("the program does not check as the oracle writes it: {s}, at `{s}`", .{ d.message, std.mem.trim(u8, line[0 .. std.mem.findScalar(u8, line, '\n') orelse line.len], " ") });
                     return false;
                 }
                 var i = starts.len;
@@ -881,6 +882,11 @@ const Subst = struct {
     unnamed: bool = false,
     /// The names of a whole module instead, whose `@` stays (`joined`).
     module: ?*const std.StringHashMapUnmanaged([]const u8) = null,
+    /// The places of that text where a type declares a member, whose name
+    /// is no declaration's.
+    members: ?*const std.AutoHashMapUnmanaged(usize, void) = null,
+    /// Where the text begins in the module's.
+    at: usize = 0,
 
     /// `views`: the type may hold a view.
     const Name = struct { name: []const u8, text: []const u8, views: bool = false, plain: bool = false };
@@ -1129,24 +1135,83 @@ fn clause(a: std.mem.Allocator, word: []const u8, named: []const u8, given: []co
 fn matching(src: []const u8, i: usize) ?usize {
     var depth: usize = 0;
     var k = i;
-    while (k < src.len) : (k += 1) switch (src[k]) {
-        '(', '[', '{' => depth += 1,
+    while (k < src.len) switch (src[k]) {
+        '(', '[', '{' => {
+            depth += 1;
+            k += 1;
+        },
         ')', ']', '}' => {
             depth -= 1;
-            if (depth == 0) return k + 1;
-        },
-        '"' => {
             k += 1;
-            while (k < src.len and src[k] != '"') : (k += 1) if (src[k] == '\\') {
-                k += 1;
-            };
+            if (depth == 0) return k;
         },
-        '#' => while (k + 1 < src.len and src[k + 1] != '\n') {
+        '"', '\'', '`' => k = textEnd(src, k),
+        '#' => while (k < src.len and src[k] != '\n') {
             k += 1;
+        },
+        else => k += 1,
+    };
+    return null;
+}
+
+/// Whether the text at `i` opens over several lines: three quotes, or a
+/// template's backtick, that end their line (SPEC "Text over several
+/// lines").
+fn opensLines(src: []const u8, i: usize) bool {
+    const quotes: usize = if (src[i] == '`') 1 else 3;
+    var k = i;
+    while (k < src.len and src[k] == src[i]) k += 1;
+    if (k - i != quotes) return false;
+    while (k < src.len and (src[k] == ' ' or src[k] == '\r')) k += 1;
+    return k == src.len or src[k] == '\n';
+}
+
+/// The place after the text that opens at `i`: `"` with escapes, `'` raw,
+/// where two are one quote, or a template, with its slots; each on one line
+/// or over several.
+fn textEnd(src: []const u8, i: usize) usize {
+    const q = src[i];
+    const lines = opensLines(src, i);
+    const closer: []const u8 = if (lines and q != '`') src[i..][0..3] else src[i..][0..1];
+    var k = i + closer.len;
+    while (k < src.len) {
+        if (!lines and src[k] == '\n') return k;
+        if (std.mem.startsWith(u8, src[k..], closer)) {
+            if (q != '\'' or lines or k + 1 >= src.len or src[k + 1] != q) return k + closer.len;
+            k += 2;
+        } else if (src[k] == '\\' and q != '\'') {
+            k = @min(k + 2, src.len);
+        } else if (src[k] == '{' and q == '`') {
+            k = slotOf(src, k).end;
+        } else k += 1;
+    }
+    return src.len;
+}
+
+/// The slot of a template that opens at `i`: the `:` at its top level that
+/// starts its format spec, or the `}`, and the place after the `}`.
+fn slotOf(src: []const u8, i: usize) struct { spec: usize, end: usize } {
+    var k = i + 1;
+    while (k < src.len) switch (src[k]) {
+        '(', '[', '{' => k = matching(src, k) orelse return .{ .spec = src.len, .end = src.len },
+        '"', '\'', '`' => k = textEnd(src, k),
+        '}' => return .{ .spec = k, .end = k + 1 },
+        ':' => break,
+        '\n' => return .{ .spec = k, .end = k },
+        else => k += 1,
+    };
+    // A spec holds slots, and a fill that may be any other character.
+    const spec = k;
+    var depth: usize = 1;
+    while (k < src.len and src[k] != '\n') : (k += 1) switch (src[k]) {
+        '{' => depth += 1,
+        '}' => {
+            depth -= 1;
+            if (depth == 0) return .{ .spec = spec, .end = k + 1 };
         },
         else => {},
     };
-    return null;
+    return .{ .spec = @min(spec, k), .end = k };
 }
 
 /// Whether the word at `i` of a module's text, a `:` after it, is what its
@@ -1176,38 +1241,24 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
             while (k < col and i < text.len and text[i] == ' ') : (k += 1) i += 1;
         } else if (c == '#') {
             while (i < text.len and text[i] != '\n') i += 1;
-        } else if (c == '\'') {
-            const from = i;
-            i += 1;
-            while (i < text.len and text[i] != '\'' and text[i] != '\n') i += if (text[i] == '\\') 2 else 1;
-            i = @min(i + 1, text.len);
-            try out.appendSlice(a, text[from..i]);
-        } else if (c == '"') {
-            try out.append(a, c);
-            i += 1;
-            while (i < text.len and text[i] != '"') {
-                if (text[i] == '\\' and i + 1 < text.len) {
-                    try out.appendSlice(a, text[i .. i + 2]);
+        } else if (c == '"' or c == '\'' or c == '`') {
+            const end = textEnd(text, i);
+            while (i < end) {
+                if (text[i] == '\n') {
+                    // A line of the text moves with its closer's column.
+                    try out.append(a, '\n');
+                    i += 1;
+                    var k: usize = 0;
+                    while (k < col and i < end and text[i] == ' ') : (k += 1) i += 1;
+                } else if (c == '`' and text[i] == '\\' and i + 1 < end) {
+                    try out.appendSlice(a, text[i..][0..2]);
                     i += 2;
-                } else if (text[i] == '{') {
-                    const end = matching(text, i) orelse text.len;
-                    if (end - i < 2) {
-                        try out.append(a, text[i]);
-                        i += 1;
-                        continue;
-                    }
-                    try out.append(a, '{');
-                    try rewrite(a, text[i + 1 .. end - 1], s, 0, out);
-                    try out.append(a, '}');
-                    i = end;
+                } else if (c == '`' and text[i] == '{') {
+                    i = try rewriteSlot(a, text, i, s, out);
                 } else {
                     try out.append(a, text[i]);
                     i += 1;
                 }
-            }
-            if (i < text.len) {
-                try out.append(a, '"');
-                i += 1;
             }
         } else if (c == '@' and s.module == null) {
             try out.appendSlice(a, self_name);
@@ -1221,7 +1272,8 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
             // of a range (`0..n`) may be, and a module's constant.
             const member = from > 0 and (text[from - 1] == '@' or text[from - 1] == '.' and !(from > 1 and text[from - 2] == '.'));
             const named = i < text.len and text[i] == ':' and !(s.module != null and declares(text, from));
-            const to = if (member or named) null else s.get(word);
+            const declared = if (s.members) |x| x.contains(s.at + from) else false;
+            const to = if (member or named or declared) null else s.get(word);
             if (to) |t| {
                 // `S.Item`, whole.
                 if (i + 1 < text.len and text[i] == '.') {
@@ -1240,6 +1292,28 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
             i += 1;
         }
     }
+}
+
+/// The slot of a template at `i` of `text`, as `rewrite` writes it: its
+/// expression, and those its spec holds. Gives the place after it.
+fn rewriteSlot(a: std.mem.Allocator, text: []const u8, i: usize, s: *const Subst, out: *std.ArrayList(u8)) error{OutOfMemory}!usize {
+    const slot = slotOf(text, i);
+    try out.append(a, '{');
+    // Without the `:` after it, a name is no argument's; and no type
+    // declares a member in a slot.
+    var in_slot = s.*;
+    in_slot.members = null;
+    try rewrite(a, text[i + 1 .. slot.spec], &in_slot, 0, out);
+    var k = slot.spec;
+    while (k < slot.end) {
+        if (text[k] == '{') {
+            k = try rewriteSlot(a, text, k, s, out);
+        } else {
+            try out.append(a, text[k]);
+            k += 1;
+        }
+    }
+    return slot.end;
 }
 
 /// The written forms test/oracle/generic-diff lists, each `program\x00NAME`,
@@ -1276,6 +1350,19 @@ fn wordsOf(a: std.mem.Allocator, text: []const u8, words: *std.StringHashMapUnma
     }
 }
 
+/// The name of `imp`, a std module, in the joined text, where another
+/// module may use its own name for something else.
+fn stdName(a: std.mem.Allocator, imp: modules.Import) ![]const u8 {
+    return a.print("{s}{s}{d}", .{ imp.local_name, joined_suffix, imp.target });
+}
+
+/// The text `checkAll` reads a program's modules as.
+pub fn joinedText(a: std.mem.Allocator, all: []const modules.Module) ![]const u8 {
+    var own: std.ArrayList(*const modules.Module) = .empty;
+    for (all) |*m| if (!m.is_std and m.ir != .nil and m.own_ran) try own.append(a, m);
+    return (try joined(a, all, own.items)).text;
+}
+
 /// The modules `own` in one text, the root's last: `lib.X` is `X` there,
 /// under a name of its own where another module has the word `X` too, and
 /// each `use` of a std module is written once.
@@ -1288,7 +1375,7 @@ fn joined(a: std.mem.Allocator, all: []const modules.Module, own: []const *const
         } else continue;
         // The prelude is every module's, with no `use`.
         if (!target.is_std or std.mem.startsWith(u8, imp.local_name, "__")) continue;
-        const line = try a.print("use {s} as {s}\n", .{ target.name, imp.local_name });
+        const line = try a.print("use {s} as {s}\n", .{ target.name, try stdName(a, imp) });
         if (!(try uses.getOrPut(a, line)).found_existing) try out.appendSlice(a, line);
     };
     const words = try a.alloc(std.StringHashMapUnmanaged(void), own.len);
@@ -1316,21 +1403,33 @@ fn joined(a: std.mem.Allocator, all: []const modules.Module, own: []const *const
         const i = own.len - 1 - k;
         const m = own[i];
         f.* = m;
-        var map = try names[i].clone(a);
-        for (m.imports.items) |imp| for (own, names) |x, ns| if (x.id == imp.target) {
-            try map.put(a, imp.local_name, imp.local_name);
-            var it = ns.iterator();
-            while (it.next()) |e| try map.put(a, try a.print("{s}.{s}", .{ imp.local_name, e.key_ptr.* }), e.value_ptr.*);
-        };
         var text: std.ArrayList(u8) = .empty;
         var lines = std.mem.splitScalar(u8, m.source, '\n');
         while (lines.next()) |line| {
-            if (!std.mem.startsWith(u8, line, "use ")) try text.appendSlice(a, line);
+            // A place in the text is the one in the module's.
+            if (std.mem.startsWith(u8, line, "use ")) try text.appendNTimes(a, ' ', line.len) else try text.appendSlice(a, line);
             try text.append(a, '\n');
         }
-        const s: Subst = .{ .a = a, .module = &map };
-        try rewrite(a, text.items, &s, 0, &out);
-        try out.append(a, '\n');
+        var members: std.AutoHashMapUnmanaged(usize, void) = .empty;
+        for (m.sema.symbols.items) |sym| for (sym.fields orelse &.{}) |x| try members.put(a, x.decl_pos, {});
+        // A `use` is its own file's alone.
+        const parts: []const diag.Part = if (m.parts.len > 0) m.parts else &.{.{ .start = 0, .path = m.display }};
+        for (parts, 0..) |part, n| {
+            const file = sema.fileIndex(m.parts, part.start);
+            var map = try names[i].clone(a);
+            for (m.imports.items) |imp| if (imp.file == file) {
+                for (all) |*x| if (x.id == imp.target and x.is_std) try map.put(a, imp.local_name, try stdName(a, imp));
+                for (own, names) |x, ns| if (x.id == imp.target) {
+                    try map.put(a, imp.local_name, imp.local_name);
+                    var it = ns.iterator();
+                    while (it.next()) |e| try map.put(a, try a.print("{s}.{s}", .{ imp.local_name, e.key_ptr.* }), e.value_ptr.*);
+                };
+            };
+            const end = if (n + 1 < parts.len) parts[n + 1].start else text.items.len;
+            const s: Subst = .{ .a = a, .module = &map, .members = &members, .at = part.start };
+            try rewrite(a, text.items[part.start..end], &s, 0, &out);
+            try out.append(a, '\n');
+        }
     }
     return .{ .text = out.items, .from = from };
 }

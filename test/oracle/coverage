@@ -36,11 +36,11 @@
 # `SET.whole` counts only the functions decided with every instance they
 # reach: an accept that rests on an instance no one could write out counts
 # for `SET` and not there.
-tests 44520
+tests 44519
 docs 1699
 matrix 72810
-tests.whole 44246
+tests.whole 44245
 docs.whole 1684
 matrix.whole 72780
-trig unknown 132 of 10628
+trig unknown 91 of 10628
 trig.whole unknown 10628 of 10628

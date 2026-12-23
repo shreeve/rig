@@ -2354,7 +2354,7 @@ const Lowerer = struct {
         const views_string = slot != null and sema.viewsStringBytes(self.ctx, slot.?, xv.ty);
         // `match !w` of a `w: G[?T]` binds the field, a place in `w`, not a
         // copy of the view there (Core s2), which the binding here is.
-        if (hv.kind == .write_view and slot != null and self.ctx.types.get(slot.?) == .read_view and
+        if (!self.kinds.generic and hv.kind == .write_view and slot != null and self.ctx.types.get(slot.?) == .read_view and
             self.ctx.types.get(sema.unwrapViews(self.ctx, h.ty)) == .parameterized_nominal)
             return abstain("a write match of a generic type's field that is a view");
         // Its bytes are in the String's storage: a pointer into it, as a

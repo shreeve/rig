@@ -24,6 +24,8 @@
 //!                     std read from its directory, with those of TEXT after:
 //!                     calls there make instances of its generics, each
 //!                     written out in the module
+//!   --joined          print the one text a program's modules are read as
+//!                     (instances.zig), and check nothing
 //!   -v                print every function's verdicts
 //!   --lambda          print each program as λRig's forms, for lrig
 //!                     (lambda.zig; test/cli/agree.sh), and check nothing
@@ -141,6 +143,7 @@ fn tally(keep: std.mem.Allocator, reasons: *Reasons, why: []const u8) !void {
 
 const Options = struct {
     std_bodies: bool = false,
+    joined: bool = false,
     /// `--inside`: the module's file, and the text read after its own.
     inside: ?[]const u8 = null,
     inside_text: []const u8 = "",
@@ -216,6 +219,8 @@ pub fn main(init: std.process.Init) !u8 {
             opts.stats = true;
         } else if (std.mem.eql(u8, a, "--sema")) {
             opts.sema = true;
+        } else if (std.mem.eql(u8, a, "--joined")) {
+            opts.joined = true;
         } else if (std.mem.eql(u8, a, "--std")) {
             opts.std_bodies = true;
         } else if (std.mem.eql(u8, a, "--lambda")) {
@@ -262,7 +267,7 @@ pub fn main(init: std.process.Init) !u8 {
         try out.flush();
     }
 
-    if (opts.lambda) return 0;
+    if (opts.lambda or opts.joined) return 0;
 
     // An allowlist entry for a program of this run whose difference is gone.
     var it = allow.iterator();
@@ -497,6 +502,7 @@ fn checkProgram(
         totals.failures += 1;
         return;
     };
+    if (opts.joined) return out.writeAll(try instances.joinedText(a, graph.modules.items));
     if (graph.modules.items.len == 0) {
         try out.print("FAIL {s}: cannot load: {s}\n", .{ name, if (graph.errors.items.len > 0) graph.errors.items[0] else "no module" });
         totals.failures += 1;
