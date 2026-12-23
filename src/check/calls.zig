@@ -5335,7 +5335,8 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             if (builtinRow(self, obj_ty, method)) |r| return reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("cannot call `{s}` on optional `{s}`", .{ method, try self.tyName(peeled) }));
             return badCall(self, args, pos, "cannot call `{s}` on optional `{s}`; take the value out first with `x ?? fallback`", .{ method, try self.tyName(peeled) });
         },
-        .type_var => |param| return StdFormCheck.typeParamCall(self, callee, obj, obj_ty, peeled, self.ctx.localSym(param), method, pos, args, ct),
+        // A method found on a `^T` is the box's own, as `unbox`.
+        .type_var => |param| if (resolved_method == null) return StdFormCheck.typeParamCall(self, callee, obj, obj_ty, peeled, self.ctx.localSym(param), method, pos, args, ct),
         .api_object => |o| return StdFormCheck.objectCall(self, callee, obj, obj_ty, o, null, method, pos, args, ct, false),
         else => {},
     }

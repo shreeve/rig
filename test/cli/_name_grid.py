@@ -97,7 +97,8 @@ REJECTED = {
     "type": {**binding("type"), "new": "new", "main": DUPLICATE},
     "root_const": {**binding("root_const"), "main": DUPLICATE},
     "root_fun": {**binding("root_fun"), "main": DUPLICATE},
-    "static": {"from_int": "from_int"},
+    # The block's enum gives the name to a method that takes only self.
+    "static": {"from_int": "from_int", "drop": "a method named `drop` that takes only self never runs by itself, and an enum has no `drop` body"},
     "module": {**binding("module"), "_": None, "from_int": "from_int", "main": "cyclic import",
                **{n: "reserved for the compiler" for n in NAMES if n.startswith("__rig")}},
     "alias": {**binding("alias"), "_": None, "main": "`main` is a declaration of this module"},

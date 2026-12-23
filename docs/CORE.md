@@ -1018,7 +1018,7 @@ a view counts as none, and a result may be a write view, as `-> !T` is,
 beside results whose types could view nothing it views (sentence 5).
 A write view passed to the call that no result counts as a view of, and
 that the call does not keep, ends as the call returns, as for one
-result. *(built; two write-view results are planned)*
+result. At most one result is a write view. *(built)*
 
 ```rig
 obj Counter
@@ -2247,6 +2247,15 @@ with `^?v`, `v` stays read-only while the box, or a view it gave out,
 is used.
 A function type's parameters and result are not parts of a value of
 that type: `List[*sub(!Checker)]` holds no write view. *(built)*
+
+A plain type parameter `T` (not an item, `I.Item`) and an API object
+`{A}` never hold a write view or a callable view, at any depth: not in a
+field, an element, or the type that stands behind the object. `error`
+and an owned closure hold no view at all. So a call's **result** keeps
+nothing of a callable view where it is only such a value, and nothing of
+any view where it is only an `error` or an owned closure. What a call
+keeps elsewhere, in an argument it may write, is asked for each argument
+as always. *(built)*
 
 `<` always leaves its source done: a name is ended, an optional place
 is emptied to `none`, a field of an owned object moves like a name

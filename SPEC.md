@@ -10031,6 +10031,8 @@ the checker tracks where every one came from.
   a value a call may have stored a view into (its self passed as a
   write view, and what its `!` arguments and other write views lead to):
   a view of each argument the call keeps, as above.
+- A signature that keeps more is a breaking change too: adding a
+  parameter to `keeps` or `from`, or removing a `from`.
 - A view may not outlive the value it views: not past the end of
   its block, not through `break`, and not out of the function.
 
@@ -10821,6 +10823,33 @@ because the fields are released after the body returns.
 `drop` bodies are only for non-generic objects; enums and generic
 objects get structural glue only.
 
+Giving a type a `drop` body is a breaking change:
+
+- its fields can no longer be taken;
+- neither it nor a type that holds it can be copied or cloned;
+- neither has the built-in `==` any more;
+- a value it views must be declared before it, unless the viewed value
+  has nothing to drop.
+
+A method named `drop` that takes only self, in a type or an API, is an
+error: a `drop` body is written `drop(!@)`, with no `sub` or `fun`.
+
+```rig reject
+obj File
+  fd: Int
+
+  sub drop(!@)
+    print("closing", @fd)
+
+sub main()
+  f = File(fd: 3)
+  print("using", f.fd)
+```
+
+```error
+a method named `drop` that takes only self never runs by itself
+```
+
 ---
 
 ## 9. Shared and weak handles
@@ -10915,6 +10944,7 @@ view of it is in use, and a marked call through a read view is
 rejected. The view begins before the call's arguments are evaluated
 and lasts as long as it is used: for the call, for the life of a task
 that holds self, or until a select returns; an actor's call keeps none.
+No call gives a write view of the value a cell holds.
 Each kind of handle, accepted and rejected:
 
 **`*Cell[T]`.** Two marked calls of one Cell may nest; a write to the

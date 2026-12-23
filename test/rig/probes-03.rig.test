@@ -413,11 +413,14 @@ test "R3c1-t12 ctx2", '''
   d: D = .r(res: R(n: 1))
   print(d == .e, .e != d)
 
-test "R3c1-t13 drop", "1"
+test "R3c1-t13 drop", '''
+  1
+  drop 1
+'''
   obj R
     n: Int
 
-    sub drop(!@)
+    drop(!@)
       print("drop", @n)
 
   enum D
@@ -432,11 +435,13 @@ test "R3c1-t13 drop", "1"
 test "R3c1-t13b", '''
   5
   false
+  drop 1
+  drop 5
 '''
   obj R
     n: Int
 
-    sub drop(!@)
+    drop(!@)
       print("drop", @n)
 
   enum D

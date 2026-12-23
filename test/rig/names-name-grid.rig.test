@@ -3674,6 +3674,34 @@ fail "name grid static from_int", "from_int"
   sub main()
     t0()
 
+fail "name grid static drop", "a method named `drop` that takes only self never runs by itself, and an enum has no `drop` body"
+  obj PS0
+    x: Int
+
+  fun PS0.drop() -> PS0
+    PS0(x: 4)
+
+  sub PS0.drop2(!@)
+    @x += 1
+
+  enum KS0
+    a
+    b
+
+    fun drop(?@) -> Int
+      Int(@) + 7
+
+  fun KS0.drop3() -> KS0
+    .b
+
+  sub t0()
+    p = PS0.drop()
+    !p.drop2()
+    print(p.x, KS0.a.drop(), Int(KS0.drop3()))
+
+  sub main()
+    t0()
+
 fail "name grid module none", "`none` is the absent optional"
   use lib
   use none

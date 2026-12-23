@@ -18,7 +18,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 objdump_ok=0
 for t in llvm-objdump llvm-objdump-22; do command -v $t >/dev/null && objdump_ok=1; done
-objdump --version 2>/dev/null | grep -q LLVM && objdump_ok=1
+objdump --version 2>/dev/null | has LLVM && objdump_ok=1
 if (( ! objdump_ok )); then
     echo "skipped: needs llvm-objdump"
     exit 0

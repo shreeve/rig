@@ -1265,7 +1265,7 @@ test "ctfun enum method calls a function over its enum", "1 4", whole: true
   sub main()
     print(f[.a], Mode.a.twice())
 
-test "ctfun enum methods and drop call a function over the enum", "1 4", whole: true
+test "ctfun enum methods call a function over the enum", "1 4", whole: true
   fun f[m: Mode] -> Int
     Int(m)
   enum Mode
@@ -1273,8 +1273,8 @@ test "ctfun enum methods and drop call a function over the enum", "1 4", whole: 
     b = 2
   fun Mode.twice(?@) -> Int
     f[.b] * 2
-  sub Mode.drop(!@)
-    print("drop")
+  sub Mode.close(!@)
+    print("close")
   sub main()
     print(f[.a], Mode.a.twice())
 
