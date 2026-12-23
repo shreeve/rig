@@ -66,7 +66,10 @@ G. A loan on a variable that cannot own what a value views stands for the
 H. A store reaches the variable written, whatever name or captured view
    it goes through, and is refused where what is stored views that
    variable (`origins.zig`: `absorbLoans`, `selfViewIn`; `transfer.zig`:
-   `storeThroughCapture`). `store`.
+   `storeThroughCapture`). A call whose self is the variable
+   written is let keep a view that only self gives (`generic.zig`:
+   `notItself`), since C and `no_self_view` refuse the body that would
+   store one. `store`.
 I. A drop is let past a view it could read only where no `drop` body of
    the type's reaches that view (`generic.zig`: `dropReads`, `apartStore`;
    `exits.zig`), and a value whose drop frees nothing (`dropFrees`) leaves
