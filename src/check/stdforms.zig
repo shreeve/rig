@@ -3016,6 +3016,14 @@ pub fn selfArgument(self: *Checker, args: []const Sexp) usize {
     return @intFromBool(isOwnCall(self, call) and ir.Call.args(call).ptr == args.ptr);
 }
 
+/// `ownCall` of the call being checked, where `callee` is the member it
+/// calls.
+pub fn ownCallOf(self: *Checker, callee: Sexp) Error!?TypeId {
+    const p = self.ctx.parser orelse return null;
+    if (self.rewrites_open == 0 or !p.mayNameType(ir.Member.object(callee))) return null;
+    return ownCall(self, callOf(self, callee) orelse return null);
+}
+
 /// The call being checked, where `callee` is the member it calls.
 pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
     const call = self.expect.current_call orelse return null;
@@ -3051,6 +3059,8 @@ fn givenBy(self: *Checker, call: ?Sexp, value: TypeId, name_node: Sexp, method: 
 /// error that names both, so that a name std gains never changes what a
 /// call means. Null when neither gives one.
 pub fn addedCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    // Most calls are of a name no API declares.
+    if (!(try apiMethodNames(self)).contains(method)) return null;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
     const given = (try givenBy(self, callOf(self, callee), value, ir.Member.name(callee), method)) orelse return null;
     if (!try hasName(self, value, method)) return apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct);
@@ -3338,6 +3348,7 @@ fn hasName(self: *Checker, value: TypeId, method: []const u8) Error!bool {
 /// an addition's method included. Null when none does; two make the
 /// call name the API (`Shape.area(c)`).
 pub fn apiShorthand(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    if (!(try apiMethodNames(self)).contains(method)) return null;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
     switch (self.ctx.types.get(value)) {
         .type_var, .shared, .weak, .optional, .function => return null,
@@ -3345,7 +3356,6 @@ pub fn apiShorthand(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, met
     }
     if (callOf(self, callee)) |call| if (isOwnCall(self, call)) return null;
     const visible = try visibleApis(self);
-    if (visible.len == 0) return null;
     const a = self.ctx.arena.allocator();
     var found: std.ArrayList(ApiCheck.ApiMethod) = .empty;
     for (visible) |ref| {

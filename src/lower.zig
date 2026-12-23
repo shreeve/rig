@@ -1333,6 +1333,7 @@ const Lowerer = struct {
                 const v = rig.Template.value(n, i);
                 l.answer(v, .prints_by_address, printsByAddress(ctx, v));
             },
+            .index => if (copiedBase(ctx, n)) |base| l.answer(base, .copied_base, true),
             .box => l.answer(n, .fills_in_place, fillsInPlace(ctx, n)),
             .@"+", .@"-", .@"*", .neg => l.answer(n, .lane_checked, laneChecked(ctx, n)),
             .as => {
@@ -2233,8 +2234,9 @@ const Lowerer = struct {
     }
 
     /// The self of call `c` that `selfTemps` reaches the leaves of: one
-    /// the method views, that is no place, a type, or a built-in's, and
-    /// that no storage of the call holds; null for any other call.
+    /// the method views, that is no place or type, of a method that may
+    /// give a view of it (`sema.givesValues`), and that no storage of the
+    /// call holds; null for any other call.
     fn selfViewed(l: *Lowerer, c: Sexp) ?Sexp {
         const ctx = l.ctx;
         const callee = ctx.calleeOf(c);
@@ -2247,7 +2249,7 @@ const Lowerer = struct {
         const obj = if (written.isKind(.write) or written.isKind(.read)) ir.get(written, .operand) else written;
         const mode: sema.SelfMode = if (written.isKind(.write)) .write else selfMode(ctx, obj, callee);
         if (mode == .value or l.isPlace(obj)) return null;
-        if (namesType(ctx, callee) or builtinName(ctx, typeOf(ctx, obj))) return null;
+        if (namesType(ctx, callee) or sema.givesValues(ctx, c, typeOf(ctx, obj))) return null;
         // A self the call holds in storage of its own that lives while it
         // runs is viewed there.
         if (ctx.elemCallOf(callee) == null and !ctx.isSelect(c) and hoistsArgs(ctx, c)) if (selfHeld(ctx, c)) |first| {
@@ -2890,18 +2892,6 @@ fn namesType(ctx: *const SemContext, e: Sexp) bool {
     };
 }
 
-/// Whether `ty`, through views and shared handles, is a Cell, a Signal,
-/// a List, or a channel: a built-in whose methods hand out values,
-/// never views of self.
-fn builtinName(ctx: *const SemContext, ty: ?TypeId) bool {
-    var t = ty orelse return false;
-    while (true) switch (ctx.types.get(t)) {
-        .read_view, .write_view, .shared => |i| t = i,
-        .parameterized_nominal => |pn| return pn.sym == ctx.builtins.cell or pn.sym == ctx.builtins.signal or pn.sym == ctx.builtins.list or pn.sym == ctx.builtins.chan,
-        else => return false,
-    };
-}
-
 /// Whether `call`'s callee takes the slot a failure's fields go in: a
 /// Rig function (`callTargetOf`), or a function value, whose type takes
 /// it (`emitCallableTy`). A built-in type's method, and a call the
@@ -3487,6 +3477,38 @@ pub fn reachesLeaf(ctx: *const SemContext, e: Sexp) bool {
         .string, .array, .nominal, .parameterized_nominal => true,
         else => false,
     };
+}
+
+/// The value that branches which element `index` is read from, by itself
+/// or through fields and elements, when the index may change a place it
+/// reads: `(p.k if c else q)[grow(!ps)]`. It is plain data (one read by
+/// address is held while the index runs, `holdRead`), copied where it stands
+/// (Core §6), and Zig, which indexes a branch where its leaf is, would
+/// read it after the index. Null when nothing is to be copied.
+pub fn copiedBase(ctx: *const SemContext, index: Sexp) ?Sexp {
+    if (!mayChange(ir.Index.index(index))) return null;
+    var base = ir.Index.object(index);
+    while (base.isKind(.member) or (base.isKind(.index) and !rig.isRangeIndex(base))) base = ir.get(base, .object);
+    if (!sema.isBranchingForm(base) and !base.isKind(.match)) return null;
+    const ty = typeOf(ctx, base) orelse return null;
+    // What a view reaches is held while the index runs.
+    if (sema.unwrapViews(ctx, ty) != ty or sema.readByAddress(ctx, ty)) return null;
+    return base;
+}
+
+/// Whether running `e` may change a place: it runs code (a call, a
+/// `catch`, a statement), moves, or makes a write view. By a positive
+/// list of what does not. An operator that runs a type's own `eq` or
+/// `order` is on it: such a method has read views, behind which only a Cell
+/// changes, and what is read from a Cell is always a copy.
+fn mayChange(e: Sexp) bool {
+    if (e != .list) return false;
+    switch (e.kind() orelse return true) {
+        .member, .index, .neg, .not, .@"+", .@"-", .@"*", .@"/", .@"%", .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .@"and", .@"or", .@"if", .@"??", .@"..", .read, .enum_lit => {},
+        else => return true,
+    }
+    for (rig.children(e)) |c| if (mayChange(c)) return true;
+    return false;
 }
 
 pub fn leafStep(ctx: *const SemContext, e: Sexp) lir.LeafStep {

@@ -577,8 +577,41 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
     return result;
 }
 
+/// Whether generic body `c` stores a value of one of `writes`, associated
+/// types that are write views at an instance (Core §5, "Write views are
+/// not stored": a `List[M.Item]`). `unknown` when the body abstains, or
+/// passes its parameters to other generic bodies.
+fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var) Error!ItemCheck {
+    const saved_reason = abstain_reason;
+    defer abstain_reason = saved_reason;
+    var l: Lowerer = .{
+        .a = a,
+        .ctx = c.module.sema,
+        .parser = c.module.parser,
+        .src = c.module.source,
+        .kinds = kinds.Kinds.init(a, c.module.sema, true),
+        .planned = true,
+        .module = c.module,
+        .write_items = writes,
+    };
+    l.run(.{ .name = "", .decl = c.decl, .owner = c.owner, .generic_owner = c.owner != .nil }) catch |err| switch (err) {
+        error.Found => {},
+        error.Abstain => return .unknown,
+        else => |x| return x,
+    };
+    if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
+    return if (l.t_calls.items.len > 0) .unknown else .clean;
+}
+
 const Lowerer = struct {
     a: std.mem.Allocator,
+    /// Whether a value of each type asked about stores a write view.
+    stores_write: std.AutoHashMapUnmanaged(TypeId, bool) = .empty,
+    /// The types those answers of "no" went through.
+    stores_none: kinds.Held.Seen = .empty,
+    /// In a generic body checked as at an instance: the associated types
+    /// that are write views there (`writeFinding`).
+    write_items: []const kinds.Held.Var = &.{},
     ctx: *const sema.SemContext,
     parser: *const parser.Parser,
     src: []const u8,
@@ -953,6 +986,7 @@ const Lowerer = struct {
     }
 
     fn newVar(self: *Lowerer, name: []const u8, ty: TypeId, hidden: bool, pos: u32) Error!VarId {
+        try self.storesNoWrite(ty, pos);
         const info = try self.kinds.of(ty);
         if (info.unsupported) |why| return abstain(why);
         try self.f.vars.append(self.a, .{
@@ -969,6 +1003,23 @@ const Lowerer = struct {
             .pos = pos,
         });
         return @intCast(self.f.vars.items.len - 1);
+    }
+
+    /// Core §5, "Write views are not stored".
+    fn storesNoWrite(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+        const got = try self.stores_write.getOrPut(self.a, ty);
+        if (!got.found_existing) {
+            got.value_ptr.* = false;
+            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items, .seen = self.stores_none };
+            got.value_ptr.* = try held.storesWrite(self.ctx, ty, null, false);
+            if (!got.value_ptr.*) if (held.unread) |why| {
+                _ = self.stores_write.remove(ty);
+                self.stores_none = .empty;
+                return abstain(why);
+            };
+            self.stores_none = if (got.value_ptr.*) .empty else held.seen;
+        }
+        if (got.value_ptr.*) return self.found(.W1, pos, "a value of type `{s}` stores a write view (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
     }
 
     /// A statement temporary, dropped where its statement ends.
@@ -4947,8 +4998,9 @@ const Lowerer = struct {
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
                     // its first argument (`Cell[T].set(!c, v)`), stores
-                    // where `!c.set(v)` does.
-                    const own = if (self.ctx.callTargetOf(e)) |t| t == .function else false;
+                    // where `!c.set(v)` does. One declared in Rig, an
+                    // API's among them, stores what its body does.
+                    const own = self.apiMethodOf(e) != null or if (self.ctx.callTargetOf(e)) |t| t == .function else false;
                     const ps = ft.?.function.params;
                     if (!own and ps.len > 0 and self.sharedHome(ps[0])) {
                         cell_store = true;
@@ -4962,7 +5014,10 @@ const Lowerer = struct {
                     if (ft.?.function.ct_params.len == 0) sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = self.staticFrom(callee), .keeps = self.staticKeeps(callee) };
                     // `Shape.area(c)`: the API's declaration says what it
                     // keeps and views, read from the call's dispatch.
-                    if (self.apiMethodOf(e)) |am| sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0 };
+                    if (self.apiMethodOf(e)) |am| {
+                        const said = am.ctx.types.get(am.field.ty);
+                        sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0, .declared = if (said == .function) .{ .ctx = am.ctx, .params = said.function.params } else null };
+                    }
                 } else is_ctor = true;
             } else {
                 // A method: the receiver first, then the arguments.
@@ -4971,7 +5026,7 @@ const Lowerer = struct {
                 const recv_ty = try self.typeOf(recv_obj);
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
-                cell_store = self.sharedHome(recv_ty);
+                cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
                 // A method called through an actor's handle is a message
                 // (SPEC "Actors"): its `!` puts a read loan on the actor, as
                 // any value that changes by a marked call (`putsReadLoan`),
@@ -6105,6 +6160,7 @@ const Lowerer = struct {
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
         try self.boundFacts(e, type_args);
+        try self.writeItems(e, type_args);
         if (self.instanceWritten()) return;
         // An owner whose associated type may hold a view (`M = Mv` with
         // `Item = ?String`) is a view instance for what the body holds of
@@ -6281,6 +6337,15 @@ const Lowerer = struct {
         }
     }
 
+    /// What associated type `x` of module `home` is where its base is
+    /// `base`: as an instance recorded it, or by the conformance; null
+    /// where neither says.
+    fn itemAt(self: *Lowerer, home: *const sema.SemContext, x: sema.SymbolId, base: TypeId) Error!?TypeId {
+        if (self.ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base })) |t| return t;
+        const item = try self.itemOf(base, home.symbols.items[x].assoc_of orelse return null);
+        return if (item) |i| i.ty else null;
+    }
+
     /// The marker facts a call's bounds name, computed here from each
     /// concrete type argument (docs/design/apis.md, Stage 2): `Copy`
     /// copies, and `Owned` carries no loan.
@@ -6294,6 +6359,7 @@ const Lowerer = struct {
         for (type_args, 0..) |t, i| {
             if (i >= f.ct_syms.len or f.ct_syms[i].sym == sema.symbol_invalid) continue;
             if (t == sema.type_invalid or self.ctx.typeInfo(t).has_type_var) continue;
+            try self.itemFacts(e, f.ct_syms[i], t);
             const bounds = sema.implied(sema.symbolAt(self.ctx, f.ct_syms[i]).apis);
             if (bounds.count() == 0) continue;
             const info = try self.kinds.of(t);
@@ -6302,6 +6368,54 @@ const Lowerer = struct {
             if (self.ctx.types.get(t) == .function) continue;
             if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "a type argument that does not copy, for a parameter bounded `Copy`", .{});
             if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "a type argument that may carry a loan, for a parameter bounded `Owned`", .{});
+        }
+    }
+
+    /// A call at a type whose associated type is a write view (`M = X`
+    /// with `Item = !String`): its body stores no value of that type.
+    fn writeItems(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
+        const gc = self.ctx.genericCallOf(e) orelse return;
+        var writes: std.ArrayList(kinds.Held.Var) = .empty;
+        for (gc.params, 0..) |p, i| {
+            if (i < type_args.len and type_args[i] != sema.type_invalid) try self.addWriteItems(.{ .root = p }, p, type_args[i], &writes);
+        }
+        if (writes.items.len == 0) return;
+        const c = self.calleeDecl(e) orelse return self.deferAbstain("a generic instance whose associated type is a write view");
+        switch (try writeFinding(self.a, c, writes.items)) {
+            .clean, .pending => {},
+            .found => |x| return self.found(.W1, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
+            .unknown => try self.deferAbstain("a generic instance whose associated type is a write view"),
+        }
+    }
+
+    /// Add to `out` each associated type `at`, the symbol `v` names, leads
+    /// to that is a write view where `at` is `base`.
+    fn addWriteItems(self: *Lowerer, v: kinds.Held.Var, at: sema.SymbolRef, base: TypeId, out: *std.ArrayList(kinds.Held.Var)) Error!void {
+        const home = sema.homeOf(self.ctx, at);
+        for (home.symbols.items[at.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            const of = home.symbols.items[x].assoc_of orelse continue;
+            const item: kinds.Held.Var = .{ .root = v.root, .path = try std.mem.concat(self.a, kinds.Held.Step, &.{ v.path, &.{.{ .api = of.api, .name = of.name }} }) };
+            if (self.wantsWriteView(t)) try out.append(self.a, item);
+            try self.addWriteItems(item, home.ref(x), t, out);
+        }
+    }
+
+    /// The marker facts a call's bounds name of the associated types of
+    /// parameter `p`, `base` here (`M.Item: Clone`), and of those of each.
+    fn itemFacts(self: *Lowerer, e: Sexp, p: sema.SymbolRef, base: TypeId) Error!void {
+        const home = sema.homeOf(self.ctx, p);
+        for (home.symbols.items[p.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            const bounds = sema.implied(home.symbols.items[x].apis);
+            const info = try self.kinds.of(t);
+            const name = home.symbols.items[x].name;
+            if (self.ctx.types.get(t) != .function) {
+                if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "an associated type `{s}` that does not copy, bounded `Copy`", .{name});
+                if (bounds.contains(.Clone) and (info.kind == .write_view or info.holds_writes)) return self.found(.C2, self.posOf(e), "an associated type `{s}` that is a write view, which has one holder (Core s2), bounded `Clone`", .{name});
+                if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "an associated type `{s}` that may carry a loan, bounded `Owned`", .{name});
+            }
+            try self.itemFacts(e, home.ref(x), t);
         }
     }
 
@@ -6470,11 +6584,17 @@ const Lowerer = struct {
         /// The paths of self its `from` names (`declaredPaths`).
         paths: []const FromPath = &.{},
 
+        /// Its parameters as an API declares them, for a call through the
+        /// API, whose `f` has the instance's types: an `x: Item` is no
+        /// view parameter where `Item` is a `?String`.
+        declared: ?struct { ctx: *const sema.SemContext, params: []const TypeId } = null,
+
         /// Whether a call may keep parameter `i` where its type fits: a
         /// view one only where `keeps` names it.
         fn kept(self: Sig, i: usize) bool {
             const k = self.keeps orelse return true;
-            if (!viewParamType(self.ctx, self.f.params[i])) return true;
+            const is_view = if (self.declared) |d| i < d.params.len and viewParamType(d.ctx, d.params[i]) else viewParamType(self.ctx, self.f.params[i]);
+            if (!is_view) return true;
             return i < 64 and k & (@as(u64, 1) << @intCast(i)) != 0;
         }
     };

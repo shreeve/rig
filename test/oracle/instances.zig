@@ -543,8 +543,8 @@ const Program = struct {
                 const sym = sema.apiSymbol(w.ctx, ref).?;
                 const self_ref = w.ctx.ref((sym.type_params orelse return w.undecided(pos, "an API's default the oracle does not read"))[0]);
                 try subst.bind(w.ctx, "Self", self_ref, ty);
-                // The API's own `Item`.
-                for (subst.names.items) |n| if (std.mem.startsWith(u8, n.name, "Self.")) {
+                // The API's own `Item`. The list grows as it is read.
+                for (try p.a.dupe(Subst.Name, subst.names.items)) |n| if (std.mem.startsWith(u8, n.name, "Self.")) {
                     try subst.names.append(p.a, .{ .name = n.name["Self.".len..], .text = n.text, .views = n.views });
                 };
             } else if (recv) |ty| try subst.bind(w.ctx, "Self", .{}, sema.unwrapViews(w.ctx, ty));

@@ -645,6 +645,15 @@ pub const Held = struct {
     unread: ?[]const u8 = null,
     /// The instances being walked, innermost last.
     open: std.ArrayList(Written) = .empty,
+    /// The associated types taken as write views (`storesWrite`).
+    writes: []const Var = &.{},
+    /// The types `storesWrite` has been in that no instance gives a
+    /// parameter of: as many as the program has, so no limit is on them.
+    seen: Seen = .empty,
+    /// Whether it met a type that grows as it nests.
+    endless: bool = false,
+
+    pub const Seen = std.AutoHashMapUnmanaged(struct { ctx: *const SemContext, ty: TypeId }, void);
 
     /// `root`, a type parameter of the body, or the associated type
     /// `path` leads to from it: `M.Item` is `Mk`'s `Item` of `M`.
@@ -723,6 +732,72 @@ pub const Held = struct {
         }
     }
 
+    /// Whether a value of `ty` stores a write view (Core §5): `inside`
+    /// when it is itself a part of a stored value. A type parameter of
+    /// the body stores none here, but one of `writes`: each instance
+    /// answers for its own.
+    pub fn storesWrite(self: *Held, ctx: *const SemContext, ty: TypeId, given_env: ?*const Env, inside: bool) std.mem.Allocator.Error!bool {
+        if (self.endless) return false;
+        const env = if (ctx.typeInfo(ty).has_type_var) given_env else null;
+        switch (ctx.types.get(ty)) {
+            .write_view => |inner| return inside or try self.storesWrite(ctx, inner, env, false),
+            .read_view => |inner| return self.storesWrite(ctx, inner, env, false),
+            .optional => |inner| return self.storesWrite(ctx, inner, env, inside),
+            .fallible => |f| return self.storesWrite(ctx, f.ok, env, inside),
+            .results => |parts| {
+                for (parts) |part| if (try self.storesWrite(ctx, part, env, inside)) return true;
+                return false;
+            },
+            .shared, .weak, .range => |inner| return self.storesWrite(ctx, inner, env, true),
+            .slice => |x| return self.storesWrite(ctx, x.elem, env, true),
+            .array => |arr| return self.storesWrite(ctx, arr.elem, env, true),
+            .type_var => |v| switch (try self.given(ctx, v, env) orelse {
+                self.mark("an associated type that was not found");
+                return false;
+            }) {
+                .variable => |x| return inside and for (self.writes) |w| {
+                    if (x.eql(w)) break true;
+                } else false,
+                .ty => |t| return self.storesWrite(t.ctx, t.ty, t.env, inside),
+            },
+            inline .nominal, .parameterized_nominal => |n, tag| {
+                const generic = tag == .parameterized_nominal;
+                const r = if (generic) n.sym else n;
+                // Each type once: what it stores its first visit finds.
+                if (env == null) {
+                    if ((try self.seen.getOrPut(self.a, .{ .ctx = ctx, .ty = ty })).found_existing) return false;
+                } else {
+                    const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
+                    for (self.open.items) |x| if (try self.same(x, here)) return false;
+                    // `A[T]` with an `A[List[T]]` in it has no last type.
+                    var depth: u32 = 0;
+                    var e = env;
+                    while (e) |x| : (e = x.outer) depth += 1;
+                    if (depth > 32) {
+                        self.endless = true;
+                        self.mark("a type nested too deep");
+                        return false;
+                    }
+                    try self.open.append(self.a, here);
+                }
+                if (generic) for (n.args) |arg| if (try self.storesWrite(ctx, arg, env, true)) return true;
+                if (r.module_id == sema.builtin_module) return false;
+                const inner: ?*const Env = if (generic) blk: {
+                    const e = try self.a.create(Env);
+                    e.* = .{ .params = sema.paramRefs(ctx, r), .args = n.args, .ctx = ctx, .outer = env };
+                    break :blk e;
+                } else null;
+                const home = sema.homeOf(ctx, r);
+                for (sema.symbolAt(ctx, r).fields orelse return false) |*f| {
+                    for (sema.dataFields(f)) |d| if (try self.storesWrite(home, d.ty, inner, true)) return true;
+                }
+                return false;
+            },
+            // A function's parameters and result are not parts of it.
+            else => return false,
+        }
+    }
+
     /// Whether `p` and `q` are one type in the body.
     fn same(self: *Held, p: Written, q: Written) std.mem.Allocator.Error!bool {
         const x = try self.resolved(p) orelse return false;
@@ -772,8 +847,12 @@ pub const Held = struct {
             .ty => |t| {
                 // A type with no type parameter in it gives an item with
                 // none either.
-                if (t.ctx.typeInfo(t.ty).has_type_var) self.mark("what a generic type gives an associated type");
-                return null;
+                if (t.ctx.typeInfo(t.ty).has_type_var) {
+                    self.mark("what a generic type gives an associated type");
+                    return null;
+                }
+                const item = t.ctx.program_types.assoc_at.get(.{ .assoc = v, .base = t.ty }) orelse return null;
+                return .{ .ty = .{ .ctx = t.ctx, .ty = item, .env = null } };
             },
         }
     }

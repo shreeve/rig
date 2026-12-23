@@ -68,6 +68,11 @@ pub const Rule = enum {
     /// to a local where it is made and waited for there: nothing else
     /// moves it.
     T2,
+    /// §5: "Write views are not stored": a `!T` is a parameter, self, a
+    /// result, or a local, and never a field, an element, a type argument,
+    /// or what a handle or a box holds, whatever name the type goes by
+    /// (`M.Item` of an `M` whose `Item` is a `!String`).
+    W1,
 };
 
 pub const Finding = struct {

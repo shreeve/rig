@@ -2,7 +2,7 @@
 # tools/release-gates: every gate of a release (docs/internals/process/gates.md)
 # on one commit, on burst, pup, and dude, from one command on the Mac.
 #
-#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR] [--trig SHA] [--redo NAME]... [--afresh] [--private]
+#   tools/release-gates start SHA BRANCH --base vX.Y.Z [--pin PR|COMMIT] [--trig SHA] [--redo NAME]... [--afresh] [--private]
 #   tools/release-gates status SHA            one line a gate, then the verdict
 #   tools/release-gates wait SHA [-t HOURS]   poll each minute until all have ended (default 4)
 #   tools/release-gates clean SHA             remove what the gates left on the hosts
@@ -17,7 +17,11 @@
 # gets a bare copy of Rig with it at ~/gate-logs/release/SHA10/rig.git, and
 # the driver has git read that copy wherever a gate names Rig's address on
 # GitHub (url.*.insteadOf, in the environment). Nothing is sent to GitHub.
-# The pin PR still is there, and names SHA.
+# --pin is then a commit of the Mac's clone of Trig (TRIG_CLONE, or
+# ~/Data/Code/trig) whose tools/rig-pin is SHA: each host gets a copy of Trig
+# too, trig.git beside rig.git, with that commit as the branch
+# private-pin-SHA9 and as PR 0, which GitHub never has. Push the same commit
+# as the pin PR once the release is out: it is what the gates ran.
 #
 # `start` refuses when a Rig or Trig suite or gate driver is live or waiting
 # on a host, when a release holds one, or when a host does not answer.
@@ -85,18 +89,30 @@ old=$d.$(date +%Y%m%d-%H%M%S); mv "$d" "$old" && mkdir "$d" || exit 1
 if [ -f "$old/made-rig" ]; then touch "$d/made-rig"; fi
 echo "the old results are in ~/${old#$HOME/}"'
 
-# A bare copy of Rig, GitHub's branches and tags and this one commit, from the bundle on stdin.
+# A bare copy of Rig or Trig, GitHub's branches and tags and this one commit, from the bundle on stdin. The commit
+# is PR 0 there as well: Trig's tools/gate-merge takes a PR.
 MIRROR='
 set -e
-d=$HOME/$1; mkdir -p "$d"; cat >"$d/rig.bundle"
-[ -d "$d/rig.git" ] || git clone -q --bare git@github.com:shreeve/rig.git "$d/rig.git"
-git -C "$d/rig.git" fetch -q --no-prune "$d/rig.bundle" "+refs/heads/$2:refs/heads/$2"
-rm -f "$d/rig.bundle"
-[ "$(git -C "$d/rig.git" rev-parse "refs/heads/$2")" = "$3" ]'
+b=$HOME/$1/$4; mkdir -p "$HOME/$1"; cat >"$b.bundle"
+[ -d "$b.git" ] || git clone -q --bare "git@github.com:shreeve/$4.git" "$b.git"
+git -C "$b.git" fetch -q --no-prune "$b.bundle" "+refs/heads/$2:refs/heads/$2"
+git -C "$b.git" update-ref refs/pull/0/head "refs/heads/$2"
+rm -f "$b.bundle"
+[ "$(git -C "$b.git" rev-parse "refs/heads/$2")" = "$3" ]'
 
-# Lines of `env` for --private: git reads that copy for either address of Rig on GitHub.
-REDIRECT='export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.$D/rig.git.insteadOf" GIT_CONFIG_KEY_1="url.$D/rig.git.insteadOf"
-export GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git GIT_CONFIG_VALUE_1=https://github.com/shreeve/rig.git'
+bundle() { # REPO CLONE SHA BRANCH: $t/REPO.bundle, what SHA has and GitHub's main has not
+  git init -q --bare "$t/$1.git"
+  git -C "$2" push -q "$t/$1.git" "$3:refs/heads/$4" &&
+    git -C "$t/$1.git" bundle create -q "$t/$1.bundle" "refs/heads/$4" "^$(git -C "$2" merge-base "$3" origin/main)" || die "could not bundle $3"
+}
+
+redirect() { # REPO...: lines of `env` for --private, by which git reads those copies for either address on GitHub
+  local n=0 r a
+  for r in "$@"; do for a in git@github.com:shreeve/ https://github.com/shreeve/; do
+    echo "export GIT_CONFIG_KEY_$n=\"url.\$D/$r.git.insteadOf\" GIT_CONFIG_VALUE_$n=$a$r.git"; n=$((n + 1))
+  done; done
+  echo "export GIT_CONFIG_COUNT=$n"
+}
 
 launch() { # HOST TAR
   on "$1" '
@@ -110,7 +126,7 @@ subprocess.Popen(sys.argv[1:], start_new_session=True, stdin=subprocess.DEVNULL,
 }
 
 start() {
-  local h t out was bad=0 pin inputs afresh= private=
+  local h t out was bad=0 pin inputs afresh= private= copies=rig trig=${TRIG_CLONE:-$HOME/Data/Code/trig}
   PIN= PIN_BRANCH= PIN_SHA= BASE= REDO= TRIG_SHA=
   BRANCH=${1:-}; [ -n "$BRANCH" ] || die "start SHA BRANCH --base vX.Y.Z [--pin PR]"; shift
   while [ $# -gt 0 ]; do
@@ -126,6 +142,9 @@ start() {
     shift 2
   done
   [ -n "$BASE" ] || die "give the last release, --base vX.Y.Z (the projection gates compare with it)"
+  # Before GitHub is asked for anything: a private pin never goes to it, shortened or without --private either.
+  if [ -n "$private" ]; then [[ -z $PIN || $PIN =~ ^[0-9a-f]{40}$ ]] || die "with --private, --pin is a whole commit of $trig"
+  else [[ -z $PIN || $PIN =~ ^[0-9]{1,9}$ ]] || die "--pin is the number of Trig's PR (a commit goes with --private)"; fi
   if [ -n "$private" ]; then
     git -C "$here" cat-file -e "$SHA^{commit}" 2>/dev/null || die "$SHA is not in this clone"
   else
@@ -133,7 +152,11 @@ start() {
   fi
   BASE_SHA=$(gh api "repos/shreeve/rig/commits/$BASE" -q .sha 2>/dev/null) || die "no $BASE on GitHub"
   TRIG_SHA=$(gh api "repos/shreeve/trig/commits/${TRIG_SHA:-main}" -q .sha) || die "cannot read Trig's commit"
-  if [ -n "$PIN" ]; then
+  if [ -n "$PIN" ] && [ -n "$private" ]; then
+    PIN_SHA=$PIN PIN=0 PIN_BRANCH=private-pin-${SHA:0:9} copies="rig trig"
+    pin=$(git -C "$trig" show "$PIN_SHA:tools/rig-pin" 2>/dev/null | tr -d '[:space:]')
+    [ "$pin" = "$SHA" ] || die "$PIN_SHA in $trig pins ${pin:-nothing}, not $SHA"
+  elif [ -n "$PIN" ]; then
     read -r PIN_BRANCH PIN_SHA < <(gh pr view "$PIN" --repo shreeve/trig --json headRefName,headRefOid -q '.headRefName + " " + .headRefOid')
     pin=$(gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/trig/contents/tools/rig-pin?ref=$PIN_SHA" | tr -d '[:space:]')
     [ "$pin" = "$SHA" ] || die "Trig PR $PIN pins ${pin:-nothing}, not $SHA"
@@ -171,9 +194,12 @@ start() {
   mkdir -p "$t/s/bin"; cp -R "$here/release/." "$t/s/bin/"
   if [ -n "$private" ]; then
     git -C "$here" show "$SHA:tools/burst-core" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
-    git init -q --bare "$t/one.git"
-    git -C "$here" push -q "$t/one.git" "$SHA:refs/heads/$BRANCH" && git -C "$t/one.git" bundle create -q "$t/rig.bundle" "refs/heads/$BRANCH" "^$(git -C "$here" merge-base "$SHA" origin/main)" || die "could not bundle $SHA"
-    for h in $todo; do on "$h" "$MIRROR" "$ROOT/$S10" "$BRANCH" "$SHA" <"$t/rig.bundle" || die "$h: no private copy of Rig; nothing was launched"; done
+    bundle rig "$here" "$SHA" "$BRANCH"
+    [ "$copies" = rig ] || bundle trig "$trig" "$PIN_SHA" "$PIN_BRANCH"
+    for h in $todo; do
+      on "$h" "$MIRROR" "$ROOT/$S10" "$BRANCH" "$SHA" rig <"$t/rig.bundle" || die "$h: no private copy of Rig; nothing was launched"
+      [ "$copies" = rig ] || on "$h" "$MIRROR" "$ROOT/$S10" "$PIN_BRANCH" "$PIN_SHA" trig <"$t/trig.bundle" || die "$h: no private copy of Trig; nothing was launched"
+    done
   else
     gh api -H 'Accept: application/vnd.github.raw' "repos/shreeve/rig/contents/tools/burst-core?ref=$SHA" >"$t/s/bin/burst-core" || die "no tools/burst-core at $SHA"
   fi
@@ -182,7 +208,7 @@ start() {
     { printf '%s=%q\n' HOST "$h"; for v in SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE_SHA TRIG_SHA; do printf '%s=%q\n' "$v" "${!v}"; done
       for v in RIG_VIEWS_MAX RIG_PROJ_MAX; do [ -z "${!v:-}" ] || printf 'export %s=%q\n' "$v" "${!v}"; done
       echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'
-      [ -z "$private" ] || printf '%s\n' "$REDIRECT"; } >"$t/s/env"
+      [ -z "$private" ] || redirect $copies; } >"$t/s/env"
     rm -rf -- "${t:?}/s/trig" "${t:?}/s/loc"
     case $h in
     burst) mkdir "$t/s/trig"; gh api "repos/shreeve/trig/tarball/$TRIG_SHA" >"$t/trig.tgz" && mkdir -p "$t/trig" && tar -xzf "$t/trig.tgz" -C "$t/trig" --strip-components 1 && cp -R "$t/trig/tools" "$t/s/trig/" || die "cannot fetch Trig's tools" ;;
@@ -244,6 +270,7 @@ verdict() {
 CLEAN_burst='
 d=$HOME/cpuq/worktrees
 for p in "$d/rg-proj-$2" "$d/rg-ruleoff-$2" "$HOME/cpuq/caches/release-$2"; do if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi; done
+for r in "origin/private-pin-${2:0:9}" pr/0; do git -C "$d/trig-main" update-ref -d "refs/remotes/$r" 2>/dev/null; done
 ls "$d"'
 CLEAN_pup='
 w=$HOME/$1/pin-${2:0:9}
@@ -252,12 +279,13 @@ CLEAN_dude='
 r=$HOME/Data/Ripsaw; w=$r/work/release-$2
 for x in rig bench; do if [ -d "$w/$x" ]; then git -C "$r/src/rig" worktree remove --force "$w/$x"; fi; done
 if [ -d "$w/trig" ]; then git -C "$r/src/trig" worktree remove --force "$w/trig"; fi
+git -C "$r/src/trig" update-ref -d "refs/remotes/origin/private-pin-${2:0:9}" 2>/dev/null
 if [ -d "$w" ]; then rm -rf -- "${w:?}"; fi'
 clean() { # the logs stay; Trig keeps its own ~/cpuq/worktrees/rig-SHA10 while it pins this Rig
   local h v
   for h in $HOSTS; do
     [ "$(on "$h" "$MINE" "$ROOT/$S10")" = idle ] || { say "$h: its driver is running, or it does not answer; not cleaned"; continue; }
-    on "$h" 'if [ -d "$HOME/$1/rig.git" ]; then rm -rf -- "${HOME:?}/${1:?}/rig.git"; fi' "$ROOT/$S10"
+    on "$h" 'for r in rig trig; do if [ -d "$HOME/$1/$r.git" ]; then rm -rf -- "${HOME:?}/${1:?}/$r.git"; fi; done' "$ROOT/$S10"
     v=CLEAN_$h; on "$h" "${!v}" "$ROOT/$S10" "$S10" && say "$h: cleaned (logs stay in ~/$ROOT/$S10)"
   done
 }
