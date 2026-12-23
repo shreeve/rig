@@ -134,6 +134,9 @@ const Form = struct {
     /// The form with the `?` of each view it keeps written, once the front
     /// end has asked for one (`sayViews`).
     said: ?[]const u8 = null,
+    /// Each `T` that is a read view is written as an object that holds one
+    /// (`write`), as the front end has no `!?String` (`relax`).
+    held: bool = false,
 
     /// Write the `?` the front end's error `d` asks for on the object of a
     /// method call whose result keeps a view of it (`y = x.dup()`), in the
@@ -141,21 +144,29 @@ const Form = struct {
     /// views it as it stands. False for any other error: a name returned,
     /// stored, or passed as it stands may be a view already over a `T`, and
     /// a copy at a written-out type, whose view is another one.
+    ///
+    /// A name in the value a function returns gets the `?` too: were it a
+    /// copy here, the view would be of the copy, and refused.
     fn sayViews(f: *Form, a: std.mem.Allocator, d: diag.Diagnostic, start: usize) !bool {
+        if (std.mem.endsWith(u8, d.message, "` is plain data") and std.mem.startsWith(u8, d.message, "`<"))
+            return f.edit(a, d.pos, d.pos + 1, "_ = ", start, "<");
         const fix = d.fix orelse return false;
+        if (std.mem.find(u8, d.message, "` is for use: ") != null and std.mem.find(u8, d.message, " in the value returned, ") != null and fix.edits.len == 1)
+            return f.edit(a, fix.edits[0].start, fix.edits[0].end, "?", start, "");
         const keeps = "` keeps a view of `";
         const k = std.mem.find(u8, d.message, keeps) orelse return false;
         const seen = d.message[k + keeps.len ..];
         const object = seen[0 .. std.mem.findScalar(u8, seen, '`') orelse return false];
         if (fix.edits.len != 1 or !std.mem.startsWith(u8, d.message[1..k], object) or d.message[1 + object.len] != '.') return false;
+        return f.edit(a, fix.edits[0].start, fix.edits[0].end, "?", start, "");
+    }
+
+    /// Write `new` for what the text read from `from` to `to`, `old`, in the
+    /// form at `start` of it. False where the form does not have it there.
+    fn edit(f: *Form, a: std.mem.Allocator, from: usize, to: usize, new: []const u8, start: usize, old: []const u8) !bool {
         const text = f.said orelse (try write(a, f)).?;
-        var out: std.ArrayList(u8) = .empty;
-        const e = fix.edits[0];
-        if (e.start != e.end or !std.mem.eql(u8, e.text, "?") or e.start < start or e.start > start + text.len) return false;
-        try out.appendSlice(a, text[0 .. e.start - start]);
-        try out.append(a, '?');
-        try out.appendSlice(a, text[e.start - start ..]);
-        f.said = out.items;
+        if (from < start or to > start + text.len or !std.mem.eql(u8, text[from - start .. to - start], old)) return false;
+        f.said = try std.mem.concat(a, u8, &.{ text[0 .. from - start], new, text[to - start ..] });
         return true;
     }
 
@@ -178,6 +189,10 @@ const Form = struct {
             return leaveOut(a, &f.not_kept, message["`keeps ".len..]);
         if (std.mem.startsWith(u8, message, "`") and std.mem.find(u8, message, "cannot hold a view of what") != null)
             return leaveOut(a, &f.not_from, message[1..]);
+        if (!f.held and std.mem.startsWith(u8, message, "`!") and std.mem.find(u8, message, "` cannot be written: a `") != null) {
+            f.held = true;
+            return true;
+        }
         return false;
     }
 
@@ -265,21 +280,24 @@ const Program = struct {
             for (diags) |d| {
                 if (d.severity != .@"error" or d.lint) continue;
                 if (d.pos < p.at + p.base.len) {
-                    const line = text.items[if (std.mem.findScalarLast(u8, text.items[0..@min(d.pos, text.items.len)], '\n')) |k| k + 1 else 0..];
-                    p.unread = try p.a.print("the program does not check as the oracle writes it: {s}, at `{s}`", .{ d.message, std.mem.trim(u8, line[0 .. std.mem.findScalar(u8, line, '\n') orelse line.len], " ") });
+                    p.unread = try p.a.print("the program does not check as the oracle writes it: {s}, at `{s}`", .{ d.message, lineAt(text.items, d.pos) });
                     return false;
                 }
                 var i = starts.len;
                 while (i > 0) {
                     i -= 1;
-                    if (d.pos < starts[i] or p.copies.items[i].failed != null) continue;
+                    // One that failed in a pass before is not in the text.
+                    if (d.pos < starts[i] or p.copies.items[i].failed != null and !changed[i]) continue;
                     // One change of a copy a pass: the other errors' places
                     // are in the text before it.
                     if (changed[i]) break;
                     const form = &p.copies.items[i].form;
                     changed[i] = try form.sayViews(p.a, d, starts[i] + 1) or try form.relax(p.a, d.message);
-                    if (!changed[i])
-                        p.copies.items[i].failed = try p.a.print("its written form does not check: {s}", .{d.message});
+                    if (!changed[i]) {
+                        // The copy's other errors are no other copy's.
+                        changed[i] = true;
+                        p.copies.items[i].failed = try p.a.print("its written form does not check: {s}, in `{s}`, at `{s}`", .{ d.message, p.copies.items[i].label, lineAt(text.items, d.pos - p.at) });
+                    }
                     again = true;
                     break;
                 }
@@ -383,7 +401,11 @@ const Program = struct {
                     if (obj == .src) if (w.ctx.symbolOf(obj)) |id| {
                         const f = fieldNamed(w.ctx.symbols.items[id].fields orelse &.{}, mname) orelse return;
                         const d = p.bodies.find(f.decl_pos) orelse return;
-                        return w.reach(pos, d, &subst, w.ctx.typeOf(e), null);
+                        // A method of a built-in type, `xs.sort()` as the
+                        // front end writes it: `__rig_List.sort(xs)`.
+                        const args = ir.rest(e, .args);
+                        const of_builtin = std.mem.startsWith(u8, lower.leafText(obj, p.m.source), "__rig_") and args.len > 0;
+                        return w.reach(pos, d, &subst, w.ctx.typeOf(if (of_builtin) args[0] else e), null);
                     };
                     return;
                 };
@@ -889,6 +911,14 @@ const Bodies = struct {
     }
 };
 
+/// The line of `text` that `pos` is in, without its margin.
+fn lineAt(text: []const u8, pos: usize) []const u8 {
+    const at = @min(pos, text.len);
+    const from = if (std.mem.findScalarLast(u8, text[0..at], '\n')) |k| k + 1 else 0;
+    const end = std.mem.findScalarPos(u8, text, at, '\n') orelse text.len;
+    return std.mem.trim(u8, text[from..end], " ");
+}
+
 fn paramName(x: Sexp, source: []const u8) ?[]const u8 {
     if (x == .src) return lower.leafText(x, source);
     if (x.isKind(.@":") or x.isKind(.bound)) return lower.leafText(ir.get(x, .name), source);
@@ -1070,7 +1100,23 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
     // A type that is no plain name is written once, as an alias.
     var out: std.ArrayList(u8) = .empty;
     var s: Subst = .{ .a = a };
-    for (form.s.names.items, 0..) |n, k| {
+    // A write view of a `T` that is a read view has no spelling. An object
+    // that holds the view copies as it does and carries its loans, and has
+    // one, so in such a form each is written as that object, everywhere.
+    var held: std.ArrayList(Subst.Name) = .empty;
+    if (form.held) for (form.s.names.items) |n| {
+        if (n.text.len == 0 or n.text[0] != '?') continue;
+        const again = for (held.items) |x| {
+            if (std.mem.eql(u8, x.text, n.text)) break true;
+        } else false;
+        if (again) continue;
+        const alias = try a.print("{s}{s}_{d}", .{ lower.held_prefix, form.name[lower.instance_prefix.len..], held.items.len });
+        try out.appendSlice(a, try a.print("obj {s}\n  view: {s}\n\n", .{ alias, n.text }));
+        try held.append(a, .{ .name = alias, .text = n.text });
+    };
+    for (form.s.names.items, 0..) |given_name, k| {
+        var n = given_name;
+        for (held.items) |x| n.text = try std.mem.replaceOwned(u8, a, n.text, x.text, x.name);
         const simple = for (n.text) |c| {
             if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '.') break false;
         } else true;
@@ -1093,7 +1139,8 @@ fn write(a: std.mem.Allocator, form: *const Form) !?[]const u8 {
     if (params.len > 0) {
         const sigil: ?u8 = if (params[0] == '@') 0 else if (params.len > 1 and params[1] == '@') params[0] else null;
         if (sigil) |c| {
-            const ty = form.self_ty orelse return null;
+            var ty = form.self_ty orelse return null;
+            for (held.items) |x| ty = try std.mem.replaceOwned(u8, a, ty, x.text, x.name);
             params = params[if (c == 0) 1 else 2..];
             const mark: []const u8 = switch (c) {
                 '!' => "!",
@@ -1146,8 +1193,14 @@ fn clause(a: std.mem.Allocator, word: []const u8, named: []const u8, given: []co
     var it = std.mem.tokenizeAny(u8, named, ", ");
     while (it.next()) |n| {
         var text: std.ArrayList(u8) = .empty;
-        try rewrite(a, n, s, 0, &text);
-        try names.append(a, text.items);
+        // A path of self (`from @a`) is self's here: only a method's
+        // clause names a path, and the reference holds a body to its root.
+        const of_self = n[0] == '@';
+        try rewrite(a, if (of_self) "@" else n, s, 0, &text);
+        const twice = of_self and for (names.items) |x| {
+            if (std.mem.eql(u8, x, text.items)) break true;
+        } else false;
+        if (!twice) try names.append(a, text.items);
     }
     for (given) |g| {
         const have = for (names.items) |n| {

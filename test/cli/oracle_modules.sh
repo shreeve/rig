@@ -120,6 +120,47 @@ out=$("$ORACLE" -v main.rig 2>&1)
 expect_has "$out" "main.rig lib.texts prod=accept ref=accept" "a module of texts"
 expect_has "$out" " 0 accepted with an instance undecided" "its instances are written"
 
+# A body says some things otherwise at the types written out: a view it
+# returns gets its `?`, plain data has nothing to drop, a method's `from`
+# names no field of its first parameter, and a `!V` at a `?String` has no
+# spelling of its own.
+cat >forms.rig <<'RIG'
+obj Slot[V]
+  value: V?
+
+obj Slots[V: Copy]
+  items: List[Slot[V]] = List()
+  spare: List[V] = List()
+
+  fun value(?@, i: Int, other: ?V) -> ?V from @, other
+    if i < @items.len
+      v: (?V)? = ?@items[i].value
+      if v as vv
+        return vv
+    other
+
+  sub put(!@, i: Int, v: V)
+    old = @items[i].value
+    @items[i].value = <v
+    <old
+
+  fun edit(!@, i: Int) -> !V from @spare
+    !@spare[i]
+
+sub main()
+  a = Slots[Int?]()
+  one: Int? = 1
+  print(a.value(0, ?one) == 1)
+  b = Slots[?String]()
+  print(b.value(0, "a"))
+  c = Slots[Int]()
+  print(c.value(0, 1))
+RIG
+"$RIG" check forms.rig >check.out 2>&1 || fail 1 "the program of forms: $(cat check.out)"
+out=$("$ORACLE" -v forms.rig 2>&1)
+expect_has "$out" "forms.rig main prod=accept ref=accept" "what its instances are written as"
+expect_has "$out" " 0 accepted with an instance undecided" "none is left open"
+
 # A generic of a std module is not written out: the function that calls it
 # is no accept, and the floor of those decided whole says so.
 cat >opaque.rig <<'RIG'

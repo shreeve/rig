@@ -212,6 +212,9 @@ pub const Copies = enum { pending, none, some };
 pub var instances_written = false;
 /// What the name of an instance's written form starts with.
 pub const instance_prefix = "inst__";
+/// How the names begin of the objects that stand in such a form for a type
+/// that is a read view.
+pub const held_prefix = "View_" ++ instance_prefix;
 
 /// Read the bodies of `mods` from here on.
 pub fn setProgram(mods: []const lib.modules.Module) void {
@@ -1840,6 +1843,15 @@ const Lowerer = struct {
         try self.emit(.{ .pos = pos, .what = .move, .moves = try self.list(v), .def = x });
     }
 
+    /// Whether `ty` is the object an instance's written form has in place of
+    /// a `?String` (`instances.write`): what holds of the one holds of it.
+    fn standsForText(self: *Lowerer, ty: TypeId) bool {
+        if (!self.of_instance or self.ctx.types.get(ty) != .nominal) return false;
+        const sym = (sema.nominalDecl(self.ctx, ty) orelse return false).symbol();
+        const fields = sym.fields orelse return false;
+        return std.mem.startsWith(u8, sym.name, held_prefix) and self.ctx.types.get(fields[0].ty) == .string_view;
+    }
+
     /// A statement `<x` drops `x` now (Core s2); `<e` of anything but a
     /// name drops what it takes, as `_ = <e` does.
     fn dropStmt(self: *Lowerer, s: Sexp) Error!void {
@@ -1851,7 +1863,7 @@ const Lowerer = struct {
         const x = self.varOf(name) orelse return abstain("a drop of something not a local");
         const xv = self.f.vars.items[x];
         // What a parameter views, the caller owns (SPEC §7 "Drop").
-        if (xv.param and self.ctx.types.get(xv.ty) != .string_view and xv.kind != .owning and xv.kind != .plain) {
+        if (xv.param and self.ctx.types.get(xv.ty) != .string_view and !self.standsForText(xv.ty) and xv.kind != .owning and xv.kind != .plain) {
             return self.found(.C5, self.posOf(s), "a parameter's view is the caller's; it is not dropped here", .{});
         }
         try self.keptByDefer(x, self.posOf(s));
