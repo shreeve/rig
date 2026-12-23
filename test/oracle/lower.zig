@@ -2801,8 +2801,8 @@ const Lowerer = struct {
             // one of a whole value its header makes, which it takes.
             const walks = self.f.vars.items[src_var].kind;
             const elem: VarId = @intCast(self.f.vars.items.len - 1);
-            const takes = mode == .iter and self.madeSubject(source) and !source.isKind(.@"..") and !source.isKind(.member) and !source.isKind(.index) and walks != .read_view and walks != .write_view;
-            if (mode != .move and !takes) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
+            const owned = mode == .iter and self.madeSubject(source) and !source.isKind(.@"..") and !source.isKind(.member) and !source.isKind(.index) and walks != .read_view and walks != .write_view;
+            if (mode != .move and !owned) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
             if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {

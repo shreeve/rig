@@ -99,7 +99,6 @@ ownership-misc-2: vec alias	?v	hint: the view or move fix (`?v`, `<m?`) leaves a
 ownership-misc-2: weak member access	*w	tool: the code after `with` is the form, and the fix is the example after the colon (`if *w as s`); family "a weak handle `…` reaches its value only once upgraded with `…`"
 ownership-move: move captured resource	~sig	hint: the weak-handle fix (`~sig`) where the callee takes a strong handle; family "cannot move captured `…`"
 ownership-move: move captured resource with params	~sig	hint: the weak-handle fix (`~sig`) where the callee takes a strong handle; family "cannot move captured `…`"
-ownership-move: move part of made value	<	hint: dropping `<` leaves the loop walking a temporary; family "cannot move out of `…`"
 ownership-names: names h98 d_choice	+r	hint: the clone `+r` of a slice pattern's rest is still a view of the subject (or, under a read match, for use): `return +r` and `k = +r` keep the error; family "a view of `…` does not outlive the `…` that reads `…`"
 ownership-names: names h98 d_made	+r	hint: the clone `+r` of a slice pattern's rest is still a view of the subject (or, under a read match, for use): `return +r` and `k = +r` keep the error; family "a view of `…` does not outlive the `…` that reads `…`"
 ownership-names: names h98 d_made2	+r	hint: the clone `+r` of a slice pattern's rest is still a view of the subject (or, under a read match, for use): `return +r` and `k = +r` keep the error; family "a view of `…` does not outlive the `…` that reads `…`"

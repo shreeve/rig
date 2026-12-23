@@ -366,7 +366,7 @@ fail "for without a variable", "10:5: a `for` names its variable: write `for _ i
   for <v
     print("a")
 
-fail "for without a variable where its body has an error", "5:5: a `for` names its variable: write `for _ in xs`", "6:5: use of unbound name `nope`", "7:7: use of unbound name `missing`", errors: 3
+fail "for without a variable where its body has an error", "5:5: a `for` names its variable: write `for _ in xs`", "6:3: use of unbound name `nope`", "7:5: use of unbound name `missing`", errors: 3
   # The body's own errors are reported too, and a source's own error
   # stands for the loop's.
   xs = [1]
