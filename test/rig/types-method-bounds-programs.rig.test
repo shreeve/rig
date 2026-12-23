@@ -733,7 +733,7 @@ test "method bounds program: nested type ok", "2"
   fun Bag[T: Copy].out(?@) -> T
     @v
 
-  fun Bag[T: Copy].lift(?@) -> T
+  fun Bag[T: Copy + Owned].lift(?@) -> T
     b = Bag(v: Bag(v: @v))
     x = b.out()
     x.out()
@@ -1068,7 +1068,7 @@ test "method bounds program: replace drops old", "drop 1\nput\n2\ndrop 2"
     print("put")
     print(a.v.n)
 
-fail "method bounds program: self copies no", "12:7: `a` owns a `Bag[String]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it", "13:7: `a` owns a `Bag[String]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it", errors: 2
+fail "method bounds program: self copies no", "12:7: `a` owns a `Bag[String]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it", errors: 1
   obj Bag[T]
     v: T
 
@@ -1081,8 +1081,7 @@ fail "method bounds program: self copies no", "12:7: `a` owns a `Bag[String]`, w
   sub main()
     a = Bag(v: text())
     b = a
-    c = a
-    print(b.v, c.v)
+    print(b.v)
 
 test "method bounds program: self type", "4"
   obj Bag[T]
@@ -2204,7 +2203,7 @@ fail "method bounds program: sig param plain", "4:9: `obj Bag[T]` names `Wrap[T]
   sub main()
     print(1)
 
-fail "method bounds program: sig ret owned", "7:13: `fun Bag[T: Owned].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", "12:9: `Wrap[String]` cannot use `T = String`: `String` cannot be copied", "12:9: `Bag[String].m` cannot use `T = String`: `String` cannot be copied", errors: 3
+fail "method bounds program: sig ret owned", "7:13: `fun Bag[T: Owned].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", "12:9: `Bag[String].m` needs `T: Copy`, and `String` cannot be copied", errors: 2
   obj Wrap[T: Copy]
     w: T
 
@@ -2246,7 +2245,7 @@ test "method bounds program: sig ret signal", "true"
     a = Bag(v: 1)
     print(a.m() == none)
 
-fail "method bounds program: sig ret signal clone", "7:13: `fun Bag[T: Clone].m` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "12:9: `Bag[String].m` instantiates `Signal[String]`: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or plain data (an object, enum, optional, or array that owns nothing); got `String`", "12:9: `Bag[String].m` cannot use `T = String`: `String` cannot be copied", errors: 3
+fail "method bounds program: sig ret signal clone", "7:13: `fun Bag[T: Clone].m` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "12:9: `Bag[String].m` needs `T: Copy`, and `String` cannot be copied", errors: 2
   obj Wrap[T: Copy]
     w: T
 

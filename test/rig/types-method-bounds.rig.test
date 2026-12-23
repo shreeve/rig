@@ -630,33 +630,36 @@ test "method bounds beside a value parameter, read in a closure", "1 4"
     o: O[Int, 4] = O(e: 1)
     o.deep()
 
-fail "method bounds and a rule each instance breaks: every one is reported", "breaks a rule in the generic body, where `P = K` can hold a view", "`Pair[Int, K].put` breaks a rule", "`Pair[Bool, K].put` breaks a rule", errors: 2
-  obj K: Dup
-    own: String = ""
+fail "method bounds and a rule each instance breaks: every one is reported", "`E[Int, K].m` breaks a rule in the generic body, where `X = K` can hold a view", "`E[Bool, K].m` breaks a rule in the generic body, where `X = K` can hold a view", errors: 2
+  api Kp
+    sub keep(!@, v: ?String) keeps v
+    sub show(?@)
+
+  obj K: Kp
     v: ?String = ""
 
-    fun dup(?@) -> K from @
-      K(own: String("a", 2), v: ?@own)
+    sub keep(!@, v: ?String) keeps v
+      @v = v
 
-    drop(!@)
-      print("drop", @v)
+    sub show(?@)
+      print(@v)
 
-  api Dup
-    fun dup(?@) -> Self from @
+  obj Own[X: Kp]
+    a: X
+    s: String
 
-  obj Pair[E, P]
-    e: E
-    c: P
+  obj E[N, X: Kp]
+    n: N
+    x: X
 
-  sub Pair[E: Clone, P: Dup].put(?@)
-    ys: List[P] = List()
-    new x = @c.dup()
-    y = x.dup()
-    !ys.push(<y)
-    _ = <x
+  sub E[N: Clone, X: Clone].m(?@, x: X)
+    o = Own(a: <x, s: String("a text long enough for the heap, ", 1))
+    !o.a.keep(?o.s)
+    o.s = String("b", 1)
+    o.a.show()
 
   sub main()
-    a = Pair(e: 1, c: K())
-    a.put()
-    b = Pair(e: true, c: K())
-    b.put()
+    a = E(n: 1, x: K())
+    a.m(K())
+    b = E(n: true, x: K())
+    b.m(K())

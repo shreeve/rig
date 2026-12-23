@@ -1581,7 +1581,7 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
     for (args, 0..) |arg, i| try inst_text.print(a, "{s}{s}", .{ if (i > 0) ", " else "", try self.tyName(arg) });
     try inst_text.print(a, "].{s}", .{m.name});
     const inst = inst_text.items;
-    for (m.owner_bounds) |b| {
+    for (try goneOnBounds(self, m, module)) |b| {
         if (b.param >= tparams.len) continue;
         const arg = args[b.param];
         const pname = home.symbols.items[tparams[b.param]].name;
@@ -1623,6 +1623,27 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
     const ws = (try sema.ownerWitnesses(self.ctx, m.owner_bounds, args)) orelse return false;
     if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .self_arg = self_arg });
     return true;
+}
+
+/// The bounds a call of method `m` is checked against: the ones it
+/// declares, and each its body was reported for not stating, with which
+/// the check goes on as though written (`sema.reportStatedBound`).
+fn goneOnBounds(self: *Checker, m: Field, module: ?u32) Error![]const sema.OwnerBound {
+    if (module != null) return m.owner_bounds;
+    const a = self.ctx.arena.allocator();
+    var out: std.ArrayList(sema.OwnerBound) = .empty;
+    for (m.own_params, 0..) |p, i| {
+        if (!self.ctx.stated_errors.contains(p)) continue;
+        if (out.items.len == 0) try out.appendSlice(a, m.owner_bounds);
+        const apis = self.ctx.symbols.items[p].apis;
+        for (out.items) |*b| {
+            if (b.param == i) {
+                b.apis = b.apis.unionWith(apis);
+                break;
+            }
+        } else try out.append(a, .{ .param = @intCast(i), .apis = apis });
+    }
+    return if (out.items.len > 0) out.items else m.owner_bounds;
 }
 
 /// The one diagnostic of a form that writes copies of a value it

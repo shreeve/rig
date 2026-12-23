@@ -6992,3 +6992,4 @@ test/reject/std/hint_opaque_takes_an_owned_value_by_move.rig main
 test/reject/ownership/generic_again_place_add_list_K.rig main
 test/reject/ownership/generic_again_place_object_add_K.rig main
 test/reject/ownership/generic_reach_through_a_bound,_and_on.rig main
+test/reject/types/method_bounds_keep_a_view_from_outliving_what_it_views.rig lost

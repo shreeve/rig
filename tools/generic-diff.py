@@ -107,7 +107,9 @@ IGNORE = re.compile(r"never read|it copies, so `<`|which can't be copied")
 STORE = re.compile(r"stores a view of `(\w+)` in `(@|\w+)`")
 # A wrapper's call that passes a value it must move (`pick(mk)`).
 MOVE = re.compile(r"and `(\w+)` can't be copied: write `<\1`")
-INSTANCE = re.compile(r"`([\w.]+\[[^`]*\])` (?:cannot use `[\w.]+ = |breaks a rule in the generic body)")
+# The instance a message refuses: of a function or a type
+# (`bf[?String]`), or of a method under bounds (`Bag[?String].out`).
+INSTANCE = re.compile(r"`([\w.]+\[[^`]*\](?:\.\w+)?)` (?:cannot use `[\w.]+ = |breaks a rule in the generic body)")
 # A call of an API's default refused at a type whose associated type
 # may hold a view (`Dv.dflt` is an API's default here, ...).
 DEFAULT_REFUSED = re.compile(r"`([^`]+)\.(\w+)` is an API's default here")
@@ -224,7 +226,13 @@ def compiled(body, subst):
             continue
         stay = then if holds else rest
         kept = [x[2:] for x in out[stay[0]:stay[1]]] if stay else [pad + "pass"]
-        out[i:(rest or then)[1]] = kept
+        past = (rest or then)[1]
+        # What the block goes on with is not reached where the side that
+        # stays always returns.
+        last = next((x for x in reversed(kept) if x.strip() and not x.startswith(pad + " ")), "")
+        if re.match(r"%sreturn\b(?!.* if )" % pad, last) and kept[-1] is last:
+            past = next((j for j in range(past, len(out)) if out[j].strip() and not out[j].startswith(pad)), len(out))
+        out[i:past] = kept
     return out
 
 
@@ -365,14 +373,16 @@ def stand_in(tail, apis, name, wanted):
     return tail[:at] + [tail[at] + "".join(" + " + w for w in wanted)] + tail[at + 1:end] + stubs + tail[end:]
 
 
-def method_copy(lines, i, plan, modules=None):
+def method_copy(lines, i, plan, modules=None, provided={}, value=None):
     """The copy of the method under bounds at lines[i]: a function of its
     self, `@`, as the parameter `gd_self__`, a value of the type at the
     instance `plan` gives each parameter by its bounds, the method's and
     the type's in its place (`fun gd_Bag_out__S(gd_self__:
     ?Bag[?String]) -> ?String`). The type is not copied: at that
-    instance it is the program's own. None for a parameter it cannot
-    read."""
+    instance it is the program's own. `provided` (`providers`) gives an object
+    of the program for a parameter an API of it bounds, and its
+    associated types; `value`, what an `Int` value parameter is, which
+    else the copy takes as one. None for a parameter it cannot read."""
     m, close, n = method_at(lines, i)
     head, name, method = lines[i], m.group(3), n.group(1)
     end = block(lines, i)
@@ -384,7 +394,7 @@ def method_copy(lines, i, plan, modules=None):
         if own_end < 0:
             return None
         own, own_at = split_top(head[own_at + 1:own_end - 1]), own_end
-    subst, args, kept = {}, [], []
+    subst, items, args, kept = {}, {}, [], []
     apis, given = apis_of(lines, modules), {}
     params = split_top(head[m.end():close - 1])
     for k, p in enumerate(params + own):
@@ -398,6 +408,10 @@ def method_copy(lines, i, plan, modules=None):
             ty = bounds or dbounds.strip()
             if not ty:
                 return None
+            if value and ty == "Int" and of_type:
+                subst[pname] = value
+                args.append(value)
+                continue
             kept.append("%s: %s" % (pname, ty))
             args.append(pname)
             continue
@@ -414,8 +428,11 @@ def method_copy(lines, i, plan, modules=None):
             subst[pname] = "GdErr__"
         else:
             copies = bool(re.search(r"\bCopy\b", all_bounds))
-            subst[pname] = "Int" if re.search(r"\bOwned\b", all_bounds) else plan[(copies, held)]
-            if wanted and subst[pname] != "Int":
+            mine = next((x for x in names if x in provided), None)
+            subst[pname] = "Int" if re.search(r"\bOwned\b", all_bounds) else provided[mine][0] if mine else plan[(copies, held)]
+            if mine and subst[pname] == provided[mine][0]:
+                items.update(("%s.%s" % (pname, a), t) for a, t in provided[mine][1].items())
+            elif wanted and subst[pname] != "Int":
                 subst[pname] = "GdView__" if copies else "GdHold__"
                 given.setdefault(subst[pname], {}).update(dict.fromkeys(wanted))
         if of_type:
@@ -441,10 +458,12 @@ def method_copy(lines, i, plan, modules=None):
     for line in body:
         code, hash_, comment = line.partition("#") if '"' not in line else (line, "", "")
         code = re.sub(r"@(?=[A-Za-z_])", "gd_self__.", code).replace("@", "gd_self__")
+        for p, t in items.items():
+            code = re.sub(r"\b%s\b(\??)" % re.escape(p), lambda x: "(%s)?" % t if x.group(1) else t, code)
         for p, t in subst.items():
             code = re.sub(r"\b%s\b" % re.escape(p), t, code)
         out.append(re.sub(r"\bSelf\b", inst, code) + hash_ + comment)
-    return {"name": copy_name, "generic": method, "obj": False, "body": out, "inst": None if kept else inst, "range": (i + 1, end), "recv": recv.group(1) if recv else None, "tail": tail}
+    return {"name": copy_name, "generic": method, "obj": False, "body": out, "inst": None if kept else "%s.%s" % (inst, method), "type": inst, "range": (i + 1, end), "recv": recv.group(1) if recv else None, "tail": tail}
 
 
 def method_wrapper(c, moves):
@@ -454,7 +473,7 @@ def method_wrapper(c, moves):
     if not w:
         return None
     if c["recv"] is None:
-        return [w[0], "  %s.%s" % (c["inst"], w[1].strip())]
+        return [w[0], "  %s.%s" % (c["type"], w[1].strip())]
     call = re.sub(r"\(([!<]?)gd_self__(, )?", "(", w[1].strip(), count=1)
     return [w[0], "  " + ("" if c["recv"] == "?" else c["recv"]) + "gd_self__." + call]
 
@@ -780,12 +799,14 @@ def judge_methods(rig, ws, lines, errs, methods, tried):
     each, as `judge`'s does."""
     out, unjudged = [], []
     modules = modules_of(ws, lines)
+    mine = providers(lines)
+    ways = [(plan, {}, None) for plan in INSTANCES] + ([(INSTANCES[0], mine, None)] if mine else []) + [(plan, {}, "4") for plan in INSTANCES]
     for i in methods:
         m, _, n = method_at(lines, i)
         name = "%s.%s:%d" % (m.group(3), n.group(1), i + 1)
         why = "line %d: a parameter the copy cannot write" % (i + 1)
         tried[name] = "params"
-        for c in filter(None, (method_copy(lines, i, plan, modules) for plan in INSTANCES)):
+        for c in filter(None, (method_copy(lines, i, plan, modules, own, value) for plan, own, value in ways)):
             tried[name] = "instance"
             a = len(lines) + 2
             cerrs, all_errs = checked(rig, ws, lines + [""] + c["body"] + [""], c["tail"])
@@ -871,7 +892,9 @@ def excused(inst, hit, said):
     same stores (at least one), or its own call at the copy's instance
     (`bf[?String]` cannot use `K = ?String`, or breaks a rule in the
     generic body), or, where the copy is refused only as it makes
-    another generic's view instance (`inner[?String]`), at that one."""
+    another generic's view instance (`inner[?String]`), at that one, or
+    where it calls an API's default its type may not take, for that
+    default."""
     stores = lambda msgs: {tuple("o" if n == "@" else n for n in pair) for msg in msgs for pair in STORE.findall(msg)}
     norm = lambda t: t.replace(" ", "")
     insts = lambda msgs: {norm(m.group(1)) for msg in msgs for m in [INSTANCE.search(msg)] if m}
@@ -884,6 +907,11 @@ def excused(inst, hit, said):
         return True
     by = insts(said)
     if inst and norm(inst) in by:
+        return True
+    # The call is refused for the API's default the body calls at it, the
+    # one the copy is refused for.
+    dflts = lambda msgs: {m.groups() for msg in msgs for m in [DEFAULT_REFUSED.search(msg)] if m}
+    if dflts(hit) & dflts(said):
         return True
     return all(INSTANCE.search(m) for m in hit) and insts(hit) <= by
 
@@ -904,6 +932,15 @@ SELF_TESTS = (
     ("bf[?String]", ["cannot return a view of `t`, which belongs to this function"], ["`bf[?String]` breaks a rule in the generic body, where `K = ?String` can hold a view: ..."], True),
     ("bf[?String]", ["cannot return a view of `t`, which belongs to this function"], ["`bf[Int]` breaks a rule in the generic body: ..."], False),
     ("bf[?String]", ["`inner[?String]` cannot use `T = ?String`: ..."], ["`bf[Int]` cannot use `K = Int`: ..."], False),
+    # An API's default a call reaches: that one, at that type.
+    ("Box[Dv].get", ["`gd_get__S` returns a view of `x`, but ...", "`Dv.dflt` is an API's default here, which ..."], ["`Dv.dflt` is an API's default here, which ..."], True),
+    ("Box[Dv].get", ["`Dv.dflt` is an API's default here, which ..."], ["`Dw.dflt` is an API's default here, which ..."], False),
+    ("Box[Dv].get", ["cannot return a view of `t`, which belongs to this function"], ["`Dv.dflt` is an API's default here, which ..."], False),
+    # A method under bounds, refused by its name: no other method's
+    # refusal, nor its own at another instance, excuses it.
+    ("Bag[?String].put", ["cannot return a view of `t`, which belongs to this function"], ["`Bag[?String].put` cannot use `K = ?String`: ..."], True),
+    ("Bag[?String].put", ["cannot return a view of `t`, which belongs to this function"], ["`Bag[?String].out` cannot use `K = ?String`: ..."], False),
+    ("Bag[?String].put", ["cannot return a view of `t`, which belongs to this function"], ["`Bag[Int].put` breaks a rule in the generic body: ..."], False),
 )
 
 
@@ -918,6 +955,11 @@ COMPILED_TESTS = (
     ("if $plain(T) and n > 0|  a()", {"T": "Int"}, "if $plain(T) and n > 0|  a()"),
     ("if $plain(T) or c|  a()", {"T": "K"}, "if $plain(T) or c|  a()"),
     ("if $plain(I.Item)|  a()", {"I": "K"}, "if $plain(I.Item)|  a()"),
+    # A side that always returns leaves nothing after it to reach.
+    ("if $plain(T)|  return 1|b()|c()", {"T": "Int"}, "return 1"),
+    ("if $plain(T)|  return 1|b()|c()", {"T": "K"}, "pass|b()|c()"),
+    ("if $plain(T)|  return 1 if d|b()", {"T": "Int"}, "return 1 if d|b()"),
+    ("if e|  if $plain(T)|    return 1|  b()|c()", {"T": "Int"}, "if e|  return 1|c()"),
 )
 
 PROVIDERS_TEST = """api Mk
@@ -987,6 +1029,12 @@ METHOD_TESTS = (
 JUDGE_TESTS = (
     ("fun Bag[T: Copy].out(?@) -> T\n  @v", "accepted", 1),
     ("fun Bag[T: Owned + Sized].big(?@) -> Int\n  @v.size()", "instance", 0),
+    # A value parameter of the type's, read in a closure.
+    ("obj O[E, p: Int]\n  e: E\n\nsub O[E: Clone, p].deep(?@)\n  f = |?@|\n    print(p)\n  f()", "accepted", 1),
+    # An object of the program's that gives an associated type a view: the
+    # copy is refused, and so is its call, which leaves it to each call.
+    ("api Mk\n  type Item\n  fun make(?@, s: ?String) -> Item from s\n\nobj Mv: Mk\n  n: Int\n\n  fun make(?@, s: ?String) -> ?String from s\n    s\n\n"
+     "obj Box[M: Mk, M.Item: Copy]\n  m: M\n\nfun Box[M: Clone].get(?@) -> M.Item\n  t = String(\"abc\")\n  @m.make(?t)", "accepted", 1),
 )
 
 

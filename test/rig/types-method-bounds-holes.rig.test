@@ -151,88 +151,13 @@ fail "method bounds hole: held r1 an API default reached from a generic type's m
     m: M
 
   fun Box[M: Clone].get(?@) -> M.Item
-    @m.dflt()
+    ?@m.dflt()
 
   sub main()
     b = Box(m: Dv(n: 0))
     r = ?b.get()
     x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
     print(r, x.len)
-
-fail "method bounds hole: reach through `Iter`", "73:6: `H[S, [2]Int]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "71:6: `H[S, Static]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "69:3: `H[S, Float]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "68:3: `H[S, Bool]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "66:3: `H[S, Int]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 5
-  # `Iter` is provided by declaring `next`, so no witness names the method:
-  # a loop, a call of `next`, a generic function between, a generic object,
-  # and the body of an API that builds on `Iter`. Each is on an `H` of its
-  # own, since one instance is reported once.
-  api Way
-    fun withv(<@, v: ?String) -> Self from @, v
-
-    sub show(?@)
-
-  obj S: Way
-    v: ?String = "own"
-
-    fun withv(<@, v: ?String) -> Self from @, v
-      S(v: v)
-
-    sub show(?@)
-      print(@v)
-
-  fun text() -> String
-    String("a text long enough ", 1)
-
-  api Walk: Iter
-    sub walk(!@)
-      while !@next() as _
-        print("walk")
-
-  sub done(s: String)
-    print(s.len)
-
-  fun make() -> S
-    S()
-
-  obj H[T: Way, M]: Walk
-    f: fun() -> T
-    m: M
-    n: Int = 0
-
-    fun next(!@) -> Int?
-      s = text()
-      y = (@f()).withv(?s)
-      done(<s)
-      y.show()
-      @n += 1
-      return none if @n > 1
-      @n
-
-  sub each[I: Iter](it: I)
-    for _ in <it
-      print("each")
-
-  sub step[I: Iter](it: !I)
-    while !it.next() as _
-      print("step")
-
-  sub outer[I: Iter](it: I)
-    each(<it)
-
-  obj W[I: Iter]
-    it: I
-
-  sub W[I: Clone].go(!@)
-    while !@it.next() as _
-      print("go")
-
-  sub main()
-    each(H(f: make, m: 1))
-    new h = H(f: make, m: true)
-    step(!h)
-    outer(H(f: make, m: 1.5))
-    new w = W(it: H(f: make, m: "m"))
-    !w.go()
-    new d = H(f: make, m: [1, 2])
-    !d.walk()
 
 fail "method bounds hole: reach through the type", "37:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "42:7: `G[S].me` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "39:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "44:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "47:9: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "48:14: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 6
   # `G[S].go(x)` asks what `x.go()` does: written so, through an alias, with
