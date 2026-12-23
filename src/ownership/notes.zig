@@ -1493,6 +1493,13 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
     }
 }
 
+/// Whether what ends at `end` is passed on there: `v?`, `v!`.
+fn passedOn(self: *const Checker, end: usize) bool {
+    const rest = self.source[@min(end, self.source.len)..];
+    return (std.mem.startsWith(u8, rest, "?") and !std.mem.startsWith(u8, rest, "??")) or
+        (std.mem.startsWith(u8, rest, "!") and !std.mem.startsWith(u8, rest, "!="));
+}
+
 /// What a bare use that would copy a moving value names: a binding,
 /// or a field or element, which stays where it is.
 pub const Aliased = enum { name, field, element };
@@ -1510,6 +1517,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     const t = ty orelse return;
     const shown = try sema.formatTypeIn(ctx, a, t);
     const is_name = aliased == .name;
+    const unwrapped = is_name and (self.inner_name == .propagated or passedOn(self, pos + @as(u32, @intCast(what.len))));
     var fixes: std.ArrayList([]const u8) = .empty;
     // A name moves; a part moves out only from an optional, which
     // `<` leaves `none`, unless nothing can assign its binding
@@ -1522,7 +1530,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     }
     if (is_name) {
         // `<v?` would move what `v?` gives, not `v`.
-        try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
+        try fixes.append(a, if (unwrapped) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
     } else if (types.typeData(self, t) == .optional) if (part) |p| {
         // `<b.o?`, as `<v?`, would move what `b.o?` gives.
         const end = span(self, p).end;
