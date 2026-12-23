@@ -2257,7 +2257,7 @@ pub fn checkDeclarations(ctx: *SemContext) Error!void {
 pub const DeferredCheck = union(enum) {
     /// `[N]T` spelled at `at`, with `T` spelled at `node`; `ty` is the
     /// array type, when its size is still to be checked.
-    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId },
+    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId, bounds: []const sema.OwnerBound },
     /// `List[T]`, `^T`, `Cell[T]`, or `Signal[T]` spelled at `pos`.
     builtin: struct { pos: u32, sym: SymbolId, args: []const TypeId },
     /// An instance of a generic type the program declares, spelled at
@@ -2277,6 +2277,9 @@ pub const DeferredCheck = union(enum) {
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
     switch (check) {
         .array => |c| {
+            const prev = ctx.method_bounds;
+            defer ctx.method_bounds = prev;
+            ctx.method_bounds = c.bounds;
             if (c.ty) |ty| if (!try sema.checkArrayBytes(ctx, ctx.startOf(c.at), ty)) return;
             // `[N]T` in a generic type: every instance must supply plain
             // data for the parameters the element holds.
@@ -4766,7 +4769,7 @@ pub const TypeResolver = struct {
                         // large is poison.
                         const ready = self.ctx.contents_ready;
                         if (ready and !try sema.checkArrayBytes(self.ctx, self.ctx.startOf(sexp), ty)) return t.invalid_id;
-                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty } });
+                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty, .bounds = self.ctx.method_bounds } });
                         return ty;
                     },
                     .fun_type => {
