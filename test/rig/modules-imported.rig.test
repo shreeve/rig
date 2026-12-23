@@ -1137,3 +1137,107 @@ test "imported enum's optional payload field", "0 2"
 
     pub fun make() -> Ev
       Ev.got(r: none, n: 2)
+
+fail "modules a type argument of another module's type that disagrees, wherever the type stands there", "4:43: type mismatch: expected `lib.Opt[lib.Opt[U8]]`, got `lib.Opt[lib.Opt[Int]]`; `lib.Opt.some` takes `T = lib.Opt[Int]` from argument 1; to pass `lib.Opt[U8]` on to it, name the type: `lib.Opt[lib.Opt[U8]].some(...)`", errors: 1
+  # `T` is a parameter of `lib`'s type, with a number there: the compiler
+  # looked that number up here, and named another type, or crashed.
+  use lib
+
+  sub main()
+    b: lib.Opt[lib.Opt[U8]] = lib.Opt.some(lib.Opt.some(1))
+    print(b == .nothing)
+
+  file "lib.rig"
+    pub obj Z0
+      pub n: Int
+
+    pub obj Z1
+      pub n: Int
+
+    pub obj Z2
+      pub n: Int
+
+    pub obj Z3
+      pub n: Int
+
+    pub obj Z4
+      pub n: Int
+
+    pub obj Z5
+      pub n: Int
+
+    pub obj Z6
+      pub n: Int
+
+    pub obj Z7
+      pub n: Int
+
+    pub obj Z8
+      pub n: Int
+
+    pub obj Z9
+      pub n: Int
+
+    pub obj Z10
+      pub n: Int
+
+    pub obj Z11
+      pub n: Int
+
+    pub obj Z12
+      pub n: Int
+
+    pub obj Z13
+      pub n: Int
+
+    pub obj Z14
+      pub n: Int
+
+    pub obj Z15
+      pub n: Int
+
+    pub obj Z16
+      pub n: Int
+
+    pub obj Z17
+      pub n: Int
+
+    pub obj Z18
+      pub n: Int
+
+    pub obj Z19
+      pub n: Int
+
+    pub obj Z20
+      pub n: Int
+
+    pub obj Z21
+      pub n: Int
+
+    pub obj Z22
+      pub n: Int
+
+    pub obj Z23
+      pub n: Int
+
+    pub obj Z24
+      pub n: Int
+
+    pub obj Z25
+      pub n: Int
+
+    pub obj Z26
+      pub n: Int
+
+    pub obj Z27
+      pub n: Int
+
+    pub obj Z28
+      pub n: Int
+
+    pub obj Z29
+      pub n: Int
+
+    pub enum Opt[T]
+      some(value: T)
+      nothing

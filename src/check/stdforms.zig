@@ -6128,7 +6128,7 @@ pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf
     var sym = sema.symbolAt(self.ctx, gref).*;
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
     const b = inf.bound[i];
-    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, self.ctx.symbols.items[sym.type_params.?[i]].name, try self.tyName(b.ty), b.arg });
+    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, sema.paramRefs(self.ctx, gref)[i]).name, try self.tyName(b.ty), b.arg });
     const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
     const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}(...)`", .{ took, try self.tyName(types[i]), try self.tyName(named), member }) else took;
     try self.result_hints.put(self.ctx.allocator, call.list.id, hint);

@@ -1007,3 +1007,20 @@ fail "a ?? return as a statement names the binding", "5:3: to go on with `a`'s v
   sub main()
     show(1)
     field(P(x: 2))
+
+test "optional named none by an enum the module declares later", "true false 3", whole: true
+  obj Tagged
+    kind: Kind
+    none kind == .empty
+
+  sub main()
+    t: Tagged? = none
+    u: Tagged? = Tagged(kind: .full)
+    print(t == none, u == none, Kind.full.word())
+
+  enum Kind
+    empty
+    full
+
+    fun word(?@) -> Int
+      3

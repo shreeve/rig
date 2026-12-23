@@ -253,7 +253,8 @@ pub fn isCtFunction(ctx: *const SemContext, id: SymbolId) bool {
 }
 
 /// The declaration of plain enum `id` of this module, when it is one: an
-/// `enum` none of whose variants has a payload.
+/// `enum` none of whose variants has a payload (`a()` is bare, as
+/// `sema.isPlainEnum` counts it).
 pub fn plainEnumDecl(ctx: *const SemContext, id: SymbolId) ?Sexp {
     const pos = ctx.symbols.items[id].decl_pos;
     if (ctx.ct.tree == .nil) return null;
@@ -262,10 +263,15 @@ pub fn plainEnumDecl(ctx: *const SemContext, id: SymbolId) ?Sexp {
         if (!d.isKind(.@"enum")) continue;
         const name = ir.get(d, .name);
         if (name != .src or name.src.pos != pos) continue;
-        for (ir.rest(d, .members)) |m| if (m.isKind(.variant)) return null;
-        return d;
+        return if (isPlainEnumBody(d)) d else null;
     }
     return null;
+}
+
+/// Whether `enum` declaration `d` gives none of its variants a payload.
+pub fn isPlainEnumBody(d: Sexp) bool {
+    for (ir.rest(d, .members)) |m| if (m.isKind(.variant) and ir.Variant.params(m).items().len > 0) return false;
+    return true;
 }
 
 // =============================================================================
