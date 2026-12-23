@@ -81,76 +81,27 @@ plain data, which must be copied before the index runs; the program that was
 built read it after the index instead:
 
 ```
-error Er
-  bad
-
-obj Pt
-  x: Int
-  s: ?String
-
-obj Nt
-  t: Int
-  s: ?String
-
-enum En
-  one(s: ?String, n: Int)
-  two
-
-obj Fn
-  f: *fun(Int) -> Int
-
 obj In
   k: [4]Int
-  m: [2][2]Int
-  s: String
-  os: String?
-  l: List[Int]
-  a: [2]String
   o: ([4]Int)?
 
-fun t(n: Int) -> String
-  String("a text long enough for the heap, ", n)
-
-fun mk(n: Int) -> In
-  l: List[Int] = List()
-  for _ in 0..20
-    !l.push(n)
-  In(os: t(n), k: [4 of n], m: [[n, n], [n, n]], s: t(n), l: <l, a: [t(n), t(n)], o: [4 of n])
+fun change(d: !In) -> Int
+  d.o = [4 of 9]
+  d.k = [4 of 9]
+  1
 
 fun yes() -> Bool
   true
 
-fun of4(a: ?[4]Int) -> ?[4]Int from a
-  a
-
-obj Wr
-  k: [4]Int
-
-fun sm(a: [4]Int, n: Int) -> Int
-  a[0] + a[3] + n * 100
-
-fun un(x: ?In) -> [4]Int
-  x.k
-
-fun num(z: !In) -> Int
-  z = mk(9)
-  1
-
-fun numb(z: !^In) -> Int
-  z = ^mk(9)
-  1
-
-fun grow(ds: !List[In]) -> Int
-  for i in 0..100
-    !ds.push(mk(i + 50))
-  1
-
 sub main()
-  ds: List[In] = List()
-  !ds.push(mk(1))
-  y = ?ds[0]
-  print((y.o ?? [4 of 0])[grow(!ds)])
+  d = In(k: [4 of 7], o: [4 of 7])
+  print((d.o ?? [4 of 0])[change(!d)])
+  e = In(k: [4 of 7], o: [4 of 7])
+  print((e.k if yes() else [4 of 0])[change(!e)])
 ```
+
+In 0.7.9 this prints 9 twice, the elements after the change; 0.7.10 prints 7
+twice.
 
 Where the index frees what the array is in, that reads freed memory; where it
 only changes the array, it gives the new element in place of the old one. 0.7.10
@@ -452,8 +403,10 @@ that, 0.7.9 rejects 79. 0.7.10 rejects all 80: "`s` is dropped before `k`, whose
 
 Upgrade to 0.7.10 and build again. A program it accepts needs no change. One it
 rejects for these reasons was unsafe, or could not be told from one that was:
-part 6 rejects every value that stores a write view, also where a program used
-it only once and ran correctly. The error says what to write.
+part 2 also rejects a later change of another part of the value viewed,
+`f(?y.i.s, num(!d.j))` with `y = ?d`, and part 6 rejects every value that stores
+a write view, also where a program used it only once and ran correctly. The
+error says what to write.
 
 ## How it was found, and what we did
 
