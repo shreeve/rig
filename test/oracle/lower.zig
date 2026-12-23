@@ -2352,6 +2352,11 @@ const Lowerer = struct {
         // stored in: a view of the holder, as a `?T` of a stored `T` is.
         const slot = stored orelse self.ctx.payloadFieldOf(leaf);
         const views_string = slot != null and sema.viewsStringBytes(self.ctx, slot.?, xv.ty);
+        // `match !w` of a `w: G[?T]` binds the field, a place in `w`, not a
+        // copy of the view there (Core s2), which the binding here is.
+        if (hv.kind == .write_view and slot != null and self.ctx.types.get(slot.?) == .read_view and
+            self.ctx.types.get(sema.unwrapViews(self.ctx, h.ty)) == .parameterized_nominal)
+            return abstain("a write match of a generic type's field that is a view");
         // Its bytes are in the String's storage: a pointer into it, as a
         // `?T` of a stored `T` is.
         if (views_string) xv.holds_pointers = true;
@@ -2442,11 +2447,18 @@ const Lowerer = struct {
     /// other type is refused there (C5).
     fn testsGoneView(self: *Lowerer, e: Sexp) Error!bool {
         const subject_ = ir.Match.subject(e);
-        if (!subject_.isKind(.call) or sema.firstStmtTemp(self.ctx, subject_) == null) return false;
+        if (!subject_.isKind(.call) or !callsWithin(subject_)) return false;
         const ty = try self.typeOf(subject_);
         if (self.ctx.types.get(ty) != .parameterized_nominal or !(try self.kinds.of(ty)).holds_views) return false;
         for (ir.Match.arms(e)) |arm| if (!self.patternOwn(ir.Arm.pattern(arm), ty)) return false;
         return true;
+    }
+
+    /// Whether a part of call `e`, which may be a temporary its statement
+    /// drops, is a call itself.
+    fn callsWithin(e: Sexp) bool {
+        for (if (e == .list) e.items() else &.{}) |part| if (part.isKind(.call) or callsWithin(part)) return true;
+        return false;
     }
 
     fn patternOwn(self: *Lowerer, pattern: Sexp, ty: TypeId) bool {

@@ -207,7 +207,7 @@ pub fn main(init: std.process.Init) !u8 {
                     try programs.append(arena, .{ line[0..tab], line[tab + 1 ..] });
                 }
             } else if (std.mem.eql(u8, a, "--allow")) opts.allow = v else if (std.mem.eql(u8, a, "--rejects")) opts.rejects = v else if (std.mem.eql(u8, a, "--coverage")) opts.coverage = v else if (std.mem.eql(u8, a, "--set")) opts.set = v else if (std.mem.eql(u8, a, "--inside")) {
-                const eq = std.mem.findScalar(u8, v, '=') orelse return usage(io, "--inside takes FILE=TEXT");
+                const eq = std.mem.findScalar(u8, v, '=') orelse return usage(io, "--inside needs FILE=TEXT");
                 opts.inside = v[0..eq];
                 instances.std_dir = std.fs.path.dirname(v[0..eq]);
                 opts.inside_text = try std.Io.Dir.cwd().readFileAlloc(io, v[eq + 1 ..], arena, .limited(16 << 20));

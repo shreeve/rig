@@ -33,7 +33,14 @@
 # `trig` is held to the most functions left undecided, and to about the
 # number seen, since Trig's own changes move how many it has: a run that
 # sees under 90% of them fails. Lower the first when the oracle decides more.
-tests 43538
-docs 1672
-matrix 72570
+# `SET.whole` counts only the functions decided with every instance they
+# reach: an accept that rests on an instance no one could write out counts
+# for `SET` and not there.
+tests 44520
+docs 1699
+matrix 72810
+tests.whole 44246
+docs.whole 1684
+matrix.whole 72780
 trig unknown 132 of 10628
+trig.whole unknown 10628 of 10628

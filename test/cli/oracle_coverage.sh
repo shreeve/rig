@@ -33,12 +33,13 @@ out=$("$ORACLE" --coverage floors --set none p.rig 2>&1); rc=$?
 expect_rc $rc 1 "a set with no floor"
 expect_has "$out" "FAIL coverage: no floor for \`none\`" "a set with no floor"
 
-# A ceiling of undecided functions. The oracle does not model `<<%`, so
-# `unsure` is one.
+# A ceiling of undecided functions. The oracle does not follow a statement
+# after a jump, so `unsure` is one.
 cat >u.rig <<'RIG'
 sub unsure()
-  a = 5
-  print(a <<% 2)
+  print(1)
+  return
+  print(2)
 
 sub main()
   unsure()
