@@ -1018,7 +1018,7 @@ a view counts as none, and a result may be a write view, as `-> !T` is,
 beside results whose types could view nothing it views (sentence 5).
 A write view passed to the call that no result counts as a view of, and
 that the call does not keep, ends as the call returns, as for one
-result. *(built; two write-view results are planned)*
+result. At most one result is a write view. *(built)*
 
 ```rig
 obj Counter
@@ -2256,7 +2256,7 @@ and an owned closure hold no view at all. So a call's **result** keeps
 nothing of a callable view where it is only such a value, and nothing of
 any view where it is only an `error` or an owned closure. What a call
 keeps elsewhere, in an argument it may write, is asked for each argument
-as always.
+as always. *(built)*
 
 `<` always leaves its source done: a name is ended, an optional place
 is emptied to `none`, a field of an owned object moves like a name
