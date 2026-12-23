@@ -468,7 +468,7 @@ pub fn discardedSwap(self: *Checker, stmt: Sexp) Error!bool {
     if (callee.isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(callee)), "swap") and args.len == 1) {
         const obj = ir.Member.object(callee);
         const obj_ty = self.ctx.typeOf(obj) orelse return false;
-        if (CompatCheck.cellElementType(self.ctx, obj_ty) == null) return false;
+        if (CompatCheck.cellElementType(self.ctx, obj_ty) == null or isOwnCall(self, call)) return false;
         const c = CallCheck.sourceText(self, if (obj.isKind(.write)) ir.Write.operand(obj) else obj);
         try self.errAt(stmt, "this `swap` gives back the Cell's old value, which a statement throws away: to store `{s}`, write `!{s}.set({s})`", .{ v, c, v });
         return true;
@@ -3003,7 +3003,7 @@ const Given = struct { m: ApiCheck.ApiMethod, added: bool };
 /// writes is never one.
 /// Whether `call` was written through its self's type, `List.sum(xs)`
 /// (`ownCall`), which says that it is the type's own and no API's.
-fn isOwnCall(self: *Checker, call: Sexp) bool {
+pub fn isOwnCall(self: *Checker, call: Sexp) bool {
     const p = self.ctx.parser orelse return false;
     return p.marked(.own_call, call);
 }
@@ -3188,7 +3188,8 @@ fn boundFor(method: []const u8) ?[]const u8 {
 /// again with the call written `xs.sum()`, which is then the type's own
 /// whatever an API adds (`rig.Parser.ownCalls`), so it may do all the
 /// dotted call may: `List.push(!xs, xs.len)`. Null when it has none, and
-/// for a declared one that takes no self, or given another type's value.
+/// for a declared one that takes no self, or is given another type's value
+/// or a self the dotted call cannot write.
 pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const p = self.ctx.parser orelse return null;
     if (self.rewrites_open == 0 or !p.mayBeOwnCall(call)) return null;
@@ -3202,7 +3203,19 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const named = if (exact == null) (try CallCheck.namedType(self, of)) orelse return null else null;
     const fields = if (named) |nt| nt.sym.fields orelse &.{} else &.{};
     const declared = try sema.findMember(self.ctx, fields, method, .any);
-    if (declared) |i| if (!fields[i].is_method or fields[i].self_mode == .none) return null;
+    if (declared) |i| {
+        if (!fields[i].is_method) return null;
+        const self_mode = fields[i].self_mode;
+        if (self_mode == .none) return null;
+        // The dotted call differs in that the other arguments may read
+        // self, which takes a place. Any other self stays an argument of
+        // a function, and so does one the dotted call cannot write:
+        // `P.area(<p)` gives `p` away to a method that reads it, and
+        // `P.into(?p)` and `P.into(p)&` copy plain data.
+        if (sema.pathRoot(CompatCheck.stripSigil(args[0])) != .src) return null;
+        const moved = args[0].isKind(.move);
+        if (if (self_mode == .value) args[0].isKind(.read) or (!moved and ir.Call.task(call) != .nil) else moved) return null;
+    }
     if (self.isPoison(exact orelse self.t().void_id)) return null;
     // `Int.parse(s)`: a function std's prelude declares, with no self.
     const owner: ?rig.BuiltinOwner = if (exact) |t| (if (t == self.t().bool_id) .bool else sema.builtinOwnerOfType(self.ctx, t)) else if (named.?.ref(self.ctx) == self.ctx.builtins.list) .list else null;

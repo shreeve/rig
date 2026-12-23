@@ -2844,3 +2844,241 @@ fail "a refused type written only in a call through it: bound, inferred the same
   sub main()
     b = Box(v: String("a"))
     print(Box[String].it(b))
+
+# In `P.hit(!p, 1)` the `!` is an argument's, which nobody reads as
+# `not`, so it takes no parentheses where the call's `Bool` is used.
+test "a method that writes and gives a `Bool`, through its type, wherever its value goes", '''
+  false false 2
+  if 5
+  while 2
+  false true true true
+  1 true true 10
+  true false false true
+  true true true 16
+  true 17
+  false true 1 3
+  true false 4
+  false true true 4 4
+  true false true true 1
+  true false 2
+'''
+  use lib
+
+  error Er
+    far
+
+  obj P
+    n: Int
+
+    fun hit(!@, k: Int) -> Bool
+      @n += k
+      @n > 2
+
+    fun try_hit(!@, k: Int) -> Bool!
+      return Er.far if k > 9
+      @n += k
+      @n > 2
+
+    fun may_hit(!@, k: Int) -> Bool?
+      return none if k > 9
+      @n += k
+      @n > 2
+
+    fun by[c: Int](!@, k: Int) -> Bool
+      @n += k * c
+      @n > 2
+
+  obj Box[T: Copy]
+    v: T
+    n: Int
+
+    fun put(!@, v: T) -> Bool
+      @v = v
+      @n += 1
+      @n > 1
+
+  obj Hold
+    p: P
+    ps: List[P]
+
+  api Tk
+    fun tap(!@, k: Int) -> Bool
+
+  add lib.Q: Tk
+    fun tap(!@, k: Int) -> Bool
+      @n += k
+      @n > 100
+
+  fun last(p: !P) -> Bool
+    P.hit(!p, 1)
+
+  fun early(p: !P) -> Bool
+    return P.hit(!p, 1) if P.hit(!p, 1)
+    false
+
+  fun fails(p: !P, k: Int) -> Bool!
+    P.try_hit(!p, k)!
+
+  fun swapped[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    Cell.compare_swap(!c, <a, <b)
+
+  fun put[T: Copy](b: !Box[T], v: T) -> Bool
+    Box[T].put(!b, v) and Box.put(!b, v)
+
+  fun into[T: Hash + Eq + Owned](s: !Set[T], x: T) -> Bool
+    Set.add(!s, <x)
+
+  sub main()
+    p = P(n: 0)
+    a = P.hit(!p, 1)
+    b = P.hit((!p), 1)
+    print(a, b, p.n)
+    P.hit(!p, 1)
+    _ = P.hit(!p, 1)
+    if P.hit(!p, 1)
+      print("if", p.n)
+    while not P.hit(!p, -3)
+      print("while", p.n)
+      break
+    print(not P.hit(!p, 1), true and P.hit(!p, 1), P.hit(!p, 1) or false, P.hit(!p, 1) == true)
+    print(1 if P.hit(!p, 1) else 2, last(!p), early(!p), p.n)
+    print(P.try_hit(!p, 1) catch false, P.try_hit(!p, 10) catch false, fails(!p, 10) catch false, fails(!p, 1) catch false)
+    print(P.may_hit(!p, 1) ?? false, P.may_hit(!p, 10) == none, P.by[3](!p, 1), p.n)
+    t = P.hit(!p, 1)&
+    print(>t, p.n)
+    h = Hold(p: P(n: 0), ps: List([P(n: 2)]))
+    print(P.hit(!h.p, 1), P.hit(!h.ps[0], 1), h.p.n, h.ps[0].n)
+    q = lib.Q(n: 2)
+    print(lib.Q.hit(!q, 1), Tk.tap(!q, 1), q.n)
+    x = Box(v: 1, n: 0)
+    print(Box.put(!x, 2), Box[Int].put(!x, 3), put(!x, 4), x.v, x.n)
+    s = Set[Int]()
+    print(Set.add(!s, 1), Set.add(!s, 1), Set.remove(!s, 1), into(!s, 5), s.len)
+    c = *Cell(1)
+    print(swapped(!c, 1, 2), Cell.compare_swap(!c, 1, 3), c.get())
+
+  file "lib.rig"
+    pub obj Q
+      pub n: Int
+
+      pub fun hit(!@, k: Int) -> Bool
+        @n += k
+        @n > 2
+
+# `<p` given to a method that reads or writes, a view of plain data to one
+# that takes it, a self that branches, and a Cell's old value let go: each
+# is a function's argument.
+test "a self that no dotted call writes, through the type", '''
+  6 true 5
+  true 4 3
+  4 4 4 true true
+  7
+  while 4 12
+  Item(key: 1, value: 2)
+  true true 1
+  5 6
+  31
+  drop a text long enough for the heap
+  end
+'''
+  obj P
+    n: Int
+
+    fun big(?@, k: Int) -> Bool
+      @n > k
+
+    fun more(?@, k: Int) -> Int
+      @n + k
+
+    fun hit(!@, k: Int) -> Bool
+      @n += k
+      @n > 2
+
+    sub up(!@, k: Int)
+      @n += k
+
+    fun into(<@, k: Int) -> Int
+      @n + k
+
+    fun copied(?@) -> Int
+      P.into(?@, 1)
+
+    fun read_on(<@) -> Int
+      P.more(<@, 1)
+
+    fun spot(!@) -> !Int
+      @n += 1
+      !@n
+
+  fun mk(n: Int) -> P
+    P(n: n)
+
+  obj D
+    s: String
+
+    fun size(?@) -> Int
+      @s.len
+
+    drop(!@)
+      print("drop", @s)
+
+  sub give(p: !P)
+    P.up(<p, 1)
+
+  fun give_hit(p: !P) -> Bool
+    P.hit(<p, 1)
+
+  fun old(c: !Cell[Int]) -> Int
+    Cell.swap(!c, 5)
+    Cell.swap(!c, 6)
+
+  fun view(p: ?P) -> Int
+    P.more(<p, 1)
+
+  sub main()
+    p = P(n: 1)
+    o = P(n: 2)
+    o2 = P(n: 2)
+    o3 = P(n: 0)
+    n = Map[Int, Int]()
+    print(P.into(?p, 5), P.big(<p, 0), P.more(<o, 3))
+    q = P(n: 1)
+    give(!q)
+    print(give_hit(!q), view(?q), q.n)
+    print(P.copied(?q), P.read_on(<q), P.more(<mk(3), 1), P.hit(!mk(3), 1), P.hit(!(!o2), 1))
+    t = P.into(o2, 4)&
+    print(>t)
+    P.hit(!o2 if o2.n > 0 else !o3, 1)
+    spot = P.spot(!o2 if o2.n > 90 else !o3)
+    spot += 10
+    while P.hit(!o2 if o2.n > 4 else !o3, 1)
+      print("while", o2.n, o3.n)
+      break if o3.n > 10
+    m = Map[Int, Int]()
+    !m.put(1, 2)
+    for e in Map.items(m)
+      print(e)
+    print(Map.contains(<m, 1), Map.put_if_absent(!n, 1, 5), n.len)
+    c = *Cell(1)
+    print(old(!c), c.get())
+    d = D(s: String("a text long enough for the heap"))
+    print(D.size(<d))
+    print("end")
+
+fail "the `!` before a dotted call is still told from `not`", errors: 4, "10:7: `!` makes a write view of `p` and never negates: write `(!p).hit(2)` for what `hit` returns, or `not (!p).hit(2)` for its opposite", "12:6: `!` makes a write view of `p` and never negates", "14:13: `!` makes a write view of `p` and never negates: write `not (!p).hit(2)`", "15:9: method `hit` needs a write view of `self`; write `P.hit(!p, 2)`"
+  obj P
+    n: Int
+
+    fun hit(!@, k: Int) -> Bool
+      @n += k
+      @n > 2
+
+  sub main()
+    p = P(n: 0)
+    a = !p.hit(2)
+    print(a)
+    if !p.hit(2)
+      print("y")
+    print(not !p.hit(2))
+    b = P.hit(p, 2)
+    _ = b
