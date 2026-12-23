@@ -2,7 +2,8 @@
 """Check that a generic body keeps what its view instance keeps.
 
     tools/generic-diff.py [--rig BIN] [-j N] [--known FILE] [--tree DIR]
-                          [--floor N] [--most-untyped N] [-v] [PATH...]
+                          [--floor N] [--most-untyped N]
+                          [--most-untyped-decls N] [-v] [PATH...]
     tools/generic-diff.py --self-test
 
 A generic body is checked once for every instance (SPEC "Generic
@@ -51,8 +52,9 @@ test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
 flag, a stale line, fewer programs judged than --floor, or more
-declarations with no instance that type-checks than --most-untyped; -v
-names each declaration left out. --self-test checks
+with no instance that type-checks than --most-untyped, or more
+declarations with none than --most-untyped-decls; -v names each
+declaration left out. --self-test checks
 when a wrapper's errors excuse a copy's (SELF_TESTS) and exits.
 """
 import concurrent.futures as cf
@@ -685,6 +687,7 @@ def main():
     tree = None
     floor = 0
     most_instance = None
+    most_decls = None
     paths = []
     while args:
         a = args.pop(0)
@@ -700,6 +703,8 @@ def main():
             floor = int(args.pop(0))
         elif a == "--most-untyped":
             most_instance = int(args.pop(0))
+        elif a == "--most-untyped-decls":
+            most_decls = int(args.pop(0))
         elif a == "-v":
             verbose = True
         elif a == "--self-test":
@@ -759,9 +764,11 @@ def main():
     low = judged < floor
     if low:
         print("generic-diff: %d programs judged, fewer than the floor, %d" % (judged, floor))
-    untyped = most_instance is not None and decls["instance"] > most_instance
-    if untyped:
-        print("generic-diff: %d declarations with no instance that type-checks, more than %d" % (decls["instance"], most_instance))
+    untyped = False
+    for most, n, what in ((most_instance, tally["instance"], "programs"), (most_decls, decls["instance"], "declarations")):
+        if most is not None and n > most:
+            untyped = True
+            print("generic-diff: %d %s with no instance that type-checks, more than %d" % (n, what, most))
     sys.exit(1 if unexplained or stale or low or untyped else 0)
 
 
