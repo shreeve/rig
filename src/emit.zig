@@ -9164,7 +9164,7 @@ pub const Emitter = struct {
         if (try self.reachesLeaf(base)) return self.emitMemberBase(base, base_ty);
         if (base_ty != null and try self.copiedBase(base)) {
             if (how == .address) try self.w.writeAll("&");
-            try self.writeAsOpen(self.peelViews(base_ty.?));
+            try self.writeAsOpen(base_ty.?);
             try self.emitExpr(base);
             return self.w.writeAll(")");
         }
@@ -9471,9 +9471,10 @@ pub const Emitter = struct {
     }
 
     /// Whether `e`, an element's base, is copied before the index runs:
-    /// the recorded decision (`lower.copiedBase`).
+    /// the recorded decision (`lower.copiedBase`), but for one its statement
+    /// has evaluated already.
     fn copiedBase(self: *Emitter, e: Sexp) Error!bool {
-        return (self.lowered.?.answersOf(e) orelse return false).copied_base;
+        return self.hoistedOf(e) == null and (self.lowered.?.answersOf(e) orelse return false).copied_base;
     }
 
     /// Whether `e` is reached where its leaves are: the recorded decision

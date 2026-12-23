@@ -3492,15 +3492,19 @@ pub fn reachesLeaf(ctx: *const SemContext, e: Sexp) bool {
 
 /// The value that branches which element `index` is read from, by itself
 /// or through fields and elements, when the index may change a place it
-/// reads: `(p.k if c else q)[grow(!ps)]`. It is plain data (one that owns
-/// is held while the index runs, `reachesLeaf`), copied where it stands
+/// reads: `(p.k if c else q)[grow(!ps)]`. It is plain data (one read by
+/// address is held while the index runs, `holdRead`), copied where it stands
 /// (Core §6), and Zig, which indexes a branch where its leaf is, would
 /// read it after the index. Null when nothing is to be copied.
 pub fn copiedBase(ctx: *const SemContext, index: Sexp) ?Sexp {
     if (!mayChange(ir.Index.index(index))) return null;
     var base = ir.Index.object(index);
     while (base.isKind(.member) or (base.isKind(.index) and !rig.isRangeIndex(base))) base = ir.get(base, .object);
-    return if ((sema.isBranchingForm(base) or base.isKind(.match)) and !reachesLeaf(ctx, base)) base else null;
+    if (!sema.isBranchingForm(base) and !base.isKind(.match)) return null;
+    const ty = typeOf(ctx, base) orelse return null;
+    // What a view reaches is held while the index runs.
+    if (sema.unwrapViews(ctx, ty) != ty or sema.readByAddress(ctx, ty)) return null;
+    return base;
 }
 
 /// Whether running `e` may change a place: it runs code (a call, a
