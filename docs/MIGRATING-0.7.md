@@ -725,8 +725,8 @@ same method on the object itself is accepted.
 | Refused in 0.7.9 | Write |
 |---|---|
 | in `add List[T]: Go`, `fun go[I: Iter](!@, u: !I)` that holds an item of `u` while it takes the next, `y = (!u).next()` and then `(!u).next()`: "cannot change `u` while a read view of it is still in use" | `[I: Iter, I.Item: Owned]`, in the API and in the method, where the items hold no view. For any items, put the body in a generic function, `fun two[I: Iter](u: !I)`, and call it, `two(!u)` |
-| the same in an API's default | the body in a generic function, or the method on the object itself. The bound does not help here |
-| a default with a type parameter of its own, `fun go[U](?@, u: U)`, that copies `Self`, `x = +@`, and lets a call keep a view in `x` | `Owned` among the APIs that the API builds on, `api Go: Keeps + Clone + Owned`, where the types hold no view |
+| the same in an API's default | the same bound, in the API, where the items hold no view. For any items, put the body in a generic function, or write the method on the object itself |
+| a default with a type parameter of its own, `fun go[U](?@, u: U)`, whose body keeps a view in, or holds past a change, a value of a generic type, as where it copies `Self`, `x = +@`, and lets a call keep a view in `x` | the body in a generic function that the default calls, `work(?@, <u)`; or the method on the object itself; or `Owned` among the APIs that the API builds on, `api Go: Keeps + Clone + Owned`, where the types hold no view (an addition then needs it too, `add List[T: Copy + Owned]: Go`). `Owned` on `U` helps only where the value has the type `U` |
 
 **A default that no code calls** can still refuse a type. That is so where it
 makes a `Table[Item, 10]` or `Table[Self, 10]` and the type in it has no default
