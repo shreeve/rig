@@ -517,9 +517,12 @@ fn unstoppable(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, po
     return try CallCheck.badCall(self, args, pos, "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `{s}` cannot fail, so they cannot be canceled: wait for all of them, `>{s}`", .{ try self.tyName(held), shown });
 }
 
-/// Whether method `name`, of signature `f`, is a task's `cancel`.
+/// Whether method `name`, of signature `f`, is a task's `cancel` or a
+/// set's `wait_first`.
 fn endsTasks(self: *Checker, f: FunctionType, name: []const u8) bool {
-    return f.params.len > 0 and sema.isTask(self.ctx, f.params[0]) and std.mem.eql(u8, name, "cancel");
+    if (f.params.len == 0) return false;
+    return (sema.isTask(self.ctx, f.params[0]) and std.mem.eql(u8, name, "cancel")) or
+        (sema.isTaskSet(self.ctx, f.params[0]) and std.mem.eql(u8, name, "wait_first"));
 }
 
 /// The type a bare name holds, when it holds a view: what tells a held
