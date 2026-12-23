@@ -36,6 +36,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- **A value made where `is_empty()` or `==` only reads it is dropped.** `(+s).is_empty()`, `mk().is_empty()`, and `is_empty()` of any other String, List, array, box, handle, or Cell made there forgot the value, and so did `==` and `!=` between an array and an array literal that own something (`mk2() == [+s, +s]`), or between a `String?` made there and a `(?String)?`: its memory leaked, and its `drop` body did not run. Each is now a temporary of its statement.
 - Calling one default of an API, or one method of an addition, no longer asks of the type what the others make. With a default that makes a `Table[Item, 10]`, `a.ok()`, another default, was refused at an `Item` that no slot of a `Table` can hold.
 - `<b.unbox()` takes the value out of a `b: ^T` in a generic body also where `T` has a bound; it was refused with "gives no method `unbox`".
 - Where a generic body returns a view of what a function value it holds gives, the note that says what to write after `from` names what the signature says already too: `-> T from @, p`, where it said `from @`.
