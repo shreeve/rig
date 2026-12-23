@@ -2971,7 +2971,7 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
 /// instance of the implementation is checked (`sema.ApiCall`).
 pub fn recordApiCall(self: *Checker, self_ty: TypeId, m: ApiCheck.ApiMethod, own: Checker.OwnArgs, pos: u32) Error!void {
     if (self.tentative != 0 or self.isPoison(self_ty)) return;
-    try self.ctx.recordApiCall(.{ .recv = self_ty, .api = m.api, .method = m.field.name, .args = own.args, .slots = own.slots, .pos = pos });
+    try self.ctx.recordApiCall(.{ .recv = self_ty, .api = m.api, .method = m.field.name, .args = own.args, .slots = own.slots, .pos = pos, .in = bodyRef(self) });
 }
 
 /// The names of the methods the APIs this module sees declare, those

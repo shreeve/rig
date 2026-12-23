@@ -32,7 +32,7 @@ obj Point
 obj Handle
   fd: Int
 
-  sub drop(!@)
+  drop(!@)
     print("closed", @fd)
 
 obj Pair[T]

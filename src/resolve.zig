@@ -2551,6 +2551,10 @@ pub const TypeResolver = struct {
             const name = ir.get(m, .name);
             const mname = identAt(self.ctx.source, name) orelse continue;
             if (try self.checkDuplicateMember(&names, mname, name.src.pos, owner)) continue;
+            try self.checkDropName(m, switch (of) {
+                .api => "an API",
+                .add => "an addition",
+            });
             // Its signature is made where the method is reached, as a
             // type's method's is (`resolveFunction`).
             const prev_body = self.body;
@@ -3739,6 +3743,7 @@ pub const TypeResolver = struct {
                             }
                             const mname_node = ir.get(m, .name);
                             if (try self.reservedEnumMember(plain_enum, .method, identAt(self.ctx.source, mname_node) orelse "", mname_node.src.pos)) continue;
+                            try self.checkDropName(m, if (is_enum) "an enum" else if (generic) "a generic object" else null);
                             try self.resolveMethod(m, isPubMember(node, m), sym_id, &fields, &names);
                         },
                         .none_value => {
@@ -4424,6 +4429,20 @@ pub const TypeResolver = struct {
             .self_mode = self_mode,
         });
         try self.methodParams(&fields.items[fields.items.len - 1], params);
+    }
+
+    /// Reject method `node` when it is named `drop` and takes only self: it
+    /// reads as a `drop` body, and never runs by itself. `bodyless` says
+    /// what declares it where no `drop` body can stand.
+    fn checkDropName(self: *TypeResolver, node: Sexp, bodyless: ?[]const u8) Error!void {
+        const name = ir.get(node, .name);
+        const params = ir.get(node, .params).items();
+        if (params.len != 1 or !self.isSelfParam(params[0]) or !std.mem.eql(u8, identAt(self.ctx.source, name) orelse "", "drop")) return;
+        const what = "a method named `drop` that takes only self never runs by itself";
+        if (bodyless) |where|
+            try self.ctx.errAt(name, what ++ ", and {s} has no `drop` body: name the method something else, such as `close`", .{where})
+        else
+            try self.ctx.errAt(name, what ++ ": a `drop` body is written `drop(!@)`, with no `sub` or `fun`; name a method to call something else, such as `close`", .{});
     }
 
     /// Method `f`'s parameters as a call reads them: their names, their

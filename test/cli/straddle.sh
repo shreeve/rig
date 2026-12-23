@@ -99,7 +99,7 @@ _start:
   syscall
 EOF
 "$ZIG" cc -target x86_64-linux-musl -nostdlib -static -o x86 x86.s >build.log 2>&1 || fail $? "assemble x86-64: $(cat build.log)"
-if [[ $(uname -s) != Darwin ]] && ! command -v objdump >/dev/null && ! compgen -c llvm-objdump | grep -q .; then
+if [[ $(uname -s) != Darwin ]] && ! command -v objdump >/dev/null && ! compgen -c llvm-objdump | has .; then
     echo "skip: no objdump here, so the x86-64 cases are not checked"
 else
     check x86 x86-64

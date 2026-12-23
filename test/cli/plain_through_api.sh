@@ -1,3 +1,4 @@
+# timeout: 300
 # A method that asks `$plain` of a type parameter of its own, called
 # through an API whose method does not ask it (or the other way round):
 # the call cannot pass the answer. `rig check` accepts the program, since

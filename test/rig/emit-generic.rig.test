@@ -938,3 +938,56 @@ fail "generic plain cannot pass a phantom owner's answer to an addition reached 
 
   sub main()
     print(f(String("a string long enough to live on the heap")))
+
+test "generic plain of an object that holds an associated type of its parameter", "int 1\nview 2\nstr 2"
+  # `Q[M]` holds an `M.Item`, which only an instance says is plain.
+  api Mk
+    type Item
+
+    sub some(!@, x: Item)
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  fun ask[T](x: T) -> Int
+    if $plain(T)
+      y = x
+      z = x
+      _ = <y
+      _ = <z
+      return 1
+    _ = <x
+    2
+
+  fun f[M: Mk](m: ?M, x: M.Item) -> Int
+    _ = m
+    q = Q[M](x: <x)
+    ask(<q)
+
+  obj Ms: Mk
+    z: Int
+
+    sub some(!@, x: String)
+      _ = <x
+      @z += 1
+
+  obj Mi: Mk
+    z: Int
+
+    sub some(!@, x: Int)
+      @z += x
+
+  obj Mv: Mk
+    z: Int
+
+    sub some(!@, x: ?String)
+      @z += x.len
+
+  sub main()
+    a = Mi(z: 1)
+    print("int", f(?a, 4))
+    s = String("a text long enough to live on the heap abcdef")
+    c = Mv(z: 1)
+    print("view", f(?c, ?s))
+    b = Ms(z: 1)
+    print("str", f(?b, String("another text long enough for the heap abcdef")))
