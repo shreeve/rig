@@ -293,6 +293,16 @@ fail "generic again route for loop", "35:3: `H[S]` cannot use `T = S`: the gener
     h: H[S] = H(f: make)
     each(<h)
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
 fail "generic again route inferred", "34:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
   api Way
@@ -328,6 +338,16 @@ fail "generic again route inferred", "34:3: `H[S]` cannot use `T = S`: the gener
 
   sub main()
     each(H(f: make))
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
 
 fail "generic again route inferred two deep", "37:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
@@ -368,6 +388,16 @@ fail "generic again route inferred two deep", "37:3: `H[S]` cannot use `T = S`: 
   sub main()
     outer(H(f: make))
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
 fail "generic again route while next", "36:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
   api Way
@@ -405,6 +435,16 @@ fail "generic again route while next", "36:3: `H[S]` cannot use `T = S`: the gen
   sub main()
     h: H[S] = H(f: make)
     each(<h)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
 
 fail "generic again route method default", "40:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
@@ -527,6 +567,14 @@ fail "generic again route method of api", "42:3: `H[S]` cannot use `T = S`: the 
   sub main()
     us(?G())
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj G2: Go
+    v: ?String
+
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(@v)
+
 fail "generic again route method own", "37:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
   api Way
@@ -609,6 +657,14 @@ fail "generic again route method through bound", "42:3: `H[S]` cannot use `T = S
 
   sub main()
     us(?G())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj G2: Go
+    v: ?String
+
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(@v)
 
 fail "generic again route method while", "41:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
   # Every body the program reaches is asked.
@@ -738,6 +794,14 @@ fail "generic again list loop push K", "12:3: cannot change `z3` while a read vi
     q = Beside(a: <x, v: ?z3[0].name())
     !z3.clear()
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
 fail "generic again list direct push K", "12:3: cannot change `z3` while a read view of it is still in use", errors: 1
   # What is taken out of a holder carries what the holder views.
   api Kp
@@ -751,6 +815,14 @@ fail "generic again list direct push K", "12:3: cannot change `z3` while a read 
     z3: List[T] = List()
     q = Beside(a: <x, v: ?z3[0].name())
     !z3.clear()
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
 
 fail "generic again hold for loc K", "23:5: cannot let this call store a view of `h.xs` in `h.q.a`: a value never holds a view of itself", errors: 1
   # What is taken out of a holder carries what the holder views.
@@ -776,6 +848,13 @@ fail "generic again hold for loc K", "23:5: cannot let this call store a view of
     h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
     for k in ?h.xs
       !h.q.a.merge(?k)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
 
 fail "generic again iter coll move own", "25:3: `go[It]` cannot use `I.Item = ?String`: a `?String` may view memory `It` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `It` itself, or give items that own what they hold", errors: 1
   # An item of an iterator views the iterator or what it views.
@@ -859,6 +938,17 @@ fail "generic again hold el name q loc K", "27:3: cannot let this call store a v
     h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
     !h.q.put(?h.xs[0].name())
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    fun name(?@) -> ?String from @
+      ?@own
+
 fail "generic again hold q shift loc K", "22:3: cannot store in `h.q.v` a view of `h.a`: a value never holds a view of itself", errors: 1
   # A value never holds a view of itself.
   api Kp
@@ -883,6 +973,14 @@ fail "generic again hold q shift loc K", "22:3: cannot store in `h.q.v` a view o
     h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
     h.q.v = ?h.a.name()
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
 fail "generic again hold merge loc K", "22:3: cannot let this call store a view of `h.a` in `h.q.a`: a value never holds a view of itself", errors: 1
   # A value never holds a view of itself.
   api Kp
@@ -906,6 +1004,13 @@ fail "generic again hold merge loc K", "22:3: cannot let this call store a view 
   sub go[T: Kp](x: T, z: T, y: T)
     h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
     !h.q.a.merge(?h.a)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
 
 fail "generic again hold swap loc K", "31:3: `go[K]` cannot use `T = K`: the generic body lets a call keep a view of memory it owns in a value of its own that holds `T`s, where it tracks no view, and a `?String` may view a String (a `Static` holds no view); use a `T` that owns what it holds", errors: 1
   # A value never holds a view of itself.
@@ -1073,6 +1178,14 @@ fail "generic again list loop push K", "12:3: cannot change `z3` while a read vi
     z3: List[T] = List()
     q = Beside(a: <x, v: ?z3[0].name())
     !z3.clear()
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
 
 fail "generic again list loop young K", "26:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `z3` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 1
   # A loop is walked until nothing is added.
@@ -1338,6 +1451,16 @@ test "generic again iter held made", '''
   sub main()
     go(|| mkit())
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
 test "generic again new two instances ok", '''
   end
 '''
@@ -1511,6 +1634,16 @@ test "generic again iter coll drop made", '''
   sub main()
     go(|| mkit())
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
 test "generic again iter one made", '''
   1
 '''
@@ -1543,6 +1676,16 @@ test "generic again iter one made", '''
 
   sub main()
     go(|| mkit())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
 
 test "generic again list direct young Q", '''
   end
