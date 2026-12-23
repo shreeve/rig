@@ -1602,3 +1602,176 @@ test "a field std adds to a member of an open error set has a default" {
         return error.TestUnexpectedResult;
     };
 }
+
+/// The program `source` is, loaded and checked as `rig check` does, with
+/// the ownership checker's errors in its root's `sema.diagnostics`.
+fn checkedText(source: []const u8) !ModuleGraph {
+    var graph = ModuleGraph.init(std.testing.allocator, std.testing.io);
+    errdefer graph.deinit();
+    const path = "no-such-directory/program.rig";
+    graph.held = .{ .path = path, .text = source };
+    try graph.loadRoot(path);
+    return graph;
+}
+
+/// `text`, a type as Rig writes it, with each of the type's parameters
+/// `names` as an argument: a value's as 4, a table's key as `key`, and
+/// any other as `value`.
+fn withArgs(arena: std.mem.Allocator, text: []const u8, names: []const []const u8, key: []const u8, value: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < text.len) {
+        var end = i;
+        while (end < text.len and (std.ascii.isAlphanumeric(text[end]) or text[end] == '_')) end += 1;
+        if (end == i) end += 1;
+        const word = text[i..end];
+        const named = for (names) |n| {
+            if (std.mem.eql(u8, n, word)) break true;
+        } else false;
+        try out.appendSlice(arena, if (!named) word else if (std.ascii.isLower(word[0])) "4" else if (std.mem.eql(u8, word, "K")) key else value);
+        i = end;
+    }
+    return out.items;
+}
+
+test "a built-in type's method is judged alike by both spellings of its call, for every method there is" {
+    // `!c.set(v)` and `Cell[E].set(!c, v)` are one call. Each method of
+    // each type a program names with no import, those built in and those
+    // std/prelude.rig writes, is called both ways on parameters, at
+    // several element types, and in a generic body with an instance; both
+    // must be accepted, or both refused by the same pass. The methods are read from its
+    // own tables, so one added later is judged too.
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    const Element = struct {
+        /// The type's arguments, as each call writes them.
+        key: []const u8,
+        value: []const u8,
+        /// A generic body's parameters, and the arguments of its instance.
+        params: []const u8 = "",
+        at: [2][]const u8 = .{ "", "" },
+        /// A value of `value` is moved, not copied.
+        moves: bool = false,
+    };
+    const decls = "type V = ?String\n\nobj W\n  v: ?String\n\n  drop(!@)\n    print(@v)\n";
+    const elements = [_]Element{
+        .{ .key = "V", .value = "V" },
+        .{ .key = "Int", .value = "Int" },
+        .{ .key = "Int", .value = "Int!" },
+        .{ .key = "String", .value = "W", .moves = true },
+        .{ .key = "K", .value = "E", .params = "[K: Copy + Hash, E: Copy + Hash]", .at = .{ "V", "V" } },
+        .{ .key = "K", .value = "E", .params = "[K: Copy + Hash + Owned, E: Copy + Hash + Owned]", .at = .{ "Int", "Int" } },
+        .{ .key = "K", .value = "E", .params = "[K: Hash, E]", .at = .{ "V", "W" }, .moves = true },
+    };
+    const Pair = struct { name: []const u8, calls: [2][]const u8, starts: [2]usize = .{ 0, 0 }, says: [2][]const u8 = .{ "", "" } };
+    var differ = false;
+    // Whether each method was once a call whose types fit.
+    var judged: std.StringArrayHashMapUnmanaged(bool) = .empty;
+    for (elements) |el| {
+        var pairs: std.ArrayList(Pair) = .empty;
+        {
+            var graph = try checkedText("sub main()\n  m: Map[Int, Int] = Map()\n  print(m.len)\n");
+            defer graph.deinit();
+            try std.testing.expect(!graph.hasErrors());
+            const root = graph.root().sema;
+            const prelude = for (graph.modules.items) |m| {
+                if (sema.isPrelude(m.sema)) break m.sema;
+            } else return error.TestUnexpectedResult;
+            for ([_]*sema.SemContext{ root, prelude }) |ctx| {
+                const builtin = ctx == root;
+                for (ctx.symbols.items[if (builtin) 1 else ctx.builtin_end..if (builtin) ctx.builtin_end else ctx.symbols.items.len]) |sym| {
+                    if (sym.fields == null or !std.ascii.isUpper(sym.name[0]) or (sym.kind != .generic_type and sym.kind != .nominal_type)) continue;
+                    const names = try a.alloc([]const u8, if (sym.type_params) |ps| ps.len else 0);
+                    for (names, 0..) |*n, i| n.* = ctx.symbols.items[sym.type_params.?[i]].name;
+                    for (sym.fields.?) |f| {
+                        if (!f.is_method or f.is_drop_method or f.self_mode == .none or (!builtin and !f.is_pub)) continue;
+                        const fun = ctx.types.get(f.ty).function;
+                        // Its parameters, and a generic body's instance's.
+                        var params: [2]std.ArrayList(u8) = .{ .empty, .empty };
+                        // The arguments it passes on, self's first.
+                        var args: std.ArrayList(u8) = .empty;
+                        var self_end: usize = 0;
+                        for (fun.params, 0..) |ty, i| {
+                            const text = try sema.formatType(ctx, ty);
+                            const sep = if (i == 0) "" else ", ";
+                            const written = try withArgs(a, text, names, el.key, el.value);
+                            for (&params, [_][]const u8{ written, try withArgs(a, text, names, el.at[0], el.at[1]) }) |*d, t| try d.appendSlice(a, try a.print("{s}a{d}: {s}", .{ sep, i, t }));
+                            const mark = switch (ctx.types.get(ty)) {
+                                .write_view => "!",
+                                .read_view => "?",
+                                .shared => "<",
+                                else => if ((i == 0 and f.self_mode == .value) or (el.moves and (std.mem.eql(u8, written, el.value) or std.mem.eql(u8, written, el.key)))) "<" else "",
+                            };
+                            try args.appendSlice(a, try a.print("{s}{s}a{d}", .{ sep, mark, i }));
+                            if (i == 0) self_end = args.items.len;
+                        }
+                        const self_ty = try withArgs(a, try sema.formatType(ctx, sema.unwrapViews(ctx, fun.params[0])), names, el.key, el.value);
+                        const gives = try withArgs(a, try sema.formatType(ctx, fun.returns), names, el.key, el.value);
+                        const fails = if (std.mem.endsWith(u8, gives, "!")) "!" else "";
+                        const drops = if (fun.returns == ctx.types.void_id or std.mem.eql(u8, gives, "Void!")) "" else "_ = ";
+                        const rest = args.items[@min(args.items.len, self_end + 2)..];
+                        const name = try a.print("{s}.{s}", .{ sym.name, f.name });
+                        const n = pairs.items.len;
+                        _ = try judged.getOrPutValue(a, name, false);
+                        var pair: Pair = .{ .name = name, .calls = .{
+                            try a.print("{s}.{s}({s})", .{ args.items[0..self_end], f.name, rest }),
+                            try a.print("{s}.{s}({s})", .{ self_ty, f.name, args.items }),
+                        } };
+                        for (&pair.calls, "ab") |*call, way| {
+                            const body = try a.print("sub f{d}{c}{s}({s}){s}\n  {s}{s}{s}\n", .{ n, way, el.params, params[0].items, fails, drops, call.*, fails });
+                            call.* = if (el.params.len == 0) body else try a.print("{s}\nsub i{d}{c}({s}){s}\n  f{d}{c}({s}){s}\n", .{ body, n, way, params[1].items, fails, n, way, args.items, fails });
+                        }
+                        try pairs.append(a, pair);
+                    }
+                }
+            }
+        }
+        // Types first; then ownership, which runs on a program with no
+        // type error, over the calls that have none.
+        for ([_][]const u8{ "types", "ownership" }) |pass| {
+            const checked = try a.dupe(Pair, pairs.items);
+            var text: std.ArrayList(u8) = .empty;
+            try text.appendSlice(a, decls);
+            for (pairs.items) |*p| for (&p.starts, p.calls, p.says) |*at, call, says| {
+                if (says.len > 0) continue;
+                try text.append(a, '\n');
+                at.* = text.items.len;
+                try text.appendSlice(a, call);
+            };
+            try text.appendSlice(a, "\nsub main()\n  print(1)\n");
+            var graph = try checkedText(text.items);
+            defer graph.deinit();
+            for (graph.root().sema.diagnostics.items) |d| {
+                if (d.severity != .@"error") continue;
+                var in: ?*[]const u8 = null;
+                for (pairs.items, checked) |*p, was| for (&p.says, p.starts, was.says) |*says, start, before| {
+                    if (before.len == 0 and start <= d.pos) in = says;
+                };
+                const says = in orelse {
+                    std.debug.print("{s}: {s}\n", .{ pass, d.message });
+                    return error.TestUnexpectedResult;
+                };
+                says.* = try a.print("{s}{s}: {s}\n", .{ says.*, pass, d.message });
+            }
+        }
+        for (pairs.items) |p| {
+            // No program names `OrderedMap`, so none has a call to judge;
+            // and a wait is written `>t`.
+            const unnamed = std.mem.find(u8, p.says[0], "unbound type") != null;
+            if (unnamed or !std.mem.startsWith(u8, p.says[0], "types") or std.mem.eql(u8, p.name, "Task.wait")) try judged.put(a, p.name, true);
+            if (unnamed) continue;
+            // The type's name is an argument's text too, whose own errors
+            // are said again there: the pass that refuses is compared.
+            const by = [2][]const u8{ p.says[0][0..@min(5, p.says[0].len)], p.says[1][0..@min(5, p.says[1].len)] };
+            if (std.mem.eql(u8, by[0], by[1])) continue;
+            differ = true;
+            for (p.calls, p.says) |call, says| std.debug.print("{s}  says: {s}\n", .{ call, says });
+        }
+    }
+    for (judged.keys(), judged.values()) |name, once| if (!once) {
+        differ = true;
+        std.debug.print("no element type here fits a call of `{s}`\n", .{name});
+    };
+    try std.testing.expect(!differ);
+}

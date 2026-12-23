@@ -4278,7 +4278,9 @@ value (a local or a parameter) in what its own parameters lead to,
 since a call of it passes on only its arguments' views
 (`origins.enclosingLoan`), while a captured write view may take one,
 which the closure's making records, by a method called on it as by an
-assignment (`absorbLoans` gives it to `storeThroughCapture`). A closure body is checked with
+assignment (`absorbLoans` gives it to `storeThroughCapture`, once
+`selfViewIn` has found no view of the captured value in what is
+stored: only the view the call goes through is the way in). A closure body is checked with
 its type parameters as read views (`generic.holdsItem`, as the walk of
 an associated type's instance is): a value of a type parameter's type
 carries what reached it as a `?String` does, through locals,
@@ -4326,12 +4328,17 @@ instance's arguments into the type (through `interner`, the same
 the result can hold a view. Then the value's own loans need no `keeps`:
 a result that can hold none carries none. A built-in table's `update`
 and `retain` record it at their call (`Field.views_entries`). A
-requirement a method of a generic type makes (`method`) is checked at
-each call of the method (`method_calls`, `checkMethodCalls`), with the
+requirement a method of a generic type makes (`method`) is checked
+where the program reaches the method (`checkReaches`), with the
 self's type's arguments, not at each instance of the type, so a
 `Map[String, (?String)?]` is refused only where `update`, `retain`, or
 `ensure_with` is called on one; at a caller's own parameters it becomes
-the caller's requirement, until no call adds one. A method of the type
+the caller's requirement, until no reach adds one. Typecheck records
+every reach (`sema.BodyReach`), whatever its spelling: `x.go(v)`,
+`G[S].go(v)`, an alias, a handle, or an API's call, so the ownership
+checker tells none apart. A method that gives the type its own `print`,
+`==`, hash, or order (`ownsApiAt`) is run with no call of it written,
+so each instance of the type is checked. A method of the type
 argument whose result views self or an argument, held as a `T` the
 body holds, is refused by typecheck (`checkMethodCall`), beside one
 that keeps an argument's view.

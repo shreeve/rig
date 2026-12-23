@@ -2135,17 +2135,6 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     try self.checkShorthands(ir.Call.args(node));
     const ty = try inlineResult(self, callee_node, try StdFormCheck.synthCallInner(self, node));
     if (ir.Call.task(node) != .nil) return taskOf(self, node, ty);
-    // Only a task that can fail can be stopped: one that cannot runs
-    // to its end.
-    if (std.mem.eql(u8, member_name, "cancel")) if (self.ctx.typeOf(ir.Member.object(callee_node))) |obj_ty| {
-        const peeled = sema.unwrapViews(self.ctx, obj_ty);
-        if (sema.isTask(self.ctx, peeled) and !self.isPoison(ty) and self.ctx.types.get(ty) != .fallible) {
-            const obj = ir.Member.object(callee_node);
-            const held = if (obj.isKind(.move)) ir.Move.operand(obj) else obj;
-            try self.errAt(ir.Member.name(callee_node), "`{s}` cannot fail, so it cannot be canceled: it runs to its end; wait for it, `>{s}`", .{ try self.tyName(peeled), sourceText(self, held) });
-            return self.t().invalid_id;
-        }
-    };
     // A call that gives several results stands only where each is
     // bound at once, or where they are returned whole.
     if (sema.resultsOf(self.ctx, ty) != null and !CompatCheck.sameNode(node, self.expect.results_ok)) {
@@ -5268,7 +5257,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
 fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool) Error!TypeId {
     if (rig.isWaitMember(callee)) {
         if (try StdFormCheck.waitOperand(self, obj, obj_ty, pos, args)) |ty| return ty;
-    } else if (try StdFormCheck.spelledWait(self, obj, obj_ty, method, pos, args)) |ty| return ty;
+    } else if (try StdFormCheck.builtinRefuses(self, obj, obj_ty, method, pos, args)) |ty| return ty;
     if (sema.actorOfHandle(self.ctx, obj_ty)) |value| return StdFormCheck.actorCall(self, callee, obj, value, method, pos, args, ct);
     if (std.mem.eql(u8, method, "reduce")) if (try StdFormCheck.reduceCall(self, obj, obj_ty, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .read, ty);
     if (try StdFormCheck.elemsCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| {
@@ -5437,7 +5426,6 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     };
     const self_mode = resolved.field.self_mode;
     if (self.ctx.ref(resolved.nominal_sym) == self.ctx.builtins.cell) {
-        if (!try StdFormCheck.cellMethod(self, obj_ty, method, pos)) return skipCall(self, args);
         // On the Cell itself, or a view of it; a shared handle's is
         // its value's.
         const Change = enum { set, swap, compare_swap, add, sub };

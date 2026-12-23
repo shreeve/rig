@@ -14,6 +14,7 @@ const SymbolRef = sema.SymbolRef;
 const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const transfer = @import("transfer.zig");
+const rules = @import("rules.zig");
 const origins = @import("origins.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
@@ -105,7 +106,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             }
             try checkCopies(self, f.site, shown, param, arg, f.inst.subst());
             try checkViews(self, f.site, shown, param, arg, f.inst.subst());
-            try checkCallables(self, f.site, shown, param, arg, f.inst.subst(), false);
+            try checkCallables(self, f.site, shown, param, arg, f.inst.subst(), null);
             if (try checkItems(self, f.site, shown, param, arg, f.inst.subst())) if (f.via) |via| {
                 const by = switch (via) {
                     .type => |t| try sema.formatTypeIn(ctx, self.arena(), t),
@@ -139,7 +140,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             const subst: sema.TypeSubst = .{ .params = sema.paramRefs(ctx, pn.sym), .args = pn.args };
             try checkCopies(self, site, shown, param, arg, subst);
             try checkViews(self, site, shown, param, arg, subst);
-            try checkCallables(self, site, shown, param, arg, subst, true);
+            try checkCallables(self, site, shown, param, arg, subst, pn.sym);
             _ = try checkItems(self, site, shown, param, arg, subst);
         }
     }
@@ -202,9 +203,10 @@ pub fn checkViews(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
 /// owns and may put it in a `param` the body holds by value
 /// (`PlainRequirement.callable`): refused where the function value's
 /// type, at the instance, may keep the view there. At a type's
-/// instance (`at_type`), a requirement a method's body makes is left
-/// to each call of the method (`checkMethodCalls`).
-pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, at_type: bool) Error!void {
+/// instance (`of`), a requirement a method's body makes is left to where
+/// the program reaches the method (`checkReaches`), but for one that
+/// gives the type a built-in API's meaning (`ownsApiAt`).
+pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: SymbolRef, arg: TypeId, subst: sema.TypeSubst, of: ?SymbolRef) Error!void {
     // An API method's result may hold a view though the argument holds
     // none: `M = Mv` whose `Item` is a `?String`.
     const carries = types.mayCarryLoan(self, arg);
@@ -213,12 +215,24 @@ pub fn checkCallables(self: *Checker, site: u32, shown: []const u8, param: Symbo
         const r = on.on(self.sema, r0, param) orelse continue;
         if (r.callable == null) continue;
         if (!carries and !r.api and !r.assoc) continue;
-        if (at_type and r.method != null) continue;
+        if (of) |sym| if (r.method) |m| if (!ownsApiAt(self.sema, sym, m)) continue;
         if (try callableRefuses(self, r, subst)) |inst| {
             try reportCallable(self, on.home, site, shown, r, arg, inst);
             return;
         }
     }
+}
+
+/// Whether the method at `pos` gives the type `sym` a built-in API's
+/// meaning (`sema.ownApiMethod`): `print(x)`, `a == b`, a Set's hash,
+/// and a sort run it where the program writes no call of it, so every
+/// instance of the type reaches it.
+fn ownsApiAt(ctx: *const sema.SemContext, sym: SymbolRef, pos: u32) bool {
+    const decl = sema.symbolAt(ctx, sym).*;
+    for (std.enums.values(sema.Api)) |api| {
+        if (sema.ownApiMethod(decl, api)) |m| if (m.decl_pos == pos) return true;
+    }
+    return false;
 }
 
 /// The type of requirement `r`'s function value at `subst`, when that
@@ -397,7 +411,7 @@ pub fn checkDefaults(self: *Checker) Error!void {
             const m = r.method orelse continue;
             const module = if (r.module_id == 0) home.module_id else r.module_id;
             if (m != reach.fun.pos or module != reach.fun.module) continue;
-            // A generic type's own method is `checkMethodCalls`'s.
+            // A generic type's own method is `checkReaches`'s.
             if (!apiMethodAt(home, reach.fun.pos)) break;
             if (home != ctx and r.module_id == 0) r.module_id = home.module_id;
             _ = subst.lookup(home.ref(r.param)) orelse continue;
@@ -424,16 +438,18 @@ pub fn checkDefaults(self: *Checker) Error!void {
     };
 }
 
-/// Each call of a method of a generic type (`method_calls`) meets what
-/// the method's body requires of a function value's type
-/// (`PlainRequirement.callable`, with `method`), at the arguments the
-/// self's type gives: refused there, or, where those arguments
-/// are a generic body's own parameters, required of that body in
-/// turn. Repeated until no call adds a requirement, as one method
-/// calls another; a round adds only requirements not yet held, so
-/// this settles. The bound is a backstop, as a loop's is: a chain
-/// it cannot settle is rejected, never accepted.
-pub fn checkMethodCalls(self: *Checker) Error!void {
+/// Each method of a generic type the program reaches (`BodyReach`), by
+/// a call in any spelling (`x.go(v)`, `G[S].go(v)`, through a handle, an
+/// alias, or an API), meets what the method's body requires
+/// (`PlainRequirement.method`) at the arguments self's type gives:
+/// refused where the program reaches it, or, where those arguments are
+/// a generic body's own parameters, required of that body in turn.
+/// Typecheck records every reach, so no spelling of a call is told apart
+/// here. Repeated until no reach adds a requirement, as one method calls
+/// another; a round adds only requirements not yet held, so this
+/// settles. The bound is a backstop, as a loop's is: a chain it cannot
+/// settle is rejected, never accepted.
+pub fn checkReaches(self: *Checker) Error!void {
     const ctx = self.sema;
     var reported: std.AutoHashMapUnmanaged(u32, void) = .empty;
     defer reported.deinit(self.gpa);
@@ -442,12 +458,15 @@ pub fn checkMethodCalls(self: *Checker) Error!void {
     var rounds: u32 = 0;
     while (changed and rounds < 1000) : (rounds += 1) {
         changed = false;
-        var ci: usize = 0;
-        while (ci < self.method_calls.items.len) : (ci += 1) {
-            const mc = self.method_calls.items[ci];
-            const subst: sema.TypeSubst = .{ .params = mc.params, .args = mc.args };
+        for ([_][]const sema.BodyReach{ ctx.generic_reaches.items, ctx.body_reaches.items, ctx.repeat_reaches.items }) |reaches| for (reaches) |reach| {
+            // One a generic body's instance reaches is required of that
+            // body, which the instance answers; an API's method the body
+            // calls is known only there.
+            if (reach.via != null and reach.call != null) continue;
+            const at = reach.call orelse reach.site;
+            const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
             // Another module's method's requirements are its module's.
-            const home: *const sema.SemContext = if (mc.target.module == ctx.module_id) ctx else ctx.foreign_semas.get(mc.target.module) orelse continue;
+            const home: *const sema.SemContext = if (reach.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(reach.fun.module) orelse continue;
             var ri: usize = 0;
             while (ri < (if (home == ctx) self.plain_reqs.items.len else home.plainReqs().len)) : (ri += 1) {
                 var r = if (home == ctx) self.plain_reqs.items[ri] else home.plainReqs()[ri];
@@ -455,33 +474,34 @@ pub fn checkMethodCalls(self: *Checker) Error!void {
                 const m = r.method orelse continue;
                 const callable = r.callable orelse continue;
                 const module = if (r.module_id == 0) ctx.module_id else r.module_id;
-                if (m != mc.target.pos or module != mc.target.module) continue;
+                if (m != reach.fun.pos or module != reach.fun.module) continue;
+                // An API's default is `checkDefaults`'s.
+                if (apiMethodAt(home, reach.fun.pos)) break;
                 const arg = subst.lookup(home.ref(r.param)) orelse continue;
                 if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
-                const interner = self.interner;
-                const inst = try sema.substituteType(interner, callable, subst);
+                const inst = try sema.substituteType(self.interner, callable, subst);
                 if (sema.containsPoison(ctx, inst)) continue;
                 if (ctx.typeInfo(inst).has_type_var) {
-                    // The caller's own parameters: its instances answer.
+                    // The reaching body's own parameters: its instances answer.
                     const saved = self.method_pos;
                     defer self.method_pos = saved;
-                    self.method_pos = mc.scope;
+                    self.method_pos = if (reach.in) |in| in.pos else null;
                     const before = self.plain_reqs.items.len;
-                    if (r.api) try requireApiNow(self, mc.pos, inst) else try requireCallable(self, mc.pos, inst, r.in_result);
+                    if (r.api) try requireApiNow(self, at, inst) else try requireCallable(self, at, inst, r.in_result);
                     if (self.plain_reqs.items.len > before) {
                         changed = true;
-                        changed_at = mc.pos;
+                        changed_at = at;
                     }
                     continue;
                 }
                 if (!r.api and !r.assoc and !types.mayCarryLoan(self, arg)) continue;
-                if (reported.contains(mc.pos)) continue;
-                if (try callableRefuses(self, r, subst)) |at| {
-                    try reported.put(self.gpa, mc.pos, {});
-                    try reportCallable(self, home, mc.pos, try sema.formatTypeIn(ctx, self.arena(), mc.recv), r, arg, at);
+                if (reported.contains(at)) continue;
+                if (try callableRefuses(self, r, subst)) |inst_ty| {
+                    try reported.put(self.gpa, at, {});
+                    try reportCallable(self, home, at, try sema.formatTypeIn(ctx, self.arena(), reach.recv), r, arg, inst_ty);
                 }
             }
-        }
+        };
     }
     if (changed) try notes.tooComplex(self, changed_at, "call");
 }
@@ -759,25 +779,6 @@ pub fn heldStore(self: *Checker, id: VarId, stored: Value, viewed: bool) Error!v
     }
 }
 
-/// Record call `node` of a Rig method on a value of a generic type's
-/// instance (`method_calls`), whose body's requirements of function
-/// values its type's arguments answer (`checkMethodCalls`).
-pub fn noteMethodCall(self: *Checker, node: Sexp, callee: Sexp) Error!void {
-    const ctx = self.sema;
-    const target = switch (ctx.callTargetOf(node) orelse return) {
-        .function => |f| f,
-        .none => return,
-    };
-    const recv = types.pointee(self, types.exprType(self, unsigiled(ir.Member.object(callee)))) orelse return;
-    const pn = switch (ctx.types.get(recv)) {
-        .parameterized_nominal => |pn| pn,
-        else => return,
-    };
-    if (sema.symbolAt(ctx, pn.sym).type_params == null) return;
-    const params = sema.paramRefs(ctx, pn.sym);
-    try self.method_calls.append(self.gpa, .{ .pos = notes.startOf(self, node), .target = target, .recv = recv, .params = params, .args = pn.args, .scope = self.method_pos });
-}
-
 /// Whether `ty` holds a type parameter by value and so may hold a view
 /// in an instance, though a generic body tracks no loan in a value of
 /// it (SPEC "Generic bodies"): what reaches one is recorded for the
@@ -1026,12 +1027,32 @@ pub fn callsFunctionField(self: *const Checker, call: Sexp, callee: Sexp) bool {
     return !lowering.isTypeCallee(ctx, ir.Member.object(callee)) and !lowering.hasSelf(ctx, call);
 }
 
-/// Whether method call `callee` reaches a built-in table's method
-/// that gives views of its entries to a function value
-/// (`Field.views_entries`).
-pub fn viewsEntries(self: *const Checker, callee: Sexp) bool {
+/// Whether `call` reaches the method `callee` of a built-in type through
+/// the type, self its first argument: `Cell[T].set(!c, v)` for
+/// `!c.set(v)`. A function of the program's own has a declaration
+/// (`CallTarget`), whose body its own check judges.
+pub fn builtinThroughType(self: *const Checker, call: Sexp, callee: Sexp) bool {
     const ctx = self.sema;
-    const recv = types.pointee(self, types.exprType(self, unsigiled(ir.Member.object(callee)))) orelse return false;
+    if (ctx.callTargetOf(call)) |t| if (t == .function) return false;
+    return rules.namesType(self, ir.Member.object(callee)) and !lowering.hasSelf(ctx, call);
+}
+
+/// The type of what the method call `call` of `callee` runs on, its
+/// views and handles kept: what is written before the method, or the
+/// method's first parameter where that names the type
+/// (`builtinThroughType`).
+pub fn selfType(self: *const Checker, call: Sexp, callee: Sexp) ?TypeId {
+    if (!builtinThroughType(self, call, callee)) return types.exprType(self, ir.Member.object(callee));
+    const f = sema.calledFn(self.sema, types.exprType(self, callee) orelse return null) orelse return null;
+    return if (f.params.len > 0) f.params[0] else null;
+}
+
+/// Whether the method call `call` of `callee` reaches a built-in table's
+/// method that gives views of its entries to a function value
+/// (`Field.views_entries`).
+pub fn viewsEntries(self: *const Checker, call: Sexp, callee: Sexp) bool {
+    const ctx = self.sema;
+    const recv = types.pointee(self, selfType(self, call, callee)) orelse return false;
     const pn = switch (ctx.types.get(recv)) {
         .parameterized_nominal => |pn| pn,
         else => return false,

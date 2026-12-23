@@ -2691,7 +2691,6 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // in a value of a type parameter's type, each instance answers
     // (`requireCallable`).
     const value_ty = try generic.calledValueType(self, node, callee, field_call);
-    if (callee.isKind(.member) and !field_call) try generic.noteMethodCall(self, node, callee);
 
     // `print`, `String(...)`, and `!t.append(...)` only read their
     // arguments, and hold none of them past the call: a String keeps
@@ -2707,10 +2706,12 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // `send`) may not hold a view. Of the arms of `task.select`, only a
     // send's puts a value in its channel, as `send` does.
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
+    // `Cell[T].set(!c, v)`: self is the first argument, and `v` the next.
+    const first_value: usize = @intFromBool(callee.isKind(.member) and generic.builtinThroughType(self, node, callee));
     const into = if (arm != null and arm.? != .send)
         null
     else if (callee.isKind(.member) and !rules.namesType(self, callee))
-        types.builtinName(self, types.exprType(self, ir.Member.object(callee)))
+        types.builtinName(self, generic.selfType(self, node, callee))
     else if (rules.namesType(self, callee)) types.builtinName(self, types.exprType(self, node)) else null;
     const cell: ?[]const u8 = if (into != null and !std.mem.eql(u8, into.?, "List")) into else null;
     // `!xs.extend(?s)` copies `s`'s elements and keeps no loan of
@@ -2780,8 +2781,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
         // A generic body's `T` holds no loan here, but an instance's
         // may be a `?String` viewing a String.
         // A send arm stores its value, its first argument, alone.
-        if (extends and i == 0) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, a), .list_extend);
-        const stores_arg = cell != null and (arm == null or i == 0);
+        if (extends and i == first_value) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, a), .list_extend);
+        const stores_arg = cell != null and i >= first_value and (arm == null or i == 0);
         if (stores_arg) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, av), if (std.mem.eql(u8, cell.?, "Chan")) .channel else if (std.mem.eql(u8, cell.?, "Signal")) .signal else .cell);
         if (stores_arg and v.loans.len > 0 and !types.rejected(self, av)) {
             const held = v.*;
@@ -2810,7 +2811,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     from_args = try self.valueUnion(from_args, try self.valueUnion(carried, called));
     // A table's `update` and `retain` give views of their own entries
     // to the function value they are given (`Field.views_entries`).
-    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, callee)) for (args) |a| {
+    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, node, callee)) for (args) |a| {
         const t = types.exprType(self, lowering.argValue(a)) orelse continue;
         const ctx = self.sema;
         if (sema.calledFn(ctx, t) != null) try generic.requireCallable(self, notes.startOf(self, node), t, false);
