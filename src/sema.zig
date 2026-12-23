@@ -4030,6 +4030,9 @@ pub const BodyReach = struct {
     /// Where the call that names it starts, for a call; null for one
     /// reached through an API (`implReach`) or by erasing.
     call: ?u32 = null,
+    /// The parameters narrowed where a body erases a value
+    /// (`plainGuardAt`), of the body's module; null for none.
+    guard: ?[]const SymbolId = null,
 };
 
 /// A call `x.m(args)` a generic body makes on a value of a type
@@ -4483,6 +4486,13 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
     };
     if (!changed and !foreign_bits) return;
     ctx.uses_plain_bits = true;
+    // The witnesses a type's arguments come with (`Held[List[V]]` of an
+    // `obj Held[T: Go]`) take bits too: `witnessFor` keeps each.
+    var k: usize = 0;
+    while (k < ctx.interned.items.len) : (k += 1) {
+        const t = ctx.interned.items[k];
+        if (ctx.types.get(t) == .parameterized_nominal and ctx.typeInfo(t).has_type_var) _ = try typeWitnesses(ctx, t);
+    }
     while (true) {
         changed = false;
         var i: usize = 0;
@@ -4561,6 +4571,36 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
         const leaf = if (owner) |o| symbolAt(ctx, o).name else "its type parameters";
         try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether `{s}` is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), try formatType(ctx, generic_all.args[i]), leaf });
         return false;
+    }
+    return true;
+}
+
+/// `plainBitsAgree` of the witness of `api` that a body gives for
+/// `generic`, a type it makes of its own parameters, `concrete` at this
+/// instance: of what the witness passes the methods of an addition, or
+/// of the type, and of the witnesses it takes itself.
+fn witnessBitsAgree(ctx: *SemContext, generic: TypeId, concrete: TypeId, api: ApiRef, subst: TypeSubst, site: u32) std.mem.Allocator.Error!bool {
+    if (!ctx.uses_plain_bits or !ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var) return true;
+    const w = switch ((try witnessFor(ctx, concrete, api)) orelse return true) {
+        .conformance => |c| c,
+        .param => return true,
+    };
+    const a = ctx.arena.allocator();
+    const params = try conformanceParams(ctx, w.module_id, w.index);
+    const over = try conformanceArgs(ctx, a, generic);
+    const args = try conformanceArgs(ctx, a, concrete);
+    if (params.len == 0 or over.len != args.len) return true;
+    if (!try plainBitsAgree(ctx, params, over, args, subst, site, try formatType(ctx, concrete))) return false;
+    return argWitnessBitsAgree(ctx, params, over, args, subst, site);
+}
+
+/// `witnessBitsAgree` of each witness the arguments `args` of `params`
+/// come with, `over` as the body writes them.
+fn argWitnessBitsAgree(ctx: *SemContext, params: []const SymbolRef, over: []const TypeId, args: []const TypeId, subst: TypeSubst, site: u32) std.mem.Allocator.Error!bool {
+    if (!ctx.uses_plain_bits) return true;
+    for (params, 0..) |p, i| {
+        if (i >= over.len or i >= args.len) break;
+        for (symbolAt(ctx, p).user_apis) |api| if (!try witnessBitsAgree(ctx, over[i], args[i], api, subst, site)) return false;
     }
     return true;
 }
@@ -4804,6 +4844,9 @@ pub const ApiCall = struct {
     /// Where the call is, in module `module_id` (0 for this one).
     pos: u32,
     module_id: u32 = 0,
+    /// The parameters narrowed wherever a call over a body's parameters
+    /// is made (`plainGuardAt`), of the body's module; null for none.
+    guard: ?[]const SymbolId = null,
 
     /// The same call: its position aside, what it reaches is the same.
     const Context = struct {
@@ -7548,8 +7591,15 @@ pub const SemContext = struct {
     /// whose types are known, or one over the parameters of the generic
     /// body it is in.
     pub fn recordApiCall(self: *SemContext, call: ApiCall) !void {
-        if (self.api_call_set.contains(call)) return;
+        const guard = try plainGuardAt(self, call.pos);
+        if (self.api_call_set.contains(call)) {
+            if (self.plain_regions.items.len > 0) for (self.generic_api_calls.items) |*c| {
+                if ((ApiCall.Context{}).eql(c.*, call)) c.guard = try meetGuards(self, c.guard, guard);
+            };
+            return;
+        }
         var owned = call;
+        owned.guard = guard;
         owned.args = try self.arena.allocator().dupe(TypeId, call.args);
         owned.slots = try self.arena.allocator().dupe(u32, call.slots);
         _ = try self.addNew(.api_call_set, owned);
@@ -7579,6 +7629,7 @@ pub const SemContext = struct {
             if (self.typeInfo(t).has_type_var) break true;
         } else self.typeInfo(r.recv).has_type_var;
         if (generic) {
+            if (r.erase != null) owned.guard = try plainGuardAt(self, r.site);
             try self.addGeneric(.reaches, owned);
             return false;
         }
@@ -8666,8 +8717,9 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
         for (entries.items) |e| {
             var call = e.home.generic_api_calls.items[e.index];
             call.module_id = e.module(ctx, call.module_id);
-            const over = e.home.types.get(call.recv);
-            call.recv = try substituteType(ctx, call.recv, item.subst);
+            const recv = call.recv;
+            const over = e.home.types.get(recv);
+            call.recv = try substituteType(ctx, recv, item.subst);
             if (ctx.typeInfo(call.recv).has_type_var) continue;
             if (over == .type_var) if (try witnessFor(ctx, call.recv, call.api)) |w| if (w == .conformance) {
                 if (conformanceMethod(ctx, w.conformance.module_id, w.conformance.index, call.method)) |to|
@@ -8679,6 +8731,9 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
             // A call whose own arguments its body writes is the site of
             // what they make, as a call in a body of known types is.
             const site = if (call.module_id == 0 and call.args.len > 0 and !argsHaveTypeVar(ctx, call.args)) call.pos else item.site;
+            if (try guardLive(ctx, e.home, call.guard, item.subst.params, item.subst.args)) {
+                if (!try witnessBitsAgree(ctx, recv, call.recv, call.api, item.subst, site)) return true;
+            }
             call.args = args;
             const concrete = (try implInstance(ctx, call, site, item.root)) orelse continue;
             var deepest: u8 = 0;
@@ -8754,6 +8809,7 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown };
         if (reached == null and ctx.uses_plain_bits) {
             if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
+            if (!try argWitnessBitsAgree(ctx, use.params, use.args, args, item.subst, item.site)) return true;
         }
         const r = reached orelse {
             _ = try ctx.recordFnInstance(concrete, item.site, item.root);
@@ -8844,6 +8900,7 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         if (reached == null and ctx.uses_plain_bits) {
             const generic = ctx.types.get(use).parameterized_nominal;
             if (!try plainBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site, try formatType(ctx, concrete))) return true;
+            if (!try argWitnessBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site)) return true;
         }
         const builtin = symbolAt(ctx, inst.sym).decl_pos == builtin_decl_pos;
         if (reached) |r| {
@@ -8879,7 +8936,8 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
                 if (b.module != in.module or b.pos != in.pos) continue;
             } else if (item.of_type) continue;
         }
-        r.recv = try substituteType(ctx, r.recv, item.subst);
+        const over = r.recv;
+        r.recv = try substituteType(ctx, over, item.subst);
         if (r.own) {
             if (containsPoison(ctx, r.recv) or ctx.types.get(r.recv) == .type_var) continue;
             const m = (try typeMethod(ctx, r.recv, r.method)) orelse continue;
@@ -8902,6 +8960,9 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
         }
         if (ctx.typeInfo(r.recv).has_type_var or argsHaveTypeVar(ctx, args)) continue;
         if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, try formatType(ctx, r.recv))) return;
+        if (r.erase) |api| if (try guardLive(ctx, e.home, r.guard, item.subst.params, item.subst.args)) {
+            if (!try witnessBitsAgree(ctx, over, r.recv, api, item.subst, item.site)) return;
+        };
         r.args = args;
         r.site = item.site;
         r.via = item.root;

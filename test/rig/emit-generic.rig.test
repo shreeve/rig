@@ -807,3 +807,134 @@ fail "generic plain a default cannot be told of a type's owner", "`Tag[String]` 
   sub main()
     t = Tag[String](n: 1)
     print(df(?t))
+
+test "generic plain asked by the witness of a type's argument", "1 2"
+  # `Held[List[V]]` holds the witness of `List[V]`, which takes `V`'s bit.
+  api Go
+    fun go(?@) -> Int
+
+  add List[T]: Go
+    fun go(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  obj Seen: Go
+    text: ?String
+
+    fun go(?@) -> Int
+      @text.len
+
+  obj Held[T: Go]
+    t: T
+
+    fun ask(?@) -> Int
+      @t.go()
+
+  fun f[V](x: V) -> Int
+    v: List[V] = List()
+    !v.push(<x)
+    h = Held(t: <v)
+    h.ask()
+
+  sub main()
+    print(f(1), f(String("a string long enough to live on the heap")))
+
+test "generic plain not passed on in code an instance leaves out", "5 1"
+  api Go
+    fun go(?@) -> Int
+
+  add List[T]: Go
+    fun go(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  obj Tag[T]
+    n: Int
+
+  fun f[V](x: V) -> Int
+    if $plain(V)
+      _ = <x
+      v: List[Tag[V]] = List()
+      return v.go()
+    _ = <x
+    5
+
+  sub main()
+    print(f(String("a string long enough to live on the heap")), f(1))
+
+fail "generic plain cannot pass a phantom owner's answer to a method of an addition", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+  api Go
+    fun go(?@) -> Int
+
+  add List[T]: Go
+    fun go(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  obj Tag[T]
+    n: Int
+
+  fun f[V](x: V) -> Int
+    _ = <x
+    v: List[Tag[V]] = List()
+    v.go()
+
+  sub main()
+    print(f(String("a string long enough to live on the heap")))
+
+fail "generic plain cannot pass a phantom owner's answer to an addition reached under a bound", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+  api Go
+    fun go(?@) -> Int
+
+  add List[T]: Go
+    fun go(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  obj Seen: Go
+    text: ?String
+
+    fun go(?@) -> Int
+      @text.len
+
+  fun by[X: Go](x: ?X) -> Int
+    x.go()
+
+  obj Tag[T]
+    n: Int
+
+  fun f[V](x: V) -> Int
+    _ = <x
+    v: List[Tag[V]] = List()
+    by(?v)
+
+  sub main()
+    print(f(String("a string long enough to live on the heap")))
+
+fail "generic plain cannot pass a phantom owner's answer to an addition reached on an API object", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+  api Go
+    fun go(?@) -> Int
+
+  add List[T]: Go
+    fun go(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  fun held(x: ?{Go}) -> Int
+    x.go()
+
+  obj Tag[T]
+    n: Int
+
+  fun f[V](x: V) -> Int
+    _ = <x
+    v: List[Tag[V]] = List()
+    held(?v)
+
+  sub main()
+    print(f(String("a string long enough to live on the heap")))
