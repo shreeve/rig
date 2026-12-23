@@ -3217,12 +3217,9 @@ const Lowerer = struct {
 
     fn storeValue(self: *Lowerer, e: Sexp, how: How, j: VarId) Error!void {
         const floor = self.tail_floor;
-        // In a value block, `(v if c else w)?` gives its branches' last
-        // values as it would without the `?` (`eval`). As the function's
-        // own last value it does not: a bare `v` there is C2. Core s1
-        // ("the last value of the function or block that declares `x`")
-        // does not tell the two places apart: this follows the compiler
-        // for now, and the rule is open.
+        // `(v if c else w)?` gives its branches' last values as it would
+        // without the `?` (`eval`): where `v` leaves for good, Core s1
+        // moves it, in a value block as in what the function returns.
         if (!e.isKind(.propagate) and !e.isKind(.propagate_none)) self.tail_floor = null;
         defer self.tail_floor = floor;
         if (how == .take and floor != null and e == .src) if (self.varOf(e)) |x| {
@@ -3422,7 +3419,11 @@ const Lowerer = struct {
                 // dropping every temporary and binding so far (Core s10, §3).
                 const inner = ir.get(e, .value);
                 const slot = if (k == .propagate) try self.errorSlot(inner, pos) else null;
-                const v = try self.evalPassed(inner, if (how == .ret) .take else how, want);
+                // `(v if c else w)?` returns the leaves `return (v if c
+                // else w)` does, which leave for good (Core s1); a bare
+                // `v?` is read where it is.
+                const returns = k == .propagate_none and isBranching(inner);
+                const v = try self.evalPassed(inner, if (how == .ret and !returns) .take else how, want);
                 const exit = try self.newBlock();
                 const on = try self.newBlock();
                 try self.branch(on, exit);
