@@ -2903,3 +2903,194 @@ test "a box of a List of views declared before a value with a `drop` body", '''
 
   sub main()
     box_plain(K(v: "g"))
+
+fail "a generic object that owns a `T` beside views of one, declared before it", "83:3: `both[K]` breaks a rule in the generic body, where `T = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", "86:3: `nest[K]` breaks a rule in the generic body, where `T = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", "89:3: `swapped[K]` breaks a rule in the generic body, where `T = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", "92:3: `counted[K]` breaks a rule in the generic body, where `T = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", "95:3: `item[RK]` breaks a rule in the generic body, where `M.Item = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", "98:3: `item_nest[RK]` breaks a rule in the generic body, where `M.Item = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 6
+  # A generic object that owns a `T` beside views of one, by each road its
+  # fields can take: its drop runs `T`'s `drop` body, which reads the view.
+  obj K
+    v: ?String = ""
+
+    drop(!@)
+      print("drop", @v)
+
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj RK: Src
+    s: String = "own"
+
+    fun make(?@) -> K from @
+      K(v: ?@s)
+
+  obj Both[T]
+    own: List[T]
+    seen: List[?T]
+
+  obj Nest[T]
+    w: List[Both[T]]
+    n: Int = 0
+
+  obj P[X, Y]
+    v: List[?Y]
+    next: (^Q[Y, X])? = none
+
+  obj Q[X, Y]
+    o: List[X]
+    next: (^P[Y, X])? = none
+
+  obj Shared[T]
+    h: (*T)? = none
+    seen: List[?T]
+
+  obj Of[M: Src]
+    own: List[M.Item]
+    seen: List[?M.Item]
+
+  obj OfNest[M: Src]
+    w: List[Of[M]]
+    n: Int = 0
+
+  sub both[T](t: T)
+    h = Both[T](own: List(), seen: List())
+    x = <t
+    !h.seen.push(?x)
+
+  sub nest[T](t: T)
+    h = Nest[T](w: List())
+    x = <t
+    w = Both[T](own: List(), seen: List())
+    !w.seen.push(?x)
+    !h.w.push(<w)
+
+  sub swapped[T](t: T)
+    h = P[Int, T](v: List())
+    x = <t
+    !h.v.push(?x)
+
+  sub counted[T](t: T)
+    h = Shared[T](seen: List())
+    x = <t
+    !h.seen.push(?x)
+
+  sub item[M: Src](m: ?M)
+    h = Of[M](own: List(), seen: List())
+    x = m.make()
+    !h.seen.push(?x)
+
+  sub item_nest[M: Src](m: ?M)
+    h = OfNest[M](w: List())
+    x = m.make()
+    w = Of[M](own: List(), seen: List())
+    !w.seen.push(?x)
+    !h.w.push(<w)
+
+  sub go_both()
+    both(K(v: "a"))
+
+  sub go_nest()
+    nest(K(v: "b"))
+
+  sub go_swapped()
+    swapped(K(v: "c"))
+
+  sub go_counted()
+    counted(K(v: "d"))
+
+  sub go_item()
+    item(?RK())
+
+  sub go_item_nest()
+    item_nest(?RK())
+
+  sub main()
+    go_both()
+    go_nest()
+    go_swapped()
+    go_counted()
+    go_item()
+    go_item_nest()
+
+fail "handles on an API object held deep, declared before what its value views", "27:23: `k` is dropped before `h`, whose `drop` body could still read it through this view", "35:23: `k` is dropped before `h`, whose `drop` body could still read it through this view", "41:19: `k` is dropped before `h`, whose `drop` body could still read it through this view", errors: 3
+  # Dropping the last handle on an API object runs the hidden value's `drop`
+  # body, however deep its holder keeps the handle.
+  api Rd
+    fun read(?@) -> Int
+
+  obj K
+    v: Int
+
+    drop(!@)
+      print("k", @v)
+
+  obj DK: Rd
+    v: ?K
+
+    fun read(?@) -> Int
+      @v.v
+
+    drop(!@)
+      print("dk", @v.v)
+
+  obj Holds
+    h: *{Rd}
+
+  sub in_list()
+    h: (List[*{Rd}])? = none
+    k = K(v: 1)
+    i0: *{Rd} = *DK(v: ?k)
+    l: List[*{Rd}] = List()
+    !l.push(<i0)
+    h = <l
+
+  sub in_field()
+    h: Holds? = none
+    k = K(v: 2)
+    i0: *{Rd} = *DK(v: ?k)
+    h = Holds(h: <i0)
+
+  sub in_box()
+    h: List[^{Rd}] = List()
+    k = K(v: 3)
+    !h.push(^DK(v: ?k))
+
+  sub main()
+    in_list()
+    in_field()
+    in_box()
+
+test "views of an API object declared before what its value views", '''
+  dk 4
+  k 4
+'''
+  # Dropping a view of an API object runs no `drop` body.
+  api Rd
+    fun read(?@) -> Int
+
+  obj K
+    v: Int
+
+    drop(!@)
+      print("k", @v)
+
+  obj DK: Rd
+    v: ?K
+
+    fun read(?@) -> Int
+      @v.v
+
+    drop(!@)
+      print("dk", @v.v)
+
+  obj Sees
+    h: List[?{Rd}]
+
+  sub only_viewed()
+    h = Sees(h: List())
+    k = K(v: 4)
+    d = DK(v: ?k)
+    !h.h.push(?d)
+
+  sub main()
+    only_viewed()
