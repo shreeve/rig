@@ -612,3 +612,51 @@ fail "method bounds a type that wrongly claims an API is reported once at a call
   sub main()
     a = Bag(v: H(n: *Node(n: 1)))
     print(<a.spin())
+
+test "method bounds beside a value parameter, read in a closure", "1 4"
+  obj O[E, p: Int]
+    e: E
+
+  sub O[E: Clone, p].deep(?@)
+    f = |?@|
+      v = Simd[Int, p].splat(1)
+      print(v[0], @width())
+    f()
+
+  fun O[E, p].width(?@) -> Int
+    p
+
+  sub main()
+    o: O[Int, 4] = O(e: 1)
+    o.deep()
+
+fail "method bounds and a rule each instance breaks: every one is reported", "breaks a rule in the generic body, where `P = K` can hold a view", "`Pair[Int, K].put` breaks a rule", "`Pair[Bool, K].put` breaks a rule", errors: 2
+  obj K: Dup
+    own: String = ""
+    v: ?String = ""
+
+    fun dup(?@) -> K from @
+      K(own: String("a", 2), v: ?@own)
+
+    drop(!@)
+      print("drop", @v)
+
+  api Dup
+    fun dup(?@) -> Self from @
+
+  obj Pair[E, P]
+    e: E
+    c: P
+
+  sub Pair[E: Clone, P: Dup].put(?@)
+    ys: List[P] = List()
+    new x = @c.dup()
+    y = x.dup()
+    !ys.push(<y)
+    _ = <x
+
+  sub main()
+    a = Pair(e: 1, c: K())
+    a.put()
+    b = Pair(e: true, c: K())
+    b.put()

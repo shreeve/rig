@@ -26,9 +26,15 @@ the `rig` to check with).
 - **A generic body is checked at each instance whose types matter to it.** A body was checked once, with a value of a type parameter's type taken to hold no view, and a few requirements were asked of each instance. A body that kept a view in such a value, and then dropped, changed or returned past what it views, was accepted, and an instance whose type holds views read freed memory. Such a body is now walked with what the instance's types hold, and the error names the instance and the line in the body: `` `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: ... ``. An instance whose types hold no view is accepted as before.
 - **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
 
+### Added
+
+- **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own.
+
 ### Fixed
 
 - `+h` of a `Hold[M]` whose `Item` owns and can be cloned is accepted, and so is one in a `Cell`, as for the type written out.
+- Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
+- Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
 
 ## v0.7.8 (2026-12-22)
 

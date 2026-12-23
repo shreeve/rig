@@ -1,0 +1,2766 @@
+# Bounds on one method, from a safety review that had the rule alone, not
+# the compiler (SPEC "APIs"): what a body may do under each bound, what
+# its result views, drops, tasks, `$plain`, additions, and signatures.
+
+fail "method bounds program: bound inside body", "4:11: `T` is a type parameter of `By`, which a method in the type's body cannot bound: declare the method outside it, `fun By[T: Copy].out`", errors: 1
+  obj By[T]
+    v: T
+
+    fun out[T: Copy](?@) -> T
+      @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: bound repeated", "4:17: `Bz.out` repeats `T: Copy`, which `obj Bz[T: Copy]` already gives: a method's bounds add to its type's", errors: 1
+  obj Bz[T: Copy]
+    v: T
+
+  fun Bz[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: called as value", "12:12: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: text())
+    print((a.out()).len)
+
+fail "method bounds program: caller swapped args", "8:18: `fun Two[A: Copy, B].via` calls `Two[B, A].fst`, which needs `A: Copy`: write `[B: Copy]`", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Two[A: Copy, B].fst(?@) -> A
+    @a
+
+  fun Two[A: Copy, B].via(?@, o: ?Two[B, A]) -> B
+    o.fst()
+
+  sub main()
+    print(1)
+
+fail "method bounds program: clone bare copy", "4:9: `fun Bag[T: Clone].dup` copies a `T`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].dup(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: clone bare copy int call", "4:9: `fun Bag[T: Clone].dup` copies a `T`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].dup(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.dup())
+
+test "method bounds program: clone handle drops once", "1 1\ndrop 1"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Clone].dup(?@) -> T
+    +@v
+
+  sub main()
+    a = Bag(v: *mk(1))
+    x = a.dup()
+    print(x.n, a.v.n)
+
+fail "method bounds program: clone node", "18:9: `Bag[Node].dup` needs `T: Clone`, and `Node` cannot be cloned", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Clone].dup(?@) -> T
+    +@v
+
+  sub main()
+    a = Bag(v: mk(1))
+    x = a.dup()
+    print(x.n)
+
+test "method bounds program: clone string", "text text text text text\ntext text text text text"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Clone].dup(?@) -> T
+    +@v
+
+  sub main()
+    a = Bag(v: text())
+    x = a.dup()
+    print(x)
+    print(a.v)
+
+test "method bounds program: closure copy", "7 7"
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Bag[T: Copy].two(?@) -> Two[T, T]
+    x = @v
+    f = |+x| x
+    Two(a: f(), b: f())
+
+  sub main()
+    a = Bag(v: 7)
+    t = a.two()
+    print(t.a, t.b)
+
+fail "method bounds program: closure owner", "18:9: `Bag[String].two` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].two(?@) -> Two[T, T]
+    x = @v
+    f = |+x| x
+    Two(a: f(), b: f())
+
+  sub main()
+    a = Bag(v: text())
+    t = a.two()
+    print(t.a, t.b)
+
+fail "method bounds program: closure unbounded", "4:9: `fun Bag[T: Clone].two` copies a `T`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].two(?@) -> T
+    x = +@v
+    f = |?x| x
+    f()
+
+  sub main()
+    print(1)
+
+test "method bounds program: consume drops once", "take 5\ndrop 5"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Owned].take(<@) -> T
+    <@v
+
+  sub main()
+    a = Bag(v: mk(5))
+    x = <a.take()
+    print("take", x.n)
+
+test "method bounds program: consume ignored", "in\ndrop 5\nafter"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  sub Bag[T: Owned].eat(<@)
+    print("in")
+
+  sub main()
+    a = Bag(v: mk(5))
+    <a.eat()
+    print("after")
+
+fail "method bounds program: consume then use", "19:9: use of `a` after move", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  sub Bag[T: Owned].eat(<@)
+    print("in")
+
+  sub main()
+    a = Bag(v: mk(5))
+    <a.eat()
+    print(a.v.n)
+
+fail "method bounds program: copy body move", "5:4: cannot move out of `@v`: it copies, so `<` would leave it as it was; remove the `<` to copy it", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].take(?@) -> T
+    <@v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: copy consume self", "22:10: `Bag[Node].both` needs `T: Copy`, and `Node` cannot be copied", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Copy].both(<@) -> Two[T, T]
+    Two(a: @v, b: @v)
+
+  sub main()
+    a = Bag(v: mk(1))
+    x = <a.both()
+    print(x.a.n, x.b.n)
+
+fail "method bounds program: copy handle", "18:9: `Bag[*Node].out` needs `T: Copy`, and `*Node` cannot be copied", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: *mk(1))
+    x = a.out()
+    print(x.n)
+
+test "method bounds program: copy int", "3 3"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: 3)
+    print(a.out(), a.v)
+
+fail "method bounds program: copy list", "9:9: `Bag[List[Int]].out` needs `T: Copy`, and `List[Int]` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: List([1]))
+    x = a.out()
+    print(x.len)
+
+fail "method bounds program: copy nested owner", "12:9: `Bag[Bag[String]].out` needs `T: Copy`, and `Bag[String]` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: Bag(v: text()))
+    x = a.out()
+    print(x.v)
+
+test "method bounds program: copy nested plain", "5"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: Bag(v: 5))
+    x = a.out()
+    print(x.out())
+
+fail "method bounds program: copy node", "18:9: `Bag[Node].out` needs `T: Copy`, and `Node` cannot be copied", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: mk(1))
+    x = a.out()
+    print(x.n)
+
+fail "method bounds program: copy opt owner", "13:9: `Bag[String?].out` needs `T: Copy`, and `String?` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    o: String? = text()
+    a = Bag(v: <o)
+    x = a.out()
+    print(x ?? String("-"))
+
+test "method bounds program: copy owned cell", "6"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy + Owned].cell(?@) -> *Cell[T]
+    *Cell(@v)
+
+  sub main()
+    a = Bag(v: 6)
+    c = a.cell()
+    print(c.get())
+
+fail "method bounds program: copy signal store owned", "4:9: `fun Bag[T: Copy].sig` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].sig(?@) -> *Cell[T]
+    *Cell(@v)
+
+  sub main()
+    print(1)
+
+fail "method bounds program: copy string", "12:9: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: text())
+    _ = a.out()
+
+fail "method bounds program: copy write self", "14:10: `Bag[String].swap_in` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].swap_in(!@, n: T) -> T
+    old = @v
+    @v = <n
+    old
+
+  sub main()
+    a = Bag(v: text())
+    x = !a.swap_in(text())
+    print(x)
+
+test "method bounds program: early return", "drop 3\n0"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun Bag[T: Owned].may(<@, k: Int) -> Int
+    x = <@v
+    return 0 if k > 0
+    y = <x
+    _ = <y
+    1
+
+  sub main()
+    a = Bag(v: mk(3))
+    print(<a.may(1))
+
+test "method bounds program: enum get", "3 8"
+  enum Opt2[T]
+    nothing
+    some(v: T)
+
+  fun Opt2[T: Copy].get(?@, d: T) -> T
+    match @
+      .some(v) => v
+      .nothing => d
+
+  sub main()
+    a = Opt2.some(3)
+    b: Opt2[Int] = .nothing
+    print(a.get(8), b.get(8))
+
+fail "method bounds program: enum get owner", "15:11: `Opt2[String].get` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  enum Opt2[T]
+    nothing
+    some(v: T)
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Opt2[T: Copy].get(?@, d: T) -> T
+    match @
+      .some(v) => v
+      .nothing => d
+
+  sub main()
+    a = Opt2.some(text())
+    print(a.get(text()))
+
+fail "method bounds program: field still needs", "4:8: `obj Bs[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Bs[T]
+    s: *Signal[T]
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: from type body", "1:8: `obj Bx[T]` calls `Bx[T].get2`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Bx[T]
+    v: T
+
+    fun all(?@) -> T
+      @get2()
+
+  fun Bx[T: Copy].get2(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: from unbounded method", "1:9: `obj Bag[T]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T].bad(?@) -> T
+    @out()
+
+  sub main()
+    print(1)
+
+test "method bounds program: generic bounded", "1"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U: Copy](b: ?Bag[U]) -> U
+    b.out()
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a))
+
+fail "method bounds program: generic bounded owner", "15:9: `g[String]` cannot use `U = String`: `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U: Copy](b: ?Bag[U]) -> U
+    b.out()
+
+  sub main()
+    a = Bag(v: text())
+    print(g(?a))
+
+fail "method bounds program: generic unbounded", "7:7: `fun g[U]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U](b: ?Bag[U]) -> U
+    b.out()
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a))
+
+fail "method bounds program: generic wrong bound", "7:7: `fun g[U: Clone]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U: Clone](b: ?Bag[U]) -> U
+    b.out()
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a))
+
+test "method bounds program: list elem", "9"
+  obj Many[T]
+    xs: List[T]
+
+  fun Many[T: Copy].out(?@) -> T?
+    for x in ?@xs
+      return x
+    none
+
+  sub main()
+    a = Many(xs: List([9]))
+    print(a.out() ?? 0)
+
+fail "method bounds program: list elem owner", "15:9: `Many[String].out` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Many[T]
+    xs: List[T]
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Many[T: Copy].out(?@) -> T?
+    for x in ?@xs
+      return x
+    none
+
+  sub main()
+    a: Many[String] = Many(xs: List())
+    !a.xs.push(text())
+    x = a.out()
+    print(x ?? String("-"))
+
+test "method bounds program: local task handle", "drop 1\n1"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Owned].spinl(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(<a.spinl())
+
+fail "method bounds program: loops next", "14:13: cannot iterate over `Bn[Int]`: a `for` walks a type with `next(!@) -> T?`, but its `next` is declared under a bound on its type's parameters, which the loop does not state", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Bn[T]
+    v: T
+
+  fun Bn[T: Copy].next(!@) -> T?
+    @v
+
+  sub main()
+    b = Bag(v: 1)
+    _ = b
+    n = Bn(v: 1)
+    for x in !n
+      print(x)
+      break
+
+fail "method bounds program: meets api", "7:17: `Bw.show` is declared under `T: Copy`, which `Bw[T]: Shown` does not state: a conformance is met only by methods its own bounds imply; take `Shown` off the header and write `add Bw[T: Copy]: Shown`, which declares `show`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bw[T]: Shown
+    v: T
+
+  fun Bw[T: Copy].show(?@) -> Int
+    _ = @v
+    1
+
+  sub main()
+    print(1)
+
+fail "method bounds program: move out of view", "5:4: cannot move out of `@v`: `@` is a view; exchange it instead: `old = swap(!@v, v)`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Owned].take(?@) -> T
+    <@v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: names swapped", "5:5: write `fun Two[A, B].fst`: a method names its type's parameters as `obj Two[A, B]` declares them", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Two[B: Copy, A].fst(?@) -> A
+    @a
+
+  sub main()
+    print(1)
+
+fail "method bounds program: nested type", "9:9: `Bag[List[T]].out` needs `T: Copy`, and `List[T]` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].lift(?@) -> Int
+    b: Bag[List[T]] = Bag(v: List())
+    x = b.out()
+    x.len
+
+  sub main()
+    print(1)
+
+test "method bounds program: nested type ok", "2"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].lift(?@) -> T
+    b = Bag(v: Bag(v: @v))
+    x = b.out()
+    x.out()
+
+  sub main()
+    a = Bag(v: 2)
+    print(a.lift())
+
+fail "method bounds program: no receiver", "15:19: `Bag[String].make` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].make(x: T) -> Two[T, T]
+    Two(a: x, b: x)
+
+  sub main()
+    t = Bag[String].make(text())
+    print(t.a)
+
+test "method bounds program: no receiver ok", "4 4"
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Bag[T: Copy].make(x: T) -> Two[T, T]
+    Two(a: x, b: x)
+
+  sub main()
+    t = Bag[Int].make(4)
+    print(t.a, t.b)
+
+test "method bounds program: own param", "3 a"
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Bag[T: Copy].pair[U](?@, u: U) -> Two[T, U]
+    Two(a: @v, b: <u)
+
+  sub main()
+    a = Bag(v: 3)
+    t = a.pair(String("a"))
+    print(t.a, t.b)
+
+fail "method bounds program: own param copied", "8:23: `fun Bag[T: Copy].pair[U]` copies a `U`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Bag[T: Copy].pair[U](?@, u: U) -> Two[U, U]
+    Two(a: u, b: u)
+
+  sub main()
+    print(1)
+
+test "method bounds program: owned closure ok", "5 5"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy + Owned].later(?@) -> *fun() -> T
+    x = @v
+    *|<x| x
+
+  sub main()
+    a = Bag(v: 5)
+    f = a.later()
+    print(f(), f())
+
+fail "method bounds program: owned closure store", "4:9: `fun Bag[T: Copy].later` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].later(?@) -> *fun() -> T
+    x = @v
+    *|<x| x
+
+  sub main()
+    print(1)
+
+fail "method bounds program: owned closure view", "14:9: `Bag[?String].later` needs `T: Owned`, and `?String` may hold a view", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy + Owned].later(?@) -> *fun() -> T
+    x = @v
+    *|<x| x
+
+  sub main()
+    s = text()
+    a = Bag(v: ?s)
+    f = a.later()
+    print(f())
+
+fail "method bounds program: owned no clone", "4:9: `fun Bag[T: Owned].dup` clones a `T`: write `[T: Clone + Owned]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Owned].dup(?@) -> T
+    +@v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: owned no copy", "4:9: `fun Bag[T: Owned].dup` copies a `T`: write `[T: Copy + Owned]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Owned].dup(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: owned view arg", "13:9: `Bag[?String].cell` needs `T: Owned`, and `?String` may hold a view", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy + Owned].cell(?@) -> *Cell[T]
+    *Cell(@v)
+
+  sub main()
+    s = text()
+    a = Bag(v: ?s)
+    c = a.cell()
+    print(c.get())
+
+test "method bounds program: plain branch", "1\n0"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U](b: ?Bag[U]) -> Int
+    if $plain(U)
+      _ = b.out()
+      return 1
+    0
+
+  sub main()
+    a = Bag(v: 1)
+    b = Bag(v: text())
+    print(g(?a))
+    print(g(?b))
+
+fail "method bounds program: plain branch after", "7:7: `fun g[U]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U](b: ?Bag[U]) -> Int
+    if $plain(U)
+      print(1)
+    _ = b.out()
+    0
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a))
+
+fail "method bounds program: plain branch else", "7:7: `fun g[U]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U](b: ?Bag[U]) -> Int
+    if $plain(U)
+      print(1)
+    else
+      _ = b.out()
+    0
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a))
+
+fail "method bounds program: plain branch or", "7:7: `fun g[U]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U](b: ?Bag[U], k: Bool) -> Int
+    if $plain(U) or k
+      _ = b.out()
+    0
+
+  sub main()
+    a = Bag(v: 1)
+    print(g(?a, true))
+
+fail "method bounds program: plain other param", "7:7: `fun g[U, W]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun g[U, W](b: ?Bag[U], w: ?W) -> Int
+    if $plain(W)
+      _ = b.out()
+    0
+
+  sub main()
+    a = Bag(v: 1)
+    n = 1
+    print(g(?a, ?n))
+
+test "method bounds program: push owned", "2\ndrop 2\ndrop 1"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Many[T]
+    xs: List[T]
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  sub Many[T: Owned].pushy(!@, x: T)
+    !@xs.push(<x)
+
+  sub main()
+    a: Many[Node] = Many(xs: List())
+    !a.pushy(mk(1))
+    !a.pushy(mk(2))
+    print(a.xs.len)
+
+fail "method bounds program: push owner twice", "19:6: `Many[Node].add2` needs `T: Copy`, and `Node` cannot be copied", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Many[T]
+    xs: List[T]
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  sub Many[T: Copy].add2(!@, x: T)
+    !@xs.push(x)
+    !@xs.push(x)
+
+  sub main()
+    a: Many[Node] = Many(xs: List())
+    !a.add2(mk(2))
+
+test "method bounds program: push twice", "[4, 4]"
+  obj Many[T]
+    xs: List[T]
+
+  sub Many[T: Copy].add2(!@, x: T)
+    !@xs.push(x)
+    !@xs.push(x)
+
+  sub main()
+    a: Many[Int] = Many(xs: List())
+    !a.add2(4)
+    print(a.xs)
+
+fail "method bounds program: push view keeps", "15:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj Many[T]
+    xs: List[T]
+
+  fun text() -> String
+    String("text text text text text")
+
+  sub Many[T: Copy].add2(!@, x: T)
+    !@xs.push(x)
+    !@xs.push(x)
+
+  sub main()
+    s = text()
+    a: Many[?String] = Many(xs: List())
+    !a.add2(?s)
+    s = String("other")
+    print(a.xs)
+
+test "method bounds program: replace drops old", "drop 1\nput\n2\ndrop 2"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  sub Bag[T: Owned].putn(!@, x: T)
+    @v = <x
+
+  sub main()
+    a = Bag(v: mk(1))
+    !a.putn(mk(2))
+    print("put")
+    print(a.v.n)
+
+fail "method bounds program: self copies no", "12:7: `a` owns a `Bag[String]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it", "13:7: `a` owns a `Bag[String]`, which can't be copied by `=`: write `<a` to move it, `+a` to clone it, or `?a` to view it", errors: 2
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: text())
+    b = a
+    c = a
+    print(b.v, c.v)
+
+test "method bounds program: self type", "4"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].again(?@, k: Int) -> Self
+    return Bag(v: @v) if k <= 0
+    @again(k - 1)
+
+  sub main()
+    a = Bag(v: 4)
+    print(a.again(3).v)
+
+fail "method bounds program: self type owner", "13:11: `Bag[String].again` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].again(?@, k: Int) -> Self
+    return Bag(v: @v) if k <= 0
+    @again(k - 1)
+
+  sub main()
+    a = Bag(v: text())
+    print(a.again(3).v)
+
+fail "method bounds program: sends handle", "30:12: `Bag[*Node].go` needs `T: Sends`, and `*Node` cannot be sent to another task", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].go(<@) -> Int
+    need(<@v)
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(<a.go())
+
+fail "method bounds program: sends is not syncs", "16:9: `fun Bag[T: Sends].go` calls `need_sync[T]`, which needs `T: Syncs`: write `[T: Sends + Syncs]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].go(?@) -> Int
+    need_sync(?@v)
+
+  sub main()
+    print(1)
+
+fail "method bounds program: sends missing", "16:9: `fun Bag[T: Owned].go` calls `need[T]`, which needs `T: Sends`: write `[T: Owned + Sends]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Owned].go(<@) -> Int
+    need(<@v)
+
+  sub main()
+    print(1)
+
+test "method bounds program: sends need", "2"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].go(<@) -> Int
+    need(<@v)
+
+  sub main()
+    a = Bag(v: text())
+    print(<a.go())
+
+fail "method bounds program: sends no copy", "16:9: `fun Bag[T: Sends].go` copies a `T`: write `[T: Copy + Sends]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].go(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: sends plain branch", "19:7: `fun g[U]` calls `Bag[U].go`, which needs `T: Sends`: write `[U: Sends]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].go(<@) -> Int
+    need(<@v)
+
+  fun g[U](b: Bag[U]) -> Int
+    if $plain(U)
+      return <b.go()
+    0
+
+  sub main()
+    print(g(Bag(v: 1)))
+
+test "method bounds program: sends task", "1"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].spin(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    a = Bag(v: text())
+    print(<a.spin())
+
+fail "method bounds program: sends task handle", "32:12: `Bag[*Node].spin` needs `T: Sends`, and `*Node` cannot be sent to another task", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].spin(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(<a.spin())
+
+fail "method bounds program: syncs cell", "25:11: `Bag[*Cell[Two[Int, Int]]].peek` needs `T: Syncs`, and `*Cell[Two[Int, Int]]` cannot be read by several tasks at once", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].peek(?@) -> Int
+    need_sync(?@v)
+
+  sub main()
+    a = Bag(v: *Cell(Two(a: 1, b: 2)))
+    print(a.peek())
+
+test "method bounds program: syncs cell word", "2"
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].peek(?@) -> Int
+    need_sync(?@v)
+
+  sub main()
+    a = Bag(v: *Cell(1))
+    print(a.peek())
+
+fail "method bounds program: syncs handle", "30:11: `Bag[*Node].peek` needs `T: Syncs`, and `*Node` cannot be read by several tasks at once", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].peek(?@) -> Int
+    need_sync(?@v)
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(a.peek())
+
+fail "method bounds program: syncs is not sends", "16:9: `fun Bag[T: Syncs].go` calls `need[T]`, which needs `T: Sends`: write `[T: Sends + Syncs]`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].go(<@) -> Int
+    need(<@v)
+
+  sub main()
+    print(1)
+
+test "method bounds program: syncs need", "2"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].peek(?@) -> Int
+    need_sync(?@v)
+
+  sub main()
+    a = Bag(v: text())
+    print(a.peek())
+
+test "method bounds program: syncs task", "1"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].spins(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  sub main()
+    a = Bag(v: text())
+    print(a.spins())
+
+fail "method bounds program: syncs task cell", "26:11: `Bag[*Cell[Two[Int, Int]]].spins` needs `T: Syncs`, and `*Cell[Two[Int, Int]]` cannot be read by several tasks at once", errors: 1
+  obj Bag[T]
+    v: T
+
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].spins(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  sub main()
+    a = Bag(v: *Cell(Two(a: 1, b: 2)))
+    print(a.spins())
+
+fail "method bounds program: syncs task handle", "31:11: `Bag[*Node].spins` needs `T: Syncs`, and `*Node` cannot be read by several tasks at once", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Syncs].spins(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(a.spins())
+
+fail "method bounds program: two body other", "5:18: `fun Two[A: Copy, B].snd` copies a `B`: write `[B: Copy]`", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun Two[A: Copy, B].snd(?@) -> B
+    @b
+
+  sub main()
+    print(1)
+
+test "method bounds program: two first", "1"
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Two[A: Copy, B].fst(?@) -> A
+    @a
+
+  sub main()
+    t = Two(a: 1, b: text())
+    print(t.fst())
+
+fail "method bounds program: two first owner", "13:11: `Two[String, Int].fst` needs `A: Copy`, and `String` cannot be copied", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Two[A: Copy, B].fst(?@) -> A
+    @a
+
+  sub main()
+    t = Two(a: text(), b: 1)
+    print(t.fst())
+
+fail "method bounds program: two same name", "7:19: duplicate member `out` in `Bag`", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Clone].out(?@) -> T
+    +@v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: two swap result", "13:9: `Two[Int, String].flip` needs `B: Copy`, and `String` cannot be copied", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Two[A: Copy, B: Copy].flip(?@) -> Two[B, A]
+    Two(a: @b, b: @a)
+
+  sub main()
+    t = Two(a: 1, b: text())
+    x = t.flip()
+    print(x.b)
+
+fail "method bounds program: two swapped caller", "20:9: `Two[Int, String].via` needs `B: Copy`, and `String` cannot be copied", errors: 1
+  obj Two[A, B]
+    a: A
+    b: B
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Two[A: Copy, B].fst(?@) -> A
+    @a
+
+  fun Two[A: Copy, B: Copy].via(?@) -> Two[B, A]
+    n = @fst()
+    _ = n
+    t = Two(a: @b, b: @a)
+    _ = t.fst()
+    t
+
+  sub main()
+    t = Two(a: 1, b: text())
+    x = t.via()
+    print(x.b)
+
+fail "method bounds program: type not sends", "30:9: `need[Bag[*Node]]` cannot use `T = Bag[*Node]`: `Bag[*Node]` cannot be sent to another task; it holds a `*Node`", errors: 1
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  fun need[T: Sends](_: T) -> Int
+    2
+
+  fun need_sync[T: Syncs](_: ?T) -> Int
+    2
+
+  fun Bag[T: Sends].nop(?@) -> Int
+    1
+
+  sub main()
+    a = Bag(v: *mk(1))
+    print(need(<a))
+
+test "method bounds program: type still holds owner", "text text text text text\ndrop 1"
+  obj Node
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    v: T
+
+  fun mk(n: Int) -> Node
+    Node(n: n)
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: text())
+    b = Bag(v: mk(1))
+    _ = ?b
+    print(a.v)
+
+test "method bounds program: view out", "text text text text text"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    s = text()
+    a = Bag(v: ?s)
+    print(a.out())
+
+fail "method bounds program: view out escape", "12:14: cannot return a view of `s`, which belongs to this function", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun f() -> ?String
+    s = text()
+    a = Bag(v: ?s)
+    ?a.out()
+
+  sub main()
+    print(f())
+
+fail "method bounds program: view out inner", "16:17: `s` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    z = text()
+    x = ?z
+    if z.len > 0
+      s = text()
+      a = Bag(v: ?s)
+      x = ?a.out()
+    print(x)
+
+fail "method bounds program: view out then change", "14:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    s = text()
+    a = Bag(v: ?s)
+    x = ?a.out()
+    s = String("other")
+    print(x)
+
+fail "method bounds program: view out then move", "14:8: cannot move `s` while a read view of it is still in use", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    s = text()
+    a = Bag(v: ?s)
+    x = ?a.out()
+    t = <s
+    print(x, t)
+
+test "method bounds program: view put fine", "text text text text text"
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  sub Bag[T: Copy].put(!@, x: T)
+    @v = <x
+
+  sub main()
+    z = text()
+    s = text()
+    a = Bag(v: ?z)
+    !a.put(?s)
+    print(a.v)
+
+fail "method bounds program: view put inner", "15:15: `s` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  sub Bag[T: Copy].put(!@, x: T)
+    @v = <x
+
+  sub main()
+    z = text()
+    a = Bag(v: ?z)
+    if z.len > 0
+      s = text()
+      !a.put(?s)
+    print(a.v)
+
+fail "method bounds program: view put keeps", "15:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj Bag[T]
+    v: T
+
+  fun text() -> String
+    String("text text text text text")
+
+  sub Bag[T: Copy].put(!@, x: T)
+    @v = <x
+
+  sub main()
+    z = text()
+    s = text()
+    a = Bag(v: ?z)
+    !a.put(?s)
+    s = String("other")
+    print(a.v)
+
+test "method bounds program: add bound is shown", "3"
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @v
+      3
+
+  pub fun Bag[T: Shown].deep(?@) -> Int
+    @v.show()
+
+  sub main()
+    a = Bag(v: Bag(v: 3))
+    print(a.deep())
+
+fail "method bounds program: add bound is shown owner", "17:11: `Bag[Bag[String]].deep` needs `T: Shown`, and `Bag[String]` does not provide `Shown`; `Bag[T]` provides `Shown` only where `T: Copy`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @v
+      3
+
+  pub fun Bag[T: Shown].deep(?@) -> Int
+    @v.show()
+
+  sub main()
+    a = Bag(v: Bag(v: String("s")))
+    print(a.deep())
+
+test "method bounds program: add called from", "3"
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @v
+      3
+
+  pub fun Bag[T: Copy].via(?@) -> Int
+    @show()
+
+  sub main()
+    a = Bag(v: 3)
+    print(a.via())
+
+fail "method bounds program: add called from less", "13:4: no method `show` on type `Bag`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @v
+      3
+
+  pub fun Bag[T: Clone].via(?@) -> Int
+    @show()
+
+  sub main()
+    a = Bag(v: String("s"))
+    print(a.via())
+
+fail "method bounds program: add met by method", "11:1: `Bag[T]` provides `Shown` but has no method `show`; declare `fun show(?@) -> Int` in `add Bag[T]: Shown`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].show(?@) -> Int
+    _ = @v
+    1
+
+  add Bag[T: Copy]: Shown
+
+  sub main()
+    a = Bag(v: 3)
+    print(a.show())
+
+fail "method bounds program: add no bound", "10:9: `add Bag[T]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T]: Shown
+    fun show(?@) -> Int
+      _ = @out()
+      3
+
+  sub main()
+    print(1)
+
+fail "method bounds program: add other bound", "10:9: `add Bag[T: Clone]` calls `Bag[T].out`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T: Clone]: Shown
+    fun show(?@) -> Int
+      _ = @out()
+      3
+
+  sub main()
+    print(1)
+
+fail "method bounds program: add owner called", "17:11: no method `show` on type `Bag`", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @out()
+      3
+
+  sub main()
+    a = Bag(v: String("s"))
+    print(a.show())
+
+test "method bounds program: add same bound", "3 3"
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @out()
+      3
+
+  sub main()
+    a = Bag(v: 3)
+    print(a.show(), a.out())
+
+fail "method bounds program: add same name", "12:7: `add Bag[T]: Shown` declares `show`, which `Bag[T]` has already: an addition neither adopts nor replaces a method of its type", errors: 1
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].show(?@) -> Int
+    _ = +@v
+    1
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      _ = @v
+      3
+
+  sub main()
+    a = Bag(v: 3)
+    print(a.show())
+
+test "method bounds program: add view", "v 1"
+  api Shown
+    fun show(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T: Copy]: Shown
+    fun show(?@) -> Int
+      x = @out()
+      _ = x
+      1
+
+  sub main()
+    t = String("v")
+    a = Bag(v: ?t)
+    print(?a.out(), a.show())
+
+fail "method bounds program: ret twice", "5:13: use of `x` after move", errors: 1
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@, x: T) -> (T, T)
+    return x, x
+
+  sub main()
+    a = Bag(v: 1)
+    p, q = a.m(1)
+    print(p, q)
+
+fail "method bounds program: sig body only", "7:13: `fun Bag[T: Clone].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m(?@) -> Int
+    h: Wrap[T]? = none
+    _ = h
+    1
+
+  sub main()
+    print(1)
+
+fail "method bounds program: sig fun param", "7:13: `fun Bag[T: Clone].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m(?@, f: fun(Wrap[T]) -> Int) -> Int
+    _ = @v
+    1
+
+  sub main()
+    print(1)
+
+test "method bounds program: sig nested", "1"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@, h: ?Wrap[Bag[T]]) -> Int
+    x = h.w
+    _ = x
+    1
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m(?Wrap(w: Bag(v: 2))))
+
+fail "method bounds program: sig nested list", "7:32: `Wrap[List[T]]` cannot use `T = List[T]`: `List[T]` cannot be copied", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@, h: ?Wrap[List[T]]) -> Int
+    1
+
+  sub main()
+    print(1)
+
+test "method bounds program: sig own u", "5"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m[U](?@, w: ?Wrap[U]) -> U
+    w.w
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m(?Wrap(w: 5)))
+
+test "method bounds program: sig own u2", "5"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m[U](?@, w: ?Wrap[U]) -> U
+    w.w
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m(?Wrap(w: 5)))
+
+fail "method bounds program: sig own u leaks", "7:13: `fun Bag[T: Clone].m` copies a `T`: write `[T: Copy]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m[U](?@, w: ?Wrap[U]) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds program: sig own u owner", "12:14: `Wrap[String]` cannot use `T = String`: `String` cannot be copied", "12:11: `m[String]` cannot use `U = String`: `String` cannot be copied", errors: 2
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m[U](?@, w: ?Wrap[U]) -> U
+    w.w
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m(?Wrap(w: String("s"))))
+
+fail "method bounds program: sig param clone", "7:13: `fun Bag[T: Clone].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m(?@, h: ?Wrap[T]) -> T
+    h.w
+
+  sub main()
+    print(1)
+
+test "method bounds program: sig param copy", "2"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@, h: ?Wrap[T]) -> T
+    h.w
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m(?Wrap(w: 2)))
+
+fail "method bounds program: sig param plain", "4:9: `obj Bag[T]` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T].m(?@, h: ?Wrap[T]) -> T
+    h.w
+
+  sub main()
+    print(1)
+
+fail "method bounds program: sig ret owned", "7:13: `fun Bag[T: Owned].m` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy + Owned]`", "12:9: `Wrap[String]` cannot use `T = String`: `String` cannot be copied", "12:9: `Bag[String].m` cannot use `T = String`: `String` cannot be copied", errors: 3
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Owned].m(?@) -> Wrap[T]?
+    none
+
+  sub main()
+    a = Bag(v: String("s"))
+    _ = a.m()
+
+fail "method bounds program: sig ret plain", "4:9: `obj Bag[T]` names `Wrap[T]`, which needs `T: Copy`: write `[T: Copy]`", "11:7: `Bag[String]` cannot use `T = String`: `String` cannot be copied", "12:9: `Wrap[String]` cannot use `T = String`: `String` cannot be copied", errors: 3
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T].m(?@) -> Wrap[T]?
+    none
+
+  sub main()
+    a = Bag(v: String("s"))
+    _ = a.m()
+
+test "method bounds program: sig ret signal", "true"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@) -> (*Signal[T])?
+    none
+
+  sub main()
+    a = Bag(v: 1)
+    print(a.m() == none)
+
+fail "method bounds program: sig ret signal clone", "7:13: `fun Bag[T: Clone].m` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "12:9: `Bag[String].m` instantiates `Signal[String]`: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or plain data (an object, enum, optional, or array that owns nothing); got `String`", "12:9: `Bag[String].m` cannot use `T = String`: `String` cannot be copied", errors: 3
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Clone].m(?@) -> (*Signal[T])?
+    none
+
+  sub main()
+    a = Bag(v: String("s"))
+    _ = a.m()
+
+fail "method bounds program: sig ret signal store", "7:13: `fun Bag[T: Copy].m` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Bag[T]
+    v: T
+
+  pub fun Bag[T: Copy].m(?@) -> *Signal[T]
+    *Signal(@v)
+
+  sub main()
+    print(1)
+
+test "method bounds program: sig type implies bounded", "2"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Has[T]
+    h: Wrap[T]
+    v: T
+
+  pub fun Has[T: Owned].m(?@) -> T
+    @v
+
+  sub main()
+    a = Has(h: Wrap(w: 1), v: 2)
+    print(a.m())
+
+fail "method bounds program: sig type implies owned", "8:23: `Has.m` repeats `T: Clone`, which `obj Has[T]` already gives: a method's bounds add to its type's", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Has[T]
+    h: Wrap[T]
+    v: T
+
+  pub fun Has[T: Clone].m(?@) -> *Signal[T]
+    *Signal(@v)
+
+  sub main()
+    print(1)
+
+test "method bounds program: sig type implies plain", "2"
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Has[T]
+    h: Wrap[T]
+    v: T
+
+  pub fun Has[T].m(?@) -> T
+    @v
+
+  sub main()
+    a = Has(h: Wrap(w: 1), v: 2)
+    print(a.m())
+
+fail "method bounds program: sig type implies repeat", "8:22: `Has.m` repeats `T: Copy`, which `obj Has[T]` already gives: a method's bounds add to its type's", errors: 1
+  obj Wrap[T: Copy]
+    w: T
+
+  obj Has[T]
+    h: Wrap[T]
+    v: T
+
+  pub fun Has[T: Copy].m(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+test "method bounds program: task after plain", "1 0\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].gated(?@) -> Int
+    if $plain(T)
+      return 0
+    t = look(?@v)&
+    >t
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    b = Bag(v: 2)
+    print(a.gated(), b.gated())
+
+test "method bounds program: task call in plain", "2 1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].inner(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  pub fun Bag[T: Clone].outer(?@) -> Int
+    if $plain(T)
+      return @inner()
+    2
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    b = Bag(v: 2)
+    print(a.outer(), b.outer())
+
+test "method bounds program: task call plain else", "1 2\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].inner(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  pub fun Bag[T: Clone].outer(?@) -> Int
+    if $plain(T)
+      return 2
+    else
+      return @inner()
+    3
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    b = Bag(v: 2)
+    print(a.outer(), b.outer())
+
+test "method bounds program: task call plain other", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].inner(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  fun g[U: Clone, V](b: ?Bag[U], _: ?V) -> Int
+    if $plain(V)
+      return b.inner()
+    2
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    print(g(?a, 1))
+
+test "method bounds program: task copy int", "1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Copy].peek(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  sub main()
+    a = Bag(v: 2)
+    print(a.peek())
+
+test "method bounds program: task copy view", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Copy].peek(?@) -> Int
+    t = look(?@v)&
+    >t
+
+  sub main()
+    n = *Node(n: 1)
+    a = Bag(v: ?n)
+    print(a.peek())
+
+test "method bounds program: task in plain", "2 1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].gated(?@) -> Int
+    if $plain(T)
+      t = look(?@v)&
+      return >t
+    2
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    b = Bag(v: 2)
+    print(a.gated(), b.gated())
+
+test "method bounds program: task in plain handle", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].gated(?@, n: ?*Node) -> Int
+    if $plain(T)
+      t = look(n)&
+      return >t
+    2
+
+  sub main()
+    n = *Node(n: 1)
+    b = Bag(v: 2)
+    print(b.gated(?n))
+
+test "method bounds program: task in plain handle never", "2\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].gated(?@, n: ?*Node) -> Int
+    if $plain(T)
+      t = look(n)&
+      return >t
+    2
+
+  sub main()
+    n = *Node(n: 1)
+    b = Bag(v: String("s"))
+    print(b.gated(?n))
+
+test "method bounds program: task owned", "drop 1\n1 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Owned].spin(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    print(<Bag(v: 3).spin(), <Bag(v: *Node(n: 1)).spin())
+
+test "method bounds program: task owned plain only", "1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Owned].spin(<@) -> Int
+    x = <@v
+    t = use_it(<x)&
+    >t
+
+  sub main()
+    print(<Bag(v: 3).spin())
+
+test "method bounds program: task plain else", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].gated(?@) -> Int
+    if $plain(T)
+      return 0
+    else
+      t = look(?@v)&
+      return >t
+    2
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    print(a.gated())
+
+test "method bounds program: task self", "1 1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].whole(?@) -> Int
+    t = look(@)&
+    >t
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    b = Bag(v: 2)
+    print(a.whole(), b.whole())
+
+fail "method bounds program: task sends from sends in plain else", "20:7: `fun g[U]` calls `Bag[U].go`, which needs `T: Sends`: write `[U: Sends]`", "29:9: `g[*Node]` cannot use `U = *Node`: `*Node` cannot be sent to another task", errors: 2
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Sends].go(<@) -> Int
+    t = use_it(<@v)&
+    >t
+
+  fun g[U](b: Bag[U]) -> Int
+    if $plain(U)
+      return 0
+    else
+      return <b.go()
+    1
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    print(g(<a))
+
+test "method bounds program: task through", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].whole(?@) -> Int
+    t = look(@)&
+    >t
+
+  pub fun Bag[T: Clone].via(?@) -> Int
+    @whole()
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    print(a.via())
+
+test "method bounds program: task through generic", "1\ndrop 1"
+  pub obj Node
+    pub n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag[T]
+    pub v: T
+
+  fun use_it[T](_: T) -> Int
+    1
+
+  fun look[T](_: ?T) -> Int
+    1
+
+  pub fun Bag[T: Clone].whole(?@) -> Int
+    t = look(@)&
+    >t
+
+  fun g[U: Clone](b: ?Bag[U]) -> Int
+    b.whole()
+
+  sub main()
+    a = Bag(v: *Node(n: 1))
+    print(g(?a))
