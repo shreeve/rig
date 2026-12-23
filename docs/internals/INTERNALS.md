@@ -4299,6 +4299,14 @@ containers, loops, and calls, so the store is found where that value
 is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
+A later value with nothing to drop may be viewed, since its storage
+lasts to its block's end: each such pair goes in
+`SemContext.older_views`, and a self-checking compiler, or any under
+`RIG_SANITIZE`, reads the Zig it wrote for the function and stops where
+the two are declared in different blocks (`Emitter.checkOlderViews`).
+The check goes by Zig names, so a function that declares both names again
+in one block of its own passes; `RIG_SELF_CHECK_NEST=1` shows that it
+catches a younger name moved to a block of its own.
 
 Types come from the facts table; an unknown type is assumed to be able
 to hold a view, which keeps the checker sound after errors.
@@ -5073,14 +5081,16 @@ there; an unused one is a plain `{ }`, which Zig compiles to nothing.
 
 ### Bare `for`
 
-`for source` is `for _ in source`. The grammar's second `for`
-alternative leaves the `var` role empty; the Parser wrapper
-(`Parser.bareFor`) fills it with a hidden leaf named `_` at the `for`
-keyword, before the source sigil is promoted into the mode, so every
-later pass sees the `for` node of `for _ in source` and has no case for
-the bare form. LALR(1) needs no conflict: after `for`, a name followed
-by `in` or `,` is the binding form, and a name followed by anything
-else is the start of a source (`in` follows no expression).
+`for 0..8` is `for _ in 0..8`, and a `for` with no variable over any
+other source is an error (`FlowCheck.unnamedLoop`), whose fix writes the
+`_ in`. The grammar takes every source, so that the error can name the
+loop to write. Its second `for` alternative leaves the `var` role empty;
+the Parser wrapper (`Parser.bareFor`) fills it with a hidden leaf named
+`_` at the `for` keyword, before the source sigil is promoted into the
+mode, so every later pass sees the `for` node of `for _ in source` and
+has no case for the bare form. LALR(1) needs no conflict: after `for`, a
+name followed by `in` or `,` is the binding form, and a name followed by
+anything else is the start of a source (`in` follows no expression).
 
 ### Closures with fewer parameters
 

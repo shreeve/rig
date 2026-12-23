@@ -621,6 +621,8 @@ const Lowerer = struct {
     in_defer: bool = false,
     /// While a deferred body is lowered: the first var it declares.
     defer_vars: VarId = 0,
+    /// In deferred code: `Op.later`.
+    defer_later: []const VarId = &.{},
     /// The payloads a pattern binds of a place the function owns.
     owned_payloads: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The elements a `for` binds, each with the var that views what the
@@ -932,7 +934,9 @@ const Lowerer = struct {
 
     fn emit(self: *Lowerer, op: core.Op) Error!void {
         const b = try self.block();
-        try b.ops.append(self.a, op);
+        var put = op;
+        put.later = self.defer_later;
+        try b.ops.append(self.a, put);
     }
 
     fn goto(self: *Lowerer, target: BlockId) Error!void {
@@ -1044,7 +1048,8 @@ const Lowerer = struct {
         for (self.regions.items[self.regions.items.len - n ..]) |*r| r.names_only = true;
     }
 
-    /// Leave a region at `pos`: drop its vars, last first, running each
+    /// Leave a region at `pos`: drop its vars, last first, the ones with
+    /// nothing to drop after all others (`keepsValue`), running each
     /// `defer` it reached where it was written among them, and each
     /// `errdefer` too on an exit that fails (Core §7: they run where
     /// their scope ends; the code there is inlined at every exit, so the
@@ -1056,12 +1061,31 @@ const Lowerer = struct {
             while (di > 0 and r.defers.items[di - 1].at >= i) {
                 di -= 1;
                 const d = r.defers.items[di];
-                if (!d.err or fails) try self.runDeferred(d.body);
+                if (d.err and !fails) continue;
+                const outer = self.defer_later;
+                defer self.defer_later = outer;
+                var later: std.ArrayList(VarId) = .empty;
+                try later.appendSlice(self.a, outer);
+                for (r.vars.items[d.at..]) |v| if (self.keepsValue(v)) try later.append(self.a, v);
+                self.defer_later = later.items;
+                try self.runDeferred(d.body);
             }
             if (i == 0) break;
             i -= 1;
-            try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
+            if (!self.keepsValue(r.vars.items[i])) try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
         }
+        i = r.vars.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (self.keepsValue(r.vars.items[i])) try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
+        }
+    }
+
+    /// A name with nothing to drop keeps its value until every drop in
+    /// its block has run (Core §2, "Drop points").
+    fn keepsValue(self: *const Lowerer, v: VarId) bool {
+        const x = self.f.vars.items[v];
+        return !x.hidden and x.kind.copies();
     }
 
     /// A deferred body at one exit: its own statements, which may not
@@ -2755,6 +2779,12 @@ const Lowerer = struct {
                     // taken alone, as `k = mk().v` takes it, with the loans
                     // of the views it holds and none of the whole's.
                     if (try self.copiesByBounds(source)) break :blk try self.eval(source, .take, null);
+                    // An array of plain data in a value that owns something
+                    // is walked there, and the value held, as a List in one is.
+                    if (self.ctx.types.get(src_ty) == .array and (source.isKind(.member) or source.isKind(.index)) and (try self.kinds.of(src_ty)).kind == .plain and (try self.kinds.of(try self.typeOf(chainRoot(source)))).kind == .owning) {
+                        const hp = try self.heldPart(source, "the `for` source");
+                        break :blk try self.viewPlace(hp.place, .read, source, hp.place.ty);
+                    }
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
@@ -2791,10 +2821,12 @@ const Lowerer = struct {
         const var_leaf = ir.For.@"var"(s);
         if (var_leaf != .nil and !std.mem.eql(u8, leafText(var_leaf, self.src), "_")) {
             try self.bindHeld(var_leaf, .{ .v = src_var, .pos = pos, .ty = src_ty }, self.elementOf(src_ty));
-            // An element of a source the loop moves is its own.
+            // An element of a source the loop moves is its own, and so is
+            // one of a whole value its header makes, which it takes.
             const walks = self.f.vars.items[src_var].kind;
             const elem: VarId = @intCast(self.f.vars.items.len - 1);
-            if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
+            const owned = mode == .iter and self.madeSubject(source) and !source.isKind(.@"..") and !source.isKind(.member) and !source.isKind(.index) and walks != .read_view and walks != .write_view;
+            if (mode != .move and !owned) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
             if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {

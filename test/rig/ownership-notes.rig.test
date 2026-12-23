@@ -1217,7 +1217,7 @@ test "notes bind first none in a for before a name an earlier argument reads fix
     print(x.n)
   print(n)
 
-fail "notes bind first none in a for in deferred code", "a loop over a List of `D` walks a List that a name holds, or a field or element of one; hold `mk(1)` in a name bound before the `defer`", errors: 1
+fail "notes bind first none in a for in deferred code", "31:12: a loop over a List of `D` walks a List that a name holds, or a field or element of one; hold `mk(1)` in a name bound before the `defer`", errors: 1
   # A name deferred code binds and views is rejected there today, so the
   # name is bound before the `defer`.
   obj D
@@ -1248,13 +1248,14 @@ fail "notes bind first none in a for in deferred code", "a loop over a List of `
     ?w.items
 
   defer
-    for x in mk(1).items
+    for x in of(1, ?mk(1))
       print(x.n)
   print("body")
 
 test "notes bind first none in a for in deferred code fixed", '''
   mk 1
   body
+  of 1
   1
   drop 1
 '''
@@ -1287,7 +1288,7 @@ test "notes bind first none in a for in deferred code fixed", '''
 
   t = mk(1)
   defer
-    for x in ?t.items
+    for x in of(1, ?t)
       print(x.n)
   print("body")
 
