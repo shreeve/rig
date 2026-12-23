@@ -31,12 +31,19 @@ previous agents' private notes: what was decided is in this repository.
    releases and a checked workaround.
 4. Start on **[the first item](#next-in-order)** below.
 
-## State (with v0.7.8 tagged)
+## State (with v0.7.9 tagged)
 
-- **Release:** `v0.7.8` ([notes](docs/releases/v0.7.8.md)), tagged on the
+- **Release:** `v0.7.9` ([notes](docs/releases/v0.7.9.md)), tagged on the
   merge of its release commit, on which every release gate ran
-  (`tools/release-gates`). `v0.7.7`, `v0.7.6` and `v0.7.5` are the merges of their
+  (`tools/release-gates`). `v0.7.8` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
+- **0.7.9 holds** ([CHANGELOG](CHANGELOG.md)) memory-safety fixes only: a
+  generic body is checked again at each instance whose types matter to it,
+  a call is checked the same however it is written, a closure stores no
+  view of what it captures in it, and C data needs `raw`
+  ([advisory](docs/advisories/2026-12-23-generic-and-called.md)). Most of the
+  holes are in every release from 0.3.0 on; five parts are regressions of
+  0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8.
 - **0.7.8 holds** ([CHANGELOG](CHANGELOG.md)): four memory-safety holes
   closed, all in every release tested, 0.3.0 through 0.7.7
   (advisories: [temporaries](docs/advisories/2026-12-22-branch-temporary.md),
@@ -74,7 +81,7 @@ previous agents' private notes: what was decided is in this repository.
   #1578).
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
-  it, Trig was pinned to v0.7.7's f63233c14. Its one g25 body
+  it, Trig was pinned to v0.7.8's 962e94614. Its one g25 body
   (`breadth_first_search_parallel_ex`) already names `neighbors` in its
   `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
@@ -99,10 +106,9 @@ merged ones. What is left:
 
 ## Next, in order
 
-The memory-safety fixes that remain go first, before every item below, in
-the next 0.7.x release, each with an advisory. Then 0.7.x's language work
-finishes ([ROADMAP.md](docs/ROADMAP.md)); 0.8.0, the standard library
-only, follows it.
+0.7.10 finishes 0.7.x's language work ([ROADMAP.md](docs/ROADMAP.md));
+0.8.0, the standard library only, follows it. A memory-safety hole goes
+before every item below, with an advisory.
 
 1. **Bounds on one method**, being tried: a spike first, then the owner
    decides from its result.
@@ -122,8 +128,8 @@ only, follows it.
    expected differences for the release's Examples check, which the owner
    sees first.
 7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
-   owner accepted; bring it back under 0.15%
-   ([slow-rows.md](docs/internals/slow-rows.md), row 11).
+   owner accepted, and 0.7.9 with 0.52% more again; bring the sum back
+   under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 and 12).
 8. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
@@ -139,9 +145,9 @@ git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # the PRs above
-git describe --tags origin/main        # v0.7.8-N-g... (v0.7.8 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.8 are merges of their release commits
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.8"
+git describe --tags origin/main        # v0.7.9-N-g... (v0.7.9 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.9 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.9"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN

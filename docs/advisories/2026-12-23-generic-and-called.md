@@ -9,7 +9,7 @@ Tested: every tagged release, 0.3.0, 0.4.0, 0.4.1, 0.5.0, 0.5.1, 0.6.0, and
 0.7.0 through 0.7.8, each built from its tag. Not every form is in every
 release: [Which releases](#which-releases) lists them.
 
-**Some of these are regressions of ours.** 0.7.0, 0.7.2, 0.7.5, and 0.7.8 each
+**Some of these are regressions of ours.** 0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8 each
 began to accept unsafe programs that the release before rejected. The one in
 0.7.8 came with our own fix for deferred code.
 
@@ -64,7 +64,8 @@ sub main()
 
 The view can also be read by a `drop` body, or after `s` is moved or changed.
 It can go in through a write view that a method of `T` returns, through a
-function value, or as an item of an associated type (`List[M.Item]`).
+function value, or as an item of an associated type (`List[M.Item]`). A task can
+be given such a value too.
 
 ### 2. A field whose type is an associated type
 
@@ -97,11 +98,61 @@ sub main()
 
 Where `Item` owns memory, a copy of such a value was accepted too, and leaked.
 
-A rule for what a type may hold could also go unasked, where an API's default
-makes the value. A `*Frozen` value may be read by many tasks at once, so it may
-not hold a plain handle, `*String`, whose count is not safe to change from two
-tasks. In a default, `*Frozen(Hold[Self](x: <@))` was accepted for a type that
-holds one. Our program did not go wrong in the 6 runs we made of it.
+**What a `Table` or a `*Frozen` value may hold could also go unasked.** Neither
+holds a view, and the compiler asks that of each type a generic body is used at.
+It did not ask where the body is reached from another generic body by a call
+through a bound, as here, `Run.run(?w)`, an API's default, an item of a `Set` or
+a key of a `Map` or `HashMap`, which are hashed, or `for`, directly or further
+down. This program puts a view of `y` in a `Table`:
+
+```
+api Run
+  sub run(?@)
+
+api Keep
+  fun dup(?@) -> Self from @
+
+obj K: Keep
+  own: String = String()
+  v: ?String = ""
+
+  fun dup(?@) -> K from @
+    K(own: String("another text long enough for the heap, ", 2), v: ?@own)
+
+  drop(!@)
+    print("drop", @v)
+
+sub fill[T: Keep](x: T)
+  t: Table[T, 2] = Table()
+  y = <x
+  _ = swap(!t[0], y.dup())   # `t` holds a view of `y`, which is dropped first
+
+obj B[T: Keep]: Run
+  c: T
+
+  sub run(?@)
+    fill(@c.dup())
+
+sub go[W: Run](w: ?W)        # as `w: ?B[K]`, it is refused
+  w.run()
+
+sub main()
+  go(B(c: K(own: String("a text long enough for the heap, ", 1))))
+```
+
+It reads freed memory, and so does the same program with this `fill`:
+
+```
+sub fill[T: Keep](x: T)
+  fs: List[*Frozen[T]] = List()
+  y = <x
+  !fs.push(*Frozen(y.dup()))   # views `y`, which is dropped first
+```
+
+What a value given to a task may hold went unasked in the same way. We know of no
+unsafe effect of that rule alone. In each of our programs for it,
+`rig check --tasks` says that the tasks stay on their maker's thread, and nothing
+went wrong when it ran. 0.7.9 refuses all of these programs.
 
 ### 3. A call that is not written as a plain method call
 
@@ -244,7 +295,9 @@ argument or self, where the call keeps no view of it and gives none back.
 | 1. Most generic bodies | 0.3.0 through 0.7.8 |
 | 1. The value goes into a `Map` or `HashMap`, and its `drop` body reads the view | **0.7.5** through 0.7.8: a regression (ed968b66a) |
 | 2. A field of an associated type | 0.3.0 through 0.7.8 |
-| 2. An API's default freezes a value that holds a plain handle | 0.3.0, 0.7.7, and 0.7.8, the three releases tested; assume that the others do too |
+| 2. A `Table` or a `*Frozen` value holds a view, in a body reached from another generic body through a method of an API | 0.3.0 through 0.7.8 |
+| 2. The same, where the API's method is the hash of an item of a `Set` or a key of a `Map` or `HashMap` | **0.7.1** through 0.7.8: a regression (a513a11d0) |
+| 2. The same for what a value given to a task may hold: no unsafe effect of this rule alone known | 0.3.0 through 0.7.8 |
 | 3. Calls through a type, a handle, an API, an operator, or `Iter` | 0.3.0 through 0.7.8 |
 | 4. A closure stores a view of its captured value in that value | **0.7.0** through 0.7.8: a regression (e3b2f1913) |
 | 4. In a generic body, a closure stores a view in a `T` that is a field of a holder | **0.7.2** through 0.7.8: a regression (548470abf) |
@@ -262,8 +315,8 @@ release's spelling before we counted it.
   on, a read of freed memory stops the program.
 - **Where the sanitizer does not help:** where the memory is not freed, or is
   not read on that run, it reports nothing. Of 162 generated programs that are
-  regressions, 0.7.8 accepts all, and 116 stopped at a read of freed memory
-  when run. The sanitizer does not report a change to C's data.
+  regressions of parts 1 and 4, 0.7.8 accepts all, and 116 stopped at a read of
+  freed memory when run. The sanitizer does not report a change to C's data.
 
 ## Not affected
 
@@ -284,7 +337,9 @@ show that they were safe before, only that 0.7.9 accepts them as they are.
    `?T`, a `?String`, or an object, `List`, or optional of one. In the body,
    look for a call that keeps a view in a `T`, or in an item of an associated
    type.
-2. Look for a field whose type is an associated type, `it: J.Item`.
+2. Look for a field whose type is an associated type, `it: J.Item`. Then look
+   for a generic body that makes a `Table[T, n]` or freezes a `T`, and at every
+   type it is used at, also from other generic bodies: does the type hold a view?
 3. Look for a method called through its type: `Cell[`, `Signal[`, `Map[`, or
    `HashMap[`, then `].set(` or `].update(`, and the same for your own generic
    types.
@@ -305,6 +360,9 @@ Until then:
   `fun go(x: S) -> S`, with `h.a` as its last line, and the second with
   `it: ?String`. They reject the generic closure of part 4 so too, also in
   deferred code.
+- **For a `Table` or a `*Frozen` value in a generic body,** name the type in the function that calls
+  through the API, `sub go(w: ?B[K])` in part 2. Affected compilers then refuse
+  both programs.
 - **Let the type own its text.** Then there is no view to lose:
 
 ```
