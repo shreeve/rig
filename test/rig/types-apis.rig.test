@@ -1660,7 +1660,7 @@ fail "apis own default checked", "use of unbound name `nosuch`", "use of unbound
   sub main()
     print(1)
 
-fail "apis own add has a built-in member", errors: 4, "`!s.push('b')` could be a String's own `push` or `Has.push`, which `Has` adds; write `String.push(!s, 'b')` or `Has.push(!s, 'b')`", "`s.len()` could be a String's own `len` or `Has.len`, which `Has` adds; write `s.len` or `Has.len(s)`", "`xs.is_empty()` could be a List's own `is_empty` or `Has.is_empty`, which `Has` adds; write `List.is_empty(xs)` or `Has.is_empty(xs)`", "`y.text()` could be a Symbol's own `text` or `Named.text`, which `Named` adds; write `Symbol.text(y)` or `Named.text(y)`"
+fail "apis own add has a built-in member", errors: 4, "`!s.push('b')` could be a String's own `push` or `Has.push`, which `Has` adds; write `String.push(!s, 'b')` or `Has.push(!s, 'b')`", "`s.len()` could be a String's own `len` or `Has.len`, which `Has` adds; write `s.len` or `Has.len(s)`", "`xs.is_empty()` could be a List's own `is_empty` or `Has.is_empty`, which `Has` adds; write `List.is_empty(xs)` or `Has.is_empty(xs)`", "`y.text()` could be a Symbol's own `text` or `Named.text`, which `Named` adds; write `y.text` or `Named.text(y)`"
   # A built-in type's own members count as a declared type's methods.
 
   api Has
@@ -1891,7 +1891,7 @@ fail "apis own clash std method", errors: 5, "`xs.contains(?1)` could be a List'
     ys = List(["a"])
     print(ys.join(","))
 
-fail "apis own clash chain consumer", errors: 7, "`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`", "`xs.count()` could be a List's own `count` or `Tk.count`, which `Tk` adds; write `List.count(xs)` or `Tk.count(xs)`", "`xs.min()` could be a List's own `min` or `Tk.min`, which `Tk` adds; write `List.min(xs)` or `Tk.min(xs)`", "`xs.max()` could be a List's own `max` or `Tk.max`, which `Tk` adds; write `List.max(xs)` or `Tk.max(xs)`", "`xs.collect()` could be a List's own `collect` or `Tk.collect`, which `Tk` adds; write `List.collect(xs)` or `Tk.collect(xs)`", "`m.count()` could be a Map's own `count` or `Tk.count`, which `Tk` adds; write `Map.count(m)` or `Tk.count(m)`", "`(!b).sum()` could be a Bag's own `sum` or `Tk.sum`, which `Tk` adds; write `Bag.sum(b)` or `Tk.sum(b)`"
+fail "apis own clash chain consumer", errors: 7, "`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`", "`xs.count()` could be a List's own `count` or `Tk.count`, which `Tk` adds; write `List.count(xs)` or `Tk.count(xs)`", "`xs.min()` could be a List's own `min` or `Tk.min`, which `Tk` adds; write `List.min(xs)` or `Tk.min(xs)`", "`xs.max()` could be a List's own `max` or `Tk.max`, which `Tk` adds; write `List.max(xs)` or `Tk.max(xs)`", "`xs.collect()` could be a List's own `collect` or `Tk.collect`, which `Tk` adds; write `List.collect(xs)` or `Tk.collect(xs)`", "`m.count()` could be a Map's own `count` or `Tk.count`, which `Tk` adds; write `Map.count(m)` or `Tk.count(m)`", "`(!b).sum()` could be a Bag's own `sum` or `Tk.sum`, which `Tk` adds; write `Bag.sum(!b)` or `Tk.sum(b)`"
   # A chain's word that takes no function.
 
   use geo
@@ -2066,7 +2066,111 @@ fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with t
   sub main()
     print(1)
 
-fail "apis own clash default", errors: 6, "`i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(i)` or `Tk.sum(i)`", "`!i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(i)` or `Tk.sum(i)`", "`!i.map()` could be an It's own `map` or `Tk.map`, which `Tk` gives; write `It.map(i)` or `Tk.map(i)`", "`p.hash()` could be a P's own `hash` or `Tk.hash`, which `Tk` gives; write `P.hash(p)` or `Tk.hash(p)`", "`e.text()` could be an E's own `text` or `Tk.text`, which `Tk` gives; write `E.text(e)` or `Tk.text(e)`", "`p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `P.size(p)` or `Tk.size(p)`"
+fail "apis own default passed by", errors: 6, "`P` takes `Tk`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header", "`P` takes `Tk`'s default `order`, with the signature `Ord` fixes, and `<` would pass it by", "`P` takes `Tk`'s default `hash_into`, with the signature `Hash` fixes, and hashing would pass it by", "`P` takes `Tk`'s default `print`, with the signature `Print` fixes, and `print` would pass it by", "`G` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `G`, and name `Eq` on its header", "`E` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `E`, and name `Eq` on its header"
+  # A type that takes an API's default by its header has a method `==`,
+  # `<`, hashing, and `print` never call, as an addition's.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+    fun order(?@, other: ?Self) -> Order
+      .less
+
+    sub hash_into(?@, h: !Hasher)
+      pass
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Tk
+    n: Int
+
+  obj G[T]: Te
+    n: T
+
+  enum E: Te
+    a
+    b
+
+  print(1)
+
+fail "apis own default passed by, the built-in API named", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`"
+  # `Eq` on the header with no `eq` written compares the fields, so the
+  # default is passed by all the same.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Te + Eq
+    n: Int
+
+  print(P(n: 1) == P(n: 2))
+
+fail "apis own default passed by, from an API it builds on", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by"
+  # The default comes from the API the header's API builds on.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  api Tf: Te
+    fun f(?@) -> Int
+
+  obj P: Tf
+    n: Int
+
+    fun f(?@) -> Int
+      @n
+
+  print(P(n: 1).f())
+
+test "apis own default the type writes itself", '''
+  true true
+  P 1
+  false true
+'''
+  # The type names `Eq` and `Print` and writes both methods, so `==` and
+  # `print` call them, and so does a call through the API. A default under
+  # one of the names with another signature is an ordinary method.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      false
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api To
+    fun eq(?@) -> Bool
+      true
+
+  obj P: Tk + Eq + Print
+    n: Int
+    seen: Int
+
+    fun eq(?@, other: ?Self) -> Bool
+      @n == other.n
+
+    sub print(?@, out: !Printer)
+      !out.text("P ")
+      !out.value(@n)
+
+  obj Q: To
+    n: Int
+
+  p = P(n: 1, seen: 0)
+  q = P(n: 1, seen: 5)
+  print(p == q, Tk.eq(p, ?q))
+  print(p)
+  print(Q(n: 1) == Q(n: 2), To.eq(Q(n: 1)))
+
+fail "apis own clash default", errors: 6, "`i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(!i)` or `Tk.sum(i)`", "`!i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `It.sum(!i)` or `Tk.sum(i)`", "`!i.map()` could be an It's own `map` or `Tk.map`, which `Tk` gives; write `It.map(!i)` or `Tk.map(i)`", "`p.hash()` could be a P's own `hash` or `Tk.hash`, which `Tk` gives; write `P.hash(p)` or `Tk.hash(p)`", "`e.text()` could be an E's own `text` or `Tk.text`, which `Tk` gives; write `e.text` or `Tk.text(e)`", "`p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `P.size(p)` or `Tk.size(p)`"
   # A default an API gives a type that names it on its header, as one an
   # addition gives: a chain's word, a method the compiler gives, and a
   # field.
@@ -2274,7 +2378,7 @@ fail "apis own clash two APIs", errors: 2, "`xs.sum()` could be a List's own `su
     xs = List([1])
     print(xs.sum(), xs.area())
 
-fail "apis own clash under a bound", errors: 1, "`geo.Wrap(v: 1).area()` could be a Wrap's own `area` or `Shape.area`, which `Shape` adds; write `Wrap.area(geo.Wrap(v: 1))` or `Shape.area(geo.Wrap(v: 1))`"
+fail "apis own clash under a bound", errors: 1, "`geo.Wrap(v: 1).area()` could be a Wrap's own `area` or `Shape.area`, which `Shape` adds; write `geo.Wrap.area(geo.Wrap(v: 1))` or `Shape.area(geo.Wrap(v: 1))`"
   # A type's own method, where an addition gives its instances the name:
   # the instance the addition covers clashes, and another calls its own.
 

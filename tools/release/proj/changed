@@ -11,23 +11,3 @@
 # and text (the text has the first error alone), as the report prints them after "head: ". Only a class that a rejected program
 # alone has can be listed: 3 to 9 and ostrict, so never a safety class (0, 1, 1b, run, out). Nor can a family, or a program only
 # this release generates.
-gen.for:Int:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:Int:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:Int:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:String:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:String:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:List[String]:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:List[String]:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:Pt:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:Pt:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:Pt:copy:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:In:none:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-gen.for:In:chg:- OWN MARK the caller owns the List, so the message asks for `?x` (#1641) => 145 returning a view of `x` keeps it, so it is written `?x`
-views fi:bang:call:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 20: cannot return a view of `xs`, which belongs to this function
-views fi:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 17: cannot return a view of `xs`, which belongs to this function
-views fi:bang:trim:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 17: cannot return a view of `xs`, which belongs to this function
-views fr:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 16: cannot return a view of `xs`, which belongs to this function
-views fr:bang:trim:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 16: cannot return a view of `xs`, which belongs to this function
-views lf:bang:call:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 25: cannot return a view of `xss`, which belongs to this function
-views lf:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 22: cannot return a view of `xss`, which belongs to this function
-views pf:bang:self:ret:none:-- - 4 the function owns what the loop walks, so no mark helps, and the message says so (#1638) => 4 OWN: 23: cannot return a view of `ps`, which belongs to this function

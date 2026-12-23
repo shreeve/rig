@@ -827,7 +827,7 @@ test "a method of its own that a bound's API declares wins over a chain's word, 
     fun take(?@, n: Int) -> List[Int]
       List[Int]([n, n, n])
 
-  fun f[T: Tk + Iter](x: ?T) -> Int
+  fun f[T: Tk + Iter, T.Item: Copy](x: ?T) -> Int
     x.take(3).sum()
 
   sub main()
@@ -860,7 +860,7 @@ test "a type's own `zip` is no pair, and its Map walks its entries", '''
     m = it.map(1)
     print(m.filter(|e| e.value > 1).count(), m.count())
 
-fail "a type's own method and an addition's of one name clash at the start of a chain", errors: 1, "`(!it).take(1)` could be an It's own `take` or `Tk.take`, which `Tk` adds; write `Tk.take(it, 1)`"
+fail "a type's own method and an addition's of one name clash at the start of a chain", errors: 1, "`(!it).take(1)` could be an It's own `take` or `Tk.take`, which `Tk` adds; write `It.take(!it, 1)` or `Tk.take(it, 1)`"
   api Tk
     fun take(?@, n: Int) -> List[Int]
 
@@ -1007,10 +1007,10 @@ test "each word a type has of its own, against the chain's: a method, a field, a
   fun plain_take[T: Copy](o: !Plain[T]) -> Int
     (!o).take(2).sum()
 
-  fun via_api[S: Src + Iter](s: !S) -> Int
+  fun via_api[S: Src + Iter, S.Item: Copy](s: !S) -> Int
     (!s).skip(1).sum()
 
-  fun via_iter[S: Iter](s: !S) -> Int
+  fun via_iter[S: Iter, S.Item: Copy](s: !S) -> Int
     (!s).skip(2).count()
 
   sub main()
@@ -1059,3 +1059,119 @@ fail "a write view before a function field named as a chain's word reaches the f
     it = It(i: 0, count: *|| 77, map: *|n: Int| List[Int]([n]))
     print((!it).count())
     print((!it).map(1).sum())
+
+test "an own `take` that gives an array: the concrete function calls it, counted directly and in a chain; one over `Iter` knows only the chain's word", '''
+  generic, direct: 1
+  generic, chain: 1
+  concrete, direct: 2
+  concrete, chain: 2
+'''
+  obj It
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+    fun take(!@, k: Int) -> [2]Int
+      [100, 100 + k]
+
+  fun gen[I: Iter, I.Item: Copy](i: !I) -> Int
+    t = 0
+    for _ in (!i).take(1)
+      t += 1
+    t
+
+  fun genc[I: Iter, I.Item: Copy](i: !I) -> Int
+    (!i).take(1).count()
+
+  fun conc(i: !It) -> Int
+    t = 0
+    for _ in (!i).take(1)
+      t += 1
+    t
+
+  fun concc(i: !It) -> Int
+    (!i).take(1).count()
+
+  sub main()
+    a = It(n: 5)
+    print("generic, direct:", gen(!a))
+    b = It(n: 5)
+    print("generic, chain:", genc(!b))
+    c = It(n: 5)
+    print("concrete, direct:", conc(!c))
+    d = It(n: 5)
+    print("concrete, chain:", concc(!d))
+
+test "longer chains: the own name is called at the start, and each word after it, or before it, is the chain's", '''
+  method 2 208 2 [208] 1
+  words 3 6 2
+  field 2 300 1 [300]
+  API 2 21 1 5
+  generic 2 208 5 1
+'''
+  obj Own[T]
+    n: Int
+    v: T
+
+    fun next(!@) -> Int?
+      return none if @n == 3
+      @n += 1
+      @n
+
+    fun take(!@, k: Int) -> List[Int]
+      List([100 + k, 100 + k + 6])
+
+    fun count(?@) -> Int
+      -1
+
+  obj Held
+    n: Int
+    map: *fun(Int) -> List[Int]
+
+    fun next(!@) -> Int?
+      return none if @n == 3
+      @n += 1
+      @n
+
+  api Src
+    fun skip(!@, k: Int) -> List[Int]
+
+  obj Given: Src
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 3
+      @n += 1
+      @n
+
+    fun skip(!@, k: Int) -> List[Int]
+      List([10, 11 + k])
+
+  fun mine[T: Copy](o: !Own[T]) -> Int
+    (!o).take(1).map(|x| x).filter(|x| x > 0).take(9).count()
+
+  fun total[T: Copy](o: !Own[T]) -> Int
+    (!o).take(1).map(|x| x + 0).skip(0).sum()
+
+  fun theirs[I: Iter, I.Item: Copy](i: !I) -> Int
+    (!i).skip(1).filter(|x| true).take(1).count()
+
+  fun of_src[S: Src + Iter, S.Item: Copy](s: !S) -> Int
+    (!s).skip(0).map(|x| x).filter(|x| x > 10).count()
+
+  sub main()
+    o = Own(n: 0, v: "x")
+    print("method", (!o).take(1).map(|x| x).count(), (!o).take(1).map(|x| x).skip(1).sum() + 101, (!o).take(1).filter(|x| x > 0).take(5).count(), (!o).take(1).map(|x| x * 2).skip(1).take(1).map(|x| x - 6).collect(), (!o).take(1).zip([7]).count())
+    p = Own(n: 0, v: 1)
+    print("words", (!p).filter(|x| x > 0).count(), Own(n: 0, v: 1).map(|x| x).filter(|x| x > 0).sum(), Own(n: 0, v: 1).skip(1).take(9).count())
+    h = Held(n: 0, map: *|k: Int| List[Int]([k, 300 - k]))
+    print("field", h.map(9).filter(|x| x > 0).count(), h.map(9).map(|x| x).sum(), h.map(9).skip(1).take(4).count(), h.map(0).filter(|x| x > 9).take(3).collect())
+    g = Given(n: 0)
+    print("API", (!g).skip(0).map(|x| x).count(), (!g).skip(0).filter(|x| x > 0).sum(), of_src(!g), Given(n: 0).map(|x| x).skip(1).sum())
+    q = Own(n: 0, v: 2.5)
+    r = Own(n: 0, v: 2)
+    s = Own(n: 0, v: 2)
+    print("generic", mine(!q), total(!q), (!r).map(|x| x).filter(|x| x > 1).sum(), theirs(!s))

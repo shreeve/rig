@@ -3075,14 +3075,21 @@ fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []co
         if (try ownsFunctionField(self, value, method)) return a.print("`{s}`, or give the field a name and call that: `f = +{s}.{s}`, then `f(...)`", .{ through, plain, method });
         if (try hasDataField(self, value, method)) return a.print("`{s}.{s}` or `{s}`", .{ plain, method, through });
     }
-    const named = switch (try nameHere(self, value, self.startOf(obj))) {
-        .name => |n| n,
-        .hidden => |n| return a.print("`{s}`; for the {s}'s own, whose name this module's `{s}` hides, name the type in another module, `pub type T = {s}`, and write `lib.T.{s}({s})`", .{ through, n, n, try self.tyName(value), method, plain }),
+    const reached = try nameHere(self, value, self.startOf(obj));
+    const named = switch (reached) {
+        .name, .hidden => |n| n,
+        .unnamed => |n| return if (boundFor(method)) |b|
+            a.print("`{s}`; this module cannot name `{s}`, so for its own `{s}`, call `x.{s}` in a function over `[T: {s}]`", .{ through, n, method, method, b })
+        else
+            a.print("`{s}`", .{through}),
         .none => return a.print("`{s}`", .{through}),
     };
     // A variant of the name is what `E.name` means.
     if (sema.nominalDecl(self.ctx, value)) |d| for (d.symbol().fields orelse &.{}) |f| {
-        if (f.is_variant and std.mem.eql(u8, f.name, method)) return a.print("`{s}`", .{through});
+        if (f.is_variant and std.mem.eql(u8, f.name, method)) return if (boundFor(method)) |b|
+            a.print("`{s}`; `{s}.{s}` is its variant, so for its own `{s}`, call `x.{s}` in a function over `[T: {s}]`", .{ through, named, method, method, method, b })
+        else
+            a.print("`{s}`", .{through});
     };
     // A chain advances an iterator, which it takes a write view of.
     const advances = (rig.isChainConsumer(method) or rig.isChainStage(method)) and !madeHere(obj) and !obj.isKind(.move) and try sema.iterItem(self.ctx, value) == .item and try CallCheck.findMethod(self, value, method) == null;
@@ -3097,21 +3104,35 @@ fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []co
     };
     try own.print(a, "({s}{s}", .{ sigil, plain });
     for (args) |arg| try own.print(a, ", {s}", .{CallCheck.sourceText(self, arg)});
+    if (reached == .hidden) {
+        const of = CallCheck.lookupAt(self, self.scope, named, self.startOf(obj));
+        const what: []const u8 = if (of) |id| switch (self.ctx.symbols.items[id].kind) {
+            .nominal_type, .generic_type, .type_alias => "the type",
+            else => "it",
+        } else "it";
+        return a.print("`{s}`; this module's own `{s}` hides the name in {s})`: write that call in another module, or rename {s}", .{ through, named, own.items, what });
+    }
     try own.print(a, ")` or `{s}`", .{through});
     return own.items;
 }
 
-/// The name a call at `pos` reaches `value`'s type by, `List`, `Int`, or
-/// `lib.It`: `hidden` where the module declares its own `Map` or `Set`,
-/// `none` where the type's module is not imported or keeps it private.
-fn nameHere(self: *Checker, value: TypeId, pos: u32) Error!union(enum) { name: []const u8, hidden: []const u8, none } {
+/// The name a call at `pos` reaches `value`'s type by: `name`, `List`,
+/// `Int`, or `lib.It`; `hidden`, the name of a type of Rig's that this
+/// module gives something of its own, its own `Map`; `unnamed`, a type
+/// that another module keeps private or this one does not import; `none`,
+/// a type without a name, an array's.
+const NameHere = union(enum) { name: []const u8, hidden: []const u8, unnamed: []const u8, none };
+
+fn nameHere(self: *Checker, value: TypeId, pos: u32) Error!NameHere {
     const decl = sema.nominalDecl(self.ctx, value) orelse {
         const name = switch (self.ctx.types.get(value)) {
             .string, .string_view, .static => "String",
+            .slot => "Slot",
             .array, .slice => return .none,
             else => try self.tyName(value),
         };
-        return if (CallCheck.lookupAt(self, self.scope, name, pos) == null) .{ .name = name } else .none;
+        const id = CallCheck.lookupAt(self, self.scope, name, pos) orelse return .{ .name = name };
+        return if (self.ctx.ref(id) == self.ctx.builtins.slot) .{ .name = name } else .{ .hidden = name };
     };
     const name = decl.symbol().name;
     const ref: sema.SymbolRef = switch (self.ctx.types.get(value)) {
@@ -3123,11 +3144,18 @@ fn nameHere(self: *Checker, value: TypeId, pos: u32) Error!union(enum) { name: [
         const sym = self.ctx.symbols.items[id];
         if (sym.kind == .nominal_type or sym.kind == .generic_type) if ((try CallCheck.localNamed(self, id, sym)).ref(self.ctx) == ref) return .{ .name = name };
     }
-    if (decl.module_id == null) return .none;
-    if (sema.isPrelude(decl.ctx)) return .{ .hidden = name };
-    if (!decl.symbol().flags.is_public) return .none;
-    for (self.ctx.imports) |imp| if (imp.module_id == decl.module_id.?) return .{ .name = try self.ctx.arena.allocator().print("{s}.{s}", .{ imp.local_name, name }) };
-    return .none;
+    if (decl.module_id == null or sema.isPrelude(decl.ctx)) return .{ .hidden = name };
+    if (decl.symbol().flags.is_public) for (self.ctx.imports) |imp| if (imp.module_id == decl.module_id.?) return .{ .name = try self.ctx.arena.allocator().print("{s}.{s}", .{ imp.local_name, name }) };
+    return .{ .unnamed = name };
+}
+
+/// The bound under which a function's own body can still say `method` of
+/// a value of a type this module cannot name.
+fn boundFor(method: []const u8) ?[]const u8 {
+    if (rig.isChainConsumer(method) or rig.isChainStage(method)) return "Iter";
+    if (std.mem.eql(u8, method, "hash")) return "Hash";
+    if (std.mem.eql(u8, method, "order")) return "Ord";
+    return null;
 }
 
 /// A call through its self's type, `List.sum(xs)`, `Int.abs(n)`, or

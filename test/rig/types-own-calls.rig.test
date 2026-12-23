@@ -1290,15 +1290,12 @@ test "a call through the type infers as the dotted call does", '''
   fun has[T: Eq + Copy](xs: ?List[T], x: T) -> Bool
     List.contains(xs, x) and xs.contains(x)
 
-  fun total[T: Num](xs: ?List[T]) -> T
-    List.sum(xs) + xs.sum()
-
   fun twice[T: Copy](xs: ?List[T]) -> Int
     List.map(xs, |x| x).count() * 10 + xs.map(|x| x).count()
 
   sub main()
     b = List[U8]([1, 2])
-    print(has(b, 2), total(b), total(List([1.5, 2.0])), twice(b))
+    print(has(b, 2), List.sum(b) + b.sum(), List.sum(List([1.5, 2.0])) * 2, twice(b))
     a: U8 = List.sum(b)
     c: U8 = b.sum()
     print(a, c, List.contains(b, 2), b.contains(2), List[U8].sum(b))
@@ -1467,7 +1464,182 @@ fail "a chain through the type of an iterator in a place says its own form", err
     it = It(i: 0)
     print(It.count(it), It.filter(it, |x| x > 1).count(), it.count())
 
-test "a Map or Set whose name the module hides, through another module's name for the type", '''
+fail "a clash on a Map, Set, or Table whose name the module hides says to write the call in another module, or rename the type", errors: 3, "17:16: `m.count()` could be a Map's own `count` or `geo.Tk.count`, which `geo.Tk` adds; write `geo.Tk.count(m)`; this module's own `Map` hides the name in `Map.count(m)`: write that call in another module, or rename the type", "17:27: `z.count()` could be a Set's own `count` or `geo.Tk.count`, which `geo.Tk` adds; write `geo.Tk.count(z)`; this module's own `Set` hides the name in `Set.count(z)`: write that call in another module, or rename the type", "18:10: `!t.push(4)` could be a Table's own `push` or `geo.Tk.push`, which `geo.Tk` adds; write `geo.Tk.push(!t, 4)`; this module's own `Table` hides the name in `Table.push(!t, 4)`: write that call in another module, or rename the type"
+  use geo
+
+  obj Map
+    n: Int
+
+  obj Set
+    n: Int
+
+  obj Table
+    n: Int
+
+  sub main()
+    m = geo.a_map()
+    z = geo.a_set()
+    t = geo.a_table()
+    own = Map(n: 1).n + Set(n: 1).n + Table(n: 1).n
+    print(own, m.count(), z.count())
+    _ = !t.push(4)
+    print(t.len)
+
+  file "geo.rig"
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+      fun push(!@, x: Int) -> Int
+        -2
+
+    add Map[K, V]: Tk
+
+    add Set[K]: Tk
+
+    add Table[T, n]: Tk
+
+    pub fun a_map() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun a_set() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      _ = !z.add(5)
+      z
+
+    pub fun a_table() -> Table[Int, 8]
+      Table[Int, 8]()
+
+test "that call written in another module", '''
+  3 101 2 -1 -1
+  1 -2 1
+'''
+  use geo
+  use ours
+
+  obj Map
+    n: Int
+
+  obj Set
+    n: Int
+
+  obj Table
+    n: Int
+
+  sub main()
+    m = geo.a_map()
+    z = geo.a_set()
+    t = geo.a_table()
+    own = Map(n: 1).n + Set(n: 1).n + Table(n: 1).n
+    print(own, ours.entries(?m), ours.members(?z), geo.Tk.count(m), geo.Tk.count(z))
+    ours.put(!t, 4)
+    print(t.len, geo.Tk.push(!t, 4), t.len)
+
+  file "geo.rig"
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+      fun push(!@, x: Int) -> Int
+        -2
+
+    add Map[K, V]: Tk
+
+    add Set[K]: Tk
+
+    add Table[T, n]: Tk
+
+    pub fun a_map() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun a_set() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      _ = !z.add(5)
+      z
+
+    pub fun a_table() -> Table[Int, 8]
+      Table[Int, 8]()
+
+  file "ours.rig"
+    use geo
+
+    pub fun entries(m: ?Map[Int, Int]) -> Int
+      Map.count(m) * 100 - geo.Tk.count(m)
+
+    pub fun members[K: Hash](z: ?Set[K]) -> Int
+      Set.count(z)
+
+    pub sub put(t: !Table[Int, 8], x: Int)
+      _ = Table.push(!t, x)
+
+test "those types renamed, and the calls written as the error shows them", '''
+  3 1 2
+  1
+'''
+  use geo
+
+  obj MyMap
+    n: Int
+
+  obj MySet
+    n: Int
+
+  obj MyTable
+    n: Int
+
+  sub main()
+    m = geo.a_map()
+    z = geo.a_set()
+    t = geo.a_table()
+    own = MyMap(n: 1).n + MySet(n: 1).n + MyTable(n: 1).n
+    print(own, Map.count(m), Set.count(z))
+    _ = Table.push(!t, 4)
+    print(t.len)
+
+  file "geo.rig"
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+      fun push(!@, x: Int) -> Int
+        -2
+
+    add Map[K, V]: Tk
+
+    add Set[K]: Tk
+
+    add Table[T, n]: Tk
+
+    pub fun a_map() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun a_set() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      _ = !z.add(5)
+      z
+
+    pub fun a_table() -> Table[Int, 8]
+      Table[Int, 8]()
+
+fail "a local that hides a type's name", errors: 1, "10:12: `xs.count()` could be a List's own `count` or `Tk.count`, which `Tk` adds; write `Tk.count(xs)`; this module's own `List` hides the name in `List.count(xs)`: write that call in another module, or rename it"
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  add List[T]: Tk
+
+  sub main()
+    xs = List([1, 2])
+    List = 3
+    print(xs.count(), List)
+
+test "a type of Rig's hidden, reached by another module's name for it", '''
   1 4 2
 '''
   use tabs
@@ -1542,28 +1714,83 @@ test "a Map or Set whose name the module hides, through another module's name fo
     pub fun priv() -> Priv
       Priv(i: 0)
 
-fail "a clash on a Map whose name the module hides says how to name it", errors: 1, "21:11: `m.count()` could be a Map's own `count` or `Tk.count`, which `Tk` adds; write `Tk.count(m)`; for the Map's own, whose name this module's `Map` hides, name the type in another module, `pub type T = Map[Int, Int]`, and write `lib.T.count(m)`"
-  use tabs
-
+fail "a clash on an Order and on a Slot", errors: 2, "13:11: `o.hash()` could be an Order's own `hash` or `Tk.hash`, which `Tk` adds; write `Order.hash(o)` or `Tk.hash(o)`", "13:23: `s.hash()` could be a Slot[8]'s own `hash` or `Tk.hash`, which `Tk` adds; write `Slot.hash(s)` or `Tk.hash(s)`"
   api Tk
-    fun count(?@) -> Int
-      -1
+    fun hash(?@) -> U64
+      1
 
-  obj Map
-    n: Int
+  add Order: Tk
 
-  obj Set
-    n: Int
-
-  add tabs.M: Tk
-    fun count(?@) -> Int
-      -7
+  add Slot[n]: Tk
 
   sub main()
-    m = tabs.make()
-    z = tabs.some()
-    print(tabs.M.count(m), tabs.Z.sum(z), tabs.M.get(?m, ?1) ?? 0)
-    print(m.count())
+    t = Table[Int, 8]()
+    s = !t.push(3)
+    o = 1.order(2)
+    print(o.hash() == s.hash())
+
+test "an Order's and a Slot's own, through the type", '''
+  true true 1 1
+'''
+  api Tk
+    fun hash(?@) -> U64
+      1
+
+  add Order: Tk
+
+  add Slot[n]: Tk
+
+  sub main()
+    t = Table[Int, 8]()
+    s = !t.push(3)
+    o = 1.order(2)
+    print(Order.hash(o) == Order.hash(1.order(2)), Slot.hash(s) == Slot.hash(s), Tk.hash(o), Tk.hash(s))
+
+fail "a clash on an enum with a variant of the name", errors: 1, "14:11: `e.hash()` could be an E's own `hash` or `Tk.hash`, which `Tk` gives; write `Tk.hash(e)`; `E.hash` is its variant, so for its own `hash`, call `x.hash` in a function over `[T: Hash]`"
+  api Tk
+    fun hash(?@) -> U64
+      1
+
+  enum E: Hash + Tk
+    hash
+    other
+
+  fun of[T: Hash](x: ?T) -> U64
+    x.hash()
+
+  sub main()
+    e = E.other
+    print(e.hash())
+
+test "its own under a bound", '''
+  1 true false
+'''
+  api Tk
+    fun hash(?@) -> U64
+      1
+
+  enum E: Hash + Tk
+    hash
+    other
+
+  fun of[T: Hash](x: ?T) -> U64
+    x.hash()
+
+  sub main()
+    e = E.other
+    print(Tk.hash(e), of(?e) == of(?E.other), of(?e) == 1)
+
+test "the own word of a type another module keeps private, under a bound", '''
+  -1 3
+'''
+  use tabs
+
+  fun its[T: Iter, T.Item: Copy](x: !T) -> Int
+    (!x).count()
+
+  sub main()
+    p = tabs.priv()
+    print(tabs.Tk.count(p), its(!p))
 
   file "tabs.rig"
     pub type M = Map[Int, Int]
@@ -1615,6 +1842,34 @@ fail "a clash on a Map whose name the module hides says how to name it", errors:
 
     pub fun priv() -> Priv
       Priv(i: 0)
+
+fail "a call through the type of a name only an API gives it is an error", errors: 4, "23:11: no method `area` on type `P`", "24:14: no method `size` on type `List`", "25:14: no method `area` on type `List`", "26:13: `Int` has no function `size`; its function is `wrap`, and its limits are `Int.min` and `Int.max`"
+  api Tk
+    fun area(?@) -> Int
+      7
+    fun size(?@) -> Int
+
+  add List[T]: Tk
+    fun size(?@) -> Int
+      9
+
+  add Int: Tk
+    fun size(?@) -> Int
+      9
+
+  obj P: Tk
+    n: Int
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    p = P(n: 1)
+    xs = List([1])
+    print(P.size(p))
+    print(P.area(p))
+    print(List.size(xs))
+    print(List.area(xs))
+    print(Int.size(3))
 
 fail "a call through the module's own Map is not Rig's", errors: 1, "12:13: no method `count` on type `Map`"
   use tabs
@@ -1762,7 +2017,7 @@ test "another module's iterator through its type, an API's, and under a bound", 
 
   add tabs.It: Tk
 
-  fun total[I: Iter](it: !I) -> Int
+  fun total[I: Iter, I.Item: Copy](it: !I) -> Int
     (!it).count()
 
   sub main()
@@ -1831,7 +2086,7 @@ fail "a clash on another module's iterator", errors: 3, "14:13: `it2.count()` co
 
   add tabs.It: Tk
 
-  fun total[I: Iter](it: !I) -> Int
+  fun total[I: Iter, I.Item: Copy](it: !I) -> Int
     (!it).count()
 
   sub main()
@@ -1889,7 +2144,7 @@ fail "a clash on another module's iterator", errors: 3, "14:13: `it2.count()` co
     pub fun priv() -> Priv
       Priv(i: 0)
 
-fail "a clash on a type another module keeps private offers the API's", errors: 1, "8:14: `(!p).count()` could be a Priv's own `count` or `tabs.Tk.count`, which `tabs.Tk` gives; write `tabs.Tk.count(p)`"
+fail "a clash on a type another module keeps private offers the API's", errors: 1, "8:14: `(!p).count()` could be a Priv's own `count` or `tabs.Tk.count`, which `tabs.Tk` gives; write `tabs.Tk.count(p)`; this module cannot name `Priv`, so for its own `count`, call `x.count` in a function over `[T: Iter]`"
   use tabs
 
   fun total[I: Iter](it: !I) -> Int

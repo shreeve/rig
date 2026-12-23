@@ -73,7 +73,7 @@ fail "header temporary review f2 hint defer", "15:12: a view of the temporary `m
   sub main()
     print(f())
 
-fail "header temporary review f2 hint defer applied", "14:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 1, whole: true
+fail "header temporary review f2 hint defer applied", "14:15: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", errors: 1, whole: true
   obj Pt
     x: Int
     y: Int
@@ -1762,7 +1762,7 @@ test "header temporary review h11 keep applied", release: true, whole: true, '''
   sub main()
     print(f(5))
 
-fail "header temporary review h13 defer applied", "43:15: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", "43:20: deferred code reads `t` through `k`, but `t` is declared after the `defer` and dropped before it runs", errors: 2, whole: true
+fail "header temporary review h13 defer applied", "43:15: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", "43:20: deferred code reads `t` through `k`, but `t` is declared after the `defer`: declare `t` before it", errors: 2, whole: true
   obj Large
     a: Int
     b: Int
