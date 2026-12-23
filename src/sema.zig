@@ -21682,6 +21682,14 @@ test "origins: a view reached through a read view is that view's" {
         \\  one(item: ?Item)
         \\  two(item: Item)
         \\
+        \\obj Word
+        \\  a: U32
+        \\  b: U32
+        \\
+        \\enum Plain
+        \\  on
+        \\  off
+        \\
     );
     defer r.deinit();
     const a = std.testing.allocator;
@@ -21719,6 +21727,14 @@ test "origins: a view reached through a read view is that view's" {
         const of_view = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = held }) });
         try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, owner, of_view));
         try std.testing.expectEqual(ViewReach.none, try reach(&r, al, r.ctx.types.int_id, of_view));
+    }
+    // One of an optional of plain data copied whole holds no view of any owner.
+    for ([_]TypeId{ ty(&r, "Word"), ty(&r, "Plain") }) |plain| {
+        try std.testing.expect(copiedByReadView(&r.ctx, plain));
+        const of_plain = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = plain }) });
+        for ([_]TypeId{ item, ty(&r, "Owner"), ty(&r, "Boxed"), ty(&r, "Maybe"), r.ctx.types.string_id, r.ctx.types.int_id }) |owner| {
+            try std.testing.expectEqual(ViewReach.none, try reach(&r, al, owner, of_plain));
+        }
     }
     try std.testing.expectEqual(ViewReach.none, try reach(&r, al, ty(&r, "Cut"), view));
 }
