@@ -4606,9 +4606,9 @@ is `b` when `a < b` and `a` otherwise, so of two equal values it is
 `a`; `min` is `b` when `b < a` and `a` otherwise; `clamp` is `lo` when
 `x < lo`, `hi` when `hi < x`, and `x` otherwise, and panics when
 `hi < lo`. Of floats a NaN loses to a number, whichever side it is on,
-and of `0.0` and `-0.0` either may come back, as the floats' own
-methods say ([Floats in order](#floats-in-order)); `clamp` of floats
-also panics at a NaN bound. Neither takes more than two values:
+and of `0.0` and `-0.0` either may come back ([Floats in
+order](#floats-in-order)); `clamp` of floats also panics at a NaN
+bound. Neither takes more than two values:
 `max(a, max(b, c))`.
 
 Each argument is taken as a parameter of their type takes it: a value
@@ -4618,24 +4618,14 @@ argument views (`max(?s, ?t)`). A generic body calls them on a type
 parameter its bounds order: `[T: Ord]`, or `[T: Num]`, whose floats
 are ordered as above.
 
-The same three are methods of every type that provides `Ord`, as they
-are of floats: `a.max(b)` is `max(a, b)`, `a.min(b)` is `min(a, b)`, and
-`x.clamp(lo, hi)` is `clamp(x, lo, hi)`, so a chain takes the largest of
-several, `a.max(b).max(c)`, and a literal self takes the argument's
-type, as in `max(3, U8(4))`. A self that copies is read, as a `?@`
-method's is (`(?n).max(1)`); an owned one is taken, as a `<@` method's
-is: `<s.max(<t)` for owned text. Of views, whose result views what
-either one views, the function is the form: `max(?s, ?t)`, not
-`(?s).max(?t)`. A type that declares a member of its own by one of
-these names keeps it: `Int.max` is the largest `Int`, and
-`time.Duration.max` the longest Duration, so `d.max(e)` is rejected
-with `max(d, e)` offered. In a generic body, `a.max(b)` is a bound API's
-`max` when one declares it, and otherwise the built-in, so an instance
-whose type declares its own `max` (a method or a field, not a variant)
-is rejected; `max(a,
-b)` is the built-in for every instance. Beside a type parameter, a
-literal argument is a value of it, as beside `<`: `max(x, 0)` in a
-`[T: Num]` body.
+`min`, `max`, and `clamp` are functions. Write `min(a, b)`,
+`max(a, b)`, and `clamp(x, lo, hi)`. Calling them as methods produces a
+diagnostic suggesting the corresponding function call.
+
+A type that declares a member of its own by one of these names keeps
+it: `Int.max` is the largest `Int`, and `time.Duration.max` the longest
+Duration. Beside a type parameter, a literal argument is a value of it,
+as beside `<`: `max(x, 0)` in a `[T: Num]` body.
 
 ```rig
 enum Size: Ord
@@ -4653,6 +4643,17 @@ sub main()
 ```output
 9 2.5 10 pear
 .medium 9 9223372036854775807
+```
+
+```rig reject
+sub main()
+  a = 1
+  b = 2
+  print(a.max(b))
+```
+
+```error
+no method `max` on type `Int`; it is the built-in function: `max(a, b)`
 ```
 
 A local or a parameter named `max`, `min`, or `clamp` is no error
@@ -6744,13 +6745,13 @@ it provides no `Hash`, and as Rust's floats are `PartialOrd` and not
 NaN. A bound `T: Ord` (`!xs.sort()`), an `obj` or `enum`
 whose header names `Ord` with a float field, a float's `x.order(?y)`,
 and `<` on an optional, an array, or a slice of floats are rejected,
-with the fix. A float's own methods compare it where a NaN must
-have a place, and the built-in functions `max(a, b)`, `min(a, b)`, and
-`clamp(x, lo, hi)` are those methods for floats ([Max, min, and
-clamp](#max-min-and-clamp)). `x.min(y)` and `x.max(y)` are the smaller and the larger,
+with the fix. The built-in functions `max(a, b)`, `min(a, b)`, and
+`clamp(x, lo, hi)` ([Max, min, and clamp](#max-min-and-clamp)), and a
+float's own method `x.total_order(?y)`, compare floats where a NaN must
+have a place. `min(x, y)` and `max(x, y)` are the smaller and the larger,
 where a NaN loses to a number (IEEE 754's minimumNumber and
 maximumNumber), so neither depends on which side a NaN is on; of `0.0`
-and `-0.0`, either may come back. `x.clamp(lo, hi)` is `lo` below
+and `-0.0`, either may come back. `clamp(x, lo, hi)` is `lo` below
 `lo`, `hi` above `hi`, and `x` otherwise, a NaN `x` included; it panics
 when `hi < lo` or a bound is a NaN. `x.total_order(?y)` is the `Order`
 of IEEE 754's totalOrder, Rust's `f64::total_cmp`, which places every
@@ -6759,7 +6760,7 @@ positive numbers, `inf`, `NaN`. `Float.nan` is a positive NaN; one an
 operation makes, `0.0 / 0.0`, may carry either sign, as the target
 gives it. Floats that may hold a NaN sort by it, with the NaNs last:
 `!xs.sort_with(|a, b| a.total_order(?b) == .less)`. All four take
-and give self's float type, `Float` or `F32`. A type that holds
+floats of one type, `Float` or `F32`. A type that holds
 a float orders by its own `order`, written with `total_order`
 ([Own meanings](#own-meanings)).
 
