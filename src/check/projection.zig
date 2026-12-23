@@ -775,12 +775,18 @@ pub fn ownerExpected(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) 
     };
     if (!CompatCheck.compatible(self.ctx, inner, expected)) return false;
     const shown = CallCheck.sourceText(self, if (e.isKind(.read)) ir.Read.operand(e) else e);
-    if (sema.cloneable(self.ctx, inner) == .no) {
+    if (try hasNoClone(self, inner)) {
         try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; `{s}` is reached through a read view, so it is one, and a `{s}` has no clone", .{ try self.tyName(expected), try self.tyName(actual), shown, try self.tyName(inner) });
         return true;
     }
     try self.errAt(e, "type mismatch: expected `{s}`, got `{s}`; `{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ try self.tyName(expected), try self.tyName(actual), shown, shown });
     return true;
+}
+
+/// Whether `+` clones no `ty`: it has no clone, or it holds a type parameter
+/// or an associated type whose bounds give none.
+fn hasNoClone(self: *Checker, ty: TypeId) Error!bool {
+    return sema.cloneable(self.ctx, ty) == .no or try sema.lacks(self.ctx, ty, .Clone) != null;
 }
 
 /// Whether `e` is a view the projection made, or a call's result that
@@ -814,7 +820,7 @@ pub fn argHint(self: *Checker, call: Sexp, arg: u32, ty: TypeId, wanted: TypeId)
     };
     if (!CompatCheck.compatible(self.ctx, inner, wanted)) return null;
     const shown = CallCheck.sourceText(self, ir.Read.operand(value));
-    if (sema.cloneable(self.ctx, inner) == .no) return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one, and a `{s}` has no clone", .{ shown, try self.tyName(inner) });
+    if (try hasNoClone(self, inner)) return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one, and a `{s}` has no clone", .{ shown, try self.tyName(inner) });
     return try self.ctx.arena.allocator().print("`{s}` is reached through a read view, so it is one: write `+{s}` to clone it", .{ shown, shown });
 }
 

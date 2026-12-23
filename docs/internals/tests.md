@@ -393,6 +393,21 @@ sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
 
+`cli.two_items` holds what a body can do with a type whose field is an
+associated type (`Q[M]` with `x: M.Item`) where `M`'s bounds reach two
+APIs that each declare an `Item`: every answer must be the one under the
+single bound that `Q` names. A new body is a row of `REFUSED`, `KEEPS`, or
+`PLAIN`, and a new way to reach both APIs a row of `BOUNDS`, in
+`test/cli/_two_items.py`.
+
+`cli.same_number` holds that a program's meaning never depends on how many
+types stand before its own. A type is named by its module and its number
+there, so types of two modules may have one number; the test checks the
+same programs with 0 to 40 unused types before those of each module
+(`test/cli/_same_number.py`), and every answer must stay. A type whose
+fields lead into another module, and a question a walk over types
+answers, belong there: a row of `HOLDERS`, or of `KIND_VALUES`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
@@ -637,6 +652,14 @@ or whose written form the front end stops at, is undecided, never agreed
 on: the run prints how many were checked and how many not, `--stats` by
 reason, and `-v` at each program. So is a copy `test/oracle/generic-diff`
 lists as refused for more than the instance needs.
+
+What a value in a generic body holds, its type parameters and their
+associated types, the oracle reads from the declared fields itself
+(`kinds.Held`), each associated type by the API that declares it. So it
+decides by itself whether a bare use copies a `T` or an `M.Item` that no
+bound says copies (`Lowerer.copiesT`), and whether `+` clones an
+`M.Item` that no bound says clones (`Lowerer.unboundedItem`), whatever
+the compiler finds in that type.
 
 A test may state the oracle's own verdict on one of its functions, in
 a comment line the oracle checks on every run, whatever the compiler

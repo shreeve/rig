@@ -427,6 +427,7 @@ pub fn checkInstanceSizes(ctx: *SemContext, params: []const SymbolRef, args: []c
     try ctx.genericEntries(.arrays, params, &entries);
     for (entries.items) |e| {
         const g = e.home.generic_arrays.items[e.index];
+        if (!try sema.meetsBounds(ctx, g.bounds, args)) continue;
         const ty = try sema.substituteType(ctx, g.ty, subst);
         if (sema.containsTypeVar(ctx, ty) or sema.containsPoison(ctx, ty)) continue;
         const bytes = (try sema.arrayOversized(ctx, ty)) orelse continue;
@@ -470,6 +471,7 @@ pub fn checkInstanceFrames(ctx: *SemContext, params: []const SymbolRef, args: []
     try ctx.genericEntries(.frames, own, &entries);
     frames: for (entries.items) |e| {
         const fr = e.home.generic_frames.items[e.index];
+        if (!try sema.meetsBounds(ctx, fr.bounds, args)) continue;
         const fr_module = e.module(ctx, fr.module_id);
         buf.clearRetainingCapacity();
         for (fr.tys) |ty| {
