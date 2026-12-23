@@ -1532,12 +1532,12 @@ guard, and the subject of a `match` or `for`. A header's temporaries
 end with the header; what the header binds lives through the body. A
 value made there that `if … as`, `while … as`, `match`, or `for` binds
 is taken, as `<e` would take it: a call's result, or a join whose every
-leaf is made there (`mk() if c else <a`). So
+leaf is made there (`mk() if c else <a`). A part of a value made there
+(`mk().xs`) is walked in that value, which the loop holds until it ends:
+each name views its element. So
 `if String(a, b).starts_with("x")` works, but
 `if cut(?String(a, b), "=") as kv` must bind the `String` first, because
-`kv` outlives the header. *(built* for `if … as`, `while … as`, `match`,
-and a `for` over plain elements; *planned* for a `for` over a made List
-of owners, which is bound to a name first today.*)*
+`kv` outlives the header. *(built)*
 
 ```rig
 obj User
@@ -1600,7 +1600,7 @@ sub main()
 outlives its statement
 ```
 
-```rig pending
+```rig
 fun names() -> List[String]
   v: List[String] = List()
   !v.push(String("ada"))
