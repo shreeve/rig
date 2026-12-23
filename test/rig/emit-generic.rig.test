@@ -659,3 +659,127 @@ test "match on an element of an array a generic view holds", "0 1"
   a = [Opt.some(v: 1), Opt[Int].nothing]
   b = [Opt.some(v: 1), Opt[Int].some(v: 2)]
   print(f(?W(a: ?a)), f(?W(a: ?b)))
+
+test "generic plain asked by a method an API reaches", '''
+  1 2 1 2
+  1 2 1 2
+  1 2 2 2
+  1 2
+'''
+  # The witness of a generic type's conformance, an addition's, and the
+  # default one takes each get the bits their bodies test.
+  api Go
+    fun run(?@) -> Int
+
+  api Df
+    fun both(?@) -> Int
+      if $plain(Self)
+        return 1
+      2
+
+  obj Box[T]: Go + Df
+    b: T
+
+    fun run(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  add List[T]: Go + Df
+    fun run(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+  fun go[X: Go](x: ?X) -> Int
+    x.run()
+
+  fun held(x: ?{Go}) -> Int
+    x.run()
+
+  fun df[X: Df](x: ?X) -> Int
+    x.both()
+
+  fun far[V](v: V) -> Int
+    z = Box(b: <v)
+    go(?z)
+
+  sub main()
+    n = Box(b: 1)
+    s = Box(b: String("a string long enough to live on the heap"))
+    print(go(?n), go(?s), held(?n), held(?s))
+    xs = List([1])
+    ys: List[String] = List()
+    !ys.push(String("a string long enough to live on the heap"))
+    print(go(?xs), go(?ys), Go.run(xs), Go.run(ys))
+    print(df(?n), df(?s), df(?xs), df(?ys))
+    print(far(1), far(String("a string long enough to live on the heap")))
+
+test "generic plain asked by two APIs of one addition, and of an associated type", '''
+  1 2 1 2
+  1 2
+'''
+  # The second API's witness names the first's methods, with its bits.
+  api Go
+    fun run(?@) -> Int
+
+  api Hi
+    fun hi(?@) -> Int
+
+  api Src
+    type Item
+
+    fun one(!@) -> Self.Item from @
+    fun kind(?@) -> Int
+      if $plain(Self.Item)
+        return 1
+      2
+
+  add List[T]: Hi + Go
+    fun hi(?@) -> Int
+      if $plain(T)
+        return 1
+      2
+
+    fun run(?@) -> Int
+      @hi()
+
+  fun hi[X: Hi](x: ?X) -> Int
+    x.hi()
+
+  fun go[X: Go](x: ?X) -> Int
+    x.run()
+
+  obj Rep[T: Clone]: Src
+    v: T
+
+    fun one(!@) -> T from @
+      +@v
+
+  fun kind[X: Src](x: ?X) -> Int
+    x.kind()
+
+  sub main()
+    xs = List([1])
+    ys: List[String] = List()
+    print(hi(?xs), hi(?ys), go(?xs), go(?ys))
+    p = Rep(v: 1)
+    q = Rep(v: String("a string long enough to live on the heap"))
+    print(kind(?p), kind(?q))
+
+fail "generic plain a default cannot be told of a type's owner", "`Tag[String]` cannot take the default `both`: `$plain` there depends on more than whether `T` is plain, so the type cannot pass the answer on", errors: 1
+  api Df
+    fun both(?@) -> Int
+      if $plain(Self)
+        return 1
+      2
+
+  obj Tag[T]: Df
+    n: Int
+
+  fun df[X: Df](x: ?X) -> Int
+    x.both()
+
+  sub main()
+    t = Tag[String](n: 1)
+    print(df(?t))

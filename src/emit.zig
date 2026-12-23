@@ -1852,19 +1852,14 @@ pub const Emitter = struct {
                 const args = try self.facts.layout(.conformanceArgs, .{ self.arena.allocator(), c.ty });
                 if (args.len == 0) return self.unsupported(.nil, "a generic type's witness for another type");
                 try self.w.writeAll("(");
-                try self.writeArgsWithWitnesses(args, c.args);
+                try self.writeArgsWithBits(args, c.args, self.facts.witnessBits(c.module_id, c.index, c.ty));
                 try self.w.writeAll(")");
             },
         }
     }
 
-    /// Type arguments `args`, each followed by the witnesses `ws` give it.
-    fn writeArgsWithWitnesses(self: *Emitter, args: []const TypeId, ws: []const facts.ArgWitness) Error!void {
-        return self.writeArgsWithBits(args, ws, &.{});
-    }
-
-    /// `writeArgsWithWitnesses`, each argument's witnesses followed by
-    /// the bits `bits` passes after it.
+    /// Type arguments `args`, each followed by the witnesses `ws` give it
+    /// and the bits `bits` passes after it.
     fn writeArgsWithBits(self: *Emitter, args: []const TypeId, ws: []const facts.ArgWitness, bits: []const facts.PlainArg) Error!void {
         for (args, 0..) |arg, i| {
             if (i > 0) try self.w.writeAll(", ");
@@ -1970,6 +1965,10 @@ pub const Emitter = struct {
                         if (i > 0) try self.w.writeAll(", ");
                         try self.w.print("{f}", .{ident(self.facts.symbols.items[p].name)});
                         for (self.facts.symbols.items[p].user_apis) |api| try self.w.print(", {s}", .{try self.witnessParamName(p, api)});
+                        for (try self.plainBitParams(p)) |b| {
+                            try self.w.writeAll(", ");
+                            try self.writePlainBitName(b);
+                        }
                     }
                     try self.w.writeAll(")");
                 }
@@ -1985,7 +1984,9 @@ pub const Emitter = struct {
                 const api_sym = self.facts.layout(.apiSymbol, api) orelse return self.unsupported(.nil, "a default of an unknown API");
                 try self.w.print("__rig_defaults_{s}(", .{api_sym.name});
                 try self.emitTypeTy(conf.ty);
-                try self.w.print(", @This()).{f};\n", .{ident(m.name)});
+                try self.w.writeAll(", @This()");
+                try self.writePlainArgs(self.facts.defaultBits(index, api), 0);
+                try self.w.print(").{f};\n", .{ident(m.name)});
             },
         };
         try self.w.writeAll(if (params.len > 0) "    };\n}\n" else "};\n");

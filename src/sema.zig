@@ -4186,6 +4186,55 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
     }
     var it = ctx.facts.generic_calls.valueIterator();
     while (it.next()) |call| call.plain = try plainArgs(ctx, call.params, call.type_args);
+    i = 0;
+    while (i < ctx.witness_bits.count()) : (i += 1) {
+        const w = ctx.witness_bits.keys()[i];
+        const params = try conformanceParams(ctx, w.module_id, w.index);
+        const bits = try plainArgs(ctx, params, try conformanceArgs(ctx, ctx.arena.allocator(), w.ty));
+        ctx.witness_bits.values()[i] = bits;
+    }
+    for (ctx.conformances.items, 0..) |conf, c| for (conf.members) |m| switch (m.from) {
+        .default => |api| {
+            const bits = try defaultBits(ctx, conf, api);
+            if (bits.len > 0) try ctx.default_bits.put(ctx.allocator, .{ .index = @intCast(c), .api = api }, bits);
+        },
+        .own, .added => {},
+    };
+}
+
+/// A conformance's witness as a body names it: conformance `index` of
+/// module `module_id`, for `ty`, a type of this module.
+pub const WitnessKey = struct { module_id: u32, index: u32, ty: TypeId };
+
+/// The defaults of `api` that conformance `index` of this module takes.
+pub const DefaultsKey = struct { index: u32, api: ApiRef };
+
+/// The type parameters the witness of conformance `index` of module
+/// `module_id` takes: an addition's own, or the generic type's.
+fn conformanceParams(ctx: *SemContext, module_id: u32, index: u32) std.mem.Allocator.Error![]const SymbolRef {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return &.{};
+    if (found.conf.kind != .add) return switch (found.home.types.get(found.conf.ty)) {
+        .parameterized_nominal => |pn| paramRefs(found.home, pn.sym),
+        else => &.{},
+    };
+    const out = try ctx.arena.allocator().alloc(SymbolRef, found.conf.params.len);
+    for (found.conf.params, out) |p, *r| r.* = found.home.ref(p);
+    return out;
+}
+
+/// The bits the defaults of `api` take after `Self`, as the witness of
+/// this module's conformance `conf` passes them: of its type, and of
+/// what it gives each associated type.
+fn defaultBits(ctx: *SemContext, conf: Conformance, api: ApiRef) std.mem.Allocator.Error![]const PlainArg {
+    const self = apiSelf(ctx, api) orelse return &.{};
+    return plainArgs(ctx, &.{self}, &.{conf.ty});
+}
+
+/// The `Self` of `api`, over which its defaults are written.
+fn apiSelf(ctx: *SemContext, api: ApiRef) ?SymbolRef {
+    const home = apiContext(ctx, api) orelse return null;
+    const params = (apiSymbol(ctx, api) orelse return null).type_params orelse return null;
+    return if (params.len == 0) null else home.ref(params[0]);
 }
 
 /// Record whether each instance's arguments are plain data, and their
@@ -4396,6 +4445,20 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
         for (ctx.generic_fn_uses.items) |use| {
             changed = (try passPlainBits(ctx, use.ownParams(), use.ownArgs(), &leaves)) or changed;
         }
+        // A witness takes the bits of its conformance's parameters, and
+        // passes those of its type to the defaults it takes.
+        i = 0;
+        while (i < ctx.witness_bits.count()) : (i += 1) {
+            const w = ctx.witness_bits.keys()[i];
+            if (!ctx.typeInfo(w.ty).has_type_var) continue;
+            changed = (try passPlainBits(ctx, try conformanceParams(ctx, w.module_id, w.index), try conformanceArgs(ctx, ctx.arena.allocator(), w.ty), &leaves)) or changed;
+        }
+        for (ctx.conformances.items) |conf| for (conf.members) |m| switch (m.from) {
+            .default => |api| if (apiSelf(ctx, api)) |self| {
+                changed = (try passPlainBits(ctx, &.{self}, &.{conf.ty}, &leaves)) or changed;
+            },
+            .own, .added => {},
+        };
         if (!changed) break;
     }
 }
@@ -4444,6 +4507,32 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
         if (bit == try isPlain(ctx, all.args[i])) continue;
         const leaf = if (owner) |o| ctx.symbols.items[o].name else "its type parameters";
         try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether `{s}` is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), try formatType(ctx, generic_all.args[i]), leaf });
+        return false;
+    }
+    return true;
+}
+
+/// `plainBitsAgree` of the bits conformance `index` of module `module_id`
+/// passes to a default of `api` at `recv`, a known type: what it makes of
+/// its own bits, which must be the `$plain` of `recv`, and of what `recv`
+/// gives each associated type.
+fn defaultBitsAgree(ctx: *SemContext, module_id: u32, index: u32, api: ApiRef, recv: TypeId, method: []const u8, site: u32) std.mem.Allocator.Error!bool {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return true;
+    const self = apiSelf(ctx, api) orelse return true;
+    const bits = if (found.home == @as(*const SemContext, ctx)) try defaultBits(ctx, found.conf, api) else found.home.default_bits.get(.{ .index = index, .api = api }) orelse return true;
+    const params = try conformanceParams(ctx, module_id, index);
+    const args = try conformanceArgs(ctx, ctx.arena.allocator(), recv);
+    for (bits, try plainArgs(ctx, &.{self}, &.{recv})) |bit, real| {
+        const leaves = switch (bit.bit) {
+            .known => continue,
+            .leaves => |l| l,
+        };
+        const owner = for (leaves) |l| {
+            if (!try paramPlain(ctx, found.home.ref(l), params, args)) break l;
+        } else continue;
+        if (real.bit == .known and !real.bit.known) continue;
+        const leaf = found.home.symbols.items[owner].name;
+        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether `{s}` is plain, so the type cannot pass the answer on", .{ try formatType(ctx, recv), method, leaf });
         return false;
     }
     return true;
@@ -5054,6 +5143,12 @@ pub const SemContext = struct {
     /// The bits each generic type's instance passes after its arguments
     /// (`recordPlainFacts`), for emit.
     type_plain_bits: FastMap(TypeId, []const PlainArg) = .empty,
+    /// The bits the witness of each generic conformance this module names
+    /// takes after its arguments (`recordPlainFacts`), for emit.
+    witness_bits: fastmap.OrderedMap(WitnessKey, []const PlainArg) = .empty,
+    /// The bits each of this module's conformances passes to the defaults
+    /// it takes (`recordPlainFacts`), for emit.
+    default_bits: FastMap(DefaultsKey, []const PlainArg) = .empty,
     /// What `$plain` of each tested type gives (`recordPlainFacts`).
     plain_test_bits: FastMap(TypeId, PlainBit) = .empty,
     /// For each entry of `generic_uses`, the parameters narrowed where it
@@ -5371,6 +5466,8 @@ pub const SemContext = struct {
         self.plain_answers.deinit(self.allocator);
         self.plain_items.deinit(self.allocator);
         self.type_plain_bits.deinit(self.allocator);
+        self.witness_bits.deinit(self.allocator);
+        self.default_bits.deinit(self.allocator);
         self.plain_test_bits.deinit(self.allocator);
         self.generic_uses_guard.deinit(self.allocator);
         self.generic_fn_uses_guard.deinit(self.allocator);
@@ -8747,6 +8844,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
             continue;
         }
         if (ctx.typeInfo(r.recv).has_type_var or argsHaveTypeVar(ctx, args)) continue;
+        if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, try formatType(ctx, r.recv))) return;
         r.args = args;
         r.site = item.site;
         r.via = item.root;
@@ -8847,6 +8945,9 @@ fn implReach(ctx: *SemContext, call: ApiCall, site: u32, via: ?InstanceRoot, mod
             fn_ty = ctx.types.get(ty).function;
             const home_self = (sym.type_params orelse return implLost(ctx, call, site, "its API has no `Self`"))[0];
             outer = .{ .params = try a.dupe(SymbolRef, &.{home.ref(home_self)}), .args = try a.dupe(TypeId, &.{call.recv}) };
+            if (ctx.uses_plain_bits and mode != .over_params and !ctx.typeInfo(call.recv).has_type_var) {
+                if (!try defaultBitsAgree(ctx, w.module_id, w.index, ref, call.recv, call.method, site)) return null;
+            }
             fun = .{ .module = ref.module_id, .pos = f.decl_pos };
         },
     }
@@ -12404,6 +12505,7 @@ pub fn witnessFor(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.Allocator.E
                 else => &.{},
             };
             const arg_ws = (try argWitnesses(ctx, found.home, params, args)) orelse return null;
+            if (params.len > 0) _ = try ctx.witness_bits.getOrPutValue(ctx.allocator, .{ .module_id = c.module_id, .index = c.index, .ty = ty }, &.{});
             return .{ .conformance = .{ .module_id = c.module_id, .index = c.index, .ty = ty, .args = arg_ws } };
         },
     }

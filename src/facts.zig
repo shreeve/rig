@@ -425,6 +425,16 @@ pub const Facts = struct {
     pub fn typePlainBits(f: Facts, ty: TypeId) []const PlainArg {
         return f.c().type_plain_bits.get(ty) orelse &.{};
     }
+    /// The bits the witness of conformance `index` of module `module_id`
+    /// takes after its arguments, for `ty` (`sema.recordPlainFacts`).
+    pub fn witnessBits(f: Facts, module_id: u32, index: u32, ty: TypeId) []const PlainArg {
+        return f.c().witness_bits.get(.{ .module_id = module_id, .index = index, .ty = ty }) orelse &.{};
+    }
+    /// The bits conformance `index` of this module passes to the defaults
+    /// of `api` (`sema.recordPlainFacts`).
+    pub fn defaultBits(f: Facts, index: u32, api: ApiRef) []const PlainArg {
+        return f.c().default_bits.get(.{ .index = index, .api = api }) orelse &.{};
+    }
     /// The type parameters of generic body `root`, where some instance may
     /// break a rule (`SemContext.asked_bodies`); null for any other body.
     pub fn askedParams(f: Facts, root: Sexp) ?[]const SymbolId {

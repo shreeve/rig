@@ -28,6 +28,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- A generic type's method that asks `$plain(T)` can be called through an API: under a bound, as `Go.run(x)`, and on an API object. So can an addition's method that asks it, and an API's default that asks it of `Self` or of an associated type. `rig check` accepted such a program, and Zig then stopped the build ("expected 3 argument(s), found 2").
 - The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
 
 ## Unreleased
