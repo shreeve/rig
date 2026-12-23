@@ -74,7 +74,7 @@ journey](docs/learn/01-sigils.md) teaches them.
 ## Status
 
 Rig is young, and its language still changes. The latest release is
-`v0.7.9` ([its summary](docs/releases/v0.7.9.md)); the
+`v0.7.10` ([its summary](docs/releases/v0.7.10.md)); the
 [safety advisories](docs/advisories/) name the releases to leave. `^T`, `List`,
 `String`, and `obj` are the spellings since 0.3 of `Box`, `Vec`, `Text`,
 and `struct`, which `v0.2.9` used;
