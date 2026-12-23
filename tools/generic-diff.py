@@ -21,7 +21,9 @@ parameter written as an instance that holds a read view (INSTANCES):
 `?String` where `T` copies (a `Copy` bound) and stands alone, else an
 object holding one, copying as `T` does: so a view or an optional of
 `T` the declaration writes (`?T`, `!T`, `T?`) means one of a value that
-holds a view, never `??String`. `Int` for an `Owned` bound, an error
+holds a view, never `??String`. Where a bound asks for more than they
+give (`T: Shape`), an object of the file that provides that API and
+holds a read view (`providers`). `Int` for an `Owned` bound, an error
 set of its own for an `Int!E`. Value parameters (`n: Int`) are kept.
 Both are checked, each with a canary, a use after drop the ownership
 checker always refuses, which shows it ran (a program with a type error
@@ -120,10 +122,23 @@ def split_top(s):
     return [p.strip() for p in out if p.strip()]
 
 
-def concrete(lines, start, plan):
+def providers(lines):
+    """API: the first plain object of the file that names it and has a
+    field that is a read view: the instance of a parameter it bounds."""
+    out = {}
+    for i, line in enumerate(lines):
+        m = OBJ_OF.match(line)
+        if m and any(VIEW_FIELD.match(x) for x in lines[i + 1:block(lines, i)]):
+            for api in m.group(2).split("+"):
+                out.setdefault(api.strip(), m.group(1))
+    return out
+
+
+def concrete(lines, start, plan, given={}):
     """The copy of the generic declaration at lines[start], each type
-    parameter written as `plan` gives it (INSTANCES), its value
-    parameters (`n: Int`) kept; None for a parameter it cannot read."""
+    parameter written as `given` gives for an API that bounds it, else
+    as `plan` does (INSTANCES), its value parameters (`n: Int`) kept;
+    None for a parameter it cannot read."""
     head = lines[start]
     m = DECL.match(head)
     name = m.group(3)
@@ -153,7 +168,10 @@ def concrete(lines, start, plan):
             continue
         held = bool(re.search(r"[?!*]%s\b|\b%s\?" % (pname, pname), text))
         copies = bool(re.search(r"\bCopy\b", bounds))
-        subst[pname] = "Int" if re.search(r"\bOwned\b", bounds) else plan[(copies, held)]
+        api = next((b.strip() for b in bounds.split("+") if b.strip() in given), None)
+        # An API built on `Owned` gives it (`api Job: Owned`).
+        owned = {"Owned"} | {a.group(1) for a in map(API.match, lines) if a and re.search(r"\bOwned\b", a.group(2) or "")}
+        subst[pname] = "Int" if any(b.strip() in owned for b in bounds.split("+")) else given[api] if api else plan[(copies, held)]
     copy_name = name + "__S"
     brackets = "[%s]" % ", ".join(kept) if kept else ""
     body = [head[:m.start(3)] + copy_name + brackets + head[close_at:]] + lines[start + 1:end]
@@ -192,6 +210,7 @@ HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
 
 API = re.compile(r"^(?:pub )?api (\w+)(?:\s*:\s*(.+))?$")
 OBJ_OF = re.compile(r"^(?:pub )?obj (\w+): (.+)$")
+VIEW_FIELD = re.compile(r"^  (?:pub )?\w+: \?\w")
 MEMBER = re.compile(r"^  ((?:pub |inline )*(?:sub|fun) )(\w+)\((.*)$")
 RETURNS = re.compile(r"->\s*(.+?)(?:\s+from\b.*)?$")
 
@@ -321,8 +340,8 @@ def wrapper(head, callee, new_name, inst=None, moves=()):
             break
     params, args, recv = [], [], None
     for p in split_top(head[i + 1:j]):
-        if p in ("@", "!@") and inst:
-            recv = p[:-1]
+        if p in ("@", "?@", "!@") and inst:
+            recv = p[:-1].strip("?")
             params.append("o: %s%s" % ("!" if recv else "?", inst))
             continue
         pname, _, ty = p.partition(":")
@@ -331,13 +350,15 @@ def wrapper(head, callee, new_name, inst=None, moves=()):
             return None
         params.append(p)
         args.append(("!" if ty.startswith("!") else "<" if pname in moves else "") + pname)
-    if inst and recv is None:
-        return None
     rest = head[j + 1:]
+    if inst:
+        params = [re.sub(r"\bSelf\b", inst, p) for p in params]
+        rest = re.sub(r"\bSelf\b", inst, rest)
     call = callee + "(" + ", ".join(args) + ")"
     if inst:
         rest = re.sub(r"\b\w+__S\b", inst, rest).replace("@", "o")
-        call = recv + "o." + call
+        # A method with no self is called through the type.
+        call = (inst if recv is None else recv + "o") + "." + call
     if rest.startswith("!"):
         call += "!"
     return [m.group(1) + new_name + "(" + ", ".join(params) + ")" + rest, "  " + call]
@@ -429,22 +450,39 @@ def judge(rig, path, case, base):
     if not any(DECL.match(line) for line in lines):
         return ("flag", held) if held else (("refused" if refused else "accepted"), [])
     why = []
-    for k, plan in enumerate(INSTANCES):
-        copies = [c for c in (concrete(lines, i, plan) for i, line in enumerate(lines) if DECL.match(line)) if c]
-        if not copies:
-            return "params", []
-        out = lines + [""]
-        ranges = []
-        for c in copies:
-            ranges.append((len(out) + 1, len(out) + len(c["body"])))
-            out += c["body"] + [""]
-        cerrs, all_errs = checked(rig, ws, out, TAIL)
-        if cerrs is None:
-            why.append("instance %d: %s" % (k + 1, "; ".join("%d: %s" % e for e in all_errs[:1])))
-            owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
-            continue
-        v, flagged = verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL)
-        return ("flag", sorted(flagged + held)) if held else (v, flagged)
+    given = providers(lines)
+    owned = False
+    plans = [(p, {}) for p in INSTANCES] + ([(INSTANCES[0], given)] if given else [])
+    decls = [i for i, line in enumerate(lines) if DECL.match(line)]
+    # Where no plan types every copy, each declaration is judged alone.
+    found = []
+    for at in [decls] + ([[i] for i in decls] if len(decls) > 1 else []):
+        for k, (plan, own) in enumerate(plans):
+            copies = [c for c in (concrete(lines, i, plan, own) for i in at) if c]
+            if not copies:
+                if at is decls:
+                    return "params", []
+                break
+            out = lines + [""]
+            ranges = []
+            for c in copies:
+                ranges.append((len(out) + 1, len(out) + len(c["body"])))
+                out += c["body"] + [""]
+            cerrs, all_errs = checked(rig, ws, out, TAIL)
+            if cerrs is None:
+                if at is decls:
+                    why.append("instance %d: %s" % (k + 1, "; ".join("%d: %s" % e for e in all_errs[:1])))
+                    owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
+                continue
+            found.append(verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL))
+            break
+        if at is decls and found:
+            break
+    if found:
+        flagged = sorted(held + [f for v, fl in found if v == "flag" for f in fl])
+        if flagged:
+            return "flag", flagged
+        return next((v for v in ("deferred", "refused") if any(v == f[0] for f in found)), "accepted"), []
     if held:
         return "flag", held
     # A type argument the program's own use bounds to hold no view

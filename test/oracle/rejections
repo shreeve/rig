@@ -6794,3 +6794,9 @@ test/reject/probes/seam3-review1-d04_gen_struct_closure.rig mk
 test/reject/probes/seam3-review1-d08_gen_opt_closure.rig mk
 test/reject/probes/seam3-review1-e12_gen_vec_cell_string_base.rig keep
 test/reject/probes/seam3-review1-j02_gen_cell_set_vec.rig stash
+test/reject/ownership/cell_stores_a_view_through_another_module's_alias main
+test/reject/ownership/closure_stores_a_view_of_its_capture_in_it_by_a_method.rig S.stores
+test/reject/ownership/closure_stores_a_view_of_its_capture_in_it_by_a_method.rig param
+test/reject/ownership/closure_stores_a_view_of_its_capture_in_it_by_a_method.rig main
+test/reject/ownership/closure_stores_a_view_of_its_capture_in_it,_whatever_it_captures.rig main
+test/reject/ownership/a_place_stores_a_view_of_itself,_with_no_closure.rig main
