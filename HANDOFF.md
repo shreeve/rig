@@ -89,7 +89,7 @@ previous agents' private notes: what was decided is in this repository.
   #1578).
 - **Trig** moves onto the release commit by its pin PR
   ([release.md](docs/internals/process/release.md) section 5); before
-  it, Trig was pinned to v0.7.8's 962e94614. Its one g25 body
+  it, Trig was pinned to v0.7.9's b3e565374. Its one g25 body
   (`breadth_first_search_parallel_ex`) already names `neighbors` in its
   `keeps`.
 - **A second AI reviewer, OpenCode,** reads the owner's checkout and
@@ -102,7 +102,7 @@ previous agents' private notes: what was decided is in this repository.
 
 ## Open branches
 
-Every branch but the four of 0.7.11 is pushed to GitHub. The release cleanup
+Every branch but the nine of 0.7.11 is pushed to GitHub. The release cleanup
 ([release.md](docs/internals/process/release.md) section 6) deletes the
 merged ones. What is left:
 
@@ -112,6 +112,11 @@ merged ones. What is left:
 | `one-name` | none | APIs that share a name, for 0.7.11. |
 | `order-fixes` | none | No answer depends on where a type is declared, for 0.7.11. |
 | `audit-stops` | none | The compiler stops where it has not established an answer, for 0.7.11. Unfinished. |
+| `cell-swap` | none | `compare_swap`, `add`, and `sub` on a `Cell[T]` in a generic body are asked at each instance, for 0.7.11. |
+| `failing-task` | none | A task that can fail, given to a generic body as a plain `T`, keeps its error, for 0.7.11. |
+| `join-operands` | none | An operand that branches, `(a if c else b) + b`, builds in a generic body with `T: Copy`, for 0.7.11. |
+| `loop-index-advice` | none | The advice for a `?` on a List that a loop's header makes keeps the loop's index, `for i, x in names()`, for 0.7.11. |
+| `other-module-names` | none | A wrong call through another module's generic type no longer crashes `rig check`, for 0.7.11. |
 | `debug-trial` | none | The everyday core with a Debug `rig`; parked until it is timed and the owner decides. |
 | `fast-gate` | none | A cached core gate. Not proven yet; adopting it is the owner's call. |
 
@@ -121,10 +126,11 @@ merged ones. What is left:
 0.8.0, the standard library only, follows it. A memory-safety hole goes
 before every item below, with an advisory.
 
-1. **The four branches of 0.7.11** above: finish, review, and land each.
+1. **The nine branches of 0.7.11** above: finish, review, and land each.
 2. **0.7.11's known faults:** a type of an API built on two APIs that share an
-   associated type's name does not build, and a constant that calls another
-   module's compile-time function can crash the compiler
+   associated type's name does not build, one that names an API and then one
+   built on it may not, and a constant that calls another module's
+   compile-time function can crash the compiler
    ([known limits](docs/releases/v0.7.10.md#known-limits)).
 3. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.
@@ -156,9 +162,9 @@ git fetch --tags origin
 git ls-remote --heads origin           # main, plus the open branches above
 git worktree list                      # the main checkout, plus this one
 gh pr list                             # the PRs above
-git describe --tags origin/main        # v0.7.9-N-g... (v0.7.9 on the tag)
-git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.9 are merges of their release commits
-ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.9"
+git describe --tags origin/main        # v0.7.10-N-g... (v0.7.10 on the tag)
+git rev-parse 'v0.7.4^{commit}'        # 9624b1b38...; v0.7.5 to v0.7.10 are merges of their release commits
+ripsaw run -l rig:build -t 30m -- zig build && bin/rig --version   # prints "rig 0.7.10"
 swarm test/rig.rip -q                  # the core suite on the Mac, RIG_UNIT_LAUNCHER unset: green
 # optional, only while burst is up (the lead starts it: setup.md section 5, machines.md "burst"):
 ssh burst bash -s "$(git rev-parse origin/main)" < tools/burst-core   # the core suite on burst, GREEN
