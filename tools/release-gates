@@ -180,6 +180,7 @@ start() {
   cp "$t/others" "$t/s/others"; echo "$inputs" >"$t/s/inputs"
   for h in $todo; do
     { printf '%s=%q\n' HOST "$h"; for v in SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE_SHA TRIG_SHA; do printf '%s=%q\n' "$v" "${!v}"; done
+      for v in RIG_VIEWS_MAX RIG_PROJ_MAX; do [ -z "${!v:-}" ] || printf 'export %s=%q\n' "$v" "${!v}"; done
       echo 'BASE=$BASE_SHA'; echo 'export D HOST SHA BRANCH PIN PIN_BRANCH PIN_SHA BASE TRIG_SHA'
       [ -z "$private" ] || printf '%s\n' "$REDIRECT"; } >"$t/s/env"
     rm -rf -- "${t:?}/s/trig" "${t:?}/s/loc"
@@ -242,7 +243,7 @@ verdict() {
 
 CLEAN_burst='
 d=$HOME/cpuq/worktrees
-for p in "$d/rg-proj-$2" "$d/rg-ruleoff-$2"; do if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi; done
+for p in "$d/rg-proj-$2" "$d/rg-ruleoff-$2" "$HOME/cpuq/caches/release-$2"; do if [ -d "$p" ]; then rm -rf -- "${p:?}"; fi; done
 ls "$d"'
 CLEAN_pup='
 w=$HOME/$1/pin-${2:0:9}
