@@ -33,4 +33,11 @@ printf 'p.rig twice prod-rejects ref-gap `once`\np.rig main prod-rejects ref-gap
 out=$("$ORACLE" --allow gone p.rig 2>&1); rc=$?
 expect_rc $rc 1 "a gone difference"
 expect_has "$out" "FIXED p.rig main" "a gone difference"
+
+# Listed as one of the stricter rules of SPEC "Generic bodies", with no
+# call of that rule in the function or a body it reaches: the run fails.
+printf 'p.rig twice prod-rejects result `once`\n' >rule
+out=$("$ORACLE" --allow rule p.rig 2>&1); rc=$?
+expect_rc $rc 1 "a difference listed under a rule it has no call of"
+expect_has "$out" 'FAIL p.rig twice: listed as stricter by `result`' "a difference listed under a rule it has no call of"
 exit 0

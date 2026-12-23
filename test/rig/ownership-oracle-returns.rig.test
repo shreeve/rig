@@ -1158,7 +1158,7 @@ test "oracle return beside a local the by-value parameter moved into, at a view 
   # oracle: pick accept
   # oracle: pick_viewed accept
   # oracle: clobber accept
-  # oracle: show unknown
+  # oracle: show accept
   # oracle: main accept
   enum Opt[T]
     some(v: T)
