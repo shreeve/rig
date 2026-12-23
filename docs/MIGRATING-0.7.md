@@ -720,6 +720,95 @@ Write what the error gives, and `print(s)` runs the method, so what the
 program prints changes to what the method says. The bound is then the
 whole type's: a `Stack` of a type that cannot be printed is rejected.
 Where the program needs one, rename the method and call it by its name.
+## A view is tracked in generic code, calls, and closures (0.7.9)
+
+Each kind of program below could read memory that was no longer valid
+([advisory](advisories/2026-12-23-generic-and-called.md)), and is now an error.
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| in `go[T: Keeps](x: T)`: `s = text()`, then `!h.a.keep(?s)` with `h.a` a `T`, used at a type that holds a view | store it before the call, `!x.keep(?s)`, then `go(<x)`; or let the type own its text, `v: String` |
+| `Hold[M](it: ?m.make())` returned from the function that declares `m` | declare `m` where the value is used, or give `M` an `Item` that owns |
+| `Cell[?String].set(!c, ?s)` | a `Cell[String]`, and `!c.set(+s)` |
+| `Map[String, W].update(!m, \|k, w\| w.v = k)`, with `v: ?String` | `v: String`, and `!m.update(\|k, w\| w.v = String(k))` |
+| `f = \|!p\| !p.slot.put(?p.text)` | let the field own its text: `v: String`, and `@v = String(v)` in `put` |
+| in `enum E[X]`: `sub fill(?@, slot: !Slot, v: ?String)` with `!slot.put(v)` | `sub fill(?@, slot: !Slot, v: ?String) keeps v` |
+
+For a generic body, the error names the instance and the line:
+`` `go[S]` breaks a rule in the generic body, where `T = S` can hold a
+view ``. Three more ways out work where the first does not fit:
+
+- keep the view in a field of the holder's own, `!h.ss.push(?s)`, not in
+  the `T`;
+- write the types out, `fun go(x: S)`. The compiler then tracks each view,
+  and accepts the body where it is safe;
+- use the generic at a type that holds no view. Such an instance is
+  accepted as before.
+
+Having the caller pass the view, `go(<x, ?s)`, does not help.
+
+**Some safe programs are refused too,** where the compiler cannot see that
+they are safe. Each of these ran clean on 0.7.8:
+
+| Refused in 0.7.9 | Write |
+|---|---|
+| `m = Map[?String, G]()`, then `s = text()` and `!m.put(?s, <g)`, used at a `G` with a `drop` body that may read a view: "`s` is dropped before `m`" | `s` before `m` |
+| the same with an object of your own that has a field of type `T` beside a `List[?String]`, and `!h.ss.push(?s)` | `s` before `h` |
+| the same with an object that holds only views of its `T`, `vs: List[?T]`, and `!h.vs.push(?x)` | `x` before `h` |
+| a value read through a function on a local holder: `h = Ref(r: b)`, `w = get(?h)`, `!out.push(+w.v)` | read it from the parameter, `!out.push(+b.v)`, or from the holder's field, `w = h.r` |
+| a method that returns what a function in a field gives, `@f(p)`, and says only `from p` | `from @, p`, and `r = ?h.g(..)` at a call whose result is kept |
+
+The last is refused only at a `T` that can hold a view; with its types
+written out it always was.
+
+**Some safe generic methods are refused,** in `add List[T]: Go` and in an API's
+default. The check is too strict there, and we plan to fix it in 0.7.10. The
+same method on the object itself is accepted.
+
+| Refused in 0.7.9 | Write |
+|---|---|
+| in `add List[T]: Go`, `fun go[I: Iter](!@, u: !I)` that holds an item of `u` while it takes the next, `y = (!u).next()` and then `(!u).next()`: "cannot change `u` while a read view of it is still in use" | `[I: Iter, I.Item: Owned]`, in the API and in the method, where the items hold no view. For any items, put the body in a generic function, `fun two[I: Iter](u: !I)`, and call it, `two(!u)` |
+| the same in an API's default | the same bound, in the API, where the items hold no view. For any items, put the body in a generic function, or write the method on the object itself |
+| a default with a type parameter of its own, `fun go[U](?@, u: U)`, whose body keeps a view in, or holds past a change, a value of a generic type, as where it copies `Self`, `x = +@`, and lets a call keep a view in `x` | the body in a generic function that the default calls, `work(?@, <u)`; or the method on the object itself; or `Owned` among the APIs that the API builds on, `api Go: Keeps + Clone + Owned`, where the types hold no view (an addition then needs it too, `add List[T: Copy + Owned]: Go`). `Owned` on `U` helps only where the value has the type `U` |
+
+**A default that no code calls** can still refuse a type. That is so where it
+makes a `Table[Item, 10]` or `Table[Self, 10]` and the type in it has no default
+value: "`GivesH.ok` instantiates `Table[H, 10]`". Make that default a generic
+function, `sub table[G: Gives](g: !G)`, which is checked only where it is
+called. An API object, `g: ?{Gives} = ?x`, holds all the methods of its API, so
+it is refused where any of them cannot work at the type of `x`. Call the methods
+on `x` itself.
+
+**A method of an addition or a default is asked what its body needs of its
+type** where it is called directly, through a bound, through an API object, and
+through a function value or a closure. A call through an API object,
+`g: !{Gives} = !xs`, of a method that `add List[T]: Gives` adds is an error now
+where the call on the value itself, `!xs.give()`, always was. A default of an
+API is asked the same of its `Self` and its associated types. The error names
+the type and the line in the body. Use the generic at a type that fits, or
+state the need as a bound, so that the error comes where the type is given:
+`T: Num` where the body makes values from bytes, and `T: Owned` where a `T` may
+hold no view. `Owned` does not cover every need: a `*Cell[Int]` is `Owned`, and
+yet it cannot be frozen, since what it holds changes.
+
+## A method has its API's bounds on an associated type (0.7.9)
+
+A method that meets an API has the API's compile-time parameters, with the
+same bounds. The compiler now asks that of an associated type's bounds too:
+`` `P.go` bounds `U.Item` by `Copy`, but `Go` declares
+`go[U: Source](?@, u: !U) -> Int` ``. Without it, a call through the API could
+copy a value that cannot be copied
+([advisory](advisories/2026-12-23-generic-and-called.md)).
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| the API has `go[U: Source]`, the method `go[U: Source, U.Item: Copy]`, and the body copies an item | `U.Item: Copy` in the API, in every method that meets it, and in each generic function that calls it: `fun run[X: Go, U: Source, U.Item: Copy](x: ?X, u: !U) -> Int` |
+| the same, and the body copies none | `go[U: Source]` in the method |
+| the API has `go[U: Source, U.Item: Copy]`, the method `go[U: Source]` | the API's brackets in the method |
+
+Such a program is refused also where it is safe, because each type it is used
+with meets the bound. The order of the bounds does not matter, nor does the
+parameter's name.
 
 ## C data needs `raw` (0.7.9)
 
@@ -742,6 +831,18 @@ sub main()
 ```output
 1
 ```
+
+Inside `raw` too, a view of C data is only a call's argument or self, where
+the call keeps no view of it and gives none back: `inc(!optind)` is accepted.
+A view in a name, in a value, returned, or given to a task is an error now.
+Copy the value and view the copy; to change C's value, do it in `raw`, with
+`optind += 1` or `swap`:
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| `v = ?optind` | `v = optind` |
+| `!xs.push(?optind)` | `n = optind`, then `!xs.push(?n)` |
+| `fun index() -> !I32` that returns `!optind` | `sub set_index(n: I32)` that does `_ = swap(!optind, n)` in `raw` |
 
 ## What a temporary views lasts until its `drop` body runs (0.7.8)
 
@@ -898,3 +999,29 @@ so where that is what the program means, write a List's chain over a
 slice, `xs[..].sum()`, or rename the API's method. An addition's `eq`,
 `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
 or `Print` fixes is an error too: rename the API's method.
+
+So is a type that takes such a method as an API's default: `==` and
+`print` never called it. Name the built-in API on the type's header and
+write the method there, and `==` calls it:
+
+```rig reject
+api Named
+  fun name(?@) -> Int
+
+  fun eq(?@, other: ?Self) -> Bool
+    @name() == other.name()
+
+obj P: Named
+  id: Int
+  seen: Int
+
+  fun name(?@) -> Int
+    @id
+
+sub main()
+  print(P(id: 1, seen: 0) == P(id: 1, seen: 5))
+```
+
+```error
+`P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
+```

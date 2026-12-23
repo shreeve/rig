@@ -1476,7 +1476,7 @@ fail "a `?loop` carrying a view of a header's temporary, kept past the `for`", "
   called fun f(v: Int) -> Int
     z = mkL(-1)
     k = ?z
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = ?loop
         break x
     w = [mkL(70), mkL(71), mkL(72), mkL(73)]
@@ -1506,7 +1506,7 @@ test "a `+loop` cloning a view of a header's temporary, kept past the `for`", "7
 
   called fun f(v: Int) -> Int
     k = mkL(-1)
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       k = +loop
         break x
     w = [mkL(70), mkL(71), mkL(72), mkL(73)]
@@ -1534,7 +1534,7 @@ test "a `?loop` carrying a view of a header's temporary, used inside the `for`",
 
   called fun f(v: Int) -> Int
     t = 0
-    for x in ?mk(v).arr
+    for x in mk(v).arr
       j = ?loop
         break x
       t += j.h

@@ -303,6 +303,78 @@ fail "deferred code left early", "57:17: `s` is dropped before `h`, whose `drop`
     print(propagate_drop(1) catch -1)
     task_break(1)
 
+fail "deferred code reads a later name with nothing to drop", "9:11: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "17:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "24:15: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "32:11: deferred code reads `t` through `h`, but `t` is declared after the `defer` and dropped before it runs", errors: 4
+  # `x` holds numbers, which nothing drops, so the message names only
+  # what to do; `t` is a String, which ends before the `defer` runs.
+  obj H
+    v: ?Int
+
+  sub number(y: Int)
+    h = ?y
+    defer
+      print(h)
+    x = 7
+    h = ?x
+    print(h)
+
+  sub element(y: Int)
+    h = ?y
+    defer
+      print("last", h)
+    x = [7, 8]
+    h = ?x[1]
+    print(h)
+
+  sub field(y: Int)
+    h = H(v: ?y)
+    defer print(h.v)
+    x = 7
+    h.v = ?x
+    print(h.v)
+
+  sub text(y: ?String)
+    h = y
+    defer
+      print(h)
+    t = String("abc")
+    h = ?t
+    print(h)
+
+  sub main()
+    number(1)
+    element(1)
+    field(1)
+    text("a")
+
+test "deferred code reads what is declared before it", '''
+  7
+  7
+  7
+  7
+'''
+  # Declared before the `defer`, `x` is read through the view. A name
+  # that holds a copy (`c`) views nothing, so the deferred code reads
+  # what it was last given.
+  sub number(y: Int)
+    h = ?y
+    x = 7
+    defer
+      print(h)
+    h = ?x
+    print(h)
+
+  sub copy(y: Int)
+    c = y
+    defer
+      print(c)
+    x = 7
+    c = x
+    print(c)
+
+  sub main()
+    number(1)
+    copy(1)
+
 fail "deferred code replaces a holder", "56:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "64:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "71:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "79:12: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "90:5: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "99:7: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "101:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "108:7: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "110:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "115:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "124:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "134:13: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "142:9: deferred code reads `s` through `b`, but `s` is declared after the `defer` and dropped before it runs", "144:15: `s` is dropped before `b`, whose `drop` body could still read it through this view", "150:9: deferred code reads `s` through `hs`, but `s` is declared after the `defer` and dropped before it runs", "152:17: `s` is dropped before `hs`, whose `drop` body could still read it through this view", "158:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "159:7: deferred code reads `s` through `g`, but `s` is declared after the `defer` and dropped before it runs", "162:15: `s` is dropped before `h`, whose `drop` body could still read it through this view", "168:11: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", "170:5: deferred code reads `s` through `f`, but `s` is declared after the `defer` and dropped before it runs", "172:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "178:9: deferred code reads `s` through `w`, but `s` is declared after the `defer` and dropped before it runs", "180:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "185:9: deferred code reads `s` through `h`, but `s` is declared after the `defer` and dropped before it runs", errors: 25
   # The old value views `s`, which is dropped before the deferred code
   # runs, and its `drop` body would read it.
