@@ -1445,58 +1445,62 @@ test "apis own clash uncalled", '''
   1000 1000 1000
   6 true 2
 '''
-  # Beside clashes no call reaches, the API's own form and a bound reach
-  # the addition, and the type's other members stay as they were.
+  # Beside clashes no call reaches, another module's additions among
+  # them, the API's own form and a bound reach the addition, and the
+  # type's other members stay as they were.
 
-  api Tk
-    fun sum(?@) -> Int
+  use tk
 
-    fun contains(?@, x: Int) -> Int
-
-    fun len(?@) -> Int
-
-    fun swap(?@) -> Int
-
-  api Num2
-    fun abs(?@) -> Int
-
-    fun pow(?@, k: Int) -> Int
-
-    fun hash(?@) -> Int
-      1000
-
-  add List[T]: Tk
-    fun sum(?@) -> Int
-      1000
-
-    fun contains(?@, x: Int) -> Int
-      1000
-
-    fun len(?@) -> Int
-      1000
-
-    fun swap(?@) -> Int
-      1000
-
-  add Int: Num2
-    fun abs(?@) -> Int
-      1000
-
-    fun pow(?@, k: Int) -> Int
-      1000
-
-  fun total[X: Tk](x: ?X) -> Int
+  fun total[X: tk.Tk](x: ?X) -> Int
     x.sum()
 
-  fun size[X: Num2](x: ?X) -> Int
+  fun size[X: tk.Num2](x: ?X) -> Int
     x.abs()
 
   sub main()
     xs = List([3, 2, 1])
     n = -5
-    print(Tk.sum(xs), Tk.contains(xs, 9), Tk.len(xs), Tk.swap(xs), total(xs))
-    print(Num2.abs(n), Num2.pow(n, 2), size(n))
+    print(tk.Tk.sum(xs), tk.Tk.contains(xs, 9), tk.Tk.len(xs), tk.Tk.swap(xs), total(xs))
+    print(tk.Num2.abs(n), tk.Num2.pow(n, 2), size(n))
     print(xs[..].sum(), xs[..].any(|x| x > 2), xs.filter(|x| x > 1).count())
+
+  file "tk.rig"
+    pub api Tk
+      fun sum(?@) -> Int
+
+      fun contains(?@, x: Int) -> Int
+
+      fun len(?@) -> Int
+
+      fun swap(?@) -> Int
+
+    pub api Num2
+      fun abs(?@) -> Int
+
+      fun pow(?@, k: Int) -> Int
+
+      fun hash(?@) -> Int
+        1000
+
+    add List[T]: Tk
+      fun sum(?@) -> Int
+        1000
+
+      fun contains(?@, x: Int) -> Int
+        1000
+
+      fun len(?@) -> Int
+        1000
+
+      fun swap(?@) -> Int
+        1000
+
+    add Int: Num2
+      fun abs(?@) -> Int
+        1000
+
+      fun pow(?@, k: Int) -> Int
+        1000
 
 fail "apis own clash std method", errors: 5, "`xs.contains(?1)` could be a List's own `contains` or `Tk.contains`, which `Tk` adds; write `Tk.contains(xs, ?1)`", "`m.get(1)` could be a Map's own `get` or `Tk.get`, which `Tk` adds; write `Tk.get(m, 1)`", "`s.trim()` could be a String's own `trim` or `Tx.trim`, which `Tx` adds; write `Tx.trim(s)`", "`s.len()` could be a String's own `len` or `Tx.len`, which `Tx` adds; write `Tx.len(s)`", "`ys.join(\",\")` could be a List's own `join` or `Tj.join`, which `Tj` adds; write `Tj.join(ys, \",\")`"
   # A method std declares.
