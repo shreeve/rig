@@ -24,6 +24,10 @@
 //!                     std read from its directory, with those of TEXT after:
 //!                     calls there make instances of its generics, each
 //!                     written out in the module
+//!   --drivers STD=DIR
+//!                     so decide every std module the program uses, std
+//!                     read from STD: DIR/NAME.rig is the text for std.NAME,
+//!                     and a generic of std that no text reaches fails
 //!   --joined          print the one text a program's modules are read as
 //!                     (instances.zig), and check nothing
 //!   -v                print every function's verdicts
@@ -63,7 +67,7 @@
 //! SET:`): the functions of modules with type errors, compile-time
 //! functions, which run in the checker, and the values of a module's own
 //! names, computed there too. std's functions have runs of their own
-//! (`--std`, `--inside`).
+//! (`--std`, `--inside`, `--drivers`).
 //!
 //! With `--rejects`, the run also fails where the oracle's own rejections
 //! change: a listed function the oracle decides and no longer rejects
