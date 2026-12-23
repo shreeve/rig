@@ -1138,7 +1138,7 @@ test "imported enum's optional payload field", "0 2"
     pub fun make() -> Ev
       Ev.got(r: none, n: 2)
 
-fail "modules a type argument of another module's type that disagrees, wherever the type stands there", "6:29: type mismatch: expected `lib.Opt[lib.Opt[U8]]`, got `lib.Opt[lib.Opt[Int]]`; `lib.Opt.some` takes `T = lib.Opt[Int]` from argument 1; to pass `lib.Opt[U8]` on to it, name the type: `lib.Opt[lib.Opt[U8]].some(...)`", errors: 1
+fail "modules a type argument of another module's type that disagrees, wherever the type stands there", "6:29: type mismatch: expected `lib.Opt[lib.Opt[U8]]`, got `lib.Opt[lib.Opt[Int]]`; `lib.Opt.some` takes `T = lib.Opt[Int]` from argument 1; to pass `lib.Opt[U8]` on to it, name the type: `lib.Opt[lib.Opt[U8]].some(lib.Opt.some(1))`", errors: 1
   # `T` is a parameter of `lib`'s type, with a number there: the compiler
   # looked that number up here, and named another type, or crashed.
   use lib

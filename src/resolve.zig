@@ -1645,7 +1645,7 @@ pub fn resolveDeclarations(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) 
     // is declared.
     for (ir.Module.decls(tree)) |decl| {
         const d = rig.unpub(decl);
-        if (d.isKind(.@"enum") and sema.cteval.isPlainEnumBody(d)) try resolveVariantsEarly(ctx, d);
+        if (sema.cteval.isBareEnum(d)) try resolveVariantsEarly(ctx, d);
     }
     // A union of error sets is resolved next, so any type that names it
     // (a task's `Task[T!L]`) sees the sets it joins, wherever it is
@@ -1888,7 +1888,7 @@ fn resolveEnumsNamed(ctx: *SemContext, node: Sexp) Error!void {
                 if (target != .src) return resolveEnumsNamed(ctx, target);
                 id = ctx.lookupInScopeOnly(sema.module_scope, identAt(ctx.source, target) orelse return) orelse return;
             }
-            if (ctx.symbols.items[id].kind != .nominal_type) return;
+            if (ctx.symbols.items[id].kind != .nominal_type and ctx.symbols.items[id].kind != .generic_type) return;
             try resolveVariantsEarly(ctx, sema.cteval.plainEnumDecl(ctx, id) orelse return);
         },
         .list => for (node.items()) |c| try resolveEnumsNamed(ctx, c),
@@ -3643,12 +3643,13 @@ pub const TypeResolver = struct {
         var names: std.StringHashMapUnmanaged(u32) = .empty;
         defer names.deinit(self.ctx.allocator);
         const sym_name = self.ctx.symbols.items[sym_id].name;
-        if (generic) try self.resolveValueParams(ir.get(node, .tparams));
+        if (generic and self.part != .rest) try self.resolveValueParams(ir.get(node, .tparams));
         // Only a plain enum, without payloads or generic parameters, has
         // values, which its variants' fields record (`Field.value`). A
         // variant written with an empty payload, `a()`, is bare, as
         // `sema.isPlainEnum` counts it.
-        const plain_enum = head == .@"enum" and sema.cteval.isPlainEnumBody(node);
+        const bare = sema.cteval.isBareEnum(node);
+        const plain_enum = bare and !generic;
         if (head == .@"enum") for (members) |m| {
             if (m.isKind(.valued)) self.ctx.symbols.items[sym_id].flags.enum_valued = true;
             if (m.isKind(.variant)) self.ctx.symbols.items[sym_id].flags.enum_union = true;
@@ -3672,7 +3673,7 @@ pub const TypeResolver = struct {
         for (members) |m| {
             // A variant is resolved with the variants, any other member
             // with the rest.
-            const variant = m == .src or m.isKind(.valued) or (plain_enum and m.isKind(.variant));
+            const variant = m == .src or m.isKind(.valued) or (bare and m.isKind(.variant));
             if ((rest and variant) or (self.part == .variants and !variant)) continue;
             switch (m) {
                 .src => |s| {
@@ -3787,7 +3788,7 @@ pub const TypeResolver = struct {
         self.ctx.symbols.items[sym_id].fields = owned;
         if (none_line) |line| try self.resolveNone(line, head, sym_id, owned);
 
-        if (generic) try self.checkTypeParamNames(sym_id, members);
+        if (generic and self.part != .variants) try self.checkTypeParamNames(sym_id, members);
         if (head == .@"struct") {
             for (members) |m| {
                 if (m.isKind(.drop_decl)) try self.enforceDropBody(ir.DropDecl.body(m));

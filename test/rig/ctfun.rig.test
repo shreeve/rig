@@ -1443,3 +1443,22 @@ test "ctfun of another module called while types of this one are half known", ''
 
     pub fun cap[n: Int] -> Int
       n * 2 + 1
+
+test "ctfun and a type's size by a generic enum the module declares later", "1 2 1 3", whole: true
+  fun f[m: G[Int]]() -> Int
+    1 if m == .a else 2
+
+  obj R[n: Int]
+    xs: [n]G[Int]
+
+  type R2 = R[N]
+
+  N = 3
+
+  sub main()
+    r = R2(xs: [3 of .b])
+    print(f[.a](), f[.b](), 1 if r.xs[0] == .b else 0, r.xs.len)
+
+  enum G[T]
+    a
+    b()

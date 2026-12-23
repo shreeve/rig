@@ -1024,3 +1024,87 @@ test "optional named none by an enum the module declares later", "true false 3",
 
     fun word(?@) -> Int
       3
+
+test "optional named none by an enum with a variant written `b()`, and by a generic one", '''
+  false true
+  1
+  false
+  true
+  false true
+  false
+  true
+  false
+'''
+  obj R
+    k: K
+    none k == .b
+
+  obj S
+    g: G[Int]
+    none g == .y
+
+  obj Two
+    n: U8
+    r: R?
+
+  fun pick(n: Int) -> K
+    match n
+      0 => .a
+      1 => .b
+      _ => .c
+
+  fun r_of(n: Int) -> R?
+    return none if n > 5
+    R(k: pick(n))
+
+  fun name(r: ?R) -> Int
+    match r.k
+      .a => 1
+      .b => 2
+      .c => 3
+
+  enum G[T]
+    x
+    y
+    z
+
+  enum K
+    a
+    b()
+    c
+
+  sub main()
+    r = r_of(0)
+    s = r_of(9)
+    print(r == none, s == none)
+    if r as x
+      print(name(?x))
+    q: S? = S(g: .z)
+    print(q == none)
+    q = none
+    print(q == none)
+    t = Two(n: 3, r: r_of(2))
+    u = Two(n: 4, r: none)
+    print(t.r == none, u.r == none)
+    xs: List[R?] = List()
+    !xs.push(r_of(0))
+    !xs.push(none)
+    !xs.push(r_of(2))
+    for x in xs
+      print(x == none)
+
+bomb "optional named none, a variant written `b()` that a run-time value is", "a `R` never holds `k` .b, which is what a `R?` holds for `none`"
+  obj R
+    k: K
+    none k == .b
+
+  enum K
+    a
+    b()
+
+  fun pick(n: Int) -> K
+    .a if n > 1 else .b()
+
+  sub main()
+    r: R? = R(k: pick(1))
+    print(r == none)
