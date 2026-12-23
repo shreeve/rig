@@ -44,6 +44,9 @@ pub var std_dir: ?[]const u8 = null;
 const max_copies = 400;
 const max_rounds = 24;
 
+/// A text longer than this is read into memory of its own (`Program.reading`).
+const large = 1 << 20;
+
 /// The name of the first parameter a method's self becomes.
 const self_name = "self__";
 
@@ -202,6 +205,12 @@ const Program = struct {
     /// The module as last read, and its functions.
     graph: *modules.ModuleGraph = undefined,
     m: *const modules.Module = undefined,
+    bodies: Bodies = .{},
+    /// `rulesOf` each body, by its place, as its answers are read.
+    rules: std.AutoHashMapUnmanaged(u32, Rules) = .empty,
+    /// What a large program's last reading takes, given back before the
+    /// next: what stays is in `a`, and names its places by position.
+    reading: ?std.heap.ArenaAllocator = null,
     copies: std.ArrayList(Copy) = .empty,
     by_key: std.StringHashMapUnmanaged(usize) = .empty,
     /// Why the program could not be read with its copies.
@@ -229,8 +238,10 @@ const Program = struct {
                 try text.appendSlice(p.a, c.form.said orelse (try write(p.a, &c.form)).?);
                 try text.append(p.a, '\n');
             }
+            if (p.reading) |*old| old.deinit();
+            p.reading = if (text.items.len > large) .init(std.heap.page_allocator) else null;
             const graph = try p.a.create(modules.ModuleGraph);
-            graph.* = modules.ModuleGraph.init(p.a, p.io);
+            graph.* = modules.ModuleGraph.init(if (p.reading) |*x| x.allocator() else p.a, p.io);
             graph.held = .{ .path = p.path, .text = text.items };
             graph.std_dir = std_dir;
             graph.loadRoot(p.root) catch return false;
@@ -239,6 +250,11 @@ const Program = struct {
             } else return false;
             p.graph = graph;
             p.m = m;
+            p.bodies = try .of(p.a, m);
+            for (p.copies.items) |*c| if (p.bodies.find(c.decl_pos)) |d| {
+                c.form.m = m;
+                c.form.d = d;
+            };
             // The walk reads the modules of the program as now read.
             lower.setProgram(graph.modules.items);
             // The errors of the front end's checks, which stop the module's
@@ -340,7 +356,7 @@ const Program = struct {
                     if (subst.names.items.len > 0) try w.undecided(pos, try elsewhere(w, sym.name));
                     return;
                 }
-                const d = findBody(p.m, sym.decl_pos) orelse return;
+                const d = p.bodies.find(sym.decl_pos) orelse return;
                 return w.reach(pos, d, &subst, null, null);
             }
             if (!callee.isKind(.member)) return;
@@ -366,7 +382,7 @@ const Program = struct {
                     // `H.make(x)`, whose type the arguments give.
                     if (obj == .src) if (w.ctx.symbolOf(obj)) |id| {
                         const f = fieldNamed(w.ctx.symbols.items[id].fields orelse &.{}, mname) orelse return;
-                        const d = findBody(p.m, f.decl_pos) orelse return;
+                        const d = p.bodies.find(f.decl_pos) orelse return;
                         return w.reach(pos, d, &subst, w.ctx.typeOf(e), null);
                     };
                     return;
@@ -385,7 +401,7 @@ const Program = struct {
                         if (!w.builtin(ty) and (subst.names.items.len > 0 or w.ctx.types.get(ty) == .parameterized_nominal)) try w.undecided(pos, try elsewhere(w, try w.p.a.print("{s}.{s}", .{ decl.symbol().name, mname })));
                         return;
                     }
-                    const d = findBody(w.p.m, f.decl_pos) orelse return;
+                    const d = w.p.bodies.find(f.decl_pos) orelse return;
                     return w.reach(pos, d, subst, ty, null);
                 }
                 ty = sema.boxedNominal(w.ctx, ty) orelse return;
@@ -416,7 +432,7 @@ const Program = struct {
                 .added => {
                     if (found.home != @as(*const sema.SemContext, w.ctx)) return w.undecided(pos, "an addition of another module");
                     const f = fieldNamed(found.conf.methods, mname) orelse return;
-                    const d = findBody(w.p.m, f.decl_pos) orelse return;
+                    const d = w.p.bodies.find(f.decl_pos) orelse return;
                     return w.reach(pos, d, subst, c.ty, null);
                 },
                 .default => |ref| {
@@ -424,7 +440,7 @@ const Program = struct {
                     if (home != @as(*const sema.SemContext, w.ctx)) return w.undecided(pos, "an API's default of another module");
                     const api = sema.apiSymbol(w.ctx, ref) orelse return;
                     const f = fieldNamed(api.fields orelse &.{}, mname) orelse return;
-                    const d = findBody(w.p.m, f.decl_pos) orelse return;
+                    const d = w.p.bodies.find(f.decl_pos) orelse return;
                     return w.reach(pos, d, subst, c.ty, ref);
                 },
             }
@@ -489,7 +505,7 @@ const Program = struct {
                     const s: sema.TypeSubst = .{ .params = with.params, .args = with.args };
                     for (sym.fields orelse &.{}) |f| {
                         if (f.is_method) {
-                            const d = findBody(w.p.m, f.decl_pos) orelse continue;
+                            const d = w.p.bodies.find(f.decl_pos) orelse continue;
                             // One with type parameters of its own is no
                             // body until a call gives them.
                             if (!f.is_drop_method and ir.get(d.decl, .tparams) != .nil) continue;
@@ -596,8 +612,14 @@ const Program = struct {
             const i = p.copies.items.len;
             const name = try p.a.print("{s}{d}", .{ lower.instance_prefix, i });
             const kept = try p.a.create(Subst);
-            kept.* = subst.*;
-            const form: Form = .{ .m = p.m, .d = d, .s = kept, .self_ty = self_text, .name = name };
+            kept.* = .{ .a = p.a, .values = subst.values };
+            for (subst.names.items) |n| {
+                var own_text = n;
+                own_text.name = try p.a.dupe(u8, n.name);
+                own_text.text = try p.a.dupe(u8, n.text);
+                try kept.names.append(p.a, own_text);
+            }
+            const form: Form = .{ .m = p.m, .d = d, .s = kept, .self_ty = if (self_text) |t| try p.a.dupe(u8, t) else null, .name = name };
             if (try write(p.a, &form) == null) return w.undecided(pos, "a declaration of an unusual form");
             const base_name = if (d.decl.isKind(.drop_decl)) "drop" else lower.leafText(ir.get(d.decl, .name), p.m.source);
             try p.copies.append(p.a, .{
@@ -638,7 +660,7 @@ const Program = struct {
                 var out: std.ArrayList(Reach) = .empty;
                 var w: Walk = .{ .p = p, .ctx = p.m.sema, .out = &out };
                 try w.node(u.decl);
-                if (copy) |i| p.copies.items[i].reaches = out else try p.own.put(p.a, u.name, out);
+                if (copy) |i| p.copies.items[i].reaches = out else try p.own.put(p.a, try p.a.dupe(u8, u.name), out);
             }
             if (p.copies.items.len == before) return true;
         }
@@ -658,7 +680,7 @@ const Blame = struct { decl_pos: u32, finding: core.Finding };
 /// way to a refused one goes through a generic body whose call writes the
 /// instance's types itself (`Go.run` calling `@go(!q)` with a `Words`), the
 /// body is what is refused, whoever calls it, and goes in `blamed`.
-fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []const Reach, blamed: *std.ArrayList(Blame)) !Answer {
+fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const Reach, blamed: *std.ArrayList(Blame)) !Answer {
     if (own == .reject) return .{ .verdict = own };
     var seen: std.AutoHashMapUnmanaged(usize, void) = .empty;
     var decided = own == .accept;
@@ -687,7 +709,9 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
         };
         if ((try seen.getOrPut(p.a, i)).found_existing) continue;
         const c = p.copies.items[i];
-        if (findBody(m0, c.decl_pos)) |d| strictForms(m0, d.decl, &rules);
+        const strict = try p.rules.getOrPut(p.a, c.decl_pos);
+        if (!strict.found_existing) strict.value_ptr.* = if (bodies.find(c.decl_pos)) |d| rulesOf(bodies.m.?, d.decl) else .empty;
+        rules = rules.unionWith(strict.value_ptr.*);
         if (c.failed) |f| {
             decided = false;
             if (why.len == 0) why = f;
@@ -710,7 +734,7 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
             },
         }
         for (c.reaches.items) |r| {
-            if (try writtenBy(m0, c.decl_pos, r)) |pos| {
+            if (try writtenBy(bodies, c.decl_pos, r)) |pos| {
                 try made.append(p.a, .{ .reach = r, .call = pos, .by = c.decl_pos });
             } else try (if (w.by == null) &work else &made).append(p.a, .{ .reach = r, .call = w.call, .by = w.by });
         }
@@ -722,8 +746,9 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
 /// The place of the call `r` in the body at `decl_pos` as declared, where
 /// that call writes every type its instance is made at; null where a type
 /// comes from the body's own instance.
-fn writtenBy(m: *const modules.Module, decl_pos: u32, r: Reach) !?u32 {
-    const d = findBody(m, decl_pos) orelse return null;
+fn writtenBy(bodies: *const Bodies, decl_pos: u32, r: Reach) !?u32 {
+    const m = bodies.m.?;
+    const d = bodies.find(decl_pos) orelse return null;
     var left = r.call orelse return null;
     const e = nthCall(d.decl, &left) orelse return null;
     const ctx = m.sema;
@@ -825,32 +850,44 @@ fn fieldNamed(fields: []const sema.Field, name: []const u8) ?sema.Field {
 /// a member of.
 const Body = struct { decl: Sexp, owner: Sexp = .nil, pos: u32 };
 
-fn findBody(m: *const modules.Module, pos: u32) ?Body {
-    for (ir.Module.decls(m.ir)) |d0| {
-        const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
-        switch (d.kind() orelse continue) {
-            .fun, .sub => if (at(m, d, pos)) return .{ .decl = d, .pos = pos },
-            .@"struct", .@"enum", .generic_struct, .generic_enum, .api, .api_add => for (ir.rest(d, .members)) |c0| {
-                const c = if (c0.isKind(.@"pub")) ir.Pub.decl(c0) else c0;
-                if (at(m, c, pos)) return .{ .decl = c, .owner = d, .pos = pos };
-            },
-            else => {},
-        }
-    }
-    return null;
-}
+/// A module's bodies, by their names' places; a `drop`'s by any in it.
+const Bodies = struct {
+    m: ?*const modules.Module = null,
+    named: std.AutoHashMapUnmanaged(u32, Body) = .empty,
+    drops: std.ArrayList(Body) = .empty,
 
-/// Whether `d` is a body declared at `pos`: its name's place, or, for a
-/// `drop`, any place in it.
-fn at(m: *const modules.Module, d: Sexp, pos: u32) bool {
-    if (d.isKind(.drop_decl)) {
-        const s = m.parser.span(d);
-        return pos >= s.start and pos < s.end;
+    fn of(a: std.mem.Allocator, m: *const modules.Module) !Bodies {
+        var b: Bodies = .{ .m = m };
+        if (m.ir == .nil) return b;
+        for (ir.Module.decls(m.ir)) |d0| {
+            const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+            switch (d.kind() orelse continue) {
+                .fun, .sub => try b.add(a, d, .nil),
+                .@"struct", .@"enum", .generic_struct, .generic_enum, .api, .api_add => for (ir.rest(d, .members)) |c| {
+                    try b.add(a, if (c.isKind(.@"pub")) ir.Pub.decl(c) else c, d);
+                },
+                else => {},
+            }
+        }
+        return b;
     }
-    if (!d.isKind(.fun) and !d.isKind(.sub)) return false;
-    const n = ir.get(d, .name);
-    return n == .src and n.src.pos == pos and ir.get(d, .body) != .nil;
-}
+
+    fn add(b: *Bodies, a: std.mem.Allocator, d: Sexp, owner: Sexp) !void {
+        if (d.isKind(.drop_decl)) return b.drops.append(a, .{ .decl = d, .owner = owner, .pos = 0 });
+        if (!d.isKind(.fun) and !d.isKind(.sub)) return;
+        const n = ir.get(d, .name);
+        if (n == .src and ir.get(d, .body) != .nil) try b.named.put(a, n.src.pos, .{ .decl = d, .owner = owner, .pos = n.src.pos });
+    }
+
+    fn find(b: *const Bodies, pos: u32) ?Body {
+        if (b.named.get(pos)) |x| return x;
+        for (b.drops.items) |x| {
+            const s = b.m.?.parser.span(x.decl);
+            if (pos >= s.start and pos < s.end) return .{ .decl = x.decl, .owner = x.owner, .pos = pos };
+        }
+        return null;
+    }
+};
 
 fn paramName(x: Sexp, source: []const u8) ?[]const u8 {
     if (x == .src) return lower.leafText(x, source);
@@ -1516,6 +1553,7 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
     const a = p.a;
     // What stands before the copies is the module's own text.
     const m0 = given orelse p.m;
+    const bodies0 = try Bodies.of(a, m0);
     var res: Result = .{};
 
     lower.setProgram(p.graph.modules.items);
@@ -1523,7 +1561,7 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
     defer lower.instances_written = false;
     const us = try p.units();
     for (p.copies.items) |*c| {
-        const d = findBody(m0, c.decl_pos) orelse continue;
+        const d = bodies0.find(c.decl_pos) orelse continue;
         const of = if (d.owner == .nil) d.decl else d.owner;
         if (!of.isKind(.drop_decl) and !of.isKind(.api_add))
             c.known = known.contains(try std.mem.concat(a, u8, &.{ name, "\x00", declaredName(lower.leafText(ir.get(of, .name), m0.source)) }));
@@ -1556,12 +1594,12 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
         const reaches = p.own.get(u.name) orelse continue;
         const own = try main.decide(a, p.m, u, null);
         for (reaches.items) |r| if (r.copy == null) try res.undecided.append(a, r.why);
-        try res.answers.put(a, u.name, try answerOf(p, m0, own, reaches.items, &blamed));
+        try res.answers.put(a, u.name, try answerOf(p, &bodies0, own, reaches.items, &blamed));
     }
     // Each body blamed is one of the program's functions, so a program with
     // a refused instance has a refused function.
     for (blamed.items) |b| {
-        const at_decl = p.m.parser.span(findBody(p.m, b.decl_pos).?.decl).start;
+        const at_decl = p.m.parser.span(p.bodies.find(b.decl_pos).?.decl).start;
         const unit = for (us.items) |u| {
             if (p.copyOf(u.name) == null and p.m.parser.span(u.decl).start == at_decl) break u;
         } else unreachable;
