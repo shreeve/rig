@@ -1802,6 +1802,11 @@ fn resolveVariantsEarly(ctx: *SemContext, decl: Sexp) Error!void {
 /// that needs its own value.
 pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // Asked for from a method's signature or body, it is under no bound of
+    // that method.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.sig) {
         .done => return f.sig_ok,
         .open => {
@@ -1834,6 +1839,10 @@ pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
 /// time (`cteval.checkBody`). False when it cannot be run.
 pub fn ensureCtFun(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // As in `ensureCtSig`.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.body) {
         .done => return f.ok,
         .open => {

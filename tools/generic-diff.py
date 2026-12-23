@@ -216,6 +216,22 @@ def compiled(body, subst):
     return out
 
 
+def type_bounds(lines, name, k):
+    """The bounds of parameter `k` of the type `name`: those its header and
+    its methods' brackets write (`fun Bg[M: Mk].q` of `obj Bg[M]`), since one
+    type stands for it in all of them."""
+    out = []
+    for line in lines:
+        m = DECL.match(line)
+        if not m or m.group(3) != name:
+            continue
+        close_at = bracket(line, m.end() - 1)
+        params = split_top(line[m.end():close_at - 1]) if close_at > 0 else []
+        if k < len(params):
+            out += [b.strip() for b in params[k].partition(":")[2].split("+")]
+    return out
+
+
 def concrete(lines, start, plan, given={}):
     """The copy of the generic declaration at lines[start], each type
     parameter written as `given` gives for an API that bounds it, each
@@ -252,7 +268,7 @@ def concrete(lines, start, plan, given={}):
             continue
         held = bool(re.search(r"[?!*]%s\b|\b%s\?" % (pname, pname), text))
         copies = bool(re.search(r"\bCopy\b", bounds))
-        api = next((b.strip() for b in bounds.split("+") if b.strip() in given), None)
+        api = next((b for b in [b.strip() for b in bounds.split("+")] + type_bounds(lines, name, k) if b in given), None)
         # An API built on `Owned` gives it (`api Job: Owned`).
         owned = {"Owned"} | {a.group(1) for a in map(API.match, lines) if a and re.search(r"\bOwned\b", a.group(2) or "")}
         subst[pname] = "Int" if any(b.strip() in owned for b in bounds.split("+")) else given[api][0] if api else plan[(copies, held)]
@@ -736,6 +752,12 @@ def self_test():
     got, want = providers(PROVIDERS_TEST.split("\n")), {"Mk": ("M", {"Item": "?String"}), "Iter": ("Words", {"Item": "?String"}), "Kp": ("Deep", {})}
     if got != want:
         print("self-test: providers gives %r, wanted %r" % (got, want))
+        bad.append(None)
+    # A method's own bound is its type's too: one object stands for both.
+    lines, given = ["obj Bg[M]", "  g: M", "", "fun Bg[M: Mk].q(?@) -> Q[M]", "  Q[M](x: ?@g.make())"], {"Mk": ("V", {"Item": "?String"})}
+    got = [concrete(lines, i, INSTANCES[0], given)["inst"] for i in (0, 3)]
+    if got != ["Bg[V]", "Bg[V]"]:
+        print("self-test: concrete gives %r at a method's own bound, wanted Bg[V]" % got)
         bad.append(None)
     for inst, hit, said, want in filter(None, bad):
         print("self-test: excused(%r, %r, %r) is %s, wanted %s" % (inst, hit, said, not want, want))

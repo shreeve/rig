@@ -3688,7 +3688,7 @@ test "generic instance without a method whose own bound it does not meet", '''
     g: M
 
   fun Bg[M: Mk].q(?@) -> Q[M] from @
-    Q[M](x: @g.make())
+    Q[M](x: ?@g.make())
 
   enum En[M]
     one(g: M)
@@ -3705,7 +3705,7 @@ test "generic instance without a method whose own bound it does not meet", '''
 
   add Ad[M: Mk]: Go
     fun go(?@) -> Int
-      q = Q[M](x: @g.make())
+      q = Q[M](x: ?@g.make())
       _ = ?q
       3
 
@@ -3751,9 +3751,9 @@ test "generic instance without a method whose own bound it does not meet", '''
       pub g: M
 
     pub fun Bg[M: Mk].q(?@) -> Q[M] from @
-      Q[M](x: @g.make())
+      Q[M](x: ?@g.make())
 
-fail "generic instance without a method whose own bound it does not meet, called", "51:18: `Bg[Int].q` needs `M: Mk`, and `Int` does not provide `Mk`; write `add Int: Mk` in the module of `Mk`", "53:11: `En[Int].q` needs `M: Mk`, and `Int` does not provide `Mk`; write `add Int: Mk` in the module of `Mk`", "54:18: no method `go` on type `Ad`", "55:22: `Bg[Int].q` needs `M: lib.Mk`, and `Int` does not provide `lib.Mk`; write `add Int: lib.Mk` in the module of `lib.Mk`", "55:22: `lib.Q[Int]` cannot use `J = Int`: `lib.Q` needs `J: lib.Mk`, and `Int` does not provide `lib.Mk`; write `add Int: lib.Mk` in the module of `lib.Mk`", "53:11: `Q[Int]` cannot use `J = Int`: `Q` needs `J: Mk`, and `Int` does not provide `Mk`; write `add Int: Mk` in the module of `Mk`", errors: 6
+fail "generic instance without a method whose own bound it does not meet, called", "52:18: `Bg[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "54:11: `En[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "55:18: no method `go` on type `Ad`", "56:22: `Bg[Int?].q` needs `M: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "56:22: `lib.Q[Int?]` cannot use `J = Int?`: `lib.Q` needs `J: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "54:11: `Q[Int?]` cannot use `J = Int?`: `Q` needs `J: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", errors: 6
   # A call of the method names the bound that is not met.
 
   use lib
@@ -3776,7 +3776,7 @@ fail "generic instance without a method whose own bound it does not meet, called
     g: M
 
   fun Bg[M: Mk].q(?@) -> Q[M] from @
-    Q[M](x: @g.make())
+    Q[M](x: ?@g.make())
 
   enum En[M]
     one(g: M)
@@ -3793,7 +3793,7 @@ fail "generic instance without a method whose own bound it does not meet, called
 
   add Ad[M: Mk]: Go
     fun go(?@) -> Int
-      q = Q[M](x: @g.make())
+      q = Q[M](x: ?@g.make())
       _ = ?q
       3
 
@@ -3804,11 +3804,12 @@ fail "generic instance without a method whose own bound it does not meet, called
       @s
 
   sub main()
-    print(Bg(g: 1).q().x)
-    e = En[Int].one(g: 1)
+    n: Int? = 1
+    print(Bg(g: n).q().x)
+    e = En[Int?].one(g: n)
     print(e.q().x)
-    print(Ad(g: 1).go())
-    print(lib.Bg(g: 1).q().x)
+    print(Ad(g: n).go())
+    print(lib.Bg(g: n).q().x)
 
   file "lib.rig"
     pub api Mk
@@ -3829,7 +3830,7 @@ fail "generic instance without a method whose own bound it does not meet, called
       pub g: M
 
     pub fun Bg[M: Mk].q(?@) -> Q[M] from @
-      Q[M](x: @g.make())
+      Q[M](x: ?@g.make())
 
 test "generic instance without a method whose own bound it does not meet, an array", "2 3"
   # Nor does it have what the method spells and builds: no `[2]?Q[Int]`.
@@ -3848,11 +3849,17 @@ test "generic instance without a method whose own bound it does not meet, an arr
     fun make(?@) -> Int
       @n
 
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
   obj Bg[M]
     g: M
 
   fun Bg[M: Mk].views(?@, p: [2]?Q[M]) -> Int
-    k = Q[M](x: @g.make())
+    k = Q[M](x: ?@g.make())
     r = [?k, p[0]]
     _ = r
     2
@@ -3870,6 +3877,12 @@ test "generic instance without a method whose own bound it does not meet, a buil
 
   obj Q[J: Iter]
     x: J.Item
+
+  obj V
+    s: ?String
+
+    fun next(!@) -> (?String)? from @
+      @s
 
   obj Bg[M]
     g: M
