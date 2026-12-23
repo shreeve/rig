@@ -2719,19 +2719,20 @@ fail "a call through the type is named by the text written", errors: 4, "17:9: `
       v = P.view(p, ?optind)
       print(a, b, v, xs)
 
-
-# A type a rule refuses is refused where only a call names it too: the first
-# error is the rule's, at the type written before the dot.
+# A type that breaks a rule is refused also where only a call through it
+# names it. Each program pins the rule's own error, at the type written in
+# the call; in the last, a value made before has that type already, and the
+# rule is told there alone. Any other error is of the value, or of the call.
 
 fail "a refused type written only in a call through it: Signal, another instance", errors: 2, "3:9: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or", "3:28: type mismatch: expected `?Signal[String]`, got `*Signal[Int]`"
   sub main()
     s = *Signal(1)
     print(Signal[String].get(s))
 
-fail "a refused type written only in a call through it: Signal, inferred the same", errors: 2, "2:7: stack-local `Signal[T]` is not supported: a Signal lives behind a shared handle;", "3:9: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or"
+fail "a refused type written only in a call through it: Signal, inferred the same", errors: 2, "2:8: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or", "3:9: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or"
   sub main()
-    s = Signal(String("a"))
-    print(Signal[String].get(s))
+    s = *Signal(String("a"))
+    print(Signal[String].get(?s))
 
 fail "a refused type written only in a call through it: Cell, another instance", errors: 3, "6:9: a Cell holds no task, and `Task[Int]` is one: a cycle through a Cell could keep the", "6:29: type mismatch: expected `?Cell[Task[Int]]`, got `*Cell[Int]`", "6:9: `Cell[Task[Int]].get(c)` is a task, which `print` cannot show: wait for what it"
   fun f(n: Int) -> Int
@@ -2770,47 +2771,42 @@ fail "a refused type written only in a call through it: List, inline none", erro
     List[Int, inline: 0].push(!xs, 1)
     print(xs)
 
-fail "a refused type written only in a call through it: List, functions", errors: 1, "6:9: unexpected keyword `fun`; a function type has no expression spelling: as a type"
+fail "a refused type written only in a call through it: List, functions", errors: 2, "8:3: a callable view `?fun(Int) -> Int` is only a parameter's, a local's, or a result's", "8:17: type mismatch: expected `!List[?fun(Int) -> Int]`, got `!List[Int]`"
+  type Fn = ?fun(Int) -> Int
+
   fun f(n: Int) -> Int
     n
 
   sub main()
     xs = List([1])
-    List[?fun(Int) -> Int].push(!xs, f)
+    List[Fn].push(!xs, f)
     print(xs)
 
-fail "a refused type written only in a call through it: List, inferred the same", errors: 1, "6:9: unexpected keyword `fun`; a function type has no expression spelling: as a type"
+fail "a refused type written only in a call through it: List, functions, inferred the same", errors: 2, "7:13: `List(...)` copies plain data, and `?fun(Int) -> Int` holds a view: make the List", "8:3: a callable view `?fun(Int) -> Int` is only a parameter's, a local's, or a result's"
+  type Fn = ?fun(Int) -> Int
+
   fun f(n: Int) -> Int
     n
 
   sub main()
     xs = List([?f])
-    List[?fun(Int) -> Int].push(!xs, ?f)
+    List[Fn].push(!xs, ?f)
     print(xs.len)
 
-fail "a refused type written only in a call through it: Map key", errors: 2, "6:30: type mismatch: expected `?Map[K, Int]`, got `Map[Int, Int]`", "6:33: type mismatch: expected `?K`, got `Int`"
-  obj K
-    n: Int
-
+fail "a refused type written only in a call through it: Map key", errors: 2, "3:34: type mismatch: expected `?Map[Float, Int]`, got `Map[Int, Int]`", "3:9: `Map[Float, Int]` cannot use `K = Float`: `Float` cannot be hashed"
   sub main()
     m = Map[Int, Int]()
-    print(Map[K, Int].contains(m, 1))
+    print(Map[Float, Int].contains(m, 1.0))
 
-fail "a refused type written only in a call through it: Set key", errors: 2, "6:25: type mismatch: expected `?Set[K]`, got `Set[Int]`", "6:28: type mismatch: expected `?K`, got `Int`"
-  obj K
-    n: Int
-
+fail "a refused type written only in a call through it: Set key", errors: 2, "3:29: type mismatch: expected `?Set[Float]`, got `Set[Int]`", "3:9: `Set[Float]` cannot use `K = Float`: `Float` cannot be hashed"
   sub main()
     m = Set[Int]()
-    print(Set[K].contains(m, 1))
+    print(Set[Float].contains(m, 1.0))
 
-fail "a refused type written only in a call through it: HashMap key", errors: 2, "6:34: type mismatch: expected `?HashMap[K, Int]`, got `HashMap[Int, Int]`", "6:37: type mismatch: expected `?K`, got `Int`"
-  obj K
-    n: Int
-
+fail "a refused type written only in a call through it: HashMap key", errors: 2, "3:38: type mismatch: expected `?HashMap[Float, Int]`, got `HashMap[Int, Int]`", "3:9: `HashMap[Float, Int]` cannot use `K = Float`: `Float` cannot be hashed"
   sub main()
     m = HashMap[Int, Int]()
-    print(HashMap[K, Int].contains(m, 1))
+    print(HashMap[Float, Int].contains(m, 1.0))
 
 fail "a refused type written only in a call through it: Simd element", errors: 1, "3:9: a lane of a `Simd` is a number or `Bool`; got `String`"
   sub main()
