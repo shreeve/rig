@@ -11912,6 +11912,17 @@ pub const InstanceKey = struct {
         return k.bytes.items;
     }
 
+    /// The generic body at `pos` of `module`, asked at `args`, what its
+    /// parameters are there (a self-checking build's `again.assertAsked`).
+    pub fn ofBody(k: *InstanceKey, ctx: *const SemContext, module: u32, pos: u32, args: []const TypeId) std.mem.Allocator.Error![]const u8 {
+        k.bytes.clearRetainingCapacity();
+        try k.tag(ctx, 'b');
+        try k.word(ctx, module);
+        try k.word(ctx, pos);
+        try k.types(ctx, args);
+        return k.bytes.items;
+    }
+
     fn tag(k: *InstanceKey, ctx: *const SemContext, t: u8) std.mem.Allocator.Error!void {
         try k.bytes.append(ctx.allocator, t);
     }
