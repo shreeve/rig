@@ -1648,7 +1648,7 @@ pub const Emitter = struct {
         var n: usize = 0;
         for (entries) |e| {
             if (!tableHolds(e)) continue;
-            try self.w.print(" .{f} = {f},", .{ ident(e.member), ident(try self.fmt("__rig_entry_{s}", .{e.member})) });
+            try self.w.print(" .{f} = {f},", .{ ident(e.member), exactIdent(try self.fmt("__rig_entry_{s}", .{e.member})) });
             n += 1;
         }
         try self.w.writeAll(" .__rig_print = " ++ rt(.printErased) ++ "(__rig_T), .__rig_drop = " ++ rt(.dropErased) ++ "(__rig_T, __rig_H), .__rig_clone = " ++ rt(.cloneErased) ++ "(__rig_T, __rig_H), .__rig_weak = " ++ rt(.weakErased) ++ "(__rig_T, __rig_H), .__rig_weak_drop = " ++ rt(.weakDropErased) ++ "(__rig_T, __rig_H), .__rig_upgrade = " ++ rt(.upgradeErased) ++ "(__rig_T, __rig_H) };\n");
@@ -1657,7 +1657,7 @@ pub const Emitter = struct {
             if (!tableHolds(e)) continue;
             const f = self.facts.types.get(e.fn_ty).function;
             const args = f.params[@min(1, f.params.len)..];
-            try self.w.print("        fn {f}(", .{ident(try self.fmt("__rig_entry_{s}", .{e.member}))});
+            try self.w.print("        fn {f}(", .{exactIdent(try self.fmt("__rig_entry_{s}", .{e.member}))});
             try self.writeEntrySignature(e, true);
             try self.w.writeAll(" {\n");
             // A method that consumes self takes the value out of the box,
@@ -1767,7 +1767,7 @@ pub const Emitter = struct {
             .user => |u| try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
             .iter => try self.fmt("Iter.{s}", .{of.name}),
         };
-        try self.w.print("{f}", .{ident(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
+        try self.w.print("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -13716,8 +13716,9 @@ fn ident(name: []const u8) Ident {
     return .{ .name = name };
 }
 
-/// A name another file declares exactly so: a function of a standard
-/// library Zig file (`rig.ZigSpelling.exact`).
+/// A name another file declares exactly so, a function of a standard
+/// library Zig file, or one of the compiler's own, whose `__rig_` no name
+/// of the program has (`rig.ZigSpelling.exact`).
 fn exactIdent(name: []const u8) Ident {
     return .{ .name = name, .spelling = .exact };
 }

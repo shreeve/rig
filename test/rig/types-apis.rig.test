@@ -4119,6 +4119,7 @@ test "apis one name an API built on two that each declare it", "1 a true false t
 
   obj X: Mb
     n: Int
+    s: ?String = "s"
 
     fun make(?@) -> Int
       @n
@@ -4183,6 +4184,7 @@ test "apis one name an API built on two, in the other order", "1 a true false tr
 
   obj X: Mb
     n: Int
+    s: ?String = "s"
 
     fun make(?@) -> Int
       @n
@@ -4232,6 +4234,7 @@ test "apis one name two APIs of one name, in two modules", "1 a 3 true\n2 y"
 
   obj X: Mb
     n: Int
+    s: ?String = "s"
 
     fun make(?@) -> Int
       @n
@@ -4272,6 +4275,7 @@ test "apis one name two APIs of one name, in two modules", "1 a 3 true\n2 y"
 
     pub obj Y: Mb
       pub n: Int
+      pub s: ?String = "s"
 
       pub fun make(?@) -> Int
         @n
@@ -4306,6 +4310,7 @@ test "apis one name an API and an iterator", "a 8 1 6"
 
   obj X: Mb
     n: Int
+    s: ?String = "s"
 
     fun next(!@) -> Int?
       return none if @n == 0
@@ -4352,9 +4357,9 @@ test "apis one name one declaration by two paths", "1 1 1"
     fun d(?@) -> Int
 
   obj X: D
-    n: Int
+    n: ?String
 
-    fun make(?@) -> Int
+    fun make(?@) -> ?String from @
       @n
 
     fun b(?@) -> Int
@@ -4376,7 +4381,7 @@ test "apis one name one declaration by two paths", "1 1 1"
     m.make()
 
   sub main()
-    x = X(n: 1)
+    x = X(n: "1")
     print(two(?x), one(?x), again(?x))
 
 test "apis one name one declaration three levels deep", "1 1 1 1 9"
@@ -4406,9 +4411,9 @@ test "apis one name one declaration three levels deep", "1 1 1 1 9"
     fun e(?@) -> Int
 
   obj X: E
-    n: Int
+    n: ?String
 
-    fun make(?@) -> Int
+    fun make(?@) -> ?String from @
       @n
 
     fun b(?@) -> Int
@@ -4440,7 +4445,7 @@ test "apis one name one declaration three levels deep", "1 1 1 1 9"
     m.make()
 
   sub main()
-    x = X(n: 1)
+    x = X(n: "1")
     print(f1(?x), f2(?x), f3(?x), f4(?x), x.shown())
 
 test "apis one name one declaration, a path of its own among them", "1 1 7 7 7 9 9"
@@ -4463,9 +4468,9 @@ test "apis one name one declaration, a path of its own among them", "1 1 7 7 7 9
     fun c(?@) -> Int
 
   obj X: A + B
-    n: Int
+    n: ?String
 
-    fun make(?@) -> Int
+    fun make(?@) -> ?String from @
       @n
 
     fun b(?@) -> Int
@@ -4475,9 +4480,9 @@ test "apis one name one declaration, a path of its own among them", "1 1 7 7 7 9
       3
 
   obj Y: C + B
-    n: Int
+    n: ?String
 
-    fun make(?@) -> Int
+    fun make(?@) -> ?String from @
       @n
 
     fun b(?@) -> Int
@@ -4499,8 +4504,8 @@ test "apis one name one declaration, a path of its own among them", "1 1 7 7 7 9
     m.make()
 
   sub main()
-    x = X(n: 1)
-    y = Y(n: 7)
+    x = X(n: "1")
+    y = Y(n: "7")
     print(f1(?x), f2(?x), f1(?y), f2(?y), f3(?y), x.shown(), y.shown())
 
 test "apis one name one declaration by paths of two modules", "1 1 1 1 9"
@@ -4515,9 +4520,9 @@ test "apis one name one declaration by paths of two modules", "1 1 1 1 9"
     fun d(?@) -> Int
 
   obj X: D
-    n: Int
+    n: ?String
 
-    fun make(?@) -> Int
+    fun make(?@) -> ?String from @
       @n
 
     fun b(?@) -> Int
@@ -4542,7 +4547,7 @@ test "apis one name one declaration by paths of two modules", "1 1 1 1 9"
     m.make()
 
   sub main()
-    x = X(n: 1)
+    x = X(n: "1")
     print(f1(?x), f2(?x), f3(?x), lib.f(?x), x.shown())
 
   file "lib.rig"
@@ -4562,6 +4567,15 @@ test "apis one name one declaration by paths of two modules", "1 1 1 1 9"
     pub fun f[M: B](m: ?M) -> M.Item from m
       m.make()
 
+    pub obj Y: B
+      pub n: ?String
+
+      pub fun make(?@) -> ?String from @
+        @n
+
+      pub fun b(?@) -> Int
+        2
+
 test "apis one name an iterator by two paths", "8 7 6"
   # `Iter` is the API that both build on.
 
@@ -4576,6 +4590,7 @@ test "apis one name an iterator by two paths", "8 7 6"
 
   obj X: D
     n: Int
+    s: ?String = "s"
 
     fun next(!@) -> Int?
       return none if @n == 0
@@ -4627,6 +4642,7 @@ test "apis one name one method by two paths", "1 9 1\n1 9 1\n6 9 6"
 
   obj X: D
     n: Int
+    s: ?String = "s"
 
     fun make(?@) -> Int
       @n
@@ -4685,6 +4701,7 @@ test "apis one name a method two APIs require", "4 4 5 x 1\n4 4 5 6 x 1\n5 5"
 
   obj X: C
     n: Int
+    s: ?String = "s"
 
     fun area(?@) -> Int
       @n
@@ -4731,6 +4748,7 @@ test "apis one name a method two APIs require, in the other order", "4 4 5 x 1\n
 
   obj X: C
     n: Int
+    s: ?String = "s"
 
     fun area(?@) -> Int
       @n
@@ -4786,7 +4804,7 @@ test "apis one name a method two APIs of one name require", "4 4 1"
     pub api A
       fun area(?@) -> Int
 
-fail "apis one name ambiguous", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # The error names both, with a note at each declaration.
 
   api Mk
@@ -4808,7 +4826,7 @@ fail "apis one name ambiguous", errors: 1, "`M.Item` could be the `Item` of `Mk`
   sub main()
     print(1)
 
-fail "apis one name ambiguous, in the other order", errors: 1, "`M.Item` could be the `Item` of `Mj` or of `Mk`: the bounds of `M`, `Mj + Mk`, give it both; name it in a generic bounded by one of them, `[N: Mj]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous, in the other order", errors: 1, "`M.Item` could be the `Item` of `Mj` or of `Mk`: the bounds of `M`, `Mj + Mk`, give it both; name it in a generic bounded by one of them, `[N: Mj]` with `N.Item`", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # Neither order picks one.
 
   api Mk
@@ -4830,7 +4848,7 @@ fail "apis one name ambiguous, in the other order", errors: 1, "`M.Item` could b
   sub main()
     print(1)
 
-fail "apis one name ambiguous under one API", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mb`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous under one API", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mb`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # The two APIs that declare it are named, not the ones they are reached by.
 
   api Mk
@@ -4855,7 +4873,7 @@ fail "apis one name ambiguous under one API", errors: 1, "`M.Item` could be the 
   sub main()
     print(1)
 
-fail "apis one name ambiguous of three", errors: 1, "`M.Item` could be the `Item` of `Mk`, of `Mj`, or of `Iter`: the bounds of `M`, `Mk + Ml + Iter`, give it each; name it", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous of three", errors: 1, "`M.Item` could be the `Item` of `Mk`, of `Mj`, or of `Iter`: the bounds of `M`, `Mk + Ml + Iter`, give it each; name it", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # `Iter` has no declaration to note.
 
   api Mk
@@ -4877,7 +4895,7 @@ fail "apis one name ambiguous of three", errors: 1, "`M.Item` could be the `Item
   sub main()
     print(1)
 
-fail "apis one name ambiguous in a bound", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous in a bound", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # A bound on it is as ambiguous as a use.
 
   api Mk
@@ -4899,7 +4917,7 @@ fail "apis one name ambiguous in a bound", errors: 1, "`M.Item` could be the `It
   sub main()
     print(1)
 
-fail "apis one name ambiguous in an API", errors: 1, "`Self.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `Self`, `Mb`, give it both", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+fail "apis one name ambiguous in an API", errors: 1, "`Self.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `Self`, `Mb`, give it both", "`Mk` declares `type Item` here", "`Mj` declares `type Item` here"
   # An API over both names neither.
 
   api Mk
@@ -4921,7 +4939,7 @@ fail "apis one name ambiguous in an API", errors: 1, "`Self.Item` could be the `
   sub main()
     print(1)
 
-fail "apis one name ambiguous, one of the two by two paths", errors: 1, "`M.Item` could be the `Item` of `A` or of `E`: the bounds of `M`, `B + C + E`, give it both; name it in a generic bounded by one of them, `[N: A]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+fail "apis one name ambiguous, one of the two by two paths", errors: 1, "`M.Item` could be the `Item` of `A` or of `E`: the bounds of `M`, `B + C + E`, give it both; name it in a generic bounded by one of them, `[N: A]` with `N.Item`", "`A` declares `type Item` here", "`E` declares `type Item` here"
   # One declaration reached twice, and another: two, and the error names
   # those.
 
@@ -4955,7 +4973,7 @@ fail "apis one name ambiguous, one of the two by two paths", errors: 1, "`M.Item
   sub main()
     print(1)
 
-fail "apis one name ambiguous, one of the two by two paths, in another order", errors: 1, "`M.Item` could be the `Item` of `E` or of `A`: the bounds of `M`, `E + C + B`, give it both; name it in a generic bounded by one of them, `[N: E]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+fail "apis one name ambiguous, one of the two by two paths, in another order", errors: 1, "`M.Item` could be the `Item` of `E` or of `A`: the bounds of `M`, `E + C + B`, give it both; name it in a generic bounded by one of them, `[N: E]` with `N.Item`", "`A` declares `type Item` here", "`E` declares `type Item` here"
   # One declaration reached twice, and another: two, and the error names
   # those.
 
@@ -4989,7 +5007,7 @@ fail "apis one name ambiguous, one of the two by two paths, in another order", e
   sub main()
     print(1)
 
-fail "apis one name ambiguous, one of the two by two paths, under one API", errors: 1, "`M.Item` could be the `Item` of `A` or of `E`: the bounds of `M`, `F`, give it both; name it in a generic bounded by one of them, `[N: A]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+fail "apis one name ambiguous, one of the two by two paths, under one API", errors: 1, "`M.Item` could be the `Item` of `E` or of `A`: the bounds of `M`, `F`, give it both; name it in a generic bounded by one of them, `[N: E]` with `N.Item`", "`A` declares `type Item` here", "`E` declares `type Item` here"
   # One declaration reached twice, and another: two, and the error names
   # those.
 
@@ -5023,7 +5041,7 @@ fail "apis one name ambiguous, one of the two by two paths, under one API", erro
   sub main()
     print(1)
 
-fail "apis one name declared again", errors: 1, "`Mb` builds on `Mj`, which declares `type Item`: an API takes the associated types of those it builds on as they are, and declares none of them again", "note: `Mj` declares `type Item` here"
+fail "apis one name declared again", errors: 1, "`Mb` builds on `Mj`, which declares `type Item`: an API takes the associated types of those it builds on as they are, and declares none of them again", "`Mj` declares `type Item` here"
   # `M.Item` would be two of every `M` it bounds.
 
   api Mk
@@ -5071,7 +5089,7 @@ fail "apis one name declared again beside an iterator", errors: 1, "`Mb` builds 
   sub main()
     print(1)
 
-fail "apis one name ambiguous and declared again, of another module", errors: 2, "`M.Item` could be the `Item` of `Mk` or of `lib.Mk`", "`Mb` builds on `lib.Mk`, which declares `type Item`", "lib.rig:2:8: note: `lib.Mk` declares `type Item` here"
+fail "apis one name ambiguous and declared again, of another module", errors: 2, "`M.Item` could be the `Item` of `Mk` or of `lib.Mk`", "`Mb` builds on `lib.Mk`, which declares `type Item`", "`lib.Mk` declares `type Item` here"
   # The note stands in the module of the declaration.
 
   use lib
@@ -5169,6 +5187,7 @@ test "apis one name a default the type writes over, `A + B`", "6 6 6 true 6 6"
 
   obj X: C
     n: Int
+    s: ?String = "s"
 
     fun area(?@) -> Int
       6
@@ -5283,6 +5302,7 @@ test "apis one name a default the type writes over, `B + A`", "6 6 6 true 6 6"
 
   obj X: C
     n: Int
+    s: ?String = "s"
 
     fun area(?@) -> Int
       6

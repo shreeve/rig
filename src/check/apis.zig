@@ -577,7 +577,7 @@ fn methodLack(ctx: *SemContext, conf: sema.Conformance, tname: []const u8, w: Ap
     const want = ctx.types.get(want_ty).function;
     const got = switch (ctx.types.get(have.ty)) {
         .function => |f| f,
-        else => return,
+        else => return null,
     };
     if (sema.containsPoison(ctx, have.ty) or sema.containsPoison(ctx, want_ty)) return null;
     if (want.ct_params.len != got.ct_params.len) {
