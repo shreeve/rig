@@ -4146,6 +4146,34 @@ sub main()
 `dup[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
+A generic body works out `$plain` of a type it makes from whether its
+own parameters are plain. Where that does not settle the answer, the
+program is rejected at the call that needs it, never answered with a
+guess. So it is with a type that has a parameter and no field that
+holds it: `Tag[String]` below is plain data, though a `String` is not.
+
+```rig reject
+obj Tag[T]
+  n: Int
+
+fun ask[T](x: T) -> Bool
+  _ = <x
+  $plain(Tag[T])
+
+sub main()
+  print($plain(Tag[String]), ask(3))
+  print(ask(String("s")))
+```
+
+```error
+`$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known
+```
+
+A body that gives such a type to a generic that asks is rejected the
+same way. Ask `$plain(T)` where that is what the code needs, or ask
+where the type is written out, as `main` does with
+`$plain(Tag[String])`, and pass the answer on as a `Bool`.
+
 A declaration that makes a shared or weak
 handle of a parameter (`*T`, `~T`) cannot be instantiated with a
 function type, since `*fun(Int) -> Int` is an owned closure, not a
@@ -4709,7 +4737,11 @@ An addition, or an API's default, may give a method a name the type has
 already. A call by that name, `xs.sum()`, is then an error that names
 both, whether the other is a method of the type, a chain's word, or a
 method the compiler gives (`n.abs()`):
-`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
+`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)` ``.
+A call through the type's name, `List.sum(xs)`, `Int.abs(n)`, or
+`List.filter(xs, f).count()`, takes self first, with the sigil its dotted
+form has (`List.push(!xs, 4)`), and is never an API's: it calls the
+type's own method, one the compiler gives, or a chain's word.
 `Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
 API's. An `eq`, `hash_into`, `order`, or `print` with the signature
 `Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition

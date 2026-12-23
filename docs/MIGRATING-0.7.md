@@ -1025,12 +1025,14 @@ sub main()
 ```
 
 ```error
-`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)`
+`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`
 ```
 
-`Tk.sum(xs)` calls the API's. The call ran the type's own before,
-so where that is what the program means, write a List's chain over a
-slice, `xs[..].sum()`, or rename the API's method. An addition's `eq`,
+The call ran the type's own before: `List.sum(xs)` still does, and
+`Tk.sum(xs)` calls the API's. Self comes first, with the sigil the
+dotted call has: `!xs.push(4)` is `List.push(!xs, 4)`. Where the module
+declares a `Map`, `Set`, or `Table` of its own, which hides Rig's, write
+the call in another module, or rename the type. An addition's `eq`,
 `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
 or `Print` fixes is an error too: rename the API's method.
 

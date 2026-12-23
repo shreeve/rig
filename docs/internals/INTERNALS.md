@@ -1843,6 +1843,7 @@ instead of re-deriving it by name:
 | `callSlotsOf(call)` | for keyword or omitted arguments, which argument or default fills each parameter, or which arguments in their written order, the parts of a duration given by several units' keywords (`sema.DurationParts`, below) |
 | `sliceViewOf(slice)` | what a slice `xs[a..b]` views of what it slices (`sema.sliceView`): the elements of an array or a List, a String's bytes through handles and boxes, or nothing of a value that is itself a view; the type checker slices by it, and the ownership checker views by it |
 | `callParamsOf(call)` | for every call checked against a signature, what fills each parameter (self too) and which arguments the call passes loans on from ([Call origins](#call-origins)) |
+| `methodOf(call)` | for a method call, whose method it runs, by what the call resolved to: the compiler's own (`List.push`), or one declared in Rig, an addition's and an API's included; null for a call typecheck resolved to neither, which the ownership checker takes as one that may view self. Self's type does not say it: `add List[T]: Head` gives a List a method that is not the compiler's (`sema.givesValues`) |
 | `instanceOf(node)` | for a bracket list of compile-time arguments: the generic type's instance (`List[Int]`), or a function's arguments |
 | `get(.ct_calls, node)` | for a compile-time call, `(ct_call cap 8)`: the value the checker computed and its type (`cteval.Result`), none in a compile-time function's body ([Compile-time functions](#compile-time-functions)) |
 | `calleeOf(call)`, `ctArgsOf(call)` | a call's callee without its bracket list (`f` for `f[3](x)`, `Wrap` for `Wrap[Int](v: 3)`), and its compile-time arguments |
@@ -3011,12 +3012,19 @@ new appears. Emit writes the bit after the parameter and its witnesses
 (`__rig_plain_K`), and at each instance passes what `recordPlainFacts`
 recorded (`type_plain_bits`, `GenericCall.plain`, `plain_test_bits`):
 `true`, `false`, or the caller's own bits joined by `and`
-(`plainLeaves`), never computed from the Zig type. Zig compiles the
+(`plainLeafRefs`), never computed from the Zig type. Zig compiles the
 guarded code only where the bit holds, since `x and false`, with
-`false` known when it compiles, is itself known then. Where a
-bit passed on through a type that holds a parameter in no field would
-differ from the instance's own answer (`Tag[T]` at an owning `T`), the
-instance is rejected (`plainBitsAgree`). A program that tests no
+`false` known when it compiles, is itself known then. `plainLeafRefs`
+only proposes that answer: it puts an `Int` for each parameter the type
+reaches, which says nothing of a parameter the type holds in no field
+(`Tag[T]` at an owning `T`), nor of what an `M.Item` is. So `expand` asks at
+every instance whether the bits give what `isPlain` says of the type
+there (`plainDiffers`), and rejects the instance where they do not: of
+each test in a body, this module's or another's (`plain_tests`,
+`plainTestsAgree`), of what a body passes to a generic
+(`plainBitsAgree`), to a witness (`witnessBitsAgree`), and to a default
+(`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
+written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
@@ -4691,7 +4699,10 @@ held in a value (`ViewNode.held`), a named function's address, nowhere
 (CORE §7). A slice's targets
 are elements: an array's, a slice's, or a generic instance's argument
 (`elem_view`), never a field, so an object's `n: Int` cannot be what an
-`[]Int` views. A holder type
+`[]Int` views. A `?T` whose `T` a read view copies (`copiedByReadView`: a
+view, or an optional of one) also points where that copy's own views do:
+a `?(?String)?` views the text, whichever optional it was copied from.
+A holder type
 reaches a target `owned` when a path of parts it holds by value (fields,
 payloads, an optional's, array's, List's, box's, Cell's or Signal's
 contents, a handle's) and write views leads to memory of the target's
