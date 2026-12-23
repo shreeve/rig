@@ -46,6 +46,10 @@ the `rig` to check with).
 - A generic of another module that gives a type its own type parameter, where that type asks `$plain` of it, can be used at a type that is plain data. `lib.Out[Int]`, whose field is a `Box[V]`, was refused with "`lib.Box[Int]` cannot use `T = Int`: `$plain(V)` depends on more than whether `its type parameters` is plain"; the same code in one file was accepted.
 - **An API's method with a type parameter of its own is checked at the types it is called at, and at no other.** With a default `go[I: Iter]` that holds what `u.next()` gives past another call of it, which only a view breaks, a safe program was refused where it made an object that takes the default an API object, or called it at a type that owns what it gives: "`P.go`, which an API gives `P`, breaks a rule in the generic body". Such a program now compiles, and a call that gives the method a type whose items are views is refused as before.
 - The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
+- An enum may stand after what names it. A compile-time parameter of its type, an object's `none kind == .empty`, and a type's size worked out from one of its variants were refused where the enum, plain or generic, was declared later in the module.
+- A call of another module's compile-time function in this module's own declarations, and the hint for a wrong type argument of another module's generic type, could stop the compiler with an internal error, or not, by how many types were declared before.
+- An object may name as its none a variant of an enum with a variant written `b()`, or of a generic enum, where no variant holds a value. `rig check` accepted it, and Zig then refused the program.
+- The error for a generic call that takes the wrong type argument shows the call to write whole, `lib.Opt[lib.Opt[U8]].some(lib.Opt.some(1))`, where it ended in `some(...)`.
 
 ## v0.7.9 (2026-12-23)
 
