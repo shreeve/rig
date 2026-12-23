@@ -57,6 +57,10 @@
 //! call of a marked `inline` function is always resolved: none is read
 //! by its name.
 //!
+//! A call through a bound reaches the methods that provide the API at the
+//! program's instances (`Owner.through`): they are on its cycles
+//! (`findCycles`), and nothing else here counts them.
+//!
 //! Every frame Zig writes is a frame owner (`sema.FrameOwner`), and every
 //! call is in exactly one (`SemContext.ownerOf`): the pass reads both from
 //! typecheck and finds neither itself. An inlined function's body lands in
@@ -233,6 +237,8 @@ const Owner = struct {
     /// A call in it goes through a pointer: a closure, a function value,
     /// or an API object's method (`indirect`).
     indirect: bool = false,
+    /// The methods its calls through an API's witness reach (`provided`).
+    through: std.ArrayList(u32) = .empty,
     /// How messages name its function's type, for a method.
     type_name: []const u8 = "",
 };
@@ -366,6 +372,12 @@ const Pass = struct {
     next_index: u32 = 1,
     stack: std.ArrayList(u32) = .empty,
     cyclic: std.ArrayList(bool) = .empty,
+    /// Whether the search follows calls through a bound (`Owner.through`),
+    /// and whether there are any.
+    through: bool = false,
+    any_through: bool = false,
+    /// The methods a call through a type parameter's bound reaches.
+    bound_methods: std.StringHashMapUnmanaged(std.ArrayList(u32)) = .empty,
     /// Each node's strongly connected component, numbered as Tarjan's
     /// search finishes them.
     component: std.ArrayList(u32) = .empty,
@@ -598,11 +610,38 @@ const Pass = struct {
         return c.types.isCallableValue(ty);
     }
 
+    /// How `bound_methods` names method `method` of `api` on type
+    /// parameter `param`.
+    fn boundKey(self: *Pass, param: sema.SymbolRef, api: sema.ApiRef, method: []const u8) ![]const u8 {
+        return std.fmt.allocPrint(self.a, "{d}.{d}.{d}.{d}.{s}", .{ param.module_id, param.sym, api.module_id, api.sym, method });
+    }
+
+    /// Note in owner `o` what `call`, when it goes through an API's
+    /// witness, reaches: the method of the conformance it names, or, for a
+    /// type parameter's, each the program's instances bring.
+    fn provided(self: *Pass, module: usize, o: u32, call: Sexp) !void {
+        const c = self.ctx(module);
+        const d = c.dispatchOf(call) orelse return;
+        if (d != .static) return;
+        const one: ?u32 = switch (d.static.witness) {
+            .conformance => |w| if (sema.conformanceMethod(c, w.module_id, w.index, d.static.method)) |to| self.by_pos.get(.{ .module = to.module, .at = to.pos }) else null,
+            .param => |p| {
+                const found = self.bound_methods.get(try self.boundKey(sema.declRef(c, c.ref(p.sym)), d.static.api, d.static.method)) orelse return;
+                try self.owners.items[o].through.appendSlice(self.a, found.items);
+                self.any_through = true;
+                return;
+            },
+        };
+        try self.owners.items[o].through.append(self.a, one orelse return);
+        self.any_through = true;
+    }
+
     /// The calls of module `module`, each to its owner (`ownerOf`).
     fn calls(self: *Pass, module: usize) !void {
         const c = self.ctx(module);
         const base = self.owner_base[module];
         for (c.frame_calls.items) |fc| {
+            if (fc.owner) |o| try self.provided(module, base + o, fc.node);
             const t = self.target(module, fc.node) orelse {
                 if (fc.owner) |o| if (self.indirect(module, fc.node)) {
                     self.owners.items[base + o].indirect = true;
@@ -1043,7 +1082,9 @@ const Pass = struct {
         const nf: u32 = @intCast(self.fns.items.len);
         if (n < nf) {
             const calls_of = self.owners.items[self.fns.items[n].owner].calls.items;
-            return if (i < calls_of.len) self.nodeOf(calls_of[i].callee) else null;
+            if (i < calls_of.len) return self.nodeOf(calls_of[i].callee);
+            const through = self.owners.items[self.fns.items[n].owner].through.items;
+            return if (self.through and i - calls_of.len < through.len) through[i - calls_of.len] else null;
         }
         const members = self.groups.items[n - nf].members.items;
         return if (i < members.len) members[i] else null;
@@ -1120,6 +1161,11 @@ const Pass = struct {
 
     fn findCycles(self: *Pass) !void {
         const n = self.fns.items.len + self.groups.items.len;
+        for (0..n) |v| self.state(@intCast(v)).* = .{};
+        self.next_index = 1;
+        self.components = 0;
+        self.cyclic.clearRetainingCapacity();
+        self.component.clearRetainingCapacity();
         try self.cyclic.appendNTimes(self.a, false, n);
         try self.component.appendNTimes(self.a, 0, n);
         for (0..n) |v| if (self.state(@intCast(v)).index == 0) try self.strong(@intCast(v));
@@ -1542,6 +1588,10 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
     }
     for (0..mods.len) |i| try pass.collect(i);
     for (mods, 0..) |m, i| try pass.mentions(i, m.ir);
+    for (mods) |m| for (m.sema.bound_methods.keys(), m.sema.bound_methods.values()) |k, method| {
+        const gop = try pass.bound_methods.getOrPutValue(a, try pass.boundKey(k.param, k.api, method), .empty);
+        if (pass.by_pos.get(.{ .module = k.to.module, .at = k.to.pos })) |f| try gop.value_ptr.append(a, f);
+    };
     for (0..mods.len) |i| try pass.calls(i);
     pass.countCalls();
     // A cycle of marked `inline` functions is an error, and the program
@@ -1549,6 +1599,9 @@ pub fn decide(allocator: std.mem.Allocator, graph: *modules.ModuleGraph, max: u3
     if (try pass.forcedCycles()) return;
     try pass.findCycles();
     try pass.cutCycles();
+    // Zig refuses to inline what a call through a bound leads back to.
+    pass.through = true;
+    if (pass.any_through) try pass.findCycles();
     // A large frame found at an instance another module makes marks its
     // declaration in its own module (module ids count from 1).
     for (mods) |m| for (m.sema.large_foreign_frames.items) |fr| try sema.markLarge(&mods[fr.module - 1].sema.large_frames, allocator, fr.pos, fr.bytes);

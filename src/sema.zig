@@ -4949,6 +4949,10 @@ pub const SemContext = struct {
     /// (`typecheck.checkStatedForwards`).
     param_calls: std.ArrayList(struct { params: []const SymbolRef, args: []const TypeId, pos: u32, body: u32 }) = .empty,
     reach_set: std.StringHashMapUnmanaged(void) = .empty,
+    /// What a call through a bound reaches at the program's instances: a
+    /// type parameter, the API, and a method that provides it there -> the
+    /// method's name (`expandInstantiations`; read by `inlining.decide`).
+    bound_methods: std.AutoArrayHashMapUnmanaged(struct { param: SymbolRef, api: ApiRef, to: FnRef }, []const u8) = .empty,
     generic_reaches: std.ArrayList(BodyReach) = .empty,
     /// `expandInstantiations` is done (`stillExpanding`).
     expanded: bool = false,
@@ -5310,6 +5314,7 @@ pub const SemContext = struct {
         self.generic_api_calls.deinit(self.allocator);
         self.api_calls.deinit(self.allocator);
         self.api_call_set.deinit(self.allocator);
+        self.bound_methods.deinit(self.allocator);
         self.body_reaches.deinit(self.allocator);
         self.repeat_reaches.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
@@ -8462,8 +8467,13 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
         for (entries.items) |e| {
             var call = e.home.generic_api_calls.items[e.index];
             call.module_id = e.module(ctx, call.module_id);
+            const over = e.home.types.get(call.recv);
             call.recv = try substituteType(ctx, call.recv, item.subst);
             if (ctx.typeInfo(call.recv).has_type_var) continue;
+            if (over == .type_var) if (try witnessFor(ctx, call.recv, call.api)) |w| if (w == .conformance) {
+                if (conformanceMethod(ctx, w.conformance.module_id, w.conformance.index, call.method)) |to|
+                    try ctx.bound_methods.put(ctx.allocator, .{ .param = declRef(e.home, over.type_var), .api = call.api, .to = to }, call.method);
+            };
             const args = try ctx.arena.allocator().alloc(TypeId, call.args.len);
             for (call.args, args) |a, *out| out.* = try substituteType(ctx, a, item.subst);
             if (argsHaveTypeVar(ctx, args)) continue;
@@ -12233,6 +12243,25 @@ pub fn conformanceOf(ctx: *const SemContext, p: Provision) ?struct { home: *cons
     };
     const home: *const SemContext = if (c.module_id == ctx.module_id) ctx else ctx.foreign_semas.get(c.module_id) orelse return null;
     return .{ .home = home, .conf = home.conformances.items[c.index] };
+}
+
+/// The method conformance `index` of module `module_id` gives as `method`,
+/// by its declaration; null for a built-in type's.
+pub fn conformanceMethod(ctx: *const SemContext, module_id: u32, index: u32, method: []const u8) ?FnRef {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return null;
+    const member = for (found.conf.members) |m| {
+        if (std.mem.eql(u8, m.name, method)) break m;
+    } else return null;
+    const home, const fields = switch (member.from) {
+        .own => own: {
+            const d = nominalDecl(found.home, found.conf.ty) orelse return null;
+            break :own .{ d.ctx, d.ctx.symbols.items[d.sym].fields orelse return null };
+        },
+        .added => .{ found.home, found.conf.methods },
+        .default => |ref| .{ apiContext(found.home, ref) orelse return null, (apiSymbol(found.home, ref) orelse return null).fields orelse return null },
+    };
+    for (fields) |f| if (f.is_method and std.mem.eql(u8, f.name, method)) return .{ .module = home.module_id, .pos = f.decl_pos };
+    return null;
 }
 
 /// The witness by which `ty`, a type of `ctx`, provides `api`, or null
@@ -20789,6 +20818,8 @@ test "trail: a rollback takes back what each list a check adds to took since the
     );
     defer r.deinit();
     const ctx = &r.ctx;
+    // The test records after the check expanded what the program makes.
+    ctx.expanded = false;
     const pair = for (ctx.instantiation_sites.keys()) |ty| {
         if (ctx.types.get(ty) == .parameterized_nominal and ctx.owns(ctx.types.get(ty).parameterized_nominal.sym)) break ctx.types.get(ty).parameterized_nominal.sym;
     } else unreachable;
