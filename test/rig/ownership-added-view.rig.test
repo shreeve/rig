@@ -447,9 +447,9 @@ fail "added view: a view an addition's method stores in a List", "24:3: cannot r
     extended()
     filled()
 
-fail "added view: a view an addition's method stores in a Cell", "12:10: cannot store a view of `x` in a `Cell`", "19:11: cannot store a view of `x` in a `Cell`", "22:16: cannot store a view of `x` in a `Cell`", "25:18: cannot store a view of `x` in a `Cell`", "28:24: cannot store a view of `x` in a `Cell`", "11:9: `sub put[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "17:10: `add Cell[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "31:6: `Cell[?String].hold` cannot use `T = ?String`", errors: 8
-  # The body is refused, not the call: `x` may view what it is passed, and
-  # every handle to the Cell could reach it.
+fail "added view: a view an addition's method stores in a Cell", "12:10: cannot store a view of `x` in a `Cell`", "19:11: cannot store a view of `x` in a `Cell`", "22:16: cannot store a view of `x` in a `Cell`", "25:18: cannot store a view of `x` in a `Cell`", "28:24: cannot store a view of `x` in a `Cell`", "11:9: `sub put[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "17:10: `add Cell[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "31:6: `Cell[?String].hold` cannot use `T = ?String`", "32:10: cannot store a view of `s` in a `Cell`", errors: 9
+  # The body is refused, not the call: every handle to the Cell could reach
+  # what `x` views. The compiler's own `set` is refused at its call.
   api Hold
     type Item
 
@@ -479,14 +479,18 @@ fail "added view: a view an addition's method stores in a Cell", "12:10: cannot 
 
   sub text(c: !Cell[?String], s: String)
     !c.hold(?s)
+    !c.set(?s)
 
   sub main()
     c = *Cell[?String]("a")
     text(!c, String("b"))
     print(c.get())
 
-fail "added view: a view an addition's method copies into a Cell, at its instance", "13:6: `Cell[?String].hold`, which an `add` gives `Cell[?String]`, breaks a rule in the generic body, where `T = ?String` can hold a view: cannot store a view of `x` in a `Cell`", "7:10: `add Cell[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "13:6: `Cell[?String].hold` cannot use `T = ?String`", errors: 3
-  # `keeps x` lets the body store it, and at `T = ?String` it may not.
+fail "added view: a view an addition's method copies into a Cell, at its instance", "15:5: cannot reassign `n` while a write view of it is still in use", "10:10: `add Cell[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "20:6: `Cell[?String].hold` cannot use `T = ?String`: the generic body stores a `T` in a Cell", "22:10: cannot store a view of `s` in a `Cell`", errors: 4
+  # `keeps x` lets the body store it, and at `T = ?String` it may not. The
+  # error is said at the header and at the first call; `n` and `!c.set(?v)`
+  # are refused in each function itself, so the reference checker, which
+  # judges one function at a time, agrees about both.
   api Hold
     type Item
 
@@ -495,19 +499,20 @@ fail "added view: a view an addition's method copies into a Cell, at its instanc
   add Cell[T: Copy]: Hold
     sub hold(!@, x: ?T) keeps x
       !@set(x)
+      n = 1
+      r = !n
+      n = 2
+      r = 3
 
-  sub dotted(c: !Cell[?String], s: String)
+  sub calls(c: !Cell[?String], s: String)
     v: ?String = ?s
     !c.hold(?v)
-
-  sub api_form(c: !Cell[?String], s: String)
-    v: ?String = ?s
     Hold.hold(!c, ?v)
+    !c.set(?v)
 
   sub main()
     c = *Cell[?String]("a")
-    dotted(!c, String("b"))
-    api_form(!c, String("b"))
+    calls(!c, String("b"))
     print(c.get())
 
 fail "added view: a view of self that a method keeps in what it is given", "20:3: cannot change `c` while a read view of it is still in use", "27:3: cannot reassign `o` while a read view of it is still in use", "35:3: cannot reassign `o` while a read view of it is still in use", errors: 3
@@ -706,7 +711,7 @@ test "added view: an addition to a Cell reads a view it is passed", '''
     c = *Cell[?String]("a")
     both(!n, !c)
 
-fail "added view: a value an addition's method takes, named in its message", "12:10: `eat` takes ownership of a `String`, and `s` can't be copied: write `<s` to move it or `+s` to pass a clone; if `eat` only reads it, make its parameter a `?String`"
+fail "added view: a value an addition's method takes, named in its message", "12:8: `eat` takes ownership of a `String`, and `s` can't be copied: write `<s` to move it or `+s` to pass a clone; if `eat` only reads it, make its parameter a `?String`"
   # The method is declared in Rig, so its parameter could be a view; a
   # List's own `push` has no such advice.
   api Eat
