@@ -314,6 +314,15 @@ pub fn main(init: std.process.Init) !u8 {
     try out.print("instances{s}{s}: {d} checked with their types written out, {d} undecided\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.instances, totals.unwritten });
     try out.print("not judged{s}{s}: {d} functions of modules with type errors, {d} compile-time functions, {d} values of a module's names, {d} modules that do not parse\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.untyped, totals.compile_time, totals.values, totals.unparsed });
     if (opts.coverage) |path| {
+        // A set whose undecided functions are listed by reason: one more of
+        // a reason fails, though another reason has one fewer.
+        const listed = try readReasons(arena, io, path, opts.set);
+        if (listed.count() > 0) for (try byCount(arena, &reasons)) |x| {
+            const most = listed.get(x[0]) orelse 0;
+            if (x[1] <= most) continue;
+            try out.print("FAIL coverage: {d} functions of `{s}` undecided for `{s}`, above the {d} recorded in {s}\n", .{ x[1], opts.set, x[0], most, path });
+            totals.failures += 1;
+        };
         // What is decided, those accepts among it that rest on an undecided
         // instance; and `SET.whole`, what is decided with every instance.
         for ([_]struct { []const u8, u32, u32 }{ .{ "", decided + totals.older, totals.unknown }, .{ ".whole", decided, totals.unknown + totals.older } }) |x| {
@@ -452,10 +461,26 @@ fn readCoverage(a: std.mem.Allocator, io: std.Io, path: []const u8, set: []const
         const first = words.next() orelse return null;
         if (!std.mem.eql(u8, first, "unknown")) return .{ .floor = try std.fmt.parseInt(u32, first, 10) };
         const unknown = try std.fmt.parseInt(u32, words.next() orelse return null, 10);
-        if (!std.mem.eql(u8, words.next() orelse return null, "of")) return null;
+        const word = words.next() orelse return null;
+        if (std.mem.eql(u8, word, "for")) continue;
+        if (!std.mem.eql(u8, word, "of")) return null;
         return .{ .ceiling = .{ .unknown = unknown, .total = try std.fmt.parseInt(u32, words.next() orelse return null, 10) } };
     }
     return null;
+}
+
+/// The most functions of `set` that may stay undecided for each reason: its
+/// lines `SET unknown N for REASON`. Empty where it has none.
+fn readReasons(a: std.mem.Allocator, io: std.Io, path: []const u8, set: []const u8) !Reasons {
+    var out: Reasons = .empty;
+    const text = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        const rest = std.mem.cutPrefix(u8, line, try a.print("{s} unknown ", .{set})) orelse continue;
+        const at = std.mem.find(u8, rest, " for ") orelse continue;
+        try out.put(a, rest[at + " for ".len ..], try std.fmt.parseInt(u32, rest[0..at], 10));
+    }
+    return out;
 }
 
 /// `--lambda`: one line, `name<TAB>verdict<TAB>program`. The verdict is

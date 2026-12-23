@@ -3,7 +3,8 @@
 # floor fails the run and says what it is undecided for, one that decides
 # more says to raise the floor, and one with no floor fails: a reference
 # checker that stops deciding finds no difference, and so would pass. A set
-# may have a ceiling of undecided functions instead, and the number seen.
+# may have a ceiling of undecided functions instead, and the number seen,
+# and one for each reason.
 # Then what once made it stop, on Trig: a type that leads to more than 256
 # others is decided, by all of them.
 source "$ROOT/test/cli/_lib.sh"
@@ -57,6 +58,20 @@ expect_has "$out" "LOWER coverage: 1 undecided functions, below the ceiling of 2
 out=$("$ORACLE" --coverage ceilings --set few u.rig 2>&1); rc=$?
 expect_rc $rc 1 "a set that sees too few functions"
 expect_has "$out" "FAIL coverage: 2 functions seen, under 90% of the 3 recorded for \`few\`" "a set that sees too few functions"
+
+# Reasons with ceilings of their own: one more function undecided for one
+# fails, though the set as a whole is under its ceiling, and so does a
+# reason with no line.
+why=$("$ORACLE" --stats u.rig 2>&1 | sed -n 's/^ *1  //p' | head -n 1)
+[[ -n $why ]] || fail 1 "no reason printed for the undecided function"
+printf 'at unknown 2 of 2\nat unknown 1 for %s\nover unknown 2 of 2\nover unknown 0 for %s\nother unknown 2 of 2\nother unknown 2 for another reason\n' "$why" "$why" >ceilings
+out=$("$ORACLE" --coverage ceilings --set at u.rig 2>&1); rc=$?
+expect_rc $rc 0 "a reason at its ceiling"
+for set in over other; do
+    out=$("$ORACLE" --coverage ceilings --set $set u.rig 2>&1); rc=$?
+    expect_rc $rc 1 "a reason above its ceiling, or with none ($set)"
+    expect_has "$out" "FAIL coverage: 1 functions of \`$set\` undecided for \`$why\`, above the 0 recorded" "the reason named ($set)"
+done
 
 # 300 types, each a field of the one before. `clean` ends in a String; the
 # last of `stores` holds a write view through an associated type, which the

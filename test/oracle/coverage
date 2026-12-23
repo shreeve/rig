@@ -33,6 +33,8 @@
 # `trig` is held to the most functions left undecided, and to about the
 # number seen, since Trig's own changes move how many it has: a run that
 # sees under 90% of them fails. Lower the first when the oracle decides more.
+# `trig unknown N for REASON` holds each reason apart, so a function newly
+# undecided cannot hide behind one now decided.
 # `SET.whole` counts only the functions decided with every instance they
 # reach: an accept that rests on an instance no one could write out counts
 # for `SET` and not there.
@@ -42,5 +44,11 @@ matrix 72810
 tests.whole 44245
 docs.whole 1684
 matrix.whole 72780
-trig unknown 91 of 10628
-trig.whole unknown 10628 of 10628
+trig unknown 55 of 10628
+trig unknown 25 for a bare function value
+trig unknown 14 for a generic type at an owner whose methods copy a `T`
+trig unknown 9 for a method reached through a handle
+trig unknown 3 for an unusual callee
+trig unknown 2 for an unusual name
+trig unknown 2 for a write view of a literal
+trig.whole unknown 55 of 10628
