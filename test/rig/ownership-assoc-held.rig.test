@@ -348,7 +348,7 @@ fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hol
 # the same of each thing a body can do). `Views` is there for
 # tools/generic-diff.py, which needs an object whose items are views.
 
-fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "44:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "48:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "49:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "44:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "48:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "49:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 4
   api Mk
     type Item
 
@@ -696,7 +696,7 @@ test "assoc held under a method's own bounds", '''
     l = b.both(Q[X](x: 1), R[X](y: String("another")))
     print(l[0].y)
 
-fail "assoc held under a method's own bound, a copy", "30:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "31:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "36:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "46:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "47:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "52:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 6
+fail "assoc held under a method's own bound, a copy", "30:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its methods", "31:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its methods", "36:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its methods", "46:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "47:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "52:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 6
   # Each body under a bound of its method's own (`Bg`) is refused as under its
   # type's (`Bh`): the item of `X` would be freed twice.
 
@@ -760,7 +760,7 @@ fail "assoc held under a method's own bound, a copy", "30:11: `M.Item` has no bo
     k = h.two()
     print(k[0].x, k[1].x, (?h.copy()).x)
 
-fail "assoc held under a method's own bound, an element and a clone", "27:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "36:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "30:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", "39:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 4
+fail "assoc held under a method's own bound, an element and a clone", "27:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "36:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "30:4: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q`, `<q` moves it; or bound it in its type's header, `obj Bg[M: Mk, M.Item: Clone]`, and take `Mk` off `M` in its methods", "39:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 4
   # What a view of a holder shows stays its owner's: as above.
 
   api Mk
@@ -1473,7 +1473,7 @@ test "assoc held by a type of another module", '''
     pub obj Q[J: Mk]
       pub x: J.Item
 
-fail "assoc held by a type of another module, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+fail "assoc held by a type of another module, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q`, `<q` moves it; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Clone]`, and take `lib.Mk` off `M` in its methods", errors: 3
   # Its owner keeps the item, as a type's declared here.
 
   use lib
@@ -1523,7 +1523,7 @@ fail "assoc held by a type of another module, read through a view", "15:3: type 
     pub obj Q[J: Mk]
       pub x: J.Item
 
-fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
@@ -1679,7 +1679,7 @@ test "assoc held by a type of a second module, its API of a third", '''
       pub fun make(?@) -> ?String from @
         @s
 
-fail "assoc held by a type of a second module, its API of a third, read through a view", "16:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "26:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `@q` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "19:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+fail "assoc held by a type of a second module, its API of a third, read through a view", "16:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "26:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `@q` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "19:4: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q`, `<q` moves it; or bound it in its type's header, `obj Bg[M: make.Mk, M.Item: Clone]`, and take `make.Mk` off `M` in its methods", errors: 3
   # Its owner keeps the item, as a type's declared here.
 
   use hold
@@ -1733,7 +1733,7 @@ fail "assoc held by a type of a second module, its API of a third, read through 
       pub fun make(?@) -> ?String from @
         @s
 
-fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "30:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "51:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "30:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: make.Mk, M.Item: Copy]`, and take `make.Mk` off `M` in its methods", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "51:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use hold
@@ -1894,7 +1894,7 @@ test "assoc held by a type of a directory module whose files name each other", '
     pub fun held[M: Mk](m: ?M) -> Q[M] from m
       Q[M](x: ?m.make())
 
-fail "assoc held by a type of a directory module whose files name each other, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+fail "assoc held by a type of a directory module whose files name each other, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q`, `<q` moves it; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Clone]`, and take `lib.Mk` off `M` in its methods", errors: 3
   # Its owner keeps the item, as a type's declared here.
 
   use lib
@@ -1948,7 +1948,7 @@ fail "assoc held by a type of a directory module whose files name each other, re
     pub fun held[M: Mk](m: ?M) -> Q[M] from m
       Q[M](x: ?m.make())
 
-fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "29:11: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: lib.Mk, M.Item: Copy]`, and take `lib.Mk` off `M` in its methods", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
   # As with a type declared here.
 
   use lib
