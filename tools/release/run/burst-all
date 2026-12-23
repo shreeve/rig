@@ -4,5 +4,6 @@
 bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
 c=$HOME/cpuq/caches/release-${SHA:0:10}
 mkdir -p "$c/zig" || exit 2
-export ZIG_LOCAL_CACHE_DIR=$c/zig RIG_GATE_BUILT="bash $D/bin/run/same-rigs $c" RIG_VIEWS_MAX=${RIG_VIEWS_MAX:-$(nproc)}
+# 32 views shards at once, not one a CPU: at 96, the corpora of rule-off, the longest chain, and proj took 21.5 minutes, not 3.5.
+export ZIG_LOCAL_CACHE_DIR=$c/zig RIG_GATE_BUILT="bash $D/bin/run/same-rigs $c" RIG_VIEWS_MAX=${RIG_VIEWS_MAX:-32}
 RIG_RELEASE=$SHA RIG_GATE_CACHE= exec bash "$D/bin/burst-core" "$SHA" all

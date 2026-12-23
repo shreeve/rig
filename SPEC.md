@@ -4174,6 +4174,19 @@ same way. Ask `$plain(T)` where that is what the code needs, or ask
 where the type is written out, as `main` does with
 `$plain(Tag[String])`, and pass the answer on as a `Bool`.
 
+**Known limit.** A call through an API does not pass on what a method
+asks of a type parameter of its own. Say a type's `fun go[I](...)` asks
+`$plain(I)`, itself or in what it calls, and the `go` that the API
+declares does not. `rig check` accepts a call of it through the API, and
+`rig build`, `rig run`, and `rig test` stop with an error that names the
+method. The same happens where the API's default asks `$plain(I)` and
+the type's own `go` does not.
+
+In the first case, ask `$plain(I)` in a generic function that calls
+`go`, not in `go`; a method that the type itself declares can also be
+called by its name, `x.go(...)`. In the second, ask in the type's own
+`go` too: `_ = $plain(I)` is enough.
+
 A declaration that makes a shared or weak
 handle of a parameter (`*T`, `~T`) cannot be instantiated with a
 function type, since `*fun(Int) -> Int` is an owned closure, not a
