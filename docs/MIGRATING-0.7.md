@@ -689,6 +689,7 @@ Each kind of program below could read memory that was no longer valid
 | `Cell[?String].set(!c, ?s)` | a `Cell[String]`, and `!c.set(+s)` |
 | `Map[String, W].update(!m, \|k, w\| w.v = k)`, with `v: ?String` | `v: String`, and `!m.update(\|k, w\| w.v = String(k))` |
 | `f = \|!p\| !p.slot.put(?p.text)` | let the field own its text: `v: String`, and `@v = String(v)` in `put` |
+| in `enum E[X]`: `sub fill(?@, slot: !Slot, v: ?String)` with `!slot.put(v)` | `sub fill(?@, slot: !Slot, v: ?String) keeps v` |
 
 For a generic body, the error names the instance and the line:
 `` `go[S]` breaks a rule in the generic body, where `T = S` can hold a

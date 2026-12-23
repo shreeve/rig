@@ -16,7 +16,8 @@ began to accept unsafe programs that the release before rejected. The one in
 ## What is wrong
 
 A value may hold a view, and what it views must last as long as the value is
-used. In five places the compiler lost track of a view, or did not ask.
+used. In five places the compiler lost track of a view, or did not ask. In a
+sixth, it let any code use C's data.
 
 The first and the fourth use this code. `S` keeps the view it is given:
 
@@ -163,7 +164,43 @@ sub main()
   r.show()                   # reads freed memory
 ```
 
-### 5. C data without `raw`
+### 5. A method of a generic enum
+
+A method's signature says what it keeps, and what its result views. The
+compiler checked a method's body against that for objects and plain enums, but
+not for an enum with a type parameter:
+
+```
+obj Slot
+  v: ?String
+
+  sub put(!@, v: ?String) keeps v
+    @v = v
+
+enum E[X]
+  has(x: X)
+  no
+
+  sub fill(?@, slot: !Slot, v: ?String)
+    !slot.put(v)             # keeps `v`, and the signature does not say so
+
+sub eat(s: String)
+  print(s.len)
+
+sub main()
+  e = E.has(1)
+  slot = Slot(v: "")
+  s = String("a text long enough for the heap, ", 1)
+  e.fill(!slot, ?s)
+  eat(<s)
+  print(slot.v)              # reads freed memory
+```
+
+The same goes for a method that returns a view its `from` does not name, and
+for a method written outside the enum. Nor was such a method checked at an
+instance whose type argument holds a view, as in part 1.
+
+### 6. C data without `raw`
 
 `extern name: T` declares a C variable. Rig cannot check it, as it cannot check
 a C function, but only the function's call needed a `raw` block. Code with no
@@ -191,7 +228,8 @@ sub main()
 | 4. In a generic body, a closure stores a view in a `T` that is a field of a holder | **0.7.2** through 0.7.8: a regression (548470abf) |
 | 4. The same, in a name that is a `T` itself, or in a `List[T]` | 0.3.0 through 0.6.0, and **0.7.2** through 0.7.8: 0.7.0 and 0.7.1 reject it, and 0.7.2 lost that (548470abf) |
 | 4. The same, where the closure is in deferred code | **0.7.8** alone: no earlier release tested accepts it. Our own fix for deferred code in 0.7.8 opened it (0efcc4937) |
-| 5. C data without `raw` | 0.3.0 through 0.7.8 |
+| 5. A method of a generic enum | 0.3.0 through 0.7.8 |
+| 6. C data without `raw` | 0.3.0 through 0.7.8 |
 
 Some of the programs did not compile on an early release for another reason,
 such as a method it did not have yet. Those were written again in that
@@ -210,6 +248,8 @@ release's spelling before we counted it.
   `List[String]`, or an object of such fields.
 - A program that spells its calls as `!c.set(?s)`, declares no field of an
   associated type, and stores no view in a closure, outside generic code.
+- A method of an object, or of an enum with no type parameter, as far as part 5
+  goes.
 - A program with no `extern name: T`. An `extern` function was always checked.
 
 [GAP: whether std, the examples, bench, and Trig compile unchanged with the final
@@ -227,7 +267,9 @@ fix]
    types.
 4. Look for a closure that captures a value by `!` and calls a method that
    `keeps` its argument.
-5. Look for `extern` with a `:` after the name.
+5. Look for an enum with a type parameter, `enum E[X]`, and in its methods for
+   a view that is stored or returned.
+6. Look for `extern` with a `:` after the name.
 
 ## What to do
 
@@ -268,6 +310,10 @@ sub main()
 - **Do not store a view in a closure.** Call the method directly,
   `!p.slot.put(?p.text)`, and the compiler rejects it; or let the field own its
   text.
+- **In a method of a generic enum, write what it keeps and returns:** `keeps v`
+  on `fill` above, and in `from` each parameter that the result may view. The
+  compiler does check the calls against that. This does not help where the type
+  argument holds a view: write the types out.
 - **Use C data only in a `raw` block,** and give other code its value:
 
 ```

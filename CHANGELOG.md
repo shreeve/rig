@@ -20,10 +20,11 @@ the `rig` to check with).
 
 ## v0.7.9 ([GAP: date])
 
-> **Safety release.** 0.7.9 closes five kinds of memory-safety hole. In four,
+> **Safety release.** 0.7.9 closes six kinds of memory-safety hole. In five,
 > a value could keep a view of memory that is no longer valid: in a generic
 > body, in a field of an associated type, through a call by a type, a handle,
-> an API, an operator, or `Iter`, and in a closure. In the fifth, code with no
+> an API, an operator, or `Iter`, in a closure, and in a method of a generic
+> enum. In the sixth, code with no
 > `raw` could change C's data. Most are in every release, 0.3.0 through 0.7.8.
 > Four parts are regressions of ours, since 0.7.0, 0.7.2, 0.7.5, and 0.7.8
 > ([advisory](docs/advisories/DATE-generic-and-called.md)).
@@ -37,6 +38,7 @@ The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
 - **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
 
 - **A call is checked the same however it is written.** `Cell[?String].set(!c, ?s)` and `Signal[T].set` stored a view that `!c.set(?s)` is refused for, and `Map[K, V].update`, `HashMap[K, V].update`, and `G[S].go(x)` of any generic type were not asked what the method's body needs of the type's arguments. Nor was a call through a handle or through an API, a type's own `print`, `==`, hash, or order, a type's own `next` run through `Iter`, or a method with type parameters of its own. All of them now are. 0.3.0 through 0.7.8 accepted each ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+- **A method of a generic enum is checked against its signature.** In an `enum E[X]`, a method could store a view with no `keeps`, or return one that its `from` does not name, and was not asked anything at an instance whose type holds a view. A method of an object or of an enum with no type parameter always was. 0.3.0 through 0.7.8.
 - **A closure stores no view of a captured value in that value.** `f = |!p| !p.slot.put(?p.text)` was accepted, where `!p.slot.put(?p.text)` was refused. A regression: 0.7.0 (e3b2f1913) through 0.7.8.
 - **A closure in a generic body stores no view the body does not track.** With `h` a `T`, `f = |!h, ?s| !h.keep(?s)` let `h` outlive `s`. A regression: 0.7.0 and 0.7.1 refuse it, and 0.7.2 (548470abf) through 0.7.8 accept it. 0.3.0 through 0.6.0 accept it too, but not where the `T` is a field of a holder. In deferred code only 0.7.8 accepts it, since its own fix for deferred code (0efcc4937).
 - **A value in a hash table whose `drop` body reads a view keeps that view, in a generic body too.** A regression: 0.7.5 (ed968b66a) through 0.7.8 let what it views go before the `Map` or `HashMap`.
