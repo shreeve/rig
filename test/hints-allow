@@ -218,8 +218,6 @@ types-matches: matches with a name in a list	s == x	hint: the name binds nothing
 types-matches: matches( is no call	matches (	hint: the written fix is incomplete (no parameter list, or a type where a call goes); family "write `…`"
 types-max-min: a type's limit called as max	max(3, 4)	tool: the applier rewrites the call with the comma after it; family "`…` is the largest Int"
 types-max-min: a type's limit called as max	min(x, 2)	tool: the applier rewrites the call with the comma after it; family "`…` is the smallest U8"
-types-method-bounds-calls: method bounds, in the type's body: one error, with the form outside it	sub By[T: Clone, U: Copy].two	tool: the fix moves the method out of the type's body, and the applier writes its header in place; family "`…` is a type parameter of `…`, which a method in the type's body cannot bound"
-types-method-bounds-programs: method bounds program: bound inside body	fun By[T: Copy].out	tool: the fix moves the method out of the type's body, and the applier writes its header in place; family "`…` is a type parameter of `…`, which a method in the type's body cannot bound"
 types-method: method member without self	fun get(?@)	tool: the fix is a declaration or its signature, on another line than the error; family "`…` takes no self"
 types-method: method self typed	!@	tool: the fix replaces `@: T` whole, and the applier rewrites `@` alone; family "self takes no type"
 types-method: method self typed	<@	tool: the fix replaces `@: T` whole, and the applier rewrites `@` alone; family "self takes no type"

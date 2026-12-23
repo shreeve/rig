@@ -1413,7 +1413,10 @@ pub fn moveField(self: *Checker, inner: Sexp, place: Place) Error!Value {
         return .{};
     }
     if (v.loop_view or v.elem_view or v.as_view or v.ref != .none) {
-        try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, root, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
+        // Nothing is exchanged through a read view.
+        if (v.ref == .read) {
+            try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", .{ path, root });
+        } else try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, root, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
         return .{};
     }
     if (try rules.rejectConsumedView(self, id, pos, "move a field out of")) return .{};

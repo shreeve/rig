@@ -150,6 +150,13 @@ ROWS = [
     (r'say so: `(?P<tail>keeps [^`]+)`', 'header'),
     # A type's header, and the start of the method's written outside it.
     (r'`(?P<type>(?:obj|enum) [^`]+)`, and declare it as `(?P<method>[^`]+)`', 'outside'),
+    # A method moved out of its type's body, under the header given.
+    (r'declare the method outside it, `(?P<method>(?:pub )?(?:fun|sub) [^`]+)`', 'away'),
+    # An API taken off a type's header, and the method that meets it
+    # declared in an addition.
+    (r'take `(?P<api>[^`]+)` off the header and write `(?P<add>add [^`]+)`', 'addition'),
+    # A method's header up to its parameters, its type's named in order.
+    (r"^write `(?P<method>(?:fun|sub) [^`]+)`: a method names its type's parameters", 'renamed'),
     # A module named first, then its name used.
     (r'write `use (?P<use>[\w.]+)`(?:, then `(?P<fix>[^`]+)`)?', 'use'),
     (r'write `(?P<fix>[^`]+)`, with `use (?P<use>[\w.]+)`', 'use'),
@@ -206,7 +213,7 @@ def shown(how, g):
         return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'add', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -412,6 +419,54 @@ def apply(lines, at, col, how, g, msg=''):
         s = 4 if lines[r - 1].startswith('pub ') else 0
         put(r, (lines[r - 1][:s] + g['type'], (s, s + len(g['type']))))
         put(at, (text[:m.start()] + g['method'] + text[m.end():], (m.start(), m.start() + len(g['method']))))
+    elif how in ('away', 'addition', 'renamed'):
+        # The method at the error: its header, from its `(` or its own
+        # `[` on, and its body.
+        r = next((r for r in headers(lines, at) if re.match(r'\s*(pub\s+)?(fun|sub)\b', lines[r - 1])), None)
+        if r is None:
+            return None
+        t = lines[r - 1]
+        m = re.match(r'(\s*)((?:pub\s+)?(?:fun|sub)) (\w+)(\[)?', t)
+        if m.group(4):
+            # `Name[...].m` outside the body; `m[...]` in it, whose
+            # brackets named the type's parameters.
+            depth, k = 0, m.end(3)
+            while True:
+                depth += (t[k] == '[') - (t[k] == ']')
+                k += 1
+                if depth == 0:
+                    break
+        else:
+            k = m.end(3)
+        rest = re.sub(r'^\.\w+', '', t[k:])
+        if how == 'renamed':
+            put(r, (g['method'] + rest, (0, len(g['method']))))
+            return lines, edit
+        end = r
+        while end < len(lines) and (not lines[end].strip() or indent(lines[end]) > indent(t)):
+            end += 1
+        body = [x[indent(t):] for x in lines[r:end]]
+        while body and not body[-1].strip():
+            body.pop()
+        # Its lines stay, empty, so that every other keeps its number.
+        lines[r - 1:end] = [''] * (end - r + 1)
+        if how == 'away':
+            new = [g['method'] + rest] + body
+        else:
+            name = re.match(r'\.(\w+)', t[k:])
+            h = next((i for i, x in enumerate(lines) if re.match(r'(pub )?(obj|enum) ' + m.group(3) + r'\b', x)), None)
+            if name is None or h is None:
+                return None
+            head, apis = lines[h].rsplit(']: ', 1) if ']: ' in lines[h] else (lines[h], '')
+            left = [a for a in apis.split(' + ') if a != g['api']]
+            if len(left) == len(apis.split(' + ')):
+                return None
+            put(h + 1, (head + ']' + (': ' + ' + '.join(left) if left else ''), (len(head), len(lines[h]))))
+            new = [g['add'], '  ' + m.group(2) + ' ' + name.group(1) + rest] + ['  ' + x if x else x for x in body]
+        lines.append('')
+        for x in new:
+            lines.append(x)
+            edit[len(lines)] = (0, len(x))
     elif how == 'use':
         top = max([i + 1 for i, t in enumerate(lines) if t.startswith('use ')], default=0)
         lines.insert(top, 'use ' + g['use'])
@@ -653,7 +708,7 @@ def offers(before, exact, src):
                 # A binding's statement is the program's own line, written
                 # again: only the code bound is new.
                 new = g['bind'] if how == 'bind' and 'fix' in g else shown(how, g)
-                if how not in ('join', 'bare', 'over', 'remove') and template(new, src, at):
+                if how not in ('join', 'bare', 'over', 'remove', 'away', 'addition', 'renamed') and template(new, src, at):
                     yield at, col, msg, 'template', shown(how, g)
                 else:
                     yield at, col, msg, how, g

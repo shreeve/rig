@@ -160,7 +160,7 @@ fail "method bounds, a generic call: a caller with no bound, another, or an argu
   sub main()
     print(via(?Bag(v: String("s"))))
 
-fail "method bounds, a generic call: an API of the program's own", "19:13: `fun none_of[U]` calls `Bag[U].called`, which needs `T: Named`: write `[U: Named]`", "24:19: `Bag[Int].called` needs `T: Named`, and `Int` does not provide `Named`; write `add Int: Named` in the module of `Named`", errors: 2
+fail "method bounds, a generic call: an API of the program's own", "19:13: `fun none_of[U]` calls `Bag[U].called`, which needs `T: Named`: write `[U: Named]`", "24:19: `Bag[[2]Int].called` needs `T: Named`, and `[2]Int` does not provide `Named`; an array provides no API of a program's own", errors: 2
   api Named
     fun name(?@) -> String
 
@@ -184,7 +184,7 @@ fail "method bounds, a generic call: an API of the program's own", "19:13: `fun 
 
   sub main()
     print(Bag(v: Dog(n: 1)).called(), any(?Bag(v: Dog(n: 2))))
-    print(Bag(v: 3).called())
+    print(Bag(v: [1, 2]).called())
 
 fail "method bounds, as a value, or in a closure over an instance that lacks the bound", "8:19: method `Bag.out` of a generic type must be called; wrap it in a closure to pass it as a value", "9:27: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", "9:3: `g` is a closure that is never called: call it, or remove it", errors: 3
   obj Bag[T]

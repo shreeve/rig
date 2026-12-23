@@ -210,7 +210,7 @@ fail "method bounds ask the argument in the parameter's place", "`Pair[String, I
   _ = p.left()
   _ = q.right()
 
-fail "method bounds with the type's names swapped", "write `fun Pair[T, U].left`: a method names its type's parameters as `obj Pair[T, U]` declares them", errors: 1
+fail "method bounds with the type's names swapped", "write `fun Pair[T, U: Copy].left`: a method names its type's parameters as `obj Pair[T, U]` declares them", errors: 1
   # `Pair[U, T]` would make `T` mean the other parameter.
   obj Pair[T, U]
     a: T

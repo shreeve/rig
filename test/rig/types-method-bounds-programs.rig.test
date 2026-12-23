@@ -690,7 +690,7 @@ fail "method bounds program: meets api", "7:17: `Bw.show` is declared under `T: 
   sub main()
     print(1)
 
-fail "method bounds program: move out of view", "5:4: cannot move out of `@v`: `@` is a view; exchange it instead: `old = swap(!@v, v)`", errors: 1
+fail "method bounds program: move out of view", "5:4: cannot move out of `@v`: `@` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", errors: 1
   obj Bag[T]
     v: T
 
@@ -700,13 +700,13 @@ fail "method bounds program: move out of view", "5:4: cannot move out of `@v`: `
   sub main()
     print(1)
 
-fail "method bounds program: names swapped", "5:5: write `fun Two[A, B].fst`: a method names its type's parameters as `obj Two[A, B]` declares them", errors: 1
+fail "method bounds program: names swapped", "5:5: write `fun Two[A, B: Copy].fst`: a method names its type's parameters as `obj Two[A, B]` declares them", errors: 1
   obj Two[A, B]
     a: A
     b: B
 
-  fun Two[B: Copy, A].fst(?@) -> A
-    @a
+  fun Two[B: Copy, A].fst(?@) -> B
+    @b
 
   sub main()
     print(1)
