@@ -4934,6 +4934,8 @@ pub const Fact = union(enum) {
     reads: SymbolId,
     /// It is freed when it is dropped.
     frees: SymbolId,
+    /// It is a task or a set of tasks that can fail (`losesError`).
+    fails: SymbolId,
     /// It is plain data, so code only a `$plain` of it guards is compiled.
     compiled: SymbolId,
     /// It is not plain data, so the `else` of a `$plain` of it is compiled.
@@ -4952,6 +4954,8 @@ pub const BodyFailure = struct {
     pos: u32,
     message: []const u8,
     notes: []const Note = &.{},
+    /// A task that can fail is dropped without being waited for.
+    lost: bool = false,
 
     pub const Note = struct { pos: u32, message: []const u8 };
 };
@@ -16025,6 +16029,12 @@ pub fn isTaskSet(ctx: *const SemContext, ty: TypeId) bool {
         .parameterized_nominal => |pn| pn.sym == ctx.builtins.tasks,
         else => false,
     };
+}
+
+/// Whether `ty` is a task or a set of tasks that can fail, whose error is lost
+/// where one is dropped without being waited for.
+pub fn losesError(ctx: *const SemContext, ty: TypeId) bool {
+    return ctx.types.get(taskResult(ctx, ty) orelse return false) == .fallible;
 }
 
 /// Whether `ty` is a task or a set of tasks, which keeps every loan its

@@ -166,6 +166,8 @@ test/reject/types/generic_body_copies_resource_ownership.rig main prod-rejects p
 test/reject/concurrency/chan_made_in_a_bounded_generic_needs_Owned.rig mk prod-rejects ref-gap `T` is bounded by `Sends`, which does not give a value that holds no view, which a channel keeps
 test/reject/concurrency/sets_lost.rig main prod-rejects ref-gap the tasks of `ws` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost
 test/reject/concurrency/task_fallible_lost.rig main prod-rejects ref-gap the task `u` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/task_fallible_lost_in_a_generic_body.rig main prod-rejects ref-gap `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost
+test/reject/concurrency/task_fallible_lost_in_a_generic_type's_method_and_an_API's_default.rig main prod-rejects ref-gap `P.eat` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost
 test/reject/ctfun/ctfun_view_of_a_call_outlives_it.rig main prod-rejects ref-gap a view of the temporary `sq[3]` outlives its statement, which drops it
 test/reject/ctfun/ctfun_returned_view_of_a_call.rig get prod-rejects ref-gap cannot return a view of `sq[3]`, which belongs to this function
 test/reject/never/a_path_that_reaches_the_scope's_end_still_waits_for_its_tasks.rig main prod-rejects ref-gap the tasks of `ts` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost

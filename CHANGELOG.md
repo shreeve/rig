@@ -23,6 +23,7 @@ the `rig` to check with).
 ### Breaking
 
 - **`compare_swap`, `add`, and `sub` on a `Cell[T]` are asked of what `T` is.** In a generic body `(!c).compare_swap(<a, <b)` was accepted for every `T`, though it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum), and `add` and `sub`, a `Cell[Int]`'s. At a handle such as `*Int`, `compare_swap` leaked the value it stored over; at a `String` or an object, Zig stopped the build. The call that makes such an instance is now an error, `` `put[*Int]` cannot use `T = *Int` ``, and so is one at a type where it happened to work, as `compare_swap` at a `U8` or `add` at a `Float`, which the same code without a type parameter was refused already: use `set` or `swap`. Where tasks share a `Cell[Float]`, add to it with `compare_swap` in a loop, since a `get` and then a `set` can lose a change. A method no code calls is not asked, nor is what `$plain(T)` keeps out of an instance.
+- **A task that can fail, given to a generic body as a `T`, no longer loses its error.** `sub eat[T](x: T)` that only lets `x` go out of scope dropped a `Task[Int!]`, and its error with it, with no message; written out for that type, the same body was refused. Now the call is, `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail ``, and so for a set of tasks; a generic type's method that loses one is refused where it is called. Wait for the task before the call and pass what it gives, or throw it away in the body, `_ = <x`.
 
 ### Fixed
 

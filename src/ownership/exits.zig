@@ -15,6 +15,7 @@ const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const live = @import("live.zig");
 const generic = @import("generic.zig");
+const again = @import("again.zig");
 const transfer = @import("transfer.zig");
 const lowered = @import("lowered.zig");
 const lir = @import("../lir.zig");
@@ -325,6 +326,10 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
     }
 }
 
+/// What `checkLostTasks` says of a generic body's value: the end of that error
+/// alone, by which a walk at an instance knows it (`again.zig`).
+pub const lost_error = " is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives";
+
 /// A task or a set of tasks that can fail, still held where its scope
 /// ends normally, would be dropped without being waited for, and its
 /// error lost (docs/design/concurrency.md, "Tasks"). On an early exit
@@ -336,8 +341,11 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
         const h = self.vars.items[i];
         const ty = h.ty orelse continue;
         if (!self.flowLive(@intCast(i))) continue;
-        const result = sema.taskResult(ctx, ty) orelse continue;
-        if (ctx.types.get(result) != .fallible) continue;
+        if (try again.mayFail(self, ty)) {
+            try notes.err(self, h.decl, "`{s}`" ++ lost_error, .{h.name});
+            continue;
+        }
+        if (!sema.losesError(ctx, ty)) continue;
         if (sema.isTaskSet(ctx, ty)) {
             try notes.err(self, h.decl, "the tasks of `{s}` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>{s}!`, or handle the error with `catch`", .{ h.name, h.name });
         } else try notes.err(self, h.decl, "the task `{s}` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>{s}!`, or handle its error with `catch`", .{ h.name, h.name });
