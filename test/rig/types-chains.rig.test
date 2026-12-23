@@ -696,3 +696,190 @@ test "a chain in the body of a `for` over a Map, and as the source of a `for`, i
       for k in [1, 2].map(|+y, c| c + y)
         s += k
     print(t, s)
+
+test "a type's own method wins over a chain's word at the start of a chain too, whatever follows", '''
+  [100, 200]
+  300 2
+  300 2
+  101 201
+  [200]
+  7 7
+'''
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+    fun take(!@, n: Int) -> List[Int]
+      @i = n
+      List[Int]([100, 200])
+
+    fun map(?@, n: Int) -> Int
+      n + 1
+
+  sub main()
+    it = It(i: 0)
+    print(!it.take(1))
+    print(!it.take(1).sum(), !it.take(1).count())
+    print((!it).take(1).sum(), (!it).take(1).count())
+    for x in (!it).take(1).map(|x| x + 1)
+      print(x, end: if x < 200 => " " else "\n")
+    print(!it.take(1).filter(|x| x > 100).collect())
+    n = it.map(6)
+    print(n, it.map(6))
+
+test "a type's own methods in a row, each giving an iterator with words of its own, then the chain's", "[13, 14] 27 2"
+  obj Up
+    i: Int
+    to: Int
+
+    fun next(!@) -> Int?
+      return none if @i == @to
+      @i += 1
+      @i
+
+    fun skip(<@, n: Int) -> Up
+      Up(i: @i + n + 10, to: @to + 10)
+
+  obj Src
+    n: Int
+
+    fun map(?@, to: Int) -> Up
+      Up(i: @n, to: to)
+
+  s = Src(n: 0)
+  print(s.map(4).skip(2).collect(), s.map(4).skip(2).sum(), s.map(4).skip(2).filter(|x| x > 0).count())
+
+test "a type's own method that a chain's word names, after a stage, is not the chain's", "[2, 3] 5 1 [2]"
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+    fun sum(?@) -> Int
+      55
+
+    fun take(!@, n: Int) -> Int
+      n + 1000
+
+  print(It(i: 0).filter(|x| x > 1).collect(), It(i: 0).filter(|x| x > 1).sum(), It(i: 0).filter(|x| x > 1).take(1).count(), It(i: 0).filter(|x| x > 1).take(1).collect())
+
+test "a type's own field that holds a function wins over a chain's word, whatever follows", '''
+  77 10
+  6 2
+  24
+'''
+  obj It
+    i: Int
+    count: *fun() -> Int
+    any: fun(Int) -> Int
+    map: *fun(Int) -> List[Int]
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  fun double(n: Int) -> Int
+    n * 2
+
+  sub main()
+    it = It(i: 0, count: *|| 77, any: double, map: *|n: Int| List[Int]([n, n + 2]))
+    print(it.count(), it.any(5))
+    print(it.map(2).sum(), it.map(2).count())
+    t = 0
+    for x in it.map(5).map(|x| x * 2)
+      t += x
+    print(t)
+
+test "a type's own data field leaves the chain's word", "3 5 6 none"
+  obj It
+    i: Int
+    count: Int
+    sum: Int?
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  sub main()
+    it = It(i: 0, count: 5, sum: none)
+    print((!it).count(), it.count, It(i: 0, count: 0, sum: none).sum(), it.sum)
+
+test "a method of its own that a bound's API declares wins over a chain's word, whatever follows", "9 3"
+  api Tk
+    fun take(?@, n: Int) -> List[Int]
+
+  obj It: Tk
+    i: Int
+
+    fun next(!@) -> Int?
+      none
+
+    fun take(?@, n: Int) -> List[Int]
+      List[Int]([n, n, n])
+
+  fun f[T: Tk + Iter](x: ?T) -> Int
+    x.take(3).sum()
+
+  sub main()
+    it = It(i: 0)
+    print(f(?it), it.take(1).count())
+
+test "a type's own `zip` is no pair, and its Map walks its entries", '''
+  0 8
+  1 9
+  1 10
+'''
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      none
+
+    fun zip(?@, n: Int) -> List[Int]
+      List[Int]([n, n + 1])
+
+    fun map(?@, k: Int) -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(k, 10)
+      m
+
+  sub main()
+    it = It(i: 0)
+    for i, x in it.zip(7).map(|x| x + 1)
+      print(i, x)
+    for e in it.map(1).filter(|e| e.value > 1)
+      print(e.key, e.value)
+
+fail "a type's own method and an addition's of one name clash at the start of a chain", errors: 1, "`(!it).take(1)` could be an It's own `take` or `Tk.take`, which `Tk` adds; write `Tk.take(it, 1)`"
+  api Tk
+    fun take(?@, n: Int) -> List[Int]
+
+  api Kind
+    fun kind(?@) -> Int
+
+  obj It[T]
+    i: Int
+    v: T
+
+    fun next(!@) -> Int?
+      none
+
+    fun take(!@, n: Int) -> Int
+      n
+
+  add It[T: Clone]: Tk
+    fun take(?@, n: Int) -> List[Int]
+      List[Int]([n])
+
+  sub main()
+    it = It(i: 0, v: 1)
+    print((!it).take(1).sum())
