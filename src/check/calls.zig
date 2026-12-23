@@ -3639,10 +3639,10 @@ pub fn namedParams(self: *Checker, nt: Checker.NamedType) []const SymbolRef {
 /// compile-time argument, in order) or, without one, the instance its
 /// arguments determine (`args`, filling `f.params[skip..]`). Each
 /// compile-time value must be known at compile time. The call's
-/// type arguments (`genericCallOf`) and the instance, whose body must
-/// allow them, are recorded. Null after a diagnostic that makes the
-/// arguments not worth checking.
-pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst) Error!?FunctionType {
+/// type arguments (`genericCallOf`) and the instance, whose body
+/// (`body`, for a method) must allow them, are recorded. Null after a
+/// diagnostic that makes the arguments not worth checking.
+pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
     self.inst_own = .empty;
     self.inst_slots = &.{};
     if (ct) |b| try self.ctx.record(.instances, b, .function);
@@ -3730,6 +3730,7 @@ pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const
             .params = try std.mem.concat(a, SymbolRef, &.{ recv.params, own.items }),
             .args = try std.mem.concat(a, TypeId, &.{ recv.args, own_args }),
             .own = @intCast(own.items.len),
+            .body = body,
         };
         // An instance at a generic body's own parameters meets its
         // bounds by theirs, here; a concrete one where it is checked
@@ -5479,7 +5480,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty))) orelse return skipCall(self, args);
+    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
     // The type's parameters are bound by the object self
     // reaches, through views, handles, and boxes, as the method was
     // found.

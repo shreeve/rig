@@ -101,6 +101,8 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
     // is one made by an instance whose check failed in an earlier one.
     var failed: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty;
     defer failed.deinit(ctx.allocator);
+    var silent: std.ArrayList(FnInstanceSite) = .empty;
+    defer silent.deinit(ctx.allocator);
     var i: usize = 0;
     while (i < ctx.fn_instances.items.len) : (i += 1) {
         const f = ctx.fn_instances.items[i];
@@ -111,10 +113,19 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
             continue;
         }
         const mark = ctx.diagnostics.items.len;
-        if (!try checkFnInstance(ctx, &reqs, f)) try failed.put(ctx.allocator, f.inst, {});
+        if (!try checkFnInstance(ctx, &reqs, f, &silent)) try failed.put(ctx.allocator, f.inst, {});
         sema.noteInstanceChecked(ctx, k, mark);
     }
     try checkReaches(ctx, &reqs);
+    // Where the call's instance of the API's method met what the
+    // implementation's does not, nothing has reported it.
+    if (!ctx.hasErrors() and !ctx.failed_elsewhere) for (silent.items) |f| {
+        const mark = ctx.diagnostics.items.len;
+        var written = f;
+        written.through_api = false;
+        _ = try checkFnInstance(ctx, &reqs, written, &silent);
+        sema.noteInstanceChecked(ctx, try key.ofFn(ctx, f.inst), mark);
+    };
     if (@import("build_options").self_check) try assertAsked(ctx, &reqs);
 }
 
@@ -146,16 +157,22 @@ const FnInstanceSite = @typeInfo(@FieldType(@FieldType(SemContext, "fn_instances
 
 /// Check the generic function's instance `f`. False when its bounds
 /// fail.
-fn checkFnInstance(ctx: *SemContext, reqs: *Requirements, f: FnInstanceSite) Error!bool {
+fn checkFnInstance(ctx: *SemContext, reqs: *Requirements, f: FnInstanceSite, silent: *std.ArrayList(FnInstanceSite)) Error!bool {
     // An implementation's method reached through an API has the
     // arguments the call's instance of the API's method checks and
-    // reports.
-    if (try misplacedArgs(ctx, f.inst.ownArgs(), if (f.through_api) null else f.site)) return true;
+    // reports: one that fails goes to `silent`, for the caller to see
+    // that it was.
+    if (try misplacedArgs(ctx, f.inst.ownArgs(), if (f.through_api) null else f.site)) {
+        if (f.through_api) try silent.append(ctx.allocator, f);
+        return true;
+    }
     const of: sema.InstanceRoot = .{ .func = f.inst };
     // So are its bounds, which are the API's method's.
     const bounded = if (f.through_api) try sema.boundsMet(ctx, f.inst.ownParams(), f.inst.ownArgs()) else try sema.checkBounds(ctx, f.inst.ownParams(), f.inst.ownArgs(), f.site, of);
     if (!bounded) {
-        if (!f.through_api) if (f.via) |via| try ctx.note(f.site, "`{s}` is made by `{s}`", .{ try sema.rootName(ctx, of), try sema.rootName(ctx, via) });
+        if (f.through_api) {
+            try silent.append(ctx.allocator, f);
+        } else if (f.via) |via| try ctx.note(f.site, "`{s}` is made by `{s}`", .{ try sema.rootName(ctx, of), try sema.rootName(ctx, via) });
         return false;
     }
     // An addition's parameters are asked where its method is reached
@@ -585,6 +602,9 @@ pub const Requirements = std.AutoHashMapUnmanaged(SymbolRef, std.ArrayList(u32))
 /// A self-checking build stops where an instance the program makes, or a
 /// method it reaches, by whatever way, binds a parameter whose requirement
 /// no module asked: the lists are what `expand` expands (`sema.Queued`).
+/// An instance of a method is held to what that method makes, so one made
+/// without a reach stops here too; one of a function binds no parameter a
+/// method's requirement is on.
 fn assertAsked(ctx: *SemContext, reqs: *Requirements) Error!void {
     if (ctx.hasErrors() or ctx.failed_elsewhere) return;
     for (ctx.instantiation_sites.keys()) |ty| {
@@ -593,13 +613,14 @@ fn assertAsked(ctx: *SemContext, reqs: *Requirements) Error!void {
             else => continue,
         };
         if (sema.symbolAt(ctx, pn.sym).type_params == null) continue;
-        try assertAskedOf(ctx, reqs, sema.paramRefs(ctx, pn.sym), pn.args, null);
+        try assertAskedOf(ctx, reqs, sema.paramRefs(ctx, pn.sym), pn.args, .type);
     }
-    for (ctx.fn_instances.items) |f| try assertAskedOf(ctx, reqs, f.inst.params, f.inst.args, null);
-    for (ctx.body_reaches.items) |r| try assertAskedOf(ctx, reqs, r.params, r.args, r.fun);
+    for (ctx.fn_instances.items) |f| try assertAskedOf(ctx, reqs, f.inst.params, f.inst.args, .{ .fun = f.inst.body });
+    for (ctx.repeat_instances.items) |inst| try assertAskedOf(ctx, reqs, inst.params, inst.args, .{ .fun = inst.body });
+    for (ctx.body_reaches.items) |r| try assertAskedOf(ctx, reqs, r.params, r.args, .{ .fun = r.fun });
 }
 
-fn assertAskedOf(ctx: *SemContext, reqs: *Requirements, given_params: []const SymbolRef, given_args: []const TypeId, fun: ?sema.FnRef) Error!void {
+fn assertAskedOf(ctx: *SemContext, reqs: *Requirements, given_params: []const SymbolRef, given_args: []const TypeId, of: union(enum) { type, fun: ?sema.FnRef }) Error!void {
     var key: sema.InstanceKey = .{};
     defer key.deinit(ctx.allocator);
     const all = try sema.withAssoc(ctx, given_params, given_args);
@@ -611,11 +632,12 @@ fn assertAskedOf(ctx: *SemContext, reqs: *Requirements, given_params: []const Sy
         for (try requirementsOn(ctx, reqs, param) orelse continue) |at| {
             const req = home.generic_requirements.items[at];
             const module = if (req.module_id == 0) home.module_id else req.module_id;
-            // What another method makes, its own reach is asked.
-            if (req.body != sema.no_body) {
-                const f = fun orelse continue;
-                if (f.pos != req.body or f.module != module) continue;
-            }
+            // What another method makes, its own instance or reach is
+            // held to, and a type's instance only what no method makes.
+            if (req.body != sema.no_body) switch (of) {
+                .type => continue,
+                .fun => |fun| if (fun) |f| if (f.pos != req.body or f.module != module) continue,
+            };
             if (ctx.program_types.checked.contains(try key.ofAsked(ctx, param, at, arg))) continue;
             if (!try sema.liveAt(ctx, if (home == @as(*const SemContext, ctx)) req.module_id else module, req.pos, all.params, all.args)) continue;
             std.debug.panic("{s}: internal error: the program makes an instance with `{s} = {s}`, and what the generic body at {d} requires of it ({s}) was never asked", .{ ctx.name, home.symbols.items[param.sym].name, try sema.formatType(ctx, arg), req.pos, @tagName(req.req) });
