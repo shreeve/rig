@@ -1180,3 +1180,160 @@ test "generic plain a method never called asks, and one an instance leaves out",
   sub main()
     t = Tag[String](n: 1)
     print(t.count(), held(String("s")), held(1), Tag[Int](n: 2).own())
+
+test "generic plain asked behind an API's object, by every type it may be", '''
+  known 11 22
+  viewed 11 22 22
+  made 11 22
+  associated 11 22 22
+'''
+  api Go
+    fun go(?@) -> Int
+
+  api Mk
+    type Item
+
+    fun one(?@) -> Item from @
+
+  obj Box[T]
+    x: T
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  # Whether its parameter is plain, and an object that holds it.
+  obj W[T]: Go
+    n: Int
+
+    fun go(?@) -> Int
+      k = 20
+      k -= 10 if $plain(T)
+      k += 2
+      k -= 1 if $plain(Box[T])
+      k
+
+  # Whether its associated type is, and an object that holds it.
+  obj A[M: Mk]: Go
+    n: Int
+
+    fun go(?@) -> Int
+      k = 20
+      k -= 10 if $plain(M.Item)
+      k += 2
+      k -= 1 if $plain(Q[M])
+      k
+
+  fun held(g: ?{Go}) -> Int
+    g.go()
+
+  fun made[T](x: T) -> ^{Go}
+    _ = <x
+    ^W[T](n: 1)
+
+  fun of[M: Mk](m: ?M) -> ^{Go}
+    _ = m
+    ^A[M](n: 1)
+
+  obj Mi: Mk
+    z: Int
+
+    fun one(?@) -> Int
+      @z
+
+  obj Ms: Mk
+    z: Int
+
+    fun one(?@) -> String
+      String("a string long enough to live on the heap")
+
+  obj Mv: Mk
+    text: ?String
+
+    fun one(?@) -> ?String from @
+      @text
+
+  sub main()
+    a: ^{Go} = ^W[Int](n: 1)
+    b: ^{Go} = ^W[String](n: 1)
+    print("known", a.go(), b.go())
+    c = W[Int](n: 1)
+    d = W[?String](n: 1)
+    e = W[*Int](n: 1)
+    print("viewed", held(?c), held(?d), held(?e))
+    f = made(1)
+    g = made(String("a string long enough to live on the heap"))
+    print("made", f.go(), g.go())
+    s = String("a string long enough to live on the heap")
+    mi = Mi(z: 1)
+    ms = Ms(z: 1)
+    mv = Mv(text: ?s)
+    h = of(?mi)
+    i = of(?ms)
+    j = of(?mv)
+    print("associated", h.go(), i.go(), j.go())
+
+fail "generic plain asked behind an API's object, of a type that holds its parameter in no field", "20:7: `$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `Tag[String]`", errors: 1
+  api Go
+    fun go(?@) -> Bool
+
+  obj Tag[T]
+    n: Int
+
+  obj W[T]: Go
+    n: Int
+
+    fun go(?@) -> Bool
+      $plain(Tag[T])
+
+  fun made[V](x: V) -> ^{Go}
+    _ = <x
+    ^W[V](n: 1)
+
+  sub main()
+    a = made(1)
+    print(a.go())
+    b = made(String("a string long enough to live on the heap"))
+    print(b.go())
+
+fail "generic plain asked behind an API's object, of a type that holds an associated type in no field", "40:14: `$plain(Tag[M.Item])` depends on more than whether `M.Item` is plain, so the generic body that asks it has no answer for `Tag[String]`", errors: 1
+  api Go
+    fun go(?@) -> Bool
+
+  api Mk
+    type Item
+
+    fun one(?@) -> Item from @
+
+  obj Tag[T]
+    n: Int
+
+  obj A[M: Mk]: Go
+    n: Int
+
+    fun go(?@) -> Bool
+      $plain(Tag[M.Item])
+
+  obj Mi: Mk
+    z: Int
+
+    fun one(?@) -> Int
+      @z
+
+  obj Mv: Mk
+    text: ?String
+
+    fun one(?@) -> ?String from @
+      @text
+
+  obj Ms: Mk
+    z: Int
+
+    fun one(?@) -> String
+      String("a string long enough to live on the heap")
+
+  sub main()
+    a: ^{Go} = ^A[Mi](n: 1)
+    b: ^{Go} = ^A[Mv](n: 1)
+    print(a.go(), b.go())
+    c: ^{Go} = ^A[Ms](n: 1)
+    print(c.go())

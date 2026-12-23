@@ -1351,3 +1351,123 @@ fail "imported plain a body asks of a type that holds an associated type in no f
 
       pub fun one(?@) -> ?String from @
         @text
+
+test "imported plain asked behind an API's object, by every type it may be", '''
+  known 11 22
+  viewed 11 22 22
+  made 11 22
+  associated 11 22 22
+'''
+  use lib
+
+  obj Mi: lib.Mk
+    z: Int
+
+    fun one(?@) -> Int
+      @z
+
+  obj Ms: lib.Mk
+    z: Int
+
+    fun one(?@) -> String
+      String("a string long enough to live on the heap")
+
+  sub main()
+    a: ^{lib.Go} = ^lib.W[Int](n: 1)
+    b: ^{lib.Go} = ^lib.W[String](n: 1)
+    print("known", a.go(), b.go())
+    c = lib.W[Int](n: 1)
+    d = lib.W[?String](n: 1)
+    e = lib.W[*Int](n: 1)
+    print("viewed", lib.held(?c), lib.held(?d), lib.held(?e))
+    f = lib.made(1)
+    g = lib.made(String("a string long enough to live on the heap"))
+    print("made", f.go(), g.go())
+    s = String("a string long enough to live on the heap")
+    mi = Mi(z: 1)
+    ms = Ms(z: 1)
+    mv = lib.Mv(text: ?s)
+    h = lib.of(?mi)
+    i = lib.of(?ms)
+    j = lib.of(?mv)
+    print("associated", h.go(), i.go(), j.go())
+
+  file "lib.rig"
+    pub api Go
+      fun go(?@) -> Int
+
+    pub api Mk
+      type Item
+
+      fun one(?@) -> Item from @
+
+    pub obj Box[T]
+      pub x: T
+
+    pub obj Q[M: Mk]
+      pub x: M.Item
+
+    # Whether its parameter is plain, and an object that holds it.
+    pub obj W[T]: Go
+      pub n: Int
+
+      pub fun go(?@) -> Int
+        k = 20
+        k -= 10 if $plain(T)
+        k += 2
+        k -= 1 if $plain(Box[T])
+        k
+
+    # Whether its associated type is, and an object that holds it.
+    pub obj A[M: Mk]: Go
+      pub n: Int
+
+      pub fun go(?@) -> Int
+        k = 20
+        k -= 10 if $plain(M.Item)
+        k += 2
+        k -= 1 if $plain(Q[M])
+        k
+
+    pub fun held(g: ?{Go}) -> Int
+      g.go()
+
+    pub fun made[T](x: T) -> ^{Go}
+      _ = <x
+      ^W[T](n: 1)
+
+    pub fun of[M: Mk](m: ?M) -> ^{Go}
+      _ = m
+      ^A[M](n: 1)
+
+    pub obj Mv: Mk
+      pub text: ?String
+
+      pub fun one(?@) -> ?String from @
+        @text
+
+fail "imported plain asked behind an API's object, of a type that holds its parameter in no field", "6:11: `$plain(lib.Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `lib.Tag[String]`", errors: 1
+  use lib
+
+  sub main()
+    a = lib.made(1)
+    print(a.go())
+    b = lib.made(String("a string long enough to live on the heap"))
+    print(b.go())
+
+  file "lib.rig"
+    pub api Go
+      fun go(?@) -> Bool
+
+    pub obj Tag[T]
+      pub n: Int
+
+    pub obj W[T]: Go
+      pub n: Int
+
+      pub fun go(?@) -> Bool
+        $plain(Tag[T])
+
+    pub fun made[V](x: V) -> ^{Go}
+      _ = <x
+      ^W[V](n: 1)
