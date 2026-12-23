@@ -240,6 +240,7 @@ test/reject/ownership/generic_held_f10_conservative_plain_function_view.rig f pr
 test/reject/ownership/generic_held_f12_conservative_holder_beside_a_view,_safe_order.rig main prod-rejects function-value `sub(!level, ?job)` at `K = ?String`, in an order that is safe
 test/reject/ownership/generic_held_f13_conservative_callable_view,_safe_order.rig main prod-rejects function-value a `?sub(!List[K], ?fun() -> K)` given `!ks` beside a closure, in an order that is safe
 test/reject/ownership/generic_value_through_two_write_views.rig main prod-rejects function-value `f(!@a, !@b)` of `f: ?sub(!V, !V)`, at a `V` that holds a view
+test/reject/types/method_bounds_hole:_value_through_two_write_views.rig main prod-rejects function-value `f(!@a, !@b)` of `f: ?sub(!V, !V)` in a method under a bound of its own, at a `V` that holds a view
 # keeps-call: a method that `keeps` a view, given one beside a write view
 # of a held `T`; a bound API's is refused in the body itself.
 test/reject/ownership/generic_again_hold_for_loc_K.rig go prod-rejects keeps-call `!h.q.a.merge(?k)` of an element of `h.xs`: `merge` keeps what it is given
@@ -263,3 +264,7 @@ test/reject/ownership/generic_held_f10_only_named_capture_own_view.rig f prod-re
 # may read the view, as `T`'s may be one, so what it views stays as it is
 # until then; the oracle takes the body of a bounded `T` to read none.
 test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-strict `q = Beside(a: <x, v: ?z3[0].name())`, then `!z3.clear()`, with `q` dropped after
+
+# In a generic body, a bare name in `return a, b` is given away, so a `T`
+# with the bound `Copy` is not returned twice; the oracle copies it.
+test/reject/types/method_bounds_program:_ret_twice.rig Bag.m prod-rejects prod-strict `return x, x` of a parameter `x: T`, under `T: Copy`

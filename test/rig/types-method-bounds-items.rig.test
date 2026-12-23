@@ -813,75 +813,57 @@ test "method bounds, an item: one that holds a view, used while what it views st
     shown()
     print("done")
 
-fail "method bounds, an item: one that holds a view, of another module's method", "28:3: cannot reassign `s` while a read view of it is still in use", "35:3: cannot reassign `s` while a read view of it is still in use", "42:3: cannot reassign `s` while a read view of it is still in use", "49:3: cannot reassign `s` while a read view of it is still in use", "56:3: cannot reassign `s` while a read view of it is still in use", "63:3: cannot reassign `s` while a read view of it is still in use", "71:3: cannot reassign `s` while a read view of it is still in use", "78:3: cannot reassign `s` while a read view of it is still in use", "86:3: cannot reassign `s` while a read view of it is still in use", "94:3: cannot reassign `s` while a read view of it is still in use", "101:3: cannot reassign `s` while a read view of it is still in use", "108:3: cannot reassign `s` while a read view of it is still in use", "115:3: cannot reassign `s` while a read view of it is still in use", "122:3: cannot reassign `s` while a read view of it is still in use", "129:3: cannot reassign `s` while a read view of it is still in use", "136:3: cannot reassign `s` while a read view of it is still in use", "143:3: cannot reassign `s` while a read view of it is still in use", "150:3: cannot reassign `s` while a read view of it is still in use", "157:3: cannot reassign `s` while a read view of it is still in use", "164:3: cannot reassign `s` while a read view of it is still in use", errors: 20
+fail "method bounds, an item: one that holds a view, of another module's method", "10:3: cannot reassign `s` while a read view of it is still in use", "17:3: cannot reassign `s` while a read view of it is still in use", "24:3: cannot reassign `s` while a read view of it is still in use", "31:3: cannot reassign `s` while a read view of it is still in use", "38:3: cannot reassign `s` while a read view of it is still in use", "45:3: cannot reassign `s` while a read view of it is still in use", "53:3: cannot reassign `s` while a read view of it is still in use", "60:3: cannot reassign `s` while a read view of it is still in use", "68:3: cannot reassign `s` while a read view of it is still in use", "76:3: cannot reassign `s` while a read view of it is still in use", "83:3: cannot reassign `s` while a read view of it is still in use", "90:3: cannot reassign `s` while a read view of it is still in use", "97:3: cannot reassign `s` while a read view of it is still in use", "104:3: cannot reassign `s` while a read view of it is still in use", "111:3: cannot reassign `s` while a read view of it is still in use", "118:3: cannot reassign `s` while a read view of it is still in use", "125:3: cannot reassign `s` while a read view of it is still in use", "132:3: cannot reassign `s` while a read view of it is still in use", "139:3: cannot reassign `s` while a read view of it is still in use", "146:3: cannot reassign `s` while a read view of it is still in use", errors: 20
   use lib
-
-  obj K: Print
-    v: ?String
-
-    fun text(?@) -> String
-      +@v
-
-    drop(!@)
-      print("drop", @v)
-
-  obj Vw: lib.Mk + lib.Tag
-    p: ?String
-
-    fun mk(?@, s: ?String) -> K from s
-      K(v: s)
-
-    fun tag(?@) -> Int
-      @p.len
 
   fun txt() -> String
     String("a text long enough for the heap")
 
   sub result()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.give(?s)
     s = txt()
     _ = ?g
 
   sub list()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.list(?s)
     s = txt()
     _ = ?g
 
   sub optional()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.some(?s)
     s = txt()
     _ = ?g
 
   sub fallible()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.attempt(?s) catch return
     s = txt()
     _ = ?g
 
   sub field()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.held(?s)
     s = txt()
     _ = ?g
 
   sub results()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g, _ = ?a.both(?s)
     s = txt()
     _ = ?g
 
   sub viewed()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     i = a.m.mk(?s)
     g = a.same(?i)
     s = txt()
@@ -889,93 +871,93 @@ fail "method bounds, an item: one that holds a view, of another module's method"
 
   sub moved()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = a.back(a.m.mk(?s))
     s = txt()
     _ = ?g
 
   sub stored()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
-    g: List[K] = List()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g: List[lib.K] = List()
     ?a.fill(!g, ?s)
     s = txt()
     _ = ?g
 
   sub closure()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
-    g: List[K] = List()
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g: List[lib.K] = List()
     ?a.hand(?s, !g, |l, x| !l.push(<x))
     s = txt()
     _ = ?g
 
   sub beside()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g, _ = ?a.beside(7, ?s)
     s = txt()
     _ = ?g
 
   sub named()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
-    g = lib.Bag[Vw].make(?a.m, ?s)
+    a = lib.Bag(m: lib.Vw(p: "p"))
+    g = lib.Bag[lib.Vw].make(?a.m, ?s)
     s = txt()
     _ = ?g
 
   sub inferred()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = lib.Bag.make(?a.m, ?s)
     s = txt()
     _ = ?g
 
   sub by_type()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = lib.Bag.give(?a, ?s)
     s = txt()
     _ = ?g
 
   sub another()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.again(?s)
     s = txt()
     _ = ?g
 
   sub self_moved()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = (<a).last(?s)
     s = txt()
     _ = ?g
 
   sub tagged()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = ?a.tagged(?s)
     s = txt()
     _ = ?g
 
   sub generic()
     s = txt()
-    a = lib.Bag(m: Vw(p: "p"))
+    a = lib.Bag(m: lib.Vw(p: "p"))
     g = lib.through(?a, ?s)
     s = txt()
     _ = ?g
 
   sub second()
     s = txt()
-    p = lib.Pair(a: 1, b: Vw(p: "p"))
+    p = lib.Pair(a: 1, b: lib.Vw(p: "p"))
     g = ?p.second(?s)
     s = txt()
     _ = ?g
 
   sub shown()
     s = txt()
-    h = lib.Shown(m: Vw(p: "p"))
+    h = lib.Shown(m: lib.Vw(p: "p"))
     g = ?h.show(?s)
     s = txt()
     _ = ?g
@@ -1011,6 +993,24 @@ fail "method bounds, an item: one that holds a view, of another module's method"
 
     pub api Tag
       fun tag(?@) -> Int
+
+    pub obj K: Print
+      v: ?String
+
+      pub fun text(?@) -> String
+        +@v
+
+      drop(!@)
+        print("drop", @v)
+
+    pub obj Vw: Mk + Tag
+      pub p: ?String
+
+      pub fun mk(?@, s: ?String) -> K from s
+        K(v: s)
+
+      pub fun tag(?@) -> Int
+        @p.len
 
     pub obj Bag[M]
       pub m: M
@@ -1269,6 +1269,21 @@ test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 
   api Tag
     fun tag(?@) -> Int
 
+  obj Vi: Mk + Tag
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
+    fun tag(?@) -> Int
+      @s.len
+
+  obj Vs
+    s: ?String
+
+    fun next(!@) -> (?String)?
+      @s
+
   obj Bag[M]
     m: M
 
@@ -1330,15 +1345,6 @@ test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 
     n = 1 if $plain(M.Item) else 2
     @m.tag() * 10 + n
 
-  obj Vi: Mk + Tag
-    s: ?String
-
-    fun mk(?@) -> ?String from @
-      @s
-
-    fun tag(?@) -> Int
-      @s.len
-
   obj Os: Mk + Tag
     k: Int
 
@@ -1356,12 +1362,6 @@ test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 
 
     fun tag(?@) -> Int
       @k
-
-  obj Vs
-    s: ?String
-
-    fun next(!@) -> (?String)?
-      @s
 
   obj Up
     k: Int
@@ -1403,15 +1403,6 @@ test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 
 test "method bounds, an item: `$plain` of it is each call's, in another module's method", "2 1 12 11 2 1\n2 1 32 21\n22 21 12 11\n1 2\n12 21\n2 1 42 51\n2 12 2 2 32 21 12\n2 12 42\n2"
   use lib
 
-  obj Vi: lib.Mk + lib.Tag
-    s: ?String
-
-    fun mk(?@) -> ?String from @
-      @s
-
-    fun tag(?@) -> Int
-      @s.len
-
   obj Os: lib.Mk + lib.Tag
     k: Int
 
@@ -1429,12 +1420,6 @@ test "method bounds, an item: `$plain` of it is each call's, in another module's
 
     fun tag(?@) -> Int
       @k
-
-  obj Vs
-    s: ?String
-
-    fun next(!@) -> (?String)?
-      @s
 
   obj Up
     k: Int
@@ -1466,10 +1451,10 @@ test "method bounds, an item: `$plain` of it is each call's, in another module's
     y = lib.Shown(m: In(k: 5))
     print(x.kind(), y.kind(), x.tagged(), y.tagged())
     text = String("held")
-    v = lib.Bag(m: Vi(s: ?text))
-    print(v.kind(), v.again(), v.ask(), lib.Bag[Vi].of(?v.m), lib.through(?v), v.two(?i.m), i.two(?v.m))
-    c = lib.Bag(m: Vs(s: ?text))
-    print(!c.next_kind(), lib.Pair(a: 1, b: Vi(s: ?text)).kinds(), lib.Shown(m: Vi(s: ?text)).tagged())
+    v = lib.Bag(m: lib.Vi(s: ?text))
+    print(v.kind(), v.again(), v.ask(), lib.Bag[lib.Vi].of(?v.m), lib.through(?v), v.two(?i.m), i.two(?v.m))
+    c = lib.Bag(m: lib.Vs(s: ?text))
+    print(!c.next_kind(), lib.Pair(a: 1, b: lib.Vi(s: ?text)).kinds(), lib.Shown(m: lib.Vi(s: ?text)).tagged())
     t = ?s.kind()&
     print(>t)
 
@@ -1481,6 +1466,21 @@ test "method bounds, an item: `$plain` of it is each call's, in another module's
 
     pub api Tag
       fun tag(?@) -> Int
+
+    pub obj Vi: Mk + Tag
+      pub s: ?String
+
+      pub fun mk(?@) -> ?String from @
+        @s
+
+      pub fun tag(?@) -> Int
+        @s.len
+
+    pub obj Vs
+      pub s: ?String
+
+      pub fun next(!@) -> (?String)?
+        @s
 
     pub obj Bag[M]
       pub m: M
