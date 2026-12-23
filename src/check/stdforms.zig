@@ -6393,7 +6393,7 @@ pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf
     var sym = sema.symbolAt(self.ctx, gref).*;
     if (!self.ctx.owns(gref)) sym.name = try sema.formatTypeValue(self.ctx, self.ctx.arena.allocator(), .{ .nominal = gref });
     const b = inf.bound[i];
-    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, sema.paramRefs(self.ctx, gref)[i]).name, try self.tyName(b.ty), b.arg });
+    const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg });
     const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
     // The call whole, as the reader writes it.
     var args: std.ArrayList(u8) = .empty;
