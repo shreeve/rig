@@ -3242,6 +3242,10 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
         return ty;
     }
     try self.ctx.rollback(m);
+    // A name that holds a view of plain data, `P.into(w, p.n)` with
+    // `w = !p`, gives a method that takes self itself the copy an argument
+    // is, made before the others are read; the dotted call reads it after.
+    if (declared) |i| if (fields[i].self_mode == .value and sema.isReadOrWriteView(self.ctx, ty)) return null;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, ty));
     // Text of any kind has a String's methods.
     const text = exact == self.t().string_id and switch (self.ctx.types.get(value)) {
