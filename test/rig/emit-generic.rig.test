@@ -944,7 +944,7 @@ test "generic plain of an object that holds an associated type of its parameter"
   api Mk
     type Item
 
-    sub some(!@, x: Item)
+    fun one(?@) -> Item from @
 
   obj Q[M: Mk]
     x: M.Item
@@ -967,27 +967,216 @@ test "generic plain of an object that holds an associated type of its parameter"
   obj Ms: Mk
     z: Int
 
-    sub some(!@, x: String)
-      _ = <x
-      @z += 1
+    fun one(?@) -> String
+      String("a text long enough to live on the heap abcdef")
 
   obj Mi: Mk
     z: Int
 
-    sub some(!@, x: Int)
-      @z += x
+    fun one(?@) -> Int
+      @z
 
   obj Mv: Mk
+    text: ?String
+
+    fun one(?@) -> ?String from @
+      @text
+
+  sub main()
+    s = String("a text long enough to live on the heap abcdef")
+    print("int", f(?Mi(z: 1), 4))
+    print("view", f(?Mv(text: ?s), ?s))
+    b = Ms(z: 1)
+    print("str", f(?b, b.one()))
+
+test "generic plain of an object that holds an associated type, by every type it may be", '''
+  Int 1111 1111 11
+  object 1111 1111 11
+  String 0 2222
+  view 0 2222 2
+  handle 0 2222
+  1 2 1 2 2
+'''
+  # Each object holds an `M.Item` in a field of its own, of an object it
+  # holds, of an array, an optional, or a payload: only an instance says
+  # whether it is plain, asked in the generic body itself (the first digits)
+  # or passed on (the last).
+  api Mk
+    type Item
+
+    fun one(?@) -> Item from @
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  obj In[M: Mk]
+    q: Q[M]
+    n: Int
+
+  obj Ar[M: Mk, M.Item: Copy]
+    xs: [2]M.Item
+
+  obj Op[M: Mk]
+    x: (M.Item)?
+
+  enum En[M: Mk]
+    some(x: M.Item)
+    nothing
+
+  fun ask[T]() -> Int
+    return 1 if $plain(T)
+    2
+
+  fun direct[M: Mk](m: ?M) -> Int
+    _ = m
+    n = 0
+    n += 1000 if $plain(Q[M])
+    n += 100 if $plain(In[M])
+    n += 10 if $plain(Op[M])
+    n += 1 if $plain(En[M])
+    n
+
+  fun passed[M: Mk](m: ?M) -> Int
+    _ = m
+    ask[Q[M]]() * 1000 + ask[In[M]]() * 100 + ask[Op[M]]() * 10 + ask[En[M]]()
+
+  fun arrays[M: Mk, M.Item: Copy](m: ?M) -> Int
+    _ = m
+    n = ask[Ar[M]]()
+    n += 10 if $plain(Ar[M])
+    n
+
+  obj Pt
+    x: Int
+
+  obj Mi: Mk
     z: Int
 
-    sub some(!@, x: ?String)
-      @z += x.len
+    fun one(?@) -> Int
+      @z
+
+  obj Mp: Mk
+    z: Int
+
+    fun one(?@) -> Pt
+      Pt(x: @z)
+
+  obj Ms: Mk
+    z: Int
+
+    fun one(?@) -> String
+      String("a string long enough to live on the heap")
+
+  obj Mv: Mk
+    text: ?String
+
+    fun one(?@) -> ?String from @
+      @text
+
+  obj Mh: Mk
+    h: *Int
+
+    fun one(?@) -> *Int
+      +@h
 
   sub main()
     a = Mi(z: 1)
-    print("int", f(?a, 4))
-    s = String("a text long enough to live on the heap abcdef")
-    c = Mv(z: 1)
-    print("view", f(?c, ?s))
-    b = Ms(z: 1)
-    print("str", f(?b, String("another text long enough for the heap abcdef")))
+    print("Int", direct(?a), passed(?a), arrays(?a))
+    b = Mp(z: 1)
+    print("object", direct(?b), passed(?b), arrays(?b))
+    c = Ms(z: 1)
+    print("String", direct(?c), passed(?c))
+    s = String("a string long enough to live on the heap")
+    d = Mv(text: ?s)
+    print("view", direct(?d), passed(?d), arrays(?d))
+    e = Mh(h: *1)
+    print("handle", direct(?e), passed(?e))
+    print(ask[Q[Mi]](), ask[Q[Ms]](), ask[Ar[Mp]](), ask[Op[Mv]](), ask[En[Mh]]())
+
+fail "generic plain a body asks of a type that holds its parameter in no field", "`$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known", errors: 1
+  # Known code says `true` here, and a body that knows only that a `String` is
+  # not plain would say `false`.
+  obj Tag[T]
+    n: Int
+
+  fun f[V](x: V) -> Bool
+    _ = <x
+    $plain(Tag[V])
+
+  sub main()
+    n = 1
+    print(f(1), f[?Int](?n))
+    print(f(String("a string long enough to live on the heap")))
+
+fail "generic plain a body asks of a type that holds an associated type in no field", "`$plain(Tag[Q[M]])` depends on more than whether `M.Item` is plain, so the generic body that asks it has no answer for `Tag[Q[Ms]]`", errors: 1
+  api Mk
+    type Item
+
+    fun one(?@) -> Item from @
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  obj Tag[T]
+    n: Int
+
+  fun direct[M: Mk](m: ?M) -> Bool
+    _ = m
+    $plain(Tag[Q[M]])
+
+  obj Mi: Mk
+    z: Int
+
+    fun one(?@) -> Int
+      @z
+
+  obj Mv: Mk
+    text: ?String
+
+    fun one(?@) -> ?String from @
+      @text
+
+  obj Ms: Mk
+    z: Int
+
+    fun one(?@) -> String
+      String("a string long enough to live on the heap")
+
+  sub main()
+    a = Mi(z: 1)
+    s = String("a string long enough to live on the heap")
+    b = Mv(text: ?s)
+    print(direct(?a), direct(?b))
+    c = Ms(z: 1)
+    print(direct(?c))
+
+fail "generic plain a method asks of its own type, which holds the parameter in no field", "9:11: `$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `Tag[String]`", errors: 1
+  obj Tag[T]
+    n: Int
+
+    fun own(?@) -> Bool
+      $plain(Self)
+
+  sub main()
+    t = Tag[String](n: 1)
+    print(t.own())
+
+test "generic plain a method never called asks, and one an instance leaves out", "1 1 1 true"
+  obj Tag[T]
+    n: Int
+
+    fun own(?@) -> Bool
+      $plain(Self)
+
+    fun count(?@) -> Int
+      @n
+
+  fun held[V](x: V) -> Int
+    _ = <x
+    t: Tag[V] = Tag(n: 1)
+    return 0 if $plain(V) and not $plain(Tag[V])
+    t.count()
+
+  sub main()
+    t = Tag[String](n: 1)
+    print(t.count(), held(String("s")), held(1), Tag[Int](n: 2).own())

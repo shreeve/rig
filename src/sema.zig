@@ -4115,6 +4115,11 @@ pub const PlainRegion = struct {
     module_id: u32 = 0,
 };
 
+/// A `$plain(ty)` in a body: the method whose body it is in (`madeBy`), null
+/// for any other, and the parameters narrowed where it stands
+/// (`plainGuardAt`).
+pub const PlainTest = struct { ty: TypeId, in: ?FnRef = null, guard: ?[]const SymbolId = null };
+
 /// Whether `ty`, a type that holds no type parameter, is plain data
 /// (CORE §1): it copies, owns nothing, and views nothing, as a type that
 /// provides both `Copy` and `Owned` does. The one meaning of plain:
@@ -4128,9 +4133,11 @@ pub fn isPlain(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!bool {
 
 /// What `$plain` of a type gives in the Zig a generic emits: known, or
 /// whether each of its leaves is plain data, read from the bits the
-/// generic takes (`plainLeaves`). Recorded for emit (`recordPlainFacts`).
+/// generic takes (`plainLeafRefs`). Recorded for emit (`recordPlainFacts`).
 pub const PlainBit = union(enum) {
     known: bool,
+    /// Not established: the Zig that would read it does not compile.
+    unknown,
     /// Every one is a type parameter or an associated type that takes a
     /// bit (`plain_bits`).
     leaves: []const SymbolId,
@@ -4142,13 +4149,17 @@ pub const PlainBit = union(enum) {
 /// (`needsPlainBit`).
 pub const PlainArg = struct { arg: u32, bit: PlainBit };
 
-/// `plainLeaves` of `ty` as the bit a generic passes on.
+/// `plainLeafRefs` of `ty` as the bit a generic passes on.
 pub fn plainBitOf(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!PlainBit {
-    var leaves: std.ArrayList(SymbolId) = .empty;
-    defer leaves.deinit(ctx.allocator);
-    if (!try plainLeaves(ctx, ty, &leaves)) return .{ .known = false };
-    if (leaves.items.len == 0) return .{ .known = true };
-    return .{ .leaves = try ctx.arena.allocator().dupe(SymbolId, leaves.items) };
+    const refs = (try plainLeafRefs(ctx, ty)) orelse return .{ .known = false };
+    if (refs.len == 0) return .{ .known = true };
+    const leaves = try ctx.arena.allocator().alloc(SymbolId, refs.len);
+    for (refs, leaves) |l, *out| {
+        // Another module's parameter has no bit here.
+        if (!ctx.owns(l)) return .unknown;
+        out.* = l.sym;
+    }
+    return .{ .leaves = leaves };
 }
 
 /// The bits an instance whose parameters `params` are `args` passes, after
@@ -4163,7 +4174,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             if (!needsPlainBit(home, assoc)) continue;
             const of = home.symbols.items[assoc].assoc_of.?;
             const ty = if (containsPoison(ctx, args[i])) null else try assocType(ctx, args[i], of.api, of.name);
-            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = if (ty) |t| try plainBitOf(ctx, t) else .{ .known = false } });
+            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
         }
     }
     return out.items;
@@ -4174,7 +4185,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
 /// (`GenericCall.plain`) passes, and what each tested type gives
 /// (`plain_test_bits`).
 fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
-    for (ctx.plain_tests.items) |ty| try ctx.plain_test_bits.put(ctx.allocator, ty, try plainBitOf(ctx, ty));
+    for (ctx.plain_tests.items) |t| try ctx.plain_test_bits.put(ctx.allocator, t.ty, try plainBitOf(ctx, t.ty));
     if (!ctx.uses_plain_bits) return;
     var i: usize = 0;
     while (i < ctx.interned.items.len) : (i += 1) {
@@ -4322,29 +4333,25 @@ fn recordArgsPlain(ctx: *SemContext, params: []const SymbolRef, args: []const Ty
     }
 }
 
-/// What `$plain` of `ty`, which may hold type parameters, is at an
-/// instance, as the instance's Zig answers it: false when no instance
-/// of it is plain, and otherwise whether every type parameter it reaches
-/// (`reachedTypeVars`) is, which `out` lists (none for a type plain in
-/// every instance). Each listed parameter takes its instance's answer as
-/// a compile-time Bool (`plain_bits`). `out` grows on `ctx.allocator`.
-pub fn plainLeaves(ctx: *SemContext, ty: TypeId, out: *std.ArrayList(SymbolId)) std.mem.Allocator.Error!bool {
+/// The type parameters of this module whose instance's answers `$plain` of
+/// `ty` is made of (`plainLeafRefs`), in `out`, which grows on
+/// `ctx.allocator`: each takes its own as a compile-time Bool
+/// (`plain_bits`).
+fn plainLeaves(ctx: *SemContext, ty: TypeId, out: *std.ArrayList(SymbolId)) std.mem.Allocator.Error!void {
     out.clearRetainingCapacity();
-    const leaves = (try plainLeafRefs(ctx, ty)) orelse return false;
-    // Another module's parameter has no bit here: not plain.
-    for (leaves) |l| if (!ctx.owns(l)) return false;
-    for (leaves) |l| try out.append(ctx.allocator, l.sym);
-    return true;
+    for ((try plainLeafRefs(ctx, ty)) orelse return) |l| if (ctx.owns(l)) try out.append(ctx.allocator, l.sym);
 }
 
-/// `plainLeaves` of a type any module's body writes, each parameter with
-/// its module; null when no instance of it is plain.
+/// What `$plain` of `ty`, which may hold type parameters, is at an
+/// instance, as the Zig a generic emits answers it: null for false, where a
+/// type of an `Int` for each parameter it reaches (`reachedTypeVars`) is not
+/// plain, and otherwise whether each it lists, with its module, is. That is
+/// a proposal, which each instance confirms (`plainDiffers`).
 fn plainLeafRefs(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]const SymbolRef {
     if (!ctx.typeInfo(ty).has_type_var) return if (try isPlain(ctx, ty)) &.{} else null;
     const a = ctx.arena.allocator();
     var out: std.ArrayList(SymbolRef) = .empty;
     try reachedRefs(ctx, ty, &out, a);
-    // Plain where each is: as it is where each is an `Int`.
     const ints = try a.alloc(TypeId, out.items.len);
     @memset(ints, ctx.types.int_id);
     const skeleton = try substituteType(ctx, ty, .{ .params = out.items, .args = ints });
@@ -4473,8 +4480,8 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
     var leaves: std.ArrayList(SymbolId) = .empty;
     defer leaves.deinit(ctx.allocator);
     var changed = false;
-    for (ctx.plain_tests.items) |ty| {
-        _ = try plainLeaves(ctx, ty, &leaves);
+    for (ctx.plain_tests.items) |t| {
+        try plainLeaves(ctx, t.ty, &leaves);
         for (leaves.items) |p| changed = (try markPlainBit(ctx, p)) or changed;
     }
     // Nothing to pass on unless a body here tests `$plain`, or a generic
@@ -4534,7 +4541,7 @@ fn passPlainBits(ctx: *SemContext, params: []const SymbolRef, args: []const Type
     const all = try withAssoc(ctx, params, args);
     for (all.params, 0..) |p, i| {
         if (i >= all.args.len or !needsPlainBitAt(ctx, p)) continue;
-        _ = try plainLeaves(ctx, all.args[i], leaves);
+        try plainLeaves(ctx, all.args[i], leaves);
         for (leaves.items) |l| changed = (try markPlainBit(ctx, l)) or changed;
     }
     return changed;
@@ -4544,33 +4551,63 @@ fn markPlainBit(ctx: *SemContext, sym: SymbolId) std.mem.Allocator.Error!bool {
     return !(try ctx.plain_bits.getOrPut(ctx.allocator, sym)).found_existing;
 }
 
+/// What a body's Zig makes of `$plain(generic)` from its own bits, where its
+/// instance binds `subst`, against the answer for `concrete`, the type there.
+/// `plainLeafRefs` only proposes that answer, with an `Int` for each
+/// parameter; where the two differ (a parameter reached only through a type
+/// that holds it as no field, `Tag[T]` at a `T` that owns), the parameter that
+/// makes them differ, as a message names it, and null where they agree.
+fn plainDiffers(ctx: *SemContext, generic: TypeId, concrete: TypeId, subst: TypeSubst) std.mem.Allocator.Error!?[]const u8 {
+    if (!ctx.typeInfo(generic).has_type_var or ctx.typeInfo(concrete).has_type_var) return null;
+    const leaves = try plainLeafRefs(ctx, generic);
+    var bit = leaves != null;
+    var owner: ?SymbolRef = null;
+    for (leaves orelse &.{}) |l| if (!try paramPlain(ctx, l, subst.params, subst.args)) {
+        bit = false;
+        owner = owner orelse l;
+    };
+    if (bit == try isPlain(ctx, concrete)) return null;
+    return if (owner) |o| try ctx.arena.allocator().print("`{s}`", .{symbolAt(ctx, o).name}) else "each type parameter";
+}
+
 /// An instance `callee_params` at `args` made from a body whose instance
 /// binds `subst`, where the body gives it `generic_args`: each parameter
-/// that takes a bit (`needsPlainBit`) is passed what `plainLeaves` makes
-/// of the body's bits, which must be the instance's own `$plain`. Where
-/// it is not (a parameter reached only through a type that holds it as
-/// no field, `Tag[T]` at a `T` that owns), the Zig would answer `false`
-/// where the program says `true`: reported at `site`. Whether it was.
+/// that takes a bit (`needsPlainBit`) is passed what the body makes of its
+/// own, which must be the instance's own `$plain` (`plainDiffers`): where it
+/// is not, reported at `site`. Whether they agree.
 fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_args: []const TypeId, args: []const TypeId, subst: TypeSubst, site: u32, shown: []const u8) std.mem.Allocator.Error!bool {
     if (callee_params.len == 0 or generic_args.len != args.len) return true;
     const generic_all = try withAssoc(ctx, callee_params, generic_args);
     const all = try withAssoc(ctx, callee_params, args);
     for (all.params, 0..) |p, i| {
-        if (i >= all.args.len or i >= generic_all.args.len or !needsPlainBitAt(ctx, p)) continue;
-        if (!ctx.typeInfo(generic_all.args[i]).has_type_var or ctx.typeInfo(all.args[i]).has_type_var) continue;
-        const leaves = try plainLeafRefs(ctx, generic_all.args[i]);
-        var bit = leaves != null;
-        var owner: ?SymbolRef = null;
-        for (leaves orelse &.{}) |l| {
-            if (!try paramPlain(ctx, l, subst.params, subst.args)) {
-                bit = false;
-                owner = owner orelse l;
-            }
-        }
-        if (bit == try isPlain(ctx, all.args[i])) continue;
-        const leaf = if (owner) |o| symbolAt(ctx, o).name else "its type parameters";
-        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether `{s}` is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), try formatType(ctx, generic_all.args[i]), leaf });
+        if (i >= all.args.len or !needsPlainBitAt(ctx, p)) continue;
+        // What the body cannot say of its own type (an associated type it
+        // finds no meaning for), it cannot pass on.
+        const generic = (TypeSubst{ .params = generic_all.params, .args = generic_all.args }).lookup(p);
+        const leaf = if (generic) |g| (try plainDiffers(ctx, g, all.args[i], subst)) orelse continue else "each type parameter";
+        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether {s} is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), if (generic) |g| try formatType(ctx, g) else symbolAt(ctx, p).name, leaf });
         return false;
+    }
+    return true;
+}
+
+/// `plainBitsAgree` of each `$plain` the body `item` expands asks itself
+/// (`plain_tests`), in this module or another.
+fn plainTestsAgree(ctx: *SemContext, item: ExpandItem) std.mem.Allocator.Error!bool {
+    for (item.subst.params, 0..) |p, i| {
+        if (p.sym == symbol_invalid) continue;
+        const home = homeOf(ctx, p);
+        const seen = for (item.subst.params[0..i]) |q| {
+            if (q.sym != symbol_invalid and homeOf(ctx, q) == home) break true;
+        } else false;
+        if (!seen) for (home.plain_tests.items) |t| {
+            if (!ctx.typeInfo(t.ty).has_type_var or !madeBy(item, t.in)) continue;
+            const concrete = try substituteType(ctx, t.ty, item.subst);
+            const leaf = (try plainDiffers(ctx, t.ty, concrete, item.subst)) orelse continue;
+            if (!try guardLive(ctx, home, t.guard, item.subst.params, item.subst.args)) continue;
+            try ctx.err(item.site, "`$plain({s})` depends on more than whether {s} is plain, so the generic body that asks it has no answer for `{s}`: ask it where the type is known", .{ try formatType(ctx, t.ty), leaf, try formatType(ctx, concrete) });
+            return false;
+        };
     }
     return true;
 }
@@ -4616,16 +4653,19 @@ fn defaultBitsAgree(ctx: *SemContext, module_id: u32, index: u32, api: ApiRef, r
     const params = try conformanceParams(ctx, module_id, index);
     const args = try conformanceArgs(ctx, ctx.arena.allocator(), recv);
     for (bits, try plainArgs(ctx, &.{self}, &.{recv})) |bit, real| {
-        const leaves = switch (bit.bit) {
-            .known => continue,
-            .leaves => |l| l,
+        var owner: ?SymbolId = null;
+        const passed = switch (bit.bit) {
+            .known => |k| k,
+            .unknown => null,
+            .leaves => |leaves| for (leaves) |l| {
+                if (try paramPlain(ctx, found.home.ref(l), params, args)) continue;
+                owner = l;
+                break false;
+            } else true,
         };
-        const owner = for (leaves) |l| {
-            if (!try paramPlain(ctx, found.home.ref(l), params, args)) break l;
-        } else continue;
-        if (real.bit == .known and !real.bit.known) continue;
-        const leaf = found.home.symbols.items[owner].name;
-        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether `{s}` is plain, so the type cannot pass the answer on", .{ try formatType(ctx, recv), method, leaf });
+        if (passed != null and real.bit == .known and real.bit.known == passed.?) continue;
+        const leaf = if (owner) |o| try ctx.arena.allocator().print("`{s}`", .{found.home.symbols.items[o].name}) else "each type parameter";
+        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether {s} is plain, so the type cannot pass the answer on", .{ try formatType(ctx, recv), method, leaf });
         return false;
     }
     return true;
@@ -5230,7 +5270,7 @@ pub const SemContext = struct {
     plain_regions: std.ArrayList(PlainRegion) = .empty,
     /// The types this module's bodies give `$plain`; the type parameters
     /// one holds take their instance's answer (`computePlainBits`).
-    plain_tests: std.ArrayList(TypeId) = .empty,
+    plain_tests: std.ArrayList(PlainTest) = .empty,
     /// This module's type parameters and associated types whose
     /// instance's `$plain` its generics take as a compile-time Bool,
     /// after the parameter and its witnesses (`computePlainBits`). Empty
@@ -8714,6 +8754,7 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
     var queued: Queued = .{};
     if (reached == null) try queued.add(ctx, work, null);
     while (work.pop()) |item| {
+        if (reached == null and !try plainTestsAgree(ctx, item)) return true;
         if (try expandFnUses(ctx, work, item, reached, &entries)) return true;
         if (try expandUses(ctx, work, item, reached, &entries)) return true;
         // A call through an API on the body's parameters reaches, at this

@@ -22,6 +22,7 @@ const CompatCheck = @import("compat.zig");
 const CallCheck = @import("calls.zig");
 const ExprCheck = @import("expr.zig");
 const PatternCheck = @import("patterns.zig");
+const StdFormCheck = @import("stdforms.zig");
 const StmtCheck = @import("stmt.zig");
 const ViewCheck = @import("views.zig");
 
@@ -769,7 +770,7 @@ pub fn plainTest(self: *Checker, node: Sexp, args: []const Sexp, pos: u32) Error
     const of = if (a.isKind(.builtin) and ir.Builtin.args(a).len >= 1) ir.Builtin.args(a)[0] else a;
     const ty = self.ctx.typeOf(of) orelse return self.t().bool_id;
     if (self.isPoison(ty)) return self.t().bool_id;
-    try self.ctx.add(.plain_tests, ty);
+    try self.ctx.add(.plain_tests, .{ .ty = ty, .in = StdFormCheck.bodyRef(self), .guard = try sema.plainGuardAt(self.ctx, pos) });
     const param = switch (self.ctx.types.get(ty)) {
         .type_var => |sym| sym,
         else => return self.t().bool_id,
