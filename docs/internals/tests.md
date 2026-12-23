@@ -393,6 +393,14 @@ sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
 
+`cli.same_number` holds that a program's meaning never depends on how many
+types stand before its own. A type is named by its module and its number
+there, so types of two modules may have one number; the test checks the
+same programs with 0 to 40 unused types before those of each module
+(`test/cli/_same_number.py`), and every answer must stay. A type whose
+fields lead into another module, and a question a walk over types
+answers, belong there: a row of `HOLDERS`, or of `KIND_VALUES`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
