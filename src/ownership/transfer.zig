@@ -435,7 +435,9 @@ pub fn walkUnerased(self: *Checker, e: lowered.Expr) Error!Value {
     // when that holds no view, the loans taken to reach it end here.
     if (ctx.readsThrough(sexp)) if (ctx.typeOf(sexp)) |ty| {
         const temps_start = self.temps.items.len;
-        return copiedOut(self, sema.unwrapViews(ctx, ty), temps_start, try walkList(self, e, kind));
+        const view = try walkList(self, e, kind);
+        try noteReached(self, sexp, view);
+        return copiedOut(self, sema.unwrapViews(ctx, ty), temps_start, view);
     };
     const temps_start = self.temps.items.len;
     const v = try walkList(self, e, kind);
@@ -958,9 +960,19 @@ pub fn walkPlaceIndices(self: *Checker, e: lowered.Expr) Error!void {
 /// indices run (`walkFieldAssign`).
 pub fn walkIndicesHeld(self: *Checker, e: lowered.Expr, root: VarId, path: PathId) Error!void {
     const mark = self.temps.items.len;
-    try live.addTemp(self, .{ .root = root, .path = path, .kind = .read, .pos = notes.startOf(self, e.node), .place_hold = true });
+    try holdFound(self, e.node, root, path);
+    var held = self.temps.items.len - mark;
     try walkPlaceIndices(self, e);
-    if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
+    while (held > 0 and mark < self.temps.items.len and self.temps.items[mark].place_hold) : (held -= 1) _ = self.temps.orderedRemove(mark);
+}
+
+/// Hold place `e`, `path` of `root`, while an index that runs after it is
+/// found does: the place, and, where it is reached through a view, what
+/// that views, where it is stored (`holdPlace`).
+fn holdFound(self: *Checker, e: Sexp, root: VarId, path: PathId) Error!void {
+    const pos = notes.startOf(self, e);
+    try live.addTemp(self, .{ .root = root, .path = path, .kind = .read, .pos = pos, .place_hold = true });
+    if (throughView(self, e, root)) for (live.varValue(self, root).loans) |l| if (!l.ext) try live.addTemp(self, .{ .root = l.root, .path = l.path, .kind = .read, .pos = pos, .place_hold = true });
 }
 
 /// The indices of place `e`, read or taken, each walked as
@@ -998,9 +1010,10 @@ pub fn walkIndexOf(self: *Checker, object: Sexp, index: lowered.Expr) Error!void
         return;
     }
     const mark = self.temps.items.len;
-    try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, object), .place_hold = true });
+    try holdFound(self, object, place.root, place.path);
+    var held = self.temps.items.len - mark;
     _ = try walkE(self, index);
-    if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
+    while (held > 0 and mark < self.temps.items.len and self.temps.items[mark].place_hold) : (held -= 1) _ = self.temps.orderedRemove(mark);
 }
 
 /// Whether an element of place `object` is read where `object` is
@@ -1079,9 +1092,7 @@ pub fn walkMember(self: *Checker, m: lowered.Expr) Error!Value {
         if (e.isKind(.index)) try walkIndexOf(self, object, lowered.operand(self, m, 1));
         break :blk v;
     };
-    if (self.path_reads) |r| if (std.mem.findScalar(u64, r.steps, sema.decisionKeyOf(e) orelse 0) != null) {
-        r.loans = try self.unionLoans(r.loans, obj.loans);
-    };
+    try noteReached(self, e, obj);
     if (!types.mayCarryLoan(self, types.exprType(self, e))) {
         generic.taintGeneric(self, types.exprType(self, e), obj);
         return .{};
@@ -1123,8 +1134,7 @@ pub fn walkReadArgE(self: *Checker, e: lowered.Expr) Error!void {
         _ = try walkImplicitView(self, e, view);
         return;
     };
-    _ = try walkE(self, e);
-    try holdRead(self, a, .argument);
+    _ = try walkRead(self, e, .argument);
 }
 
 // -----------------------------------------------------------------------------
@@ -1756,7 +1766,24 @@ pub fn viewVar(self: *Checker, id: VarId, path: PathId, kind: LoanKind, pos: u32
     if (try rules.conflicts(self, id, path, if (kind == .write) .write else .read, pos)) return null;
     const loan: Loan = .{ .root = id, .path = path, .kind = kind, .pos = pos };
     try live.addTemp(self, loan);
-    return try viewOn(self, id, loan);
+    const v = try viewOn(self, id, loan);
+    // A place reached through a write view is stored where that views:
+    // `id` may be used here for the last time, and the view made is
+    // used until the statement is done with it.
+    if (kind == .read and viewTarget(self, self.vars.items[id]) == .write_view) try holdMade(self, v);
+    return v;
+}
+
+/// `v`, a view made here through a view, is in use until its statement
+/// is done with it, as a view of a place an owner holds is: what it views
+/// is held to read, whether or not the view it is made through is used
+/// again (`holdMoved`).
+pub fn holdMade(self: *Checker, v: Value) Error!void {
+    for (v.loans) |l| {
+        var held = l;
+        held.kind = .read;
+        if (!l.ext and !containsLoan(self.temps.items, held)) try live.addTemp(self, held);
+    }
 }
 
 /// A view of the elements of `object`: `slice` is a slice of it
@@ -2678,6 +2705,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
                 const pos = notes.startOf(self, obj);
                 reservation = self.temps.items.len;
                 try live.addTemp(self, .{ .root = id, .path = p.path, .kind = .read, .pos = pos, .reserved = recv_loan == .write });
+                // Self reached through a view is where that views.
+                if (throughView(self, obj, id)) try holdLoans(self, live.varValue(self, id).loans, obj, .self);
                 recv_root = id;
                 recv_path = p.path;
                 const kind = recv_loan;
@@ -3183,8 +3212,10 @@ pub fn pendingView(self: *Checker, set: Sexp, targets: []const Sexp, parts: []co
 /// through a write view, what it reaches). Its consumer uses that
 /// value only after the later operands run, so until then the place's
 /// root holds a read loan, and a later operand cannot make a write view
-/// of it or move it. Plain data is copied whole when it is read, and what a
-/// read view reaches is covered by its own loans.
+/// of it or move it. A place reached through a view is stored where that
+/// views, so what its root views is held too: a name that is a view
+/// ends at its last use, which this read may be. Plain data is copied
+/// whole when it is read.
 pub fn holdRead(self: *Checker, operand: Sexp, reader: Reader) Error!void {
     const e = lowering.argValue(operand);
     const place = resolvePlace(self, e) orelse return holdBranchReads(self, e, reader);
@@ -3196,15 +3227,26 @@ pub fn holdRead(self: *Checker, operand: Sexp, reader: Reader) Error!void {
 fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader) Error!void {
     const ctx = self.sema;
     const v = self.vars.items[place.root];
-    if (v.ref == .read or v.closure or !self.flowLive(place.root)) return;
+    if (v.closure or !self.flowLive(place.root)) return;
     var ty = types.exprType(self, e) orelse return;
     var elems = false;
-    while (ctx.types.get(ty) == .write_view) {
-        ty = ctx.types.get(ty).write_view;
-        elems = ctx.types.get(ty) == .slice;
-    }
+    while (true) switch (ctx.types.get(ty)) {
+        .write_view => |inner| {
+            ty = inner;
+            elems = ctx.types.get(ty) == .slice;
+        },
+        .read_view => |inner| ty = inner,
+        else => break,
+    };
     if (!elems and !sema.readByAddress(ctx, ty)) return;
-    try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
+    if (v.ref != .read) try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
+    if (throughView(self, e, place.root)) try holdLoans(self, live.varValue(self, place.root).loans, e, reader);
+}
+
+/// Whether place `e` of `root` is reached through a view or a handle: `root`
+/// is a view, or a step of the path goes through one.
+fn throughView(self: *const Checker, e: Sexp, root: VarId) bool {
+    return self.vars.items[root].ref != .none or viewOnPath(self, e) != null;
 }
 
 /// The places a value that is no place reads in place: what a read
@@ -3290,6 +3332,55 @@ pub fn walkThroughViews(self: *Checker, e: lowered.Expr, node: Sexp) Error!Value
     return .{ .loans = try self.unionLoans(w.value.loans, w.starts) };
 }
 
+/// Adds what `v` views to the loans noted (`path_reads`) for each walk
+/// that notes them at step `e`.
+fn noteReached(self: *Checker, e: Sexp, v: Value) Error!void {
+    var reads = self.path_reads;
+    if (reads == null) return;
+    const key = sema.decisionKeyOf(e) orelse return;
+    while (reads) |r| : (reads = r.outer) {
+        if (std.mem.findScalar(u64, r.steps, key) != null) r.loans = try self.unionLoans(r.loans, v.loans);
+    }
+}
+
+/// `e`, a value `reader` uses after the operands after it run, walked
+/// and held (`holdRead`): what the value reads in place, and, where it
+/// reads through a view it makes (`?z` compared, `(?z if c else y)`,
+/// `view(?z).s`), what that views.
+pub fn walkRead(self: *Checker, e: lowered.Expr, reader: Reader) Error!struct { value: Value, held: usize } {
+    const found = self.errors_found;
+    const node = lowering.argValue(e.node);
+    var leaves: std.ArrayList(Sexp) = .empty;
+    try sema.valueLeaves(self.arena(), node, &leaves);
+    var steps: std.ArrayList(u64) = .empty;
+    try steps.appendSlice(self.arena(), try startSteps(self, leaves.items, true));
+    if (self.sema.readsThrough(node)) try steps.append(self.arena(), sema.decisionKeyOf(node).?);
+    for (leaves.items) |leaf| if (self.sema.readsThrough(leaf)) try steps.append(self.arena(), sema.decisionKeyOf(leaf).?);
+    const w = try walkNotingStarts(self, e, steps.items);
+    const mark = self.temps.items.len;
+    if (self.errors_found == found) {
+        try holdRead(self, e.node, reader);
+        if (if (types.exprType(self, node)) |ty| usedInPlace(self, ty, reader) else true) try holdLoans(self, w.starts, node, reader);
+    }
+    return .{ .value = w.value, .held = self.temps.items.len - mark };
+}
+
+/// Whether `reader` uses the value a view of type `ty` reaches where that
+/// is, after the operands after it: one read by address
+/// (`sema.readByAddress`), but for an operand of a type parameter's type
+/// with `Copy`, which is copied out of the view as it is read.
+fn usedInPlace(self: *const Checker, ty: TypeId, reader: Reader) bool {
+    const value = sema.unwrapViews(self.sema, ty);
+    if (reader == .operand and sema.copies(self.sema, value) == .yes) return false;
+    return sema.readByAddress(self.sema, value);
+}
+
+/// What `loans` view is read in place at `e` by `reader`: each place is
+/// held as `holdPlace` holds the place `e` is.
+fn holdLoans(self: *Checker, loans: []const Loan, e: Sexp, reader: Reader) Error!void {
+    for (loans) |l| if (!l.ext) try live.addTemp(self, .{ .root = l.root, .path = l.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
+}
+
 /// For each of `leaves` that is a part of no place, the step of its
 /// path whose object is no part: the value the path starts from, whose
 /// loans `walkMember` notes there (`path_reads`). With `viewed`, only
@@ -3309,8 +3400,8 @@ fn startSteps(self: *Checker, leaves: []const Sexp, viewed: bool) Error![]const 
 fn walkNotingStarts(self: *Checker, e: lowered.Expr, steps: []const u64) Error!struct { value: Value, starts: []const Loan } {
     const saved = self.path_reads;
     defer self.path_reads = saved;
-    var reads: state.PathReads = .{ .steps = steps };
-    self.path_reads = if (steps.len > 0) &reads else null;
+    var reads: state.PathReads = .{ .steps = steps, .outer = saved };
+    if (steps.len > 0) self.path_reads = &reads;
     const v = try walkE(self, e);
     return .{ .value = v, .starts = reads.loans };
 }
@@ -3333,16 +3424,14 @@ pub fn isPartOfNoPlace(self: *Checker, e: Sexp) bool {
 /// index of a value that is no place, uses `earlier` after `later`
 /// runs. The hold ends there.
 pub fn walkThenHeld(self: *Checker, earlier: lowered.Expr, reader: Reader, later: lowered.Expr) Error!Value {
-    const found = self.errors_found;
-    const first = try walkE(self, earlier);
-    const mark = self.temps.items.len;
-    if (self.errors_found == found) try holdRead(self, earlier.node, reader);
-    var held = self.temps.items.len - mark;
+    const first = try walkRead(self, earlier, reader);
+    var held = first.held;
+    const mark = self.temps.items.len - held;
     _ = try walkE(self, later);
     while (held > 0 and mark < self.temps.items.len and self.temps.items[mark].held_read == reader) : (held -= 1) {
         _ = self.temps.orderedRemove(mark);
     }
-    return first;
+    return first.value;
 }
 
 /// `swap(!a, !b)` (`swap` true) / `old = swap(!place, v)`: the places

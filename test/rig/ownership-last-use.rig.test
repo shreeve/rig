@@ -936,3 +936,258 @@ fail "last use ends only a branching none's own views where another argument vie
   !v.push(1)
   c = false
   print(both(?v[..], (pick(?v[..], false) if c else pick(?v[..], true)) ?? grow(!v)))
+
+# What a later operand runs after: a read through a view that ends with
+# that read holds what the view views until its reader has run (Core
+# sentence 6), as a read of the place by its own name does.
+
+test "a read through a view leaves other parts free, and holds nothing of a value it copies", whole: true, '''
+  true name 1
+  name 1 0 true true
+  name 1 0 true
+  6 6
+  name 2 0
+  true 9
+  name 1
+  0 name 2
+  true
+'''
+  obj Name: Eq
+    s: String
+
+    fun eq(?@, other: ?Self) -> Bool
+      @s == other.s
+
+  obj Duo
+    a: Name
+    b: Name
+
+  obj Hv
+    v: ?Name
+
+  obj Sv
+    v: ?String
+    n: Int
+
+  fun mk(n: Int) -> Name
+    Name(s: String("name ", n))
+
+  fun next(z: !Name) -> Name
+    z = mk(2)
+    mk(1)
+
+  fun num(z: !Name) -> Int
+    z = mk(2)
+    0
+
+  fun view(x: ?Name) -> ?Name from x
+    x
+
+  fun first(x: ?String, n: Int) -> Bool
+    x == "name 1" and n == 0
+
+  fun dig(n: Int) -> ?String
+    "zero" if n == 0 else "more"
+
+  fun flag() -> Bool
+    true
+
+  fun len(x: ?Name) -> Int
+    x.s.len
+
+  obj Big
+    x: Int
+    y: Int
+    w: Int
+
+  fun bump(b: !Big) -> Big
+    b.x = 9
+    b.y = 9
+    b.w = 9
+    Big(x: 1, y: 1, w: 1)
+
+  sub main()
+    # Another part of what the view views may change.
+    t = Duo(a: mk(1), b: mk(1))
+    y = ?t.a
+    print(first(?y.s, num(!t.b)), y.s)
+    print(y.s, num(!t.b), y == next(!t.b), y.s == String("name ", num(!t.b) + 1))
+    h = Hv(v: ?t.a)
+    print(h.v.s, num(!t.b), h.v == next(!t.b))
+    # What is read is a value of its own: a number, or plain data copied.
+    z = mk(1)
+    v = ?z
+    print(len(v), v.s.len + num(!z))
+    v2 = ?z
+    print(String(v2.s), num(!z))
+    p = Big(x: 1, y: 1, w: 1)
+    q = ?p
+    print(q == bump(!p), p.x)
+    # Each view ends with the statement that reads it last.
+    z = mk(1)
+    v3 = ?z
+    print(v3.s)
+    print(num(!z), z.s)
+    # A second comparison inside the first holds its own operands.
+    w = mk(1)
+    z = mk(1)
+    print((?w == ?z) == (?w == next(!z)))
+
+fail "a read through a view holds what it views until its reader has run", "43:23: cannot change `z` while the left operand's read of it is still in use", "48:20: cannot change `z` while the left operand's read of it is still in use", "53:41: cannot change `z` while the left operand's read of it is still in use", "57:27: cannot change `z` while the left operand's read of it is still in use", "62:37: cannot change `z` while a read view of it is still in use", "67:19: cannot change `z` while a read view of it is still in use", "72:26: cannot change `z` while a read view of it is still in use", "77:26: cannot change `z` while a read view of it is still in use", "82:25: cannot change `z` while a read view of it is still in use", "87:46: cannot change `z` while a read view of it is still in use", "92:18: cannot change `z` while a read view of it is still in use", "97:23: cannot change `z` while a read view of it is still in use", "103:27: cannot change `z` while a read view of it is still in use", "109:21: cannot change `z` while a read view of it is still in use", "114:22: cannot change `z` while a read view of it is still in use", "120:21: cannot change `z` while a read view of it is still in use", "125:20: cannot change `z` while the left operand's read of it is still in use", "131:23: cannot change `a` while the left operand's read of it is still in use", "136:20: cannot change `t.a` while the left operand's read of it is still in use", errors: 19
+  obj Name: Eq
+    s: String
+
+    fun eq(?@, other: ?Self) -> Bool
+      @s == other.s
+
+  obj Duo
+    a: Name
+    b: Name
+
+  obj Hv
+    v: ?Name
+
+  obj Sv
+    v: ?String
+    n: Int
+
+  fun mk(n: Int) -> Name
+    Name(s: String("name ", n))
+
+  fun next(z: !Name) -> Name
+    z = mk(2)
+    mk(1)
+
+  fun num(z: !Name) -> Int
+    z = mk(2)
+    0
+
+  fun view(x: ?Name) -> ?Name from x
+    x
+
+  fun first(x: ?String, n: Int) -> Bool
+    x == "name 1" and n == 0
+
+  fun dig(n: Int) -> ?String
+    "zero" if n == 0 else "more"
+
+  fun flag() -> Bool
+    true
+
+  sub u1()
+    z = mk(1)
+    print((?z) == next(!z))
+
+  sub u2()
+    z = mk(1)
+    y = ?z
+    print(y == next(!z))
+
+  sub u3()
+    z = mk(1)
+    w = mk(1)
+    print((?z if flag() else ?w) == next(!z))
+
+  sub u4()
+    z = mk(1)
+    print(view(?z) == next(!z))
+
+  sub u5()
+    z = mk(1)
+    y = ?z
+    print(y.s == String("name ", num(!z)))
+
+  sub u6()
+    z = mk(1)
+    y = ?z
+    print(y.s, num(!z))
+
+  sub u7()
+    z = mk(1)
+    y = ?z
+    print(String(y.s, num(!z)))
+
+  sub u8()
+    z = mk(1)
+    y = ?z
+    print(first(?y.s, num(!z)))
+
+  sub u9()
+    z = mk(1)
+    y = ?z
+    print(first(y.s, num(!z)))
+
+  sub u10()
+    z = mk(1)
+    y = ?z
+    print(y.s.starts_with(String("name ", num(!z))))
+
+  sub u11()
+    z = mk(1)
+    y = ?z
+    print(y.s[num(!z)..])
+
+  sub u12()
+    z = mk(1)
+    y = ?z
+    a = [?y.s, dig(num(!z))]
+    print(a[0])
+
+  sub u13()
+    z = mk(1)
+    y = ?z
+    h = Sv(v: ?y.s, n: num(!z))
+    print(h.v, h.n)
+
+  sub u14()
+    z = mk(1)
+    h = Hv(v: ?z)
+    print(h.v.s, num(!z))
+
+  sub u15()
+    z = mk(1)
+    h = Hv(v: ?z)
+    print(h.v == next(!z))
+
+  sub u16()
+    z = mk(1)
+    o: (?Name)? = ?z
+    if o as x
+      print(x.s, num(!z))
+
+  sub u17()
+    z = mk(1)
+    y = ?z
+    while y == next(!z)
+      break
+
+  sub u18()
+    a = [mk(1), mk(2)]
+    y = ?a
+    print(y[0] == next(!a[0]))
+
+  sub u19()
+    t = Duo(a: mk(1), b: mk(2))
+    y = ?t.a
+    print(y == next(!t.a))
+
+  sub main()
+    u1()
+    u2()
+    u3()
+    u4()
+    u5()
+    u6()
+    u7()
+    u8()
+    u9()
+    u10()
+    u11()
+    u12()
+    u13()
+    u14()
+    u15()
+    u16()
+    u17()
+    u18()
+    u19()

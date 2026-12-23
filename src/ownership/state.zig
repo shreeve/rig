@@ -591,8 +591,10 @@ pub const ReachKey = struct { holder: TypeId, view: TypeId };
 pub const Held = struct { base: Sexp, id: VarId };
 
 /// The steps of a path (`sema.decisionKeyOf`) that each start from a
-/// value, and the loans those values hold, read by `walkMember`.
-pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{} };
+/// value, or read through a view, and the loans those values hold, noted
+/// as they are walked (`noteReached`); `outer`, of the walk this one is
+/// part of.
+pub const PathReads = struct { steps: []const u64, loans: []const Loan = &.{}, outer: ?*PathReads = null };
 
 pub const Checker = struct {
     gpa: std.mem.Allocator,

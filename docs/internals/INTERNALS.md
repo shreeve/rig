@@ -3943,6 +3943,11 @@ place owns (a List, a box, a handle, an object holding one, or what a
 write view reaches: `print(v, grow(!v))`) leaves a read loan of the
 place's root, marked as an argument's read, until the call ends
 (`holdRead`), so a later argument cannot view it to write or move it.
+Where the place is reached through a view (`y = ?z`, `print(y.s,
+grow(!z))`), what the root views is held too, on its own places: `y`
+ends at its last use, which this read may be. A view made through a
+view (`?y.s`) holds the same for its statement (`holdMade`), as one of
+a name's own place does.
 The same hold covers every operand read in place before a later operand
 of the same form runs, marked with what reads it: a method's self
 that is no place (`(a if c else b).peek(!a)`), the value a call calls
