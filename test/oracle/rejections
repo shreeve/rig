@@ -5843,6 +5843,7 @@ test/reject/ownership/names_h98_g_elemopt_bare.rig main
 test/reject/ownership/names_h98_g_fldopt.rig main
 test/reject/ownership/names_h98_g_fldopt_bare.rig main
 test/reject/ownership/names_h98_g_for_arr.rig main
+test/reject/ownership/names_h98_g_for_of.rig main
 test/reject/ownership/names_h98_g_for_vals.rig main
 test/reject/ownership/names_h98_g_for_vals_bare.rig main
 test/reject/ownership/names_h98_g_for_vals_use.rig main

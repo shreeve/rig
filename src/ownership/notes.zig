@@ -769,12 +769,36 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
         const d = self.sema.symbols.items[sym].decl_pos;
         if (d < blk.start or d >= blk.end) return "";
         // One declared before the statement whose drop reads the view is
-        // dropped after the name would be.
-        if (d < span(self, found.stmt).start) if (self.vars.items[id].ty) |ty| if (try generic.dropReads(self, @intCast(id), ty, true)) return "";
+        // dropped after the name would be, unless the block moves it.
+        if (d < span(self, found.stmt).start and !movedAfter(self, sym, found)) if (self.vars.items[id].ty) |ty| if (try generic.dropReads(self, @intCast(id), ty, true)) return "";
     };
     const made = try boundFirst(self, site.at, l.kind, temp, root.ty);
     const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
     return std.fmt.allocPrint(self.arena(), "{s}{s}", .{ clause, fix });
+}
+
+/// Whether the statements after `found`'s in its block, up to one that
+/// holds a block, move the name `sym`: `>t`, `eat(<t)`.
+fn movedAfter(self: *const Checker, sym: SymbolId, found: hoist.Found) bool {
+    var after = false;
+    for (found.block.items()) |s| {
+        if (s != .list) continue;
+        if (after) switch (s.kind() orelse return false) {
+            .@"if", .@"while", .@"for", .match, .loop, .labeled, .block => return false,
+            else => if (movesName(self, s, sym)) return true,
+        };
+        if (s.list.id == found.stmt.list.id) after = true;
+    }
+    return false;
+}
+
+/// Whether `node` moves the name `sym` (`<t`).
+fn movesName(self: *const Checker, node: Sexp, sym: SymbolId) bool {
+    if (node != .list) return false;
+    if (node.isKind(.move) and ir.Move.operand(node) == .src and self.sema.symbolOf(ir.Move.operand(node)) == sym) return true;
+    return for (node.items()) |c| {
+        if (movesName(self, c, sym)) break true;
+    } else false;
 }
 
 /// After an error that ends with `tail` (`bindTail`): its binding
