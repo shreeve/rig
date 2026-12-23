@@ -838,6 +838,8 @@ pub const Checker = struct {
     /// A requirement an instance does not meet has been reported: the second
     /// walks, which mostly find the same mistake again, report nothing more.
     instance_said: bool = false,
+    /// The instances of methods `generic.checkReaches` reported a call of.
+    reach_said: std.HashMapUnmanaged(sema.FnInstance, void, sema.FnInstance.Context, 80) = .empty,
 
     // -------------------------------------------------------------------------
     // The checker: its life, and the module it checks
@@ -897,6 +899,7 @@ pub const Checker = struct {
         if (self_check) self.views_walked.deinit(self.gpa);
         self.items_seen.deinit(self.gpa);
         self.kept_views.deinit(self.gpa);
+        self.reach_said.deinit(self.gpa);
         self.once_uses.deinit(self.gpa);
         self.flows.deinit(self.gpa);
         self.loan_counts.deinit(self.gpa);

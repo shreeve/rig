@@ -1586,6 +1586,9 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         const arg = args[b.param];
         const pname = home.symbols.items[tparams[b.param]].name;
         const shown = try self.tyName(arg);
+        // In `if $plain(T)` a `T` has what a plain value has.
+        const narrowed = try sema.copiesNarrowed(self.ctx, arg, pos, a);
+        if (narrowed and b.user_apis.len == 0 and sema.plainApis().supersetOf(sema.implied(b.apis))) continue;
         // A type parameter not checked by its bounds, which each
         // instance decides; a generic declaration's is checked by its
         // bounds, below.
@@ -1607,6 +1610,7 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         }
         var it = sema.implied(b.apis).iterator();
         while (it.next()) |api| {
+            if (narrowed and sema.plainApis().contains(api)) continue;
             const lack = (try sema.lacks(self.ctx, arg, api)) orelse continue;
             if (try sema.reportStatedLack(self.ctx, pos, api, lack, try a.print("calls `{s}`, which needs `{s}: {s}`", .{ inst, pname, @tagName(api) }))) {
                 // Reported at the parameter.

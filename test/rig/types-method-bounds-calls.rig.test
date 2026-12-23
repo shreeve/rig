@@ -1,0 +1,574 @@
+# Bounds on one method, where it is used (SPEC "APIs"): a type stays
+# usable at arguments that miss a method's bounds, and only the use of
+# that method is refused: in generic calls, through APIs, under a name
+# something else has, and with implied bounds.
+
+test "method bounds, stays whole: `Bag[String]` prints, compares, clones, moves, drops, and goes to a task", "1\n1 own own true\nBag(v: \"own\") own\nown\n1 1\n2\n1\ndrop Bag(v: \"held\")"
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun count(xs: List[Bag[String]]) -> Int
+    xs[0].len() + xs.len
+
+  obj Holds
+    b: Bag[String]
+
+    drop(!@)
+      print("drop", @b)
+
+  sub main()
+    h = Holds(b: Bag(v: String("held")))
+    print(h.b.len())
+    a = Bag(v: String("own"))
+    print(a.len(), a.peek(), a.v, a == a)
+    b = +a
+    print(a, b.v)
+    c = <b
+    x = <c.v
+    print(x)
+    xs: List[Bag[String]] = List()
+    !xs.push(<a)
+    print(xs[0].len(), xs.len)
+    t = count(<xs)&
+    print(>t)
+    o = Bag(v: ^4)
+    print(o.len())
+
+test "method bounds, stays whole: a `Bag[String]` changed in a generic body, in a Map, and as an optional", "1 two\nfive\n1 three\nopt"
+  obj Bag[T]
+    v: T
+
+    fun shown(?@) -> Int
+      1
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun swap_in[U](b: !Bag[U], v: U) -> Int
+    b.v = <v
+    b.shown()
+
+  sub main()
+    b = Bag(v: String("one"))
+    print(swap_in(!b, String("two")), b.v)
+    b.v = String("three")
+    match b.v.len
+      5 => print("five")
+      _ => print("other")
+    m: Map[Int, Bag[String]] = Map()
+    !m.put(1, <b)
+    if m.get(1) as x
+      print(x.shown(), x.v)
+    opt: Bag[String]? = Bag(v: String("opt"))
+    if opt as o
+      print(o.v)
+
+fail "method bounds, refused only at the call, by name too, and in a loop", "19:11: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", "20:21: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", "23:13: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", errors: 3
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    a = Bag(v: String("own"))
+    print(a.len())
+    print(a.out())
+    print(Bag[String].out(?a))
+    xs: List[Bag[String]] = List()
+    for x in xs
+      print(x.out())
+    print(a.peek())
+
+test "method bounds, a generic call: the caller's bound gives it, and one with no bound calls the rest", "3 1 5"
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun via[U: Copy](b: ?Bag[U]) -> U
+    b.out()
+
+  fun any[U](b: ?Bag[U]) -> Int
+    b.len()
+
+  fun deep[U: Copy](b: ?Bag[Bag[U]]) -> U
+    b.v.out()
+
+  sub main()
+    print(via(?Bag(v: 3)), any(?Bag(v: String("s"))), deep(?Bag(v: Bag(v: 5))))
+
+fail "method bounds, a generic call: a caller with no bound, another, or an argument that lacks it", "16:11: `fun plain[U]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", "19:11: `fun other[U: Clone]` calls `Bag[U].out`, which needs `T: Copy`: write `[U: Copy]`", "29:9: `via[String]` cannot use `U = String`: `String` cannot be copied", errors: 3
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun plain[U](b: ?Bag[U]) -> U
+    b.out()
+
+  fun other[U: Clone](b: ?Bag[U]) -> U
+    b.out()
+
+  fun via[U: Copy](b: ?Bag[U]) -> U
+    b.out()
+
+  fun nested[U: Copy](b: ?Bag[Bag[U]]) -> Bag[U]
+    b.out()
+
+  sub main()
+    print(via(?Bag(v: String("s"))))
+
+fail "method bounds, a generic call: an API of the program's own", "19:13: `fun none_of[U]` calls `Bag[U].called`, which needs `T: Named`: write `[U: Named]`", "24:19: `Bag[Int].called` needs `T: Named`, and `Int` does not provide `Named`; write `add Int: Named` in the module of `Named`", errors: 2
+  api Named
+    fun name(?@) -> String
+
+  obj Dog: Named
+    n: Int
+
+    fun name(?@) -> String
+      String("dog")
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Named].called(?@) -> String
+    @v.name()
+
+  fun any[U: Named](b: ?Bag[U]) -> String
+    b.called()
+
+  fun none_of[U](b: ?Bag[U]) -> String
+    b.called()
+
+  sub main()
+    print(Bag(v: Dog(n: 1)).called(), any(?Bag(v: Dog(n: 2))))
+    print(Bag(v: 3).called())
+
+fail "method bounds, as a value, or in a closure over an instance that lacks the bound", "8:19: method `Bag.out` of a generic type must be called; wrap it in a closure to pass it as a value", "9:27: `Bag[String].out` needs `T: Copy`, and `String` cannot be copied", "9:3: `g` is a closure that is never called: call it, or remove it", errors: 3
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    f = Bag[String].out
+    g = |b: ?Bag[String]| b.out()
+    print(1)
+
+fail "method bounds, through an API: an addition under the same bound does not take the name", "21:7: `add Bag[T]: Shape` declares `area`, which `Bag[T]` has already: an addition neither adopts nor replaces a method of its type", errors: 1
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].area(?@) -> Int
+    _ = @v
+    2
+
+  add Bag[T: Copy]: Shape
+    fun area(?@) -> Int
+      _ = @v
+      7
+
+  fun of(s: ?{Shape}) -> Int
+    s.area()
+
+  fun gen[S: Shape](s: ?S) -> Int
+    s.area()
+
+  sub main()
+    print(of(?Bag(v: 3)), gen(?Bag(v: 3)), Shape.area(?Bag(v: 3)))
+
+fail "method bounds, through an API: the method counts for none, even at a type that meets its bound", "24:12: `of(?Bag(v: 3))` cannot make a view of `Bag(v: 3)` as a `?{Shape}`: `Bag[Int]` does not provide `Shape`; declare `obj Bag[T]: Shape`", errors: 1
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  fun Bag[T: Copy].area(?@) -> Int
+    _ = @v
+    2
+
+  fun of(s: ?{Shape}) -> Int
+    s.area()
+
+  sub main()
+    print(of(?Bag(v: 3)))
+
+fail "method bounds, through an API: the header states no bound", "7:18: `Bag.area` is declared under `T: Copy`, which `Bag[T]: Shape` does not state: a conformance is met only by methods its own bounds imply; take `Shape` off the header and write `add Bag[T: Copy]: Shape`, which declares `area`", errors: 1
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]: Shape
+    v: T
+
+  fun Bag[T: Copy].area(?@) -> Int
+    _ = @v
+    2
+
+  sub main()
+    print(Bag(v: 3).area())
+
+fail "method bounds, through an API: nor does it replace the default a header gives", "12:29: `Bag[String].area` needs `T: Copy`, and `String` cannot be copied", "8:18: `Bag.area` is declared under `T: Copy`, which `Bag[T]: Shape` does not state: a conformance is met only by methods its own bounds imply; take `Shape` off the header and write `add Bag[T: Copy]: Shape`, which declares `area`", errors: 2
+  api Shape
+    fun area(?@) -> Int
+      7
+
+  obj Bag[T]: Shape
+    v: T
+
+  fun Bag[T: Copy].area(?@) -> Int
+    2
+
+  sub main()
+    print(Bag(v: String("s")).area(), Bag(v: 1).area())
+
+test "method bounds, through an API: the default an addition gives stays the API's, as beside a method with no bound", "2 7 7 7"
+  api Shape
+    fun side(?@) -> Int
+
+    fun area(?@) -> Int
+      7
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].area(?@) -> Int
+    2
+
+  add Bag[T: Copy]: Shape
+    fun side(?@) -> Int
+      1
+
+  fun gen[S: Shape](s: ?S) -> Int
+    s.area()
+
+  sub main()
+    b = Bag(v: 1)
+    o: ?{Shape} = ?b
+    print(b.area(), o.area(), gen(?b), Shape.area(?b))
+
+fail "method bounds, through an API: an addition's method and the API stop at its bound", "27:11: no method `area` on type `Bag`", "28:9: `gen[Bag[String]]` cannot use `S = Bag[String]`: `gen` needs `S: Shape`, and `Bag[String]` does not provide `Shape`; `Bag[T]` provides `Shape` only where `T: Copy`", errors: 2
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+    fun len(?@) -> Int
+      1
+
+    fun peek(?@) -> ?T from @
+      ?@v
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  add Bag[T: Copy]: Shape
+    fun area(?@) -> Int
+      _ = @v
+      7
+
+  fun gen[S: Shape](s: ?S) -> Int
+    s.area()
+
+  sub main()
+    b = Bag(v: String("s"))
+    print(b.len())
+    print(b.area())
+    print(gen(?b))
+
+fail "method bounds, through an API: a view as an API object stops at the addition's bound", "13:17: `b` cannot be viewed as a `?{Shape}`: `Bag[String]` does not provide `Shape`; `Bag[T]` provides `Shape` only where `T: Copy`", errors: 1
+  api Shape
+    fun side(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  add Bag[T: Copy]: Shape
+    fun side(?@) -> Int
+      3
+
+  sub main()
+    b = Bag(v: String("s"))
+    o: ?{Shape} = ?b
+    print(o.side())
+
+test "method bounds, through an API: an addition's method calls it, and so does a default", "6 6 3\nkept"
+  api Shape
+    fun side(?@) -> Int
+
+    fun area(?@) -> Int
+      @side() * 2
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].three(?@) -> Int
+    _ = @v
+    3
+
+  add Bag[T: Copy]: Shape
+    fun side(?@) -> Int
+      @three()
+
+  fun boxed[U: Copy + Owned](v: U) -> ^{Shape}
+    ^Bag(v: v)
+
+  sub main()
+    b = Bag(v: 1)
+    o: ?{Shape} = ?b
+    print(b.area(), o.area(), boxed(2).side())
+    s = Bag(v: String("kept"))
+    print(s.v)
+
+fail "method bounds, through an API: an addition's method whose bound does not give it", "10:9: `add Bag[T: Clone]` calls `Bag[T].three`, which needs `T: Copy`: write `[T: Copy]`", "15:29: no method `side` on type `Bag`", errors: 2
+  api Shape
+    fun side(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].three(?@) -> Int
+    3
+
+  add Bag[T: Clone]: Shape
+    fun side(?@) -> Int
+      @three()
+
+  sub main()
+    print(Bag(v: String("s")).side())
+
+test "method bounds, a name of a built-in type's: the type's own is called", "9 4 3\ns 3"
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].len(?@) -> Int
+    _ = @v
+    9
+
+  fun Bag[T: Copy].map(?@, n: Int) -> Int
+    n
+
+  fun Bag[T: Clone].clone(?@) -> Int
+    _ = +@v
+    3
+
+  sub main()
+    b = Bag(v: 1)
+    print(b.len(), b.map(4), b.clone())
+    c = +Bag(v: String("s"))
+    print(c.v, c.clone())
+
+fail "method bounds, a name of a built-in type's: never that one where the bound is not met", "12:6: `Bag[String].push` needs `T: Copy`, and `String` cannot be copied", "13:11: `Bag[String].len` needs `T: Copy`, and `String` cannot be copied", errors: 2
+  obj Bag[T]
+    xs: List[T]
+
+  sub Bag[T: Copy].push(!@, x: T)
+    !@xs.push(x)
+
+  fun Bag[T: Copy].len(?@) -> Int
+    @xs.len
+
+  sub main()
+    b: Bag[String] = Bag(xs: List())
+    !b.push(String("a"))
+    print(b.len())
+    print(b.xs.len)
+
+test "method bounds, the name of a chain word: the type's own is called", "6\n100"
+  obj Bag[T]
+    xs: List[T]
+    i: Int = 0
+
+    fun next(!@) -> Int?
+      return none if @i >= @xs.len
+      @i += 1
+      @i
+
+  fun Bag[T: Copy].map(<@, n: Int) -> Int
+    @xs.len + n
+
+  fun Bag[T: Copy].sum(<@) -> Int
+    100
+
+  sub main()
+    a: Bag[Int] = Bag(xs: List([1, 2]))
+    print((<a).map(4))
+    b: Bag[Int] = Bag(xs: List([1, 2]))
+    print((<b).sum())
+
+fail "method bounds, the name of a chain word: never the word where the bound is not met", "15:14: `Bag[String].sum` needs `T: Copy`, and `String` cannot be copied", errors: 1
+  obj Bag[T]
+    xs: List[T]
+    i: Int = 0
+
+    fun next(!@) -> Int?
+      return none if @i >= @xs.len
+      @i += 1
+      @i
+
+  fun Bag[T: Copy].sum(<@) -> Int
+    100
+
+  sub main()
+    a: Bag[String] = Bag(xs: List())
+    print((<a).sum())
+
+fail "method bounds, the name of a field of the type", "5:18: duplicate member `out` in `Bag`", errors: 1
+  obj Bag[T]
+    v: T
+    out: Int
+
+  fun Bag[T: Copy].out(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds, implied bounds: its signature gives the type's parameter none", "7:9: `fun Bag[T: Copy].keyed` names `Key[T]`, which needs `K: Hash`: write `[T: Copy + Hash]`", errors: 1
+  obj Key[K: Hash]
+    k: K
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].keyed(?@) -> Key[T]
+    Key(k: @v)
+
+  fun free[T: Copy](b: ?Bag[T]) -> Key[T]
+    Key(k: b.v)
+
+  sub main()
+    print(1)
+
+test "method bounds, implied bounds: its own parameter has them, and so has a caller's", "2 2 1"
+  obj Key[K: Hash]
+    k: K
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy + Hash].keyed(?@) -> Key[T]
+    Key(k: @v)
+
+  fun Bag[T: Copy].pair[U](?@, k: ?Key[U]) -> T
+    _ = k.k.hash()
+    @v
+
+  fun uses[W: Copy](b: ?Bag[W], k: ?Key[W]) -> W
+    k.k
+
+  sub main()
+    b = Bag(v: 2)
+    print(b.keyed().k, b.pair(?Key(k: "s")), uses(?b, ?Key(k: 1)))
+
+fail "method bounds, implied bounds: its own parameter has them, the type's beside it none", "13:9: `fun Bag[T: Clone].two` names `Key[T]`, which needs `K: Copy`: write `[T: Copy]`", errors: 1
+  obj Key[K: Copy]
+    k: K
+
+  obj Bag[T]
+    v: T
+
+    fun n(?@) -> Int
+      1
+
+  fun Bag[T: Clone].with[U](?@, k: ?Key[U]) -> U
+    k.k
+
+  fun Bag[T: Clone].two(?@, k: ?Key[T]) -> Int
+    1
+
+  sub main()
+    print(1)
+
+fail "method bounds, a field that needs the bound needs it on the type", "1:9: `obj Bag[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", errors: 1
+  obj Bag[T]
+    v: T
+    s: *Signal[T]
+
+  fun Bag[T: Copy + Owned].out(?@) -> T
+    @v
+
+  sub main()
+    print(1)
+
+fail "method bounds, in the type's body: one error, with the form outside it", "5:15: `T` is a type parameter of `By`, which a method in the type's body cannot bound: declare the method outside it, `pub fun By[T: Copy + Print, U].out`", "9:11: `T` is a type parameter of `By`, which a method in the type's body cannot bound: declare the method outside it, `sub By[T: Clone, U: Copy].two`", "11:5: `y` is assigned but never read; use it, or discard the value with `_ = ...`", errors: 3
+  obj By[T, U]
+    v: T
+    u: U
+
+    pub fun out[T: Copy + Print](?@) -> T
+      print(@v)
+      @v
+
+    sub two[T: Clone, U: Copy](?@)
+      x = +@v
+      y = @u
+
+  sub main()
+    a = By(v: String("a"), u: 1)
+    print(a.v)

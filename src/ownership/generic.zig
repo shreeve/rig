@@ -56,6 +56,7 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
         if (sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         const api: sema.Api = if (r.view) .Owned else .Copy;
         if (sema.boundApis(ctx, sym).contains(api)) continue;
+        if (try sema.boundsMisplaced(ctx, r.param, r.pos)) continue;
         if (sym.flags.states_bounds and ctx.stated.contains(r.param)) {
             const does = try sema.boundUse(a, api, sym.name, "");
             const s = for (stated.items) |*s| {
@@ -97,8 +98,10 @@ pub fn checkInstantiations(self: *Checker) Error!void {
     defer key.deinit(ctx.allocator);
     for (ctx.fn_instances.items) |f| {
         if (try sema.checkedBefore(ctx, try key.ofFn(ctx, f.inst)) != null) continue;
+        // A method under bounds, refused where it is reached (`checkReaches`).
+        if (f.inst.of != null and self.reach_said.contains(f.inst)) continue;
         const shown = try sema.formatFnInstanceIn(ctx, self.arena(), f.inst);
-        const found = self.errors_found;
+        var found = self.errors_found;
         for (f.inst.ownParams(), f.inst.ownArgs()) |param, arg| {
             if (types.carriesWriteView(self, arg)) {
                 // The call's instance of the API's method reports it.
@@ -112,7 +115,11 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             try checkCallables(self, f.site, shown, param, arg, f.inst.subst(), null);
             if (try checkItems(self, f.site, shown, param, arg, f.inst.subst())) if (f.via) |via| try noteVia(self, f.site, shown, via);
             if (self.errors_found != found) self.instance_said = true;
-            if (!self.instance_said and try again.checkInstance(self, f.site, shown, param, f.inst.subst())) if (f.via) |via| try noteVia(self, f.site, shown, via);
+            if (!self.instance_said and try again.checkInstance(self, f.site, shown, param, f.inst.subst())) {
+                if (f.via) |via| try noteVia(self, f.site, shown, via);
+                // Each instance is asked, whatever another's body breaks.
+                found = self.errors_found;
+            }
         }
         // An API's default with parameters of its own counts none as its
         // instance's own (`sema.implReach`). What `Self`, the first, is asked
@@ -134,7 +141,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
         if (base.type_params == null) continue;
         if (try sema.checkedBefore(ctx, try key.ofType(ctx, entry.key_ptr.*)) != null) continue;
         const site = entry.value_ptr.*;
-        const found = self.errors_found;
+        var found = self.errors_found;
         const shown = try sema.formatTypeIn(ctx, self.arena(), entry.key_ptr.*);
         for (sema.paramRefs(ctx, pn.sym), 0..) |param, i| {
             if (i >= pn.args.len) break;
@@ -151,7 +158,7 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             try checkCallables(self, site, shown, param, arg, subst, pn.sym);
             _ = try checkItems(self, site, shown, param, arg, subst);
             if (self.errors_found != found) self.instance_said = true;
-            if (!self.instance_said) _ = try again.checkInstance(self, site, shown, param, subst);
+            if (!self.instance_said and try again.checkInstance(self, site, shown, param, subst)) found = self.errors_found;
         }
     }
 }
@@ -246,7 +253,10 @@ pub fn callableRefuses(self: *Checker, r: PlainRequirement, subst: sema.TypeSubs
     const interner = self.interner;
     if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) return null;
     const inst = try sema.substituteType(interner, r.callable.?, subst);
-    if (ctx.typeInfo(inst).has_type_var or sema.containsPoison(ctx, inst)) return null;
+    if (ctx.typeInfo(inst).has_type_var or sema.containsPoison(ctx, inst)) {
+        try expectBound(self, r, inst, subst);
+        return null;
+    }
     if (r.api) return if (sema.mayHoldView(ctx, inst)) inst else null;
     const f = sema.calledFn(ctx, inst) orelse return null;
     if (r.in_result) return if (sema.mayHoldView(ctx, f.returns)) inst else null;
@@ -260,6 +270,25 @@ pub fn callableRefuses(self: *Checker, r: PlainRequirement, subst: sema.TypeSubs
     defer scratch.deinit();
     const o = try sema.defaultOrigins(ctx, scratch.allocator(), f);
     return if (o.stores & viewed != 0) inst else null;
+}
+
+/// What instance `subst` of requirement `r`'s body makes of its type, `inst`,
+/// names no parameter that every use of the body binds
+/// (`sema.alwaysBound`), where each argument is known: a compiler bug, and
+/// an error in every build, never a check left out.
+fn expectBound(self: *Checker, r: PlainRequirement, inst: TypeId, subst: sema.TypeSubst) Error!void {
+    const ctx = self.sema;
+    for (subst.args) |t| if (ctx.typeInfo(t).has_type_var or sema.containsPoison(ctx, t)) return;
+    var held: std.ArrayList(SymbolId) = .empty;
+    try sema.reachedTypeVars(ctx, inst, &held, self.arena());
+    const home: *const sema.SemContext = if (r.module_id == 0) ctx else ctx.foreign_semas.get(r.module_id) orelse ctx;
+    for (held.items) |p| if (p < home.symbols.items.len and sema.alwaysBound(home, p)) return unbound(self, home, p, r.pos);
+}
+
+/// Report that a use of a body of `home` gives its parameter `param` no
+/// argument (`sema.alwaysBound`), which the body asks something of at `pos`.
+fn unbound(self: *Checker, home: *const sema.SemContext, param: SymbolId, pos: u32) Error!void {
+    try notes.err(self, if (home == self.sema) pos else 0, "internal error: a use of this generic body gives its `{s}` no argument, so what the body requires of it is not asked", .{home.symbols.items[param].name});
 }
 
 /// `shown` cannot use `param = arg` (requirement `r`): at `site`, with
@@ -477,7 +506,10 @@ pub fn checkReaches(self: *Checker) Error!void {
                 if (m != reach.fun.pos or module != reach.fun.module) continue;
                 // An API's default is `checkDefaults`'s.
                 if (apiMethodAt(home, reach.fun.pos)) break;
-                const arg = subst.lookup(home.ref(r.param)) orelse continue;
+                const arg = subst.lookup(home.ref(r.param)) orelse {
+                    if (sema.alwaysBound(home, r.param)) try unbound(self, home, r.param, r.pos);
+                    continue;
+                };
                 if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
                 const inst = try sema.substituteType(self.interner, callable, subst);
                 if (sema.containsPoison(ctx, inst)) continue;
@@ -498,7 +530,11 @@ pub fn checkReaches(self: *Checker) Error!void {
                 if (reported.contains(at)) continue;
                 if (try callableRefuses(self, r, subst)) |inst_ty| {
                     try reported.put(self.gpa, at, {});
-                    try reportCallable(self, home, at, try sema.formatTypeIn(ctx, self.arena(), reach.recv), r, arg, inst_ty);
+                    // A method under bounds is refused, never its type.
+                    const tname = try sema.formatTypeIn(ctx, self.arena(), reach.recv);
+                    const shown = if (home.owner_methods.contains(reach.fun.pos)) try std.fmt.allocPrint(self.arena(), "{s}.{s}", .{ tname, reach.method }) else tname;
+                    try self.reach_said.put(self.gpa, .{ .name = reach.method, .params = reach.params, .args = reach.args, .own = 0 }, {});
+                    try reportCallable(self, home, at, shown, r, arg, inst_ty);
                 }
             }
         };

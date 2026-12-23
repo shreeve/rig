@@ -1,0 +1,447 @@
+# Programs a generic body made unsafe before 0.7.9, with the method that
+# does it declared under a bound, outside its type's body: each is refused
+# where the method is used, at that instance.
+
+fail "method bounds hole: a generic enum's method is checked at each instance", "36:5: `E[K].m` breaks a rule in the generic body, where `X = K` can hold a view: `t` is dropped before `l`, whose `drop` body could still read it through this view", errors: 1
+  api Kp
+    sub keep(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String
+
+    sub keep(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Pair[X: Kp]
+    a: X
+    v: ?String
+
+  sub Pair[X: Sends].shift(!@)
+    !@a.keep(@v)
+
+  enum E[X: Kp]
+    has(x: X)
+    no
+
+  sub E[X: Sends].m(?@, x: X)
+    s = String("a text long enough for the heap, ", 1)
+    q = Pair(a: <x, v: ?s)
+    !q.shift()
+    l: List[X] = List()
+    t = String("a text long enough for the heap, ", 2)
+    r = Pair(a: <q.a, v: ?t)
+    !r.shift()
+    !l.push(<r.a)
+
+  sub main()
+    e = E.has(K(v: "a"))
+    e.m(K(v: "b"))
+
+fail "method bounds hole: a generic enum's method stores no view of a value in itself", "30:5: `E[K].m` breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 1
+  api Kp
+    sub keep(!@, v: ?String) keeps v
+    sub show(?@)
+
+  obj K: Kp
+    v: ?String = ""
+
+    sub keep(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print(@v)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  enum E[X: Kp]
+    has(x: X)
+    no
+
+  sub E[X: Clone].m(?@, x: X)
+    o = Own(a: <x, s: String("a text long enough for the heap, ", 1))
+    !o.a.keep(?o.s)
+    o.s = String("b", 1)
+    o.a.show()
+
+  sub main()
+    e = E.has(K())
+    e.m(K())
+
+fail "method bounds hole: held f13 callable view beside a write view in a method", "11:4: `Pool[?String].fill` cannot use `K = ?String`: the generic body passes a `?sub(!List[?String], ?fun() -> ?String)` a view beside a write view of a `K` it holds, whose views it does not track, and a `?String` can hold the view; use a `K` that owns what it holds", errors: 1
+  obj Pool[K]
+    ks: List[K]
+
+  sub Pool[K: Clone].fill(!@, prep: ?sub(!List[K], ?fun() -> ?String))
+    t = String("abc")
+    g = |?t| t
+    prep(!@ks, ?g)
+
+  sub main()
+    p = Pool[?String](ks: List())
+    !p.fill(|ks, g| !ks.push(g()))
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(p.ks[0], x.len)
+
+fail "method bounds hole: held f14 function value called in a closure, in a method", "11:4: `Pool[?String].fill` cannot use `K = ?String`: the generic body holds as a `K` what a `?fun(?String) -> ?String` gives when passed a view, and tracks no view in it, but a `?String` can hold a view; use a `K` that owns what it holds", errors: 1
+  obj Pool[K]
+    ks: List[K]
+
+  sub Pool[K: Clone].fill(!@, mk: ?fun(?String) -> K) keeps mk
+    t = String("abc")
+    add = |!@ks, ?mk, ?t| !@ks.push(mk(t))
+    add()
+
+  sub main()
+    p = Pool[?String](ks: List())
+    !p.fill(|t| t)
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(p.ks[0], x.len)
+
+fail "method bounds hole: held q1 a method on self", "26:8: `Box[Mv].get` cannot use `M = Mv`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `Mv` it is a `?String`, which can hold the view; use a `M` whose method's result owns what it holds", errors: 1
+  api Maker
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+  obj Mv: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Mi: Maker
+    n: Int
+
+    fun make(?@, s: ?String) -> Int
+      s.len
+
+  obj Box[M: Maker, M.Item: Copy]
+    m: M
+
+  fun Box[M: Clone].get(?@) -> M.Item
+    t = String("abc")
+    @m.make(?t)
+
+  sub main()
+    b = Box(m: Mv(n: 0))
+    r = ?b.get()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+fail "method bounds hole: held r1 an API default reached from a generic type's method", "23:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns, and tracks no view in it, but at `Dv` that is a `?String`, which can hold the view; give `Dv` its own `dflt`, or associated types that own what they hold", errors: 1
+  api Dm
+    type Item
+    fun make(?@, s: ?String) -> Item from s
+
+    fun dflt(?@) -> Item from @
+      t = String("abc")
+      @make(?t)
+
+  obj Dv: Dm
+    n: Int
+
+    fun make(?@, s: ?String) -> ?String from s
+      s
+
+  obj Box[M: Dm, M.Item: Copy]
+    m: M
+
+  fun Box[M: Clone].get(?@) -> M.Item
+    @m.dflt()
+
+  sub main()
+    b = Box(m: Dv(n: 0))
+    r = ?b.get()
+    x = String("ZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(r, x.len)
+
+fail "method bounds hole: reach through `Iter`", "73:6: `H[S, [2]Int]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "71:6: `H[S, Static]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "69:3: `H[S, Float]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "68:3: `H[S, Bool]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "66:3: `H[S, Int]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 5
+  # `Iter` is provided by declaring `next`, so no witness names the method:
+  # a loop, a call of `next`, a generic function between, a generic object,
+  # and the body of an API that builds on `Iter`. Each is on an `H` of its
+  # own, since one instance is reported once.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  api Walk: Iter
+    sub walk(!@)
+      while !@next() as _
+        print("walk")
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way, M]: Walk
+    f: fun() -> T
+    m: M
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+      @n += 1
+      return none if @n > 1
+      @n
+
+  sub each[I: Iter](it: I)
+    for _ in <it
+      print("each")
+
+  sub step[I: Iter](it: !I)
+    while !it.next() as _
+      print("step")
+
+  sub outer[I: Iter](it: I)
+    each(<it)
+
+  obj W[I: Iter]
+    it: I
+
+  sub W[I: Clone].go(!@)
+    while !@it.next() as _
+      print("go")
+
+  sub main()
+    each(H(f: make, m: 1))
+    new h = H(f: make, m: true)
+    step(!h)
+    outer(H(f: make, m: 1.5))
+    new w = W(it: H(f: make, m: "m"))
+    !w.go()
+    new d = H(f: make, m: [1, 2])
+    !d.walk()
+
+fail "method bounds hole: reach through the type", "37:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "42:7: `G[S].me` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "39:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "44:7: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "47:9: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", "48:14: `G[S].go` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 6
+  # `G[S].go(x)` asks what `x.go()` does: written so, through an alias, with
+  # self given as an argument, as a task, under `defer`, and in a closure.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  obj G[T: Way]
+    n: Int = 0
+
+    # Its result is a `T` that `withv` passed a view of `s`.
+
+  fun G[T: Clone].go(x: T) -> T
+    s = text()
+    (<x).withv(?s)
+
+  fun G[T: Clone].me(?@, x: T) -> T
+    s = text()
+    print(@n)
+    (<x).withv(?s)
+
+  type A = G[S]
+
+  sub main()
+    a = G[S].go(S())
+    a.show()
+    b = A.go(S())
+    b.show()
+    g: G[S] = G(n: 1)
+    c = G[S].me(?g, S())
+    c.show()
+    t = G[S].go(S())&
+    d = >t
+    d.show()
+    defer G[S].go(S()).show()
+    f = |x: S| G[S].go(<x)
+    e = f(S())
+    e.show()
+
+fail "method bounds hole: value from a local into self", "11:4: `Pairs[List[?String]].upd` cannot use `V = List[?String]`: the generic body passes a `?sub(?String, !List[?String])` a view beside a write view of a `V` it holds, whose views it does not track, and a `List[?String]` can hold the view; use a `V` that owns what it holds", errors: 1
+  obj Pairs[V]
+    vs: List[V]
+
+  sub Pairs[V: Clone].upd(!@, f: ?sub(?String, !V))
+    s = String("local")
+    f(?s, !@vs[0])
+
+  sub main()
+    p = Pairs[List[?String]](vs: List())
+    !p.vs.push(List())
+    !p.upd(|k, v| !v.push(k))
+    print(p.vs.len)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pairs.upd accept
+    # oracle: main unknown
+
+fail "method bounds hole: value from a result kept in self", "14:4: `Pairs[String, (?String)?].mk` cannot use `V = (?String)?`: the generic body holds as a `V` what a `?fun(?String) -> (?String)?` gives when passed a view, and tracks no view in it, but a `(?String)?` can hold a view; use a `V` that owns what it holds", errors: 1
+  obj Pairs[K, V]
+    ks: List[K]
+    vs: List[V]
+
+  sub Pairs[K: Clone, V: Clone].mk(!@, f: ?fun(?K) -> V) keeps f
+    !@vs.push(f(?@ks[0]))
+
+  sub main()
+    # `keeps f` keeps what `f` holds, not the view of `@ks[0]` its result
+    # may carry into `@vs`.
+
+    p = Pairs[String, (?String)?](ks: List(), vs: List())
+    !p.ks.push(String("a"))
+    !p.mk(|k| k)
+    print(p.vs.len)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pairs.mk accept
+    # oracle: main unknown
+
+fail "method bounds hole: value in a method's element", "15:4: `Pairs[String, List[?String]].upd` cannot use `V = List[?String]`: the generic body passes a `?sub(?String, !List[?String])` a view beside a write view of a `V` it holds, whose views it does not track, and a `List[?String]` can hold the view; use a `V` that owns what it holds", errors: 1
+  obj Pairs[K, V]
+    ks: List[K]
+    vs: List[V]
+
+  sub Pairs[K: Clone, V: Clone].upd(!@, f: ?sub(?K, !V))
+    f(?@ks[0], !@vs[0])
+
+  sub main()
+    # Self's storage holds a `V` by value: the view of `@ks[0]` the call
+    # may put in `@vs[0]` is untracked.
+
+    p = Pairs[String, List[?String]](ks: List(), vs: List())
+    !p.ks.push(String("a"))
+    !p.vs.push(List())
+    !p.upd(|k, v| !v.push(k))
+    print(p.vs.len)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pairs.upd accept
+    # oracle: main unknown
+
+fail "method bounds hole: value in a method's field", "10:4: `Pair[String, (?String)?].upd` cannot use `V = (?String)?`: the generic body passes a `?sub(?String, !(?String)?)` a view beside a write view of a `V` it holds, whose views it does not track, and a `(?String)?` can hold the view; use a `V` that owns what it holds", errors: 1
+  obj Pair[K, V]
+    k: K
+    v: V
+
+  sub Pair[K: Clone, V: Clone].upd(!@, f: ?sub(?K, !V))
+    f(?@k, !@v)
+
+  sub main()
+    p = Pair[String, (?String)?](k: String("a"), v: none)
+    !p.upd(|k, v| v = k)
+    print(1)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pair.upd accept
+    # oracle: main unknown
+
+fail "method bounds hole: value through a field holding an owned closure", "14:4: `Pairs[String, List[?String]].upd` cannot use `V = List[?String]`: the generic body passes a `*sub(?String, !List[?String])` a view beside a write view of a `V` it holds, whose views it does not track, and a `List[?String]` can hold the view; use a `V` that owns what it holds", errors: 1
+  obj Pairs[K, V]
+    ks: List[K]
+    vs: List[V]
+    f: *sub(?K, !V)
+
+  sub Pairs[K: Clone, V: Clone].upd(!@)
+    g = +@f
+    g(?@ks[0], !@vs[0])
+
+  sub main()
+    p = Pairs[String, List[?String]](ks: List(), vs: List(), f: *|k, v| !v.push(k))
+    !p.ks.push(String("a"))
+    !p.vs.push(List())
+    !p.upd()
+    print(p.vs.len)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pairs.upd accept
+    # oracle: main unknown
+
+fail "method bounds hole: value through a generic function that keeps", "18:4: `Pairs[String, List[?String]].upd` cannot use `V = List[?String]`: the generic body passes a `sub(?String, !List[?String], ?sub(?String, !List[?String]))` a view beside a write view of a `V` it holds, whose views it does not track, and a `List[?String]` can hold the view; use a `V` that owns what it holds", errors: 1
+  sub apply[A, B](k: ?A, v: !B, f: ?sub(?A, !B)) keeps k
+    f(k, !v)
+
+  obj Pairs[K, V]
+    ks: List[K]
+    vs: List[V]
+
+  sub Pairs[K: Clone, V: Clone].upd(!@, f: ?sub(?K, !V))
+    apply(?@ks[0], !@vs[0], f)
+
+  sub main()
+    # `apply` keeps `k` in `v`, which its caller tracks; here both are
+    # self's own storage, which the body does not track.
+
+    p = Pairs[String, List[?String]](ks: List(), vs: List())
+    !p.ks.push(String("a"))
+    !p.vs.push(List())
+    !p.upd(|k, v| !v.push(k))
+    print(p.vs.len)
+    # The compiler rejects this instance; the oracle does not model
+    # instance checks (g25 record): the body is decided, the instance not.
+    # oracle: Pairs.upd accept
+    # oracle: main unknown
+
+fail "method bounds hole: value through two write views", "16:4: `Two[Node].both` cannot use `V = Node`: the generic body passes a `?sub(!Node, !Node)` a view beside a write view of a `V` it holds, whose views it does not track, and a `Node` can hold the view; use a `V` that owns what it holds", errors: 1
+  obj Node
+    name: String
+    refs: List[?String]
+
+  obj Two[V]
+    a: V
+    b: V
+
+  sub Two[V: Clone].both(!@, f: ?sub(!V, !V))
+    f(!@a, !@b)
+
+  sub main()
+    # A write view is a view too: `f` may store a view of `y` in `x`.
+
+    t = Two[Node](a: Node(name: String("a"), refs: List()), b: Node(name: String("b"), refs: List()))
+    !t.both(|x, y| !x.refs.push(?y.name))
+    print(t.a.refs.len)
+
+fail "method bounds hole: task generic type instance", "15:11: `Box[*fun() -> Int].run` cannot use `T = *fun() -> Int`: a value that holds a `T` is passed to a task as a read view in the generic body, and `*fun() -> Int` is an owned closure, whose captures its type does not show", errors: 1
+  fun look[T](x: ?T) -> Int
+    1
+
+  obj Box[T]
+    x: T
+
+  fun Box[T: Clone].run(?@) -> Int
+    t = look(?@x)&
+    >t
+
+  sub main()
+    b = Box(x: 3)
+    print(b.run())
+    c = Box(x: *|| 4)
+    print(c.run())

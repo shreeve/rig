@@ -33,6 +33,12 @@ Both are checked, each with a canary, a use after drop the ownership
 checker always refuses, which shows it ran (a program with a type error
 is not checked for ownership, and is left out, as SKIPS counts).
 
+A method declared outside its type whose brackets bound a parameter
+(`fun Bag[T: Copy].out(?@)`) is copied alone, as a function of its self
+at an instance its bounds allow (`method_copy`): the type's copy stands
+for every `T`, and the method for some. A program is judged when each
+such method in it is.
+
 A copy refused at its lines where the generic body is not is a FLAG,
 unless a wrapper with the copy's signature that only calls the generic
 function (or method) is refused for the same stores (at least one), or
@@ -60,8 +66,9 @@ flag, a stale line, fewer programs judged than --floor, or more
 with no instance that type-checks than --most-untyped, or more
 declarations with none than --most-untyped-decls; -v names each
 declaration left out. --self-test checks
-when a wrapper's errors excuse a copy's (SELF_TESTS), and how a copy is
-written, and exits.
+when a wrapper's errors excuse a copy's (SELF_TESTS), how a copy is
+written, and that methods under bounds are copied and judged
+(METHOD_TESTS, with $RIG or bin/rig), and exits.
 """
 import concurrent.futures as cf
 import os
@@ -73,6 +80,11 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DECL = re.compile(r"^(pub |inline )*(sub|fun|obj) ([A-Za-z_]\w*)\[")
+# A method declared outside its type, up to its type's brackets, and the
+# name after them (`fun Bag[T: Copy].out`); the type those brackets
+# belong to.
+METHOD = re.compile(r"\.(\w+)(?=[\[(])")
+OWNER = re.compile(r"^(?:pub )?(?:obj|enum) (\w+)\[")
 ERROR = re.compile(r"^(.*?):(\d+):(\d+): error: (.*)$")
 # The instances each type parameter is written as, in turn, until the
 # copies type-check: by whether its bounds give `Copy` and whether the
@@ -296,6 +308,157 @@ def concrete(lines, start, plan, given={}):
 HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
 
 
+def method_at(lines, i):
+    """(the match of DECL, the end of the type's brackets, the match of
+    METHOD) of the method under bounds at lines[i], one written outside
+    its type whose brackets bound a type parameter (`fun Bag[T:
+    Copy].out(?@)`); else None. Its `T` is not every `T` its type may
+    have, so no copy of the type at one instance holds it with the
+    type's other methods: it is copied by `method_copy`."""
+    m = DECL.match(lines[i])
+    if not m or m.group(2) == "obj":
+        return None
+    close = bracket(lines[i], m.end() - 1)
+    n = METHOD.match(lines[i], close) if close > 0 else None
+    if not n or not any(re.match(r"[A-Z]\w*\s*:", p) for p in split_top(lines[i][m.end():close - 1])):
+        return None
+    return m, close, n
+
+
+def owner_of(lines, name):
+    """The parameters of the type `name` this file declares, as written,
+    and its text: ([], "") for one it does not declare."""
+    for i, line in enumerate(lines):
+        m = OWNER.match(line)
+        if m and m.group(1) == name:
+            close = bracket(line, m.end() - 1)
+            return split_top(line[m.end():close - 1]), "\n".join(lines[i:block(lines, i)])
+    return [], ""
+
+
+def modules_of(ws, lines):
+    """name: the lines, of each module of the program's own the file
+    under test uses."""
+    out = {}
+    for line in lines:
+        m = re.match(r"^use (\w+)$", line)
+        path = m and os.path.join(os.path.dirname(ws["file"]), m.group(1) + ".rig")
+        if path and os.path.exists(path):
+            out[m.group(1)] = open(path).read().split("\n")
+    return out
+
+
+def stand_in(tail, apis, name, wanted):
+    """`tail` with its object `name` providing the APIs `wanted` of the
+    program's own too, each method that has no default a `panic`; None
+    where one has an associated type."""
+    at = next(k for k, line in enumerate(tail) if line.startswith("obj %s:" % name))
+    end = block(tail, at)
+    seen, stubs = set(), []
+    for api in [a for w in wanted for a in api_closure(apis, w, seen)]:
+        assoc, methods, bodies, _, text = apis[api]
+        if assoc:
+            return None
+        for n, (k, _) in methods.items():
+            if n not in bodies:
+                stubs += ["", text[k], '    panic("%s")' % name]
+    return tail[:at] + [tail[at] + "".join(" + " + w for w in wanted)] + tail[at + 1:end] + stubs + tail[end:]
+
+
+def method_copy(lines, i, plan, modules=None):
+    """The copy of the method under bounds at lines[i]: a function of its
+    self, `@`, as the parameter `gd_self__`, a value of the type at the
+    instance `plan` gives each parameter by its bounds, the method's and
+    the type's in its place (`fun gd_Bag_out__S(gd_self__:
+    ?Bag[?String]) -> ?String`). The type is not copied: at that
+    instance it is the program's own. None for a parameter it cannot
+    read."""
+    m, close, n = method_at(lines, i)
+    head, name, method = lines[i], m.group(3), n.group(1)
+    end = block(lines, i)
+    declared, decl_text = owner_of(lines, name)
+    text = "\n".join(lines[i:end])
+    own_at, own = n.end(), []
+    if head[own_at] == "[":
+        own_end = bracket(head, own_at)
+        if own_end < 0:
+            return None
+        own, own_at = split_top(head[own_at + 1:own_end - 1]), own_end
+    subst, args, kept = {}, [], []
+    apis, given = apis_of(lines, modules), {}
+    params = split_top(head[m.end():close - 1])
+    for k, p in enumerate(params + own):
+        pname, _, bounds = p.partition(":")
+        pname, bounds = pname.strip(), bounds.strip()
+        of_type = k < len(params)
+        decl = declared[k] if of_type and k < len(declared) else ""
+        dname, _, dbounds = decl.partition(":")
+        if re.fullmatch(r"[a-z_]\w*", pname):
+            # A value parameter (`n`), which the function takes itself.
+            ty = bounds or dbounds.strip()
+            if not ty:
+                return None
+            kept.append("%s: %s" % (pname, ty))
+            args.append(pname)
+            continue
+        if not re.fullmatch(r"[A-Z]\w*", pname):
+            return None
+        # An API of the program's own is provided by a stand-in, which
+        # copies where the API builds on `Copy`.
+        names = [x.strip() for x in (bounds + "+" + dbounds).split("+") if x.strip()]
+        wanted = [x for x in names if x in apis]
+        all_bounds = " + ".join(names + [b for w in wanted for a in api_closure(apis, w, set()) for b in apis[a][3]])
+        viewed = lambda x, t: bool(re.search(r"[?!*]%s\b|\b%s\?" % (x, x), t))
+        held = viewed(pname, text) or (of_type and bool(dname.strip()) and viewed(dname.strip(), decl_text))
+        if re.search(r"[\w\])?]!%s\b" % pname, text):
+            subst[pname] = "GdErr__"
+        else:
+            copies = bool(re.search(r"\bCopy\b", all_bounds))
+            subst[pname] = "Int" if re.search(r"\bOwned\b", all_bounds) else plan[(copies, held)]
+            if wanted and subst[pname] != "Int":
+                subst[pname] = "GdView__" if copies else "GdHold__"
+                given.setdefault(subst[pname], {}).update(dict.fromkeys(wanted))
+        if of_type:
+            args.append(subst[pname])
+    if head[own_at:own_at + 1] != "(":
+        return None
+    tail = list(TAIL)
+    for stand, wanted in given.items():
+        tail = stand_in(tail, apis, stand, wanted)
+        if tail is None:
+            return None
+    inst = "%s[%s]" % (name, ", ".join(args))
+    # Its self, by the sigil written before `@`; none, for a method
+    # called on the type (`Bag[Int].of(1)`).
+    recv = re.match(r"\(\s*([?!<]?)@\s*(,\s*|(?=\)))", head[own_at:])
+    params = head[own_at + 1:]
+    if recv:
+        params = "@: " + ("" if recv.group(1) == "<" else recv.group(1) or "?") + "Self" + (", " if recv.group(2) else "") + head[own_at + recv.end():]
+    copy_name = "gd_%s_%s__S" % (name, method)
+    brackets = "[%s]" % ", ".join(kept) if kept else ""
+    body = compiled([m.group(0)[:m.start(3)] + copy_name + brackets + "(" + params] + lines[i + 1:end], subst)
+    out = []
+    for line in body:
+        code, hash_, comment = line.partition("#") if '"' not in line else (line, "", "")
+        code = re.sub(r"@(?=[A-Za-z_])", "gd_self__.", code).replace("@", "gd_self__")
+        for p, t in subst.items():
+            code = re.sub(r"\b%s\b" % re.escape(p), t, code)
+        out.append(re.sub(r"\bSelf\b", inst, code) + hash_ + comment)
+    return {"name": copy_name, "generic": method, "obj": False, "body": out, "inst": None if kept else inst, "range": (i + 1, end), "recv": recv.group(1) if recv else None, "tail": tail}
+
+
+def method_wrapper(c, moves):
+    """A function with the signature of the copy `c` of a method under
+    bounds that only calls the method on its self (`wrapper`)."""
+    w = wrapper(c["body"][0], c["generic"], c["name"].replace("__S", "__W"), moves=moves)
+    if not w:
+        return None
+    if c["recv"] is None:
+        return [w[0], "  %s.%s" % (c["inst"], w[1].strip())]
+    call = re.sub(r"\(([!<]?)gd_self__(, )?", "(", w[1].strip(), count=1)
+    return [w[0], "  " + ("" if c["recv"] == "?" else c["recv"]) + "gd_self__." + call]
+
+
 API = re.compile(r"^(?:pub )?api (\w+)(?:\s*:\s*(.+))?$")
 OBJ_OF = re.compile(r"^(?:pub )?obj (\w+): (.+)$")
 OBJ_PLAIN = re.compile(r"^(?:pub )?obj (\w+)(?:: (.+))?$")
@@ -332,13 +495,16 @@ def members(lines, start, end):
     return out
 
 
-def defaults(lines):
-    """A copy of each API default method's body (one with a body) at
-    each type of the file that provides the API and takes the default:
-    `@` its value, each associated type what the type's method of the
-    same name gives where the API's gives it bare (`-> Item`). A plain
-    object only; one whose bindings this cannot read is left out."""
+def apis_of(lines, modules=None):
+    """name: (its associated types, its methods, those with a body, the
+    APIs it builds on, the lines it is in) of each API the file
+    declares, and as `m.Name`, of each that one of `modules` (name: its
+    lines) does."""
     apis = {}
+    for mod, text in (modules or {}).items():
+        theirs = apis_of(text)
+        for name, (assoc, ms, bodies, bases, _) in theirs.items():
+            apis["%s.%s" % (mod, name)] = (assoc, ms, bodies, ["%s.%s" % (mod, b) if b in theirs else b for b in bases], text)
     for i, line in enumerate(lines):
         m = API.match(line)
         if not m:
@@ -347,17 +513,29 @@ def defaults(lines):
         assoc = [t.group(1) for t in (re.match(r"^  type (\w+)\s*$", lines[k]) for k in range(i + 1, end)) if t]
         ms = members(lines, i + 1, end)
         bases = [x.strip() for x in (m.group(2) or "").split("+") if x.strip()]
-        apis[m.group(1)] = (assoc, ms, {n: (a, b) for n, (a, b) in ms.items() if b > a + 1}, bases)
+        apis[m.group(1)] = (assoc, ms, {n: (a, b) for n, (a, b) in ms.items() if b > a + 1}, bases, lines)
+    return apis
 
-    def closure(api, seen):
-        # The API and those it builds on, each once.
-        if api in seen or api not in apis:
-            return []
-        seen.add(api)
-        out = [api]
-        for b in apis[api][3]:
-            out += closure(b, seen)
-        return out
+
+def api_closure(apis, api, seen):
+    """The API and those of `apis` it builds on, each once."""
+    if api in seen or api not in apis:
+        return []
+    seen.add(api)
+    out = [api]
+    for b in apis[api][3]:
+        out += api_closure(apis, b, seen)
+    return out
+
+
+def defaults(lines):
+    """A copy of each API default method's body (one with a body) at
+    each type of the file that provides the API and takes the default:
+    `@` its value, each associated type what the type's method of the
+    same name gives where the API's gives it bare (`-> Item`). A plain
+    object only; one whose bindings this cannot read is left out."""
+    apis = apis_of(lines)
+    closure = lambda api, seen: api_closure(apis, api, seen)
 
     out = []
     for i, line in enumerate(lines):
@@ -460,6 +638,8 @@ def units(copy, hit):
     """The wrappers that judge the copy's errors `hit`: the function's,
     or for an `obj`, each method's with an error, with its errors; each
     a function of the parameters it moves (`wrapper`), or None."""
+    if "recv" in copy:
+        return [(lambda moves: method_wrapper(copy, moves), hit)]
     if not copy["obj"]:
         return [(lambda moves: wrapper(copy["body"][0], copy["generic"], copy["generic"] + "__W", moves=moves), hit)]
     by = {}
@@ -540,13 +720,18 @@ def judge(rig, path, case, base, tried):
         return "written", []
     refused = bool(errs)
     held = judge_defaults(rig, ws, lines, errs, dflts)
-    if not any(DECL.match(line) for line in lines):
-        return ("flag", held) if held else (("refused" if refused else "accepted"), [])
+    methods = [i for i in range(len(lines)) if method_at(lines, i)]
+    bounded, unjudged = judge_methods(rig, ws, lines, errs, methods, tried)
+    held += bounded
+    decls = [i for i, line in enumerate(lines) if DECL.match(line) and i not in methods]
+    # A program is judged when every method under bounds is, too.
+    rest = ("flag", sorted(held)) if held else ("instance", unjudged) if unjudged else None
+    if not decls:
+        return rest or (("refused" if refused else "accepted"), [])
     why = []
     given = providers(lines)
     owned = False
     plans = [(p, {}) for p in INSTANCES] + ([(INSTANCES[0], given)] if given else [])
-    decls = [i for i, line in enumerate(lines) if DECL.match(line)]
     names = {i: "%s:%d" % (DECL.match(lines[i]).group(3), i + 1) for i in decls}
     tried.update((n, "instance") for n in names.values())
     # Where no plan types every copy, each declaration is judged alone.
@@ -558,7 +743,7 @@ def judge(rig, path, case, base, tried):
             if not copies:
                 tried.update((names[i], "params") for i in at)
                 if at is decls:
-                    return "params", []
+                    return rest or (("refused" if refused else "accepted") if methods else "params", [])
                 break
             out = lines + [""]
             ranges = []
@@ -580,12 +765,45 @@ def judge(rig, path, case, base, tried):
         flagged = sorted(held + [f for v, fl in found if v == "flag" for f in fl])
         if flagged:
             return "flag", flagged
-        return next((v for v in ("deferred", "refused") if any(v == f[0] for f in found)), "accepted"), []
+        return rest or (next((v for v in ("deferred", "refused") if any(v == f[0] for f in found)), "accepted"), [])
     if held:
         return "flag", held
     # A type argument the program's own use bounds to hold no view
     # (`Gn[?String]` cannot use `T = ?String`): no instance has one.
     return ("viewless" if owned else "instance"), why
+
+
+def judge_methods(rig, ws, lines, errs, methods, tried):
+    """The flags of the methods under bounds at `methods` (lines), each
+    copy (`method_copy`) checked alone, at each instance in turn until
+    one type-checks, and why each that has none has none. `tried` gets
+    each, as `judge`'s does."""
+    out, unjudged = [], []
+    modules = modules_of(ws, lines)
+    for i in methods:
+        m, _, n = method_at(lines, i)
+        name = "%s.%s:%d" % (m.group(3), n.group(1), i + 1)
+        why = "line %d: a parameter the copy cannot write" % (i + 1)
+        tried[name] = "params"
+        for c in filter(None, (method_copy(lines, i, plan, modules) for plan in INSTANCES)):
+            tried[name] = "instance"
+            a = len(lines) + 2
+            cerrs, all_errs = checked(rig, ws, lines + [""] + c["body"] + [""], c["tail"])
+            if cerrs is None:
+                why = "line %d: %s" % (i + 1, "; ".join("%d: %s" % e for e in all_errs[:1]))
+                continue
+            JUDGED.append(c["name"])
+            tried[name] = "judged"
+            _, flagged = verdict(rig, ws, lines, errs, False, [c], [(a, a + len(c["body"]) - 1)], cerrs, c["tail"])
+            out += flagged
+            break
+        else:
+            unjudged.append(why)
+    return out, unjudged
+
+
+# The methods under bounds judged, for the tally.
+JUDGED = []
 
 
 def judge_defaults(rig, ws, lines, errs, dflts):
@@ -725,6 +943,67 @@ obj Deep: Kp
   e: E
 """
 
+METHOD_TYPE = """api Sized
+  fun size(?@) -> Int
+
+api Small: Copy + Sized
+
+obj Bag[T]
+  v: T
+
+obj Two[K, V]
+  k: K
+  v: V
+"""
+
+METHOD_TESTS = (
+    # (a method under bounds, its copy's first lines, what judging it
+    # gives when its program is taken as accepted as written: "judged",
+    # a word of the FLAG, or None for no instance)
+    ("fun Bag[T: Copy].out(?@) -> T\n  @v", ["fun gd_Bag_out__S(gd_self__: ?Bag[?String]) -> ?String", "  gd_self__.v"], "judged"),
+    ("fun Bag[T: Clone].dup(?@) -> T\n  +@v", ["fun gd_Bag_dup__S(gd_self__: ?Bag[GdHold__]) -> GdHold__"], "judged"),
+    ("fun Bag[T: Print].give(<@) -> T\n  <@v", ["fun gd_Bag_give__S(gd_self__: Bag[GdHold__]) -> GdHold__"], "judged"),
+    ("fun Bag[T: Copy + Owned].own(?@) -> T\n  @v", ["fun gd_Bag_own__S(gd_self__: ?Bag[Int]) -> Int"], "judged"),
+    ("fun Bag[T: Copy].of(x: T) -> Self\n  Bag(v: x)", ["fun gd_Bag_of__S(x: ?String) -> Bag[?String]"], "judged"),
+    ("fun Bag[T: Copy].two[U: Copy](?@, u: U) -> (T, U)\n  return @v, u", ["fun gd_Bag_two__S(gd_self__: ?Bag[?String], u: ?String) -> (?String, ?String)"], "judged"),
+    # Each parameter at its own bounds.
+    ("fun Two[K, V: Copy].right(?@) -> V\n  @v", ["fun gd_Two_right__S(gd_self__: ?Two[GdHold__, ?String]) -> ?String"], "judged"),
+    # A body that uses a view past what it views, or gives back a view of
+    # its own memory: its copy must be refused, or the tool sees nothing.
+    ("sub Bag[T: Copy + Print].late(!@, x: ?T)\n  s = String(\"a\")\n  k = ?s\n  <s\n  print(k, x)", ["sub gd_Bag_late__S(gd_self__: !Bag[GdView__], x: ?GdView__)"], "`s`"),
+    # A store its calls answer for: the wrapper is refused for the same.
+    ("sub Bag[T: Copy].put(!@, x: T)\n  @v = x", ["sub gd_Bag_put__S(gd_self__: !Bag[?String], x: ?String)", "  gd_self__.v = x"], "judged"),
+    ("fun Bag[T: Print].lose(?@) -> ?String\n  s = String(\"a\")\n  ?s[..]", ["fun gd_Bag_lose__S(gd_self__: ?Bag[GdHold__]) -> ?String"], "`s`"),
+    # An API of the program's own, which the stand-ins are given.
+    ("fun Bag[T: Sized].big(?@) -> Int\n  @v.size()", ["fun gd_Bag_big__S(gd_self__: ?Bag[GdHold__]) -> Int"], "judged"),
+    ("fun Two[K: Sized, V: Sized].sum(?@) -> Int\n  @k.size() + @v.size()", ["fun gd_Two_sum__S(gd_self__: ?Two[GdHold__, GdHold__]) -> Int"], "judged"),
+    ("fun Bag[T: Small].two(?@) -> (T, Int)\n  return @v, @v.size()", ["fun gd_Bag_two__S(gd_self__: ?Bag[GdView__]) -> (GdView__, Int)"], "judged"),
+    # No instance: `Int`, for `Owned`, provides no `Sized`.
+    ("fun Bag[T: Owned + Sized].big(?@) -> Int\n  @v.size()", ["fun gd_Bag_big__S(gd_self__: ?Bag[Int]) -> Int"], None),
+)
+
+# What `judge` says of a whole program with such a method, and how many
+# it judges in it.
+JUDGE_TESTS = (
+    ("fun Bag[T: Copy].out(?@) -> T\n  @v", "accepted", 1),
+    ("fun Bag[T: Owned + Sized].big(?@) -> Int\n  @v.size()", "instance", 0),
+)
+
+
+def method_test(rig, text):
+    """(the copy's lines, what judging it gives) for METHOD_TESTS."""
+    lines = (METHOD_TYPE + "\n" + text).split("\n")
+    at = [i for i in range(len(lines)) if method_at(lines, i)]
+    copies = [c["body"] if c else None for c in (method_copy(lines, i, INSTANCES[0]) for i in at)]
+    if len(at) != 1 or not copies[0]:
+        return copies, "not copied"
+    with tempfile.TemporaryDirectory(prefix="generic-diff-") as tmp:
+        f = os.path.join(tmp, "main.rig")
+        flags, unjudged = judge_methods(rig, {"dir": tmp, "root": f, "file": f}, lines, [], at, {})
+    if unjudged:
+        return copies[0], None
+    return copies[0], "; ".join(msg for _, hit in flags for _, msg in hit) or "judged"
+
 
 def self_test():
     bad = [t for t in SELF_TESTS if excused(*t[:3]) != t[3]]
@@ -739,6 +1018,22 @@ def self_test():
         bad.append(None)
     for inst, hit, said, want in filter(None, bad):
         print("self-test: excused(%r, %r, %r) is %s, wanted %s" % (inst, hit, said, not want, want))
+    rig = os.path.abspath(os.environ.get("RIG") or os.path.join(ROOT, "bin", "rig"))
+    for text, head, want in METHOD_TESTS:
+        copy, got = method_test(rig, text)
+        ok = copy[:len(head)] == head and (got == want if want in (None, "judged") else bool(got) and got != "judged" and want in got)
+        if not ok:
+            bad.append(text)
+            print("self-test: a method under bounds, %r: copied as %r, wanted %r; %r, wanted %r" % (text, copy[:len(head)], head, got, want))
+    for text, want, many in JUDGE_TESTS:
+        with tempfile.TemporaryDirectory(prefix="generic-diff-") as tmp:
+            f = os.path.join(tmp, "p.rig")
+            open(f, "w").write(METHOD_TYPE + "\n" + text + "\n\nsub main()\n  pass\n")
+            before = len(JUDGED)
+            got = judge(rig, f, None, tmp, {})[0], len(JUDGED) - before
+        if got != (want, many):
+            bad.append(text)
+            print("self-test: judge(%r) is %r, wanted %r" % (text, got, (want, many)))
     sys.exit(1 if bad else 0)
 
 
@@ -914,8 +1209,8 @@ def main():
     for prog, copy in stale:
         print("STALE %s %s: no longer flagged; remove it from %s" % (prog, copy, os.path.relpath(known_file, ROOT)))
     judged = tally["flag"] + tally["known"] + tally["accepted"] + tally["deferred"] + tally["refused"]
-    print("generic-diff: %d programs: %d judged (%d flagged, %d known, %d accepted, %d left to each call, %d refused as written); skipped: %s" % (
-        len(progs), judged, tally["flag"], tally["known"], tally["accepted"], tally["deferred"], tally["refused"],
+    print("generic-diff: %d programs: %d judged (%d flagged, %d known, %d accepted, %d left to each call, %d refused as written), and %d methods under bounds; skipped: %s" % (
+        len(progs), judged, tally["flag"], tally["known"], tally["accepted"], tally["deferred"], tally["refused"], len(JUDGED),
         ", ".join("%d %s" % (tally[k], why) for k, why in SKIPS)))
     print("generic-diff: %d declarations: %d judged; left out: %d no parameter the copy can write, %d no instance type-checks" % (sum(decls.values()), decls["judged"], decls["params"], decls["instance"]))
     low = judged < floor

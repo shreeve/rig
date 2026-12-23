@@ -1622,31 +1622,28 @@ pub const Checker = struct {
         const fields = self.ctx.symbols.items[sym_id].fields orelse &.{};
         if (node.isKind(.errors)) try self.checkErrorFields(sym_id, fields);
         if (self.ctx.symbols.items[sym_id].flags.exact) try self.checkExact(node, sym_id);
+        for (fields) |f| if (f.own_params.len > 0) try ExprCheck.checkOwnerBounds(self, sym_id, node, f.decl_pos, f.owner_bounds);
         for (ir.rest(node, .members)) |m| {
             const h = m.kind() orelse continue;
             switch (h) {
                 .fun, .sub => {
                     const pos = ir.get(m, .name).src.pos;
-                    var fn_ty = self.t().invalid_id;
-                    var bounds: []const sema.OwnerBound = &.{};
-                    for (fields) |f| {
-                        if (f.is_method and f.decl_pos == pos) {
-                            fn_ty = f.ty;
-                            bounds = f.owner_bounds;
-                        }
-                    }
-                    if (bounds.len == 0) {
-                        try self.checkFunction(m, fn_ty);
+                    const f = for (fields) |f| {
+                        if (f.is_method and f.decl_pos == pos) break f;
+                    } else {
+                        try self.checkFunction(m, self.t().invalid_id);
+                        continue;
+                    };
+                    if (f.own_params.len == 0) {
+                        try self.checkFunction(m, f.ty);
                         continue;
                     }
-                    // A method under bounds: its type's parameters have
-                    // them while its body is checked.
-                    const tparams = self.ctx.symbols.items[sym_id].type_params orelse &.{};
-                    try ExprCheck.checkOwnerBounds(self, sym_id, node, pos, bounds);
-                    const widened = try sema.widenOwnerBounds(self.ctx, tparams, bounds);
-                    defer sema.restoreOwnerBounds(self.ctx, widened);
-                    try self.checkFunction(m, fn_ty);
-                    try sema.recordTypeWitnesses(self.ctx);
+                    // A method under bounds is checked over its own
+                    // parameters, which have them.
+                    const of_type = self.nominal;
+                    defer self.nominal = of_type;
+                    self.nominal = try sema.methodContext(self.ctx, sym_id, pos);
+                    try self.checkFunction(m, f.own_ty);
                 },
                 .default => for (fields) |f| {
                     if (f.default != null and f.decl_pos == ir.Default.name(m).src.pos) try self.checkDefaultValue(f.default.?, f.ty, "field", self.text(ir.Default.name(m)));
@@ -1793,15 +1790,13 @@ pub const Checker = struct {
         var stated: std.AutoHashMapUnmanaged(usize, void) = .empty;
         defer stated.deinit(ctx.allocator);
         var copies = false;
-        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
-            var it = map.valueIterator();
-            while (it.next()) |e| if (e.index >= start) {
-                try stated.put(ctx.allocator, e.index, {});
-                for (e.does) |d| if (std.mem.startsWith(u8, d, "copies a `")) {
-                    copies = true;
-                };
+        var it = ctx.stated_errors.valueIterator();
+        while (it.next()) |e| if (e.index >= start) {
+            try stated.put(ctx.allocator, e.index, {});
+            for (e.does) |d| if (std.mem.startsWith(u8, d, "copies a `")) {
+                copies = true;
             };
-        }
+        };
         if (!copies) return;
         // Each error but a stated one goes, with the notes after it.
         var moved: std.AutoHashMapUnmanaged(usize, usize) = .empty;
@@ -1821,12 +1816,10 @@ pub const Checker = struct {
             w += 1;
         }
         ctx.diagnostics.shrinkRetainingCapacity(w);
-        inline for (.{ &ctx.stated_errors, &ctx.owner_stated_errors }) |map| {
-            var it = map.valueIterator();
-            while (it.next()) |e| if (moved.get(e.index)) |to| {
-                e.index = to;
-            };
-        }
+        it = ctx.stated_errors.valueIterator();
+        while (it.next()) |e| if (moved.get(e.index)) |to| {
+            e.index = to;
+        };
     }
 
     // -------------------------------------------------------------------------
