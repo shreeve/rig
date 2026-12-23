@@ -158,7 +158,7 @@ ROWS = [
     (r'(?:or|with|write|, ) ?`(?P<subject>(?:match|if|while|for) [^`]+|[^`]+ as \w+)`', 'subject'),
     (r'(?:\b[Ww]rite|: |, ) ?`(?P<subject>(?:pub )?(?:fun|sub|obj|enum|add|use) [^`]+)`', 'subject'),
     # A call that names both its meanings, rewritten whole.
-    (r"^`(?P<old>[^`]+)` could be an? \S+'s own .*; write `(?P<fix>[^`]+)`$", 'call'),
+    (r"^`(?P<old>[^`]+)` could be an? \S+'s own [^;]*; write `(?P<fix>[^`]+)`(?: or `(?P<other>[^`]+)`$)?", 'call'),
     # A sigil taken away; a name replaced.
     (r'remove the `(?P<sigil>[^`]+)`(?P<block> before the block)?', 'remove'),
     (r'^`(?P<old>\w+)` is (?:bound|assigned)[^;]*; name it `(?P<fix>_)`', 'rename'),
@@ -206,7 +206,7 @@ def shown(how, g):
         return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'other', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -481,7 +481,10 @@ LEAF_END = r'(?=$| if |\)|\s+else|\s+\?\?|\s+catch)'
 
 
 def alternatives(how, g):
-    """A join message's alternatives, each a fix of its own."""
+    """A join message's alternatives, or a call's two meanings, each a fix
+    of its own."""
+    if how == 'call' and 'other' in g:
+        return [(how, {'old': g['old'], 'fix': g[k]}) for k in ('fix', 'other')]
     if how != 'join':
         return [(how, g)]
     return [('join', {'shown': g['shown'], 'tokens': re.findall(r'`([^`]+)`', a.group(1))}) for a in ALT.finditer(g['fixes'])]

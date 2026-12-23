@@ -4709,7 +4709,11 @@ An addition, or an API's default, may give a method a name the type has
 already. A call by that name, `xs.sum()`, is then an error that names
 both, whether the other is a method of the type, a chain's word, or a
 method the compiler gives (`n.abs()`):
-`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
+`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)` ``.
+A call through the type's name, `List.sum(xs)`, `Int.abs(n)`, or
+`List.filter(xs, f).count()`, takes self first, with the sigil its dotted
+form has (`List.push(!xs, 4)`), and is never an API's: it calls the
+type's own method, one the compiler gives, or a chain's word.
 `Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
 API's. An `eq`, `hash_into`, `order`, or `print` with the signature
 `Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition
