@@ -3937,6 +3937,12 @@ pub const Requirement = union(enum) {
     /// erasing it to an API object, giving it out of `task.isolate`, or
     /// capturing it in an owned closure (`Checker.hidesNoTask`).
     no_task,
+    /// One word (`isWordValue`): the body calls `compare_swap` on a `Cell`
+    /// of the parameter.
+    word,
+    /// `Int`: the body counts with `add` or `sub` on a `Cell` of the
+    /// parameter.
+    counted,
     /// Goes to a task as this says (`taskBlocker`): the body gives a task
     /// a value that holds the parameter, or a view of one (`taskParams`).
     task: TaskReach,
@@ -3984,6 +3990,8 @@ pub const Requirement = union(enum) {
             .printable => "printing",
             .frozen => "a frozen value",
             .no_task => "a value that holds no task",
+            .word => "a Cell of one word",
+            .counted => "a Cell that counts",
             .task => "a value that goes to a task",
             .meets => "a value that meets an API object's bound",
             .extreme => "a built-in method",
@@ -4011,7 +4019,8 @@ pub const GenericRequirement = struct {
 /// `nominal`, is asked with (`GenericRequirement.body`): on the parameters
 /// of an addition, or an API default's `Self` and its associated types,
 /// which no type's instance binds, every kind; on a type's own, what gives
-/// a value to a task or hides it from the rules that wait for one. (What
+/// a value to a task or hides it from the rules that wait for one, and
+/// what a Cell's `compare_swap`, `add`, or `sub` asks of its value. (What
 /// the spelling of a type requires, an array's length say, is recorded
 /// with none, and asked wherever a method of the addition is reached.)
 pub fn requirementBody(ctx: *const SemContext, nominal: NominalContext, in: ?FnRef, param: SymbolId, req: Requirement) u32 {
@@ -4019,8 +4028,9 @@ pub fn requirementBody(ctx: *const SemContext, nominal: NominalContext, in: ?FnR
     if (nominal.isEmpty()) return no_body;
     const of_type = ctx.symbols.items[nominal.sym].kind == .generic_type;
     var p = param;
-    if (of_type) {
-        if (req != .task and req != .no_task) return no_body;
+    if (of_type) switch (req) {
+        .task, .no_task, .word, .counted => {},
+        else => return no_body,
     } else while (ctx.symbols.items[p].assoc_of) |of| p = of.base;
     const bound = switch (ctx.types.get(nominal.self_type)) {
         .type_var => |s| s == ctx.ref(p),

@@ -2811,8 +2811,10 @@ ordering, `==`, integer operators, negation, a float or integer literal
 beside a `T`, a constant shift, `not_error` for a `T!` return (an
 error set cannot fill it), `copies` where the body copies a value
 holding a `T` in a way the ownership checker does not see (cloning it,
-reading it out of a `List` or `Cell`, or moving it out of a view), and
-`no_cleanup` where it discards one, leaves it as a temporary, or puts it
+reading it out of a `List` or `Cell`, or moving it out of a view),
+`word` and `counted` where it calls `compare_swap`, or `add` or `sub`,
+on a `Cell[T]` (asked where the program reaches the method,
+`sema.requirementBody`), and `no_cleanup` where it discards one, leaves it as a temporary, or puts it
 in an array. An operator's operand of type `?T` or `!T` counts as a `T`
 (`operandValue`), and `==` on a value that holds a `T` (`T?`, `[4]T`,
 `Pair[T, Int]`) records `==` on that `T` (`sema.notEquatable`). Nothing about a `T` is assumed that is not recorded. A function's type parameters are `generic_param`
