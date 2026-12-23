@@ -83,7 +83,10 @@ host.
   base, pin PR, pin head, or Trig commit is refused, and prints both. When
   only Trig's main has moved, `--trig SHA` goes on with the commit recorded.
   `--afresh` sets the old results aside and runs every gate.
-- **The CPUs and the memory of burst decide how much runs at once.**
+- **The CPUs and the memory of burst decide how much runs at once,** but
+  `all` runs at most 32 views shards, so that `rule-off`, the longest
+  chain, gets its CPUs: this should save about 15 minutes, an estimate
+  from the rehearsal for 0.7.10, which ran 96.
   `RIG_VIEWS_MAX` (the views shards) and `RIG_PROJ_MAX` (a projection
   run's tasks) given to `start` hold it lower, as when `/tmp`, which is
   memory there, fills: a live views shard takes about 0.3 GB of it.
@@ -115,11 +118,17 @@ host.
   changed (`OWN`, what it views goes too soon, or `MARK`, any other
   error), unless `tools/release/proj/changed` lists it with both classes,
   a reason, and this release's whole answer (each error's line and
-  message). A views-full program whose findings changed is red too,
+  message). A row that the last release refused with `MARK` and this one
+  accepts is red too, unless a line `ID MARK OK REASON => accepted` there
+  lists it, after a reviewer has run the program with the sanitizer and
+  compared its output with what it should print (approved by the owner,
+  2026-12-23). A views-full program whose findings changed is red too,
   unless a `views` line there lists it with both sides' classes, a
-  reason, and this release's findings. A program that either release
-  accepts can't be listed, nor can a safety finding, a family, or a
-  program that is new.
+  reason, and this release's findings; one that either release accepts
+  can't be listed, nor can a safety finding, a family, or a program that
+  is new. No line can list a program that the last release accepts and
+  this one refuses, nor a row now accepted that had an `OWN` error, alone
+  or beside others.
 
 ## 3. Merge and tag
 

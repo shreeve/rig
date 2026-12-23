@@ -3065,6 +3065,51 @@ test "a self that no dotted call writes, through the type", '''
     print(D.size(<d))
     print("end")
 
+# `P.into(w, p.n)` with `w = !p`: the method takes a copy of the value `w`
+# views, made before the other arguments read or change it, as a
+# function's argument is. The dotted `w.into(p.n)` reads `w` after them.
+test "a name that holds a view of plain data, given to a method that takes self", '''
+  2
+  6
+  11
+  13
+  14 14 14 14
+'''
+  obj P
+    n: Int
+
+    fun into(<@, k: Int) -> Int
+      @n + k
+
+    fun more(?@, k: Int) -> Int
+      @n + k
+
+    fun doubled(!@) -> Int
+      P.into(@, @n)
+
+  obj Hold
+    v: ?P
+
+  fun set(p: !P, n: Int) -> Int
+    p.n = n
+    n
+
+  fun of(p: ?P) -> Int
+    P.into(p, p.n)
+
+  sub main()
+    p = P(n: 1)
+    w = !p
+    print(P.into(w, p.n))
+    w2 = !p
+    print(P.into(w2, set(!p, 5)))
+    v = ?p
+    print(P.into(v, set(!p, 6)))
+    h = Hold(v: ?p)
+    print(P.into(h.v, set(!p, 7)))
+    v2 = ?p
+    print(P.into(v2, p.n), P.more(v2, p.n), of(?p), !p.doubled())
+
 fail "the `!` before a dotted call is still told from `not`", errors: 4, "10:7: `!` makes a write view of `p` and never negates: write `(!p).hit(2)` for what `hit` returns, or `not (!p).hit(2)` for its opposite", "12:6: `!` makes a write view of `p` and never negates", "14:13: `!` makes a write view of `p` and never negates: write `not (!p).hit(2)`", "15:9: method `hit` needs a write view of `self`; write `P.hit(!p, 2)`"
   obj P
     n: Int
