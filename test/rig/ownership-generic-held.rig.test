@@ -29686,6 +29686,391 @@ test "generic held f10 write view parameter owned", release: true, whole: true, 
     print(r)
     print(go(!p, ?cnt))
 
+# Two changed twins of each of `chain1 gencall ret safe`, `chain3 gencall
+# method safe`, `full clause` and `only named capture`, whose copies
+# test/oracle/generic-diff lists and which are accepted because a
+# `?String` can view nothing the closure `g` owns. `owner`: the holder
+# `g` captures owns a String too, which a `T` could view. `own view`: `g`
+# owns a String and gives a `T` that views it.
+
+fail "generic held f10 chain1 gencall ret owner", "46:7: `f[?String]` breaks a rule in the generic body, where `T = ?String` can hold a view: cannot return a view of `h1`, which belongs to this function", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  obj O[U]
+    r: ?U
+    own: String
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = O(r: p, own: String("a text long enough for the heap, ", 1))
+    g = |?h1| h1.r.v
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?s, n: 0)
+    r = f(?wa, ?w)
+    print(r)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(s.len)
+
+fail "generic held f10 chain1 gencall ret own view", "43:29: cannot return a view of `own`, which belongs to this function", "51:7: `f[K]` cannot use `T = K`: the generic body holds what an API method gives when passed a view of memory it owns", errors: 2, release: true, whole: true
+  api Mk
+    fun mk(?@, s: ?String) -> Self from s
+
+  obj K: Mk
+    v: ?String = ""
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  fun f[T: Copy + Mk](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    own = String("a text long enough for the heap, ", 1)
+    g = |<own, ?h1| h1.r.v.mk(?own)
+    call(?g)
+
+  sub main()
+    sa = String("aaa")
+    s = String("abc")
+    wa = W(v: K(v: ?sa), n: 0)
+    w = W(v: K(v: ?s), n: 0)
+    r = f(?wa, ?w)
+    print(r.v)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(s.len)
+
+fail "generic held f10 chain3 gencall method owner", "50:7: `Sink[?String]` breaks a rule in the generic body, where `T = ?String` can hold a view: cannot let this call store a view of `h3` in `@`: `@` outlives it", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  obj O[U]
+    r: ?U
+    own: String
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy]
+    items: List[T]
+
+    sub put(!@, p: ?W[T]) keeps p
+      h1 = O(r: p, own: String("a text long enough for the heap, ", 1))
+      h2 = R(r: ?h1)
+      h3 = R(r: ?h2)
+      g = |?h3| h3.r.r.r.v
+      !@items.push(call(?g))
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: ?s, n: 0)
+    d = Sink[?String](items: List())
+    !d.put(?w)
+    print(d.items[0])
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(s.len)
+
+fail "generic held f10 chain3 gencall method own view", "48:35: cannot return a view of `own`, which belongs to this function", "56:4: `Sink[K]` cannot use `T = K`: the generic body holds what an API method gives when passed a view of memory it owns", errors: 2, release: true, whole: true
+  api Mk
+    fun mk(?@, s: ?String) -> Self from s
+
+  obj K: Mk
+    v: ?String = ""
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj W[T]
+    v: T
+    n: Int
+
+  obj H
+    s: ?String
+    k: Int
+
+  obj M
+    o: String
+    s: ?String
+
+  enum V[T]
+    one(v: T)
+    zero
+
+  obj R[U]
+    r: ?U
+
+  fun deep[U](h: ?R[U]) -> ?U from h
+    h.r
+
+  fun idv[U](u: ?U) -> ?U from u
+    u
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  obj Sink[T: Copy + Mk]
+    items: List[T]
+
+    sub put(!@, p: ?W[T]) keeps p
+      h1 = R(r: p)
+      h2 = R(r: ?h1)
+      h3 = R(r: ?h2)
+      own = String("a text long enough for the heap, ", 1)
+      g = |<own, ?h3| h3.r.r.r.v.mk(?own)
+      !@items.push(call(?g))
+
+
+  sub main()
+    s = String("abc")
+    w = W(v: K(v: ?s), n: 0)
+    d = Sink[K](items: List())
+    !d.put(?w)
+    print(d.items[0].v)
+    s = String("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+    print(s.len)
+
+fail "generic held f10 full clause owner", "33:7: `f[?String]` breaks a rule in the generic body, where `T = ?String` can hold a view: cannot return a view of `h1`, which belongs to this function", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  obj O[U]
+    r: ?U
+    own: String
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = O(r: p, own: String("a text long enough for the heap, ", 1))
+    g = |?h1| h1.r.v
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?sp, n: 1)
+    r = f(?wa, ?w)
+    print(r)
+
+fail "generic held f10 full clause own view", "31:29: cannot return a view of `own`, which belongs to this function", "38:7: `f[K]` cannot use `T = K`: the generic body holds what an API method gives when passed a view of memory it owns", errors: 2, release: true, whole: true
+  api Mk
+    fun mk(?@, s: ?String) -> Self from s
+
+  obj K: Mk
+    v: ?String = ""
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy + Mk](a: ?W[T], p: ?W[T]) -> T from a, p
+    h1 = R(r: p)
+    own = String("a text long enough for the heap, ", 1)
+    g = |<own, ?h1| h1.r.v.mk(?own)
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: K(v: ?sa), n: 0)
+    w = W(v: K(v: ?sp), n: 1)
+    r = f(?wa, ?w)
+    print(r.v)
+
+fail "generic held f10 only named capture owner", "33:7: `f[?String]` breaks a rule in the generic body, where `T = ?String` can hold a view: cannot return a view of `ha`, which belongs to this function", errors: 1, release: true, whole: true
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  obj O[U]
+    r: ?U
+    own: String
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy](a: ?W[T], p: ?W[T]) -> T from a
+    ha = O(r: a, own: String("a text long enough for the heap, ", 1))
+    g = |?ha| ha.r.v
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: ?sa, n: 0)
+    w = W(v: ?sp, n: 1)
+    r = f(?wa, ?w)
+    print(r)
+
+fail "generic held f10 only named capture own view", "31:29: cannot return a view of `own`, which belongs to this function", "38:7: `f[K]` cannot use `T = K`: the generic body holds what an API method gives when passed a view of memory it owns", errors: 2, release: true, whole: true
+  api Mk
+    fun mk(?@, s: ?String) -> Self from s
+
+  obj K: Mk
+    v: ?String = ""
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj W[T]
+    v: T
+    n: Int
+
+  obj R[U]
+    r: ?U
+
+  fun call[U](fn: ?fun() -> U) -> U
+    fn()
+
+  sub run(fn: ?sub())
+    fn()
+
+  sub runStore[U](d: !List[U], fn: ?fun() -> U) keeps d, fn
+    !d.push(fn())
+
+  fun callS(fn: ?fun() -> ?String) -> ?String
+    fn()
+
+  fun f[T: Copy + Mk](a: ?W[T], p: ?W[T]) -> T from a
+    ha = R(r: a)
+    own = String("a text long enough for the heap, ", 1)
+    g = |<own, ?ha| ha.r.v.mk(?own)
+    call(?g)
+  sub main()
+    sa = String("aaa")
+    sp = String("ppp")
+    wa = W(v: K(v: ?sa), n: 0)
+    w = W(v: K(v: ?sp), n: 1)
+    r = f(?wa, ?w)
+    print(r.v)
+
 # A function value given a write view of a value of the body's that
 # holds `K`s beside a view of the body's memory may put what that view
 # reaches in a `K` (`prepv` pushing `?l.src[0].s`), which leaves with
