@@ -3218,6 +3218,7 @@ pub fn frozenMake(self: *Checker, node: Sexp, callee: Sexp, args: []const Sexp) 
     if (sema.heapStacked(self.ctx, ty)) return CallCheck.badCall(self, args, value, "this value is already `{s}`; `*Frozen` would hold it twice; " ++ sema.heap_stacked_rule, .{try self.tyName(ty)});
     try sema.requireFrozen(self.ctx, ty, self.startOf(value));
     const frozen = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = self.ctx.builtins.frozen, .args = try self.ctx.dupeIds(&.{ty}) } });
+    if (sema.containsTypeVar(self.ctx, frozen)) _ = try self.ctx.addUse(frozen, bodyRef(self), self.startOf(value));
     const call: FunctionType = .{ .params = try self.ctx.dupeIds(&.{ty}), .returns = frozen, .is_sub = false };
     try noteCallee(self, call);
     try CallCheck.checkArgs(self, args, call, .{ .names = &.{"value"} }, "Frozen", self.startOf(callee), .{ .declared = call.params });

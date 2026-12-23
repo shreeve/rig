@@ -7442,15 +7442,20 @@ pub const SemContext = struct {
             .type_var, .ct_param => |sym| {
                 // Another module's parameter is indexed by its own module.
                 if (!self.owns(sym)) return;
-                const key: IndexKey = .{ .list = list, .param = sym.sym };
-                const gop = try self.generic_index.getOrPut(self.allocator, key);
-                if (!gop.found_existing) gop.value_ptr.* = .empty;
-                const entries = gop.value_ptr;
-                if (entries.items.len == 0 or entries.getLast() != at) {
-                    try entries.append(self.allocator, at);
-                    try self.logAdd(.generic_index, key, @as(?u8, null));
+                // An instance binds the parameter an associated type is of
+                // (`M` of `M.Item`), so its uses are found under that too.
+                var param = sym.sym;
+                while (true) {
+                    const key: IndexKey = .{ .list = list, .param = param };
+                    const gop = try self.generic_index.getOrPut(self.allocator, key);
+                    if (!gop.found_existing) gop.value_ptr.* = .empty;
+                    const entries = gop.value_ptr;
+                    if (entries.items.len == 0 or entries.getLast() != at) {
+                        try entries.append(self.allocator, at);
+                        try self.logAdd(.generic_index, key, @as(?u8, null));
+                    }
+                    param = (self.symbols.items[param].assoc_of orelse return).base;
                 }
-                return;
             },
             else => {},
         }
@@ -8588,8 +8593,9 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         } else {
             if (!try ctx.addInstance(concrete, item.site)) continue;
             // A frozen value of a parameter is checked by its requirement
-            // (`requireFrozen`), once for each parameter.
-            if (builtin and inst.sym == ctx.builtins.frozen) continue;
+            // (`requireFrozen`), once for each parameter; but no instance
+            // is asked what an API's default requires of its `Self`.
+            if (builtin and inst.sym == ctx.builtins.frozen and !overSelf(ctx, item.subst)) continue;
             if (builtin) {
                 if (try resolve.builtinElementError(ctx, inst.sym.sym, inst.args)) |msg| {
                     try ctx.err(item.site, "`{s}` instantiates `{s}`: {s}", .{ try rootName(ctx, item.root), try formatType(ctx, concrete), msg });
@@ -8599,6 +8605,16 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
             try checkInstanceStacked(ctx, concrete, item.site);
         }
         try work.append(ctx.allocator, .{ .subst = typeItem(ctx, concrete).?, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .of_type = true });
+    }
+    return false;
+}
+
+/// Whether `subst` binds the `Self` of an API: an instance of its default.
+fn overSelf(ctx: *const SemContext, subst: TypeSubst) bool {
+    if (subst.params.len == 0 or subst.params[0].sym == symbol_invalid) return false;
+    for (symbolAt(ctx, subst.params[0]).user_apis) |b| {
+        const params = (apiSymbol(ctx, b) orelse continue).type_params orelse continue;
+        if (homeOf(ctx, subst.params[0]) == apiContext(ctx, b).? and params[0] == subst.params[0].sym) return true;
     }
     return false;
 }
