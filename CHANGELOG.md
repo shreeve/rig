@@ -23,6 +23,7 @@ the `rig` to check with).
 ### Breaking
 
 - **A value holds what an associated type in its fields stands for.** With `obj Hold[J: Mk]` and a field `it: J.Item`, `Hold[M]` was taken to hold no view and own nothing, whatever `M`'s `Item` is. So a program could return one that views a local, change what it views, or leave it to a `drop` body that reads what is gone, and could copy one that owns, which leaked. `Hold[M]` was also called `Copy`, `Clone`, `Owned`, `Sends` or `Syncs` where its `Item` is not. Such programs are rejected now, as the same type with its fields written out was. In every release with associated types, 0.3.0 through 0.7.8.
+- **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
 
 ### Fixed
 

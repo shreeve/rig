@@ -759,7 +759,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
         return;
     }
     // A compound assignment names an existing binding.
-    const sym_id = self.ctx.symbolOf(target) orelse (try ExprCheck.useName(self, target)) orelse {
+    const known = self.ctx.symbolOf(target);
+    if (known) |id| try ExprCheck.checkRawName(self, target, self.ctx.symbols.items[id]);
+    const sym_id = known orelse (try ExprCheck.useName(self, target)) orelse {
         _ = try PatternCheck.synthExpr(self, rhs);
         return;
     };

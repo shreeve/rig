@@ -677,6 +677,28 @@ The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
 
+## C data needs `raw` (0.7.9)
+
+A name `extern name: T` declares is C's variable, which Rig cannot check.
+Any use of it outside a `raw` block is now an error, as a call to a C
+function always was. Indent the statement under `raw`, or give safe code
+the value from a function:
+
+```rig
+extern optind: I32
+
+fun next_index() -> I32
+  raw
+    optind
+
+sub main()
+  print(next_index())
+```
+
+```output
+1
+```
+
 ## What a temporary views lasts until its `drop` body runs (0.7.8)
 
 A value made within a statement is dropped where the statement ends, and
