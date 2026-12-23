@@ -1,0 +1,886 @@
+# What a generic body requires of its parameters (freezing a `T`, a handle of
+# one, `$name` of one) is asked where the program reaches the method that makes
+# it: of an addition's parameters and an API's `Self` and `Item`, by a call, a
+# bound, or a value erased to an API object, whose table holds the method.
+
+fail "generic asked a freeze, called directly", "24:12: `List[K].give` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Gives
+    fun give(!@) -> *{Show + Syncs}?
+
+  add List[T: Show + Syncs]: Gives
+    fun give(!@) -> *{Show + Syncs}?
+      y = !@pop() ?? return none
+      *Frozen(<y)
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      a: List[K] = List()
+      !a.push(K(v: ?s))
+      g = !a.give()
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a freeze, through a box of an API", "24:19: `List[K].give` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Gives
+    fun give(!@) -> *{Show + Syncs}?
+
+  add List[T: Show + Syncs]: Gives
+    fun give(!@) -> *{Show + Syncs}?
+      y = !@pop() ?? return none
+      *Frozen(<y)
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      a: List[K] = List()
+      !a.push(K(v: ?s))
+      b: ^{Gives} = ^<a
+      f = !b.give()
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a freeze, through a view of an API", "24:19: `List[K].give` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Gives
+    fun give(!@) -> *{Show + Syncs}?
+
+  add List[T: Show + Syncs]: Gives
+    fun give(!@) -> *{Show + Syncs}?
+      y = !@pop() ?? return none
+      *Frozen(<y)
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      a: List[K] = List()
+      !a.push(K(v: ?s))
+      b: !{Gives} = !a
+      f = !b.give()
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a freeze, erased in a generic body", "28:9: `List[K].give` cannot use `T = K`: the generic body freezes a value that holds a `T`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Gives
+    fun give(!@) -> *{Show + Syncs}?
+
+  add List[T: Show + Syncs]: Gives
+    fun give(!@) -> *{Show + Syncs}?
+      y = !@pop() ?? return none
+      *Frozen(<y)
+
+  fun hid[X: Gives](x: X) -> *{Show + Syncs}?
+    b: ^{Gives} = ^<x
+    !b.give()
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      a: List[K] = List()
+      !a.push(K(v: ?s))
+      f = hid(<a)
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a freeze of an API's `Self`, called directly", "19:17: `K.fz` cannot use `Self = K`: the generic body freezes a value that holds a `Self`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  api Fz: Show + Syncs
+    fun fz(<@) -> *{Show + Syncs}
+      *Frozen(<@)
+
+  fun thru[X: Fz](x: X) -> *{Show + Syncs}
+    <x.fz()
+
+  obj K: Show + Fz
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  sub main()
+    s = String("a text long enough for the heap, ", 3)
+    f = <K(v: ?s).fz()
+    f.show()
+
+fail "generic asked a freeze of an API's `Self`, through a bound", "19:7: `K.fz` cannot use `Self = K`: the generic body freezes a value that holds a `Self`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  api Fz: Show + Syncs
+    fun fz(<@) -> *{Show + Syncs}
+      *Frozen(<@)
+
+  fun thru[X: Fz](x: X) -> *{Show + Syncs}
+    <x.fz()
+
+  obj K: Show + Fz
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  sub main()
+    s = String("a text long enough for the heap, ", 3)
+    f = thru(K(v: ?s))
+    f.show()
+
+fail "generic asked a freeze of an API's `Self`, through a box of an API", "19:14: `K.fz` cannot use `Self = K`: the generic body freezes a value that holds a `Self`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  api Fz: Show + Syncs
+    fun fz(<@) -> *{Show + Syncs}
+      *Frozen(<@)
+
+  fun thru[X: Fz](x: X) -> *{Show + Syncs}
+    <x.fz()
+
+  obj K: Show + Fz
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  sub main()
+    s = String("a text long enough for the heap, ", 3)
+    f: ^{Fz} = ^K(v: ?s)
+    _ = ?f
+
+fail "generic asked a handle of a function, called directly", "34:7: `List[fun(Int) -> Int].hold` cannot use `T = fun(Int) -> Int`: the generic body makes a handle `*T`", errors: 1
+  fun one(n: Int) -> Int
+    n
+
+  api Holds
+    sub hold(!@)
+
+  add List[T]: Holds
+    sub hold(!@)
+      x = !@pop() ?? return
+      h = *<x
+      _ = ?h
+      print("held")
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      it = !@take() ?? return
+      h = *<it
+      _ = ?h
+      print("held")
+
+  obj R: Src
+    n: Int = 0
+
+    fun take(!@) -> (fun(Int) -> Int)?
+      one
+
+  sub main()
+    xs: List[fun(Int) -> Int] = List()
+    !xs.push(one)
+    !xs.hold()
+
+fail "generic asked a handle of a function, through a view of an API", "34:17: `List[fun(Int) -> Int].hold` cannot use `T = fun(Int) -> Int`: the generic body makes a handle `*T`", errors: 1
+  fun one(n: Int) -> Int
+    n
+
+  api Holds
+    sub hold(!@)
+
+  add List[T]: Holds
+    sub hold(!@)
+      x = !@pop() ?? return
+      h = *<x
+      _ = ?h
+      print("held")
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      it = !@take() ?? return
+      h = *<it
+      _ = ?h
+      print("held")
+
+  obj R: Src
+    n: Int = 0
+
+    fun take(!@) -> (fun(Int) -> Int)?
+      one
+
+  sub main()
+    xs: List[fun(Int) -> Int] = List()
+    !xs.push(one)
+    o: !{Holds} = !xs
+    !o.hold()
+
+fail "generic asked a handle of a function, of an API's `Item`", "33:6: `R.go` cannot use `Item = fun(Int) -> Int`: the generic body makes a handle `*Item`", errors: 1
+  fun one(n: Int) -> Int
+    n
+
+  api Holds
+    sub hold(!@)
+
+  add List[T]: Holds
+    sub hold(!@)
+      x = !@pop() ?? return
+      h = *<x
+      _ = ?h
+      print("held")
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      it = !@take() ?? return
+      h = *<it
+      _ = ?h
+      print("held")
+
+  obj R: Src
+    n: Int = 0
+
+    fun take(!@) -> (fun(Int) -> Int)?
+      one
+
+  sub main()
+    r = R()
+    !r.go()
+
+fail "generic asked the name of a view, called directly", "24:6: `List[?List[Int]].name_` cannot use `T = ?List[Int]`: the generic body names a type that holds a `T` with `$name`", errors: 1
+  api Names
+    sub name_(?@)
+
+  add List[T]: Names
+    sub name_(?@)
+      print($name(T))
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      print($name(Item))
+
+  obj R: Src
+    l: ?List[Int]
+
+    fun take(!@) -> (?List[Int])? from @
+      @l
+
+  sub main()
+    xs: List[?List[Int]] = List()
+    xs.name_()
+
+fail "generic asked the name of a view, through a view of an API", "24:17: `List[?List[Int]].name_` cannot use `T = ?List[Int]`: the generic body names a type that holds a `T` with `$name`", errors: 1
+  api Names
+    sub name_(?@)
+
+  add List[T]: Names
+    sub name_(?@)
+      print($name(T))
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      print($name(Item))
+
+  obj R: Src
+    l: ?List[Int]
+
+    fun take(!@) -> (?List[Int])? from @
+      @l
+
+  sub main()
+    xs: List[?List[Int]] = List()
+    o: ?{Names} = ?xs
+    o.name_()
+
+fail "generic asked the name of a view, of an API's `Item`", "25:6: `R.go` cannot use `Item = ?List[Int]`: the generic body names a type that holds a `Item` with `$name`", errors: 1
+  api Names
+    sub name_(?@)
+
+  add List[T]: Names
+    sub name_(?@)
+      print($name(T))
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      print($name(Item))
+
+  obj R: Src
+    l: ?List[Int]
+
+    fun take(!@) -> (?List[Int])? from @
+      @l
+
+  sub main()
+    l: List[Int] = List()
+    r = R(l: ?l)
+    !r.go()
+
+test "generic asked where a method is reached: the other one is called", '''
+  1
+'''
+  api Two
+    fun plain(?@) -> Int
+
+    sub froze(!@)
+
+  add List[T]: Two
+    fun plain(?@) -> Int
+      @len
+
+    sub froze(!@)
+      y = !@pop() ?? return
+      f = *Frozen(<y)
+      _ = ?f
+      print("frozen")
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*7)
+    print(a.plain())
+
+fail "generic asked where a method is reached: it is called", "19:6: `List[*Int].froze` cannot use `T = *Int`: the generic body freezes a value that holds a `T`", errors: 1
+  api Two
+    fun plain(?@) -> Int
+
+    sub froze(!@)
+
+  add List[T]: Two
+    fun plain(?@) -> Int
+      @len
+
+    sub froze(!@)
+      y = !@pop() ?? return
+      f = *Frozen(<y)
+      _ = ?f
+      print("frozen")
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*7)
+    !a.froze()
+
+fail "generic asked where a method is reached: an object holds it", "19:15: `List[*Int].froze` cannot use `T = *Int`: the generic body freezes a value that holds a `T`", errors: 1
+  api Two
+    fun plain(?@) -> Int
+
+    sub froze(!@)
+
+  add List[T]: Two
+    fun plain(?@) -> Int
+      @len
+
+    sub froze(!@)
+      y = !@pop() ?? return
+      f = *Frozen(<y)
+      _ = ?f
+      print("frozen")
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*7)
+    o: ?{Two} = ?a
+    print(o.plain())
+
+test "generic asked, of types that may", '''
+  k a text long enough for the heap, 1
+  held
+  held
+  held
+  Int
+  Int
+  List[Int]
+  1
+  frozen
+'''
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Gives
+    fun give(!@) -> *{Show + Syncs}?
+
+  add List[T: Show + Syncs]: Gives
+    fun give(!@) -> *{Show + Syncs}?
+      y = !@pop() ?? return none
+      *Frozen(<y)
+
+  fun one(n: Int) -> Int
+    n
+
+  api Holds
+    sub hold(!@)
+
+  add List[T]: Holds
+    sub hold(!@)
+      x = !@pop() ?? return
+      h = *<x
+      _ = ?h
+      print("held")
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      it = !@take() ?? return
+      h = *<it
+      _ = ?h
+      print("held")
+
+  obj R: Src
+    n: Int = 0
+
+    fun take(!@) -> String?
+      String("item")
+
+  api Names
+    sub name_(?@)
+
+  add List[T]: Names
+    sub name_(?@)
+      print($name(T))
+
+  api Src2
+    type Item
+
+    fun take(!@) -> Item? from @
+
+    sub go(!@)
+      print($name(Item))
+
+  obj R2: Src2
+    l: List[Int]
+
+    fun take(!@) -> List[Int]?
+      none
+
+  api Two
+    fun plain(?@) -> Int
+
+    sub froze(!@)
+
+  add List[T]: Two
+    fun plain(?@) -> Int
+      @len
+
+    sub froze(!@)
+      y = !@pop() ?? return
+      f = *Frozen(<y)
+      _ = ?f
+      print("frozen")
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      a: List[K] = List()
+      !a.push(K(v: String("a text long enough for the heap, ", 1)))
+      b: ^{Gives} = ^<a
+      f = !b.give()
+      g = <f
+    if g as f
+      f.show()
+    xs = List([1, 2])
+    !xs.hold()
+    o: !{Holds} = !xs
+    !o.hold()
+    r = R()
+    !r.go()
+    xs.name_()
+    n: ?{Names} = ?xs
+    n.name_()
+    q = R2(l: List([1]))
+    !q.go()
+    !xs.push(5)
+    w: !{Two} = !xs
+    print(w.plain())
+    !w.froze()
+
+fail "generic asked of an addition in another module, called directly", "6:6: `List[*Int].froze` cannot use `T = *Int`: the generic body freezes a value that holds a `T`", errors: 1
+  use lib
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*lib.two())
+    !a.froze()
+
+  file "lib.rig"
+    pub api Two
+      fun plain(?@) -> Int
+
+      sub froze(!@)
+
+    add List[T]: Two
+      fun plain(?@) -> Int
+        @len
+
+      sub froze(!@)
+        y = !@pop() ?? return
+        f = *Frozen(<y)
+        _ = ?f
+        print("frozen")
+
+    pub sub hide[X: Two](x: X)
+      o: ^{Two} = ^<x
+      !o.froze()
+
+    pub fun two() -> Int
+      2
+
+fail "generic asked of an addition in another module, through a view of an API", "6:19: `List[*Int].froze` cannot use `T = *Int`: the generic body freezes a value that holds a `T`", errors: 1
+  use lib
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*lib.two())
+    o: !{lib.Two} = !a
+    !o.froze()
+
+  file "lib.rig"
+    pub api Two
+      fun plain(?@) -> Int
+
+      sub froze(!@)
+
+    add List[T]: Two
+      fun plain(?@) -> Int
+        @len
+
+      sub froze(!@)
+        y = !@pop() ?? return
+        f = *Frozen(<y)
+        _ = ?f
+        print("frozen")
+
+    pub sub hide[X: Two](x: X)
+      o: ^{Two} = ^<x
+      !o.froze()
+
+    pub fun two() -> Int
+      2
+
+fail "generic asked of an addition in another module, erased in a generic body there", "6:7: `List[*Int].froze` cannot use `T = *Int`: the generic body freezes a value that holds a `T`", errors: 1
+  use lib
+
+  sub main()
+    a: List[*Int] = List()
+    !a.push(*lib.two())
+    lib.hide(<a)
+
+  file "lib.rig"
+    pub api Two
+      fun plain(?@) -> Int
+
+      sub froze(!@)
+
+    add List[T]: Two
+      fun plain(?@) -> Int
+        @len
+
+      sub froze(!@)
+        y = !@pop() ?? return
+        f = *Frozen(<y)
+        _ = ?f
+        print("frozen")
+
+    pub sub hide[X: Two](x: X)
+      o: ^{Two} = ^<x
+      !o.froze()
+
+    pub fun two() -> Int
+      2
+
+fail "generic asked a value from bytes, through a view of an API", "12:18: `List[Slot[4]].load` cannot use `T = Slot[4]`: the generic body makes a `T` from bytes with `extend_from_bytes`, and not every bit pattern is a `Slot[4]`", errors: 1
+  api Fill
+    sub load(!@)
+
+  add List[T]: Fill
+    sub load(!@)
+      !@extend_from_bytes("\x7f\x7f\x7f\x00\x7f\x7f\x7f\x00")
+
+  sub main()
+    a: List[Slot[4]] = List()
+    !a.push(2)
+    if true
+      b: !{Fill} = !a
+      !b.load()
+    print(a.len)
+    t: Table[Int, 4] = Table()
+    for i in 0..4
+      _ = !t.push(i)
+    for s in a
+      t[s] = 7
+      print(t[s])
+
+test "generic asked a value from bytes, of a type every byte makes", '''
+  2
+'''
+  api Fill
+    sub load(!@)
+
+  add List[T]: Fill
+    sub load(!@)
+      !@extend_from_bytes("\x7f\x7f\x7f\x00\x7f\x7f\x7f\x00")
+
+  sub main()
+    a: List[Int] = List()
+    !a.push(2)
+    if true
+      b: !{Fill} = !a
+      !b.load()
+    print(a.len)
+
+fail "generic asked the length of an array, through a box of an API", "11:14: `Table[Int, 5000000000].go` cannot use `n = 5000000000`: the generic body uses `n` as an array length", errors: 1
+  api Go
+    sub go(?@)
+
+  add Table[T, n]: Go
+    sub go(?@)
+      t: [n]Int = [n of 0]
+      print(t.len)
+
+  sub main()
+    a: Table[Int, 5000000000] = Table()
+    b: ^{Go} = ^<a
+    b.go()
+    print("end")
+
+fail "generic asked a freeze of an API's `Self`, of a clone", "20:11: `K.fz` cannot use `Self = K`: the generic body freezes a value that holds a `Self`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  api Fz: Show + Syncs + Clone
+    fun fz(?@) -> *{Show + Syncs}
+      y = +@
+      *Frozen(<y)
+
+  obj K: Show + Fz
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      k = K(v: ?s)
+      f = k.fz()
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a task that takes a `M.Item`, called directly", "31:5: `List[Q].run` cannot use `M.Item = F`: a value that holds a `M.Item` is passed to a task as a read view in the generic body", errors: 1
+  fun look[T](x: ?T) -> Int
+    _ = x
+    1
+
+  obj F
+    f: *fun() -> Int
+
+  api Src
+    type Item
+
+    fun give(?@) -> ?Item from @
+
+  obj Q: Src
+    q: F
+
+    fun give(?@) -> ?F from @
+      ?@q
+
+  api Run
+    sub run(?@)
+
+  add List[M: Src]: Run
+    sub run(?@)
+      x = ?@[0].give()
+      t = look(?x)&
+      print(>t)
+
+  sub main()
+    h: List[Q] = List()
+    !h.push(Q(q: F(f: *|| 4)))
+    h.run()
+
+fail "generic asked a task that takes a `M.Item`, through a view of an API", "31:15: `List[Q].run` cannot use `M.Item = F`: a value that holds a `M.Item` is passed to a task as a read view in the generic body", errors: 1
+  fun look[T](x: ?T) -> Int
+    _ = x
+    1
+
+  obj F
+    f: *fun() -> Int
+
+  api Src
+    type Item
+
+    fun give(?@) -> ?Item from @
+
+  obj Q: Src
+    q: F
+
+    fun give(?@) -> ?F from @
+      ?@q
+
+  api Run
+    sub run(?@)
+
+  add List[M: Src]: Run
+    sub run(?@)
+      x = ?@[0].give()
+      t = look(?x)&
+      print(>t)
+
+  sub main()
+    h: List[Q] = List()
+    !h.push(Q(q: F(f: *|| 4)))
+    o: ?{Run} = ?h
+    o.run()
+
+fail "generic asked a freeze of a default's own parameter", "26:9: `fz[K]` cannot use `U = K`: the generic body freezes a value that holds a `U`, and `K` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Fz
+    fun fz[U: Show + Syncs](?@, u: U) -> *{Show + Syncs}
+      *Frozen(<u)
+
+  obj P: Fz
+    n: Int
+
+  fun go[X: Fz, U: Show + Syncs](x: ?X, u: U) -> *{Show + Syncs}
+    x.fz(<u)
+
+  sub main()
+    g: *{Show + Syncs}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      k = K(v: ?s)
+      p = P(n: 1)
+      f = go(?p, <k)
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.show()
+    print(t.len)
+
+fail "generic asked a freeze of an API's `Self`, at an addition", "30:9: `List[K].fz` cannot use `Self = List[K]`: the generic body freezes a value that holds a `Self`, and `List[K]` holds `?String`", errors: 1
+  api Show
+    sub show(?@)
+
+  obj K: Show
+    v: ?String
+
+    sub show(?@)
+      print("k", @v)
+
+  api Fz: Syncs
+    sub all(?@)
+
+    fun fz(<@) -> *{Fz}
+      *Frozen(<@)
+
+  add List[T: Show + Syncs]: Fz
+    sub all(?@)
+      for x in @
+        x.show()
+
+  fun go[X: Fz](x: X) -> *{Fz}
+    <x.fz()
+
+  sub main()
+    g: *{Fz}? = none
+    if true
+      s = String("a text long enough for the heap, ", 3)
+      l: List[K] = List()
+      !l.push(K(v: ?s))
+      f = go(<l)
+      g = <f
+    t = String("another text to take its place!! ", 3)
+    f = <g ?? return
+    f.all()
+    print(t.len)

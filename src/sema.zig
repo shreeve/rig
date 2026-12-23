@@ -3961,14 +3961,34 @@ pub const GenericRequirement = struct {
     /// The module whose source `pos` is in: 0 for this one, or the
     /// module that declares the body of a proxy's requirement.
     module_id: u32 = 0,
-    /// The method whose body makes it, by its declaration's position in
-    /// module `module_id`, when the requirement is on a parameter of the
-    /// method's type (or an API default's `Self`), at `index` among them:
-    /// checked where the program reaches the method (`BodyReach`), not at
-    /// every instance of the type. `no_body` for any other.
+    /// The method that makes it, by its declaration's position in module
+    /// `module_id`, when it is asked where the program reaches the method
+    /// (`BodyReach`) and not at every instance (`requirementBody`).
+    /// `no_body` for any other.
     body: u32 = no_body,
-    index: u32 = 0,
 };
+
+/// The method a requirement `req` on `param`, made in method `in` of
+/// `nominal`, is asked with (`GenericRequirement.body`): on the parameters
+/// of an addition, or an API default's `Self` and its associated types,
+/// which no type's instance binds, every kind; on a type's own, what gives
+/// a value to a task or hides it from the rules that wait for one. (What
+/// the spelling of a type requires, an array's length say, is recorded
+/// with none, and asked wherever a method of the addition is reached.)
+pub fn requirementBody(ctx: *const SemContext, nominal: NominalContext, in: ?FnRef, param: SymbolId, req: Requirement) u32 {
+    const at = in orelse return no_body;
+    if (nominal.isEmpty()) return no_body;
+    const of_type = ctx.symbols.items[nominal.sym].kind == .generic_type;
+    var p = param;
+    if (of_type) {
+        if (req != .task and req != .no_task) return no_body;
+    } else while (ctx.symbols.items[p].assoc_of) |of| p = of.base;
+    const bound = switch (ctx.types.get(nominal.self_type)) {
+        .type_var => |s| s == ctx.ref(p),
+        else => std.mem.findScalar(SymbolId, nominal.type_params, p) != null,
+    };
+    return if (bound) at.pos else no_body;
+}
 
 /// `GenericRequirement.body` of a requirement checked at every instance
 /// of its parameter.
@@ -4044,9 +4064,12 @@ pub const GenericMethodCall = struct {
 /// A shared or weak handle of `inner` (`*T`, `~T`, by `op`) is made or
 /// spelled at `pos`: when `inner` is a type parameter, each instance must
 /// give it a type that is no function (`Requirement.not_function`).
-pub fn requireHandleOf(ctx: *SemContext, inner: TypeId, pos: u32, op: []const u8) !void {
+pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, inner: TypeId, pos: u32, op: []const u8) !void {
     switch (ctx.types.get(inner)) {
-        .type_var => |param| try ctx.add(.generic_requirements, .{ .param = ctx.localSym(param), .req = .not_function, .pos = pos, .op = op }),
+        .type_var => |param| {
+            const p = ctx.localSym(param);
+            try ctx.add(.generic_requirements, .{ .param = p, .req = .not_function, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .not_function) });
+        },
         else => {},
     }
 }
@@ -8652,9 +8675,8 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         } else {
             if (!try ctx.addInstance(concrete, item.site)) continue;
             // A frozen value of a parameter is checked by its requirement
-            // (`requireFrozen`), once for each parameter; but no instance
-            // is asked what an API's default requires of its `Self`.
-            if (builtin and inst.sym == ctx.builtins.frozen and !overSelf(ctx, item.subst)) continue;
+            // (`requireFrozen`), once for each parameter.
+            if (builtin and inst.sym == ctx.builtins.frozen) continue;
             if (builtin) {
                 if (try resolve.builtinElementError(ctx, inst.sym.sym, inst.args)) |msg| {
                     try ctx.err(item.site, "`{s}` instantiates `{s}`: {s}", .{ try rootName(ctx, item.root), try formatType(ctx, concrete), msg });
@@ -8665,16 +8687,6 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
             continue;
         }
         try work.append(ctx.allocator, .{ .subst = typeItem(ctx, concrete).?, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .of_type = true });
-    }
-    return false;
-}
-
-/// Whether `subst` binds the `Self` of an API: an instance of its default.
-fn overSelf(ctx: *const SemContext, subst: TypeSubst) bool {
-    if (subst.params.len == 0 or subst.params[0].sym == symbol_invalid) return false;
-    for (symbolAt(ctx, subst.params[0]).user_apis) |b| {
-        const params = (apiSymbol(ctx, b) orelse continue).type_params orelse continue;
-        if (homeOf(ctx, subst.params[0]) == apiContext(ctx, b).? and params[0] == subst.params[0].sym) return true;
     }
     return false;
 }
@@ -11862,6 +11874,17 @@ pub const InstanceKey = struct {
         try k.word(ctx, r.fun.pos);
         try k.params(ctx, r.params);
         try k.types(ctx, r.args);
+        return k.bytes.items;
+    }
+
+    /// The requirement at `at` of the list of the module that declares
+    /// `param`, asked of `arg` (a self-checking build's `assertAsked`).
+    pub fn ofAsked(k: *InstanceKey, ctx: *const SemContext, param: SymbolRef, at: u32, arg: TypeId) std.mem.Allocator.Error![]const u8 {
+        k.bytes.clearRetainingCapacity();
+        try k.tag(ctx, 'q');
+        try k.word(ctx, at);
+        try k.params(ctx, &.{param});
+        try k.types(ctx, &.{arg});
         return k.bytes.items;
     }
 
@@ -15515,12 +15538,12 @@ fn fieldsFrozen(ctx: *const SemContext, sym: SymbolId, seen: *FastMap(SymbolKey,
 
 /// A frozen value of `ty`, written at `pos`, holding generic parameters:
 /// each instance's argument must freeze (`Requirement.frozen`).
-pub fn requireFrozen(ctx: *SemContext, ty: TypeId, pos: u32) std.mem.Allocator.Error!void {
+pub fn requireFrozen(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, ty: TypeId, pos: u32) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(ctx.allocator);
     try reachedTypeVars(ctx, ty, &held, ctx.allocator);
-    for (held.items) |param| try ctx.add(.generic_requirements, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes" });
+    for (held.items) |param| try ctx.add(.generic_requirements, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes", .body = requirementBody(ctx, nominal, in, param, .frozen) });
 }
 
 /// Why a frozen value cannot hold a `ty`, whose part `blocker` changes

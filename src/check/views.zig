@@ -741,7 +741,7 @@ pub fn synthShare(self: *Checker, e: Sexp) Error!TypeId {
         },
         else => {},
     }
-    try sema.requireHandleOf(self.ctx, inner, self.startOf(e), "`*`");
+    try sema.requireHandleOf(self.ctx, self.nominal, StdFormCheck.bodyRef(self), inner, self.startOf(e), "`*`");
     return self.ctx.intern(.{ .shared = inner });
 }
 

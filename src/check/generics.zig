@@ -70,8 +70,6 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
         reqs.deinit(ctx.allocator);
     }
     for (ctx.generic_requirements.items, 0..) |req, i| {
-        // A method's own, where the method is reached (`checkReaches`).
-        if (req.body != sema.no_body) continue;
         const gop = try reqs.getOrPut(ctx.allocator, ctx.ref(req.param));
         if (!gop.found_existing) gop.value_ptr.* = .empty;
         try gop.value_ptr.append(ctx.allocator, @intCast(i));
@@ -116,7 +114,8 @@ pub fn checkGenericInstantiations(ctx: *SemContext) Error!void {
         if (!try checkFnInstance(ctx, &reqs, f)) try failed.put(ctx.allocator, f.inst, {});
         sema.noteInstanceChecked(ctx, k, mark);
     }
-    try checkReaches(ctx);
+    try checkReaches(ctx, &reqs);
+    if (@import("build_options").self_check) try assertAsked(ctx, &reqs);
 }
 
 /// What an earlier module found checking the instance `key` names
@@ -137,7 +136,7 @@ fn checkTypeInstance(ctx: *SemContext, reqs: *Requirements, ty: TypeId, params: 
     if (try misplacedArgs(ctx, pn.args, site)) return;
     const of: sema.InstanceRoot = .{ .type = ty };
     if (!try sema.checkBounds(ctx, params, pn.args, site, of)) return;
-    if (!try checkRequirements(ctx, reqs, params, pn.args, site, of)) return;
+    if (!try checkRequirements(ctx, reqs, params, pn.args, null, site, of)) return;
     if (!try checkMethodCalls(ctx, .{ .params = params, .args = pn.args }, params, site, of)) return;
     try checkInstanceSizes(ctx, params, pn.args, site, of);
 }
@@ -159,7 +158,10 @@ fn checkFnInstance(ctx: *SemContext, reqs: *Requirements, f: FnInstanceSite) Err
         if (!f.through_api) if (f.via) |via| try ctx.note(f.site, "`{s}` is made by `{s}`", .{ try sema.rootName(ctx, of), try sema.rootName(ctx, via) });
         return false;
     }
-    if (try checkRequirements(ctx, reqs, f.inst.ownParams(), f.inst.ownArgs(), f.site, of) and
+    // An addition's parameters are asked where its method is reached
+    // (`checkReaches`), directly or not.
+    const n = f.inst.params.len - (f.inst.shown orelse f.inst.own);
+    if (try checkRequirements(ctx, reqs, f.inst.params[n..], f.inst.args[n..], null, f.site, of) and
         try checkMethodCalls(ctx, f.inst.subst(), f.inst.ownParams(), f.site, of))
     {
         try checkInstanceSizes(ctx, f.inst.params, f.inst.args, f.site, of);
@@ -532,10 +534,11 @@ pub fn reportTaskReq(ctx: *SemContext, req: sema.GenericRequirement, at: u32, in
 }
 
 /// The methods the program reaches (`sema.BodyReach`), each checked
-/// against what its body requires of its type's parameters
-/// (`GenericRequirement.body`): at the call that reaches it, or that
-/// makes the instance of the body whose call does.
-pub fn checkReaches(ctx: *SemContext) Error!void {
+/// against what it requires of the parameters its reach binds
+/// (`GenericRequirement.body`): at the call that reaches it, at the value
+/// erased to an API object, whose table holds it, or at what makes the
+/// instance of the body that does either.
+fn checkReaches(ctx: *SemContext, reqs: *Requirements) Error!void {
     var key: sema.InstanceKey = .{};
     defer key.deinit(ctx.allocator);
     var i: usize = 0;
@@ -545,30 +548,80 @@ pub fn checkReaches(ctx: *SemContext) Error!void {
         if (try checkedBefore(ctx, k) != null) continue;
         const mark = ctx.diagnostics.items.len;
         defer sema.noteInstanceChecked(ctx, k, mark);
-        // The body's requirements are recorded by the module it is in.
-        const home: *const SemContext = if (r.fun.module == ctx.module_id) ctx else ctx.foreign_semas.get(r.fun.module) orelse continue;
-        for (home.generic_requirements.items) |req0| {
-            var req = req0;
-            if (home != @as(*const SemContext, ctx) and req.module_id == 0) req.module_id = home.module_id;
-            if (req.body == sema.no_body or req.body != r.fun.pos) continue;
-            if ((if (req.module_id == 0) ctx.module_id else req.module_id) != r.fun.module) continue;
-            if (req.index >= r.args.len) continue;
-            const arg = r.args[req.index];
-            if (sema.containsPoison(ctx, arg) or sema.containsTypeVar(ctx, arg)) continue;
-            if (!try sema.liveAt(ctx, req.module_id, req.pos, r.params, r.args)) continue;
-            if (try ApiCheck.satisfies(ctx, arg, req.req)) continue;
-            const inst = try sema.rootName(ctx, .{ .func = try sema.reachInstance(ctx, r) });
-            try reportTaskReq(ctx, req, r.site, inst, home.symbols.items[req.param].name, arg);
-            if (r.via) |via| try ctx.note(r.site, "`{s}` is reached from `{s}`", .{ inst, try sema.rootName(ctx, via) });
-            break;
-        }
+        const of: sema.InstanceRoot = .{ .func = try sema.reachInstance(ctx, r) };
+        if (try checkRequirements(ctx, reqs, r.params, r.args, .of(ctx, r), r.site, of)) continue;
+        if (r.via) |via| try ctx.note(r.site, "`{s}` is reached from `{s}`", .{ try sema.rootName(ctx, of), try sema.rootName(ctx, via) });
     }
 }
+
+/// The method a reach is of, and whether its parameters are its type's own,
+/// which the type's instance binds and is asked about.
+const Reached = struct {
+    fun: sema.FnRef,
+    of_type: bool,
+
+    fn of(ctx: *SemContext, r: sema.BodyReach) Reached {
+        const params: []const SymbolRef = switch (ctx.types.get(r.recv)) {
+            .parameterized_nominal => |pn| sema.paramRefs(ctx, pn.sym),
+            else => &.{},
+        };
+        return .{ .fun = r.fun, .of_type = std.mem.eql(SymbolRef, params, r.params) };
+    }
+
+    /// Whether this reach, or with none an instance, is asked `req`,
+    /// a requirement of `module` on a parameter it binds.
+    fn asks(reach: ?Reached, req: sema.GenericRequirement, module: u32) bool {
+        const r = reach orelse return req.body == sema.no_body;
+        if (req.body == sema.no_body) return !r.of_type;
+        return req.body == r.fun.pos and module == r.fun.module;
+    }
+};
 
 /// The positions of `generic_requirements` on each parameter of this
 /// module, in order. Another module's parameter's are read in its list
 /// (`requirementsOn`).
 pub const Requirements = std.AutoHashMapUnmanaged(SymbolRef, std.ArrayList(u32));
+
+/// A self-checking build stops where an instance the program makes, or a
+/// method it reaches, by whatever way, binds a parameter whose requirement
+/// no module asked: the lists are what `expand` expands (`sema.Queued`).
+fn assertAsked(ctx: *SemContext, reqs: *Requirements) Error!void {
+    if (ctx.hasErrors() or ctx.failed_elsewhere) return;
+    for (ctx.instantiation_sites.keys()) |ty| {
+        const pn = switch (ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => continue,
+        };
+        if (sema.symbolAt(ctx, pn.sym).type_params == null) continue;
+        try assertAskedOf(ctx, reqs, sema.paramRefs(ctx, pn.sym), pn.args, null);
+    }
+    for (ctx.fn_instances.items) |f| try assertAskedOf(ctx, reqs, f.inst.params, f.inst.args, null);
+    for (ctx.body_reaches.items) |r| try assertAskedOf(ctx, reqs, r.params, r.args, r.fun);
+}
+
+fn assertAskedOf(ctx: *SemContext, reqs: *Requirements, given_params: []const SymbolRef, given_args: []const TypeId, fun: ?sema.FnRef) Error!void {
+    var key: sema.InstanceKey = .{};
+    defer key.deinit(ctx.allocator);
+    const all = try sema.withAssoc(ctx, given_params, given_args);
+    for (all.params, 0..) |param, i| {
+        if (i >= all.args.len) break;
+        const arg = all.args[i];
+        if (param.sym == sema.symbol_invalid or sema.containsPoison(ctx, arg) or sema.containsTypeVar(ctx, arg)) continue;
+        const home = sema.homeOf(ctx, param);
+        for (try requirementsOn(ctx, reqs, param) orelse continue) |at| {
+            const req = home.generic_requirements.items[at];
+            const module = if (req.module_id == 0) home.module_id else req.module_id;
+            // What another method makes, its own reach is asked.
+            if (req.body != sema.no_body) {
+                const f = fun orelse continue;
+                if (f.pos != req.body or f.module != module) continue;
+            }
+            if (ctx.program_types.checked.contains(try key.ofAsked(ctx, param, at, arg))) continue;
+            if (!try sema.liveAt(ctx, if (home == @as(*const SemContext, ctx)) req.module_id else module, req.pos, all.params, all.args)) continue;
+            std.debug.panic("{s}: internal error: the program makes an instance with `{s} = {s}`, and what the generic body at {d} requires of it ({s}) was never asked", .{ ctx.name, home.symbols.items[param.sym].name, try sema.formatType(ctx, arg), req.pos, @tagName(req.req) });
+        }
+    }
+}
 
 /// The requirements on `param`, by position in its home module's
 /// `generic_requirements`: this module's from `reqs`, another's found
@@ -580,15 +633,16 @@ fn requirementsOn(ctx: *SemContext, reqs: *Requirements, param: SymbolRef) Error
         gop.value_ptr.* = .empty;
         const home = sema.homeOf(ctx, param);
         for (home.generic_requirements.items, 0..) |req, i| {
-            if (req.body != sema.no_body or req.param != param.sym) continue;
-            try gop.value_ptr.append(ctx.allocator, @intCast(i));
+            if (req.param == param.sym) try gop.value_ptr.append(ctx.allocator, @intCast(i));
         }
     }
     return gop.value_ptr.items;
 }
 
+/// What the generic bodies require of `given_params`, asked of
+/// `given_args`: for a method `reach`ed, or an instance (`Reached.asks`).
 /// False after a diagnostic.
-pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []const SymbolRef, given_args: []const TypeId, at: u32, of: sema.InstanceRoot) Error!bool {
+pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []const SymbolRef, given_args: []const TypeId, reach: ?Reached, at: u32, of: sema.InstanceRoot) Error!bool {
     var ok = true;
     // The associated types of the parameters too (`I.Item`), at what each
     // argument gives them.
@@ -600,13 +654,19 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
         const home = sema.homeOf(ctx, param_ref);
         const arg = args[i];
         // A diagnostic was reported about the argument.
-        if (sema.containsPoison(ctx, arg)) continue;
+        if (sema.containsPoison(ctx, arg) or (reach != null and sema.containsTypeVar(ctx, arg))) continue;
         const on = (try requirementsOn(ctx, reqs, param_ref)) orelse continue;
         for (on) |r| {
             var req = home.generic_requirements.items[r];
             if (home != @as(*const SemContext, ctx) and req.module_id == 0) req.module_id = home.module_id;
+            if (!Reached.asks(reach, req, if (req.module_id == 0) ctx.module_id else req.module_id)) continue;
             // What code this instance does not compile needs (`sema.liveAt`).
             if (!try sema.liveAt(ctx, req.module_id, req.pos, params, args)) continue;
+            if (@import("build_options").self_check) {
+                var key: sema.InstanceKey = .{};
+                defer key.deinit(ctx.allocator);
+                _ = try sema.checkedBefore(ctx, try key.ofAsked(ctx, param_ref, r, arg));
+            }
             if (try ApiCheck.satisfies(ctx, arg, req.req)) continue;
             const inst = try sema.rootName(ctx, of);
             const pname = home.symbols.items[param_ref.sym].name;

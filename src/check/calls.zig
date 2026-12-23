@@ -1243,7 +1243,7 @@ pub fn typeArg(self: *Checker, e: Sexp) Error!TypeId {
                     try self.errAt(e, "a handle holds a value, not a view: `{s}` has no handle", .{try self.tyName(inner)});
                     return self.t().invalid_id;
                 }
-                if (e.isKind(.share) or e.isKind(.weak)) try sema.requireHandleOf(self.ctx, inner, self.startOf(e), if (e.isKind(.share)) "`*`" else "`~`");
+                if (e.isKind(.share) or e.isKind(.weak)) try sema.requireHandleOf(self.ctx, self.nominal, StdFormCheck.bodyRef(self), inner, self.startOf(e), if (e.isKind(.share)) "`*`" else "`~`");
                 // `List[?Actor[T]]()`: a view of an actor views its handle.
                 if ((e.isKind(.read) or e.isKind(.write)) and sema.actorMisplaced(self.ctx, inner, .viewed)) {
                     try self.errAt(e, sema.actor_viewed, .{ if (e.isKind(.read)) "?" else "!", try self.tyName(inner) });
