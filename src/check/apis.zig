@@ -685,7 +685,14 @@ fn checkMethodMeets(ctx: *SemContext, index: usize, tname: []const u8, w: ApiMet
     const conf = ctx.conformances.items[index];
     const lack = try methodLack(ctx, conf, tname, w, have) orelse return;
     for (ctx.conformances.items, 0..) |c, i| {
-        if (i != index and (conf.kind != .header or c.kind != .header or !try sameProvider(ctx, conf.ty, c.ty))) continue;
+        if (i != index and !switch (conf.kind) {
+            .header => c.kind == .header and try sameProvider(ctx, conf.ty, c.ty),
+            // One addition may give several APIs (`add Int: P + Q`), each
+            // by its methods; another's are its own.
+            else => c.kind == conf.kind and for (c.methods) |m| {
+                if (m.decl_pos == have.decl_pos) break true;
+            } else false,
+        }) continue;
         for (try sema.apiClosure(ctx, a, c.api)) |api| {
             if (api.eql(w.api)) continue;
             const home = sema.apiContext(ctx, api) orelse continue;

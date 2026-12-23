@@ -348,7 +348,7 @@ fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hol
 # the same of each thing a body can do). `Views` is there for
 # tools/generic-diff.py, which needs an object whose items are views.
 
-fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "44:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "48:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "49:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+fail "assoc held two APIs, a copy", "43:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", "44:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", "48:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", "49:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 4
   api Mk
     type Item
 

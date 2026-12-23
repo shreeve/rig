@@ -1589,8 +1589,56 @@ pub fn formatBounds(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, m
 /// associated type with no bound of its own is given one.
 pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, api: Api, what: []const u8) std.mem.Allocator.Error![]const u8 {
     const written = try formatBounds(ctx, a, sym, null);
+    if (try assocApart(ctx, sym)) |of| {
+        const name = try of.shown(a, sym);
+        const fix = try of.boundFix(ctx, a, sym, try formatBounds(ctx, a, sym, api));
+        if (written.len == 0) return a.print("`{s}` has no bound, so it does not give {s}; {s}", .{ name, what, fix });
+        return a.print("`{s}` is bounded by `{s}`, which does not give {s}; {s}", .{ name, written, what, fix });
+    }
     if (written.len == 0) return a.print("`{s}` has no bound, so it does not give {s}; give it one: `[{s}: {s}]`", .{ sym.name, what, sym.name, @tagName(api) });
     return a.print("`{s}` is bounded by `{s}`, which does not give {s}; add `{s}` to its bounds: `[{s}: {s}]`", .{ sym.name, written, what, @tagName(api), sym.name, try formatBounds(ctx, a, sym, api) });
+}
+
+/// Whose an associated type is, where the bounds of its parameter give it
+/// two of the name (`M: Mk + Mj`), so that `M.Item` names neither
+/// (`reportTwoAssoc`): the API that declares it, and another that does.
+const Apart = struct {
+    api: []const u8,
+    other: []const u8,
+
+    /// `M.Item of Mk`, as an error names the type.
+    fn shown(of: Apart, a: std.mem.Allocator, sym: Symbol) std.mem.Allocator.Error![]const u8 {
+        return a.print("{s} of {s}", .{ sym.name, of.api });
+    }
+
+    /// What to do where it needs `bounds`, which `[M.Item: Copy]` can't say.
+    fn boundFix(of: Apart, ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, bounds: []const u8) std.mem.Allocator.Error![]const u8 {
+        const assoc = sym.assoc_of.?;
+        const base = ctx.symbols.items[assoc.base].name;
+        const free: []const u8 = if (std.mem.eql(u8, base, "N")) "T" else "N";
+        return a.print("a bound on `{s}` could mean the `{s}` of `{s}` too, so do it in a generic bounded by `{s}` alone, `[{s}: {s}, {s}.{s}: {s}]`", .{ sym.name, assoc.name, of.other, of.api, free, of.api, free, assoc.name, bounds });
+    }
+};
+
+/// `Apart` of the associated type `sym`, of `ctx`; null where the name it has
+/// says which it is, and for any other type parameter.
+fn assocApart(ctx: *const SemContext, sym: Symbol) std.mem.Allocator.Error!?Apart {
+    const of = sym.assoc_of orelse return null;
+    var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
+    defer scratch.deinit();
+    const found = try assocApis(ctx, scratch.allocator(), of.base, of.name);
+    if (found.len < 2) return null;
+    const other = for (found) |f| {
+        if (!f.sameApi(of.api)) break f;
+    } else return null;
+    return .{ .api = try assocApiName(ctx, of.api), .other = try assocApiName(ctx, other) };
+}
+
+fn assocApiName(ctx: *const SemContext, api: AssocApi) std.mem.Allocator.Error![]const u8 {
+    return switch (api) {
+        .iter => "Iter",
+        .user => |u| apiName(ctx, u.api),
+    };
 }
 
 /// What a body does with a `T` that `api` gives, as the error that a
@@ -3684,7 +3732,9 @@ fn writeWitness(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer,
 /// `W_T_Shape`: the witness parameter type parameter `sym` takes for
 /// `api`, one of its bounds. Two bounds by APIs of one name (`[T: Shape
 /// + geo.Shape]`) are told apart by their place among the bounds,
-/// `W_T_Shape_1`, so no two parameters share a name.
+/// `W_T_Shape_1`, and one a method adds to its type's parameter by its
+/// module, `W_T_Shape_m2`, where any method's bound or the type's is by
+/// another API of the name; so no two parameters share a name.
 pub fn witnessParamName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
     const p = ctx.symbols.items[sym];
     const name = (apiSymbol(ctx, api) orelse return "W_unknown").name;
@@ -3697,8 +3747,13 @@ pub fn witnessParamName(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbo
             if (std.mem.eql(u8, other.name, name)) shared = true;
         }
     }
-    if (shared) if (at) |i| return a.print("W_{s}_{s}_{d}", .{ p.name, name, i });
-    return a.print("W_{s}_{s}", .{ p.name, name });
+    if (at) |i| return if (shared) a.print("W_{s}_{s}_{d}", .{ p.name, name, i }) else a.print("W_{s}_{s}", .{ p.name, name });
+    // A method's own bound (`sub Hold[M: geo.Shape].put`), beside its type's.
+    var own = ctx.owner_bounds.valueIterator();
+    while (own.next()) |bounds| for (bounds.*) |b| for (b.user_apis) |u| if (!u.eql(api)) if (apiSymbol(ctx, u)) |other| {
+        if (std.mem.eql(u8, other.name, name)) shared = true;
+    };
+    return if (shared) a.print("W_{s}_{s}_m{d}", .{ p.name, name, api.module_id }) else a.print("W_{s}_{s}", .{ p.name, name });
 }
 
 /// The name of the witness of conformance `index` of module
@@ -12437,6 +12492,10 @@ pub fn unprovidedFix(ctx: *SemContext, arg: TypeId, api: ApiRef) std.mem.Allocat
         switch (ctx.types.get(arg)) {
             .type_var => |p| {
                 const sym = symbolAt(ctx, p).*;
+                if (try assocApart(homeOf(ctx, p), sym)) |of| {
+                    const written = try formatBounds(ctx, a, sym, null);
+                    break :fix try a.print("; {s}", .{try of.boundFix(homeOf(ctx, p), a, sym, if (written.len == 0) iname else try a.print("{s} + {s}", .{ written, iname }))});
+                }
                 if (!hasBounds(sym)) break :fix try a.print("; give it the bound: `[{s}: {s}]`", .{ sym.name, iname });
                 break :fix try a.print("; add `{s}` to its bounds: `[{s}: {s} + {s}]`", .{ iname, sym.name, try formatBounds(ctx, a, sym, null), iname });
             },
@@ -12909,15 +12968,9 @@ pub fn reportTwoAssoc(ctx: *SemContext, node: Sexp, owner: []const u8, base: Sym
     const a = ctx.arena.allocator();
     const found = try assocApis(ctx, a, base, name);
     var shown: std.ArrayList(u8) = .empty;
-    for (found, 0..) |api, i| try shown.print(a, "{s}of `{s}`", .{ if (i == 0) "" else if (i + 1 < found.len) ", " else if (found.len > 2) ", or " else " or ", switch (api) {
-        .iter => "Iter",
-        .user => |u| try apiName(ctx, u.api),
-    } });
+    for (found, 0..) |api, i| try shown.print(a, "{s}of `{s}`", .{ if (i == 0) "" else if (i + 1 < found.len) ", " else if (found.len > 2) ", or " else " or ", try assocApiName(ctx, api) });
     const free: []const u8 = if (std.mem.eql(u8, owner, "N")) "T" else "N";
-    const one = switch (found[0]) {
-        .iter => "Iter",
-        .user => |u| try apiName(ctx, u.api),
-    };
+    const one = try assocApiName(ctx, found[0]);
     try ctx.errAt(node, "`{s}.{s}` could be the `{s}` {s}: the bounds of `{s}`, `{s}`, give it {s}; name it in a generic bounded by one of them, `[{s}: {s}]` with `{s}.{s}`", .{ owner, name, name, shown.items, owner, try formatBounds(ctx, a, ctx.symbols.items[base], null), if (found.len == 2) "both" else "each", free, one, free, name });
     for (found) |api| switch (api) {
         .iter => {},
@@ -13324,6 +13377,8 @@ fn preludeComparer(ctx: *SemContext, of: InstanceRoot) std.mem.Allocator.Error!?
 pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error![]const u8 {
     if (lack.bound) {
         const sym = ctx.types.get(lack.ty).type_var;
+        const home = homeOf(ctx, sym);
+        if (try assocApart(home, symbolAt(ctx, sym).*)) |of| return a.print("; {s}", .{try of.boundFix(home, a, symbolAt(ctx, sym).*, try formatBounds(home, a, symbolAt(ctx, sym).*, api))});
         return a.print("; add `{s}` to its bounds: `[{s}: {s}]`", .{ @tagName(api), symbolAt(ctx, sym).name, try formatBounds(ctx, a, symbolAt(ctx, sym).*, api) });
     }
     if (lack.own_eq) return "";
@@ -18601,8 +18656,10 @@ const TypePrinter = struct {
 
     /// A type parameter named by its ref: another module's by its name.
     fn paramRef(p: TypePrinter, r: SymbolRef) std.mem.Allocator.Error![]const u8 {
-        if (p.ctx.owns(r)) return p.param(r.sym);
-        return symbolAt(p.ctx, r).name;
+        if (p.ctx.owns(r) and p.marked) return p.param(r.sym);
+        const sym = symbolAt(p.ctx, r).*;
+        const of = (try assocApart(homeOf(p.ctx, r), sym)) orelse return sym.name;
+        return of.shown(p.a, sym);
     }
 
     /// A type parameter: its name, or marked.

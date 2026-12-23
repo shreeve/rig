@@ -9468,3 +9468,167 @@ fail "a default that freezes is asked where it is called", "`G.frozen` cannot us
     a = G(h: *1)
     a.ok()
     !a.frozen()
+
+test "apis two of one name from two modules, one bounding the type and one its method", '''
+  put 1
+  put true
+'''
+  # `W_M_Mk` names the witness of each: the method's own is told apart.
+
+  use la
+  use lb
+
+  obj X: la.Mk + lb.Mk
+    n: Int
+
+    fun one(?@) -> Int
+      @n
+
+    fun two(?@) -> Bool
+      @n == 1
+
+  obj H[M: la.Mk]
+    x: M.Item
+
+  sub H[M: lb.Mk].put(?@, m: ?M)
+    _ = m.one()
+    _ = m.two()
+    print("put 1")
+
+  obj G[M: lb.Mk]
+    x: M.Item
+
+  sub G[M: la.Mk].put(?@, m: ?M)
+    _ = m.two()
+    _ = m.one()
+    print("put true")
+
+  sub main()
+    a = X(n: 1)
+    h = H[X](x: 1)
+    h.put(?a)
+    g = G[X](x: true)
+    g.put(?a)
+
+  file "la.rig"
+    pub api Mk
+      type Item
+
+      fun one(?@) -> Item from @
+
+  file "lb.rig"
+    pub api Mk
+      type Item
+
+      fun two(?@) -> Item from @
+
+fail "apis two of one name, a value whose associated type needs a bound", "24:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", "25:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", "26:7: `M.Item of Mk` has no bound, so it does not give a copy; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 3
+  # No bound names one of `M`'s two `Item`s: a generic by one API does.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun give(?@) -> ?String from @
+      @s
+
+  sub copy[M: Mk + Mj](m: ?M)
+    x = m.make()
+    y = x
+    _ = x
+    _ = y
+
+  sub main()
+    s = String("text")
+    v = V(s: ?s)
+    copy(?v)
+
+fail "apis two of one name, their two associated types in one list, and one printed", "27:18: incompatible types `M.Item of Mk` and `M.Item of Mj`", "24:9: `M.Item of Mj` has no bound, so it does not give printing; a bound on `M.Item` could mean the `Item` of `Mk` too, so do it in a generic bounded by `Mj` alone, `[N: Mj, N.Item: Print]`", errors: 2
+  # Both are an `M.Item`, so each error says of which API it is.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun give(?@) -> ?String from @
+      @s
+
+  sub show[M: Mk + Mj](m: ?M)
+    x = ?m.give()
+    print(x)
+
+  sub join[M: Mk + Mj](m: ?M)
+    x = [m.make(), m.give()]
+    _ = x
+
+  sub main()
+    s = String("text")
+    v = V(s: ?s)
+    show(?v)
+    join(?v)
+
+fail "apis two of one addition whose methods of one name differ", "10:7: `Int.same` is to meet `P`, which declares `same(?@) -> Int`, and `Q`, which declares `same(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types", "14:7: `Bool.same` is to meet `P`, which declares `same(?@) -> Int`, and `Q`, which declares `same(?@) -> String`; no one method meets both: rename it in one of the two, or provide them on two types", errors: 2
+  # To write what either asks for would break the other.
+
+  api P
+    fun same(?@) -> Int
+
+  api Q
+    fun same(?@) -> String
+
+  add Int: P + Q
+    fun same(?@) -> Int
+      1
+
+  add Bool: Q + P
+    fun same(?@) -> String
+      String("b")
+
+  sub main()
+    print(1)
+
+fail "apis an associated type of the one built on, written alone", "12:20: `Item` alone is an associated type this API declares, and it takes this one from an API it builds on: write `Self.Item`", "14:19: `Other` alone is an associated type this API declares, and it takes this one from an API it builds on: write `Self.Other`", errors: 2
+  # `Self.Item` names it, as `D` does.
+
+  api Mk
+    type Item
+    type Other
+
+    fun make(?@) -> Item from @
+
+    fun other(?@) -> Other from @
+
+  api C: Mk
+    fun again(?@) -> Item from @
+
+    fun more(?@) -> Other from @
+
+  api D: Mk
+    fun again(?@) -> Self.Item from @
+
+  sub main()
+    print(1)
