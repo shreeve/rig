@@ -4711,9 +4711,11 @@ both, whether the other is a method of the type, a chain's word, or a
 method the compiler gives (`n.abs()`):
 `` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
 `Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
-API's. An addition's `eq`, `hash_into`, `order`, or `print` with the
-signature `Eq`, `Hash`, `Ord`, or `Print` fixes is an error: `==`,
-hashing, `<`, and `print` would pass it by.
+API's. An `eq`, `hash_into`, `order`, or `print` with the signature
+`Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition
+gives it, and where a type takes it as an API's default: `==`, hashing,
+`<`, and `print` would pass it by. The type names `Eq` on its header and
+writes its own `eq`, and so for the others.
 
 A method meets its API exactly: in how it takes self, in each
 parameter's type and mode, in `once`, in its compile-time parameters,
@@ -7763,6 +7765,9 @@ directly. A type's own method of the same name, or its own field that
 holds a function, is called instead, also where more of a chain follows:
 `(!it).take(1).sum()` calls the `take` that `it`'s type declares, and sums
 what it gives. A field that holds anything else leaves the chain's word.
+In a function over `[I: Iter]`, only what `Iter` says of `I` is known, so
+`(!it).take(1)` there is the chain's word for every `I`, one with a
+`take` of its own too.
 Where an addition or an API's default gives the name, the call is an
 error ([APIs](#apis)).
 
@@ -8698,15 +8703,17 @@ function exits with an error, so it is written only where one can: in
 a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
-outer bindings, even one it assigns again (`defer x = f(<x)`), or propagate with `!`. It runs after the values declared
-after it are dropped, so it may not read one through a view. An exit
-inside a call's arguments, `!v.push(parse(w)!)`, leaves before the call
-starts, so a deferred body it runs may write `v`, the call's self: the
-call never takes it. A view an earlier argument already made,
-`keep(!v, parse(w)!)`, stays in force while it runs. A
-one-line `defer` or `errdefer` cannot declare a name, nor several
-results' names (`defer q, r = f()`); a deferred block can. Nor is its
-statement a `defer` or an `errdefer` itself: it runs at the exit already.
+outer bindings, even one it assigns again (`defer x = f(<x)`), or
+propagate with `!`. It runs after the values declared after it are
+dropped, so it may not read, through a view, a name declared after it,
+one with nothing to drop included. An exit inside a call's arguments,
+`!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
+it runs may write `v`, the call's self: the call never takes it. A view
+an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
+while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+nor several results' names (`defer q, r = f()`); a deferred block can.
+Nor is its statement a `defer` or an `errdefer` itself: it runs at the
+exit already.
 
 ```rig reject
 sub main()
@@ -9130,8 +9137,10 @@ drop 1
 ```
 
 Automatic drops at the end of a block run in reverse order of
-declaration. So a value whose drop runs a `drop` body may not view a
-value declared after it: that value is dropped first.
+declaration. So a value whose drop uses its views, in a `drop` body or
+as a task's handle does, may not view a value declared after it that has
+something to drop: that value is dropped first. A value with nothing to
+drop lasts until every drop in its block has run.
 
 ### Views
 

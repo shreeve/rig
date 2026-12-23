@@ -373,10 +373,13 @@ sub main()
 ```
 
 **3. Drop points.** An owner that is not moved is dropped where its
-scope ends. *(built)* A partly moved name drops only the fields it
-still holds ([§5](#5-containers-and-fields-hold-values)). *(built)*
-A value no name holds is dropped where its
-statement ends ([§3](#3-temporaries)). *(built)*
+scope ends. *(built)* A block's names drop in reverse order, the last
+declared first. A name with nothing to drop, whose value holds no owner
+or handle and has no `drop` body, keeps its value until every drop in
+its block has run. *(built)* A partly moved name drops only the fields
+it still holds ([§5](#5-containers-and-fields-hold-values)). *(built)* A
+value no name holds is dropped where its statement ends
+([§3](#3-temporaries)). *(built)*
 
 **A call that never returns.** `panic`, and a call of a function declared
 `-> Never`, as `os.exit` ([std.os](STD.md#stdos)) is, never come back. No
@@ -633,7 +636,11 @@ its drop runs a `drop` body, which could read them, so the views a
 When a value's drop runs a `drop` body, its own or one of a value it
 holds, that drop is the last use of every view the value holds: where
 an assignment replaces the value, after the new value is made (§6),
-where its scope ends, or where its statement ends (§3). *(built)*
+where its scope ends, or where its statement ends (§3). *(built)* A
+task's handle uses its views when it drops, too. A value whose drop uses
+its views may view a name declared after it only where that name is in
+the same block and has nothing to drop, and what that name views is held
+to the same rule. Declare anything else it views first. *(built)*
 
 ```rig reject
 sub main()

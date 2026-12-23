@@ -263,16 +263,3 @@ test/reject/ownership/generic_held_f10_only_named_capture_own_view.rig f prod-re
 # may read the view, as `T`'s may be one, so what it views stays as it is
 # until then; the oracle takes the body of a bounded `T` to read none.
 test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-strict `q = Beside(a: <x, v: ?z3[0].name())`, then `!z3.clear()`, with `q` dropped after
-
-# A statement's temporaries are dropped before the deferred code of a
-# scope it leaves runs (Core §3); the compiler checks that code with them
-# still held, where a part that runs on some paths only made them as where
-# every path does.
-test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig returned prod-rejects prod-strict a `defer` past a `return` changes what the temporary `mkh()` holds a view of
-test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig failed prod-rejects prod-strict an `errdefer` past a `!` changes what the temporary `mkh()` holds a view of
-test/reject/ownership/branch_temporaries,_a_view_of_what_a_deferred_body_changes.rig ended prod-rejects prod-strict a `defer` past the last value changes what the temporary `mkh()` holds a view of
-
-# A method's view of a made value that itself holds a view (`-> ?W` of
-# `?@`, where `W` holds a `?Pt`) keeps, for the oracle, only what `W`
-# views, not the made value, which its statement ends.
-test/reject/ownership/branch_temporaries,_a_method_of_what_a_method_gives,_held.rig and_wrapper prod-rejects ref-gap `!mkkw().keep(mkbox().wrap(?p).me())` views the `W` that `wrap` makes
