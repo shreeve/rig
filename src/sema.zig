@@ -5691,6 +5691,7 @@ pub const SemContext = struct {
             .builtins = &types.builtins,
             .type_memo = undefined,
         };
+        types.facts_open = false;
         // The types every store starts with are every module's.
         for (0..types.primitives) |i| try ctx.noteInterned(@intCast(i));
         ctx.type_memo = try allocator.create(TypeMemo);
@@ -8066,7 +8067,7 @@ pub const SemContext = struct {
         while (t.info.items.len < self.types.items.items.len) {
             try t.info.append(self.allocator, typeStructure(self, @intCast(t.info.items.len)));
         }
-        if (!self.contents_ready or t.syncing) return;
+        if (!self.contents_ready or !t.facts_open or t.syncing) return;
         t.syncing = true;
         defer t.syncing = false;
         // An associated type may stand for one interned only as it is found
@@ -9762,6 +9763,7 @@ fn computeContents(ctx: *SemContext) std.mem.Allocator.Error![]const SymbolId {
     try recordAllAssocParts(ctx);
     try computeReach(ctx);
     ctx.contents_ready = true;
+    ctx.program_types.facts_open = true;
     ctx.resetTypeInfo();
     try ctx.syncTypeInfo();
     ctx.program_types.ready = true;
@@ -9787,6 +9789,7 @@ pub fn beginEarlyContents(ctx: *SemContext) std.mem.Allocator.Error!bool {
         try ctx.ct.window.append(ctx.allocator, @intCast(i));
     }
     ctx.contents_ready = true;
+    ctx.program_types.facts_open = true;
     ctx.ct.window_open = true;
     ctx.resetTypeInfo();
     try ctx.syncTypeInfo();
@@ -9797,6 +9800,7 @@ pub fn endEarlyContents(ctx: *SemContext) std.mem.Allocator.Error!void {
     for (ctx.ct.window.items) |id| ctx.symbols.items[id].contents = .{};
     ctx.ct.window.clearRetainingCapacity();
     ctx.contents_ready = false;
+    ctx.program_types.facts_open = false;
     ctx.ct.window_open = false;
     ctx.resetTypeInfo();
     try ctx.syncTypeInfo();

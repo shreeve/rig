@@ -6395,6 +6395,9 @@ pub fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, member: []const u8, inf
     const b = inf.bound[i];
     const took = try a.print("`{s}.{s}` takes `{s} = {s}` from argument {d}", .{ sym.name, member, sema.symbolAt(self.ctx, inf.own[i]).name, try self.tyName(b.ty), b.arg });
     const named = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = gref, .args = try self.ctx.dupeIds(types) } });
-    const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}(...)`", .{ took, try self.tyName(types[i]), try self.tyName(named), member }) else took;
+    // The call whole, as the reader writes it.
+    var args: std.ArrayList(u8) = .empty;
+    for (ir.Call.args(call), 0..) |arg, n| try args.print(a, "{s}{s}", .{ if (n > 0) ", " else "", CallCheck.sourceText(self, arg) });
+    const hint = if (CompatCheck.spelledInBrackets(self.ctx, named)) try a.print("{s}; to pass `{s}` on to it, name the type: `{s}.{s}({s})`", .{ took, try self.tyName(types[i]), try self.tyName(named), member, args.items }) else took;
     try self.result_hints.put(self.ctx.allocator, call.list.id, hint);
 }

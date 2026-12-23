@@ -1027,6 +1027,13 @@ fn namedNiche(comptime T: type) NicheAt {
     return switch (@typeInfo(F)) {
         .int => .{ .offset = offset, .Word = F, .value = none, .spare = 1 },
         .@"enum" => |e| .{ .offset = offset, .Word = e.tag_type, .value = @backingInt(none), .spare = 1 },
+        // An enum with a variant written `a()`, and a generic one, is a
+        // union none of whose variants holds a thing: its tag alone.
+        .@"union" => |u| blk: {
+            const Tag = u.tag_type.?;
+            if (@sizeOf(F) != @sizeOf(Tag)) @compileError("rig: an object names its none by an integer or a plain enum");
+            break :blk .{ .offset = offset, .Word = @typeInfo(Tag).@"enum".tag_type, .value = @backingInt(std.meta.activeTag(none)), .spare = 1 };
+        },
         else => @compileError("rig: an object names its none by an integer or a plain enum"),
     };
 }
@@ -1083,7 +1090,9 @@ fn Niche(comptime T: type, comptime n: NicheAt) type {
 /// none (`none id == 0`): a run-time value its constructor is given may
 /// be it.
 pub inline fn notNone(comptime T: type, comptime why: []const u8, x: T) T {
-    if (@field(x, T.__rig_none_field) == T.__rig_none) noneHeld(why);
+    const held = @field(x, T.__rig_none_field);
+    const is_none = if (@typeInfo(@TypeOf(held)) == .@"union") std.meta.activeTag(held) == std.meta.activeTag(@as(@TypeOf(held), T.__rig_none)) else held == T.__rig_none;
+    if (is_none) noneHeld(why);
     return x;
 }
 

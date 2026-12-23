@@ -24,6 +24,10 @@ the `rig` to check with).
 
 - **`rig check` no longer crashes on a hint about another module's type parameter.** Where a call through a type of another module gives another type than the place it goes to expects, the hint names the type parameter an argument filled. Its name was looked up among this module's names: `if Map.remove(<m, 2)` with a `Map[Int, Int]` stopped `rig check` with an internal panic, and `w: lib.Wrap[U8] = lib.Wrap.make(n)` could say that `lib.Wrap.make` takes `main = Int`. It now says `Elem = Int`, the name `lib` gives it.
 - **The advice for a `?` on a List a loop's header makes keeps the loop's index.** `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`.
+- An enum may stand after what names it. A compile-time parameter of its type, an object's `none kind == .empty`, and a type's size worked out from one of its variants were refused where the enum, plain or generic, was declared later in the module.
+- A call of another module's compile-time function in this module's own declarations, and the hint for a wrong type argument of another module's generic type, could stop the compiler with an internal error, or not, by how many types were declared before.
+- An object may name as its none a variant of an enum with a variant written `b()`, or of a generic enum, where no variant holds a value. `rig check` accepted it, and Zig then refused the program.
+- The error for a generic call that takes the wrong type argument shows the call to write whole, `lib.Opt[lib.Opt[U8]].some(lib.Opt.some(1))`, where it ended in `some(...)`.
 
 ## v0.7.10 (2026-12-23)
 

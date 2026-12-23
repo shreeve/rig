@@ -252,20 +252,27 @@ pub fn isCtFunction(ctx: *const SemContext, id: SymbolId) bool {
     return ctx.ct.funs.contains(id);
 }
 
-/// The declaration of plain enum `id` of this module, when it is one: an
-/// `enum` none of whose variants has a payload.
+/// The declaration of enum `id` of this module, when none of its
+/// variants has a payload (`isBareEnum`).
 pub fn plainEnumDecl(ctx: *const SemContext, id: SymbolId) ?Sexp {
     const pos = ctx.symbols.items[id].decl_pos;
     if (ctx.ct.tree == .nil) return null;
     for (ir.Module.decls(ctx.ct.tree)) |decl| {
         const d = rig.unpub(decl);
-        if (!d.isKind(.@"enum")) continue;
+        if (!d.isKind(.@"enum") and !d.isKind(.generic_enum)) continue;
         const name = ir.get(d, .name);
         if (name != .src or name.src.pos != pos) continue;
-        for (ir.rest(d, .members)) |m| if (m.isKind(.variant)) return null;
-        return d;
+        return if (isBareEnum(d)) d else null;
     }
     return null;
+}
+
+/// Whether `d` declares an enum, generic or not, that gives none of its
+/// variants a payload: `a()` has none, as `sema.isPlainEnum` counts it.
+pub fn isBareEnum(d: Sexp) bool {
+    if (!d.isKind(.@"enum") and !d.isKind(.generic_enum)) return false;
+    for (ir.rest(d, .members)) |m| if (m.isKind(.variant) and ir.Variant.params(m).items().len > 0) return false;
+    return true;
 }
 
 // =============================================================================
