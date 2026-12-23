@@ -202,7 +202,7 @@ fail "cell compare in a generic body, of a type that holds the parameter", "`com
     c: *Cell[Int?] = *Cell(none)
     print(put(!c, 4))
 
-fail "cell counts in a generic body", "`inc[String]` cannot use `T = String`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set` or `swap`", "`inc[Float]` cannot use `T = Float`", "`dec[U8]` cannot use `T = U8`: the generic body calls `sub`", errors: 3
+fail "cell counts in a generic body", "`inc[String]` cannot use `T = String`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", "`inc[Float]` cannot use `T = Float`", "`dec[U8]` cannot use `T = U8`: the generic body calls `sub`", errors: 3
   fun inc[T: Owned](c: !Cell[T], a: T) -> T
     !c.add(<a)
 
