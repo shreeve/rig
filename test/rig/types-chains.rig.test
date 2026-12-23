@@ -701,7 +701,8 @@ test "a type's own method wins over a chain's word at the start of a chain too, 
   [100, 200]
   300 2
   300 2
-  101 201
+  101
+  201
   [200]
   7 7
 '''
@@ -726,7 +727,7 @@ test "a type's own method wins over a chain's word at the start of a chain too, 
     print(!it.take(1).sum(), !it.take(1).count())
     print((!it).take(1).sum(), (!it).take(1).count())
     for x in (!it).take(1).map(|x| x + 1)
-      print(x, end: if x < 200 => " " else "\n")
+      print(x)
     print(!it.take(1).filter(|x| x > 100).collect())
     n = it.map(6)
     print(n, it.map(6))
@@ -836,7 +837,7 @@ test "a method of its own that a bound's API declares wins over a chain's word, 
 test "a type's own `zip` is no pair, and its Map walks its entries", '''
   0 8
   1 9
-  1 10
+  1 1
 '''
   obj It
     i: Int
@@ -856,8 +857,8 @@ test "a type's own `zip` is no pair, and its Map walks its entries", '''
     it = It(i: 0)
     for i, x in it.zip(7).map(|x| x + 1)
       print(i, x)
-    for e in it.map(1).filter(|e| e.value > 1)
-      print(e.key, e.value)
+    m = it.map(1)
+    print(m.filter(|e| e.value > 1).count(), m.count())
 
 fail "a type's own method and an addition's of one name clash at the start of a chain", errors: 1, "`(!it).take(1)` could be an It's own `take` or `Tk.take`, which `Tk` adds; write `Tk.take(it, 1)`"
   api Tk
@@ -883,3 +884,178 @@ fail "a type's own method and an addition's of one name clash at the start of a 
   sub main()
     it = It(i: 0, v: 1)
     print((!it).take(1).sum())
+
+test "a row of a type's own methods named as a chain's stages is checked in no more than its length's time", "30"
+  obj Up
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+    fun take(<@, n: Int) -> Up
+      Up(n: @n + n)
+
+  print(Up(n: 0).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).take(1).count())
+
+test "another module's iterator: its `pub` method and function field win over a chain's word, and what it keeps private leaves the word", '''
+  1000 1
+  8 1
+  3 3
+  6 6
+'''
+  use deck
+
+  sub main()
+    d = deck.new()
+    print(d.take(2).sum(), d.take(3).count())
+    print(d.map(8).sum(), d.map(8).count())
+    e = deck.new()
+    print((!e).count(), e.at())
+    f = deck.new()
+    print((!f).filter(|x| x > 0).sum(), deck.new().skip(0).sum())
+
+  file "deck.rig"
+    pub obj Deck
+      i: Int
+      pub map: fun(Int) -> List[Int]
+
+      pub fun next(!@) -> Int?
+        return none if @i > 2
+        @i += 1
+        @i
+
+      pub fun take(?@, n: Int) -> List[Int]
+        List([1000])
+
+      pub fun at(?@) -> Int
+        @i
+
+      fun count(?@) -> Int
+        -1
+
+      fun skip(?@, n: Int) -> Int
+        -1
+
+    fun one(n: Int) -> List[Int]
+      List([n])
+
+    pub fun new() -> Deck
+      Deck(i: 0, map: one)
+
+test "each word a type has of its own, against the chain's: a method, a field, and a generic type's, alone, first in a chain, and through a generic function", '''
+  own 1002 own 1002 1 1002
+  chain 3 2 3
+  own 503 503 1
+  own 7 7 chain 6
+  own 90 1 91
+  chain 1 1
+'''
+  # `Own` and `Plain` step alike, 1, 2, 3; the words of `Own` give 1000 and more.
+  obj Own[T]
+    i: Int
+    v: T
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+    fun take(!@, n: Int) -> List[Int]
+      List([1000 + n])
+
+    fun map(?@, n: Int) -> List[Int]
+      List([500 + n])
+
+  obj Plain[T]
+    i: Int
+    v: T
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  obj Held[T]
+    i: Int
+    v: T
+    sum: *fun() -> Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  api Src
+    fun skip(!@, n: Int) -> List[Int]
+
+  obj Prov: Src
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+    fun skip(!@, n: Int) -> List[Int]
+      List([90 + n])
+
+  fun own_take[T: Copy](o: !Own[T]) -> Int
+    (!o).take(2).sum()
+
+  fun plain_take[T: Copy](o: !Plain[T]) -> Int
+    (!o).take(2).sum()
+
+  fun via_api[S: Src + Iter](s: !S) -> Int
+    (!s).skip(1).sum()
+
+  fun via_iter[S: Iter](s: !S) -> Int
+    (!s).skip(2).count()
+
+  sub main()
+    o = Own(i: 0, v: "x")
+    a = !o.take(2)
+    print("own", a.sum(), "own", (!o).take(2).sum(), !o.take(2).count(), own_take(!o))
+    p = Plain(i: 0, v: "x")
+    q = Plain(i: 0, v: 1.5)
+    r = Plain(i: 0, v: 1)
+    print("chain", (!p).take(2).sum(), (!q).take(2).count(), plain_take(!r))
+    print("own", o.map(3).sum(), o.map(3).filter(|x| x > 0).sum(), o.map(3).skip(0).take(9).count())
+    h = Held(i: 0, v: true, sum: *|| 7)
+    print("own", h.sum(), h.sum(), "chain", (!h).map(|x| x).sum())
+    s = Prov(i: 0)
+    print("own", !s.skip(0).sum(), (!s).skip(0).count(), via_api(!s))
+    s2 = Prov(i: 0)
+    print("chain", via_iter(!s), via_iter(!s2))
+
+test "a function of a module or a type with a stage's name is no stage: what it gives is the chain's source", "2 30 1 1001"
+  use std.par
+
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      none
+
+    fun take(?@, n: Int) -> List[Int]
+      List([1000 + n])
+
+  sub main()
+    xs = List([1, 2])
+    it = It(i: 0)
+    print(par.map(?xs, |x| x * 10).count(), par.map(?xs, |x| x * 10).filter(|x| x > 0).sum(), It.take(it, 1).count(), It.take(it, 1).filter(|x| x > 0).sum())
+
+fail "a write view before a function field named as a chain's word reaches the field, not the chain", errors: 2, "`(!it).count`: put the sigil on the whole path, not its base", "`(!it).map`: put the sigil on the whole path, not its base"
+  obj It
+    i: Int
+    count: *fun() -> Int
+    map: *fun(Int) -> List[Int]
+
+    fun next(!@) -> Int?
+      none
+
+  sub main()
+    it = It(i: 0, count: *|| 77, map: *|n: Int| List[Int]([n]))
+    print((!it).count())
+    print((!it).map(1).sum())

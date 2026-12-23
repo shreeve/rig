@@ -467,6 +467,9 @@ pub const Checker = struct {
     /// The positions of those already rewritten: one found again was
     /// checked from a copy the rewrite does not reach.
     owned_done: std.AutoArrayHashMapUnmanaged(u32, void) = .empty,
+    /// The calls named as a chain's stage that are their source's own
+    /// (`StdFormCheck.ownsWord`).
+    own_words: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
     /// The calls of methods std's prelude declares on built-in types
@@ -1039,6 +1042,7 @@ pub const Checker = struct {
         self.bytes.deinit(a);
         self.owned_strings.deinit(a);
         self.owned_done.deinit(a);
+        self.own_words.deinit(a);
         self.chains.deinit(a);
         self.prelude_calls.deinit(a);
         self.maker_calls.deinit(a);

@@ -898,3 +898,36 @@ so where that is what the program means, write a List's chain over a
 slice, `xs[..].sum()`, or rename the API's method. An addition's `eq`,
 `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
 or `Print` fixes is an error too: rename the API's method.
+
+## An iterator's own method is called wherever it stands (0.7.10)
+
+A type with a `next` may declare a method under a chain's word. A call of
+it alone was the type's own, and the same call with more of a chain after
+it was the chain's. Both are the type's own now:
+
+```rig
+obj Deck
+  at: Int
+
+  fun next(!@) -> Int?
+    return none if @at == 5
+    @at += 1
+    @at
+
+  fun take(!@, n: Int) -> List[Int]
+    @at += n
+    List([100, 100])
+
+sub main()
+  deck = Deck(at: 0)
+  print((!deck).take(2).sum())
+```
+
+```output
+200
+```
+
+It printed 3, the sum of the first two items `next` gives. A field that
+holds a function (`count: *fun() -> Int`) is called the same way. Only a
+type that has both is concerned; to walk its items by the chain's word,
+rename the method or write the loop.
