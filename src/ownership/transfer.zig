@@ -3357,6 +3357,17 @@ fn noteReached(self: *Checker, e: Sexp, v: Value) Error!void {
 pub fn walkRead(self: *Checker, e: lowered.Expr, reader: Reader) Error!struct { value: Value, held: usize } {
     const found = self.errors_found;
     const node = lowering.argValue(e.node);
+    // Most operands are a name, a place, a literal, or a call: none makes a
+    // view it reads through, but one `readsThrough` names, and what a name
+    // that is a view reaches, `holdPlace` holds.
+    const place = resolvePlace(self, node);
+    const whole = place != null or !(node.isKind(.member) or node.isKind(.index) or sema.isBranchingForm(node));
+    if (whole and (node == .src or !self.sema.readsThrough(node))) {
+        const value = try walkE(self, e);
+        const mark = self.temps.items.len;
+        if (self.errors_found == found) if (place) |p| try holdPlace(self, node, p, reader);
+        return .{ .value = value, .held = self.temps.items.len - mark };
+    }
     var leaves: std.ArrayList(Sexp) = .empty;
     try sema.valueLeaves(self.arena(), node, &leaves);
     var steps: std.ArrayList(u64) = .empty;
