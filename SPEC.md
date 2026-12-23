@@ -15620,6 +15620,43 @@ sub main()
 a C declaration cannot be named `rig`
 ```
 
+### What `raw` code may rely on
+
+- A `raw` block turns off no check but those this section names. Moves,
+  views, and drops are checked inside it as outside, a value it declares
+  is dropped where the block ends, and an index, an overflow, or a
+  division that panics outside `raw` panics inside it.
+- A cast gives the value or panics, in every build mode. `$intCast`
+  panics where the integer does not fit, `$trunc` where the float's
+  integer part does not, and `$fromBackingInt` where no variant has the
+  number. `$truncate` keeps the low bits, and `$bitCast` reads a
+  number's bits as another number type of the same size, and nothing
+  else.
+- Only integers, floats, and `Bool` cross to C, as arguments, results,
+  and data.
+- Text may hold any bytes inside `raw`, and must be UTF-8 as it leaves
+  ([Strings](#strings)). Text that leaves otherwise breaks this contract
+  and never memory safety.
+
+### What `raw` code must keep
+
+- An `extern` declaration matches the C it names: Rig cannot check its
+  types, and a wrong one is undefined behavior.
+- A C function called from Rig leaves Rig's values as they were.
+
+### What is not promised
+
+- **The thread.** A task may move to another thread between any two
+  calls in a `raw` block, so C state kept for each thread (`errno`, a
+  library's "current" context) may not be there at the next call.
+- **Layout.** `$size` and `$align` say what this compiler chose. The
+  order of an object's fields, the padding, and how an optional, an
+  enum, or a String is held may change in any release.
+- **Addresses.** Rig has no raw pointers, and no builtin gives or takes
+  an address. A number that C returns as one is only a number to Rig.
+- **The Zig underneath.** The Zig a program becomes, its names, and any
+  Zig builtin SPEC does not list are not part of the language.
+
 ### Zig-backed declarations
 
 The standard library binds declarations to Zig code: a `fun` or `sub`

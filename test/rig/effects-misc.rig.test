@@ -1148,6 +1148,41 @@ test "raw casts", "44 1 4609434218613702656 1.5 7.0 7"
     g: U8 = $intCast(n)
     print(a, b, c, d, e, g)
 
+bomb "raw intCast past its type", "integer does not fit in destination type", prints: "200", release: true
+  # A cast inside `raw` gives the value or panics, in every build mode.
+  use std.hint
+
+  fun small(n: Int) -> U8
+    raw
+      $intCast(n)
+
+  print(small(hint.opaque(200)))
+  print(small(hint.opaque(300)))
+
+bomb "raw trunc past its type", "integer part of floating point value out of bounds", prints: "2", release: true
+  use std.hint
+
+  fun whole(f: Float) -> U8
+    raw
+      $trunc(f)
+
+  print(whole(hint.opaque(2.9)))
+  print(whole(hint.opaque(256.0)))
+
+bomb "raw fromBackingInt of no variant", "invalid enum value", prints: ".missing", release: true
+  use std.hint
+
+  enum Status
+    ok = 200
+    missing = 404
+
+  fun of(n: Int) -> Status
+    raw
+      $fromBackingInt(n)
+
+  print(of(hint.opaque(404)))
+  print(of(hint.opaque(405)))
+
 test "raw from backing int", '''
   .ok
   .missing
