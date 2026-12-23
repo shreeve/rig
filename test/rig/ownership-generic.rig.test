@@ -2497,7 +2497,7 @@ test "generic holds only views of its parameter, declared before it", '''
   sub main()
     print(count(K(v: "a")))
 
-fail "generic from names a function value's and the parameter", "note: say so: `-> T from @, p`, or return a view of what it names only"
+fail "generic from names a function value's and the parameter", "7:40: say so: `-> T from @, p`, or return a view of what it names only"
   obj K
     s: ?String
 
