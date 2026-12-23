@@ -237,6 +237,9 @@ pub const Op = struct {
     /// For a kill: the end of a statement or scope ("does not live long
     /// enough"), rather than `-x`.
     scope_end: bool = false,
+    /// For an op of deferred code: the names with nothing to drop that
+    /// are declared after its `defer`, which it may not reach (Core §7).
+    later: []const VarId = &.{},
     /// A view reached through a slice or `?String` view stored in `reads`:
     /// it carries that view's loans, not the loans that point at their
     /// holder (Core s7). The flow leaves out pointer loans.
