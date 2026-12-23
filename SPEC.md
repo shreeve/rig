@@ -4508,7 +4508,11 @@ names, on a type that names the API, is an error. So is the very
 signature on a type that does not name the API, since `==` and the
 others would pass it by: `` `P.eq` has the signature `Eq` fixes, but
 `P` does not name `Eq`, so `==` does not use it: name it on the header,
-`obj P: Eq`, or rename the method ``. A method under one of these names
+`obj P: Eq`, or rename the method ``. A method declared under a bound,
+`sub Stack[T: Print].print(?@, out: !Printer)`, is no different: the
+type has the API for every `T` or not at all, so the header takes the
+bound too, `obj Stack[T: Print]: Print`, and the method is written
+`sub Stack[T].print`. A method under one of these names
 with another signature, on a type that does not name the API, is an
 ordinary method. Naming an API without writing its method keeps the
 derived meaning: `Eq`, `Hash`, and `Print` by the fields, and `Ord` by
@@ -4914,8 +4918,9 @@ are `Copy`, `Clone`, `Owned`, `Sends`, and `Syncs`, and an API that
 builds on them, which say how a value of the type is copied, kept, and
 sent in every method, and go in the type's own brackets. A conformance
 is met only by methods its own bounds imply: such a method meets no API
-on the type's header, gives the type no own meaning, and is no loop's
-`next`; `add Wrap[T: Print]: Shape` gives an API under a bound. A
+on the type's header, gives the type no own meaning (with the very
+signature `Eq`, `Hash`, `Ord`, or `Print` fixes, it is an error), and is
+no loop's `next`; `add Wrap[T: Print]: Shape` gives an API under a bound. A
 method's own type parameter takes bounds as a function's does, `fun
 of[U: Shape](?@, xs: ?List[U])`.
 

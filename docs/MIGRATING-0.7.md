@@ -694,6 +694,33 @@ The bound goes on the type, so `Bag[String]` is now rejected. Make that
 method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 (*Signal[T])?`, and the type needs no bound.
 
+## A `print`, `eq`, `order`, or `hash_into` under a bound needs its API on the header (0.7.10)
+
+`print(s)`, `==`, `<`, and hashing call a type's own method only where
+its header names the API. A method with the very signature the API fixes,
+declared under a bound on a type whose header does not name it, was
+passed by without a word, and is now an error:
+
+```rig reject
+obj Stack[T]
+  x: T
+
+sub Stack[T: Print].print(?@, out: !Printer)
+  !out.value(@x)
+
+sub main()
+  print(Stack(x: 1))
+```
+
+```error
+name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method
+```
+
+Write what the error gives, and `print(s)` runs the method, so what the
+program prints changes to what the method says. The bound is then the
+whole type's: a `Stack` of a type that cannot be printed is rejected.
+Where the program needs one, rename the method and call it by its name.
+
 ## C data needs `raw` (0.7.9)
 
 A name `extern name: T` declares is C's variable, which Rig cannot check.

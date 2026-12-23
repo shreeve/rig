@@ -1321,7 +1321,9 @@ pub fn checkApiMethod(ctx: *SemContext, sym: sema.Symbol, api: sema.Api, m: Fiel
 /// `fun eq(?@, other: ?Self) -> Bool` and the others, on a type whose
 /// header does not name that API: `==`, hashing, ordering, or printing
 /// would quietly pass it by. A method under the name with another
-/// signature is an ordinary method.
+/// signature is an ordinary method. One declared under a bound is no
+/// different: the header then takes the bound too, since the API is the
+/// type's for every argument.
 pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
     if (sym.flags.error_set) return;
     for ([_]sema.Api{ .Eq, .Hash, .Ord, .Print }) |api| {
@@ -1329,12 +1331,14 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
         const name = sema.apiMethodName(api).?;
         for (sym.fields orelse &.{}) |m| {
             if (!m.is_method or m.is_drop_method or !std.mem.eql(u8, m.name, name)) continue;
-            if ((try apiMethodMismatch(ctx, api, m)) != null) continue;
+            if ((try signatureMismatch(ctx, api, m)) != null) continue;
             const a = ctx.arena.allocator();
             const is_enum = for (sym.fields orelse &.{}) |f| {
                 if (f.is_variant) break true;
             } else false;
-            const params: []const u8 = if (sym.kind == .generic_type) try a.print("[{s}]", .{ApiCheck.tparamNames(ctx, sym)}) else "";
+            const names = ApiCheck.tparamNames(ctx, sym);
+            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.owner_bounds.len > 0) try headerParams(ctx, sym, m.owner_bounds) else names});
+            const bounded: [2][]const u8 = if (m.owner_bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
             const uses: []const u8 = switch (api) {
                 .Eq => "`==`",
                 .Hash => "hashing",
@@ -1342,14 +1346,43 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
                 .Print => "`print`",
                 else => unreachable,
             };
-            try ctx.err(m.decl_pos, "`{s}.{s}` has the signature `{s}` fixes, but `{s}` does not name `{s}`, so {s} does not use it: name it on the header, `{s} {s}{s}: {s}`, or rename the method", .{ sym.name, m.name, @tagName(api), sym.name, @tagName(api), uses, if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api) });
+            try ctx.err(m.decl_pos, "`{s}.{s}` has the signature `{s}` fixes, but `{s}` does not name `{s}`, so {s} does not use it: name it on the header{s}, `{s} {s}{s}: {s}`{s}, or rename the method", .{ sym.name, m.name, @tagName(api), sym.name, @tagName(api), uses, bounded[0], if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api), bounded[1] });
         }
     }
 }
 
-/// How method `m` differs from the signature `api` fixes for it, as an
-/// error says it; empty for no function, null for the very signature.
+/// The parameters of generic type `sym` as its header writes them with
+/// `bounds`, a method's, added to its own: `T: Eq + Print, n: Int`.
+fn headerParams(ctx: *SemContext, sym: sema.Symbol, bounds: []const sema.OwnerBound) Error![]const u8 {
+    const a = ctx.arena.allocator();
+    var out: std.ArrayList(u8) = .empty;
+    for (sym.type_params orelse &.{}, 0..) |p, i| {
+        var param = ctx.symbols.items[p];
+        if (param.kind != .generic_param) {
+            try out.print(a, "{s}{s}: {s}", .{ if (i > 0) ", " else "", param.name, try sema.formatType(ctx, param.ty) });
+            continue;
+        }
+        for (bounds) |b| if (b.param == i) {
+            param.user_apis = try std.mem.concat(a, sema.ApiRef, &.{ param.user_apis, b.user_apis });
+            param.apis.setUnion(b.apis);
+        };
+        const written = try sema.formatBounds(ctx, a, param, null);
+        try out.print(a, "{s}{s}{s}{s}", .{ if (i > 0) ", " else "", param.name, if (written.len > 0) ": " else "", written });
+    }
+    return out.items;
+}
+
+/// How method `m` differs from the method by which a header that names
+/// `api` gives it a meaning, as an error says it: its signature, or
+/// bounds of its own; empty for no function, null when it is that method.
 pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
+    if (try signatureMismatch(ctx, api, m)) |why| return why;
+    return if (m.owner_bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
+}
+
+/// How method `m`'s signature differs from the one `api` fixes for it, as
+/// an error says it; empty for no function, null for the very signature.
+fn signatureMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
     const a = ctx.arena.allocator();
     const f = switch (ctx.types.get(m.ty)) {
         .function => |f| f,
@@ -1366,7 +1399,6 @@ pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]con
             .read => "?@",
         }});
         if (f.ct_params.len > 0) break :blk "takes compile-time parameters";
-        if (m.owner_bounds.len > 0) break :blk "is declared under a bound on its type's parameters, which the header does not state";
         if (f.params.len != 2) break :blk try a.print("takes {d} parameter{s}", .{ f.params.len - 1, if (f.params.len == 2) "" else "s" });
         const p = f.params[1];
         const ok = switch (api) {
