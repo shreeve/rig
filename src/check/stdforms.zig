@@ -3161,12 +3161,13 @@ fn boundFor(method: []const u8) ?[]const u8 {
 }
 
 /// A call through its self's type, `List.sum(xs)`, `Int.abs(n)`, or
-/// `lib.It.count(!it)`, of a method Rig gives the type: one the compiler
-/// gives, one std's prelude declares, or a chain's word (`hasName`). It is
-/// found (`own_calls`) for its statement to be checked again with the call
-/// written `xs.sum()`, which is then the type's own whatever an API adds
-/// (`rig.Parser.ownCalls`). Null when the type declares the name itself,
-/// whose call that is, or Rig gives it none.
+/// `lib.It.count(!it)`, of a method the type has: one it declares, one the
+/// compiler gives, one std's prelude declares, or a chain's word
+/// (`hasName`). It is found (`own_calls`) for its statement to be checked
+/// again with the call written `xs.sum()`, which is then the type's own
+/// whatever an API adds (`rig.Parser.ownCalls`), so it may do all the
+/// dotted call may: `List.push(!xs, xs.len)`. Null when it has none, and
+/// for a declared one that takes no self, or given another type's value.
 pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const p = self.ctx.parser orelse return null;
     if (self.rewrites_open == 0 or !p.mayBeOwnCall(call)) return null;
@@ -3177,7 +3178,9 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     if (args[0].isKind(.kwarg)) return null;
     const exact: ?TypeId = if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |t| t else if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |t| t else if (symbolNamed(self, of)) self.t().symbol_id else if (try ViewCheck.numberType(self, of)) |t| t else if (of == .src and CallCheck.lookupQuiet(self, of) == null) (if (std.mem.eql(u8, self.text(of), "Bool")) self.t().bool_id else if (std.mem.eql(u8, self.text(of), "String")) self.t().string_id else null) else null;
     const named = if (exact == null) (try CallCheck.namedType(self, of)) orelse return null else null;
-    if (named) |nt| if (nt.sym.fields) |fields| if ((try sema.findMember(self.ctx, fields, method, .any)) != null) return null;
+    const fields = if (named) |nt| nt.sym.fields orelse &.{} else &.{};
+    const declared = try sema.findMember(self.ctx, fields, method, .any);
+    if (declared) |i| if (!fields[i].is_method or fields[i].self_mode == .none) return null;
     if (self.isPoison(exact orelse self.t().void_id)) return null;
     // Self may be a slice as written, `String.trim(s[1..])`, as the
     // self of `s[1..].trim()` may.
@@ -3191,6 +3194,10 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const ty = try PatternCheck.synthExpr(self, args[0]);
     self.expect.view_arg = view_arg;
     if (self.isPoison(ty)) {
+        if (declared != null) {
+            try self.ctx.rollback(m);
+            return null;
+        }
         self.ctx.commit(m);
         try CallCheck.synthArgs(self, args[1..]);
         if (!self.ctx.hasErrors() and std.meta.eql(found, self.rewritesFound())) try self.errAt(args[0], "the type of `{s}` is not known here: name it first, `x = ...`, then `{s}.{s}(x)`", .{ CallCheck.sourceText(self, args[0]), CallCheck.sourceText(self, of), method });
@@ -3212,6 +3219,7 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     };
     const shown = CallCheck.sourceText(self, of);
     if (!is_its) {
+        if (declared != null) return null;
         if (!try hasName(self, value, method) and !try typeHasName(self, exact, named, method)) return null;
         // This module's own `Map`, which has no such method.
         if (try nameHere(self, value, self.startOf(args[0])) == .hidden) return null;
@@ -3242,15 +3250,6 @@ fn throughApi(self: *Checker, obj: Sexp, m: ApiCheck.ApiMethod, args: []const Se
     for (args) |arg| try named.print(a, ", {s}", .{CallCheck.sourceText(self, arg)});
     try named.append(a, ')');
     return named.items;
-}
-
-comptime {
-    // A method missing there would be reached by no call through its type.
-    @setEvalBranchQuota(100_000);
-    for (std.enums.values(sema.ElemOp)) |op| {
-        if (op.isTypeFn() or op == .splat or op == .push_bytes or op == .any or op == .all or op == .sum) continue;
-        if (!rig.compiler_methods.has(@tagName(op))) @compileError("`rig.compiler_methods` lacks `" ++ @tagName(op) ++ "`");
-    }
 }
 
 /// `hasName` of any value of the type a call names: `exact`, or `named`.

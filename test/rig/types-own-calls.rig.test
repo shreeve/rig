@@ -2258,3 +2258,76 @@ test "a long row of calls through the type", '''
     s = String(" ab ")
     n = -3
     print(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(s)))))))))))))))))))))))))))), Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(n)))))))))))))))))))))))))))))
+
+test "a call through the type may read its self in its other arguments, as the dotted one may", ''', whole: true
+  [1, 2, 9, 3]
+  [1, 2, 2]
+  2 2
+  5 7
+  [4, 1, 2, 3, 3, 0]
+'''
+  # Whoever declares the method, `P.up(!p, p.n)` is `!p.up(p.n)`.
+  api Tk
+    sub push(!@, n: Int)
+
+  add List[T]: Tk
+    sub push(!@, n: Int)
+      print("the API's")
+
+  obj P
+    n: Int
+
+    sub up(!@, by: Int)
+      @n += by
+
+    fun with(?@, k: Int) -> Int
+      @n + k
+
+  obj Box[T: Copy]
+    v: T
+    n: Int
+
+    sub put(!@, v: T, n: Int)
+      @v = v
+      @n = n
+
+  sub main()
+    xs = List([1, 2, 3])
+    List.insert_at(!xs, xs.len - 1, 9)
+    print(xs)
+    List.remove_at(!xs, xs.len - 2)
+    List.truncate(!xs, xs.len - 1)
+    List.push(!xs, xs.len)
+    print(xs)
+    m: Map[Int, Int] = Map()
+    Map.put(!m, 1, 2)
+    Map.put(!m, m.len + 1, m.len)
+    s: Set[Int] = Set()
+    Set.add(!s, 5)
+    Set.add(!s, s.len)
+    print(m.len, s.len)
+    p = P(n: 2)
+    P.up(!p, p.n + 1)
+    print(p.n, P.with(p, p.n - 3))
+    b = Box(v: 1, n: 1)
+    Box.put(!b, b.v + 3, b.n)
+    ys = List([1, 2, 3])
+    List.push(!ys, ys[ys.len - 1])
+    List.insert_at(!ys, 0, b.v)
+    List.push(!ys, ys[0] - b.v)
+    print(ys)
+
+fail "a call through the type that moves its self in another argument", "13:15: cannot move `q` while a write view of it is still in use", "14:12: cannot move `q` while a write view of it is still in use", errors: 2
+  obj P
+    s: String
+
+    sub take(!@, o: P)
+      @s = <o.s
+
+  sub main()
+    p = P(s: String("a"))
+    q = P(s: String("b"))
+    P.take(!q, <p)
+    print(q.s)
+    P.take(!q, <q)
+    !q.take(<q)

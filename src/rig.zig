@@ -3919,20 +3919,6 @@ fn mayBeChain(source: []const u8, node: Sexp) bool {
     return chain_names.has(leafText(source, name.src));
 }
 
-/// The names of the methods the compiler itself gives a type
-/// (`StdFormCheck.hasName`), which a call through the type's name may
-/// reach (`Parser.mayBeOwnCall`), beside a chain's words and what the
-/// prelude declares.
-pub const compiler_methods = std.StaticStringMap(void).initComptime(.{
-    .{"copy_from"},   .{"fill"},     .{"swap"},          .{"read"},           .{"write"},      .{"prefetch"}, .{"bit_not"},
-    .{"swap_bytes"},  .{"abs"},      .{"leading_zeros"}, .{"trailing_zeros"}, .{"count_ones"}, .{"floor"},    .{"ceil"},
-    .{"trunc"},       .{"pow"},      .{"fraction"},      .{"exponent"},       .{"bits"},       .{"first"},    .{"lanes"},
-    .{"array"},       .{"with"},     .{"select"},        .{"lookup"},         .{"lag"},        .{"hash"},     .{"order"},
-    .{"total_order"}, .{"is_empty"}, .{"text"},          .{"append"},         .{"push"},       .{"reserve"},  .{"truncate"},
-    .{"clear"},       .{"get"},      .{"pop"},           .{"add"},            .{"value"},      .{"wait"},     .{"wait_first"},
-    .{"len"},
-});
-
 /// The built-in types no type call is a maker's call of
 /// (`Parser.mayBeMakerCall`): each constructs or converts.
 const no_maker_types = std.StaticStringMap(void).initComptime(.{
@@ -5722,11 +5708,9 @@ pub const Parser = struct {
         }
     }
 
-    /// Whether `name`, a member's name leaf, is the name of a method the
-    /// prelude declares on a built-in type (`prelude_methods`).
     /// Whether `node` is written as a call of a method through its self's
     /// type, `List.sum(xs)`, `Int.abs(n)`, or `lib.It.count(!it)`, which
-    /// typecheck may find is one Rig gives (`StdFormCheck.ownCall`).
+    /// typecheck may find it is (`StdFormCheck.ownCall`).
     pub fn mayBeOwnCall(self: *const Parser, node: Sexp) bool {
         const callee = ir.Call.callee(node);
         if (!isMethodCallee(callee) or ir.Call.args(node).len == 0) return false;
@@ -5737,11 +5721,11 @@ pub const Parser = struct {
         const name = ir.Member.name(member);
         if (owner != .src or name != .src or isHiddenLeaf(owner) or isHiddenLeaf(name)) return false;
         const type_name = leafText(self.base.source, owner.src);
-        if (type_name.len == 0 or !std.ascii.isUpper(type_name[0])) return false;
-        const word = leafText(self.base.source, name.src);
-        return compiler_methods.has(word) or chain_names.has(word) or self.isPreludeMethodName(name);
+        return type_name.len > 0 and std.ascii.isUpper(type_name[0]);
     }
 
+    /// Whether `name`, a member's name leaf, is the name of a method the
+    /// prelude declares on a built-in type (`prelude_methods`).
     fn isPreludeMethodName(self: *const Parser, name: Sexp) bool {
         const names = self.prelude_methods orelse return false;
         return name == .src and names.count() > 0 and !isHiddenLeaf(name) and names.contains(leafText(self.base.source, name.src));
