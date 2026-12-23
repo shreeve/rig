@@ -114,6 +114,15 @@ pub fn checkInstantiations(self: *Checker) Error!void {
             if (self.errors_found != found) self.instance_said = true;
             if (!self.instance_said and try again.checkInstance(self, f.site, shown, param, f.inst.subst())) if (f.via) |via| try noteVia(self, f.site, shown, via);
         }
+        // An API's default with parameters of its own counts none as its
+        // instance's own (`sema.implReach`): the reach asked its body at
+        // `Self` alone and the call's instance of the API's method at the
+        // others alone, each with every fact of the rest true. Here it is
+        // asked at all of them, which the build looks for (`rig.asked`). What
+        // `Self`, the first, is asked is of the API's other defaults.
+        if (f.inst.own == 0 and self.errors_found == 0) for (f.inst.params[1..]) |param| {
+            if (try again.checkInstance(self, f.site, shown, param, f.inst.subst())) break;
+        };
     }
     var it = ctx.instantiation_sites.iterator();
     while (it.next()) |entry| {

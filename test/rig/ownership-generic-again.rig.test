@@ -2182,3 +2182,385 @@ fail "generic again a table keyed by a view, of values whose drop body reads one
     print(keep(Guard(s: ?v)))
     u = String("zeta eta theta iota kappa lambda")
     print(useit(Guard(s: ?v), !u))
+
+test "generic again a default with a parameter of its own, at both its types", '''
+1 1 1 1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  obj P: Go
+    n: Int
+
+  obj R: Go
+    s: String
+
+  obj Str
+    n: Int
+
+    fun next(!@) -> String?
+      return none if @n == 0
+      @n -= 1
+      String("s", @n)
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    r = R(s: String("r", 1))
+    t = Str(n: 3)
+    print((!p).go(!q), (!r).go(!t), (!r).go(!q), (!p).go(!t))
+
+test "generic again a default with a parameter of its own, of an addition", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  add List[T]: Go
+
+  sub main()
+    q = Own(n: 3)
+    p = List([1, 2])
+    print((!p).go(!q))
+
+test "generic again a default with a parameter of its own, two generic functions down", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  obj P: Go
+    v: ?String
+
+  fun c[X: Go, J: Iter, J.Item: Owned](x: !X, q: !J) -> Int
+    !x.go(!q)
+
+  fun b[Y: Go](x: !Y, q: !Own) -> Int
+    c(!x, !q)
+
+  sub main()
+    q = Own(n: 3)
+    s = String("a", 1)
+    p = P(v: ?s)
+    print(b(!p, !q))
+
+test "generic again a default with a parameter of its own, called by a default", '''
+2
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun top[J: Iter, J.Item: Owned](!@, u: !J) -> Int
+      !@go(!u) + 1
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    print((!p).top(!q))
+
+test "generic again a default with a parameter of its own, called through an API's object", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Own) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic again a default with a parameter of its own, of an addition, at a view", "32:14: `List[Int].go`, which an API gives `List[Int]`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "32:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  add List[T]: Go
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = List([1, 2])
+    print((!p).go(!q))
+
+fail "generic again a default with a parameter of its own, called by a default, at a view", "36:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "36:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun top[J: Iter](!@, u: !J) -> Int
+      !@go(!u) + 1
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    print((!p).top(!q))
+
+fail "generic again a default with a parameter of its own, called through an API's object, at a view", "36:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "28:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic again a default with a parameter of its own, of an API in another module", '''
+1
+'''
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+  sub main()
+    q = lib.Own(n: 3)
+    p = P(n: 1)
+    print((!p).go(!q))
+
+  file "lib.rig"
+    pub fun keep[K](k: K) -> Int
+      1
+
+    pub obj Own
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        return none if @n == 0
+        @n -= 1
+        @n
+
+    pub obj Words
+      pub s: String
+      pub n: Int
+
+      pub fun next(!@) -> (?String)? from @
+        return none if @n == 0
+        @n -= 1
+        ?@s
+
+    pub api Go
+      fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+        y = (!u).next() ?? return 0
+        z = (!u).next()
+        keep(<y)
+
+fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "9:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+  sub main()
+    q = lib.Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    print((!p).go(!q))
+
+  file "lib.rig"
+    pub fun keep[K](k: K) -> Int
+      1
+
+    pub obj Own
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        return none if @n == 0
+        @n -= 1
+        @n
+
+    pub obj Words
+      pub s: String
+      pub n: Int
+
+      pub fun next(!@) -> (?String)? from @
+        return none if @n == 0
+        @n -= 1
+        ?@s
+
+    pub api Go
+      fun go[I: Iter](!@, u: !I) -> Int
+        y = (!u).next() ?? return 0
+        z = (!u).next()
+        keep(<y)
