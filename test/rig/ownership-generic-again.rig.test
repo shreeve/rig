@@ -3094,3 +3094,919 @@ test "views of an API object declared before what its value views", '''
 
   sub main()
     only_viewed()
+
+fail "78 holders of a handle on an API object, declared before what its value views", "`k` is dropped before `h`, whose `drop` body could still read it through this view", errors: 78
+  # The last handle on an API object runs its value's `drop` body, through
+  # every holder of the handle, one to three deep.
+  obj K
+    v: Int
+
+    drop(!@)
+      print("k", @v)
+
+  api Rd
+    fun rd(?@) -> Int
+
+  obj DK: Rd
+    v: ?K
+
+    fun rd(?@) -> Int
+      @v.v
+
+    drop(!@)
+      print("dk", @v.v)
+
+  obj V1
+    l: List[[1]*{Rd}]
+
+  obj V2
+    v: [1]*{Rd}
+
+  obj V3
+    l: List[*{Rd}]
+
+  obj V4
+    l: List[V3]
+
+  obj V5
+    l: List[V4]
+
+  obj V6
+    v: V3
+
+  obj V7
+    v: ^List[*{Rd}]
+
+  obj V8
+    l: List[List[*{Rd}]]
+
+  obj V9
+    l: List[List[*{Rd}]?]
+
+  obj V10
+    v: List[*{Rd}]
+
+  obj V11
+    l: List[^Map[Int, *{Rd}]]
+
+  obj V12
+    l: List[Map[Int, *{Rd}]]
+
+  obj V13
+    l: List[Map[Int, *{Rd}]?]
+
+  obj V14
+    v: Map[Int, *{Rd}]
+
+  obj V15
+    l: List[(*{Rd})?]
+
+  obj V16
+    v: (*{Rd})?
+
+  obj V17
+    v: *{Rd}
+
+  obj V18
+    l: List[V17]
+
+  obj V19
+    l: List[List[V17]]
+
+  obj V20
+    v: V17?
+
+  obj V21
+    v: V17
+
+  sub arr(k0: K)
+    h: ([1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    h = <i1
+
+  sub arr_arr(k0: K)
+    h: ([1][1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: [1][1]*{Rd} = [<i1]
+    h = <i2
+
+  sub arr_arr_hnd(k0: K)
+    h: (*[1][1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: [1][1]*{Rd} = [<i1]
+    i3 = *(<i2)
+    h = <i3
+
+  sub arr_arr_opt(k0: K)
+    h: ([1][1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: [1][1]*{Rd} = [<i1]
+    i3: ([1][1]*{Rd})? = <i2
+    h = <i3
+
+  sub arr_box(k0: K)
+    h: (^[1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2 = ^(<i1)
+    h = <i2
+
+  sub arr_hnd(k0: K)
+    h: (*[1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2 = *(<i1)
+    h = <i2
+
+  sub arr_hnd_arr(k0: K)
+    h: ([1]*[1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2 = *(<i1)
+    i3: [1]*[1]*{Rd} = [<i2]
+    h = <i3
+
+  sub arr_lv(k0: K)
+    h: (V1)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    l2: List[[1]*{Rd}] = List()
+    !l2.push(<i1)
+    i2 = V1(l: <l2)
+    h = <i2
+
+  sub arr_list(k0: K)
+    h: (List[[1]*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: List[[1]*{Rd}] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub arr_map(k0: K)
+    h: (Map[Int, [1]*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: Map[Int, [1]*{Rd}] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub arr_opt(k0: K)
+    h: ([1]*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2: ([1]*{Rd})? = <i1
+    h = <i2
+
+  sub arr_v(k0: K)
+    h: (V2)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: [1]*{Rd} = [<i0]
+    i2 = V2(v: <i1)
+    h = <i2
+
+  sub lv(k0: K)
+    h: (V3)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    h = <i1
+
+  sub lv_arr(k0: K)
+    h: ([1]V3)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2: [1]V3 = [<i1]
+    h = <i2
+
+  sub lv_box(k0: K)
+    h: (^V3)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2 = ^(<i1)
+    h = <i2
+
+  sub lv_hnd(k0: K)
+    h: (*V3)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2 = *(<i1)
+    h = <i2
+
+  sub lv_lv(k0: K)
+    h: (V4)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    l2: List[V3] = List()
+    !l2.push(<i1)
+    i2 = V4(l: <l2)
+    h = <i2
+
+  sub lv_lv_lv(k0: K)
+    h: (V5)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    l2: List[V3] = List()
+    !l2.push(<i1)
+    i2 = V4(l: <l2)
+    l3: List[V4] = List()
+    !l3.push(<i2)
+    i3 = V5(l: <l3)
+    h = <i3
+
+  sub lv_list(k0: K)
+    h: (List[V3])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2: List[V3] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub lv_map(k0: K)
+    h: (Map[Int, V3])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2: Map[Int, V3] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub lv_opt(k0: K)
+    h: V3? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2: V3? = <i1
+    h = <i2
+
+  sub lv_v(k0: K)
+    h: (V6)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    l1: List[*{Rd}] = List()
+    !l1.push(<i0)
+    i1 = V3(l: <l1)
+    i2 = V6(v: <i1)
+    h = <i2
+
+  sub list(k0: K)
+    h: (List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    h = <i1
+
+  sub list_arr(k0: K)
+    h: ([1]List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: [1]List[*{Rd}] = [<i1]
+    h = <i2
+
+  sub list_arr_arr(k0: K)
+    h: ([1][1]List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: [1]List[*{Rd}] = [<i1]
+    i3: [1][1]List[*{Rd}] = [<i2]
+    h = <i3
+
+  sub list_arr_map(k0: K)
+    h: (Map[Int, [1]List[*{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: [1]List[*{Rd}] = [<i1]
+    i3: Map[Int, [1]List[*{Rd}]] = Map()
+    !i3.put(1, <i2)
+    h = <i3
+
+  sub list_box(k0: K)
+    h: (^List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2 = ^(<i1)
+    h = <i2
+
+  sub list_box_opt(k0: K)
+    h: (^List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2 = ^(<i1)
+    i3: (^List[*{Rd}])? = <i2
+    h = <i3
+
+  sub list_box_v(k0: K)
+    h: (V7)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2 = ^(<i1)
+    i3 = V7(v: <i2)
+    h = <i3
+
+  sub list_hnd(k0: K)
+    h: (*List[*{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2 = *(<i1)
+    h = <i2
+
+  sub list_lv(k0: K)
+    h: (V8)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    l2: List[List[*{Rd}]] = List()
+    !l2.push(<i1)
+    i2 = V8(l: <l2)
+    h = <i2
+
+  sub list_list(k0: K)
+    h: (List[List[*{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: List[List[*{Rd}]] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub list_map(k0: K)
+    h: (Map[Int, List[*{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: Map[Int, List[*{Rd}]] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub list_map_hnd(k0: K)
+    h: (*Map[Int, List[*{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: Map[Int, List[*{Rd}]] = Map()
+    !i2.put(1, <i1)
+    i3 = *(<i2)
+    h = <i3
+
+  sub list_opt(k0: K)
+    h: List[*{Rd}]? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: List[*{Rd}]? = <i1
+    h = <i2
+
+  sub list_opt_lv(k0: K)
+    h: (V9)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2: List[*{Rd}]? = <i1
+    l3: List[List[*{Rd}]?] = List()
+    !l3.push(<i2)
+    i3 = V9(l: <l3)
+    h = <i3
+
+  sub list_v(k0: K)
+    h: (V10)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: List[*{Rd}] = List()
+    !i1.push(<i0)
+    i2 = V10(v: <i1)
+    h = <i2
+
+  sub map(k0: K)
+    h: (Map[Int, *{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    h = <i1
+
+  sub map_arr(k0: K)
+    h: ([1]Map[Int, *{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: [1]Map[Int, *{Rd}] = [<i1]
+    h = <i2
+
+  sub map_arr_map(k0: K)
+    h: (Map[Int, [1]Map[Int, *{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: [1]Map[Int, *{Rd}] = [<i1]
+    i3: Map[Int, [1]Map[Int, *{Rd}]] = Map()
+    !i3.put(1, <i2)
+    h = <i3
+
+  sub map_box(k0: K)
+    h: (^Map[Int, *{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2 = ^(<i1)
+    h = <i2
+
+  sub map_box_lv(k0: K)
+    h: (V11)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2 = ^(<i1)
+    l3: List[^Map[Int, *{Rd}]] = List()
+    !l3.push(<i2)
+    i3 = V11(l: <l3)
+    h = <i3
+
+  sub map_hnd(k0: K)
+    h: (*Map[Int, *{Rd}])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2 = *(<i1)
+    h = <i2
+
+  sub map_lv(k0: K)
+    h: (V12)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    l2: List[Map[Int, *{Rd}]] = List()
+    !l2.push(<i1)
+    i2 = V12(l: <l2)
+    h = <i2
+
+  sub map_list(k0: K)
+    h: (List[Map[Int, *{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: List[Map[Int, *{Rd}]] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub map_list_box(k0: K)
+    h: (^List[Map[Int, *{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: List[Map[Int, *{Rd}]] = List()
+    !i2.push(<i1)
+    i3 = ^(<i2)
+    h = <i3
+
+  sub map_map(k0: K)
+    h: (Map[Int, Map[Int, *{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: Map[Int, Map[Int, *{Rd}]] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub map_map_hnd(k0: K)
+    h: (*Map[Int, Map[Int, *{Rd}]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: Map[Int, Map[Int, *{Rd}]] = Map()
+    !i2.put(1, <i1)
+    i3 = *(<i2)
+    h = <i3
+
+  sub map_map_opt(k0: K)
+    h: Map[Int, Map[Int, *{Rd}]]? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: Map[Int, Map[Int, *{Rd}]] = Map()
+    !i2.put(1, <i1)
+    i3: Map[Int, Map[Int, *{Rd}]]? = <i2
+    h = <i3
+
+  sub map_opt(k0: K)
+    h: Map[Int, *{Rd}]? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: Map[Int, *{Rd}]? = <i1
+    h = <i2
+
+  sub map_opt_lv(k0: K)
+    h: (V13)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2: Map[Int, *{Rd}]? = <i1
+    l3: List[Map[Int, *{Rd}]?] = List()
+    !l3.push(<i2)
+    i3 = V13(l: <l3)
+    h = <i3
+
+  sub map_v(k0: K)
+    h: (V14)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: Map[Int, *{Rd}] = Map()
+    !i1.put(1, <i0)
+    i2 = V14(v: <i1)
+    h = <i2
+
+  sub opt(k0: K)
+    h: (*{Rd})? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    h = <i1
+
+  sub opt_arr_map(k0: K)
+    h: (Map[Int, [1](*{Rd})?])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: [1](*{Rd})? = [<i1]
+    i3: Map[Int, [1](*{Rd})?] = Map()
+    !i3.put(1, <i2)
+    h = <i3
+
+  sub opt_lv(k0: K)
+    h: (V15)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    l2: List[(*{Rd})?] = List()
+    !l2.push(<i1)
+    i2 = V15(l: <l2)
+    h = <i2
+
+  sub opt_list(k0: K)
+    h: (List[(*{Rd})?])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: List[(*{Rd})?] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub opt_list_box(k0: K)
+    h: (^List[(*{Rd})?])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: List[(*{Rd})?] = List()
+    !i2.push(<i1)
+    i3 = ^(<i2)
+    h = <i3
+
+  sub opt_map(k0: K)
+    h: (Map[Int, (*{Rd})?])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: Map[Int, (*{Rd})?] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub opt_map_hnd(k0: K)
+    h: (*Map[Int, (*{Rd})?])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: Map[Int, (*{Rd})?] = Map()
+    !i2.put(1, <i1)
+    i3 = *(<i2)
+    h = <i3
+
+  sub opt_map_opt(k0: K)
+    h: Map[Int, (*{Rd})?]? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2: Map[Int, (*{Rd})?] = Map()
+    !i2.put(1, <i1)
+    i3: Map[Int, (*{Rd})?]? = <i2
+    h = <i3
+
+  sub opt_v(k0: K)
+    h: (V16)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1: (*{Rd})? = <i0
+    i2 = V16(v: <i1)
+    h = <i2
+
+  sub v(k0: K)
+    h: (V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    h = <i1
+
+  sub v_arr(k0: K)
+    h: ([1]V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: [1]V17 = [<i1]
+    h = <i2
+
+  sub v_arr_opt(k0: K)
+    h: ([1]V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: [1]V17 = [<i1]
+    i3: ([1]V17)? = <i2
+    h = <i3
+
+  sub v_box(k0: K)
+    h: (^V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2 = ^(<i1)
+    h = <i2
+
+  sub v_box_arr(k0: K)
+    h: ([1]^V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2 = ^(<i1)
+    i3: [1]^V17 = [<i2]
+    h = <i3
+
+  sub v_hnd(k0: K)
+    h: (*V17)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2 = *(<i1)
+    h = <i2
+
+  sub v_lv(k0: K)
+    h: (V18)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    l2: List[V17] = List()
+    !l2.push(<i1)
+    i2 = V18(l: <l2)
+    h = <i2
+
+  sub v_lv_box(k0: K)
+    h: (^V18)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    l2: List[V17] = List()
+    !l2.push(<i1)
+    i2 = V18(l: <l2)
+    i3 = ^(<i2)
+    h = <i3
+
+  sub v_lv_list(k0: K)
+    h: (List[V18])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    l2: List[V17] = List()
+    !l2.push(<i1)
+    i2 = V18(l: <l2)
+    i3: List[V18] = List()
+    !i3.push(<i2)
+    h = <i3
+
+  sub v_lv_opt(k0: K)
+    h: V18? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    l2: List[V17] = List()
+    !l2.push(<i1)
+    i2 = V18(l: <l2)
+    i3: V18? = <i2
+    h = <i3
+
+  sub v_list(k0: K)
+    h: (List[V17])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: List[V17] = List()
+    !i2.push(<i1)
+    h = <i2
+
+  sub v_list_lv(k0: K)
+    h: (V19)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: List[V17] = List()
+    !i2.push(<i1)
+    l3: List[List[V17]] = List()
+    !l3.push(<i2)
+    i3 = V19(l: <l3)
+    h = <i3
+
+  sub v_list_map(k0: K)
+    h: (Map[Int, List[V17]])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: List[V17] = List()
+    !i2.push(<i1)
+    i3: Map[Int, List[V17]] = Map()
+    !i3.put(1, <i2)
+    h = <i3
+
+  sub v_map(k0: K)
+    h: (Map[Int, V17])? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: Map[Int, V17] = Map()
+    !i2.put(1, <i1)
+    h = <i2
+
+  sub v_opt(k0: K)
+    h: V17? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: V17? = <i1
+    h = <i2
+
+  sub v_opt_v(k0: K)
+    h: (V20)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2: V17? = <i1
+    i3 = V20(v: <i2)
+    h = <i3
+
+  sub v_v(k0: K)
+    h: (V21)? = none
+    k = <k0
+    i0: *{Rd} = *DK(v: ?k)
+    i1 = V17(v: <i0)
+    i2 = V21(v: <i1)
+    h = <i2
+
+  sub main()
+    arr(K(v: 0))
+    arr_arr(K(v: 1))
+    arr_arr_hnd(K(v: 2))
+    arr_arr_opt(K(v: 3))
+    arr_box(K(v: 4))
+    arr_hnd(K(v: 5))
+    arr_hnd_arr(K(v: 6))
+    arr_lv(K(v: 7))
+    arr_list(K(v: 8))
+    arr_map(K(v: 9))
+    arr_opt(K(v: 10))
+    arr_v(K(v: 11))
+    lv(K(v: 12))
+    lv_arr(K(v: 13))
+    lv_box(K(v: 14))
+    lv_hnd(K(v: 15))
+    lv_lv(K(v: 16))
+    lv_lv_lv(K(v: 17))
+    lv_list(K(v: 18))
+    lv_map(K(v: 19))
+    lv_opt(K(v: 20))
+    lv_v(K(v: 21))
+    list(K(v: 22))
+    list_arr(K(v: 23))
+    list_arr_arr(K(v: 24))
+    list_arr_map(K(v: 25))
+    list_box(K(v: 26))
+    list_box_opt(K(v: 27))
+    list_box_v(K(v: 28))
+    list_hnd(K(v: 29))
+    list_lv(K(v: 30))
+    list_list(K(v: 31))
+    list_map(K(v: 32))
+    list_map_hnd(K(v: 33))
+    list_opt(K(v: 34))
+    list_opt_lv(K(v: 35))
+    list_v(K(v: 36))
+    map(K(v: 37))
+    map_arr(K(v: 38))
+    map_arr_map(K(v: 39))
+    map_box(K(v: 40))
+    map_box_lv(K(v: 41))
+    map_hnd(K(v: 42))
+    map_lv(K(v: 43))
+    map_list(K(v: 44))
+    map_list_box(K(v: 45))
+    map_map(K(v: 46))
+    map_map_hnd(K(v: 47))
+    map_map_opt(K(v: 48))
+    map_opt(K(v: 49))
+    map_opt_lv(K(v: 50))
+    map_v(K(v: 51))
+    opt(K(v: 52))
+    opt_arr_map(K(v: 53))
+    opt_lv(K(v: 54))
+    opt_list(K(v: 55))
+    opt_list_box(K(v: 56))
+    opt_map(K(v: 57))
+    opt_map_hnd(K(v: 58))
+    opt_map_opt(K(v: 59))
+    opt_v(K(v: 60))
+    v(K(v: 61))
+    v_arr(K(v: 62))
+    v_arr_opt(K(v: 63))
+    v_box(K(v: 64))
+    v_box_arr(K(v: 65))
+    v_hnd(K(v: 66))
+    v_lv(K(v: 67))
+    v_lv_box(K(v: 68))
+    v_lv_list(K(v: 69))
+    v_lv_opt(K(v: 70))
+    v_list(K(v: 71))
+    v_list_lv(K(v: 72))
+    v_list_map(K(v: 73))
+    v_map(K(v: 74))
+    v_opt(K(v: 75))
+    v_opt_v(K(v: 76))
+    v_v(K(v: 77))
