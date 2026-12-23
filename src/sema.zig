@@ -19449,14 +19449,16 @@ pub fn moveSource(ctx: *const SemContext, e: Sexp) MoveSource {
 
 /// Whether the element a `for` binds views a slot of the List it walks
 /// in place, a List of values that move: `for x in ?v`, or a bare
-/// `for x in v`, over a `List[String]`. The List owns what the slot holds,
+/// `for x in v`, over a `List[String]`, or one in a value the loop holds
+/// (`for x in mk().xs`). The List owns what the slot holds,
 /// so the element is never moved, dropped, cloned, or stored. Decided
 /// here, once: the type checker marks the element (`slot_view`), and the
 /// ownership checker walks it as a loop view.
 pub fn forViewsSlot(ctx: *const SemContext, node: Sexp) bool {
-    if (ir.For.mode(node).tag != .read and ctx.headerOf(node) == null) return false;
+    const how = ctx.headerOf(node);
+    if (ir.For.mode(node).tag != .read and how == null) return false;
     const source = ir.For.source(node);
-    if (handsOver(ctx, source).kind != .place) return false;
+    if (how != .held and handsOver(ctx, source).kind != .place) return false;
     const ty = ctx.typeOf(source) orelse return false;
     const elem = listElem(ctx, loopWalks(ctx, ty)) orelse return false;
     return moves(ctx, elem) == .yes;

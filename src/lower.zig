@@ -1917,9 +1917,9 @@ const Lowerer = struct {
         // Each header that makes temporaries ends them in a region of its
         // own: a range's two ends, or the source.
         const range = source.isKind(.@"..");
-        // What the loop binds, unless it takes its source or walks a slice
-        // of it, may be a copy.
-        if (!range and !rig.isRangeIndex(source) and ir.For.mode(loop).tag != .move and ctx.headerOf(loop) != .taken) {
+        // What the loop binds, unless it takes its source, a List or an
+        // array made there included, or walks a slice of it, may be a copy.
+        if (!range and !rig.isRangeIndex(source) and ir.For.mode(loop).tag != .move and ctx.headerOf(loop) != .taken and !forConsumes(ctx, loop)) {
             if (typeOf(ctx, source)) |t| if (loopElem(ctx, t)) |e| {
                 try l.headerCopy(loop, source, try boundOf(ctx, ir.For.@"var"(loop), e, ir.For.mode(loop).tag == .write));
             } else try l.headerCopy(loop, source, null);

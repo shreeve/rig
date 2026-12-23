@@ -2430,11 +2430,10 @@ A function type takes several results as a function does: `?fun(Int) ->
 (Int, Int)`. Named results, a `for` that binds several results a step,
 and several results nested in a type argument are not Rig's.
 
-At most one result is a write view in this first version, a limit of
-its own rather than a rule of the ownership model: two write views of
-different arguments are disjoint, and will be allowed.
+A call may return at most one write view, even when the views would
+refer to different arguments.
 
-```rig pending
+```rig reject
 fun both(a: !Int, b: !Int) -> (!Int, !Int)
   return a, b
 
@@ -2447,8 +2446,8 @@ sub main()
   print(x, y)
 ```
 
-```output
-11 22
+```error
+at most one of a function's results is a write view
 ```
 
 ### Function markers
@@ -7432,10 +7431,12 @@ sub main()
 6
 ```
 
-`for source`, with no variable, is `for _ in source` and nothing else:
-the same sources, sigils, checks and lowering, with no binding. The
-parser takes `for NAME in` and `for NAME, NAME in` as the binding form
-and anything else as the bare one. `it` is not special.
+`for 0..8` repeats its body 8 times: a range written there needs no
+variable, in parentheses too. Any other loop names its variable, or
+writes `_`: `for _ in xs` runs the body once per item and binds nothing,
+with the sources, sigils, and checks of `for x in xs`. `for xs`,
+`for !it`, and `for (0..8).reverse()` are errors, whose fix writes the
+`_ in`. `it` is not special.
 
 ```rig
 sub find(xs: ?[4]Int, target: Int)
@@ -7553,13 +7554,52 @@ does. A branching value that may be a name's (`a if c else b`) is a
 value, never a place, so walking it in place would make a view of it,
 which is rejected ([§7](#views)): put the sigil on each branch,
 `for e in ?a if c else ?b`.
-A List whose elements move (a `List[String]`, a List of
-owners) is walked only where it outlives the loop's header: where a
-name holds it, a field or element of one, or a view of places alone
-reaches it (CORE §9), as a view a call returns does
-(`for x in first(?ls)` walks `ls[0]`). A List a call makes, a part of a
-value made there (`mk().items`), and a List a view of a value made
-there reaches (`first(?mk())`) are bound to a name first:
+A List whose elements move (a `List[String]`, a List of owners) is
+walked in place where it outlives the loop's header: where a name holds
+it, a field or element of one, where a view of places alone reaches it
+(CORE §9), as a view a call returns does (`for x in first(?ls)` walks
+`ls[0]`), or where the loop holds the value it is a part of
+(`mk().items`), written with no sigil. Each name then views its element,
+or copies it where a plain use copies.
+A List a call makes (`names()`) is consumed, whatever its elements, a
+type parameter's included: each name owns its element. It may move it on
+(`<x`) and, where the element is an owner, change it in place
+(`x.n = 9`), though no loop name is assigned anew. What it still has is
+dropped at the end of its turn; `break`, `return`, and an error drop the
+rest. A List a view of a value made there reaches (`first(?mk())`) is
+bound to a name first:
+
+```rig
+obj H
+  items: List[String]
+
+fun names() -> List[String]
+  v: List[String] = List()
+  !v.push(String("ada"))
+  !v.push(String("grace"))
+  v
+
+fun mk() -> H
+  H(items: names())
+
+sub main()
+  kept: List[String] = List()
+  for i, x in names()
+    !x.append("!")
+    print(i, x)
+    !kept.push(<x)
+  for t in mk().items
+    print(t.len)
+  print(kept)
+```
+
+```output
+0 ada!
+1 grace!
+3
+5
+["ada!", "grace!"]
+```
 
 ```rig reject
 obj H
@@ -7568,18 +7608,21 @@ obj H
 fun mk() -> H
   H(items: List())
 
+fun first(h: ?H) -> ?List[String]
+  ?h.items
+
 sub main()
   a: List[Int] = List()
   b: List[Int] = List()
   for e in ?(a if a.len > 0 else b)
     print(e)
-  for t in mk().items
+  for t in first(?mk())
     print(t)
 ```
 
 ```error
 cannot make a view of `a if a.len > 0 else b`: it may be `a`, a value a name holds, which a view of the branching value would copy; put the sigil on each branch: `?a if a.len > 0 else ?b`
-a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in ?t1.items`
+a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `mk()` to a name first: `t1 = mk()`, then `for t in first(?t1)`
 ```
 
 An iterator is a value whose type declares `next(!@) -> T?`. A
@@ -7761,9 +7804,15 @@ its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
-directly. A type's own method of the same name is called instead; where
-an addition or an API's default gives the name, the call is an error
-([APIs](#apis)).
+directly. A type's own method of the same name, or its own field that
+holds a function, is called instead, also where more of a chain follows:
+`(!it).take(1).sum()` calls the `take` that `it`'s type declares, and sums
+what it gives. A field that holds anything else leaves the chain's word.
+In a function over `[I: Iter]`, only what `Iter` says of `I` is known, so
+`(!it).take(1)` there is the chain's word for every `I`, one with a
+`take` of its own too.
+Where an addition or an API's default gives the name, the call is an
+error ([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|
@@ -10021,6 +10070,8 @@ the checker tracks where every one came from.
   a value a call may have stored a view into (its self passed as a
   write view, and what its `!` arguments and other write views lead to):
   a view of each argument the call keeps, as above.
+- A signature that keeps more is a breaking change too: adding a
+  parameter to `keeps` or `from`, or removing a `from`.
 - A view may not outlive the value it views: not past the end of
   its block, not through `break`, and not out of the function.
 
@@ -10811,6 +10862,14 @@ because the fields are released after the body returns.
 `drop` bodies are only for non-generic objects; enums and generic
 objects get structural glue only.
 
+Giving a type a `drop` body is a breaking change:
+
+- its fields can no longer be taken;
+- neither it nor a type that holds it can be copied or cloned;
+- neither has the built-in `==` any more;
+- a value it views must be declared before it, unless the viewed value
+  has nothing to drop.
+
 A method named `drop` that takes only self, in a type or an API, is an
 error: a `drop` body is written `drop(!@)`, with no `sub` or `fun`.
 
@@ -10924,6 +10983,7 @@ view of it is in use, and a marked call through a read view is
 rejected. The view begins before the call's arguments are evaluated
 and lasts as long as it is used: for the call, for the life of a task
 that holds self, or until a select returns; an actor's call keeps none.
+No call gives a write view of the value a cell holds.
 Each kind of handle, accepted and rejected:
 
 **`*Cell[T]`.** Two marked calls of one Cell may nest; a write to the
