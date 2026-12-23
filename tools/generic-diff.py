@@ -21,7 +21,9 @@ parameter written as an instance that holds a read view (INSTANCES):
 `?String` where `T` copies (a `Copy` bound) and stands alone, else an
 object holding one, copying as `T` does: so a view or an optional of
 `T` the declaration writes (`?T`, `!T`, `T?`) means one of a value that
-holds a view, never `??String`. `Int` for an `Owned` bound, an error
+holds a view, never `??String`. Where a bound asks for more than they
+give (`T: Shape`), an object of the file that provides that API and
+holds a read view (`providers`). `Int` for an `Owned` bound, an error
 set of its own for an `Int!E`. Value parameters (`n: Int`) are kept.
 Both are checked, each with a canary, a use after drop the ownership
 checker always refuses, which shows it ran (a program with a type error
@@ -48,8 +50,9 @@ refused there: the default is left to each call. Errors no view decides are left
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
-flag, a stale line, fewer programs judged than --floor, or more with
-no instance that type-checks than --most-untyped. --self-test checks
+flag, a stale line, fewer programs judged than --floor, or more
+declarations with no instance that type-checks than --most-untyped; -v
+names each declaration left out. --self-test checks
 when a wrapper's errors excuse a copy's (SELF_TESTS) and exits.
 """
 import concurrent.futures as cf
@@ -120,10 +123,23 @@ def split_top(s):
     return [p.strip() for p in out if p.strip()]
 
 
-def concrete(lines, start, plan):
+def providers(lines):
+    """API: the first plain object of the file that names it and has a
+    field that is a read view: the instance of a parameter it bounds."""
+    out = {}
+    for i, line in enumerate(lines):
+        m = OBJ_OF.match(line)
+        if m and any(VIEW_FIELD.match(x) for x in lines[i + 1:block(lines, i)]):
+            for api in m.group(2).split("+"):
+                out.setdefault(api.strip(), m.group(1))
+    return out
+
+
+def concrete(lines, start, plan, given={}):
     """The copy of the generic declaration at lines[start], each type
-    parameter written as `plan` gives it (INSTANCES), its value
-    parameters (`n: Int`) kept; None for a parameter it cannot read."""
+    parameter written as `given` gives for an API that bounds it, else
+    as `plan` does (INSTANCES), its value parameters (`n: Int`) kept;
+    None for a parameter it cannot read."""
     head = lines[start]
     m = DECL.match(head)
     name = m.group(3)
@@ -153,7 +169,10 @@ def concrete(lines, start, plan):
             continue
         held = bool(re.search(r"[?!*]%s\b|\b%s\?" % (pname, pname), text))
         copies = bool(re.search(r"\bCopy\b", bounds))
-        subst[pname] = "Int" if re.search(r"\bOwned\b", bounds) else plan[(copies, held)]
+        api = next((b.strip() for b in bounds.split("+") if b.strip() in given), None)
+        # An API built on `Owned` gives it (`api Job: Owned`).
+        owned = {"Owned"} | {a.group(1) for a in map(API.match, lines) if a and re.search(r"\bOwned\b", a.group(2) or "")}
+        subst[pname] = "Int" if any(b.strip() in owned for b in bounds.split("+")) else given[api] if api else plan[(copies, held)]
     copy_name = name + "__S"
     brackets = "[%s]" % ", ".join(kept) if kept else ""
     body = [head[:m.start(3)] + copy_name + brackets + head[close_at:]] + lines[start + 1:end]
@@ -192,6 +211,7 @@ HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
 
 API = re.compile(r"^(?:pub )?api (\w+)(?:\s*:\s*(.+))?$")
 OBJ_OF = re.compile(r"^(?:pub )?obj (\w+): (.+)$")
+VIEW_FIELD = re.compile(r"^  (?:pub )?\w+: \?\w")
 MEMBER = re.compile(r"^  ((?:pub |inline )*(?:sub|fun) )(\w+)\((.*)$")
 RETURNS = re.compile(r"->\s*(.+?)(?:\s+from\b.*)?$")
 
@@ -321,8 +341,8 @@ def wrapper(head, callee, new_name, inst=None, moves=()):
             break
     params, args, recv = [], [], None
     for p in split_top(head[i + 1:j]):
-        if p in ("@", "!@") and inst:
-            recv = p[:-1]
+        if p in ("@", "?@", "!@") and inst:
+            recv = p[:-1].strip("?")
             params.append("o: %s%s" % ("!" if recv else "?", inst))
             continue
         pname, _, ty = p.partition(":")
@@ -331,13 +351,15 @@ def wrapper(head, callee, new_name, inst=None, moves=()):
             return None
         params.append(p)
         args.append(("!" if ty.startswith("!") else "<" if pname in moves else "") + pname)
-    if inst and recv is None:
-        return None
     rest = head[j + 1:]
+    if inst:
+        params = [re.sub(r"\bSelf\b", inst, p) for p in params]
+        rest = re.sub(r"\bSelf\b", inst, rest)
     call = callee + "(" + ", ".join(args) + ")"
     if inst:
         rest = re.sub(r"\b\w+__S\b", inst, rest).replace("@", "o")
-        call = recv + "o." + call
+        # A method with no self is called through the type.
+        call = (inst if recv is None else recv + "o") + "." + call
     if rest.startswith("!"):
         call += "!"
     return [m.group(1) + new_name + "(" + ", ".join(params) + ")" + rest, "  " + call]
@@ -401,12 +423,13 @@ SKIPS = (
 )
 
 
-def judge(rig, path, case, base):
+def judge(rig, path, case, base, tried):
     """(verdict, details) of the file `path`, of the program whose
     directory is `case` (or the file alone): flag, accepted (as its
     copies), deferred (a copy's error said at each call), refused (as
     written), or a skip (SKIPS) with why. It is judged in a copy of the
-    program under `base`."""
+    program under `base`. `tried` gets each declaration with type
+    parameters: its name, and "judged" or the skip that left it out."""
     text = open(path).read()
     w = os.path.join(base, "w")
     if case:
@@ -429,22 +452,44 @@ def judge(rig, path, case, base):
     if not any(DECL.match(line) for line in lines):
         return ("flag", held) if held else (("refused" if refused else "accepted"), [])
     why = []
-    for k, plan in enumerate(INSTANCES):
-        copies = [c for c in (concrete(lines, i, plan) for i, line in enumerate(lines) if DECL.match(line)) if c]
-        if not copies:
-            return "params", []
-        out = lines + [""]
-        ranges = []
-        for c in copies:
-            ranges.append((len(out) + 1, len(out) + len(c["body"])))
-            out += c["body"] + [""]
-        cerrs, all_errs = checked(rig, ws, out, TAIL)
-        if cerrs is None:
-            why.append("instance %d: %s" % (k + 1, "; ".join("%d: %s" % e for e in all_errs[:1])))
-            owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
-            continue
-        v, flagged = verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL)
-        return ("flag", sorted(flagged + held)) if held else (v, flagged)
+    given = providers(lines)
+    owned = False
+    plans = [(p, {}) for p in INSTANCES] + ([(INSTANCES[0], given)] if given else [])
+    decls = [i for i, line in enumerate(lines) if DECL.match(line)]
+    names = {i: "%s:%d" % (DECL.match(lines[i]).group(3), i + 1) for i in decls}
+    tried.update((n, "instance") for n in names.values())
+    # Where no plan types every copy, each declaration is judged alone.
+    found = []
+    for at in [decls] + ([[i] for i in decls] if len(decls) > 1 else []):
+        for k, (plan, own) in enumerate(plans):
+            read = [(i, concrete(lines, i, plan, own)) for i in at]
+            copies = [c for _, c in read if c]
+            if not copies:
+                tried.update((names[i], "params") for i in at)
+                if at is decls:
+                    return "params", []
+                break
+            out = lines + [""]
+            ranges = []
+            for c in copies:
+                ranges.append((len(out) + 1, len(out) + len(c["body"])))
+                out += c["body"] + [""]
+            cerrs, all_errs = checked(rig, ws, out, TAIL)
+            if cerrs is None:
+                if at is decls:
+                    why.append("instance %d: %s" % (k + 1, "; ".join("%d: %s" % e for e in all_errs[:1])))
+                    owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
+                continue
+            found.append(verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL))
+            tried.update((names[i], "judged" if c else "params") for i, c in read)
+            break
+        if at is decls and found:
+            break
+    if found:
+        flagged = sorted(held + [f for v, fl in found if v == "flag" for f in fl])
+        if flagged:
+            return "flag", flagged
+        return next((v for v in ("deferred", "refused") if any(v == f[0] for f in found)), "accepted"), []
     if held:
         return "flag", held
     # A type argument the program's own use bounds to hold no view
@@ -673,7 +718,17 @@ def main():
     seen = set()
     with tempfile.TemporaryDirectory(prefix="generic-diff-") as tmp:
         with cf.ThreadPoolExecutor(jobs) as pool:
-            results = list(pool.map(lambda k: (progs[k][0], judge(rig, progs[k][1], progs[k][2], os.path.join(tmp, str(k)))), range(len(progs))))
+            tried = [{} for _ in progs]
+            results = list(pool.map(lambda k: (progs[k][0], judge(rig, progs[k][1], progs[k][2], os.path.join(tmp, str(k)), tried[k])), range(len(progs))))
+    # Each declaration counts by itself: a file is judged where one is.
+    decls = {"judged": 0, "params": 0, "instance": 0}
+    for (label, _), t in zip(results, tried):
+        for why in t.values():
+            decls[why] += 1
+        if verbose:
+            for name, why in t.items():
+                if why != "judged":
+                    print("left out %s %s: %s" % (label, name, dict(SKIPS)[why]))
     for label, (verdict, flagged) in results:
         if verdict != "flag":
             tally[verdict] += 1
@@ -700,12 +755,13 @@ def main():
     print("generic-diff: %d programs: %d judged (%d flagged, %d known, %d accepted, %d left to each call, %d refused as written); skipped: %s" % (
         len(progs), judged, tally["flag"], tally["known"], tally["accepted"], tally["deferred"], tally["refused"],
         ", ".join("%d %s" % (tally[k], why) for k, why in SKIPS)))
+    print("generic-diff: %d declarations: %d judged; left out: %d no parameter the copy can write, %d no instance type-checks" % (sum(decls.values()), decls["judged"], decls["params"], decls["instance"]))
     low = judged < floor
     if low:
         print("generic-diff: %d programs judged, fewer than the floor, %d" % (judged, floor))
-    untyped = most_instance is not None and tally["instance"] > most_instance
+    untyped = most_instance is not None and decls["instance"] > most_instance
     if untyped:
-        print("generic-diff: %d programs with no instance that type-checks, more than %d" % (tally["instance"], most_instance))
+        print("generic-diff: %d declarations with no instance that type-checks, more than %d" % (decls["instance"], most_instance))
     sys.exit(1 if unexplained or stale or low or untyped else 0)
 
 

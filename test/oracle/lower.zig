@@ -4785,6 +4785,17 @@ const Lowerer = struct {
                 // A variant's constructor, or a function of the type.
                 const ft: ?sema.Type = if (self.ctx.typeOf(callee)) |t| self.ctx.types.get(t) else null;
                 if (ft != null and ft.? == .function) {
+                    // A built-in's method called through its type, self
+                    // its first argument (`Cell[T].set(!c, v)`), stores
+                    // where `!c.set(v)` does.
+                    const own = if (self.ctx.callTargetOf(e)) |t| t == .function else false;
+                    const ps = ft.?.function.params;
+                    if (!own and ps.len > 0 and self.sharedHome(ps[0])) {
+                        cell_store = true;
+                        const st = try self.a.alloc(bool, ps.len);
+                        for (st, 0..) |*x, i| x.* = i > 0;
+                        stored = st;
+                    }
                     shapes = try self.shapesOf(self.ctx, ft.?.function.params);
                     // A generic function's callee has its instance's
                     // signature; only a plain one says what it was declared.
@@ -4798,15 +4809,14 @@ const Lowerer = struct {
                 const recv_mode, const fn_params = try self.method(e, callee);
                 const recv_obj = if (obj.isKind(.read) or obj.isKind(.write) or obj.isKind(.move)) ir.get(obj, .operand) else obj;
                 const recv_ty = try self.typeOf(recv_obj);
-                cell_store = self.isCell(recv_ty);
+                // What a channel is sent, it holds until a task takes it:
+                // a channel is a shared home (SPEC "Channels").
+                cell_store = self.sharedHome(recv_ty);
                 // A method called through an actor's handle is a message
                 // (SPEC "Actors"): its `!` puts a read loan on the actor, as
                 // any value that changes by a marked call (`putsReadLoan`),
                 // and as a task it keeps none of the handle.
                 actor_call = sema.actorOfHandle(self.ctx, recv_ty) != null;
-                // What a channel is sent, it holds until a task takes it:
-                // a channel is a shared home (SPEC "Channels").
-                if (sema.chanOfHandle(self.ctx, recv_ty) != null) cell_store = true;
                 if (fn_params) |fp| {
                     try self.entryViews(callee, recv_ty, fp);
                     shapes = try self.shapesOf(fp.ctx, if (fp.ctx == self.ctx) try self.instParams(recv_ty, fp.params) else fp.params);
@@ -6209,6 +6219,12 @@ const Lowerer = struct {
             .parameterized_nominal => |pn| pn.sym == self.ctx.builtins.cell or pn.sym == self.ctx.builtins.signal,
             else => false,
         };
+    }
+
+    /// Whether what a built-in's method stores in a value of `ty` stays
+    /// where every handle reaches it: a Cell's, a Signal's, a channel's.
+    fn sharedHome(self: *Lowerer, ty: TypeId) bool {
+        return self.isCell(ty) or sema.chanOfHandle(self.ctx, ty) != null;
     }
 
     const MethodParams = struct {

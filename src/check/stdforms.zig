@@ -2864,6 +2864,7 @@ pub fn iterNextCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, tv:
     if (sema.unwrapViews(self.ctx, obj_ty) != tv) return CallCheck.badCall(self, args, pos, "a method on a `{s}` is called on a `{s}` or a view of one, and `{s}` is a `{s}`", .{ tname, tname, CallCheck.sourceText(self, CompatCheck.stripSigil(obj)), try self.tyName(obj_ty) });
     const item = try self.ctx.intern(.{ .type_var = self.ctx.ref(try sema.assocParam(self.ctx, param, .iter, "Item")) });
     const returns = try self.ctx.intern(.{ .optional = item });
+    if (self.tentative == 0) _ = try self.ctx.recordBodyReach(.{ .fun = .{ .module = 0, .pos = 0 }, .in = bodyRef(self), .params = &.{}, .args = &.{}, .recv = tv, .method = "next", .site = pos, .own = true });
     _ = try noteMethod(self, callee, .write, returns);
     const misplaced_sigil = try ViewCheck.checkSelfSigil(self, obj, .write, returns, "next");
     if (!misplaced_sigil) {

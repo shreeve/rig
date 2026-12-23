@@ -3978,7 +3978,10 @@ pub const no_body: u32 = std.math.maxInt(u32);
 /// (`GenericRequirement.body`). One over a body's parameters is in
 /// `generic_reaches`, which each instance of the body (`in`, a method;
 /// null for a function) makes concrete. With `erase`, it stands for
-/// every method `recv` gives `erase`, reached when `recv` is known.
+/// every method `recv` gives `erase`, reached when `recv` is known; with
+/// `own`, for the method `method` that `recv` declares, which a body
+/// calls through a built-in API that a type provides by declaring it
+/// (`Iter`'s `next`), as no witness names it.
 pub const BodyReach = struct {
     fun: FnRef,
     in: ?FnRef = null,
@@ -3990,6 +3993,7 @@ pub const BodyReach = struct {
     site: u32,
     via: ?InstanceRoot = null,
     erase: ?ApiRef = null,
+    own: bool = false,
     /// Where the call that names it starts, for a call; null for one
     /// reached through an API (`implReach`) or by erasing.
     call: ?u32 = null,
@@ -8474,10 +8478,20 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
     for (entries.items) |e| {
         var r = e.home.generic_reaches.items[e.index];
         if (r.in) |in| {
-            const b = item.body orelse continue;
-            if (b.module != in.module or b.pos != in.pos) continue;
+            if (item.body) |b| {
+                if (b.module != in.module or b.pos != in.pos) continue;
+            } else if (item.of_type) continue;
         }
         r.recv = try substituteType(ctx, r.recv, item.subst);
+        if (r.own) {
+            if (containsPoison(ctx, r.recv) or ctx.types.get(r.recv) == .type_var) continue;
+            const m = (try typeMethod(ctx, r.recv, r.method)) orelse continue;
+            if (m.subst.params.len == 0 or m.owner.decl_pos == builtin_decl_pos or m.field.decl_pos >= imported_decl_pos) continue;
+            r.fun = .{ .module = m.module orelse ctx.module_id, .pos = m.field.decl_pos };
+            r.params = m.subst.params;
+            r.args = m.subst.args;
+            r.own = false;
+        }
         const args = try ctx.arena.allocator().alloc(TypeId, r.args.len);
         for (r.args, args) |a, *out| out.* = try substituteType(ctx, a, item.subst);
         // Over type parameters, a method a body reaches is followed into
