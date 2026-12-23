@@ -718,20 +718,35 @@ they are safe. Each of these ran clean on 0.7.8:
 The last is refused only at a `T` that can hold a view; with its types
 written out it always was.
 
-**A default that no code calls is checked too,** for each type that takes it.
-Where an API's default makes a `Table[Item, 10]` and the type's `Item` has no
-default value, or a `*Frozen` value that the type may not freeze, a call of
-another default is now an error, "`GivesH.ok` instantiates `Table[H, 10]`".
-Make the uncalled default a generic function, `sub table[G: Gives](g: !G)`,
-which is checked only where it is called.
+**Some safe generic methods are refused,** in `add List[T]: Go` and in an API's
+default. The check is too strict there, and we plan to fix it in 0.7.10. The
+same method on the object itself is accepted.
 
-**What a generic body needs of its type is asked in every way to reach it.**
-A call through an API object, `g: !{Gives} = !xs`, of a method that
-`add List[T]: Gives` adds is an error now where the call on the value itself,
-`!xs.give()`, always was. A default of an API is asked the same of its `Self`
-and its associated types. The error names the type and the line in the body.
-Use the generic at a type that fits, or state the need as a bound, `T: Num` or
-`T: Owned`, so that the error comes where the type is given.
+| Refused in 0.7.9 | Write |
+|---|---|
+| in `add List[T]: Go`, `fun go[I: Iter](!@, u: !I)` that holds an item of `u` while it takes the next, `y = (!u).next()` and then `(!u).next()`: "cannot change `u` while a read view of it is still in use" | `[I: Iter, I.Item: Owned]`, in the API and in the method, where the items hold no view. For any items, put the body in a generic function, `fun two[I: Iter](u: !I)`, and call it, `two(!u)` |
+| the same in an API's default | the body in a generic function, or the method on the object itself. The bound does not help here |
+| a default with a type parameter of its own, `fun go[U](?@, u: U)`, that copies `Self`, `x = +@`, and lets a call keep a view in `x` | `Owned` among the APIs that the API builds on, `api Go: Keeps + Clone + Owned`, where the types hold no view |
+
+**A default that no code calls** can still refuse a type. That is so where it
+makes a `Table[Item, 10]` or `Table[Self, 10]` and the type in it has no default
+value: "`GivesH.ok` instantiates `Table[H, 10]`". Make that default a generic
+function, `sub table[G: Gives](g: !G)`, which is checked only where it is
+called. An API object, `g: ?{Gives} = ?x`, holds all the methods of its API, so
+it is refused where any of them cannot work at the type of `x`. Call the methods
+on `x` itself.
+
+**A method of an addition or a default is asked what its body needs of its
+type** where it is called directly, through a bound, through an API object, and
+through a function value or a closure. A call through an API object,
+`g: !{Gives} = !xs`, of a method that `add List[T]: Gives` adds is an error now
+where the call on the value itself, `!xs.give()`, always was. A default of an
+API is asked the same of its `Self` and its associated types. The error names
+the type and the line in the body. Use the generic at a type that fits, or
+state the need as a bound, so that the error comes where the type is given:
+`T: Num` where the body makes values from bytes, and `T: Owned` where a `T` may
+hold no view. `Owned` does not cover every need: a `*Cell[Int]` is `Owned`, and
+yet it cannot be frozen, since what it holds changes.
 
 ## A method has its API's bounds on an associated type (0.7.9)
 

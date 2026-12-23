@@ -40,9 +40,9 @@ previous agents' private notes: what was decided is in this repository.
 - **0.7.9 holds** ([CHANGELOG](CHANGELOG.md)) memory-safety fixes only: a
   generic body is checked again at each instance whose types matter to it,
   a call is checked the same however it is written, a closure stores no
-  view of what it captures in it, C data needs `raw`, what a generic body
-  needs of its type is asked in every way to reach it, and a method has its
-  API's bounds on an associated type
+  view of what it captures in it, C data needs `raw`, what a generic
+  body needs of its type is asked of additions and defaults too, and a method
+  has its API's bounds on an associated type
   ([advisory](docs/advisories/2026-12-23-generic-and-called.md)). Most of the
   holes are in every release from 0.3.0 on; five parts are regressions of
   0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8.
@@ -130,7 +130,7 @@ before every item below, with an advisory.
    expected differences for the release's Examples check, which the owner
    sees first.
 7. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
-   owner accepted, and 0.7.9 with 0.52% more again; bring the sum back
+   owner accepted, and 0.7.9 with 0.57% more again [RECHECK: R]; bring the sum back
    under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 and 12).
 8. **The release gates and the tag,** then Trig's pin.
 

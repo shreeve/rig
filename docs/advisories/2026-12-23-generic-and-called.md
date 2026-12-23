@@ -358,7 +358,8 @@ sub main()
 In a release build this prints `1 777`: the store meant for `a` changed `b`. No
 message says so, because a `Slot[n]` is always below `n`, and so the store is
 not checked. Any other build stops with "a proven check failed (compiler bug)".
-An enum made in this way can have a tag that it does not declare.
+An enum made in this way can have a tag that it does not declare, and a `Bool`
+can hold a byte that is not one of its two.
 
 **In an API's default a plain call is enough.** For some of these needs, the
 compiler did not ask them of the default's `Self`, or of an associated type:
@@ -433,10 +434,10 @@ text is freed twice.
 | 5. A method of a generic enum | 0.3.0 through 0.7.8 |
 | 6. C data without `raw` | 0.3.0 through 0.7.8 |
 | 6. A view of C data that leaves its `raw` block | 0.3.0 and 0.7.8, the two releases tested; assume that every release between them does too |
-| 7. A method of an addition, called through an API object: a frozen value that holds a view | [RECHECK: tags] 0.3.0 through 0.7.8 |
-| 7. The same: values made from bytes | [RECHECK: tags] 0.3.0 through 0.7.8 |
-| 7. An API's default that makes values from bytes, called in any way | [RECHECK: tags] 0.3.0 through 0.7.8 |
-| 8. A method that asks more of an associated type than its API | [RECHECK: tags] 0.3.0 through 0.7.8 |
+| 7. A method of an addition, called through an API object: a frozen value that holds a view | 0.3.0 through 0.7.8 |
+| 7. The same: values made from bytes | 0.3.0 through 0.7.8 |
+| 7. An API's default that makes values from bytes, called in any way | 0.3.0 through 0.7.8 |
+| 8. A method that asks more of an associated type than its API | 0.3.0 through 0.7.8 |
 
 Some of the programs did not compile on an early release for another reason,
 such as a method it did not have yet. Those were written again in that
@@ -491,15 +492,15 @@ show that they were safe before, only that 0.7.9 accepts them as they are.
    and for an API whose method has a body. In those bodies, look for
    `extend_from_bytes` and `*Frozen(`, also in the generic functions they call.
    Then look at each type that provides the API: can it hold a view, a `Slot`,
-   or an enum?
+   a `Bool`, or an enum?
 8. Look for a method with a bound on an associated type, `U.Item: Copy`, and
    compare it with the method that its API declares.
 
 ## What to do
 
-Upgrade to 0.7.9. The compiler then rejects every program shown here
-[RECHECK: B, parts 7 and 8]. For a generic body, the error names the type
-argument and the line in the body.
+Upgrade to 0.7.9. The compiler then rejects every program shown here. For a
+generic body, the error names the type argument and the line in the body.
+[RECHECK: B, final SHA]
 
 Until then:
 
@@ -570,9 +571,10 @@ fun next_index() -> I32
 
 By checking each generic body against the same body with its types written out,
 and by reading how the compiler checks a call. Parts 7 and 8 came last, from
-asking of each rule in which ways of reaching a body the compiler asks it. 0.7.9 refuses every program
-above [RECHECK: B], and all 3,170 unsafe programs of a set of 3,748, most of them generated.
-That is evidence for those programs, and no proof that no other is accepted.
+asking of each rule in which ways of reaching a body the compiler asks it.
+0.7.9 refuses every program above, and all 3,170 unsafe programs of a set of
+3,748, most of them generated. That is evidence for those programs, and no
+proof that no other is accepted. [RECHECK: B, final SHA]
 
 The rule 0.7.9 uses for generic bodies is proved in Lean, for a small model of
 the language. The proof says that the rule is right in that model. It does not
