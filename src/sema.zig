@@ -16361,6 +16361,10 @@ const TargetWalk = struct {
             } else if (!self.by_name) {
                 self.out.any = true;
             },
+            // An object, enum, or error a read view copies is plain data,
+            // which holds no view; asking which are would nest as deep as
+            // the objects do.
+            .nominal => {},
             else => if (copiedByReadView(ctx, node.ty)) try self.visit(node),
         }
     }
