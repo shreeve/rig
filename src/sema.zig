@@ -13325,7 +13325,7 @@ pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, 
     if (lack.path.len > 0) return a.print("; its field `{s}` is a `{s}`{s}", .{ lack.path, try formatType(ctx, lack.ty), unordered });
     if (lack.ty != ty) return a.print("; it holds a `{s}`{s}", .{ try formatType(ctx, lack.ty), unordered });
     if (unordered.len > 0) return unordered;
-    if (api == .Clone and holdsWriteView(ctx, ty)) return "; a write view has one holder: pass it on with `<`";
+    if (api == .Clone and holdsWriteView(ctx, ty)) return "; a write view has one holder, and `<` moves it on";
     // A type a module declares gives itself an order, or its own `==`,
     // hashing, or printing, by naming the API on its header.
     if (api == .Ord) if (nominalDecl(ctx, ty)) |decl| {

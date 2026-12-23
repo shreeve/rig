@@ -1688,9 +1688,6 @@ fail "assoc that is a write view, stored in a type", "85:7: `H[Xv]` would store 
   obj Opt[M: Mk]
     x: M.Item?
 
-  obj Sh[M: Mk]
-    x: *M.Item
-
   obj O[M: Mk]
     h: H[M]
 
@@ -1709,6 +1706,9 @@ fail "assoc that is a write view, stored in a type", "85:7: `H[Xv]` would store 
     match ?h
       .one => 1
       .no => 0
+
+  obj Sh[M: Mk]
+    x: *M.Item
 
   fun handle[M: Mk](m: !M) -> *M.Item from m
     *(!m.make())
@@ -1812,7 +1812,7 @@ test "assoc that is a write view, passed along by a generic", '''
       !i.append("..")
       print(i)
 
-fail "assoc that is a write view, cloned by a generic", "50:3: `dup[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", "51:9: `cap[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", "52:9: `own[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", errors: 3
+fail "assoc that is a write view, cloned by a generic", "50:3: `dup[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "51:9: `cap[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "52:9: `own[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
   # `+` of one gives no second write view, so it meets no `Clone`.
 
   api Mk
@@ -1901,10 +1901,16 @@ test "assoc that is an owner or a read view, cloned by a generic", '''
     v = V(s: ?s.s)
     print(twice(!v))
 
-fail "assoc that is a write view, stored in a type of another module", "39:7: `lib.H[Xv]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "20:13: `lib.H[Xw]` would store a write view: its field `x` holds `M.Item`, which is `(!String)?` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "24:7: `lib.H[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "31:7: `lib.Sh[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "34:11: `lib.Opt[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "37:13: `lib.E[lib.X]` would store a write view: its variant `one` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "37:29: `lib.handle[lib.X]` cannot use `M.Item = !String`: the generic body makes a handle `*` of a value that holds a `M.Item`, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", errors: 7
+fail "assoc that is a write view, stored in a type of another module", "45:7: `lib.H[Xv]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "26:13: `lib.H[Xw]` would store a write view: its field `x` holds `M.Item`, which is `(!String)?` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "30:7: `lib.H[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "37:7: `Sh[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "40:11: `lib.Opt[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "43:13: `lib.E[lib.X]` would store a write view: its variant `one` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "43:25: `handle[lib.X]` cannot use `M.Item = !String`: the generic body makes a handle `*` of a value that holds a `M.Item`, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", errors: 7
   # Two reads of the field would give two write views of one text (Core §5).
 
   use lib
+
+  obj Sh[M: lib.Mk]
+    x: *M.Item
+
+  fun handle[M: lib.Mk](m: !M) -> *M.Item from m
+    *(!m.make())
 
   type Hv = lib.H[Xv]
 
@@ -1932,13 +1938,13 @@ fail "assoc that is a write view, stored in a type of another module", "39:7: `l
     print(t)
     o = lib.O[lib.X](h: lib.H(x: !a.make()))
     print(o.h.x)
-    s = lib.Sh[lib.X](x: *(!a.make()))
+    s = Sh[lib.X](x: *(!a.make()))
     print(s.x)
     k = lib.K(m: <a)
     if (!k).held().x as r
       print(r)
     b = lib.X(s: String("b", 1))
-    print(lib.inside(!b), lib.handle(!b))
+    print(lib.inside(!b), handle(!b))
     v = Xv(s: String("v", 1))
     hv: Hv = Hv(x: !v.make())
     print(hv.x)
@@ -1967,9 +1973,6 @@ fail "assoc that is a write view, stored in a type of another module", "39:7: `l
     pub obj Opt[M: Mk]
       pub x: M.Item?
 
-    pub obj Sh[M: Mk]
-      pub x: *M.Item
-
     pub obj O[M: Mk]
       pub h: H[M]
 
@@ -1988,9 +1991,6 @@ fail "assoc that is a write view, stored in a type of another module", "39:7: `l
       match ?h
         .one => 1
         .no => 0
-
-    pub fun handle[M: Mk](m: !M) -> *M.Item from m
-      *(!m.make())
 
 test "assoc that is a write view, passed along by a generic of another module", '''
   a text, more
@@ -2057,7 +2057,7 @@ test "assoc that is a write view, passed along by a generic of another module", 
       pub fun next(!@) -> M.Item? from @
         !@m.make()
 
-fail "assoc that is a write view, cloned by a generic of another module", "13:7: `lib.dup[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", "14:13: `lib.cap[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", "15:13: `lib.own[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder: pass it on with `<`", errors: 3
+fail "assoc that is a write view, cloned by a generic of another module", "13:7: `lib.dup[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "14:13: `lib.cap[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "15:13: `lib.own[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
   # `+` of one gives no second write view, so it meets no `Clone`.
 
   use lib
