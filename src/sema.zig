@@ -4155,7 +4155,9 @@ pub fn plainBitOf(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!PlainBit
     if (refs.len == 0) return .{ .known = true };
     const leaves = try ctx.arena.allocator().alloc(SymbolId, refs.len);
     for (refs, leaves) |l, *out| {
-        // Another module's parameter has no bit here.
+        // Another module's parameter has no bit here. A type of an imported
+        // body that this module records is asked for its answer all the
+        // same; emit writes none of them.
         if (!ctx.owns(l)) return .unknown;
         out.* = l.sym;
     }
@@ -4174,6 +4176,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             if (!needsPlainBit(home, assoc)) continue;
             const of = home.symbols.items[assoc].assoc_of.?;
             const ty = if (containsPoison(ctx, args[i])) null else try assocType(ctx, args[i], of.api, of.name);
+            // `.unknown` is a second net: `plainBitsAgree` rejects the instance.
             try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
         }
     }
@@ -8956,6 +8959,7 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         if (reached == null and ctx.uses_plain_bits) {
             const generic = ctx.types.get(use).parameterized_nominal;
             if (!try plainBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site, try formatType(ctx, concrete))) return true;
+            // A second net: no program is known that only this rejects.
             if (!try argWitnessBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site)) return true;
         }
         const builtin = symbolAt(ctx, inst.sym).decl_pos == builtin_decl_pos;
@@ -9015,6 +9019,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
             continue;
         }
         if (ctx.typeInfo(r.recv).has_type_var or argsHaveTypeVar(ctx, args)) continue;
+        // A second net, as in `expandUses`.
         if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, try formatType(ctx, r.recv))) return;
         if (r.erase) |api| if (try guardLive(ctx, e.home, r.guard, item.subst.params, item.subst.args)) {
             if (!try witnessBitsAgree(ctx, over, r.recv, api, item.subst, item.site)) return;
