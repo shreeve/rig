@@ -1,0 +1,116 @@
+#!/bin/bash
+# `rig-oracle` over a program of two modules: a generic of one is checked at
+# the types the other gives it, written out in the program's modules read as
+# one text, whatever names both use; and an accept that rests on an instance
+# it can't write is no accept (`incomplete`), counted apart and under a
+# floor of its own (`SET.whole`).
+source "$ROOT/test/cli/_lib.sh"
+ORACLE="$ROOT/bin/rig-oracle"
+[[ -x $ORACLE ]] || fail $? "bin/rig-oracle is not built"
+
+# `keep` is right at a type whose `hold` keeps nothing, and wrong at one
+# whose `hold` keeps the view: `o` would hold a view of itself.
+cat >lib.rig <<'RIG'
+pub api Holds
+  sub hold(!@, v: ?String) keeps v
+
+pub obj Own[X: Holds]
+  pub a: X
+  pub s: String
+
+pub limit: Int = 2
+
+fun text(n: Int) -> String
+  String("a text long enough for the heap, ", n)
+
+pub sub keep[T: Holds](x: T)
+  o = Own(a: <x, s: text(limit))
+  for i in 0..limit
+    print(text(i).len)
+  !o.a.hold(?o.s)
+
+pub obj Plain: Holds
+  pub n: Int
+  pub sub hold(!@, v: ?String)
+    @n = v.len
+
+pub sub inside()
+  keep(Plain(n: 1))
+RIG
+
+# Names both modules use, each with its own meaning: `text`, `limit`.
+cat >main.rig <<'RIG'
+use lib
+
+obj View: lib.Holds
+  v: ?String = ""
+  sub hold(!@, v: ?String) keeps v
+    @v = v
+
+fun text() -> Int
+  7
+
+sub bad()
+  limit = View()
+  lib.keep(<limit)
+
+sub good()
+  lib.keep(lib.Plain(n: text()))
+
+sub main()
+  good()
+  lib.inside()
+RIG
+out=$("$ORACLE" -v main.rig 2>&1)
+expect_has "$out" "main.rig bad prod=reject ref=reject C9" "an instance of the other module's generic"
+expect_has "$out" "its instance \`keep" "the instance named"
+expect_has "$out" "main.rig good prod=accept ref=accept" "one that keeps nothing"
+expect_has "$out" "main.rig lib.inside prod=accept ref=accept" "one the other module makes"
+expect_has "$out" " 0 accepted with an instance undecided" "every instance is written"
+
+# An error in the other module leaves this one unchecked, and that one's
+# own functions are still decided whole.
+cat >lib.rig <<'RIG'
+pub fun first[T: Copy](x: T, y: T) -> T
+  _ = y
+  x
+
+pub sub both()
+  l = List([1])
+  v = ?l
+  !l.push(2)
+  print(v.len, first(1, 2))
+
+pub sub one()
+  s = String("a text")
+  print(first(?s, ?s))
+RIG
+printf 'use lib\n\nsub main()\n  lib.both()\n  lib.one()\n' >main.rig
+out=$("$ORACLE" -v main.rig 2>&1)
+expect_has "$out" "main.rig lib.both prod=reject ref=reject" "the module with an error"
+expect_has "$out" "main.rig lib.one prod=accept ref=accept" "its other function"
+expect_has "$out" " 0 accepted with an instance undecided" "nothing left open"
+
+# A generic of a std module is not written out: the function that calls it
+# is no accept, and the floor of those decided whole says so.
+cat >opaque.rig <<'RIG'
+use std.hint
+
+sub main()
+  print(hint.opaque(3))
+RIG
+out=$("$ORACLE" -v opaque.rig 2>&1)
+expect_has "$out" "opaque.rig main prod=accept ref=incomplete" "an instance of a std module's generic"
+expect_has "$out" "0 decided (0 accepted, 0 rejected), 1 accepted with an instance undecided" "the count"
+printf 'one 1\n' >floors
+out=$("$ORACLE" --set one --coverage floors opaque.rig 2>&1); rc=$?
+expect_rc $rc 0 "the floor with those accepts"
+printf 'one 1\none.whole 1\n' >floors
+out=$("$ORACLE" --set one --coverage floors opaque.rig 2>&1); rc=$?
+expect_rc $rc 1 "the floor of those decided whole"
+expect_has "$out" "FAIL coverage: 0 decided functions, below the floor of 1 for \`one.whole\`" "the floor's message"
+
+# A program that is not there is a failure, never a pass over nothing.
+out=$("$ORACLE" missing.rig 2>&1); rc=$?
+expect_rc $rc 1 "a program that can't be read"
+expect_has "$out" "FAIL missing.rig: cannot load" "its message"

@@ -36,6 +36,9 @@ const Verdict = main.Verdict;
 
 pub const Error = std.mem.Allocator.Error;
 
+/// The directory std is read from; null for the one built in.
+pub var std_dir: ?[]const u8 = null;
+
 /// A program that makes more instances than this is undecided: a generic
 /// that calls itself at a growing type stops in the front end first.
 const max_copies = 400;
@@ -82,6 +85,8 @@ pub const Answer = struct {
     /// Its verdict with every instance it reaches; null where one can't
     /// be written and no other is refused.
     verdict: ?Verdict,
+    /// Why the first instance it reaches that decides nothing is undecided.
+    why: []const u8 = "",
     /// The stricter rules (SPEC "Generic bodies") that bodies it reaches
     /// have a call for.
     stricter: Rules = .empty,
@@ -106,6 +111,9 @@ pub const Result = struct {
     written: u32 = 0,
     /// The instances that can't be written, by reason, one for each call.
     undecided: std.ArrayList([]const u8) = .empty,
+    /// Why none of the module's instances could be written: then every
+    /// function that isn't generic may reach one that is undecided.
+    unread: ?[]const u8 = null,
 };
 
 /// A body to write out: at which types, and which of the names a `from` or
@@ -183,13 +191,21 @@ const Form = struct {
 const Program = struct {
     a: std.mem.Allocator,
     io: std.Io,
+    /// The program's root, and the module whose instances are written out.
+    root: []const u8,
+    id: modules.ModuleId,
+    /// The file the copies are written after, the module's last; its text;
+    /// and where that begins in the module's.
     path: []const u8,
     base: []const u8,
+    at: u32 = 0,
     /// The module as last read, and its functions.
     graph: *modules.ModuleGraph = undefined,
     m: *const modules.Module = undefined,
     copies: std.ArrayList(Copy) = .empty,
     by_key: std.StringHashMapUnmanaged(usize) = .empty,
+    /// Why the program could not be read with its copies.
+    unread: []const u8 = "the program does not check as the oracle writes it",
     /// What each of the program's own functions reaches, by name.
     own: std.StringHashMapUnmanaged(std.ArrayList(Reach)) = .empty,
 
@@ -207,7 +223,7 @@ const Program = struct {
             const changed = try p.a.alloc(bool, p.copies.items.len);
             @memset(changed, false);
             for (p.copies.items, starts) |c, *s| {
-                s.* = @intCast(text.items.len);
+                s.* = p.at + @as(u32, @intCast(text.items.len));
                 if (c.failed != null) continue;
                 try text.append(p.a, '\n');
                 try text.appendSlice(p.a, c.form.said orelse (try write(p.a, &c.form)).?);
@@ -216,12 +232,15 @@ const Program = struct {
             const graph = try p.a.create(modules.ModuleGraph);
             graph.* = modules.ModuleGraph.init(p.a, p.io);
             graph.held = .{ .path = p.path, .text = text.items };
-            graph.loadRoot(p.path) catch return false;
+            graph.std_dir = std_dir;
+            graph.loadRoot(p.root) catch return false;
             const m = for (graph.modules.items) |*m| {
-                if (m.id == 1) break m;
+                if (m.id == p.id) break m;
             } else return false;
             p.graph = graph;
             p.m = m;
+            // The walk reads the modules of the program as now read.
+            lower.setProgram(graph.modules.items);
             // The errors of the front end's checks, which stop the module's
             // ownership check; the compiler's ownership errors are no part
             // of this.
@@ -229,7 +248,10 @@ const Program = struct {
             var again = false;
             for (diags) |d| {
                 if (d.severity != .@"error" or d.lint) continue;
-                if (d.pos < p.base.len) return false;
+                if (d.pos < p.at + p.base.len) {
+                    p.unread = try p.a.print("the program does not check as the oracle writes it: {s}", .{d.message});
+                    return false;
+                }
                 var i = starts.len;
                 while (i > 0) {
                     i -= 1;
@@ -297,6 +319,11 @@ const Program = struct {
             try w.out.append(w.p.a, .{ .pos = pos, .why = why });
         }
 
+        /// `name`, a generic declared in another module.
+        fn elsewhere(w: *Walk, name: []const u8) ![]const u8 {
+            return w.p.a.print("`{s}`, a generic of another module", .{name});
+        }
+
         /// The call `e`: the generic body it runs, at the types it gives.
         fn call(w: *Walk, e: Sexp) !void {
             const p = w.p;
@@ -309,7 +336,7 @@ const Program = struct {
                 const sym = w.ctx.symbols.items[id];
                 if (sym.kind != .function) return;
                 if (sema.isAlias(sym)) {
-                    if (subst.names.items.len > 0) try w.undecided(pos, "a generic of another module");
+                    if (subst.names.items.len > 0) try w.undecided(pos, try elsewhere(w, sym.name));
                     return;
                 }
                 const d = findBody(p.m, sym.decl_pos) orelse return;
@@ -325,7 +352,7 @@ const Program = struct {
                 .static => |s| return w.provided(pos, s.witness, s.method, &subst),
             };
             if (obj == .src) if (w.ctx.symbolOf(obj)) |id| if (w.ctx.symbols.items[id].kind == .module) {
-                if (subst.names.items.len > 0) try w.undecided(pos, "a generic of another module");
+                if (subst.names.items.len > 0) try w.undecided(pos, try elsewhere(w, try p.a.print("{s}.{s}", .{ w.ctx.symbols.items[id].name, mname })));
                 return;
             };
             // `H[K].make(x)`: the type written; `x.m()`: the value's.
@@ -354,7 +381,7 @@ const Program = struct {
                 const decl = sema.nominalDecl(w.ctx, ty) orelse return;
                 if (fieldNamed(decl.symbol().fields orelse &.{}, mname)) |f| {
                     if (decl.module_id != null) {
-                        if (!w.builtin(ty) and (subst.names.items.len > 0 or w.ctx.types.get(ty) == .parameterized_nominal)) try w.undecided(pos, "a generic of another module");
+                        if (!w.builtin(ty) and (subst.names.items.len > 0 or w.ctx.types.get(ty) == .parameterized_nominal)) try w.undecided(pos, try elsewhere(w, try w.p.a.print("{s}.{s}", .{ decl.symbol().name, mname })));
                         return;
                     }
                     const d = findBody(w.p.m, f.decl_pos) orelse return;
@@ -520,8 +547,7 @@ const Program = struct {
                 if (v.index >= own_params.len) continue;
                 const n = paramName(own_params[v.index], p.m.source) orelse continue;
                 const text = v.text orelse return w.undecided(pos, "a compile-time value the call does not write");
-                if (!plainValue(text)) return w.undecided(pos, "a compile-time value that is no number");
-                try subst.names.append(p.a, .{ .name = n, .text = text });
+                try subst.names.append(p.a, .{ .name = n, .text = if (oneWord(text)) text else try p.a.print("({s})", .{text}) });
             }
             if (outer != .nil or added) {
                 const ty = recv orelse return w.undecided(pos, "a type the call does not say");
@@ -635,6 +661,7 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
     if (own == .reject) return .{ .verdict = own };
     var seen: std.AutoHashMapUnmanaged(usize, void) = .empty;
     var decided = own == .accept;
+    var why: []const u8 = "";
     var rules: Rules = .empty;
     const Step = struct { reach: Reach, call: u32, by: ?u32 = null };
     var work: std.ArrayList(Step) = .empty;
@@ -654,18 +681,26 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
         } else break;
         const i = w.reach.copy orelse {
             decided = false;
+            if (why.len == 0) why = w.reach.why;
             continue;
         };
         if ((try seen.getOrPut(p.a, i)).found_existing) continue;
         const c = p.copies.items[i];
         if (findBody(m0, c.decl_pos)) |d| strictForms(m0, d.decl, &rules);
-        if (c.failed != null) {
+        if (c.failed) |f| {
             decided = false;
+            if (why.len == 0) why = f;
             continue;
         }
-        if (c.refused_as_declared or c.known) decided = false else switch (c.verdict) {
+        if (c.refused_as_declared or c.known) {
+            decided = false;
+            if (why.len == 0) why = if (c.known) "its written form is refused for more than the instance needs" else "its body is refused as declared";
+        } else switch (c.verdict) {
             .accept => {},
-            .unknown => decided = false,
+            .unknown => |x| {
+                decided = false;
+                if (why.len == 0) why = x;
+            },
             .reject => |f| {
                 const finding: core.Finding = .{ .rule = f.rule, .pos = w.call, .reason = try p.a.print("its instance `{s}` breaks a rule: {s}", .{ c.label, f.reason }) };
                 const by = w.by orelse return .{ .verdict = .{ .reject = finding } };
@@ -680,7 +715,7 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
         }
     }
     if (elsewhere) return .{ .verdict = .{ .unknown = "a generic body it reaches makes a refused instance" }, .stricter = rules };
-    return .{ .verdict = if (decided) .accept else null, .stricter = rules };
+    return .{ .verdict = if (decided) .accept else null, .why = why, .stricter = rules };
 }
 
 /// The place of the call `r` in the body at `decl_pos` as declared, where
@@ -823,6 +858,14 @@ fn paramName(x: Sexp, source: []const u8) ?[]const u8 {
     return null;
 }
 
+/// Whether a compile-time value's text is a name, a number, or one string,
+/// and needs no brackets around it in the body.
+fn oneWord(text: []const u8) bool {
+    if (text.len > 1 and text[0] == '"') return std.mem.findScalar(u8, text[1..], '"') == text.len - 2;
+    for (text) |c| if (!std.ascii.isAlphanumeric(c) and c != '_' and c != '.') return false;
+    return true;
+}
+
 fn plainValue(text: []const u8) bool {
     if (text.len == 0) return false;
     for (text) |c| if (!std.ascii.isDigit(c) and c != '_') return false;
@@ -836,11 +879,14 @@ const Subst = struct {
     values: std.ArrayList(struct { index: usize, text: ?[]const u8 }) = .empty,
     /// A type the source can't name is among them.
     unnamed: bool = false,
+    /// The names of a whole module instead, whose `@` stays (`joined`).
+    module: ?*const std.StringHashMapUnmanaged([]const u8) = null,
 
     /// `views`: the type may hold a view.
     const Name = struct { name: []const u8, text: []const u8, views: bool = false, plain: bool = false };
 
     fn get(s: *const Subst, name: []const u8) ?[]const u8 {
+        if (s.module) |names| return names.get(name);
         for (s.names.items) |n| if (std.mem.eql(u8, n.name, name)) return n.text;
         return null;
     }
@@ -1103,6 +1149,20 @@ fn matching(src: []const u8, i: usize) ?usize {
     return null;
 }
 
+/// Whether the word at `i` of a module's text, a `:` after it, is what its
+/// declaration names (`obj X: Api`, `add X: Api`, `limit: Int = 3`).
+fn declares(text: []const u8, i: usize) bool {
+    if (i == 0 or text[i - 1] == '\n') return true;
+    if (text[i - 1] != ' ') return false;
+    const line = (std.mem.findScalarLast(u8, text[0..i], '\n') orelse 0);
+    var words = std.mem.tokenizeAny(u8, text[line..i], " \n");
+    var last: []const u8 = "";
+    while (words.next()) |w| last = w;
+    if (std.mem.eql(u8, last, "pub")) return text[line..i].len == "\npub ".len;
+    for ([_][]const u8{ "obj", "enum", "api", "add", "type", "unique", "error" }) |w| if (std.mem.eql(u8, last, w)) return true;
+    return false;
+}
+
 /// `text` with each name of `s` replaced and `@` read as the parameter
 /// `self__`, `col` columns to the left, in a string only inside `{...}`.
 fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, out: *std.ArrayList(u8)) error{OutOfMemory}!void {
@@ -1149,7 +1209,7 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
                 try out.append(a, '"');
                 i += 1;
             }
-        } else if (c == '@') {
+        } else if (c == '@' and s.module == null) {
             try out.appendSlice(a, self_name);
             i += 1;
             if (i < text.len and (std.ascii.isAlphabetic(text[i]) or text[i] == '_')) try out.append(a, '.');
@@ -1157,9 +1217,10 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
             const from = i;
             while (i < text.len and (std.ascii.isAlphanumeric(text[i]) or text[i] == '_')) i += 1;
             const word = text[from..i];
-            // A member's name, or an argument's, is no parameter.
-            const member = from > 0 and (text[from - 1] == '.' or text[from - 1] == '@');
-            const named = i < text.len and text[i] == ':';
+            // A member's name, or an argument's, is no parameter; the end
+            // of a range (`0..n`) may be, and a module's constant.
+            const member = from > 0 and (text[from - 1] == '@' or text[from - 1] == '.' and !(from > 1 and text[from - 2] == '.'));
+            const named = i < text.len and text[i] == ':' and !(s.module != null and declares(text, from));
             const to = if (member or named) null else s.get(word);
             if (to) |t| {
                 // `S.Item`, whole.
@@ -1185,18 +1246,178 @@ fn rewrite(a: std.mem.Allocator, text: []const u8, s: *const Subst, col: usize, 
 /// NAME a generic function's or its type's.
 pub const Known = std.StringHashMapUnmanaged(void);
 
-/// The verdict of each of the root module's functions that is no generic
-/// body, with every instance it reaches; null where the program makes
-/// none, or the oracle can't read it this way.
-pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []const u8, known: *const Known, m0: *const modules.Module) !?Result {
-    if (m0.parts.len > 0 or !m0.own_ran) return null;
-    var p: Program = .{ .a = a, .io = io, .path = path, .base = m0.source };
-    if (!try p.run()) return null;
+/// A program's own modules as one text, so that an instance of one's
+/// generic at a type of another can be written: a module's text can't name
+/// what its importer declares.
+const Joined = struct {
+    text: []const u8,
+    /// Its modules, in the text's order.
+    from: []const *const modules.Module,
+};
+
+/// The suffix, before the module's number, of a declaration's name that
+/// another module uses too.
+const joined_suffix = "__m";
+
+/// `name` as its module declares it.
+fn declaredName(name: []const u8) []const u8 {
+    const k = std.mem.findLast(u8, name, joined_suffix) orelse return name;
+    const n = name[k + joined_suffix.len ..];
+    return if (plainValue(n)) name[0..k] else name;
+}
+
+/// Add each word of `text` to `words`.
+fn wordsOf(a: std.mem.Allocator, text: []const u8, words: *std.StringHashMapUnmanaged(void)) !void {
+    var i: usize = 0;
+    while (i < text.len) {
+        const from = i;
+        while (i < text.len and (std.ascii.isAlphanumeric(text[i]) or text[i] == '_')) i += 1;
+        if (i == from) i += 1 else try words.put(a, text[from..i], {});
+    }
+}
+
+/// The modules `own` in one text, the root's last: `lib.X` is `X` there,
+/// under a name of its own where another module has the word `X` too, and
+/// each `use` of a std module is written once.
+fn joined(a: std.mem.Allocator, all: []const modules.Module, own: []const *const modules.Module) !Joined {
+    var out: std.ArrayList(u8) = .empty;
+    var uses: std.StringHashMapUnmanaged(void) = .empty;
+    for (own) |m| for (m.imports.items) |imp| {
+        const target = for (all) |*x| {
+            if (x.id == imp.target) break x;
+        } else continue;
+        // The prelude is every module's, with no `use`.
+        if (!target.is_std or std.mem.startsWith(u8, imp.local_name, "__")) continue;
+        const line = try a.print("use {s} as {s}\n", .{ target.name, imp.local_name });
+        if (!(try uses.getOrPut(a, line)).found_existing) try out.appendSlice(a, line);
+    };
+    const words = try a.alloc(std.StringHashMapUnmanaged(void), own.len);
+    for (own, words) |m, *w| {
+        w.* = .empty;
+        try wordsOf(a, m.source, w);
+    }
+    // The name each module's declarations have in the text.
+    const names = try a.alloc(std.StringHashMapUnmanaged([]const u8), own.len);
+    for (own, names, 0..) |m, *ns, i| {
+        ns.* = .empty;
+        const scope = m.sema.scopes.items[sema.module_scope];
+        for (scope.symbols.items) |id| {
+            const sym = m.sema.symbols.items[id];
+            if (sema.isAlias(sym) or sym.kind == .module or sym.decl_pos >= m.source.len) continue;
+            const other = for (words, 0..) |w, j| {
+                if (j != i and w.contains(sym.name)) break true;
+            } else false;
+            const main_sub = m.id == 1 and std.mem.eql(u8, sym.name, "main");
+            try ns.put(a, sym.name, if (other and !main_sub) try a.print("{s}{s}{d}", .{ sym.name, joined_suffix, m.id }) else sym.name);
+        }
+    }
+    const from = try a.alloc(*const modules.Module, own.len);
+    for (from, 0..) |*f, k| {
+        const i = own.len - 1 - k;
+        const m = own[i];
+        f.* = m;
+        var map = try names[i].clone(a);
+        for (m.imports.items) |imp| for (own, names) |x, ns| if (x.id == imp.target) {
+            try map.put(a, imp.local_name, imp.local_name);
+            var it = ns.iterator();
+            while (it.next()) |e| try map.put(a, try a.print("{s}.{s}", .{ imp.local_name, e.key_ptr.* }), e.value_ptr.*);
+        };
+        var text: std.ArrayList(u8) = .empty;
+        var lines = std.mem.splitScalar(u8, m.source, '\n');
+        while (lines.next()) |line| {
+            if (!std.mem.startsWith(u8, line, "use ")) try text.appendSlice(a, line);
+            try text.append(a, '\n');
+        }
+        const s: Subst = .{ .a = a, .module = &map };
+        try rewrite(a, text.items, &s, 0, &out);
+        try out.append(a, '\n');
+    }
+    return .{ .text = out.items, .from = from };
+}
+
+/// What `check` finds of a program of several modules, by module, its own
+/// alone: each function's verdict is for its body and every instance it
+/// reaches, in whichever of the modules each is declared.
+pub fn checkAll(a: std.mem.Allocator, io: std.Io, name: []const u8, root: []const u8, known: *const Known, all: []const modules.Module) !std.AutoHashMapUnmanaged(modules.ModuleId, Result) {
+    var by_module: std.AutoHashMapUnmanaged(modules.ModuleId, Result) = .empty;
+    var own: std.ArrayList(*const modules.Module) = .empty;
+    // A module with a type error, and those that use it, are not judged.
+    for (all) |*m| if (!m.is_std and m.ir != .nil and m.own_ran) try own.append(a, m);
+    if (own.items.len == 0) return by_module;
+    var unread: ?[]const u8 = null;
+    if (all[0].parts.len > 1) unread = "a program of several modules whose main one has several files";
+    if (unread == null) {
+        const j = try joined(a, all, own.items);
+        var p: Program = .{ .a = a, .io = io, .root = root, .id = 1, .path = all[0].display, .base = j.text };
+        if (try p.run()) {
+            const res = try answers(&p, null, name, known);
+            var units: std.ArrayList(Unit) = .empty;
+            try main.collectUnits(a, p.m, &units);
+            var next: usize = 0;
+            for (j.from) |m| {
+                var mine: std.ArrayList(Unit) = .empty;
+                try main.collectUnits(a, m, &mine);
+                var r: Result = .{};
+                for (mine.items, 0..) |u, k| {
+                    var x = res.answers.get(units.items[next + k].name) orelse continue;
+                    // A place in the joined text is none in the module's.
+                    if (x.verdict) |*v| if (v.* == .reject) {
+                        v.reject.pos = m.parser.span(u.decl).start;
+                    };
+                    try r.answers.put(a, u.name, x);
+                }
+                next += mine.items.len;
+                if (m == own.items[0]) {
+                    r.written = res.written;
+                    r.undecided = res.undecided;
+                }
+                try by_module.put(a, m.id, r);
+            }
+            // The copies come after the program's own functions.
+            std.debug.assert(next == units.items.len or std.mem.startsWith(u8, units.items[next].name, lower.instance_prefix));
+            return by_module;
+        }
+        unread = p.unread;
+    }
+    for (own.items) |m| {
+        var r: Result = .{ .unread = unread };
+        if (m == own.items[0]) try r.undecided.append(a, unread.?);
+        try by_module.put(a, m.id, r);
+    }
+    return by_module;
+}
+
+/// The verdict of each of the module's functions that is no generic body,
+/// with every instance it reaches; null for a module with a type error.
+/// `root` is the program's path, and `m0` the module whose functions these
+/// are, and whose instances are written after it.
+pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, root: []const u8, known: *const Known, m0: *const modules.Module) !?Result {
+    if (!m0.own_ran) return null;
+    var p: Program = .{ .a = a, .io = io, .root = root, .id = m0.id, .path = m0.display, .base = m0.source };
+    // A module of several files is read as one text; a copy whose body
+    // names what only another file `use`s does not check, and is said to be
+    // undecided.
+    if (m0.parts.len > 0) {
+        const last = m0.parts[m0.parts.len - 1];
+        p.path = last.path;
+        p.base = m0.source[last.start..];
+        p.at = last.start;
+    }
+    if (!try p.run()) {
+        var res: Result = .{ .unread = p.unread };
+        try res.undecided.append(a, p.unread);
+        return res;
+    }
+    return try answers(&p, m0, name, known);
+}
+
+/// The answers for the functions of `p`, every instance written; `given`
+/// is their module as the program has it, or null for the joined text.
+fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: *const Known) !Result {
+    const a = p.a;
+    // What stands before the copies is the module's own text.
+    const m0 = given orelse p.m;
     var res: Result = .{};
-    var any = false;
-    var it = p.own.valueIterator();
-    while (it.next()) |r| any = any or r.items.len > 0;
-    if (!any) return null;
 
     lower.setProgram(p.graph.modules.items);
     lower.instances_written = true;
@@ -1206,7 +1427,7 @@ pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []const u
         const d = findBody(m0, c.decl_pos) orelse continue;
         const of = if (d.owner == .nil) d.decl else d.owner;
         if (!of.isKind(.drop_decl) and !of.isKind(.api_add))
-            c.known = known.contains(try std.mem.concat(a, u8, &.{ name, "\x00", lower.leafText(ir.get(of, .name), m0.source) }));
+            c.known = known.contains(try std.mem.concat(a, u8, &.{ name, "\x00", declaredName(lower.leafText(ir.get(of, .name), m0.source)) }));
         const span = m0.parser.span(d.decl);
         for (m0.sema.diagnostics.items) |x| {
             if (x.severity == .@"error" and x.module == 0 and x.pos >= span.start and x.pos < span.end) c.refused_as_declared = true;
@@ -1218,7 +1439,9 @@ pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []const u
         const plain = for (p.copies.items[i].form.s.names.items) |n| {
             if (!n.plain) break false;
         } else true;
-        p.copies.items[i].verdict = if (plain) .accept else try main.decide(a, p.m, u, null);
+        var as_declared = u;
+        as_declared.from_too = p.copies.items[i].form.not_from.items;
+        p.copies.items[i].verdict = if (plain) .accept else try main.decide(a, p.m, as_declared, null);
         res.written += 1;
     };
     for (p.copies.items) |c| {
@@ -1232,10 +1455,9 @@ pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []const u
     var blamed: std.ArrayList(Blame) = .empty;
     for (us.items) |u| {
         const reaches = p.own.get(u.name) orelse continue;
-        if (reaches.items.len == 0) continue;
         const own = try main.decide(a, p.m, u, null);
         for (reaches.items) |r| if (r.copy == null) try res.undecided.append(a, r.why);
-        try res.answers.put(a, u.name, try answerOf(&p, m0, own, reaches.items, &blamed));
+        try res.answers.put(a, u.name, try answerOf(p, m0, own, reaches.items, &blamed));
     }
     // Each body blamed is one of the program's functions, so a program with
     // a refused instance has a refused function.

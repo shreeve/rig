@@ -13,6 +13,13 @@
 //!   --sema            also decide the functions of a module whose
 //!                     semantic checks failed (prod=sema), as a probe;
 //!                     they count toward nothing
+//!   --std             decide the functions of the std modules a program
+//!                     uses, in place of its own
+//!   --inside FILE=TEXT
+//!                     decide the functions of the std module FILE alone,
+//!                     std read from its directory, with those of TEXT after:
+//!                     calls there make instances of its generics, each
+//!                     written out in the module
 //!   -v                print every function's verdicts
 //!   --lambda          print each program as λRig's forms, for lrig
 //!                     (lambda.zig; test/cli/agree.sh), and check nothing
@@ -38,9 +45,17 @@
 //! An instance that can't be written, or whose written form the oracle
 //! abstains on, is undecided; then the function gets the verdict its own
 //! body gives by the older rules for calls of generic code, or none, and
-//! never one that says its instances were checked. The run prints how many
+//! never one that says its instances were checked: `-v` prints an accept
+//! of that kind as `incomplete`, and the totals count it apart, with a
+//! floor of its own for those decided whole. The run prints how many
 //! instances were checked and how many not (`instances SET:`), with
 //! `--stats` by reason, and with `-v` at each program.
+//!
+//! What a run does not decide it counts, on its last line (`not judged
+//! SET:`): the functions of modules with type errors, compile-time
+//! functions, which run in the checker, and the values of a module's own
+//! names, computed there too. std's functions have runs of their own
+//! (`--std`, `--inside`).
 //!
 //! With `--rejects`, the run also fails where the oracle's own rejections
 //! change: a listed function the oracle decides and no longer rejects
@@ -55,8 +70,9 @@
 //!   # oracle: FUNCTION accept
 //!   # oracle: FUNCTION reject RULE
 //!   # oracle: FUNCTION unknown
+//!   # oracle: FUNCTION incomplete
 //!
-//! (`unknown` pins an abstention the oracle is known to make, such as a
+//! (`incomplete` pins an accept with an instance undecided, `unknown` an abstention the oracle is known to make, such as a
 //! call through a method of a handle.)
 //!
 //! A verdict that differs, or no verdict, fails the run: these are the
@@ -95,6 +111,9 @@ pub const Unit = struct {
     owner: Sexp = .nil,
     /// A member of a generic type.
     generic_owner: bool = false,
+    /// Parameters its `from` names as declared, which the front end has no
+    /// room for in an instance's written form (`instances.Form.not_from`).
+    from_too: []const []const u8 = &.{},
 };
 
 const Allowed = struct { direction: []const u8, class: []const u8, used: bool = false };
@@ -115,6 +134,10 @@ fn tally(keep: std.mem.Allocator, reasons: *Reasons, why: []const u8) !void {
 }
 
 const Options = struct {
+    std_bodies: bool = false,
+    /// `--inside`: the module's file, and the text read after its own.
+    inside: ?[]const u8 = null,
+    inside_text: []const u8 = "",
     allow: ?[]const u8 = null,
     rejects: ?[]const u8 = null,
     coverage: ?[]const u8 = null,
@@ -127,6 +150,15 @@ const Options = struct {
 };
 
 const Totals = struct {
+    /// What `countUnjudged` counts, and the functions of a module with type
+    /// errors.
+    compile_time: u32 = 0,
+    values: u32 = 0,
+    untyped: u32 = 0,
+    unparsed: u32 = 0,
+    /// Functions accepted though an instance they reach is undecided
+    /// (`olderRules`).
+    older: u32 = 0,
     programs: u32 = 0,
     functions: u32 = 0,
     checked: u32 = 0,
@@ -153,7 +185,7 @@ pub fn main(init: std.process.Init) !u8 {
     while (i < args.len) : (i += 1) {
         const a: []const u8 = args[i];
         const needs_value = std.mem.eql(u8, a, "--list") or std.mem.eql(u8, a, "--allow") or std.mem.eql(u8, a, "--rejects") or
-            std.mem.eql(u8, a, "--coverage") or std.mem.eql(u8, a, "--set") or std.mem.eql(u8, a, "--explain");
+            std.mem.eql(u8, a, "--coverage") or std.mem.eql(u8, a, "--set") or std.mem.eql(u8, a, "--explain") or std.mem.eql(u8, a, "--inside");
         if (needs_value) {
             i += 1;
             if (i >= args.len) return usage(io, "missing value after an option");
@@ -168,11 +200,18 @@ pub fn main(init: std.process.Init) !u8 {
                     };
                     try programs.append(arena, .{ line[0..tab], line[tab + 1 ..] });
                 }
-            } else if (std.mem.eql(u8, a, "--allow")) opts.allow = v else if (std.mem.eql(u8, a, "--rejects")) opts.rejects = v else if (std.mem.eql(u8, a, "--coverage")) opts.coverage = v else if (std.mem.eql(u8, a, "--set")) opts.set = v else opts.explain = v;
+            } else if (std.mem.eql(u8, a, "--allow")) opts.allow = v else if (std.mem.eql(u8, a, "--rejects")) opts.rejects = v else if (std.mem.eql(u8, a, "--coverage")) opts.coverage = v else if (std.mem.eql(u8, a, "--set")) opts.set = v else if (std.mem.eql(u8, a, "--inside")) {
+                const eq = std.mem.findScalar(u8, v, '=') orelse return usage(io, "--inside takes FILE=TEXT");
+                opts.inside = v[0..eq];
+                instances.std_dir = std.fs.path.dirname(v[0..eq]);
+                opts.inside_text = try std.Io.Dir.cwd().readFileAlloc(io, v[eq + 1 ..], arena, .limited(16 << 20));
+            } else opts.explain = v;
         } else if (std.mem.eql(u8, a, "--stats")) {
             opts.stats = true;
         } else if (std.mem.eql(u8, a, "--sema")) {
             opts.sema = true;
+        } else if (std.mem.eql(u8, a, "--std")) {
+            opts.std_bodies = true;
         } else if (std.mem.eql(u8, a, "--lambda")) {
             opts.lambda = true;
         } else if (std.mem.eql(u8, a, "-v")) {
@@ -195,6 +234,7 @@ pub fn main(init: std.process.Init) !u8 {
     var seen_programs: std.StringHashMapUnmanaged(void) = .empty;
     var reasons: Reasons = .empty;
     var unwritten: Reasons = .empty;
+    var incomplete: Reasons = .empty;
 
     var buffer: [8192]u8 = undefined;
     var stdout = std.Io.File.stdout().writerStreaming(io, &buffer);
@@ -210,7 +250,7 @@ pub fn main(init: std.process.Init) !u8 {
             try out.flush();
             continue;
         }
-        try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &known, &reasons, &unwritten, arena, out, &totals);
+        try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &known, &reasons, &unwritten, &incomplete, arena, out, &totals);
         try out.flush();
     }
 
@@ -230,19 +270,24 @@ pub fn main(init: std.process.Init) !u8 {
     if (opts.stats) {
         try printReasons(arena, out, "abstentions", &reasons);
         try printReasons(arena, out, "instances undecided", &unwritten);
+        try printReasons(arena, out, "accepted with an instance undecided", &incomplete);
     }
 
     const decided = totals.accepted + totals.rejected;
-    try out.print("oracle{s}{s}: {d} programs, {d} functions checked by ownership, {d} decided ({d} accepted, {d} rejected), {d} unknown; {d} differences, {d} allowlisted\n", .{
-        if (opts.set.len > 0) " " else "", opts.set, totals.programs, totals.checked, decided, totals.accepted, totals.rejected, totals.unknown, totals.differences, totals.allowed,
+    try out.print("oracle{s}{s}: {d} programs, {d} functions checked by ownership, {d} decided ({d} accepted, {d} rejected), {d} accepted with an instance undecided, {d} unknown; {d} differences, {d} allowlisted\n", .{
+        if (opts.set.len > 0) " " else "", opts.set, totals.programs, totals.checked, decided, totals.accepted, totals.rejected, totals.older, totals.unknown, totals.differences, totals.allowed,
     });
     try out.print("instances{s}{s}: {d} checked with their types written out, {d} undecided\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.instances, totals.unwritten });
+    try out.print("not judged{s}{s}: {d} functions of modules with type errors, {d} compile-time functions, {d} values of a module's names, {d} modules that do not parse\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.untyped, totals.compile_time, totals.values, totals.unparsed });
     if (opts.coverage) |path| {
-        if (try readFloor(arena, io, path, opts.set)) |floor| {
-            if (decided < floor) {
-                try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}\n", .{ decided, floor, opts.set, path });
-                totals.failures += 1;
-            }
+        // Decided whole, and with the accepts that rest on an undecided
+        // instance, which no longer count as decided.
+        for ([_]struct { []const u8, u32 }{ .{ "", decided + totals.older }, .{ ".whole", decided } }) |x| {
+            const set = try std.mem.concat(arena, u8, &.{ opts.set, x[0] });
+            const floor = try readFloor(arena, io, path, set) orelse continue;
+            if (x[1] >= floor) continue;
+            try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}\n", .{ x[1], floor, set, path });
+            totals.failures += 1;
         }
     }
     try out.flush();
@@ -391,24 +436,46 @@ fn checkProgram(
     known: *const instances.Known,
     reasons: *Reasons,
     unwritten: *Reasons,
+    incomplete: *Reasons,
     keep: std.mem.Allocator,
     out: *std.Io.Writer,
     totals: *Totals,
 ) !void {
     totals.programs += 1;
     var graph = modules.ModuleGraph.init(a, io);
+    graph.std_dir = instances.std_dir;
+    if (opts.inside) |file| graph.held = .{ .path = file, .text = try std.mem.concat(a, u8, &.{ try std.Io.Dir.cwd().readFileAlloc(io, file, a, .limited(16 << 20)), "\n", opts.inside_text }) };
     graph.loadRoot(path) catch |err| {
-        try out.print("{s}: cannot load: {s}\n", .{ name, @errorName(err) });
+        try out.print("FAIL {s}: cannot load: {s}\n", .{ name, @errorName(err) });
         totals.failures += 1;
         return;
     };
+    if (graph.modules.items.len == 0) {
+        try out.print("FAIL {s}: cannot load: {s}\n", .{ name, if (graph.errors.items.len > 0) graph.errors.items[0] else "no module" });
+        totals.failures += 1;
+        return;
+    }
     // The generic bodies a call may run, in any module of the program.
     lower.setProgram(graph.modules.items);
+    if (opts.inside) |file| for (graph.modules.items) |m| {
+        if (std.mem.eql(u8, m.display, file)) break;
+    } else {
+        try out.print("FAIL {s}: uses no module `{s}`, so nothing is judged\n", .{ name, file });
+        totals.failures += 1;
+    };
+    var own: u32 = 0;
+    for (graph.modules.items) |m| own += @intFromBool(!m.is_std);
+    const all: ?std.AutoHashMapUnmanaged(modules.ModuleId, instances.Result) = if (own > 1 and opts.inside == null and !opts.std_bodies) try instances.checkAll(a, io, name, path, known, graph.modules.items) else null;
     for (graph.modules.items) |*m| {
-        if (m.is_std or m.ir == .nil) continue;
+        if (if (opts.inside) |file| !std.mem.eql(u8, m.display, file) else m.is_std != opts.std_bodies) continue;
+        if (m.ir == .nil) {
+            totals.unparsed += 1;
+            continue;
+        }
         var units: std.ArrayList(Unit) = .empty;
         try collectUnits(a, m, &units);
-        const written: ?instances.Result = if (m.id == 1) try instances.check(a, io, name, path, known, m) else null;
+        countUnjudged(m.ir, totals);
+        const written: ?instances.Result = if (all) |x| x.get(m.id) else if (if (opts.inside != null) true else m.id == 1 and !opts.std_bodies) try instances.check(a, io, name, path, known, m) else null;
         lower.setProgram(graph.modules.items);
         if (written) |w| {
             totals.instances += w.written;
@@ -429,6 +496,7 @@ fn checkProgram(
                 break :blk .accept;
             };
             if (prod == .sema) {
+                totals.untyped += 1;
                 if (!opts.sema) continue;
                 const verdict = try decide(a, m, unit, null);
                 try out.print("{s} {s} prod=sema ref={s}", .{ name, unit.name, @tagName(verdict) });
@@ -463,8 +531,15 @@ fn checkProgram(
                     totals.failures += 1;
                 }
             }
+            // Accepted by the older rules for calls of generic code, with an
+            // instance undecided: no accept, and said to be none.
+            const older: ?[]const u8 = if (verdict == .accept) olderRules(written, unit) else null;
+            if (older) |why| {
+                totals.older += 1;
+                if (opts.stats) try tally(keep, incomplete, why);
+            }
             switch (verdict) {
-                .accept => totals.accepted += 1,
+                .accept => totals.accepted += @intFromBool(older == null),
                 .reject => totals.rejected += 1,
                 .unknown => |why| {
                     totals.unknown += 1;
@@ -501,7 +576,8 @@ fn checkProgram(
                 totals.failures += 1;
             };
             const mark = if (!differs) "" else if (fails) "DIFF " else if (allowed) "allowed " else "STRICTER ";
-            try out.print("{s}{s} {s} prod={s} ref={s}", .{ mark, name, qualified, @tagName(prod), @tagName(verdict) });
+            try out.print("{s}{s} {s} prod={s} ref={s}", .{ mark, name, qualified, @tagName(prod), if (older != null) "incomplete" else @tagName(verdict) });
+            if (older) |why| try out.print(" (accepted by the older rules, with an instance undecided: {s})", .{why});
             switch (verdict) {
                 .reject => |f| {
                     const lc = diag.lineCol(m.source, f.pos);
@@ -537,13 +613,15 @@ fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Un
             continue;
         };
         const verdict = answered(written, unit) orelse try decide(a, m, unit, null);
+        const older = if (verdict == .accept) olderRules(written, unit) else null;
         const ok = switch (verdict) {
-            .accept => std.mem.eql(u8, want, "accept") and rule == null,
+            .accept => std.mem.eql(u8, want, if (older == null) "accept" else "incomplete") and rule == null,
             .reject => |f| std.mem.eql(u8, want, "reject") and (rule == null or std.mem.eql(u8, rule.?, @tagName(f.rule))),
             .unknown => std.mem.eql(u8, want, "unknown") and rule == null,
         };
         if (ok) continue;
-        try out.print("FAIL {s} {s}: `{s}`, but the oracle decides {s}", .{ name, function, line, @tagName(verdict) });
+        try out.print("FAIL {s} {s}: `{s}`, but the oracle decides {s}", .{ name, function, line, if (older != null) "incomplete" else @tagName(verdict) });
+        if (older) |why| try out.print(" ({s})", .{why});
         switch (verdict) {
             .reject => |f| {
                 const lc = diag.lineCol(m.source, f.pos);
@@ -558,12 +636,22 @@ fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Un
 }
 
 /// The verdict on function `unit` with the instances its calls reach, each
-/// checked with its types written out; null where the program makes none, or
-/// one of them can't be written and no other is refused.
+/// checked with its types written out; null for a generic body, which is
+/// checked as declared, and where one can't be written and no other is
+/// refused.
 fn answered(written: ?instances.Result, unit: Unit) ?Verdict {
     const w = written orelse return null;
     const x = w.answers.get(unit.name) orelse return null;
     return x.verdict;
+}
+
+/// Why an instance `unit` reaches is undecided, so that its verdict is the
+/// one the older rules give (`answered` is null); null where none is.
+fn olderRules(written: ?instances.Result, unit: Unit) ?[]const u8 {
+    const w = written orelse return null;
+    if (w.unread) |why| return if (isGeneric(unit)) null else why;
+    const x = w.answers.get(unit.name) orelse return null;
+    return if (x.verdict == null) x.why else null;
 }
 
 /// Whether `unit` is a generic body, checked for any type it is given.
@@ -621,6 +709,23 @@ fn collectDecl(a: std.mem.Allocator, m: *const modules.Module, decl: Sexp, owner
         .api => for (ir.rest(decl, .members)) |member| try collectDecl(a, m, member, decl, true, units, names),
         .api_add => for (ir.rest(decl, .members)) |member| try collectDecl(a, m, member, decl, ir.ApiAdd.type(decl).isKind(.generic_inst), units, names),
         else => {},
+    }
+}
+
+/// Count what `collectUnits` leaves out of a module's declarations or a
+/// type's members, `decls`.
+fn countUnjudged(decls: Sexp, totals: *Totals) void {
+    const list = if (decls.isKind(.module)) ir.Module.decls(decls) else ir.rest(decls, .members);
+    for (list) |d0| {
+        const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+        switch (d.kind() orelse continue) {
+            .fun, .sub => if (ir.get(d, .body) != .nil and lib.rig.isCtFun(d)) {
+                totals.compile_time += 1;
+            },
+            .@"struct", .@"enum", .generic_struct, .generic_enum, .api, .api_add => countUnjudged(d, totals),
+            .set => totals.values += 1,
+            else => {},
+        }
     }
 }
 
