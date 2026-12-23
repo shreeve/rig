@@ -4,9 +4,10 @@ With `off`, HEAD runs with the read-view projection off (ruleoff.sh gives one se
 is held against the rule off; any other rig has no off mode and would be compared with itself)."""
 import sys, os, re, subprocess, hashlib, glob, tempfile
 # The emit guard's own lines, and the blank line after a declaration: the only ones the comparison leaves out, and
-# only between two compilers. A program that differs by them alone is named and counted, never silent.
-GUARD = re.compile(r'^ *comptime rig\.asked\(__rig_module, "[^"\n]*", "[^"\n]*", "__rig_asked_\d+_\d+", \.\{.*\}\);\n'
-                   r'|^pub const __rig_asked_\d+_\d+ = \.\{.*\};\n\n?|^const __rig_module = @This\(\);\n\n?', re.M)
+# only against a base that has no guard in that program: where the base has one, a guard line lost or changed is a
+# difference. A program that differs by them alone is named and counted, never silent.
+GUARD = re.compile(r'^ *comptime rig\.asked\(__rig_module, "[^"\n]*", "[^"\n]*", "__rig_asked_\d+_\d+", \.\{[^;\n]*\}\);\n'
+                   r'|^pub const __rig_asked_\d+_\d+ = \.\{[^;\n]*\};\n\n?|^const __rig_module = @This\(\);\n\n?', re.M)
 root, out, B, H = sys.argv[1:5]
 off = ('RIG_SELF_CHECK_PROJECTION', 'RIG_PROJECTION')
 plain = {k: v for k, v in os.environ.items() if k not in off}
@@ -22,7 +23,8 @@ with open(out, 'w') as fo:
             e = subprocess.run([b, 'emit', f], capture_output=True, text=True, errors='replace', env=env, cwd=root)
             h = hashlib.sha256(e.stdout.encode()).hexdigest()[:16]
             res[rel, a] = (c.returncode, e.returncode, h)
-            bare[rel, a] = e.stdout if sys.argv[5:] == ['off'] else GUARD.sub('', e.stdout).rstrip('\n')
+            guarded = '__rig_asked_' in (e.stdout if a == 'base' else bare[rel, 'base'])
+            bare[rel, a] = e.stdout if guarded or sys.argv[5:] == ['off'] else GUARD.sub('', e.stdout).rstrip('\n')
             fo.write(f'{rel} {a} check {c.returncode} emit {e.returncode} {h}\n'); fo.flush()
 n = len(files); cv = ev = gv = 0
 for f in files:
