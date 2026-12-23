@@ -223,6 +223,169 @@ expect_has "$out" "constants.rig empty prod=accept ref=accept" "\`is_empty\`, wh
 expect_has "$out" "constants.rig gone_empty prod=reject ref=reject C1" "\`is_empty\` of a name that is gone"
 expect_has "$out" "constants.rig viewed prod=reject ref=reject C4" "one that writes what a view sees"
 
+# A form the oracle can only read as a near one gives no accept, and hides
+# nothing: the rest of its function is checked, and a fault there rejects it.
+# A `for` over a write view of a List of views binds each view where it is,
+# not a copy (`it_push` pushes to what a binding stands in).
+cat >written.rig <<'RIG'
+enum G[T]
+  a(r: T)
+  b(r: T)
+
+fun mk() -> String
+  String("abcdefgh", " and more text")
+
+sub wm(x: ?List[Int])
+  w: G[?List[Int]] = .a(r: x)
+  match !w
+    .a(r) => print(r.len)
+    .b(r) => print(r.len)
+
+sub wm_fault(x: ?List[Int])
+  xs: List[String] = List()
+  !xs.push(mk())
+  v = ?xs[0]
+  w: G[?List[Int]] = .a(r: x)
+  match !w
+    .a(r) => print(r.len)
+    .b(r) => print(r.len)
+  !xs.push(mk())
+  print(v)
+
+sub it(x: ?List[Int])
+  vv: List[?List[Int]] = List()
+  !vv.push(x)
+  for r in !vv
+    print(r.len)
+
+sub it_fault(x: ?List[Int])
+  xs: List[String] = List()
+  !xs.push(mk())
+  v = ?xs[0]
+  vv: List[?List[Int]] = List()
+  !vv.push(x)
+  for r in !vv
+    print(r.len)
+  !xs.push(mk())
+  print(v)
+
+sub it_push(x: ?List[Int])
+  vv: List[?List[Int]] = List()
+  !vv.push(x)
+  for r in !vv
+    !vv.push(x)
+    print(r.len)
+
+sub in_closure(x: ?List[Int], s: String)
+  vv: List[?List[Int]] = List()
+  !vv.push(x)
+  g = |!vv|
+    for r in !vv
+      print(r.len)
+  g()
+  t = <s
+  print(s, t)
+
+sub main()
+  print(1)
+RIG
+out=$("$ORACLE" -v written.rig 2>&1)
+why="ref=unknown (a write match of a generic type's field that is a view)"
+expect_has "$out" "written.rig wm prod=accept $why" "a write match of a view field"
+expect_has "$out" "written.rig wm_fault prod=reject ref=reject C4" "one, and a fault after it"
+expect_has "$out" "written.rig it prod=accept $why" "a \`for\` over a write view of views"
+expect_has "$out" "written.rig it_fault prod=reject ref=reject C4" "one, and a fault after it"
+expect_has "$out" "written.rig it_push prod=reject $why" "a push to the List it walks"
+expect_has "$out" "written.rig in_closure prod=reject ref=reject C1" "one in a closure, and a fault after it"
+
+# A test of the tag alone, of a value whose view is gone, is refused (C5).
+# Where the value's type is generic and has no body to write out it is left
+# open, for the owner to decide, and the rest of the function is checked.
+cat >tags.rig <<'RIG'
+enum Opt[T]
+  some(v: T)
+  none_
+
+enum Tok
+  name(s: ?String)
+  num(n: Int)
+
+fun mk() -> String
+  String("abcdefgh", " and more text")
+
+fun some(t: ?String) -> Opt[?String]
+  Opt.some(v: t)
+
+fun tok(t: ?String) -> Tok
+  Tok.name(s: t)
+
+fun pick[T: Copy](t: T) -> Opt[T]
+  Opt.some(v: t)
+
+sub plain()
+  match tok(?mk())
+    .name => print("name")
+    _ => print("other")
+
+sub generic()
+  match pick(?mk())
+    .some => print("some")
+    _ => print("other")
+
+sub both()
+  match some(?mk())
+    .some => print("some")
+    _ => print("other")
+  match pick(?mk())
+    .some => print("some")
+    _ => print("other")
+
+sub open()
+  match some(?mk())
+    .some => print("some")
+    _ => print("other")
+  match tok(?mk())
+    .num(3) => print("three")
+    _ => print("other")
+
+fun returns() -> ?String
+  s = mk()
+  match some(?mk())
+    .some => print("some")
+    _ => print("other")
+  ?s
+
+sub changes()
+  xs: List[String] = List()
+  !xs.push(mk())
+  v = ?xs[0]
+  print(some(?mk()) matches .some)
+  !xs.push(mk())
+  print(v)
+
+sub binds()
+  match some(?mk())
+    .some(v) => print(v)
+    _ => print("other")
+
+sub reads()
+  match some(?mk())
+    .some("abc") => print("some")
+    _ => print("other")
+
+sub main()
+  open()
+RIG
+out=$("$ORACLE" -v tags.rig 2>&1)
+expect_has "$out" "tags.rig plain prod=accept ref=reject C5 " "the tag of a plain type's value"
+expect_has "$out" "tags.rig generic prod=accept ref=reject C5 " "one a generic function gives"
+expect_has "$out" "tags.rig both prod=accept ref=reject C5 " "one, and another left open"
+expect_has "$out" "tags.rig open prod=accept ref=unknown (match on the tag of a gone view)" "one of a generic type with no body"
+expect_has "$out" "tags.rig returns prod=reject ref=reject C5 " "one, and a view of a local returned"
+expect_has "$out" "tags.rig changes prod=reject ref=reject C4" "one, and a write under a view"
+expect_has "$out" "tags.rig binds prod=reject ref=reject C5 " "an arm that binds the view"
+expect_has "$out" "tags.rig reads prod=reject ref=reject C5 " "an arm that reads its text"
+
 # A generic of a std module is not written out: the function that calls it
 # is no accept, and the floor of those decided whole says so.
 cat >opaque.rig <<'RIG'

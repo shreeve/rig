@@ -126,6 +126,9 @@ pub const Unit = struct {
     /// Parameters its `from` names as declared, which the front end has no
     /// room for in an instance's written form (`instances.Form.not_from`).
     from_too: []const []const u8 = &.{},
+    /// Leave out each test of only a gone view's tag, whose refusal is in
+    /// question, and check the rest: no accept (`instances.tagsOut`).
+    tags_out: bool = false,
 };
 
 const Allowed = struct { direction: []const u8, class: []const u8, used: bool = false };
@@ -872,5 +875,6 @@ pub fn decide(kept: std.mem.Allocator, m: *const modules.Module, unit: Unit, exp
     if (explain) |w| try core.dump(&func, w);
     if (try flow.check(a, &func) orelse func.uncopied) |finding|
         return .{ .reject = .{ .rule = finding.rule, .pos = finding.pos, .reason = try kept.dupe(u8, finding.reason) } };
+    if (func.unsure) |why| return .{ .unknown = why };
     return .accept;
 }

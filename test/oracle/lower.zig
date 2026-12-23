@@ -183,12 +183,13 @@ pub fn lowerUnit(a: std.mem.Allocator, m: *const lib.modules.Module, unit: Unit)
         .module = m,
         .may_defer = true,
         .of_instance = std.mem.startsWith(u8, unit.name, instance_prefix),
+        .tags_out = unit.tags_out,
     };
     l.run(unit) catch |err| switch (err) {
         error.Found => {},
         else => |e| return e,
     };
-    if (l.deferred) |why| if (!l.view_found) return abstain(why);
+    if (l.deferred) |why| if (!l.view_found) return abstain(l.f.unsure orelse why);
     try l.finish();
     return l.f;
 }
@@ -210,6 +211,9 @@ pub const Copies = enum { pending, none, some };
 /// their own (instances.zig), so a call of one that is in no generic body
 /// is checked by its signature alone.
 pub var instances_written = false;
+/// Why a function checked without its tag tests (`Unit.tags_out`) is no
+/// accept.
+pub const gone_tag = "match on the tag of a gone view";
 /// What the name of an instance's written form starts with.
 pub const instance_prefix = "inst__";
 /// How the names begin of the objects that stand in such a form for a type
@@ -482,7 +486,7 @@ fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
     if (ok and l.f.early != null) ok = false;
     if (ok) try l.finish();
     if (ok and try flow.check(a, &l.f) != null) ok = false;
-    if (ok and l.copies_t) ok = false;
+    if (ok and (l.copies_t or l.f.unsure != null)) ok = false;
     if (ok) for (l.t_calls.items) |dep| {
         if (!try copiesNoT(a, dep)) {
             ok = false;
@@ -528,7 +532,7 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
     };
     if (result == .clean) {
         try l.finish();
-        if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
+        if (try flow.check(a, &l.f)) |f| result = .{ .found = f } else if (l.f.unsure != null) result = .unknown;
     }
     if (result == .clean and l.t_calls.items.len > 0) result = .unknown;
     try item_memo.put(memo_a, key, try remembered(result));
@@ -584,7 +588,7 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
     };
     if (result == .clean) {
         try l.finish();
-        if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
+        if (try flow.check(a, &l.f)) |f| result = .{ .found = f } else if (l.f.unsure != null) result = .unknown;
     }
     return result;
 }
@@ -612,7 +616,7 @@ fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var)
         else => |x| return x,
     };
     if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
-    return if (l.t_calls.items.len > 0) .unknown else .clean;
+    return if (l.t_calls.items.len > 0 or l.f.unsure != null) .unknown else .clean;
 }
 
 const Lowerer = struct {
@@ -696,6 +700,8 @@ const Lowerer = struct {
     /// unless the body's check as that instance found a broken rule
     /// (`view_found`, `viewInstance`).
     may_defer: bool = false,
+    /// `Unit.tags_out`.
+    tags_out: bool = false,
     deferred: ?[]const u8 = null,
     view_found: bool = false,
     /// In a generic body: the generic functions it calls at its own type
@@ -2377,7 +2383,7 @@ const Lowerer = struct {
         // copy of the view there (Core s2), which the binding here is.
         if (!self.kinds.generic and hv.kind == .write_view and slot != null and self.ctx.types.get(slot.?) == .read_view and
             self.ctx.types.get(sema.unwrapViews(self.ctx, h.ty)) == .parameterized_nominal)
-            return abstain("a write match of a generic type's field that is a view");
+            self.unsure("a write match of a generic type's field that is a view");
         // Its bytes are in the String's storage: a pointer into it, as a
         // `?T` of a stored `T` is.
         if (views_string) xv.holds_pointers = true;
@@ -2461,16 +2467,19 @@ const Lowerer = struct {
         return null;
     }
 
-    /// Whether match `e` tests only the tag, or plain fields, of a generic
-    /// type's value at a view its header makes over a temporary. INTERNALS
-    /// ("Header subjects") allows that test once the temporary is dropped;
-    /// Core s5, which the oracle keeps to, does not say so. A value of any
-    /// other type is refused there (C5).
+    /// Whether match `e` tests only the tag, or plain fields, of a value at
+    /// a view its header makes over a temporary. INTERNALS ("Header
+    /// subjects") allows that test once the temporary is dropped; Core s5,
+    /// which the oracle keeps to, does not say so (C5).
     fn testsGoneView(self: *Lowerer, e: Sexp) Error!bool {
         const subject_ = ir.Match.subject(e);
         if (!subject_.isKind(.call) or !callsWithin(subject_)) return false;
         const ty = try self.typeOf(subject_);
-        if (self.ctx.types.get(ty) != .parameterized_nominal or !(try self.kinds.of(ty)).holds_views) return false;
+        switch (self.ctx.types.get(ty)) {
+            .nominal, .parameterized_nominal => {},
+            else => return false,
+        }
+        if (!(try self.kinds.of(ty)).holds_views) return false;
         for (ir.Match.arms(e)) |arm| if (!self.patternOwn(ir.Arm.pattern(arm), ty)) return false;
         return true;
     }
@@ -2483,7 +2492,7 @@ const Lowerer = struct {
     }
 
     fn patternOwn(self: *Lowerer, pattern: Sexp, ty: TypeId) bool {
-        if (pattern == .src) return !self.bindsName(pattern);
+        if (pattern == .src) return std.mem.eql(u8, leafText(pattern, self.src), "_");
         switch (pattern.kind() orelse return false) {
             .enum_lit => return true,
             .alt_pattern => {
@@ -2493,7 +2502,7 @@ const Lowerer = struct {
             .variant_pattern => {
                 for (self.ctx.payloadBindings(pattern) orelse &.{}) |b| if (b == .src and self.bindsName(b)) return false;
                 for (self.ctx.payloadValues(pattern) orelse &.{}, 0..) |v, i| {
-                    if (v == .nil) continue;
+                    if (v == .nil or (v == .src and std.mem.eql(u8, leafText(v, self.src), "none"))) continue;
                     const field = self.payloadOf(ty, pattern, i) orelse return false;
                     if (!self.heldAsValue(field)) return false;
                 }
@@ -2536,7 +2545,8 @@ const Lowerer = struct {
         self.tail_floor = null;
         defer self.tail_floor = floor;
         try self.pushRegion();
-        if (try self.testsGoneView(e)) return abstain("match on the tag of a gone view");
+        const gone = self.tags_out and try self.testsGoneView(e);
+        if (gone) self.unsure(gone_tag);
         const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
         try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = null, .depth = self.regions.items.len, .value = j });
@@ -2546,7 +2556,7 @@ const Lowerer = struct {
             const pattern = ir.Arm.pattern(arm);
             const guard = ir.Arm.guard(arm);
             // The test reads the subject.
-            try self.emit(.{ .pos = self.posOf(arm), .what = .use, .uses = try self.one(h.v) });
+            if (!gone) try self.emit(.{ .pos = self.posOf(arm), .what = .use, .uses = try self.one(h.v) });
             const body = try self.newBlock();
             const next = try self.newBlock();
             const sure = guard == .nil and self.irrefutable(pattern);
@@ -2554,7 +2564,7 @@ const Lowerer = struct {
             if (sure or !falls) try self.goto(body) else try self.branch(body, next);
             self.cur = body;
             try self.pushRegion();
-            try self.bindPattern(pattern, h);
+            if (!gone) try self.bindPattern(pattern, h);
             const mark = try self.kinds.narrow(if (guard != .nil) try self.plainTests(guard) else &.{});
             defer self.kinds.widen(mark);
             if (guard != .nil) {
@@ -4330,6 +4340,7 @@ const Lowerer = struct {
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
         inner.uncopied = self.uncopied;
+        inner.tags_out = self.tags_out;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
@@ -4339,6 +4350,7 @@ const Lowerer = struct {
         };
         if (inner.copies_t) self.copies_t = true;
         if (self.f.uncopied == null) self.f.uncopied = inner.f.uncopied;
+        if (inner.f.unsure) |why| self.unsure(why);
         try self.t_calls.appendSlice(self.a, inner.t_calls.items);
         if (inner.f.early == null) try inner.finish();
         const finding = inner.f.early orelse try flow.check(self.a, &inner.f);
@@ -6273,6 +6285,13 @@ const Lowerer = struct {
                 .unknown => try self.deferAbstain("an API default at a type whose associated type may hold a view"),
             }
         }
+    }
+
+    /// Give no accept, for `why`, and go on: a fault in the rest of the
+    /// function still rejects it (`core.Func.unsure`). A form the core
+    /// can't say is noted so wherever it can be read as a near one.
+    fn unsure(self: *Lowerer, why: []const u8) void {
+        if (self.f.unsure == null) self.f.unsure = why;
     }
 
     /// Abstain for `why`, or, in a function's own check, at its end

@@ -709,6 +709,7 @@ const Blame = struct { decl_pos: u32, finding: core.Finding };
 /// body is what is refused, whoever calls it, and goes in `blamed`.
 fn answerOf(p: *Program, bodies: *const Bodies, own: Verdict, reaches: []const Reach, blamed: *std.ArrayList(Blame)) !Answer {
     if (own == .reject) return .{ .verdict = own };
+    if (own == .unknown and std.mem.eql(u8, own.unknown, lower.gone_tag)) return .{ .verdict = own };
     var seen: std.AutoHashMapUnmanaged(usize, void) = .empty;
     var decided = own == .accept;
     var why: []const u8 = "";
@@ -1626,6 +1627,25 @@ pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, root: []const u
     return try answers(&p, m0, name, known);
 }
 
+/// The verdict of function `u`, whose own check gives `own`, with its tests
+/// of a gone view's tag left out, or null where `own` stands. Whether Core
+/// s5 refuses such a test is the owner's to say (INTERNALS, "Header
+/// subjects", allows it). Until then it is refused, but in a function whose
+/// generic types have no body to write out, which the older rules do not
+/// decide: there it is left open, and the rest of the function is checked.
+fn tagsOut(p: *Program, u: main.Unit, own: Verdict, reaches: []const Reach) !?Verdict {
+    if (own != .reject or own.reject.rule != .C5) return null;
+    for (reaches) |r| if (r.copy != null) return null;
+    {
+        lower.instances_written = false;
+        defer lower.instances_written = true;
+        if (try main.decide(p.a, p.m, u, null) != .unknown) return null;
+    }
+    var out = u;
+    out.tags_out = true;
+    return try main.decide(p.a, p.m, out, null);
+}
+
 /// The answers for the functions of `p`, every instance written; `given`
 /// is their module as the program has it, or null for the joined text.
 fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: *const Known) !Result {
@@ -1672,8 +1692,9 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
     var blamed: std.ArrayList(Blame) = .empty;
     for (us.items) |u| {
         const reaches = p.own.get(u.name) orelse continue;
-        const own = try main.decide(a, p.m, u, null);
+        var own = try main.decide(a, p.m, u, null);
         for (reaches.items) |r| if (r.copy == null) try res.undecided.append(a, r.why);
+        if (try tagsOut(p, u, own, reaches.items)) |x| own = x;
         try res.answers.put(a, u.name, try answerOf(p, &bodies0, own, reaches.items, &blamed));
     }
     // Each body blamed is one of the program's functions, so a program with
