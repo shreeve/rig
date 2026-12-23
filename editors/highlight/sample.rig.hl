@@ -127,13 +127,12 @@
       ^ punctuation
         ^^^ type
 > 
->   sub drop(!@)
+>   drop(!@)
     ^^^^ keyword
-        ^^^^ function
-            ^ punctuation
-             ^ storage.modifier
-              ^ variable.special
-               ^ punctuation
+        ^ punctuation
+         ^ storage.modifier
+          ^ variable.special
+           ^ punctuation
 >     print("closed", @fd)
            ^ punctuation
             ^^^^^^^^ string

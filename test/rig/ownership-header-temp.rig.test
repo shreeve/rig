@@ -3728,7 +3728,7 @@ fail "header temporary review s15 index header", "43:12: a view of the temporary
   sub main()
     print(f(5))
 
-fail "header temporary review s16 string elem", "53:13: the loop would walk the temporary `mks(v)` after its header drops it; bind it to a name first", errors: 1, whole: true
+fail "header temporary review s16 string elem", "53:13: this `?` views a part of `mks(v)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mks(v)` to a name first: `t = mks(v)`, then `for x in ?t.arr`", errors: 1, whole: true
   obj Large
     a: Int
     b: Int

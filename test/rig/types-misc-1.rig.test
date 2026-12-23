@@ -2502,6 +2502,141 @@ fail "drop decl on generic", "`drop` bodies are only for non-generic objects, no
     drop(!@)
       print(0)
 
+fail "method named drop on an object", "a method named `drop` that takes only self never runs by itself: a `drop` body is written `drop(!@)`, with no `sub` or `fun`; name a method to call something else, such as `close`", errors: 6
+  obj O0
+    n: Int
+
+    sub drop(!@)
+      _ = @n
+
+  obj O1
+    n: Int
+
+    sub drop(?@)
+      _ = @n
+
+  obj O2
+    n: Int
+
+    sub drop(<@)
+      _ = @n
+
+  obj O3
+    n: Int
+
+    fun drop(!@) -> Int
+      @n
+
+  obj O4
+    n: Int
+
+    fun drop(?@) -> Int
+      @n
+
+  obj O5
+    n: Int
+
+    fun drop(<@) -> Int
+      @n
+
+fail "method named drop on a generic object", "a method named `drop` that takes only self never runs by itself, and a generic object has no `drop` body: name the method something else, such as `close`", errors: 2
+  obj Wrap[T]
+    value: T
+
+    sub drop(!@)
+      print(0)
+
+  obj Bag[T]
+    value: T
+
+    fun drop[U](<@) -> T
+      <@value
+
+fail "method named drop on an enum", "a method named `drop` that takes only self never runs by itself, and an enum has no `drop` body: name the method something else, such as `close`", errors: 2
+  enum Color
+    red
+    green
+
+    sub drop(!@)
+      print(1)
+
+  enum Has[T]
+    one(v: T)
+    no
+
+    fun drop(?@) -> Bool
+      true
+
+fail "method named drop in an API", "a method named `drop` that takes only self never runs by itself, and an API has no `drop` body: name the method something else, such as `close`", errors: 3
+  api Ends
+    sub drop(!@)
+
+  api Shows
+    fun drop(?@) -> Int
+      1
+
+  api Takes
+    sub drop(<@)
+
+fail "method named drop in an addition", "a method named `drop` that takes only self never runs by itself, and an addition has no `drop` body: name the method something else, such as `close`"
+  api Ends
+    sub close(!@)
+
+  add Int: Ends
+    sub close(!@)
+      print(1)
+
+    sub drop(!@)
+      print(2)
+
+test "method named drop that takes more", '''
+  3 4 7
+  5
+  6
+'''
+  # Such a method is no `drop` body in any reading, so its name stands.
+  api Ends
+    fun drop(?@, by: Int) -> Int
+
+  obj File: Ends
+    fd: Int
+
+    fun drop(?@, by: Int) -> Int
+      @fd + by
+
+  obj Seen: Ends
+    text: ?String
+
+    fun drop(?@, by: Int) -> Int
+      @text.len + by
+
+  obj Wrap[T]
+    value: T
+
+    fun drop(?@, by: Int) -> Int
+      by
+
+  enum Color
+    red
+    green
+
+    fun drop(?@, by: Int) -> Int
+      by + 1
+
+  add Int: Ends
+    fun drop(?@, by: Int) -> Int
+      @ + by
+
+  fun ends[X: Ends](x: ?X) -> Int
+    x.drop(1)
+
+  sub main()
+    f = File(fd: 2)
+    n = 3
+    print(ends(?f), ends(?n), f.drop(5))
+    print(Wrap(value: "a").drop(5))
+    print(Color.red.drop(5))
+
 fail "drop decl read self", "`drop` takes a write view of self: `drop(!@)`"
   # A `drop` declaration takes a write view of self, `drop(!@)`; a read
   # view is rejected.

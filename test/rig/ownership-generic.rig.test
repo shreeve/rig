@@ -2473,3 +2473,43 @@ fail "generic match arm's payload view in a nested tail keeps what it views", "c
     r = m(?a, ?e, true)
     e = V[String].zero
     print(r)
+
+test "generic holds only views of its parameter, declared before it", '''
+  drop a
+  1
+'''
+  # Dropping `h` runs no `drop` of a `K`: it holds views alone.
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Views[T]
+    vs: List[?T]
+
+  fun count[T](t: T) -> Int
+    h = Views[T](vs: List())
+    x = <t
+    !h.vs.push(?x)
+    h.vs.len
+
+  sub main()
+    print(count(K(v: "a")))
+
+fail "generic from names a function value's and the parameter", "7:40: say so: `-> T from @, p`, or return a view of what it names only"
+  obj K
+    s: ?String
+
+  obj H[T]
+    f: *fun(?String) -> T
+
+    fun g(?@, p: ?String, d: ?String) -> T from p
+      @f(p)
+
+  sub main()
+    t = String("abc")
+    u = String("u")
+    h = H[K](f: *|s| K(s: s))
+    r = h.g(?t, ?u)
+    print(r.s)

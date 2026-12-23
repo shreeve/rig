@@ -3607,3 +3607,54 @@ test "a view of an optional where a generic optional view goes infers its elemen
   !xs.push(String("b"))
   o: List[String]? = <xs
   print(n(?o))
+
+test "generic unbox of a bounded parameter", "3 2 5 7"
+  # `unbox` is the box's own method, whatever `T`'s bounds declare.
+  api Go
+    fun go(?@) -> Int
+
+  api Un
+    fun unbox(?@) -> Int
+
+  obj P: Go + Un
+    s: ?String
+
+    fun go(?@) -> Int
+      @s.len
+
+    fun unbox(?@) -> Int
+      7
+
+  fun f[T: Go](b: ^T) -> Int
+    x = <b.unbox()
+    x.go()
+
+  fun g[T](b: ^T) -> T
+    <b.unbox()
+
+  fun h[T: Copy](b: ^T) -> T
+    <b.unbox()
+
+  fun u[T: Un](b: ^T) -> Int
+    x = <b.unbox()
+    x.unbox()
+
+  sub main()
+    print(f(^P(s: "abc")), g(^P(s: "ab")).go(), h(^5), u(^P(s: "a")))
+
+fail "generic unbox moves a bounded parameter's box", "a method on a `T` is called on a `T` or a view of one, and `b` is a `^T`"
+  api Go
+    fun go(?@) -> Int
+
+  obj P: Go
+    s: ?String
+
+    fun go(?@) -> Int
+      @s.len
+
+  fun f[T: Go](b: ^T) -> Int
+    x = <b.unbox()
+    x.go() + b.go()
+
+  sub main()
+    print(f(^P(s: "a")))

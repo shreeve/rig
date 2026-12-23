@@ -70,9 +70,9 @@ EOF2
     out=$(rig build --release --pgo --pgo-profile=tasks.profdata -o tprog tasks.rig -- ./tprog 2>&1); expect_rc $? 0 "build --pgo of a program of tasks: $out"
     expect_eq "$(./tprog)" "$want" "the optimized program of tasks"
     [[ -d tprog.dSYM ]] || fail $? "--pgo wrote no .dSYM for a program whose section is kept apart"
-    otool -l tprog | grep -q __rig_text || fail $? "the optimized program has no __rig_text"
+    otool -l tprog | has __rig_text || fail $? "the optimized program has no __rig_text"
     used=$(xcrun llvm-objdump -d --section=__rig_text tprog | grep -cE '\b[xw]15\b')
     [[ $used == 0 ]] || fail $? "the optimized program's own code uses x15 $used times"
-    xcrun llvm-profdata show tasks.profdata | grep -q "Total functions: [1-9]" || fail $? "the profile holds no functions"
+    xcrun llvm-profdata show tasks.profdata | has "Total functions: [1-9]" || fail $? "the profile holds no functions"
 fi
 exit 0

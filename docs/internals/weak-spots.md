@@ -71,6 +71,12 @@ and run the suite after.
   order (`lir.SetOrder`).
 - **`defer`/`errdefer` at exits,** owners behind `Cell`, `^T`, and
   `*T`, and generic instances.
+- **Too strict: a `return` out of a loop over part of a temporary, after
+  a `defer` that writes what the temporary views.** With `defer
+  change(!x)` before `for q in mk(?x).v.xs`, `return mk(?x).get() + q`
+  in the body is rejected with "cannot change `x` while a read view of
+  it is still in use", though the temporary would be dropped before the
+  `defer` runs. Leave the loop by `break` and return after it.
 - **Review findings not fixed:**
   - A write-view local a payload view came through cannot be
     re-pointed while the view lives (`review-b4b-2-p43` of
