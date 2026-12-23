@@ -39,6 +39,12 @@ co 0 mark.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "LI
 for l in 'b MARK OK a reason => ANS' 'b MARK OK a reason => accepted now' 'b MARK OK a reason => rejected: accepted' 'b MARK OK => accepted' 'b MARK OK a reason' 'b OK OK a reason => accepted' 'b OWN OK a reason => accepted' 'b GONE OK a reason => accepted' 'b CRASH OK a reason => accepted'; do
     co 1 mark.res none.res "$l\n"; expect_has "$out" "BAD LINE" "newly accepted, listed as '$l'"; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, listed as '$l'"
 done
+# A row is MARK as soon as one of its errors is, so one refused for what it views as well, in either order, can't be listed.
+own='["4:1", "`v` outlives `x`"]' mk='["3:1", "keeps it, so it is written `?x`"]'
+for e in "$own, $mk" "$mk, $own" "$mk, $own, $mk"; do
+    printf '["a", []]\n["b", [%s]]\n' "$e" >mixed.res; co 1 mixed.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, refused before for what it views too: $e"
+done
+printf '["a", []]\n["b", [%s, %s]]\n' "$mk" "$mk" >marks.res; co 0 marks.res none.res 'b MARK OK a reason => accepted\n'; expect_has "$out" "LISTED b: MARK -> OK" "newly accepted, two errors before"
 co 1 mark.res none.res 'b MARK OWN a reason => accepted\n'; expect_has "$out" "CHANGED b: MARK -> OK" "newly accepted, listed as another class"
 # The other way round, the base accepts and head refuses: no line of either form lists it, not even one with head's own answer.
 for l in 'b OK MARK a reason => ANS' 'b OK MARK a reason => accepted' 'b MARK OK a reason => accepted' 'b MARK OK a reason => ANS' 'b OWN MARK a reason => ANS' 'b MARK MARK a reason => ANS'; do

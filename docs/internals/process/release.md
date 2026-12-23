@@ -127,7 +127,8 @@ host.
   reason, and this release's findings; one that either release accepts
   can't be listed, nor can a safety finding, a family, or a program that
   is new. No line can list a program that the last release accepts and
-  this one refuses, nor a row refused with `OWN` that is now accepted.
+  this one refuses, nor a row now accepted that had an `OWN` error, alone
+  or beside others.
 
 ## 3. Merge and tag
 

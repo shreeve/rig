@@ -8,8 +8,8 @@
 # answer, each error's line and message, as the report prints it after "head: rejected: ", and a row that answers anything else is RED.
 #
 # A row of the corpus that the last release refused and this one accepts: `ID MARK OK REASON => accepted`, in those words. OLD is MARK
-# alone: a program refused because what it views goes too soon (OWN) can't be listed when it is accepted. The reviewer also runs the
-# program, with the sanitizer, and compares its output with what it should print.
+# alone: a program refused because what it views goes too soon (OWN), if only by one of its errors, can't be listed when it is accepted.
+# The reviewer reads the base's message, runs the program with the sanitizer, and compares its output with what it should print.
 #
 # A program of views-full: `views ID OLD NEW REASON => ANSWER`. OLD and NEW are the classes of its findings (test/views/views.py),
 # joined by commas, or `-` for none: the program is judged as wanted. ANSWER is all of this release's findings, each one's class

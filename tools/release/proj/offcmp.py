@@ -43,9 +43,10 @@ def reviewed(changed, half):
 
 def corpus(corpus, base, head, changed):
     """A row whose class (cmp.py's kind) differs is red, unless CHANGED lists it: a row both compilers reject, with head's whole
-    answer (ID BASE HEAD REASON => ANSWER), or one the base refused for a MARK and head accepts (ID MARK OK REASON => accepted).
-    No line can list a row the base accepts and head refuses."""
-    from cmp import kind, load
+    answer (ID BASE HEAD REASON => ANSWER), or one the base refused for MARKs alone and head accepts (ID MARK OK REASON =>
+    accepted): `kind` says MARK of a row with an OWN error too, and that one stays red. No line can list a row the base accepts
+    and head refuses."""
+    from cmp import OWN, kind, load
     ids = [json.loads(l)['id'] for l in open(corpus)]; B, H = load(base), load(head)
     n = sum(i in B and i in H for i in ids)
     diff = [i for i in ids if kind(B.get(i)) != kind(H.get(i))]
@@ -57,8 +58,9 @@ def corpus(corpus, base, head, changed):
         if i not in ids or [kind(B.get(i)), kind(H.get(i))] != [old, new] or old == new: print(f'  STALE LINE, the row did not change so: {i}'); bad = 1
     for i in diff:
         k = [kind(B.get(i)), kind(H.get(i)), said(H.get(i)).removeprefix('rejected: ')]
-        print(f'  {"LISTED" if listed.get(i) == k else "CHANGED"} {i}: {k[0]} -> {k[1]}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
-        if listed.get(i) != k: bad = 1
+        took = listed.get(i) == k and not (k[1] == 'OK' and any(OWN.search(x[1]) for x in B[i]))
+        print(f'  {"LISTED" if took else "CHANGED"} {i}: {k[0]} -> {k[1]}\n      base: {said(B.get(i))}\n      head: {said(H.get(i))}')
+        if not took: bad = 1
     return 1 if bad else 0
 
 
