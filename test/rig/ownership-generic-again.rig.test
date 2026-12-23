@@ -2527,7 +2527,7 @@ test "generic again a default with a parameter of its own, of an API in another 
         z = (!u).next()
         keep(<y)
 
-fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 1
+fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `go[lib.Words]` cannot use `I.Item = ?String`: a `?String` may view memory `lib.Words` owns", errors: 1
   use lib
 
   obj P: lib.Go
@@ -2566,7 +2566,7 @@ fail "generic again a default with a parameter of its own, of an API in another 
         keep(<y)
 
 test "generic again a default with a parameter of its own, whose rule only a view breaks, at an owned type", '''
-  33
+  34
 '''
   api Df
     fun dup2(?@) -> Self from @
@@ -2603,20 +2603,14 @@ test "generic again a default with a parameter of its own, whose rule only a vie
   obj P: Go
     n: Int
 
-  fun c[X: Go, J: Df](x: !X, q: !J) -> Int
-    !x.go(!q)
-
-  fun d[Y: Go, J: Df](x: !Y, q: !J) -> Int
-    c(!x, !q)
-
   sub main()
     q = Ko()
     p = P(n: 1)
-    print(d(!p, !q))
+    print((!p).go(!q))
 
 test "generic again an addition's method with a parameter of its own, whose rule only a view breaks, at an owned type", '''
   show own
-  33
+  34
 '''
   api Df
     fun dup2(?@) -> Self from @
@@ -2710,7 +2704,7 @@ fail "generic again a default with a parameter of its own, whose rule only a vie
     p = P(n: 1)
     print((!p).go(!q))
 
-fail "generic again a default with a parameter of its own, called by a method without one, at an owned type and at a view", "57:9: `In.go` breaks a rule in the generic body, where `I = Zv` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 1
+fail "generic again a default with a parameter of its own, called by an addition's method without one, at an owned type and at a view", "55:15: `In.go` breaks a rule in the generic body, where `I = Zv` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 1
   fun mks() -> String
     String("a text long enough for the heap, ", 1)
 
@@ -2747,24 +2741,22 @@ fail "generic again a default with a parameter of its own, called by a method wi
       !o.a.kp2(?o.s)
       o.s.len
 
-    fun al2(!@) -> Int
-      0
-
   obj In: Go
     n: Int
 
-  obj Bx[T: Df]: Go
-    v: T
-    i: In
-
+  api All
     fun al2(!@) -> Int
-      !@i.go(!@v)
 
-  fun ball[X: Go](x: !X) -> Int
-    !x.al2()
+  add List[T: Df]: All
+    fun al2(!@) -> Int
+      x = !@pop() ?? return 0
+      i = In(n: 1)
+      (!i).go(!x)
 
   sub main()
-    p0 = Bx(v: Zo(), i: In(n: 1))
-    print(ball(!p0))
-    p1 = Bx(v: Zv(), i: In(n: 1))
-    print(ball(!p1))
+    p0: List[Zo] = List()
+    !p0.push(Zo())
+    print((!p0).al2())
+    p1: List[Zv] = List()
+    !p1.push(Zv())
+    print((!p1).al2())

@@ -481,6 +481,21 @@ pub fn resultText(source: []const u8, pos: u32) []const u8 {
     return "";
 }
 
+/// The header of the API's method at `pos` of `source`, as the method
+/// `have` of this module writes its own: one declared outside its type
+/// names the type (`fun Outside.go(?@)`, `fun Pair[K, V].go(?@)`).
+fn headerFor(ctx: *SemContext, source: []const u8, pos: u32, have: Field) Error![]const u8 {
+    const header = headerText(source, pos);
+    const at = have.decl_pos;
+    if (at == 0 or at >= ctx.source.len or !std.mem.startsWith(u8, ctx.source[at..], have.name) or ctx.source[at - 1] != '.') return header;
+    var start: usize = at - 1;
+    if (start > 0 and ctx.source[start - 1] == ']') start = std.mem.findScalarLast(u8, ctx.source[0..start], '[') orelse return header;
+    while (start > 0 and (std.ascii.isAlphanumeric(ctx.source[start - 1]) or ctx.source[start - 1] == '_')) start -= 1;
+    const name_at = @intFromPtr(source.ptr + pos) -| @intFromPtr(header.ptr);
+    if (name_at >= header.len) return header;
+    return ctx.arena.allocator().print("{s}{s}{s}", .{ header[0..name_at], ctx.source[start..at], header[name_at..] });
+}
+
 /// The method `have` meets the API method `w` (of a conformance of
 /// `tname`): the same self, parameters and their modes, compile-time
 /// parameters, `once`, and result, its failure included; its `from`
@@ -491,7 +506,7 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
     const aname = try sema.apiName(ctx, w.api);
     const src = w.home.source;
     const pos = w.field.decl_pos;
-    const header = headerText(src, pos);
+    const header = try headerFor(ctx, src, pos, have);
     if (have.self_mode != w.field.self_mode) {
         try ctx.err(have.decl_pos, "`{s}` takes `self` as `{s}`, but `{s}` declares `{s}`; a method meets its API with the same self: write `{s}`", .{ owner, selfSigil(have.self_mode), aname, signatureText(src, pos, false), header });
         return;
