@@ -802,3 +802,33 @@ takes no optional, and `e == M` also tests that `e` holds an error.
 What a program prints for a std error now shows its field,
 `file.Error.not_found(path: "/etc/x")`; a test's expected output that
 says the bare member is the writer's to change.
+
+## A call that could mean an addition or its type's own name (0.7.10)
+
+Where `add` gives a type a method under a name the type has already, a
+chain's word (`sum`, `count`) and a method the compiler gives (`abs`,
+`hash`) included, a call by that name alone ran the type's without a
+word. It is now an error that names both:
+
+```rig reject
+api Tk
+  fun sum(?@) -> Int
+
+add List[T]: Tk
+  fun sum(?@) -> Int
+    1000
+
+sub main()
+  xs = List([1, 2, 3])
+  print(xs.sum())
+```
+
+```error
+`xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)`
+```
+
+`Tk.sum(xs)` calls the addition's. The call ran the type's own before,
+so where that is what the program means, write a List's chain over a
+slice, `xs[..].sum()`, or rename the API's method. An addition's `eq`,
+`order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
+or `Print` fixes is an error too: rename the API's method.

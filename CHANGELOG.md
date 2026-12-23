@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Breaking
+
+- **A call that could mean an addition's method or one its type has already is rejected, and the error names both.** With `add List[T]: Tk` giving `sum`, `xs.sum()` ran the chain, and `n.abs()` the compiler's `abs`, while `Tk.sum(xs)` ran the addition; which one a reader got depended on which kind of name it was. Now the call is an error, whose fix is `Tk.sum(xs)`, so a name std gains never changes what a call means. An addition may in turn name a method its type has (`contains`, `push`, `len`), which was an error at the `add`. An addition's `eq`, `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`, or `Print` fixes is an error, since `==`, `<`, hashing, and `print` passed it by. No program in std, the docs, examples, bench, or Trig is newly rejected ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
 ## v0.7.8 (2026-12-22)
 
 > **Safety release.** 0.7.8 closes four memory-safety holes, in every release
