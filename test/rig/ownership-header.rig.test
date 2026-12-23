@@ -1485,7 +1485,7 @@ test "header temporary bound first", '''
   for x in [[1, 2], [3, 4]][i]
     print(x)
 
-fail "header temporary outlived", "32:11: the loop would walk the temporary `mk()` after its header drops it", "34:11: the loop would walk a view of the temporary `mv()` after its header drops it", "36:5: cannot move a part out of the temporary `mk()`", errors: 3
+fail "header temporary outlived", "32:11: this `?` views a part of `mk()`, which the loop's header makes and no name holds: remove the `?`", "34:11: the loop would walk a view of the temporary `mv()` after its header drops it", "36:5: cannot move a part out of the temporary `mk()`", errors: 3
   # A header's temporaries end with the header, so nothing it binds may
   # view one: not what a `for` views. A call's result a `for` views would
   # end with the header too, and a part of a temporary cannot be moved out

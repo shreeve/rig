@@ -1894,3 +1894,424 @@ fail "made list: an element of a chain kept past the loop", "`chain source` is d
   for d in ds().filter(|d| d.n > 0)
     k = ?d
   print(k.n)
+
+test "made list: an array of plain data in a made value", '''
+  1
+  2
+  3
+  drop M
+  after 6
+  0 1
+  1 2
+  2 3
+  drop M
+  1 2
+  3 4
+  drop M
+  3
+  7
+  drop M
+  3
+  4
+  drop M
+  turn
+  turn
+  turn
+  drop M
+'''
+  # A loop over an array of plain data in a made value holds that value, as
+  # one over a List there does, and drops it once, after its last turn.
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    k = 0
+    for x in mk().an
+      k += x
+      print(x)
+    print("after", k)
+    for i, x in mk().an
+      print(i, x)
+    for g in mk().in.gs
+      print(g[0], g[1])
+    for p in mk().in.ps
+      print(p.x + p.y)
+    for x in mk().in.gs[1]
+      print(x)
+    for _ in mk().an
+      print("turn")
+
+test "made list: an array in a made value, on every exit", '''
+  drop M
+  2
+  e 1
+  drop M
+  -1
+  1
+  drop M
+  1 1
+  drop M
+  2 1
+  drop M
+  3 1
+  drop M
+  drop M
+  drop M
+  2 3
+  5 1
+  6 1
+  drop V 1
+  2
+'''
+  # `return`, an error, `break`, a labeled `continue`: the held value is
+  # dropped once.
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  fun f() -> Int
+    for x in mk().an
+      return x if x == 2
+    0
+
+  error Bad
+    no
+
+  fun chk(n: Int) -> Int!Bad
+    return Bad.no if n == 2
+    n
+
+  fun e() -> Int!Bad
+    for x in mk().an
+      print("e", chk(x)!)
+    0
+
+  sub main()
+    print(f())
+    print(e() catch -1)
+    for x in mk().an
+      break if x == 2
+      print(x)
+    $o: for x in mk().an
+      for y in mk().an
+        continue $o if y == 2
+        print(x, y)
+    l: List[P] = List()
+    for p in mk().in.ps
+      !l.push(p)
+    print(l.len, l[1].x)
+    n = 1
+    for x in mv(?n).an
+      print(x, n)
+    n += 1
+    print(n)
+
+test "made list: an array in a made value, in a generic body", '''
+  1
+  2
+'''
+  obj B[T: Copy]
+    xs: [2]T
+    own: String
+
+  fun mb[T: Copy](a: T, b: T) -> B[T]
+    B[T](xs: [a, b], own: String("o"))
+
+  sub walk[T: Copy + Print](a: T, b: T)
+    for x in mb(a, b).xs
+      print(x)
+
+  sub main()
+    walk(1, 2)
+
+fail "made list: an element of an array in a made value kept past the loop", "a view of the temporary `mk()` outlives its statement, which drops it", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    z = 0
+    k: ?Int = ?z
+    for x in mk().an
+      k = ?x
+    print(k)
+
+fail "made list: an object of an array in a made value kept past the loop", "a view of the temporary `mk()` outlives its statement, which drops it", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    z = P(x: 0, y: 0)
+    k: ?P = ?z
+    for p in mk().in.ps
+      k = ?p
+    print(k.x)
+
+fail "made list: a field of an element of an array in a made value kept past the loop", "a view of the temporary `mk()` outlives its statement, which drops it", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    z = 0
+    k: ?Int = ?z
+    for p in mk().in.ps
+      k = ?p.x
+    print(k)
+
+fail "made list: a slice of an element of an array in a made value kept past the loop", "a view of the temporary `mk()` outlives its statement, which drops it", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    z = [0, 0]
+    k: []Int = ?z[..]
+    for g in mk().in.gs
+      k = ?g[..]
+    print(k[0])
+
+fail "made list: what the made value of an array views is changed in the loop", "cannot reassign `n` while a read view of it is still in use", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    n = 1
+    for x in mv(?n).an
+      n += x
+    print(n)
+
+fail "made list: a `?` on an array in a made value", "this `?` views a part of `mk()`, which the loop's header makes and no name holds: remove the `?`", errors: 1
+  obj M
+    an: [3]Int
+    in: Inner
+    os: [2]String
+
+    drop(!@)
+      print("drop M")
+
+  obj Inner
+    gs: [2][2]Int
+    ps: [2]P
+
+  obj P
+    x: Int
+    y: Int
+
+  obj V
+    r: ?Int
+    an: [2]Int
+
+    drop(!@)
+      print("drop V", @r)
+
+  fun mk() -> M
+    M(an: [1, 2, 3], in: Inner(gs: [[1, 2], [3, 4]], ps: [P(x: 1, y: 2), P(x: 3, y: 4)]), os: [String("a"), String("b")])
+
+  fun mv(r: ?Int) -> V from r
+    V(r: ?r, an: [5, 6])
+
+  sub main()
+    for x in ?mk().an
+      print(x)
+
+test "made list: an element taken into a List in a generic body", '''
+  2 ada
+  2 1
+'''
+  # A List a call gives a generic body is the loop's, and so is each
+  # element, whatever `T` is.
+  fun gm[T: Owned](x: T, y: T) -> List[T]
+    v: List[T] = List()
+    !v.push(<x)
+    !v.push(<y)
+    v
+
+  fun all[T: Owned](x: T, y: T) -> List[T]
+    o: List[T] = List()
+    for e in gm(<x, <y)
+      !o.push(<e)
+    o
+
+  a = all(String("ada"), String("bob"))
+  print(a.len, a[0])
+  b = all(1, 2)
+  print(b.len, b[0])

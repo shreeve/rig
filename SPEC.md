@@ -7558,12 +7558,15 @@ walked in place where it outlives the loop's header: where a name holds
 it, a field or element of one, where a view of places alone reaches it
 (CORE §9), as a view a call returns does (`for x in first(?ls)` walks
 `ls[0]`), or where the loop holds the value it is a part of
-(`mk().items`), written with no sigil. Each name then views its element.
+(`mk().items`), written with no sigil. Each name then views its element,
+or copies it where a plain use copies.
 A List a call makes (`names()`) is consumed, whatever its elements, a
-type parameter's included: each name owns its element, which it may
-write or move on (`<x`), and which is otherwise dropped at the end of
-its turn; `break`, `return`, and an error drop the rest. A List a view
-of a value made there reaches (`first(?mk())`) is bound to a name first:
+type parameter's included: each name owns its element. It may move it on
+(`<x`) and, where the element is an owner, change it in place
+(`x.n = 9`), though no loop name is assigned anew. What it still has is
+dropped at the end of its turn; `break`, `return`, and an error drop the
+rest. A List a view of a value made there reaches (`first(?mk())`) is
+bound to a name first:
 
 ```rig
 obj H

@@ -29,7 +29,7 @@ the `rig` to check with).
 
 ### Added
 
-- **A `for` walks a List of owners a call makes** (Core §3): `for x in names()` over a `List[String]`, which had to be bound to a name first. The List is consumed, as one of plain elements is: `x` owns its element, may write it or move it on, and otherwise drops it at the end of its turn; a `break`, `return`, or error drops the rest. `for x in mk().xs` walks such a List in a value made there, which the loop holds and drops whole at its end: `x` views its element, so moving it out, writing it, or keeping it past the loop is an error. `for x in ?names()` and `for x in ?mk().xs` stay errors, which say to drop the `?`.
+- **A `for` walks a List of owners a call makes** (Core §3): `for x in names()` over a `List[String]`, which had to be bound to a name first. The List is consumed, as one of plain elements is: `x` owns its element, may write it or move it on, and otherwise drops it at the end of its turn; a `break`, `return`, or error drops the rest. `for x in mk().xs` walks such a List in a value made there, which the loop holds and drops whole at its end: `x` views its element, so moving it out, writing it, or keeping it past the loop is an error. An array of plain data in such a value, `for n in mk().counts`, is walked there too; it also had to be bound to a name first. `for x in ?names()` and `for x in ?mk().xs` stay errors, which say to drop the `?`.
 
 ### Fixed
 

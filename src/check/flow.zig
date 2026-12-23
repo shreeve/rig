@@ -630,6 +630,13 @@ fn reversedBound(self: *Checker, range: Sexp) Error!bool {
     return true;
 }
 
+/// Whether the value the header holds (`expect.held_base`) is one made
+/// there that does not copy, and no view a call returns.
+fn holdsOwner(self: *Checker) bool {
+    const ty = self.ctx.typeOf(self.expect.held_base) orelse return false;
+    return !sema.isReadOrWriteView(self.ctx, ty) and sema.copies(self.ctx, ty) == .no;
+}
+
 pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var frame: Checker.LoopFrame = undefined;
     try enterLoop(self, &frame, node);
@@ -774,7 +781,9 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                     eff = .read;
                     try self.ctx.recordHeader(node, .viewed, .nil);
                 },
-                .part_of_made => if (self.expect.held_base != .nil and sema.copies(self.ctx, source_ty) == .no) {
+                // Plain data is read where nothing has a `drop` to run, and
+                // walked where it is in a value that has one.
+                .part_of_made => if (self.expect.held_base != .nil and (sema.copies(self.ctx, source_ty) == .no or (self.ctx.types.get(source_ty) == .array and holdsOwner(self)))) {
                     eff = .read;
                     if (try PatternCheck.holdsHeld(self, source)) {
                         try self.ctx.recordHeader(node, .held, self.expect.held_base);
@@ -824,7 +833,11 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
             // The source is a header: a temporary it reads into ends with
             // it, before the loop walks it.
             const walks_temp = if (eff != .move and !self.isPoison(elem_ty)) PatternCheck.tempBase(self, source) else null;
-            if (walks_temp) |temp| {
+            // With no `?` the loop holds the value a List or an array is in.
+            const unmarked = if (mode == .read and walks_temp != null and (list or self.ctx.types.get(source_ty) == .array)) PatternCheck.madeOwner(self, source) else null;
+            if (unmarked) |owner| {
+                try madePartMark(self, source, owner);
+            } else if (walks_temp) |temp| {
                 const shown = CallCheck.sourceText(self, temp);
                 try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; {s}", .{ shown, try bindHint(self, temp, shown, '?', .it) });
             }
