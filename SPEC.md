@@ -4700,8 +4700,16 @@ a type parameter, `add Slot[n]: Shape`, `add Table[T, n]: Shape`, and
 its methods read `n`. A
 type provides an API once in the whole program, in its own module or
 the API's; an addition gives the APIs its API builds on too, so it is
-written where each of them may be. An addition names no member the type
-has already, a built-in type's included (a String's `push` and `len`).
+written where each of them may be.
+An addition, or an API's default, may give a method a name the type has
+already. A call by that name, `xs.sum()`, is then an error that names
+both, whether the other is a method of the type, a chain's word, or a
+method the compiler gives (`n.abs()`):
+`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
+`Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
+API's. An addition's `eq`, `hash_into`, `order`, or `print` with the
+signature `Eq`, `Hash`, `Ord`, or `Print` fixes is an error: `==`,
+hashing, `<`, and `print` would pass it by.
 
 A method meets its API exactly: in how it takes self, in each
 parameter's type and mode, in `once`, in its compile-time parameters,
@@ -7721,7 +7729,9 @@ its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
-directly. A type's own method of the same name is called instead.
+directly. A type's own method of the same name is called instead; where
+an addition or an API's default gives the name, the call is an error
+([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|

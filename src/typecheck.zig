@@ -446,6 +446,9 @@ pub const Checker = struct {
     /// The APIs the module declares and imports, found once
     /// (`visibleApis`).
     visible_apis: ?[]const sema.ApiRef = null,
+    /// The names of the methods those APIs declare
+    /// (`StdFormCheck.apiMethodNames`).
+    api_method_names: ?std.StringHashMapUnmanaged(void) = null,
     /// The compile-time parameters of its own and their arguments, of the
     /// instance the last `instantiateCall` made; empty for a function that
     /// has none (`noteTarget`).

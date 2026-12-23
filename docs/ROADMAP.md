@@ -97,7 +97,11 @@ change, so that a program migrates once for each:
   guide; a design round on how far views reach; and the Lean model
   extended to headers, temporaries, and slices.
 - **1.0.** The freeze, tagged: code that compiles on 1.0 compiles on
-  every 1.x. Only additions and speed after it.
+  every 1.x. Only additions and speed after it. A release may add names
+  to std, to built-in types, and to chains. That never changes what a
+  program that compiles does: a type's own method and a module's own
+  function keep their names, and a call that could now mean an API's
+  method or the new name is an error that says how to write each.
 
 Each release's decisions pass a board of three experts of different
 backgrounds before the owner decides: each reviews alone, then answers

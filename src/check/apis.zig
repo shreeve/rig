@@ -15,6 +15,7 @@ const Requirement = sema.Requirement;
 const Error = std.mem.Allocator.Error;
 const tc = @import("../typecheck.zig");
 const CompatCheck = @import("compat.zig");
+const GenericCheck = @import("generics.zig");
 
 /// This module's APIs, and each conformance it writes: a header that
 /// names an API, or an addition. An API builds on others without a
@@ -156,16 +157,15 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         for (csym.fields orelse &.{}) |f| try wanted.append(a, .{ .api = c, .home = home, .field = f });
     }
     const provider = providerMethods(conf, decl);
-    // An addition's methods are its APIs', and none its type has already.
+    // An addition's methods are its APIs'. One under a name its type has
+    // already is reported where a call could mean either
+    // (`StdFormCheck.addedCall`).
     if (conf.kind == .add) for (conf.methods) |m| {
         const declared = for (wanted.items) |w| {
             if (std.mem.eql(u8, w.field.name, m.name)) break true;
         } else false;
         if (!declared and !try anotherApiDeclares(ctx, conf, m.name)) try ctx.err(m.decl_pos, "`add {s}: {s}` declares `{s}`, which `{s}` does not: an addition's methods are its API's", .{ tname, api_name, m.name, api_name });
-        const has = if (decl) |d| typeHasMethod(d.symbol(), m.name) else false;
-        if (declared and (has or builtinMember(ctx, conf.ty, m.name))) {
-            try ctx.err(m.decl_pos, "`add {s}: {s}` declares `{s}`, which `{s}` has already: an addition neither adopts nor replaces a method of its type", .{ tname, api_name, m.name, tname });
-        }
+        if (declared) try checkPassedBy(ctx, conf, m, m.decl_pos, "declares");
     };
     var members: std.ArrayList(sema.WitnessMember) = .empty;
     defer ctx.conformances.items[index].members = members.items;
@@ -177,11 +177,10 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         if (!first) continue;
         const have = findMethod(provider, w.field.name) orelse {
             if (w.field.is_default) {
-                // An addition adopts no default its type has a method of
-                // that name for, as it declares none.
-                if (conf.kind == .add and builtinMember(ctx, conf.ty, w.field.name)) {
-                    try ctx.err(conf.pos, "`add {s}: {s}` adopts the default `{s}`, which `{s}` has already: an addition neither adopts nor replaces a method of its type", .{ tname, api_name, w.field.name, tname });
-                    continue;
+                if (conf.kind == .add) {
+                    var given = w.field;
+                    if (w.home != @as(*const SemContext, ctx)) given.ty = try sema.importType(ctx, w.home, given.ty, w.api.module_id);
+                    try checkPassedBy(ctx, conf, given, conf.pos, "adopts the default");
                 }
                 try members.append(a, .{ .name = w.field.name, .from = .{ .default = w.api } });
                 // Two defaults for one name, until the type writes it: from
@@ -225,6 +224,25 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         if (conf.kind == .header and api_sym.flags.is_public and ctx.symbols.items[decl.?.sym].flags.is_public and !have.is_pub) {
             try ctx.err(have.decl_pos, "`{s}.{s}` meets `{s}`, a `pub` API, on `{s}`, a `pub` type, so it is `pub`: write `pub {s}`", .{ tname, have.name, api_name, tname, headerText(ctx.source, have.decl_pos) });
         }
+    }
+}
+
+/// An addition's method `m` with the very signature a built-in API fixes
+/// under its name, `eq`, `order`, `hash_into`, or `print`: `==`, `<`,
+/// hashing, or `print` would pass it by, and none is a call to report, so
+/// the addition is.
+fn checkPassedBy(ctx: *SemContext, conf: sema.Conformance, m: Field, pos: u32, how: []const u8) Error!void {
+    for ([_]sema.Api{ .Eq, .Hash, .Ord, .Print }) |api| {
+        if (!std.mem.eql(u8, sema.apiMethodName(api).?, m.name)) continue;
+        if ((try GenericCheck.apiMethodMismatch(ctx, api, m)) != null) return;
+        const by: []const u8 = switch (api) {
+            .Eq => "`==`",
+            .Hash => "hashing",
+            .Ord => "`<`",
+            .Print => "`print`",
+            else => unreachable,
+        };
+        return ctx.err(pos, "`add {s}: {s}` {s} `{s}` with the signature `{s}` fixes, and {s} would pass it by: rename it", .{ try sema.formatType(ctx, conf.ty), try sema.apiName(ctx, conf.api), how, m.name, @tagName(api), by });
     }
 }
 
@@ -321,10 +339,6 @@ pub fn providerMethods(conf: sema.Conformance, decl: ?sema.NominalDecl) []const 
 pub fn findMethod(fields: []const Field, name: []const u8) ?Field {
     for (fields) |f| if (f.is_method and !f.is_drop_method and std.mem.eql(u8, f.name, name)) return f;
     return null;
-}
-
-pub fn typeHasMethod(sym: sema.Symbol, name: []const u8) bool {
-    return findMethod(sym.fields orelse &.{}, name) != null;
 }
 
 /// Whether built-in type `ty` has a member `name` no declaration holds:
