@@ -1,0 +1,1896 @@
+# A `for` over a List a call makes, or one in a value made there, whose
+# elements move (CORE §3): the loop holds the value, each name views its
+# element where it stands, and the value is dropped where the loop ends. So
+# no element is moved out, written, or kept past the loop.
+
+test "made list: walks a List a call makes", '''
+  ada
+  bob
+  cyd
+  0 3
+  1 3
+  2 3
+  after
+'''
+  # `x` reads each element where the List the loop holds keeps it, as over a
+  # List a name holds, and the List is dropped after the loop.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  for x in names()
+    print(x)
+  for i, x in names()
+    print(i, x.len)
+  print("after")
+
+test "made list: drops the List after the loop", '''
+  got 0
+  drop 0
+  got 1
+  drop 1
+  got 2
+  drop 2
+  after
+'''
+  # The List and its elements end with the loop, before what follows it.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  for d in ds(3)
+    print("got", d.n)
+  print("after")
+
+test "made list: break and continue", '''
+  drop 0
+  got 1
+  drop 1
+  got 2
+  drop 2
+  drop 3
+  after
+'''
+  # Every element is dropped once, those a `break` leaves too.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  for d in ds(4)
+    continue if d.n == 0
+    print("got", d.n)
+    break if d.n == 2
+  print("after")
+
+test "made list: return out of the loop", '''
+  drop 0
+  drop 1
+  drop 2
+  10
+'''
+  # A `return` drops the List the loop holds on its way out.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun first(k: Int) -> Int
+    for d in ds(3)
+      return d.n * 10 if d.n == k
+    -1
+
+  print(first(1))
+
+test "made list: return a copy of an element", '''
+  drop 0
+  drop 1
+  drop 2
+  d1
+'''
+  # `+d.name` gives away a copy; the List still drops its own.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun find(k: Int) -> String?
+    for d in ds(3)
+      return +d.name if d.n == k
+    none
+
+  print(find(1) ?? "no")
+
+test "made list: a failure in the header and in the body", '''
+  ada
+  bob
+  failed
+  failed too
+'''
+  # `may(ok)!` leaves before the loop holds anything; one in the body drops
+  # the List.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun may(ok: Bool) -> List[String]!
+    return Bad.no if not ok
+    names()
+
+  error Bad
+    no
+
+  sub go(ok: Bool)!
+    for x in may(ok)!
+      print(x)
+      _ = may(false)! if x == "bob"
+
+  go(true) catch print("failed")
+  go(false) catch print("failed too")
+
+test "made list: break out of an outer loop", '''
+  0 0
+  drop 0
+  0 1
+  drop 1
+  drop 2
+  drop 0
+  drop 1
+  after
+'''
+  # Both Lists the loops hold are dropped.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  $out: for d in ds(2)
+    for e in ds(3)
+      print(d.n, e.n)
+      break $out if e.n == 1
+  print("after")
+
+test "made list: one loop in another", '''
+  ada p
+  bob p
+  cyd p
+'''
+  # Each turn of the outer loop makes and drops an inner List.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun words(s: ?String) -> List[String]
+    v: List[String] = List()
+    for w in s.split(" ")
+      !v.push(String(w))
+    v
+
+  for x in names()
+    for y in words("p q")
+      print(x, y)
+      break if y == "p"
+
+test "made list: deferred code in the body", '''
+  got 0
+  end 0
+  drop 0
+  got 1
+  end 1
+  drop 1
+  after
+'''
+  # A turn's deferred code reads the element, which the List still holds.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  for d in ds(2)
+    defer print("end", d.n)
+    print("got", d.n)
+  print("after")
+
+test "made list: a List in a made value", '''
+  ada
+  bob
+  cyd
+  drop 1
+  drop 0
+  after
+'''
+  # `bag().xs` is walked in the `Bag`, which the loop holds until it ends.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  for x in bag().xs
+    print(x)
+  print("after")
+
+test "made list: a List of objects in a made value", '''
+  d0
+  d1
+  drop 1
+  drop 0
+  after
+'''
+  # Every part of the made value is dropped once.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  for d in bag().ds
+    print(d.name)
+  print("after")
+
+test "made list: a temporary of the header", '''
+  x
+  y
+  z
+'''
+  # The template ends with the header; nothing the List holds views it.
+
+  fun words(s: ?String) -> List[String]
+    v: List[String] = List()
+    for w in s.split(" ")
+      !v.push(String(w))
+    v
+
+  a = "x y"
+  for w in words(`{a} z`)
+    print(w)
+
+test "made list: a view an element holds may be kept", '''
+  long
+'''
+  # `t.v` views `s`, which outlives the loop, not the List.
+
+  obj Tag
+    s: String
+    v: ?String
+
+  fun tags(s: ?String) -> List[Tag] from s
+    v: List[Tag] = List()
+    !v.push(Tag(s: String("t"), v: s))
+    v
+
+  s = String("long")
+  k: ?String = ""
+  for t in tags(?s)
+    k = t.v
+  print(k)
+
+test "made list: copies are kept", '''
+  ["ada", "bob", "cyd"]
+'''
+  # `+x` is a value of its own.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  keep: List[String] = List()
+  for x in names()
+    !keep.push(+x)
+  print(keep)
+
+test "made list: an empty List", '''
+  after
+'''
+  # The body never runs.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  for d in ds(0)
+    print(d.n)
+  print("after")
+
+test "made list: a join whose every leaf is made there", '''
+  ada
+  bob
+  cyd
+'''
+  # CORE §3: such a join is taken as a call's result is.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun words(s: ?String) -> List[String]
+    v: List[String] = List()
+    for w in s.split(" ")
+      !v.push(String(w))
+    v
+
+  c = names().len > 2
+  for x in (names() if c else words("p q"))
+    print(x)
+
+test "made list: a join that takes a name", '''
+  ada
+  bob
+  cyd
+'''
+  # `<a` is made there too, and `a` is dropped once.
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun words(s: ?String) -> List[String]
+    v: List[String] = List()
+    for w in s.split(" ")
+      !v.push(String(w))
+    v
+
+  a = names()
+  c = a.len > 2
+  for x in (<a if c else words("p q"))
+    print(x)
+
+test "made list: no element read", '''
+  drop 0
+  drop 1
+  5
+'''
+  # The List is dropped with `_` for a name.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  n = 0
+  for _ in names()
+    n += 1
+  for _ in ds(2)
+    n += 1
+  print(n)
+
+test "made list: in a generic body", '''
+  s
+  4
+'''
+  # The loop is checked at each instance: a String moves, an Int copies.
+
+  fun one[T: Clone](x: ?T) -> List[T]
+    v: List[T] = List()
+    !v.push(+x)
+    v
+
+  sub show[T: Clone + Print](x: ?T)
+    for y in one(x)
+      print(y)
+
+  s = String("s")
+  show(?s)
+  show(4)
+
+test "made list: a method's result", '''
+  0 2
+  drop 0
+  1 2
+  drop 1
+'''
+  # `s` is read-only only while the method runs.
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  obj Store
+    n: Int
+
+    fun all(?@) -> List[D]
+      ds(@n)
+
+  s = Store(n: 2)
+  for d in s.all()
+    print(d.n, s.n)
+
+test "made list: a List of closures", '''
+  11
+'''
+  # Each handle is called where the List holds it.
+
+  fun subs(c: *Cell[Int]) -> List[*sub()]
+    v: List[*sub()] = List()
+    !v.push(*|+c| !c.set(c.get() + 1))
+    !v.push(*|+c| !c.set(c.get() + 10))
+    v
+
+  c: *Cell[Int] = *Cell(0)
+  for f in subs(+c)
+    f()
+  print(c.get())
+
+fail "made list: an element kept past the loop", "a view of `x` is kept here, so it is written `?x`", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  for x in names()
+    k = x
+    print(k)
+  print(k)
+
+fail "made list: a view of an element kept past the loop", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  for x in names()
+    k = ?x
+  print(k)
+
+fail "made list: a view of an element's field kept past the loop", "`d` is dropped here, at the end of its scope, while a read view of `d.name` is still in use", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  k: ?String = ""
+  for d in ds(2)
+    k = ?d.name
+  print(k)
+
+fail "made list: an element kept in a name of its view type", "`d` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  e = D(n: 9, name: String("e"))
+  k = ?e
+  for d in ds(2)
+    k = ?d
+  print(k.n)
+
+fail "made list: an element kept in a List that outlives the loop", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: List[?String] = List()
+  for x in names()
+    !k.push(?x)
+  print(k.len)
+
+fail "made list: an element of a part kept past the loop", "a view of the temporary `bag()` outlives its statement, which drops it; bind the value to a name first: `t = bag()`, then `for x in ?t.xs`", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  k: ?String = ""
+  for x in bag().xs
+    k = x
+  print(k)
+
+fail "made list: a field of an element of a part kept past the loop", "a view of the temporary `bag()` outlives its statement, which drops it; bind the value to a name first: `t = bag()`, then `for d in ?t.ds`", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  k: ?String = ""
+  for d in bag().ds
+    k = ?d.name
+  print(k)
+
+fail "made list: a slice of an element kept past the loop", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  for x in names()
+    k = ?x[1..]
+  print(k)
+
+fail "made list: an element kept by a `break`", "`x` does not live long enough", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  for x in names()
+    k = ?x
+    break
+  print(k)
+
+fail "made list: an element kept past an inner loop", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  for _ in 0..2
+    for x in names()
+      k = ?x
+    print(k)
+
+fail "made list: an element kept until the next turn", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = "none"
+  for x in names()
+    print(k)
+    k = ?x
+
+fail "made list: an element returned", "cannot return a view of `x`, which belongs to this function", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun first(d: ?String) -> ?String from d
+    for x in names()
+      return x
+    d
+
+  print(first("q"))
+
+fail "made list: a view of an element returned", "cannot return a view of `x`, which belongs to this function", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun first(d: ?String) -> ?String from d
+    for x in names()
+      return ?x
+    d
+
+  print(first("q"))
+
+fail "made list: an element deferred code reads after the loop", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  k: ?String = ""
+  defer print(k)
+  for x in names()
+    k = ?x
+
+fail "made list: an element kept in a generic body", "`y` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun one[T: Clone](x: ?T) -> List[T]
+    v: List[T] = List()
+    !v.push(+x)
+    v
+
+  sub show[T: Clone + Print](x: ?T)
+    k = x
+    for y in one(x)
+      k = ?y
+    print(k)
+
+  s = String("s")
+  show(?s)
+
+fail "made list: an element in a closure that outlives the loop", "an owned closure cannot capture a view of `x`: it can be stored anywhere, so it could outlive `x`; capture an owned value, or use a stack closure (`|...|`)", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fs: List[*sub()] = List()
+  for x in names()
+    !fs.push(*|?x| print(x))
+  for f in fs
+    f()
+
+test "made list: each name owns its element", release: true, '''
+  drop 0
+  got adaz
+  got bobz
+  2 1 1
+  4
+  drop 4
+  0
+  drop 0
+  1
+  drop 1
+  d1
+  drop 0
+  drop 1
+'''
+  # It is moved on, dropped early, written, and taken apart, as over `<v`,
+  # and each is dropped once.
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Q
+    n: Int
+    name: String
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i))
+    v
+
+  fun qs() -> List[Q]
+    v: List[Q] = List()
+    !v.push(Q(n: 1, name: String("d1")))
+    v
+
+  sub main()
+    for d in ds(1)
+      <d
+    for x in names()
+      !x.append("z")
+      print("got", x)
+    k: List[String] = List()
+    for x in names()
+      !k.push(<x)
+    print(k.len, k[1].len - 2, qs().len)
+    for d in ds(1)
+      d.n = 4
+      print(d.n)
+    for d in <ds(2)
+      print(d.n)
+    s = String("")
+    for q in qs()
+      s = <q.name
+    print(s)
+    for d in ds(2)
+      <d if d.n == 1
+
+fail "made list: a field moved out", "cannot move out of `d.name`: it is part of a value its statement holds and drops; bind that value to a name first", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  k = String("")
+  for d in bag().ds
+    k = <d.name
+  print(k)
+
+fail "made list: an element of a part moved out", "type mismatch: expected `D`, got `?D`; only a value that copies is copied out of a view, and `D` owns a resource: pass it on as a view where it goes (`?D` or `!D`)", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun bag() -> Bag
+    v: List[String] = List()
+    !v.push(String("ada"))
+    w: List[D] = List()
+    !w.push(D(n: 0, name: String("d0")))
+    Bag(xs: <v, ds: <w)
+
+  k: List[D] = List()
+  for d in bag().ds
+    !k.push(<d)
+  print(k.len)
+
+fail "made list: an element of a part written", "cannot make a write view of `x`: it holds a read view of text, `?String`, which is pointed at other text by assigning to it; to change text in place, hold a `String`", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun bag() -> Bag
+    v: List[String] = List()
+    !v.push(String("ada"))
+    w: List[D] = List()
+    !w.push(D(n: 0, name: String("d0")))
+    Bag(xs: <v, ds: <w)
+
+  for x in bag().xs
+    !x.append("z")
+  print(1)
+
+fail "made list: a field of an element of a part written", "cannot assign through a read view (`?T`); take a write view (`!T`) to mutate", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun bag() -> Bag
+    v: List[String] = List()
+    !v.push(String("ada"))
+    w: List[D] = List()
+    !w.push(D(n: 0, name: String("d0")))
+    Bag(xs: <v, ds: <w)
+
+  for d in bag().ds
+    d.n = 4
+  print(1)
+
+fail "made list: an element that views a temporary of the header", "a view of the temporary `{a}c` outlives its statement, which drops it; bind the value to a name first: `` t1 = `{a}c` ``, then `for t in tags(?t1)`", errors: 1
+  obj Tag
+    s: String
+    v: ?String
+
+  fun tags(s: ?String) -> List[Tag] from s
+    v: List[Tag] = List()
+    !v.push(Tag(s: String("t"), v: s))
+    v
+
+  k: ?String = ""
+  a = String("ab")
+  !a.append("q")
+  for t in tags(`{a}c`)
+    k = t.v
+  print(k)
+
+fail "made list: an element that views a temporary of the header, read in the body", "a view of the temporary `{a}c` outlives its statement, which drops it; bind the value to a name first: `` t1 = `{a}c` ``, then `for t in tags(?t1)`", errors: 1
+  obj Tag
+    s: String
+    v: ?String
+
+  fun tags(s: ?String) -> List[Tag] from s
+    v: List[Tag] = List()
+    !v.push(Tag(s: String("t"), v: s))
+    v
+
+  a = String("ab")
+  !a.append("q")
+  for t in tags(`{a}c`)
+    print(t.v)
+
+fail "made list: a source the elements view dropped in the body", "cannot drop `s` while a read view of it is still in use", errors: 1
+  obj Tag
+    s: String
+    v: ?String
+
+  fun tags(s: ?String) -> List[Tag] from s
+    v: List[Tag] = List()
+    !v.push(Tag(s: String("t"), v: s))
+    v
+
+  s = String("long")
+  for t in tags(?s)
+    <s
+    print(t.v)
+
+fail "made list: a `?` on the List made", "the loop would walk a view of the temporary `names()` after its header drops it; take it with `for x in names()`, or bind it to a name first", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  for x in ?names()
+    print(x)
+
+fail "made list: a `!` on the List made", "a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `names()` to a name first: `t = names()`, then `for x in !t`", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  for x in !names()
+    print(x)
+
+fail "made list: an element of a part dropped", "cannot drop `x`, an element of the List the loop walks, which keeps it", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun bag() -> Bag
+    v: List[String] = List()
+    !v.push(String("ada"))
+    w: List[D] = List()
+    !w.push(D(n: 0, name: String("d0")))
+    Bag(xs: <v, ds: <w)
+
+  for x in bag().xs
+    <x
+  print(1)
+
+fail "made list: a `?` on a List in a made value", "this `?` views a part of `bag()`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `bag()` to a name first: `t = bag()`, then `for x in ?t.xs`", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(xs: names(), ds: ds(2))
+
+  for x in ?bag().xs
+    print(x)
+
+fail "made list: a join one leaf of which is a name's", "a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind the List to a name first", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    !v.push(String("cyd"))
+    v
+
+  a = names()
+  c = a.len > 2
+  for x in (a if c else names())
+    print(x)
+
+fail "made list: an element kept, then a `break` in a branch", "11:11: `x` does not live long enough", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  sub main()
+    k: ?String = "none"
+    for x in names()
+      if x.len == 3
+        k = ?x
+        break
+    print(k)
+
+fail "made list: an element kept, then a `break` of an outer loop", "12:11: `x` does not live long enough", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  sub main()
+    k: ?String = "none"
+    $out: for a in 0..2
+      print(a)
+      for x in names()
+        k = ?x
+        break $out
+    print(k)
+
+fail "made list: an element carried out by a `?loop`", "11:11: `x` does not live long enough", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  sub main()
+    k = ?loop
+      r: ?String = "none"
+      for x in names()
+        r = ?x
+        break
+      break r
+    print(k)
+
+fail "made list: an element of a part, kept, then a `break`", "22:12: a view of the temporary `bag()` outlives its statement, which drops it; bind the value to a name first: `t = bag()`, then `for d in ?t.ds`", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    ds: List[D]
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(ds: ds(2))
+
+  sub main()
+    k: ?String = "none"
+    for d in bag().ds
+      k = ?d.name
+      break
+    print(k)
+
+fail "made list: an element returned in an object", "12:18: cannot return a view of `x`, which belongs to this function", errors: 1
+  obj W
+    at: ?String
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun f() -> W
+    for x in names()
+      return W(at: ?x)
+    W(at: "none")
+
+  sub main()
+    print(f().at)
+
+fail "made list: an element returned as an optional", "9:12: cannot return a view of `x`, which belongs to this function", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun f() -> (?String)?
+    for x in names()
+      return ?x if x.len == 3
+    none
+
+  sub main()
+    print(f() ?? "none")
+
+fail "made list: an element returned from an inner loop", "16:14: cannot return a view of `a`, which belongs to this function", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun parts(s: ?String) -> List[String]
+    v: List[String] = List()
+    !v.push(String(s, "1"))
+    !v.push(String(s, "2"))
+    v
+
+  fun f() -> ?String
+    for a in names()
+      for x in parts(a)
+        return ?a if x.len > 0
+    "none"
+
+  sub main()
+    print(f())
+
+fail "made list: an element kept, then returned after the loop", "10:9: `x` does not live long enough", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun f() -> ?String
+    k: ?String = "none"
+    for x in names()
+      k = ?x
+      break
+    k
+
+  sub main()
+    print(f())
+
+fail "made list: an element kept, then an error leaves the body and an `errdefer` reads it", "16:18: deferred code reads `x` through `k`, but `x` is declared after the `defer` and dropped before it runs", errors: 1
+  error Bad
+    no
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun may(k: Int) -> Int!
+    return Bad.no if k > 1
+    k
+
+  fun f() -> Int!
+    k: ?String = "none"
+    errdefer print(k)
+    for x in names()
+      k = ?x
+      may(2)!
+    0
+
+  sub main()
+    print(f() catch -1)
+
+fail "made list: an element kept, then an error leaves the body and a `defer` reads it", "23:15: deferred code reads `d` through `k`, but `d` is declared after the `defer` and dropped before it runs", "26:18: `d` is dropped here, at the end of its scope, while a read view of `d.name` is still in use", errors: 2
+  error Bad
+    no
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun may(k: Int) -> Int!
+    return Bad.no if k > 1
+    k
+
+  fun f() -> Int!
+    k: ?String = "none"
+    defer print(k)
+    for d in ds(2)
+      k = ?d.name
+      may(d.n + 1)!
+    0
+
+  sub main()
+    print(f() catch -1)
+
+fail "made list: an element kept, then a `catch` in the body leaves the loop", "17:9: `x` does not live long enough", errors: 1
+  error Bad
+    no
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun may(k: Int) -> Int!
+    return Bad.no if k > 1
+    k
+
+  sub main()
+    k: ?String = "none"
+    for x in names()
+      k = ?x
+      n = may(2) catch break
+      print(n)
+    print(k)
+
+fail "made list: an element of an inner loop, kept in the outer body", "17:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun parts(s: ?String) -> List[String]
+    v: List[String] = List()
+    !v.push(String(s, "1"))
+    !v.push(String(s, "2"))
+    v
+
+  sub main()
+    for a in names()
+      k: ?String = ?a
+      for x in parts(a)
+        k = ?x
+      print(k)
+
+fail "made list: an element of the outer loop, kept past both", "17:33: `a` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun parts(s: ?String) -> List[String]
+    v: List[String] = List()
+    !v.push(String(s, "1"))
+    !v.push(String(s, "2"))
+    v
+
+  sub main()
+    k: ?String = "none"
+    for a in names()
+      for x in parts(a)
+        k = ?a if x.len > 0 else k
+    print(k)
+
+fail "made list: an element of an inner loop, kept in an object of the outer body", "27:21: `d` is dropped here, at the end of its scope, while a read view of `d.name` is still in use", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj W
+    at: ?String
+
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  sub main()
+    for a in names()
+      w = W(at: ?a)
+      for d in ds(2)
+        w.at = ?d.name
+      print(w.at)
+
+fail "made list: an element given to a task kept past the loop", "13:24: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub main()
+    js: List[Task[Int]] = List()
+    for x in names()
+      !js.push(size(?x)&)
+    for j in <js
+      print(>j)
+
+fail "made list: an element given to a task a name keeps past the loop", "13:18: `x` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub main()
+    j = size("none")&
+    for x in names()
+      j = size(?x)&
+    print(>j)
+
+fail "made list: an element of a part, given to a task kept past the loop", "25:12: a view of the temporary `bag()` outlives its statement, which drops it", errors: 1
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    ds: List[D]
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun bag() -> Bag
+    Bag(ds: ds(2))
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub main()
+    js: List[Task[Int]] = List()
+    for d in bag().ds
+      !js.push(size(?d.name)&)
+    print(js.len)
+
+test "made list: a task in the body, waited for there", '''
+  3
+  3
+  after
+'''
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub main()
+    for x in names()
+      j = size(?x)&
+      print(>j)
+    print("after")
+
+test "made list: a task in the body, dropped at its end", '''
+  0
+  drop 0
+  1
+  drop 1
+  after
+'''
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun size(s: ?String) -> Int
+    s.len
+
+  sub main()
+    for d in ds(2)
+      j = size(?d.name)&
+      print(d.n)
+    print("after")
+
+test "made list: an error out of an inner loop", '''
+  d01
+  d02
+  drop 0
+  d11
+  drop 1
+  -1
+'''
+  error Bad
+    no
+
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun parts(s: ?String) -> List[String]
+    v: List[String] = List()
+    !v.push(String(s, "1"))
+    !v.push(String(s, "2"))
+    v
+
+  fun may(k: Int) -> Int!
+    return Bad.no if k > 1
+    k
+
+  fun f() -> Int!
+    for d in ds(2)
+      for x in parts(?d.name)
+        print(x)
+        may(d.n + 1)!
+    0
+
+  sub main()
+    print(f() catch -1)
+
+test "made list: return out of two loops", '''
+  drop 0
+  drop 1
+  3
+'''
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i, name: `d{i}`))
+    v
+
+  fun parts(s: ?String) -> List[String]
+    v: List[String] = List()
+    !v.push(String(s, "1"))
+    !v.push(String(s, "2"))
+    v
+
+  fun f() -> Int
+    for d in ds(2)
+      for x in parts(?d.name)
+        return x.len + d.n
+    0
+
+  sub main()
+    print(f())
+
+test "made list: in a generic body each name owns its element", '''
+  s!
+  4!
+'''
+  # A `List[T]` is consumed, so `<y` moves an element out of it.
+
+  fun one[T: Clone](x: ?T) -> List[T]
+    v: List[T] = List()
+    !v.push(+x)
+    v
+
+  sub show[T: Clone + Print](x: ?T)
+    for y in one(x)
+      z = <y
+      print(`{z}!`)
+
+  s = String("s")
+  show(?s)
+  show(4)
+
+fail "made list: an element assigned to", "cannot assign to `x`; loop and pattern bindings are immutable (bind a copy with `new x = x`)", errors: 1
+  obj Bag
+    xs: List[Int]
+    ys: List[String]
+
+  fun bag() -> Bag
+    Bag(xs: List(), ys: List())
+
+  s: ?String = "s"
+  for x in bag().ys
+    print(x)
+    x = s
+
+fail "made list: a `<` on a List in a made value", "cannot move a part out of the temporary `bag()`, which its statement drops; bind it to a name first", "a loop over a List of `String` walks a List that a name holds, or a field or element of one; bind `bag()` to a name first: `t = bag()`, then `for x in <t.xs`", errors: 2
+  obj D
+    n: Int
+    name: String
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Bag
+    xs: List[String]
+    ds: List[D]
+
+  fun bag() -> Bag
+    v: List[String] = List()
+    !v.push(String("ada"))
+    w: List[D] = List()
+    !w.push(D(n: 0, name: String("d0")))
+    Bag(xs: <v, ds: <w)
+
+  for x in <bag().xs
+    print(x)
+
+test "made list: the call runs once, and each element is dropped once, at every exit", release: true, '''
+  make 2
+  drop 0
+  drop 1
+  end
+  make 0
+  empty
+  make 3
+  drop 0
+  drop 1
+  drop 2
+  break
+  make 2
+  drop 0
+  drop 1
+  return 0
+  make 2
+  drop 0
+  drop 1
+  failed
+  box
+  make 2
+  0
+  1
+  drop 7
+  drop 1
+  drop 0
+  part
+'''
+  # Normal end, empty, `break`, `continue`, `return`, a failure, and a
+  # List in a made object that has a `drop` body, held whole.
+
+  error Oops
+    now
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  obj Box
+    ds: List[D]
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds(k: Int) -> List[D]
+    print("make", k)
+    v: List[D] = List()
+    for i in 0..k
+      !v.push(D(n: i))
+    v
+
+  fun box() -> Box
+    print("box")
+    Box(ds: ds(2), n: 7)
+
+  fun back() -> Int
+    for d in ds(2)
+      return d.n
+    9
+
+  sub fails()!
+    for d in ds(2)
+      return Oops.now if d.n == 0
+
+  sub main()
+    for d in ds(2)
+      continue if d.n == 0
+    print("end")
+    for d in ds(0)
+      print(d.n)
+    print("empty")
+    for d in ds(3)
+      break if d.n == 1
+    print("break")
+    print("return", back())
+    fails() catch |_|
+      print("failed")
+    for d in box().ds
+      print(d.n)
+    print("part")
+
+test "made list: a temporary of the header, beside elements with a `drop` body", '''
+  4
+  drop 4
+  7
+  z
+'''
+  # The elements view nothing, so the argument may end with the header, in
+  # a generic body too.
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun size(s: ?String) -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: s.len))
+    v
+
+  fun one[U: Clone](s: ?String, x: ?U) -> List[U]
+    v: List[U] = List()
+    !v.push(+x) if s.len > 0
+    v
+
+  sub show[U: Clone + Print](x: ?U)
+    for y in one(?String("q", 1), x)
+      print(y)
+
+  for d in size(?String("bcd", 1))
+    print(d.n)
+  show(7)
+  z = String("z")
+  show(?z)
+
+fail "made list: an element whose `drop` body reads a temporary of the header", "a view of the temporary `String(\"b\", 1)` outlives its statement, which drops it; bind the value to a name first: `t1 = String(\"b\", 1)`, then `for t in tags(?t1)`", errors: 1
+  obj T
+    s: ?String
+
+    drop(!@)
+      print("drop", @s)
+
+  fun tags(s: ?String) -> List[T]
+    v: List[T] = List()
+    !v.push(T(s: s))
+    v
+
+  for t in tags(?String("b", 1))
+    print(1)
+
+test "made list: a chain holds the List, and each name views its element", release: true, '''
+  in 2
+  drop 2
+  drop 1
+  in 2
+  in 1
+  drop 2
+  drop 1
+  in 0 1
+  drop 2
+  drop 1
+  drop 2
+  drop 1
+  3
+  drop 2
+  drop 1
+  end
+'''
+  # `filter`, `reverse`, `map` and `sum` walk the List a call makes where
+  # the chain holds it, as they do a List a name holds, and drop it whole.
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds() -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: 1))
+    !v.push(D(n: 2))
+    v
+
+  sub main()
+    for d in ds().filter(|d| d.n > 1)
+      print("in", d.n)
+    for d in ds().reverse()
+      print("in", d.n)
+    for i, n in ds().map(|d| d.n).take(1)
+      print("in", i, n)
+    t = ds().map(|d| d.n).sum()
+    print(t)
+    for d in ds().filter(|d| d.n > 5)
+      print("in", d.n)
+    print("end")
+
+fail "made list: an element of a chain moved out", "type mismatch: expected `D`, got `?D`; only a value that copies is copied out of a view, and `D` owns a resource: pass it on as a view where it goes (`?D` or `!D`)", errors: 1
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds() -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: 1))
+    v
+
+  k: List[D] = List()
+  for d in ds().filter(|d| d.n > 0)
+    !k.push(<d)
+  print(k.len)
+
+fail "made list: an element of a chain kept past the loop", "`chain source` is dropped here, at the end of its scope, while a read view of it is still in use", errors: 1
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun ds() -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: 1))
+    v
+
+  z = D(n: 0)
+  k: ?D = ?z
+  for d in ds().filter(|d| d.n > 0)
+    k = ?d
+  print(k.n)

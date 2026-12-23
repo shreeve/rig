@@ -768,6 +768,9 @@ pub fn bindTailAt(self: *Checker, l: Loan, holder: ?VarId, at: u32, len: u32, te
         const sym = ownName(self, self.vars.items[id]) orelse continue;
         const d = self.sema.symbols.items[sym].decl_pos;
         if (d < blk.start or d >= blk.end) return "";
+        // One declared before the statement whose drop reads the view is
+        // dropped after the name would be.
+        if (d < span(self, found.stmt).start) if (self.vars.items[id].ty) |ty| if (try generic.dropReads(self, @intCast(id), ty, true)) return "";
     };
     const made = try boundFirst(self, site.at, l.kind, temp, root.ty);
     const fix = if (made.len > 0) made else try boundFirst(self, l.pos, l.kind, temp, root.ty);
