@@ -1962,7 +1962,7 @@ pub fn synthArray(self: *Checker, node: Sexp) Error!TypeId {
     }
     const concrete = ExprCheck.canonical(self, elem);
     if (sema.writeViewMisplaced(self.ctx, concrete, .element)) {
-        try self.errAt(node, sema.write_view_misplaced, .{try self.tyName(concrete)});
+        try sema.reportWriteView(self.ctx, self.ctx.span(node), concrete);
         return self.t().invalid_id;
     }
     if (concrete != elem) {

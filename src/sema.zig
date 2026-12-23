@@ -2593,7 +2593,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stored_views", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2645,6 +2645,7 @@ pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .flags = .{ .writer = .proofs },
     .result_bounds = .{ .writer = .proofs, .key = .raw },
     .oversized = .{ .key = .raw },
+    .stored_views = .{ .key = .raw },
     .stated_errors = .{ .key = .raw },
     .owner_stated_errors = .{ .key = .raw },
     .uncaptured_reported = .{ .key = .raw },
@@ -3917,6 +3918,10 @@ pub const Requirement = union(enum) {
     /// of the parameter (`*T`, `~T`), and `*fun(...)` is an owned
     /// closure, not a handle of a function.
     not_function,
+    /// Is and holds no write view (`nestsWriteView`): the declaration makes
+    /// a shared or weak handle of a value that holds the parameter, an
+    /// associated type, and a handle holds none.
+    no_write_view,
     /// Holds no view but a `?String` (`nameable`): the body names a type
     /// that holds the parameter (`$name`), which the runtime spells from
     /// the instance's Zig type.
@@ -3974,7 +3979,7 @@ pub const Requirement = union(enum) {
             .whole_division => "a division of whole numbers",
             .not_error => "a fallible return",
             .error_set => "an error set",
-            .not_function => "a handle",
+            .not_function, .no_write_view => "a handle",
             .named => "a type name",
             .printable => "printing",
             .frozen => "a frozen value",
@@ -4100,7 +4105,9 @@ pub const GenericMethodCall = struct {
 
 /// A shared or weak handle of `inner` (`*T`, `~T`, by `op`) is made or
 /// spelled at `pos`: when `inner` is a type parameter, each instance must
-/// give it a type that is no function (`Requirement.not_function`).
+/// give it a type that is no function (`Requirement.not_function`), and each
+/// associated type `inner` holds one with no write view
+/// (`Requirement.no_write_view`).
 pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, inner: TypeId, pos: u32, op: []const u8) !void {
     switch (ctx.types.get(inner)) {
         .type_var => |param| {
@@ -4108,6 +4115,22 @@ pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, in
             try ctx.add(.generic_requirements, .{ .param = p, .req = .not_function, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .not_function) });
         },
         else => {},
+    }
+    try requireNoWriteView(ctx, nominal, in, inner, pos, op);
+}
+
+fn requireNoWriteView(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, ty: TypeId, pos: u32, op: []const u8) std.mem.Allocator.Error!void {
+    switch (ctx.types.get(ty)) {
+        .type_var => |param| if (symbolAt(ctx, param).assoc_of != null) {
+            const p = ctx.localSym(param);
+            try ctx.add(.generic_requirements, .{ .param = p, .req = .no_write_view, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .no_write_view) });
+        },
+        // Each instance is asked for what it stores itself (`storedWriteView`).
+        .parameterized_nominal => {},
+        else => {
+            var parts: TypeChildren = .written(ctx, ty);
+            while (parts.next()) |part| try requireNoWriteView(ctx, nominal, in, part, pos, op);
+        },
     }
 }
 
@@ -5284,6 +5307,9 @@ pub const SemContext = struct {
     /// The types reported as too large, each once; a type holding one is
     /// not reported again.
     oversized: FastMap(TypeId, void) = .empty,
+    /// The instances reported as storing a write view (`reportWriteView`),
+    /// each once.
+    stored_views: FastMap(TypeId, void) = .empty,
     /// Nonzero during a quiet check, whose diagnostics and facts are
     /// taken back (`check/flow.zig`, `beginQuiet`): an array too large
     /// is left to the check that keeps them.
@@ -5649,6 +5675,7 @@ pub const SemContext = struct {
         self.generic_index.deinit(self.allocator);
         self.param_refs.deinit(self.allocator);
         self.oversized.deinit(self.allocator);
+        self.stored_views.deinit(self.allocator);
         self.byte_sizes.deinit(self.allocator);
         self.value_depths.deinit(self.allocator);
         self.plain_reqs.deinit(self.allocator);
@@ -12111,7 +12138,11 @@ pub fn lacks(ctx: *SemContext, ty: TypeId, api: Api) std.mem.Allocator.Error!?La
             .no => .{ .ty = ty },
             .depends => heldLack(ctx, ty, api),
         },
-        .Clone => return switch (cloneable(ctx, ty)) {
+        // The bound promises that `+` of a value gives another of its type.
+        // `+x` of a write view makes a new value of what it reaches, so a
+        // generic body, which takes the result as one more of its type,
+        // would hold two write views of one place.
+        .Clone => return if (holdsWriteView(ctx, ty)) .{ .ty = ty } else switch (cloneable(ctx, ty)) {
             .no => .{ .ty = ty },
             .depends => heldLack(ctx, ty, api),
             else => null,
@@ -13418,6 +13449,7 @@ pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, 
     if (lack.path.len > 0) return a.print("; its field `{s}` is a `{s}`{s}", .{ lack.path, try formatType(ctx, lack.ty), unordered });
     if (lack.ty != ty) return a.print("; it holds a `{s}`{s}", .{ try formatType(ctx, lack.ty), unordered });
     if (unordered.len > 0) return unordered;
+    if (api == .Clone and holdsWriteView(ctx, ty)) return "; a write view has one holder, and `<` moves it on";
     // A type a module declares gives itself an order, or its own `==`,
     // hashing, or printing, by naming the API on its header.
     if (api == .Ord) if (nominalDecl(ctx, ty)) |decl| {
@@ -14914,12 +14946,86 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// Whether `ty` is a write view or holds one anywhere in its structure,
 /// through views, handles, optionals, elements, and type arguments. A
 /// declared type's fields are decided where they are declared.
-fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
+pub fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .write_view or ty == type_unresolved) return true;
     var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
     return false;
+}
+
+/// A write view that instance `holder` would store: its field `field`
+/// holds the associated type `item`, which stands for `view` there.
+pub const StoredWriteView = struct { holder: TypeId, field: *const Field, item: TypeId, view: TypeId };
+
+/// The first instance in `ty`, itself or what it holds at any depth, whose
+/// own field holds an associated type that is or holds a write view
+/// (docs/CORE.md §5, "Write views are not stored"). Null where `ty` holds
+/// none, or one it is written with.
+pub fn storedWriteView(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?StoredWriteView {
+    if (!nestsWriteView(ctx, ty)) return null;
+    var seen: std.ArrayList(TypeId) = .empty;
+    defer seen.deinit(ctx.allocator);
+    return storedIn(ctx, ty, &seen);
+}
+
+fn storedIn(ctx: *SemContext, ty: TypeId, seen: *std.ArrayList(TypeId)) std.mem.Allocator.Error!?StoredWriteView {
+    if (std.mem.findScalar(TypeId, seen.items, ty) != null) return null;
+    try seen.append(ctx.allocator, ty);
+    switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| if (symbolAt(ctx, pn.sym).contents.assoc and instanceNests(ctx, pn)) {
+            const all = try withAssoc(ctx, paramRefs(ctx, pn.sym), pn.args);
+            const subst: TypeSubst = .{ .params = all.params, .args = all.args };
+            const fields = symbolAt(ctx, pn.sym).fields orelse &.{};
+            for (fields) |*f| for (dataFields(f)) |d| if (itemWriteView(ctx, d.ty, subst)) |found| {
+                return .{ .holder = ty, .field = f, .item = found.item, .view = found.view };
+            };
+            for (fields) |*f| for (dataFields(f)) |d| {
+                if (try storedIn(ctx, try substituteType(ctx, d.ty, subst), seen)) |s| return s;
+            };
+        },
+        else => {},
+    }
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (try storedIn(ctx, part, seen)) |s| return s;
+    return null;
+}
+
+/// The associated type in `ty`, a generic type's field, that is written with
+/// a write view at `subst`, and that type.
+fn itemWriteView(ctx: *const SemContext, ty: TypeId, subst: TypeSubst) ?struct { item: TypeId, view: TypeId } {
+    switch (ctx.types.get(ty)) {
+        .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
+            const view = subst.lookup(r) orelse return null;
+            return if (writtenWriteView(ctx, view)) .{ .item = ty, .view = view } else null;
+        },
+        else => {},
+    }
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (itemWriteView(ctx, part, subst)) |found| return found;
+    return null;
+}
+
+/// Whether `ty` is written with a write view that a value of it holds.
+fn writtenWriteView(ctx: *const SemContext, ty: TypeId) bool {
+    if (ctx.types.get(ty) == .write_view) return true;
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (writtenWriteView(ctx, part)) return true;
+    return false;
+}
+
+/// Report at `at` that `ty` cannot stand there for the write
+/// view it is or holds (`Misplaced.write_view`), and why where an
+/// associated type gives it: once for each instance that would store one.
+pub fn reportWriteView(ctx: *SemContext, at: diag.Span, ty: TypeId) std.mem.Allocator.Error!void {
+    const s = (try storedWriteView(ctx, ty)) orelse return ctx.report(.@"error", at, write_view_misplaced, .{try formatType(ctx, ty)});
+    if (ctx.stored_views.contains(s.holder)) return;
+    try ctx.putIn(.check, .stored_views, s.holder, {});
+    const a = ctx.arena.allocator();
+    const holds = if (s.holder == ty) "" else try a.print("`{s}` holds `{s}`, and ", .{ try formatType(ctx, ty), try formatType(ctx, s.holder) });
+    const item = try formatType(ctx, s.item);
+    const base = item[0 .. std.mem.findScalarLast(u8, item, '.') orelse item.len];
+    try ctx.report(.@"error", at, "{s}`{s}` would store a write view: its {s} `{s}` holds `{s}`, which is `{s}` here, and a write view is never stored inside a value; hold the `{s}` itself, and take the `{s}` from it where it is used", .{ holds, try formatType(ctx, s.holder), if (s.field.is_variant) "variant" else "field", s.field.name, item, try formatType(ctx, s.view), base, item });
 }
 
 /// Whether `ty` is a declared type (a `Cell[T]` included) that holds a
