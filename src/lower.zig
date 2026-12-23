@@ -1333,6 +1333,7 @@ const Lowerer = struct {
                 const v = rig.Template.value(n, i);
                 l.answer(v, .prints_by_address, printsByAddress(ctx, v));
             },
+            .index => if (copiedBase(ctx, n)) |base| l.answer(base, .copied_base, true),
             .box => l.answer(n, .fills_in_place, fillsInPlace(ctx, n)),
             .@"+", .@"-", .@"*", .neg => l.answer(n, .lane_checked, laneChecked(ctx, n)),
             .as => {
@@ -3476,6 +3477,38 @@ pub fn reachesLeaf(ctx: *const SemContext, e: Sexp) bool {
         .string, .array, .nominal, .parameterized_nominal => true,
         else => false,
     };
+}
+
+/// The value that branches which element `index` is read from, by itself
+/// or through fields and elements, when the index may change a place it
+/// reads: `(p.k if c else q)[grow(!ps)]`. It is plain data (one read by
+/// address is held while the index runs, `holdRead`), copied where it stands
+/// (Core §6), and Zig, which indexes a branch where its leaf is, would
+/// read it after the index. Null when nothing is to be copied.
+pub fn copiedBase(ctx: *const SemContext, index: Sexp) ?Sexp {
+    if (!mayChange(ir.Index.index(index))) return null;
+    var base = ir.Index.object(index);
+    while (base.isKind(.member) or (base.isKind(.index) and !rig.isRangeIndex(base))) base = ir.get(base, .object);
+    if (!sema.isBranchingForm(base) and !base.isKind(.match)) return null;
+    const ty = typeOf(ctx, base) orelse return null;
+    // What a view reaches is held while the index runs.
+    if (sema.unwrapViews(ctx, ty) != ty or sema.readByAddress(ctx, ty)) return null;
+    return base;
+}
+
+/// Whether running `e` may change a place: it runs code (a call, a
+/// `catch`, a statement), moves, or makes a write view. By a positive
+/// list of what does not. An operator that runs a type's own `eq` or
+/// `order` is on it: such a method has read views, behind which only a Cell
+/// changes, and what is read from a Cell is always a copy.
+fn mayChange(e: Sexp) bool {
+    if (e != .list) return false;
+    switch (e.kind() orelse return true) {
+        .member, .index, .neg, .not, .@"+", .@"-", .@"*", .@"/", .@"%", .@"==", .@"!=", .@"<", .@"<=", .@">", .@">=", .@"and", .@"or", .@"if", .@"??", .@"..", .read, .enum_lit => {},
+        else => return true,
+    }
+    for (rig.children(e)) |c| if (mayChange(c)) return true;
+    return false;
 }
 
 pub fn leafStep(ctx: *const SemContext, e: Sexp) lir.LeafStep {

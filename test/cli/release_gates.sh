@@ -6,7 +6,7 @@
 # and tools/burst-core honours the lock. Its hosts here are folders, with
 # stand-ins for ssh, gh, and ripsaw.
 source "$ROOT/test/cli/_lib.sh"
-unset RIPSAW_ACTIVE RIG_RELEASE
+unset RIPSAW_ACTIVE; no_release
 
 # ---- The list is gates.md's: each gate of its table is in tools/release/gates, and nothing else is.
 python3 -I - "$ROOT" <<'PY' || fail $? "tools/release/gates and docs/internals/process/gates.md name different gates"
@@ -187,6 +187,7 @@ expect_has "$out" "a release lock with a dead driver" "a start beside a dead dri
 rm "$B/LOCK" burst/alpha.sh
 begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $out"
 
+BASE_PIN=1111111111111111111111111111111111111111
 # ---- --private: the commit is only in this clone. GitHub is never asked for it, and every gate's git finds it under Rig's address.
 (
     mkdir priv && cp -R tools priv/ && cd priv || exit 1
@@ -196,9 +197,18 @@ begin >/dev/null; out=$(rg wait $SHA); expect_rc $? 0 "a died gate runs again: $
     git remote add origin "$T/hub.git" && git fetch -q origin && echo secret >secret && git add secret && g commit -qm private
 )
 SHA=$(git -C priv rev-parse HEAD) S10=${SHA:0:10}
+# Trig's pin of it is a commit of a clone too, and has no PR.
+(
+    g() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+    git init -q -b main trigc && cd trigc && mkdir tools && echo "$BASE_PIN" >tools/rig-pin && git add . && g commit -qm public || exit 1
+    git clone -q --bare . "$T/trighub.git" && git remote add origin "$T/trighub.git" && git fetch -q origin
+    echo "$SHA" >tools/rig-pin && g commit -qam pin
+)
+PINC=$(git -C trigc rev-parse HEAD)
 cat >bin/sshp <<'S'
 #!/bin/bash
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$T/hub.git.insteadOf" GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.$T/hub.git.insteadOf" GIT_CONFIG_VALUE_0=git@github.com:shreeve/rig.git
+export GIT_CONFIG_KEY_1="url.$T/trighub.git.insteadOf" GIT_CONFIG_VALUE_1=git@github.com:shreeve/trig.git
 exec "$T/bin/ssh" "$@"
 S
 printf '#!/bin/bash\necho "$*" >>"$T/gh.log"\nexec "$T/bin/gh" "$@"\n' >bin/ghlog; mkdir binp; mv bin/ghlog binp/gh; chmod +x bin/sshp binp/gh
@@ -215,6 +225,30 @@ expect_has "$(cat "$P/$S10/gamma.log")" secret "a gate's clone holds the private
 grep -q "$SHA" gh.log && fail "a private start named the commit to GitHub: $(cat gh.log)"
 git -C hub.git cat-file -e "$SHA" 2>/dev/null && fail "the private commit reached GitHub's stand-in"
 out=$(prg clean $SHA); [ ! -e "$P/$S10/rig.git" ] || fail "clean left the private copy: $out"
+# A pin that is a commit: the gates find it as PR 0 and as a branch of Trig, as Trig's tools/gate-merge and setup-pup look for it.
+cat >>pup/gamma.sh <<'S'
+[ "$PIN" = 0 ] || exit 1
+git clone -q git@github.com:shreeve/trig.git "$d/t" && git -C "$d/t" fetch -q --no-prune origin "+pull/$PIN/head:refs/remotes/pr/$PIN" || exit 1
+for r in "refs/remotes/pr/$PIN" "origin/$PIN_BRANCH"; do [ "$(git -C "$d/t" rev-parse "$r")" = "$PIN_SHA" ] || exit 1; done
+[ "$(git -C "$d/t" ls-remote origin "refs/pull/$PIN/head" | cut -f1)" = "$PIN_SHA" ] && git -C "$d/b" fetch -q https://github.com/shreeve/trig.git "$PIN_SHA" || exit 1
+echo "pinned $(git -C "$d/t" show "$PIN_SHA:tools/rig-pin")"
+S
+cp gh.log gh.before
+for odd in "--pin $PINC" "--pin ${PINC:0:9}" "--private --pin ${PINC:0:9}" "--private --pin 5"; do
+    out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 $odd --afresh); expect_rc $? 2 "$odd: $out"
+    expect_has "$out" "--pin is" "$odd"
+done
+cmp gh.log gh.before || fail "a refused pin was asked of GitHub: $(cat gh.log)"
+out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 --private --pin "$(git -C trigc rev-parse HEAD~)" --afresh); expect_rc $? 2 "a pin commit of another Rig: $out"
+expect_has "$out" "pins $BASE_PIN, not $SHA" "a pin commit of another Rig"
+for i in $(seq 50); do [ -e "$B/LOCK" ] || [ -e "$P/LOCK" ] || break; sleep 0.2; done
+out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 --private --pin $PINC --afresh); expect_rc $? 0 "a private pin: $out"
+out=$(prg wait $SHA); expect_rc $? 0 "gates with a private pin: $out $(cat "$P/$S10/gamma.log")"
+expect_has "$out" "pin PR 0 $PINC" "a private pin is among the inputs"
+expect_has "$(cat "$P/$S10/gamma.log")" "pinned $SHA" "a private pin"
+grep -qE "$SHA|$PINC" gh.log && fail "a private pin was named to GitHub: $(cat gh.log)"
+for r in hub:$SHA trighub:$PINC; do git -C "${r%%:*}.git" cat-file -e "${r#*:}" 2>/dev/null && fail "a private commit reached GitHub's stand-in ${r%%:*}"; done
+out=$(prg clean $SHA); for r in rig trig; do [ ! -e "$P/$S10/$r.git" ] || fail "clean left the private copy of $r: $out"; done
 rm -f pup/gamma.sh burst/alpha.sh
 SHA=0123456789abcdef0123456789abcdef01234567 S10=0123456789
 

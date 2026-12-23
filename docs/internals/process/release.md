@@ -40,7 +40,8 @@ One command runs them all, on burst, pup, and dude:
 
 ```sh
 tools/release-gates start FULL_SHA BRANCH --base vX.Y.Z --pin PR   # the last release; Trig's pin PR
-# ... --private: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own copy
+# ... --private --pin COMMIT: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own
+#     copy. COMMIT is Trig's pin of it, in the Mac's clone of Trig (TRIG_CLONE), not on GitHub either
 tools/release-gates wait FULL_SHA        # a line a gate, then the verdict; `status` prints it at once
 tools/release-gates clean FULL_SHA       # after reading them: the hosts' worktrees go, the logs stay
 ```
@@ -60,6 +61,12 @@ host.
   or gate driver on any of the three stops it, and is printed. Other
   projects' jobs do not. While it runs, `tools/burst-core` refuses to
   start on burst.
+- **A private release sends nothing to GitHub.** The gates' git reads Rig,
+  and Trig when the pin is a commit, from copies on each host
+  (`rig.git`, `trig.git` in the folder of the logs), where the pin is PR 0.
+  GitHub is only read: the last release, Trig's commit and its tools.
+  Commit the pin in a clone of Trig, on its main, with `tools/rig-pin`
+  alone changed; after the tag, push that same commit as the pin PR.
 - **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
   (empty), so no release rests on a build a merge gate kept. This
   commit's Rig is built once a kind: `proj` builds with the Zig cache of

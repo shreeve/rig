@@ -9170,8 +9170,15 @@ pub const Emitter = struct {
         if (how == .expr and base == .src) if (self.localOf(base)) |local| if (local.is_ptr and local.ty != null and self.genericReadView(local.ty.?) != null) {
             return self.w.writeAll(local.zig_name);
         };
-        // A value that branches is indexed where the leaf it takes is.
+        // A value that branches is indexed where the leaf it takes is, but
+        // for plain data an index may change, copied before it runs.
         if (try self.reachesLeaf(base)) return self.emitMemberBase(base, base_ty);
+        if (base_ty != null and try self.copiedBase(base)) {
+            if (how == .address) try self.w.writeAll("&");
+            try self.writeAsOpen(base_ty.?);
+            try self.emitExpr(base);
+            return self.w.writeAll(")");
+        }
         switch (how) {
             .expr => try self.emitBaseExpr(base),
             .bare => try self.emitBare(base),
@@ -9448,7 +9455,7 @@ pub const Emitter = struct {
         // (`sema.writesTemp`) or not, is reached in the slot (below),
         // which has that type, never in a copy: a change through it is
         // the temporary's own, which its drop sees.
-        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch")) if (o_ty) |t| {
+        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch") or try self.copiedBase(o)) if (o_ty) |t| {
             if (self.hoistedOf(o)) |h| if (h.flag.len == 0) {
                 try self.w.writeAll(h.name);
                 return self.derefToHandle(t);
@@ -9472,6 +9479,13 @@ pub const Emitter = struct {
         // A call yielding a view held by pointer: Zig reaches a field
         // through a pointer to a struct, but not through one to a handle.
         if (o.isKind(.call) and o_ty != null and self.isPtrViewTy(o_ty.?) and !self.isStructLike(o_ty.?)) try self.w.writeAll(".*");
+    }
+
+    /// Whether `e`, an element's base, is copied before the index runs:
+    /// the recorded decision (`lower.copiedBase`), but for one its statement
+    /// has evaluated already.
+    fn copiedBase(self: *Emitter, e: Sexp) Error!bool {
+        return self.hoistedOf(e) == null and (self.lowered.?.answersOf(e) orelse return false).copied_base;
     }
 
     /// Whether `e` is reached where its leaves are: the recorded decision

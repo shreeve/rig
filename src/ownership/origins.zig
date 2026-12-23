@@ -290,6 +290,7 @@ fn throughBareView(self: *const Checker, e: Sexp) bool {
 /// which is the view through a copy of that view (`?c.items[0]` is
 /// `t = c.items` then `?t[0]`): it keeps what the view keeps, which
 /// the place's var holds, and no loan on the var (Core sentence 7).
+/// The statement holds what it views, for the var may end here.
 /// The var is held while the place's indexes run, as for any view.
 pub fn walkThroughView(self: *Checker, ex: lowered.Expr) Error!Value {
     const e = ex.node;
@@ -297,7 +298,9 @@ pub fn walkThroughView(self: *Checker, ex: lowered.Expr) Error!Value {
     const place = transfer.resolvePlace(self, e) orelse return transfer.walkViewedPath(self, ex);
     try transfer.walkIndicesHeld(self, ex, place.root, place.path);
     try rules.checkReadable(self, place.root, e, notes.startOf(self, e));
-    return tagSelf(self, live.varValue(self, place.root), place.root, place.path);
+    const v = live.varValue(self, place.root);
+    try transfer.holdMade(self, v);
+    return tagSelf(self, v, place.root, place.path);
 }
 
 /// Whether call `call` may keep what argument `arg` views. No value

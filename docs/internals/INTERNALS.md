@@ -3960,12 +3960,20 @@ place owns (a List, a box, a handle, an object holding one, or what a
 write view reaches: `print(v, grow(!v))`) leaves a read loan of the
 place's root, marked as an argument's read, until the call ends
 (`holdRead`), so a later argument cannot view it to write or move it.
+Where the place is reached through a view (`y = ?z`, `print(y.s,
+grow(!z))`), what the root views is held too, on its own places: `y`
+ends at its last use, which this read may be. A view made through a
+view (`?y.s`) holds the same for its statement (`holdMade`), as one of
+a name's own place does.
 The same hold covers every operand read in place before a later operand
 of the same form runs, marked with what reads it: a method's self
 that is no place (`(a if c else b).peek(!a)`), the value a call calls
 (`h.f(reset(!h))`), a binary operator's left operand until its right
 one has run (`a == grow(!a)`, `walkThenHeld`), and an indexed value
-that is no place until its index has run. A value that is no place
+that is no place until its index has run. Whoever walks a value and uses
+it only after a later operand has run walks it with `walkRead`, never
+with `walkE` alone, which holds nothing (a place found before its index
+is held with `holdFound`). A value that is no place
 holds what it may be and what its owning fields and elements are read
 from (`holdBranchReads`). Desugared, each is the read held as a view:
 `a == grow(!a)` is `r = ?a` then `r == grow(!a)`, which sentence 5
@@ -6370,6 +6378,9 @@ that is a recorded fact.
     `(@as(Q, if (c) mkq(5) else b)).me()` (never of a `Q` that holds a
     Cell by value, which no temporary is), or on a value made there that
     no slot keeps, `(mkq(6)).me()`;
+  - an array of plain data that branches, copied before an index that may
+    change what it is read from (`lower.copiedBase`), where its length may
+    be 0: `rig.elems(&@as([n]i64, o orelse d))[i]`;
   - the values the labeled value blocks (`__rig_blk_N`, `__rig_if_N`)
     yield, where an address of them is taken other than as a leaf.
 

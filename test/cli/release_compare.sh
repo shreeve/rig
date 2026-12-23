@@ -4,7 +4,7 @@
 # rest of the release gates' tests are in release_gates.sh; this half runs
 # beside it, since each check starts Python once or more.
 source "$ROOT/test/cli/_lib.sh"
-unset RIPSAW_ACTIVE RIG_RELEASE
+unset RIPSAW_ACTIVE; no_release
 
 # ---- rule-off prints each program that differs with both sides' verdicts, and is red for one, and for a row or a shard that is missing.
 off=$ROOT/tools/release/proj/offcmp.py; mkdir -p off; cd off
