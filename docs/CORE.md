@@ -1611,8 +1611,14 @@ ada
 **A loop reads a view a call returns where it points.** What a value
 views is one fact (§9): `first(?ls)` views `ls`, so a `for` over it
 walks `ls[0]` in place, as it walks a place, and `ls` stays read-only
-while the loop runs. A view of a value made in the header is rejected: the value ends with the header, so it is
-bound to a name first. *(built)*
+while the loop runs. A view of a value made in the header is rejected:
+the value ends with the header, so it is bound to a name first. A `?` on
+a place in such a value is rejected also where the value copies: write
+`for x in mk().xs`, where the loop takes the value, not `for x in
+?mk().xs`; to keep a view past the loop, write `t = mk()`, then `for x
+in ?t.xs`. What a view reaches is not in the value made, so `for x in
+?first(?ls)` walks `ls[0]` as above. On a whole value that copies, `for
+x in ?[1, 2]`, a `?` changes nothing. *(built)*
 
 ```rig
 fun first(lists: ?List[List[String]]) -> ?List[String]
