@@ -2368,8 +2368,8 @@ pub const ConstNames = struct {
 
 /// "type" when a generic type's parameters are all types, and
 /// "compile-time" when some are values.
-pub fn argsNoun(ctx: *const SemContext, tparams: []const SymbolId) []const u8 {
-    for (tparams) |tp| if (ctx.symbols.items[tp].kind == .param) return "compile-time";
+pub fn argsNoun(home: *const SemContext, tparams: []const SymbolId) []const u8 {
+    for (tparams) |tp| if (home.symbols.items[tp].kind == .param) return "compile-time";
     return "type";
 }
 
@@ -5311,7 +5311,7 @@ pub const TypeResolver = struct {
             inline_len = (try self.inlineLen(ir.Kwarg.value(kw))) orelse return t.invalid_id;
         }
         if (supplied.len != tparams.len) {
-            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(self.ctx, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
+            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(home, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
             return t.invalid_id;
         }
         var args: std.ArrayList(TypeId) = .empty;

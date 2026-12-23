@@ -400,6 +400,14 @@ single bound that `Q` names. A new body is a row of `REFUSED`, `KEEPS`, or
 `PLAIN`, and a new way to reach both APIs a row of `BOUNDS`, in
 `test/cli/_two_items.py`.
 
+`cli.same_number` holds that a program's meaning never depends on how many
+types stand before its own. A type is named by its module and its number
+there, so types of two modules may have one number; the test checks the
+same programs with 0 to 40 unused types before those of each module
+(`test/cli/_same_number.py`), and every answer must stay. A type whose
+fields lead into another module, and a question a walk over types
+answers, belong there: a row of `HOLDERS`, or of `KIND_VALUES`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
@@ -635,7 +643,10 @@ For a generic instance the oracle takes the simplest reference there is
 type made of a generic one, it writes the body again with its types
 written out, has the front end read the program with these copies, and
 checks each as an ordinary function, and the calls it makes in turn. A
-function whose instance is refused is refused. An instance it can't
+function whose instance is refused is refused; where the call of a
+generic body it runs writes that instance's types itself (a default's
+`!@go(!q)` with a `Words`), that body is refused in its place, as the
+compiler refuses it there. An instance it can't
 write (a generic of another module, a type with no name in the source),
 or whose written form the front end stops at, is undecided, never agreed
 on: the run prints how many were checked and how many not, `--stats` by
