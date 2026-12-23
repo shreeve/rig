@@ -5286,10 +5286,12 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     if (ct == null) if (try StdFormCheck.numberCall(self, callee, obj, obj_ty, method, pos, args)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     if (try StdFormCheck.simdCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .value, ty);
     const resolved_method = try findMethod(self, obj_ty, method);
-    // `x.hash()`, unless the type declares a `hash` of its own.
-    if (resolved_method == null and ct == null and std.mem.eql(u8, method, "hash") and !try StdFormCheck.hasDataField(self, obj_ty, method)) return StdFormCheck.hashCall(self, callee, obj, obj_ty, pos, args);
-    // `a.order(?b)`, unless the type declares an `order` of its own.
-    if (resolved_method == null and ct == null and std.mem.eql(u8, method, "order") and !try StdFormCheck.hasDataField(self, obj_ty, method)) if (try StdFormCheck.orderCall(self, callee, obj, obj_ty, pos, args)) |ty| return ty;
+    const of_bound = try StdFormCheck.boundGives(self, obj_ty, method);
+    // `x.hash()`, unless the type declares a `hash` of its own, or an API
+    // a type parameter's bound names does.
+    if (resolved_method == null and !of_bound and ct == null and std.mem.eql(u8, method, "hash") and !try StdFormCheck.hasDataField(self, obj_ty, method)) return StdFormCheck.hashCall(self, callee, obj, obj_ty, pos, args);
+    // `a.order(?b)`, as `x.hash()`.
+    if (resolved_method == null and !of_bound and ct == null and std.mem.eql(u8, method, "order") and !try StdFormCheck.hasDataField(self, obj_ty, method)) if (try StdFormCheck.orderCall(self, callee, obj, obj_ty, pos, args)) |ty| return ty;
     // `!h.add(x)` of a Hasher.
     if (ct == null and std.mem.eql(u8, method, "add") and sema.unwrapViews(self.ctx, obj_ty) == try self.ctx.intern(.{ .nominal = self.ctx.builtins.hasher })) return StdFormCheck.hasherAdd(self, callee, obj, pos, args);
     // `!out.value(x)` of a Printer.

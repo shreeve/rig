@@ -4686,10 +4686,10 @@ its methods read `n`. A
 type provides an API once in the whole program, in its own module or
 the API's; an addition gives the APIs its API builds on too, so it is
 written where each of them may be.
-An addition may give a method a name the type has already. A call by
-that name, `xs.sum()`, is then an error that names both, whether the
-other is a method of the type, a chain's word, or a method the compiler
-gives (`n.abs()`):
+An addition, or an API's default, may give a method a name the type has
+already. A call by that name, `xs.sum()`, is then an error that names
+both, whether the other is a method of the type, a chain's word, or a
+method the compiler gives (`n.abs()`):
 `` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
 `Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
 API's. An addition's `eq`, `hash_into`, `order`, or `print` with the
@@ -7715,7 +7715,8 @@ consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
 directly. A type's own method of the same name is called instead; where
-an addition gives the name, the call is an error ([APIs](#apis)).
+an addition or an API's default gives the name, the call is an error
+([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|

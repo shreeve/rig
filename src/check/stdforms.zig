@@ -2640,6 +2640,16 @@ pub fn reportAmbiguous(self: *Checker, obj: Sexp, method: []const u8, found: []c
     return CallCheck.badCall(self, args, pos, "`{s}` could call `{s}.{s}` or `{s}.{s}`, which both apply to `{s}`; name the API: `{s}`", .{ call, first, method, try sema.apiName(self.ctx, found[1].api), method, try self.tyName(ty), try throughApi(self, obj, found[0], args) });
 }
 
+/// Whether `ty` is a type parameter's, or a view of one, and an API its
+/// bounds name declares `method`, which a call on it then always means.
+pub fn boundGives(self: *Checker, ty: TypeId, method: []const u8) Error!bool {
+    const param = switch (self.ctx.types.get(sema.unwrapViews(self.ctx, ty))) {
+        .type_var => |v| v,
+        else => return false,
+    };
+    return (try apiMethodsIn(self, sema.symbolAt(self.ctx, param).user_apis, method)).len > 0;
+}
+
 /// `x.m(args)` on a value of a type parameter `T` (`tv`), or a view
 /// of one. With no bound, it is checked here as the call of a function
 /// value with no `from` or `keeps`, and at each instance against the
@@ -2944,10 +2954,14 @@ fn apiMethodNames(self: *Checker) Error!std.StringHashMapUnmanaged(void) {
     return names;
 }
 
-/// The API whose method `method` an addition gives `value`, among those
-/// this module sees; the first, of two. A name the compiler writes is
-/// never an addition's.
-fn additionOf(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8) Error!?ApiCheck.ApiMethod {
+/// A method an API gives a type that does not write it: an addition's,
+/// `added`, or a default its header takes.
+const Given = struct { m: ApiCheck.ApiMethod, added: bool };
+
+/// The API whose method `method` an addition or a default gives `value`,
+/// among those this module sees; the first, of two. A name the compiler
+/// writes is never one.
+fn givenBy(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8) Error!?Given {
     if (name_node == .src and rig.isHiddenLeaf(name_node)) return null;
     if (!(try apiMethodNames(self)).contains(method)) return null;
     switch (self.ctx.types.get(value)) {
@@ -2960,25 +2974,29 @@ fn additionOf(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8
             .bound => continue,
         };
         const home = if (c.module_id == self.ctx.module_id) self.ctx else self.ctx.foreign_semas.get(c.module_id) orelse continue;
-        if (home.conformances.items[c.index].kind == .add) return m;
+        switch (home.conformances.items[c.index].kind) {
+            .add => return .{ .m = m, .added = true },
+            // What the type writes is its own.
+            .header => if (m.field.is_default and try CallCheck.findMethod(self, value, method) == null) return .{ .m = m, .added = false },
+        }
     };
     return null;
 }
 
-/// `xs.sum()` where an addition gives `obj`'s type a method `sum`: the
-/// addition's, or, where the type has the name already, an error that
-/// names both, so that a name std gains never changes what a call means.
-/// Null when no addition gives one.
+/// `xs.sum()` where an addition or an API's default gives `obj`'s type a
+/// method `sum`: the API's, or, where the type has the name already, an
+/// error that names both, so that a name std gains never changes what a
+/// call means. Null when neither gives one.
 pub fn addedCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
-    const added = (try additionOf(self, value, ir.Member.name(callee), method)) orelse return null;
+    const given = (try givenBy(self, value, ir.Member.name(callee), method)) orelse return null;
     if (!try hasName(self, value, method)) return apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct);
-    return try reportClash(self, self.expect.current_call, obj, value, added, pos, args);
+    return try reportClash(self, self.expect.current_call, obj, value, given, pos, args);
 }
 
-fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, added: ApiCheck.ApiMethod, pos: u32, args: []const Sexp) Error!TypeId {
-    const method = added.field.name;
-    const api = try sema.apiName(self.ctx, added.api);
+fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, given: Given, pos: u32, args: []const Sexp) Error!TypeId {
+    const method = given.m.field.name;
+    const api = try sema.apiName(self.ctx, given.m.api);
     const owner = switch (self.ctx.types.get(value)) {
         .nominal, .parameterized_nominal => if (sema.nominalDecl(self.ctx, value)) |d| d.symbol().name else try self.tyName(value),
         else => try self.tyName(value),
@@ -2988,7 +3006,7 @@ fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, added: Api
     if (ViewCheck.isSelfSigil(self, obj) and std.mem.findScalar(u8, "(?!<", shown[0]) == null) {
         shown = try self.ctx.arena.allocator().print("{s}{s}", .{ if (obj.isKind(.write)) "!" else if (obj.isKind(.move)) "<" else "?", shown });
     }
-    return CallCheck.badCall(self, args, pos, "`{s}` could be {s} {s}'s own `{s}` or `{s}.{s}`, which `{s}` adds; write `{s}`", .{ shown, resolve.an(owner), owner, method, api, method, api, try throughApi(self, obj, added, args) });
+    return CallCheck.badCall(self, args, pos, "`{s}` could be {s} {s}'s own `{s}` or `{s}.{s}`, which `{s}` {s}; write `{s}`", .{ shown, resolve.an(owner), owner, method, api, method, api, @as([]const u8, if (given.added) "adds" else "gives"), try throughApi(self, obj, given.m, args) });
 }
 
 /// `Shape.area(!x, n)`: a call of `obj`'s method `m`, through its API by
@@ -3008,7 +3026,7 @@ fn throughApi(self: *Checker, obj: Sexp, m: ApiCheck.ApiMethod, args: []const Se
 }
 
 /// Whether a call of `method` on a `value` means something with no
-/// addition: a member its type declares that this module may name, a
+/// addition and no default: a member its type declares that this module may name, a
 /// method the compiler gives, or a chain's word on what a `for` walks.
 fn hasName(self: *Checker, value: TypeId, method: []const u8) Error!bool {
     const ctx = self.ctx;
@@ -3710,7 +3728,7 @@ pub fn reduceFunction(self: *Checker, f: Sexp, acc: TypeId, each: TypeId) Error!
 }
 
 /// Whether `word`, the call a chain on `root` starts with, has a name an
-/// addition gives `root`'s type too, reported (`addedCall`).
+/// addition or a default gives `root`'s type too, reported (`addedCall`).
 fn chainClash(self: *Checker, word: Sexp, root: Sexp, method: []const u8) Error!bool {
     if (root.isKind(.@"..") or !(try apiMethodNames(self)).contains(method)) return false;
     if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return false;
@@ -3718,9 +3736,9 @@ fn chainClash(self: *Checker, word: Sexp, root: Sexp, method: []const u8) Error!
     if (self.isPoison(ty)) return false;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, ty));
     const name = ir.Member.name(ir.Call.callee(word));
-    const added = (try additionOf(self, value, name, method)) orelse return false;
+    const given = (try givenBy(self, value, name, method)) orelse return false;
     if (!try hasName(self, value, method)) return false;
-    _ = try reportClash(self, word, root, value, added, sema.srcPos(name, self.startOf(root)), ir.Call.args(word));
+    _ = try reportClash(self, word, root, value, given, sema.srcPos(name, self.startOf(root)), ir.Call.args(word));
     return true;
 }
 

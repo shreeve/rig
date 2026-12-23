@@ -254,7 +254,7 @@ fn selfMode(self: *Checker, ty: TypeId, method: []const u8) Error!?sema.SelfMode
         else => return .write,
     };
     if (try CallCheck.findMethod(self, ty, method)) |m| return m.field.self_mode;
-    if (std.mem.eql(u8, method, "hash") or std.mem.eql(u8, method, "order")) return .read;
+    if ((std.mem.eql(u8, method, "hash") or std.mem.eql(u8, method, "order")) and !try StdFormCheck.boundGives(self, ty, method)) return .read;
     if (try CallCheck.builtinOwnerOfValue(self, ty)) |owner| if (try CallCheck.preludeMethodOf(self, owner, method)) |m| return m.field.self_mode;
     // A sequence's `get` and a length's `is_empty` read it.
     if (std.mem.eql(u8, method, "is_empty") and StdFormCheck.hasBuiltinLen(self, sema.unwrapAccess(self.ctx, ty))) return .read;

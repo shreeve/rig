@@ -735,12 +735,19 @@ fail "apis own unprovided bound", "`fun outer[U: Print]` calls `count[U]`, which
   xs: List[Int] = List()
   print(outer(?xs))
 
-test "apis own call through a bound", "5.0 3.0"
+test "apis own call through a bound", "5.0 3.0\n1000 7"
   # A call through a bound is typed from the API's declaration and
-  # reaches each instance's method through its witness.
+  # reaches each instance's method through its witness, a default named
+  # as a method of the compiler's (`hash`) or a chain's word (`sum`) too.
 
   api Shape
     fun area(?@) -> Float
+
+    fun sum(?@) -> Int
+      1000
+
+    fun hash(?@) -> Int
+      7
 
   obj Square: Shape
     side: Float
@@ -760,12 +767,16 @@ test "apis own call through a bound", "5.0 3.0"
       t += x.area()
     t
 
+  sub both[X: Shape](x: ?X)
+    print(x.sum(), x.hash())
+
   xs: List[Square] = List()
   !xs.push(Square(side: 2.0))
   !xs.push(Square(side: 1.0))
   cs: List[Circle] = List()
   !cs.push(Circle(r: 1.0))
   print(total(?xs), total(?cs))
+  both(cs[0])
 
 fail "apis own bounded body", "`fun bigger[T: Shape]` orders `T`s: write `[T: Shape + Ord]`", "`T` is bounded by `Shape`, which gives no method `perimeter`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A `T` bounded by an API does what its bounds name, and no more.
@@ -1713,6 +1724,145 @@ fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with t
 
   sub main()
     print(1)
+
+fail "apis own clash default", errors: 6, "`i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `Tk.sum(i)`", "`!i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `Tk.sum(i)`", "`!i.map()` could be an It's own `map` or `Tk.map`, which `Tk` gives; write `Tk.map(i)`", "`p.hash()` could be a P's own `hash` or `Tk.hash`, which `Tk` gives; write `Tk.hash(p)`", "`e.text()` could be an E's own `text` or `Tk.text`, which `Tk` gives; write `Tk.text(e)`", "`p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `Tk.size(p)`"
+  # A default an API gives a type that names it on its header, as one an
+  # addition gives: a chain's word, a method the compiler gives, and a
+  # field.
+
+  api Tk
+    fun base(?@) -> Int
+
+    fun sum(?@) -> Int
+      1000
+
+    fun map(?@) -> Int
+      4000
+
+    fun hash(?@) -> Int
+      7
+
+    fun text(?@) -> Int
+      6000
+
+    fun size(?@) -> Int
+      8000
+
+    fun mine(?@) -> Int
+      5000
+
+  obj It: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  enum E: Tk
+    a
+    b
+
+    fun base(?@) -> Int
+      2
+
+  obj P: Tk
+    size: Int = 4
+
+    fun base(?@) -> Int
+      3
+
+  sub main()
+    i = It()
+    print(i.sum())
+    print(!i.sum())
+    print(!i.map())
+    p = P()
+    print(p.hash())
+    e = E.a
+    print(e.text())
+    print(p.size())
+
+test "apis own clash default none", '''
+  5000 1000 4000 7
+  6000 8000 4
+  6000 6
+  1 5000
+'''
+  # A default whose name the type does not have runs, as does each one
+  # through its API; and a method the type writes is its
+  # own, a default's name or not.
+
+  api Tk
+    fun base(?@) -> Int
+
+    fun sum(?@) -> Int
+      1000
+
+    fun map(?@) -> Int
+      4000
+
+    fun hash(?@) -> Int
+      7
+
+    fun text(?@) -> Int
+      6000
+
+    fun size(?@) -> Int
+      8000
+
+    fun mine(?@) -> Int
+      5000
+
+  obj It: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  enum E: Tk
+    a
+    b
+
+    fun base(?@) -> Int
+      2
+
+  obj P: Tk
+    size: Int = 4
+
+    fun base(?@) -> Int
+      3
+
+  obj Q: Tk
+    n: Int = 0
+
+    fun base(?@) -> Int
+      1
+
+    fun sum(?@) -> Int
+      1
+
+    fun next(!@) -> Int?
+      return none if @n > 2
+      @n += 1
+      @n
+
+  sub main()
+    i = It()
+    print(i.mine(), Tk.sum(i), Tk.map(i), Tk.hash(i))
+    p = P()
+    print(p.text(), Tk.size(p), p.size)
+    print(Tk.text(E.a), (!i).filter(|x| x > 0).sum())
+    q = Q()
+    print(q.sum(), q.mine())
 
 test "apis own clash none", '''
   1000 1000 1000 1000
