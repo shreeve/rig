@@ -404,6 +404,47 @@ fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not
     two(?m, Q(x: ?m.make()))
     back(?m, Q(x: ?m.make()))
 
+fail "assoc held in a type nested in itself", "28:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "29:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "33:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "34:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+  # A generic type nested in itself: `Outer[Outer[Hold[M]]]` has two `Inner[T]`s written the same, one in each
+  # `Outer`, and only the second holds the item.
+  api Reads
+    type Item
+
+    fun read(?@) -> Item from @
+
+  obj Buf: Reads
+    n: Int
+
+    fun read(?@) -> String
+      String("read from ", @n)
+
+  obj Hold[S: Reads]
+    it: S.Item
+
+  obj Inner[T]
+    v: T
+
+  obj Outer[T]
+    in: Inner[T]
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub twice[M: Reads](m: ?M, q: Outer[Outer[Hold[M]]])
+    _ = m
+    eat(q)
+    eat(q)
+
+  sub thrice[M: Reads](m: ?M, q: Outer[Inner[Outer[Hold[M]]]])
+    _ = m
+    eat(q)
+    eat(q)
+
+  sub main()
+    b = Buf(n: 1)
+    h = Inner[Hold[Buf]](v: Hold[Buf](it: b.read()))
+    twice(?b, Outer[Outer[Hold[Buf]]](in: Inner[Outer[Hold[Buf]]](v: Outer[Hold[Buf]](in: <h))))
+
 test "assoc held two APIs, moved and viewed", '''
   drop a text long enough for the heap
   a text long enough for the heap
