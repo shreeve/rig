@@ -657,8 +657,9 @@ What a value in a generic body holds, its type parameters and their
 associated types, the oracle reads from the declared fields itself
 (`kinds.Held`), each associated type by the API that declares it. So it
 decides by itself whether a bare use copies a `T` or an `M.Item` that no
-bound says copies (`Lowerer.copiesT`), whatever the compiler finds in
-that type.
+bound says copies (`Lowerer.copiesT`), and whether `+` clones an
+`M.Item` that no bound says clones (`Lowerer.unboundedItem`), whatever
+the compiler finds in that type.
 
 A test may state the oracle's own verdict on one of its functions, in
 a comment line the oracle checks on every run, whatever the compiler
