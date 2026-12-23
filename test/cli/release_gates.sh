@@ -6,7 +6,7 @@
 # and tools/burst-core honours the lock. Its hosts here are folders, with
 # stand-ins for ssh, gh, and ripsaw.
 source "$ROOT/test/cli/_lib.sh"
-unset RIPSAW_ACTIVE RIG_RELEASE
+unset RIPSAW_ACTIVE; no_release
 
 # ---- The list is gates.md's: each gate of its table is in tools/release/gates, and nothing else is.
 python3 -I - "$ROOT" <<'PY' || fail $? "tools/release/gates and docs/internals/process/gates.md name different gates"
