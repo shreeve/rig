@@ -2663,6 +2663,7 @@ const CheckList = enum {
     instantiation_sites,
     fn_instances,
     fn_instance_set,
+    repeat_instances,
     generic_fn_uses,
     generic_fn_uses_in,
     generic_fn_uses_guard,
@@ -3250,6 +3251,11 @@ pub const FnInstance = struct {
     params: []const SymbolRef,
     args: []const TypeId,
     own: u32,
+    /// The method it is an instance of; null for a function. No part of
+    /// what makes two instances one: the methods of an addition that take
+    /// no parameters of their own share their instance at its arguments
+    /// (`SemContext.repeat_instances`).
+    body: ?FnRef = null,
     /// How many of its last arguments its name shows, where fewer than
     /// `own`: an addition's method shows its own, and its name the
     /// addition's, its type's (`List[Float].first`). Null for `own`.
@@ -3961,14 +3967,34 @@ pub const GenericRequirement = struct {
     /// The module whose source `pos` is in: 0 for this one, or the
     /// module that declares the body of a proxy's requirement.
     module_id: u32 = 0,
-    /// The method whose body makes it, by its declaration's position in
-    /// module `module_id`, when the requirement is on a parameter of the
-    /// method's type (or an API default's `Self`), at `index` among them:
-    /// checked where the program reaches the method (`BodyReach`), not at
-    /// every instance of the type. `no_body` for any other.
+    /// The method that makes it, by its declaration's position in module
+    /// `module_id`, when it is asked where the program reaches the method
+    /// (`BodyReach`) and not at every instance (`requirementBody`).
+    /// `no_body` for any other.
     body: u32 = no_body,
-    index: u32 = 0,
 };
+
+/// The method a requirement `req` on `param`, made in method `in` of
+/// `nominal`, is asked with (`GenericRequirement.body`): on the parameters
+/// of an addition, or an API default's `Self` and its associated types,
+/// which no type's instance binds, every kind; on a type's own, what gives
+/// a value to a task or hides it from the rules that wait for one. (What
+/// the spelling of a type requires, an array's length say, is recorded
+/// with none, and asked wherever a method of the addition is reached.)
+pub fn requirementBody(ctx: *const SemContext, nominal: NominalContext, in: ?FnRef, param: SymbolId, req: Requirement) u32 {
+    const at = in orelse return no_body;
+    if (nominal.isEmpty()) return no_body;
+    const of_type = ctx.symbols.items[nominal.sym].kind == .generic_type;
+    var p = param;
+    if (of_type) {
+        if (req != .task and req != .no_task) return no_body;
+    } else while (ctx.symbols.items[p].assoc_of) |of| p = of.base;
+    const bound = switch (ctx.types.get(nominal.self_type)) {
+        .type_var => |s| s == ctx.ref(p),
+        else => std.mem.findScalar(SymbolId, nominal.type_params, p) != null,
+    };
+    return if (bound) at.pos else no_body;
+}
 
 /// `GenericRequirement.body` of a requirement checked at every instance
 /// of its parameter.
@@ -4044,9 +4070,12 @@ pub const GenericMethodCall = struct {
 /// A shared or weak handle of `inner` (`*T`, `~T`, by `op`) is made or
 /// spelled at `pos`: when `inner` is a type parameter, each instance must
 /// give it a type that is no function (`Requirement.not_function`).
-pub fn requireHandleOf(ctx: *SemContext, inner: TypeId, pos: u32, op: []const u8) !void {
+pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, inner: TypeId, pos: u32, op: []const u8) !void {
     switch (ctx.types.get(inner)) {
-        .type_var => |param| try ctx.add(.generic_requirements, .{ .param = ctx.localSym(param), .req = .not_function, .pos = pos, .op = op }),
+        .type_var => |param| {
+            const p = ctx.localSym(param);
+            try ctx.add(.generic_requirements, .{ .param = p, .req = .not_function, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .not_function) });
+        },
         else => {},
     }
 }
@@ -4941,6 +4970,10 @@ pub const SemContext = struct {
     /// already, at the same arguments: each is refused where it is
     /// (`ownership/generic.checkReaches`).
     repeat_reaches: std.ArrayList(BodyReach) = .empty,
+    /// In a self-checking build, the instances made that `fn_instances`
+    /// holds already, maybe of another method (`FnInstance.body`), which
+    /// `check/generics.assertAsked` reads.
+    repeat_instances: std.ArrayList(FnInstance) = .empty,
     /// The calls of generic functions a generic body makes at its own
     /// parameters (`spawn(?x)` in `outer[U]`): each callee parameter's
     /// argument, where, and the method of a generic type whose body makes
@@ -5317,6 +5350,7 @@ pub const SemContext = struct {
         self.bound_methods.deinit(self.allocator);
         self.body_reaches.deinit(self.allocator);
         self.repeat_reaches.deinit(self.allocator);
+        self.repeat_instances.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
@@ -7330,8 +7364,17 @@ pub const SemContext = struct {
         return self.recordInstanceOf(inst, site, via, true);
     }
 
+    /// Note an instance made that the program has already
+    /// (`repeat_instances`).
+    fn noteRepeat(self: *SemContext, inst: FnInstance) !void {
+        if (self_check and !argsHaveTypeVar(self, inst.args)) try self.add(.repeat_instances, try self.ownFnInstance(inst));
+    }
+
     fn recordInstanceOf(self: *SemContext, inst: FnInstance, site: u32, via: ?InstanceRoot, through_api: bool) !bool {
-        if (self.fn_instance_set.contains(inst)) return false;
+        if (self.fn_instance_set.contains(inst)) {
+            try self.noteRepeat(inst);
+            return false;
+        }
         self.stillExpanding();
         const owned = try self.ownFnInstance(inst);
         _ = try self.addNew(.fn_instance_set, owned);
@@ -7505,7 +7548,7 @@ pub const SemContext = struct {
 
     fn ownFnInstance(self: *SemContext, inst: FnInstance) !FnInstance {
         const a = self.arena.allocator();
-        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .shown = inst.shown };
+        return .{ .name = inst.name, .params = try a.dupe(SymbolRef, inst.params), .args = try a.dupe(TypeId, inst.args), .own = inst.own, .body = inst.body, .shown = inst.shown };
     }
 
     pub fn intern(self: *SemContext, ty: Type) std.mem.Allocator.Error!TypeId {
@@ -8552,7 +8595,7 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         // An instance at a renaming of the callee's parameters expands
         // as the callee at its own does, which is kept once.
         if (reached != null and isRenaming(ctx, args)) try ownParamArgs(ctx, use.params, args);
-        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .shown = use.shown };
+        const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown };
         if (reached == null and ctx.uses_plain_bits) {
             if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
         }
@@ -8652,9 +8695,8 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         } else {
             if (!try ctx.addInstance(concrete, item.site)) continue;
             // A frozen value of a parameter is checked by its requirement
-            // (`requireFrozen`), once for each parameter; but no instance
-            // is asked what an API's default requires of its `Self`.
-            if (builtin and inst.sym == ctx.builtins.frozen and !overSelf(ctx, item.subst)) continue;
+            // (`requireFrozen`), once for each parameter.
+            if (builtin and inst.sym == ctx.builtins.frozen) continue;
             if (builtin) {
                 if (try resolve.builtinElementError(ctx, inst.sym.sym, inst.args)) |msg| {
                     try ctx.err(item.site, "`{s}` instantiates `{s}`: {s}", .{ try rootName(ctx, item.root), try formatType(ctx, concrete), msg });
@@ -8665,16 +8707,6 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
             continue;
         }
         try work.append(ctx.allocator, .{ .subst = typeItem(ctx, concrete).?, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .of_type = true });
-    }
-    return false;
-}
-
-/// Whether `subst` binds the `Self` of an API: an instance of its default.
-fn overSelf(ctx: *const SemContext, subst: TypeSubst) bool {
-    if (subst.params.len == 0 or subst.params[0].sym == symbol_invalid) return false;
-    for (symbolAt(ctx, subst.params[0]).user_apis) |b| {
-        const params = (apiSymbol(ctx, b) orelse continue).type_params orelse continue;
-        if (homeOf(ctx, subst.params[0]) == apiContext(ctx, b).? and params[0] == subst.params[0].sym) return true;
     }
     return false;
 }
@@ -8842,8 +8874,12 @@ fn implReach(ctx: *SemContext, call: ApiCall, site: u32, via: ?InstanceRoot, mod
         .params = try std.mem.concat(a, SymbolRef, &.{ outer.params, own }),
         .args = try std.mem.concat(a, TypeId, &.{ outer.args, call.args }),
         .own = own_n,
+        .body = fun,
     };
-    if (mode != .over_params and ctx.fn_instance_set.contains(inst)) return null;
+    if (mode != .over_params and ctx.fn_instance_set.contains(inst)) {
+        try ctx.noteRepeat(inst);
+        return null;
+    }
     // An addition's instance is named by its type's arguments, which are
     // the addition's: `List[Float].first`, `Map[Int, Int].look[Float]`.
     const shown = try formatType(ctx, call.recv);
@@ -11862,6 +11898,17 @@ pub const InstanceKey = struct {
         try k.word(ctx, r.fun.pos);
         try k.params(ctx, r.params);
         try k.types(ctx, r.args);
+        return k.bytes.items;
+    }
+
+    /// The requirement at `at` of the list of the module that declares
+    /// `param`, asked of `arg` (a self-checking build's `assertAsked`).
+    pub fn ofAsked(k: *InstanceKey, ctx: *const SemContext, param: SymbolRef, at: u32, arg: TypeId) std.mem.Allocator.Error![]const u8 {
+        k.bytes.clearRetainingCapacity();
+        try k.tag(ctx, 'q');
+        try k.word(ctx, at);
+        try k.params(ctx, &.{param});
+        try k.types(ctx, &.{arg});
         return k.bytes.items;
     }
 
@@ -15515,12 +15562,12 @@ fn fieldsFrozen(ctx: *const SemContext, sym: SymbolId, seen: *FastMap(SymbolKey,
 
 /// A frozen value of `ty`, written at `pos`, holding generic parameters:
 /// each instance's argument must freeze (`Requirement.frozen`).
-pub fn requireFrozen(ctx: *SemContext, ty: TypeId, pos: u32) std.mem.Allocator.Error!void {
+pub fn requireFrozen(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, ty: TypeId, pos: u32) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(ctx.allocator);
     try reachedTypeVars(ctx, ty, &held, ctx.allocator);
-    for (held.items) |param| try ctx.add(.generic_requirements, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes" });
+    for (held.items) |param| try ctx.add(.generic_requirements, .{ .param = param, .req = .frozen, .pos = pos, .op = "freezes", .body = requirementBody(ctx, nominal, in, param, .frozen) });
 }
 
 /// Why a frozen value cannot hold a `ty`, whose part `blocker` changes

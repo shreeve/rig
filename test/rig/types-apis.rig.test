@@ -1258,6 +1258,191 @@ fail "apis own compile-time parameters", "`X.conv` bounds `U` by `Ord + Print`, 
   sub main()
     print(1)
 
+fail "apis own bounds on an associated type", "29:7: `More.go` bounds `U.Item` by `Copy + Print`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun go[U: Source](?@, u: !U) -> Int`", "35:7: `More.copies` bounds `W.Item` by nothing, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", "38:7: `More.each` bounds `I.Item` by `Copy`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`", "47:7: `Other.copies` bounds `U.Item` by `Print`, but `Copies` declares", "50:7: `Other.two` bounds `U.Item` by nothing, but `Two` declares `two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int`", "54:7: `List[T].go` bounds `U.Item` by `Iter`, but `Go` declares", "60:13: `Outside.each` bounds `I.Item` by `Clone`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`; a method meets its API with the same compile-time parameters: write `fun Outside.each[I: Iter](?@, it: !I) -> Int`", "63:13: `Outside.copies` bounds `U.Item` by `Clone`, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun Outside.copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", errors: 8
+  # A call through the API passes a `U` with the bounds the API's brackets
+  # state, so its associated types are bounded there and in every
+  # implementation alike: a body told that a `String` copies would free it
+  # twice.
+
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  api Built: Source
+    sub more(?@)
+
+  api Go
+    fun go[U: Source](?@, u: !U) -> Int
+
+  api Copies
+    fun copies[U: Source, U.Item: Copy](?@, u: !U) -> Int
+
+  api Each
+    fun each[I: Iter](?@, it: !I) -> Int
+
+  api Two
+    fun two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int
+
+  obj More: Go + Copies + Each
+    n: Int
+
+    fun go[U: Source, U.Item: Copy + Print](?@, u: !U) -> Int
+      y = (!u).take() ?? return 0
+      a = y
+      print(a, y)
+      1
+
+    fun copies[W: Source](?@, u: !W) -> Int
+      1
+
+    fun each[I: Iter, I.Item: Copy](?@, it: !I) -> Int
+      y = !it.next() ?? return 0
+      a = y
+      _ = a
+      1
+
+  enum Other: Copies + Two
+    one
+
+    fun copies[U: Source, U.Item: Print](?@, u: !U) -> Int
+      1
+
+    fun two[U: Built, V: Built, V.Item: Copy](?@, u: !U, v: !V) -> Int
+      1
+
+  add List[T]: Go
+    fun go[U: Source, U.Item: Iter](?@, u: !U) -> Int
+      1
+
+  obj Outside: Each + Copies
+    n: Int
+
+  fun Outside.each[I: Iter, I.Item: Clone](?@, it: !I) -> Int
+    1
+
+  fun Outside.copies[U: Source, U.Item: Clone](?@, u: !U) -> Int
+    1
+
+  sub main()
+    print(1)
+
+fail "apis own method outside its type, another self", "7:13: `Outside.total` takes `self` as `!@`, but `Totals` declares `total(?@)`; a method meets its API with the same self: write `fun Outside.total(?@) -> Int`", errors: 1
+  api Totals
+    fun total(?@) -> Int
+
+  obj Outside: Totals
+    n: Int
+
+  fun Outside.total(!@) -> Int
+    @n
+
+  sub main()
+    print(Outside(n: 1).n)
+
+fail "apis own method outside its type, another number of parameters", "7:26: `Outside.shows` takes 0 parameters, but `lib.Shows` declares `shows(?@, times: Int)`; a method meets its API with the same parameters: write `sub Outside[Left, Right].shows(?@, times: Int)`", errors: 1
+  use lib
+
+  obj Outside[Left, Right]: lib.Shows
+    n: Left
+    m: Right
+
+  sub Outside[Left, Right].shows(?@)
+    print(1)
+
+  sub main()
+    print(Outside(n: 1, m: 2).n)
+
+  file "lib.rig"
+    pub api Shows
+      # What it shows, `times` over.
+      sub shows(?@, times: Int)   # as often as it says
+
+fail "apis own method outside its type, a result where there is none", "7:13: `Outside.shows` gives `Int`, but `Shows` declares `shows(?@)`, which gives nothing; a method meets its API with the same result: write `sub Outside.shows(?@)`", errors: 1
+  api Shows
+    sub shows(?@)
+
+  enum Outside: Shows
+    one
+
+  fun Outside.shows(?@) -> Int
+    return 1
+
+  sub main()
+    print(1)
+
+test "apis own bounds on an associated type, written another way", '''
+  7
+  1 2 3
+'''
+  # The same bounds in another order, with what one implies, under other
+  # names, and through an API built on the one that declares the type; a
+  # body that names the associated type gives it no bound.
+
+  use lib
+
+  obj Sevens: lib.Built
+    n: Int
+
+    fun take(!@) -> Int?
+      7
+
+    sub more(?@)
+      print("more")
+
+  obj P: lib.Go + lib.Each
+    n: Int
+
+    fun go[W: lib.Source, W.Item: Print + Eq + Hash](?@, u: !W) -> Int
+      seen: Map[W.Item, Int] = Map()
+      y = (!u).take() ?? return 0
+      print(y)
+      seen.len + 1
+
+    fun built[V: lib.Built + lib.Source, V.Item: Copy](?@, u: !V) -> Int
+      held: List[V.Item] = List()
+      y = (!u).take() ?? return 0
+      !held.push(y)
+      held.len + 1
+
+    fun each[J: Iter, J.Item: Copy + Owned](?@, it: !J) -> Int
+      held: List[J.Item] = List()
+      y = !it.next() ?? return 0
+      !held.push(y)
+      held.len + 2
+
+  fun run[G: lib.Go](g: ?G, u: !Sevens) -> Int
+    g.go(!u)
+
+  sub main()
+    p = P(n: 1)
+    s = Sevens(n: 1)
+    c = lib.Count(n: 0)
+    print(run(?p, !s), p.built(!s), p.each(!c))
+
+  file "lib.rig"
+    pub api Source
+      type Item
+
+      fun take(!@) -> Item? from @
+
+    pub api Built: Source
+      sub more(?@)
+
+    pub api Go
+      fun go[U: Source, U.Item: Hash + Print](?@, u: !U) -> Int
+
+      fun built[U: Built, U.Item: Copy](?@, u: !U) -> Int
+
+    pub api Each
+      fun each[I: Iter, I.Item: Owned + Copy](?@, it: !I) -> Int
+
+    pub obj Count
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        @n
+
 test "apis own compile-time bounds", "1"
   # Bounds that say the same thing meet: `Hash` gives `Eq`, and `Named`
   # gives `Shape`.

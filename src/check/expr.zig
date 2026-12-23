@@ -1029,27 +1029,7 @@ pub fn meetsTypeVar(self: *Checker, tv: TypeId, other: TypeId, req: Requirement)
 
 pub fn require(self: *Checker, param: SymbolId, req: Requirement, pos: u32, op: []const u8) Error!void {
     if (try decidedByOwnerBounds(self, param, req, pos)) return;
-    var r: sema.GenericRequirement = .{ .param = param, .req = req, .pos = pos, .op = op };
-    // What a method's body gives a task, or hides from the rules that
-    // wait for one, is checked where the method is reached.
-    if (req == .task or req == .no_task) if (bodyParam(self, param)) |index| {
-        r.body = self.body_pos;
-        r.index = index;
-    };
-    try self.ctx.add(.generic_requirements, r);
-}
-
-/// `param`'s place among the parameters the reach of the method being
-/// checked binds (`sema.BodyReach`): an API default's `Self`, or the
-/// type's or the addition's own; null for another.
-pub fn bodyParam(self: *Checker, param: SymbolId) ?u32 {
-    if (self.body_pos == sema.no_body) return null;
-    switch (self.ctx.types.get(self.nominal.self_type)) {
-        .type_var => |s| return if (s == self.ctx.ref(param)) 0 else null,
-        else => {},
-    }
-    const i = std.mem.findScalar(SymbolId, self.nominal.type_params, param) orelse return null;
-    return @intCast(i);
+    try self.ctx.add(.generic_requirements, .{ .param = param, .req = req, .pos = pos, .op = op, .body = sema.requirementBody(self.ctx, self.nominal, StdFormCheck.bodyRef(self), param, req) });
 }
 
 /// Whether the method of the type being checked declared at `pos` is

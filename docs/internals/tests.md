@@ -381,6 +381,18 @@ instance no check is asked about fails it. A new way to reach a body is
 a row of `WAYS`, and a new thing a body may ask a row of `KINDS`, in
 `test/cli/_generic_ways.py`.
 
+There the body that breaks a rule is always a generic function that is
+called. `cli.generic_rules` breaks each rule in the body itself: every
+thing a body may ask of an instance that no bound states
+(`Requirement`, src/sema.zig), in every kind of body (a type's own
+method, an addition's, a default's, a closure in one, `eq`, ...),
+reached every way, each beside a type that keeps the rule. `rig check`
+must refuse each in that rule's own words, as one file and through an
+imported module, and `cli.generic_rules_run_1` to `_8` run the safe ones
+sanitized. A new requirement is a row of `RULES`, a new kind of body a
+row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
+`test/cli/_generic_rules.py`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
