@@ -138,7 +138,7 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
 - **`$plain` of a type a generic body makes, answered where it is an
   error now.** The body's one bit per parameter does not say what
   `$plain(Tag[T])` is where `Tag` holds its `T` in no field, so such an
-  instance is rejected. An exact version was
+  instance is rejected (SPEC "Generic bodies"). An exact version was
   written, with two bits per parameter, and stopped: its first form took
   an object whose field is an associated type of its parameter for plain
   data, and freed it twice. Not before real application or library code
@@ -147,6 +147,9 @@ direction is in [ROADMAP](../ROADMAP.md), where the work stands in
   sound, independently verified answers. The tests "generic plain of an
   object that holds an associated type of its parameter" and "imported
   plain of …" are that double free, and stay.
+- **An unanswered `$plain` could also name the line in the generic body
+  that asks**, in a note, above all when that body is in another module;
+  the error is at the call that makes the instance.
 - **An explicit emitter context**: the emitter keeps per-function state
   in `Emitter.fun`, swapped out around a closure's body; passing it
   explicitly would make what each helper reads visible.

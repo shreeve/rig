@@ -791,7 +791,7 @@ test "generic plain asked by two APIs of one addition, and of an associated type
     v = Seen(text: "abc")
     print(hi(?v), go(?v), kind(?v))
 
-fail "generic plain a default cannot be told of a type's owner", "`Tag[String]` cannot take the default `both`: `$plain` there depends on more than whether `T` is plain, so the type cannot pass the answer on", errors: 1
+fail "generic plain a default cannot be told of a type's owner", "`Tag[String]` cannot take the default `both`: `$plain` there depends on more than whether `T` is plain, so the type cannot pass the answer on: ask it where the type is known", errors: 1
   api Df
     fun both(?@) -> Int
       if $plain(Self)
@@ -864,7 +864,7 @@ test "generic plain not passed on in code an instance leaves out", "5 1"
   sub main()
     print(f(String("a string long enough to live on the heap")), f(1))
 
-fail "generic plain cannot pass a phantom owner's answer to a method of an addition", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+fail "generic plain cannot pass a phantom owner's answer to a method of an addition", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
   api Go
     fun go(?@) -> Int
 
@@ -885,7 +885,7 @@ fail "generic plain cannot pass a phantom owner's answer to a method of an addit
   sub main()
     print(f(String("a string long enough to live on the heap")))
 
-fail "generic plain cannot pass a phantom owner's answer to an addition reached under a bound", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+fail "generic plain cannot pass a phantom owner's answer to an addition reached under a bound", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
   api Go
     fun go(?@) -> Int
 
@@ -915,7 +915,7 @@ fail "generic plain cannot pass a phantom owner's answer to an addition reached 
   sub main()
     print(f(String("a string long enough to live on the heap")))
 
-fail "generic plain cannot pass a phantom owner's answer to an addition reached on an API object", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on", errors: 1
+fail "generic plain cannot pass a phantom owner's answer to an addition reached on an API object", "`List[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
   api Go
     fun go(?@) -> Int
 

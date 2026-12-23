@@ -4585,7 +4585,7 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
         // finds no meaning for), it cannot pass on.
         const generic = (TypeSubst{ .params = generic_all.params, .args = generic_all.args }).lookup(p);
         const leaf = if (generic) |g| (try plainDiffers(ctx, g, all.args[i], subst)) orelse continue else "each type parameter";
-        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether {s} is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), if (generic) |g| try formatType(ctx, g) else symbolAt(ctx, p).name, leaf });
+        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether {s} is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), if (generic) |g| try formatType(ctx, g) else symbolAt(ctx, p).name, leaf });
         return false;
     }
     return true;
@@ -4665,7 +4665,7 @@ fn defaultBitsAgree(ctx: *SemContext, module_id: u32, index: u32, api: ApiRef, r
         };
         if (passed != null and real.bit == .known and real.bit.known == passed.?) continue;
         const leaf = if (owner) |o| try ctx.arena.allocator().print("`{s}`", .{found.home.symbols.items[o].name}) else "each type parameter";
-        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether {s} is plain, so the type cannot pass the answer on", .{ try formatType(ctx, recv), method, leaf });
+        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether {s} is plain, so the type cannot pass the answer on: ask it where the type is known", .{ try formatType(ctx, recv), method, leaf });
         return false;
     }
     return true;

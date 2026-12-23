@@ -1649,7 +1649,7 @@ test "generic plain of a phantom parameter at a plain argument", "1 1 1 true tru
   s: Static = "s"
   print(need(u), need(s), u.n, pl(Tag[String](n: 1)), via[Int](1))
 
-fail "generic plain cannot pass a phantom owner's answer on", "`pl[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[T])` depends on more than whether `T` is plain", errors: 1
+fail "generic plain cannot pass a phantom owner's answer on", "`pl[Tag[String]]` cannot use `T = Tag[String]`: `$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
   # `via[String]` would give `pl` its `T`'s bit, false, though
   # `Tag[String]` is plain: the Zig could not tell.
   obj Tag[T]

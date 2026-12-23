@@ -1018,7 +1018,7 @@ fail "imported plain beside a parameter that holds a view", "6:7: `lib.deep[lib.
       z = Box(a: <a, b: <v)
       z.run()
 
-fail "imported plain that another module's body cannot pass on", "`lib.Box[lib.Tag[String]]` cannot use `T = lib.Tag[String]`: `$plain(lib.Tag[V])` depends on more than whether `V` is plain", errors: 1
+fail "imported plain that another module's body cannot pass on", "`lib.Box[lib.Tag[String]]` cannot use `T = lib.Tag[String]`: `$plain(lib.Tag[V])` depends on more than whether `V` is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
   use lib
 
   sub main()
