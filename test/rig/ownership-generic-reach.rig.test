@@ -706,7 +706,7 @@ fail "generic reach in another module", "9:7: `lib.G[lib.S]` cannot use `T = lib
     a.show()
     b = A.go(lib.S())
     b.show()
-    c = lib.L.go(lib.S())
+    c = lib.G.go(lib.S())
     c.show()
     d = mid.pass(lib.S())
     d.show()
@@ -742,13 +742,52 @@ fail "generic reach in another module", "9:7: `lib.G[lib.S]` cannot use `T = lib
         print(@n)
         (<x).withv(?s)
 
-    pub type L = G[S]
-
   file "mid.rig"
     use lib
 
     pub fun pass[U: lib.Way](x: U) -> U
       lib.G[U].go(<x)
+
+fail "generic reach at an alias in the module that declares it", "31:14: `G[S]` breaks a rule in the generic body", errors: 1
+  # An instance a module names is checked there, before what uses it.
+  use lib
+
+  sub main()
+    a = lib.L.go(lib.S())
+    a.show()
+
+  file "lib.rig"
+    pub api Way
+      fun withv(<@, v: ?String) -> Self from @, v
+
+      sub show(?@)
+
+    pub obj S: Way
+      pub v: ?String = "own"
+
+      pub fun withv(<@, v: ?String) -> Self from @, v
+        S(v: v)
+
+      pub sub show(?@)
+        print(@v)
+
+    pub fun text() -> String
+      String("a text long enough ", 1)
+
+    pub obj G[T: Way]
+      pub n: Int = 0
+
+      # Its result is a `T` that `withv` passed a view of `s`.
+      pub fun go(x: T) -> T
+        s = text()
+        (<x).withv(?s)
+
+      pub fun me(?@, x: T) -> T
+        s = text()
+        print(@n)
+        (<x).withv(?s)
+
+    pub type L = G[S]
 
 test "generic reach through the type, owned", '''
   a text long enough 1
