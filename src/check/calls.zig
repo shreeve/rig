@@ -1243,7 +1243,7 @@ pub fn typeArg(self: *Checker, e: Sexp) Error!TypeId {
                     try self.errAt(e, "a handle holds a value, not a view: `{s}` has no handle", .{try self.tyName(inner)});
                     return self.t().invalid_id;
                 }
-                if (e.isKind(.share) or e.isKind(.weak)) try sema.requireHandleOf(self.ctx, inner, self.startOf(e), if (e.isKind(.share)) "`*`" else "`~`");
+                if (e.isKind(.share) or e.isKind(.weak)) try sema.requireHandleOf(self.ctx, self.nominal, StdFormCheck.bodyRef(self), inner, self.startOf(e), if (e.isKind(.share)) "`*`" else "`~`");
                 // `List[?Actor[T]]()`: a view of an actor views its handle.
                 if ((e.isKind(.read) or e.isKind(.write)) and sema.actorMisplaced(self.ctx, inner, .viewed)) {
                     try self.errAt(e, sema.actor_viewed, .{ if (e.isKind(.read)) "?" else "!", try self.tyName(inner) });
@@ -2135,17 +2135,6 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     try self.checkShorthands(ir.Call.args(node));
     const ty = try inlineResult(self, callee_node, try StdFormCheck.synthCallInner(self, node));
     if (ir.Call.task(node) != .nil) return taskOf(self, node, ty);
-    // Only a task that can fail can be stopped: one that cannot runs
-    // to its end.
-    if (std.mem.eql(u8, member_name, "cancel")) if (self.ctx.typeOf(ir.Member.object(callee_node))) |obj_ty| {
-        const peeled = sema.unwrapViews(self.ctx, obj_ty);
-        if (sema.isTask(self.ctx, peeled) and !self.isPoison(ty) and self.ctx.types.get(ty) != .fallible) {
-            const obj = ir.Member.object(callee_node);
-            const held = if (obj.isKind(.move)) ir.Move.operand(obj) else obj;
-            try self.errAt(ir.Member.name(callee_node), "`{s}` cannot fail, so it cannot be canceled: it runs to its end; wait for it, `>{s}`", .{ try self.tyName(peeled), sourceText(self, held) });
-            return self.t().invalid_id;
-        }
-    };
     // A call that gives several results stands only where each is
     // bound at once, or where they are returned whole.
     if (sema.resultsOf(self.ctx, ty) != null and !CompatCheck.sameNode(node, self.expect.results_ok)) {
@@ -3650,10 +3639,10 @@ pub fn namedParams(self: *Checker, nt: Checker.NamedType) []const SymbolRef {
 /// compile-time argument, in order) or, without one, the instance its
 /// arguments determine (`args`, filling `f.params[skip..]`). Each
 /// compile-time value must be known at compile time. The call's
-/// type arguments (`genericCallOf`) and the instance, whose body must
-/// allow them, are recorded. Null after a diagnostic that makes the
-/// arguments not worth checking.
-pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst) Error!?FunctionType {
+/// type arguments (`genericCallOf`) and the instance, whose body
+/// (`body`, for a method) must allow them, are recorded. Null after a
+/// diagnostic that makes the arguments not worth checking.
+pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const Sexp, info: Checker.ParamInfo, skip: usize, callee: []const u8, pos: u32, self_arg: bool, recv: TypeSubst, body: ?sema.FnRef) Error!?FunctionType {
     self.inst_own = .empty;
     self.inst_slots = &.{};
     if (ct) |b| try self.ctx.record(.instances, b, .function);
@@ -3741,6 +3730,7 @@ pub fn instantiateCall(self: *Checker, f: FunctionType, ct: ?Sexp, args: []const
             .params = try std.mem.concat(a, SymbolRef, &.{ recv.params, own.items }),
             .args = try std.mem.concat(a, TypeId, &.{ recv.args, own_args }),
             .own = @intCast(own.items.len),
+            .body = body,
         };
         // An instance at a generic body's own parameters meets its
         // bounds by theirs, here; a concrete one where it is checked
@@ -5268,7 +5258,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
 fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool) Error!TypeId {
     if (rig.isWaitMember(callee)) {
         if (try StdFormCheck.waitOperand(self, obj, obj_ty, pos, args)) |ty| return ty;
-    } else if (try StdFormCheck.spelledWait(self, obj, obj_ty, method, pos, args)) |ty| return ty;
+    } else if (try StdFormCheck.builtinRefuses(self, obj, obj_ty, method, pos, args)) |ty| return ty;
     if (sema.actorOfHandle(self.ctx, obj_ty)) |value| return StdFormCheck.actorCall(self, callee, obj, value, method, pos, args, ct);
     if (std.mem.eql(u8, method, "reduce")) if (try StdFormCheck.reduceCall(self, obj, obj_ty, pos, args, ct)) |ty| return StdFormCheck.noteMethod(self, callee, .read, ty);
     if (try StdFormCheck.elemsCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| {
@@ -5437,7 +5427,6 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     };
     const self_mode = resolved.field.self_mode;
     if (self.ctx.ref(resolved.nominal_sym) == self.ctx.builtins.cell) {
-        if (!try StdFormCheck.cellMethod(self, obj_ty, method, pos)) return skipCall(self, args);
         // On the Cell itself, or a view of it; a shared handle's is
         // its value's.
         const Change = enum { set, swap, compare_swap, add, sub };
@@ -5491,7 +5480,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     const home_ctx = if (resolved.module) |m| self.ctx.foreign_semas.get(m) orelse self.ctx else self.ctx;
     info.zoneless = sema.duration.zoneless(home_ctx, resolved.owner, method);
     info.datetime = home_ctx.is_std and std.mem.eql(u8, home_ctx.name, "std.datetime");
-    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty))) orelse return skipCall(self, args);
+    const f = (try instantiateCall(self, resolved.fn_ty, ct, args, info, 1, method, pos, false, selfArgs(self, obj_ty), StdFormCheck.methodRef(self, resolved.field, resolved.owner_sym, resolved.module))) orelse return skipCall(self, args);
     // The type's parameters are bound by the object self
     // reaches, through views, handles, and boxes, as the method was
     // found.

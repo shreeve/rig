@@ -741,7 +741,7 @@ pub fn synthShare(self: *Checker, e: Sexp) Error!TypeId {
         },
         else => {},
     }
-    try sema.requireHandleOf(self.ctx, inner, self.startOf(e), "`*`");
+    try sema.requireHandleOf(self.ctx, self.nominal, StdFormCheck.bodyRef(self), inner, self.startOf(e), "`*`");
     return self.ctx.intern(.{ .shared = inner });
 }
 
@@ -1943,9 +1943,20 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
         // the body makes this one, which meets its bounds by the body's
         // (as `resolve` checks a spelled one).
         if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
-        try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+        _ = try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
     }
     return ty;
+}
+
+/// Record the instance `ty` of a generic type a constructor makes from the
+/// type expected of it (`Wrap(v: 3)` passed to a generic function), which a
+/// check taken back may alone have spelled.
+fn noteMade(self: *Checker, gref: SymbolRef, ty: TypeId, pos: u32) Error!void {
+    if (!sema.containsTypeVar(self.ctx, ty)) {
+        if (try self.ctx.addInstance(ty, pos)) try sema.checkInstanceStacked(self.ctx, ty, pos);
+    } else if (try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos)) {
+        if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
+    }
 }
 
 /// `module.function(args)` or `module.Type(fields)`.
@@ -1961,7 +1972,7 @@ pub fn crossModuleCall(self: *Checker, module_sym: SymbolId, name: []const u8, p
             if (fty != .function) return CallCheck.badCall(self, args, pos, "`{s}` cannot be called", .{qualified});
             var info = CallCheck.paramsOf(found.sym, found.ctx.source);
             info.waits = sema.duration.waits(found.ctx, name);
-            const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, qualified, pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+            const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, qualified, pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
             if (found.sym.kind == .function) try StdFormCheck.noteTarget(self, found.module_id, found.sym.decl_pos, found.sym.flags.inline_marked, .empty);
             // A generic function's callee has the instance's signature.
             try StdFormCheck.noteCallee(self, f);
@@ -4300,6 +4311,7 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
     } else {
         const r = self.ctx.ref(id);
         const foreign: ?Checker.ForeignFields = if (self.ctx.owns(r)) null else .{ .ctx = self.ctx.foreign_semas.get(r.module_id).?, .module_id = r.module_id };
+        try noteMade(self, r, target, callee.src.pos);
         // `Map(capacity: n)` where a `Map[K, V]` is expected: written
         // through the maker its type has.
         if (try CallCheck.genericMaker(self, e, r, ir.Call.args(e), callee.src.pos)) |_| return target;
@@ -4345,6 +4357,7 @@ pub fn checkDotConstructor(self: *Checker, e: Sexp, target: TypeId) Error!TypeId
         .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
         else => TypeSubst.empty,
     };
+    if (!subst.isEmpty()) try noteMade(self, self.ctx.types.get(target).parameterized_nominal.sym, target, self.startOf(callee));
     return CallCheck.construct(self, decl.?.sym, args, self.startOf(callee), subst, foreign);
 }
 
@@ -4734,6 +4747,110 @@ pub fn checkViewBases(self: *Checker, n: Sexp, root: Sexp, in_block: bool, modul
             try checkViewBases(self, x, x, kind == .block, false);
         } else try checkViewBases(self, x, root, in_block, module_level);
     }
+}
+
+/// Every view of C data in `n`, in one walk over the typed tree: a view
+/// of it is only a call's argument or self, where the call keeps no view
+/// of it and gives none back (SPEC §15). No loan is kept on C data, so
+/// nothing would end a view that lasted. An argument that branches gives
+/// what its leaves do.
+pub fn checkCViews(self: *Checker, n: Sexp) Error!void {
+    var passed: std.ArrayList(parser.NodeId) = .empty;
+    defer passed.deinit(self.ctx.allocator);
+    try cViewsIn(self, n, &passed);
+}
+
+/// `checkCViews` of `n`, but for the views in `passed`, each an argument
+/// or a self that its call was asked about.
+fn cViewsIn(self: *Checker, n: Sexp, passed: *std.ArrayList(parser.NodeId)) Error!void {
+    if (n != .list) return;
+    const mark = passed.items.len;
+    defer passed.shrinkRetainingCapacity(mark);
+    if (n.isKind(.call)) try cViewsOfCall(self, n, passed);
+    if (n.isKind(.read) or n.isKind(.write)) if (std.mem.findScalar(parser.NodeId, passed.items, n.list.id) == null) if (try viewsCData(self, n)) |name| {
+        const shown = try CompatCheck.oneLine(self.ctx.arena.allocator(), CallCheck.sourceText(self, n));
+        return self.errAt(n, "`{s}` is a view of C data, which Rig cannot check, so it can only be a call's argument or self: copy the value, `new_{s} = {s}`, and use the copy", .{ shown, name, name });
+    };
+    for (n.items()) |x| try cViewsIn(self, x, passed);
+}
+
+/// Asks call `n` about each view of C data it is given, and adds those it
+/// is given with a sigil to `passed`.
+fn cViewsOfCall(self: *Checker, n: Sexp, passed: *std.ArrayList(parser.NodeId)) Error!void {
+    const params = self.ctx.callParamsOf(n);
+    const callee = ir.Call.callee(n);
+    const has_self = if (params) |p| p.fills.len > 0 and p.fills[0] == .self else callee.isKind(.member);
+    if (has_self and callee.isKind(.member)) try cViewsGiven(self, n, ir.Member.object(callee), .self, params, passed);
+    for (ir.Call.args(n), 0..) |arg, i| {
+        try cViewsGiven(self, n, if (arg.isKind(.kwarg)) ir.Kwarg.value(arg) else arg, .{ .arg = @intCast(i) }, params, passed);
+    }
+}
+
+/// The views of C data that `value`, which fills `what` of call `n`, may
+/// give it: reported where the call keeps one or gives one back.
+fn cViewsGiven(self: *Checker, n: Sexp, value: Sexp, what: sema.ParamFill, params: ?sema.CallParams, passed: *std.ArrayList(parser.NodeId)) Error!void {
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, value, &leaves);
+    for (leaves.items) |leaf| {
+        const name = (try viewsCData(self, leaf)) orelse cDataName(self, leaf) orelse continue;
+        // A bare name is viewed where a view parameter takes it, and is
+        // copied anywhere else.
+        if (leaf == .list) {
+            try passCView(self, leaf, passed);
+        } else if (self.ctx.viewOf(leaf) == null and self.ctx.viewOf(value) == null and !(if (params) |p| p.fillsView(what) else false)) continue;
+        const how = cViewLasts(self, n, what, params) orelse continue;
+        const shown = try CompatCheck.oneLine(self.ctx.arena.allocator(), CallCheck.sourceText(self, ir.Call.callee(n)));
+        try self.errAt(leaf, "{s}{s}{s} view of `{s}`, which is C data that Rig cannot check: copy the value, `new_{s} = {s}`, and pass the copy", .{ if (how == .task) "" else "`", if (how == .task) "a task" else shown, switch (how) {
+            .task => " keeps a",
+            .kept => "` keeps a",
+            .given => "` gives back a",
+        }, name, name, name });
+    }
+}
+
+/// Adds view `e` to `passed`, and each view that a `?` over a branching
+/// value puts on its leaves.
+fn passCView(self: *Checker, e: Sexp, passed: *std.ArrayList(parser.NodeId)) Error!void {
+    if (!e.isKind(.read) and !e.isKind(.write)) return;
+    try passed.append(self.ctx.allocator, e.list.id);
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, ir.get(e, .operand), &leaves);
+    for (leaves.items) |leaf| try passCView(self, leaf, passed);
+}
+
+/// How a view of C data that fills `what` of call `n` would outlast the
+/// call, or null: the call is a task, keeps it, or gives it back. A call
+/// with no parameters recorded is a form of the language's own, or makes
+/// a value of its arguments: it keeps what its result can hold.
+fn cViewLasts(self: *Checker, n: Sexp, what: sema.ParamFill, params: ?sema.CallParams) ?enum { task, kept, given } {
+    if (ir.Call.task(n) != .nil) return .task;
+    const ty = self.ctx.typeOf(n) orelse sema.type_invalid;
+    const holds = !self.isPoison(ty) and (sema.mayHoldView(self.ctx, ty) or sema.mayHoldMarkedView(self.ctx, ty));
+    const p = params orelse return if (holds) .kept else null;
+    if (if (what == .self) p.storesSelf() else p.stores(what.arg)) return .kept;
+    if (holds and (if (what == .self) p.resultCarriesSelf() else p.resultCarries(what.arg))) return .given;
+    return null;
+}
+
+/// The C data that `e`, a `?` or a `!` over a name or over a value that
+/// may give one, views.
+fn viewsCData(self: *Checker, e: Sexp) Error!?[]const u8 {
+    if (!e.isKind(.read) and !e.isKind(.write)) return null;
+    var leaves: std.ArrayList(Sexp) = .empty;
+    defer leaves.deinit(self.ctx.allocator);
+    try sema.yieldedLeaves(self.ctx.allocator, self.ctx.source, ir.get(e, .operand), &leaves);
+    for (leaves.items) |leaf| if (cDataName(self, leaf) orelse try viewsCData(self, leaf)) |name| return name;
+    return null;
+}
+
+/// The name of the C data `e` names, or null: also where the name was
+/// reported outside `raw`, which is what is wrong there.
+fn cDataName(self: *Checker, e: Sexp) ?[]const u8 {
+    if (e != .src or std.mem.findScalar(u32, self.c_outside.items, e.src.pos) != null) return null;
+    const id = self.ctx.symbolOf(e) orelse return null;
+    return if (ExprCheck.isCData(self, self.ctx.symbols.items[id])) self.text(e) else null;
 }
 
 /// Whether `x` is the body of `n`: a function's, a closure's, or an

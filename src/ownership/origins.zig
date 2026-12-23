@@ -16,6 +16,7 @@ const transfer = @import("transfer.zig");
 const lowered = @import("lowered.zig");
 const rules = @import("rules.zig");
 const generic = @import("generic.zig");
+const again = @import("again.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
 const lowering = @import("../lower.zig");
@@ -81,6 +82,11 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value 
     if (!viewsOnlyRead(self, t)) return v;
     const reads = result or sema.holdsViewOnly(ctx, t);
     var out: std.ArrayList(Loan) = .empty;
+    if (ctx.typeInfo(t).has_type_var) again.differs(self);
+    if (self.asks != null and ctx.typeInfo(t).has_type_var) {
+        try carryAsked(self, &out, t, reads, v.loans);
+        return .{ .loans = out.items };
+    }
     for (v.loans) |l| try carryLoan(self, &out, t, reads, l, 0);
     return .{ .loans = out.items };
 }
@@ -88,13 +94,19 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value 
 /// Whether values of `ty` hold views, and none that can write: no
 /// write view, type parameter, or type not known. The loans such a
 /// value keeps are narrowed by `carry`, and a call's result of the
-/// type keeps them as read loans (`carryResult`).
+/// type keeps them as read loans (`carryResult`). In a second walk
+/// (`again.zig`) a type parameter's value is such a one whatever the
+/// instance: no value holds a write view (Core §5), and an answer that
+/// turns true weakens no loan.
 pub fn viewsOnlyRead(self: *const Checker, ty: TypeId) bool {
     const ctx = self.sema;
     const info = ctx.typeInfo(ty);
     if (info.poison or info.views.write) return false;
     if (generic.holdsItem(self, ty)) return true;
-    if (info.holds_type_var) return false;
+    if (info.holds_type_var) {
+        if (self.asks == null) again.differs(self);
+        return self.asks != null;
+    }
     return info.views.marked or info.views.string_view;
 }
 
@@ -121,17 +133,65 @@ pub fn carryLoan(self: *Checker, out: *std.ArrayList(Loan), ty: TypeId, reads: b
     }
 }
 
+/// `carryLoan` of each of `loans` in a second walk (`again.zig`), for a value
+/// that reaches a type parameter's: the loan, unless the var it is on can't own
+/// what the value views, and either way what that var holds, so that the walk
+/// with every fact true has every loan an instance's has.
+fn carryAsked(self: *Checker, out: *std.ArrayList(Loan), ty: TypeId, reads: bool, loans: []const Loan) Error!void {
+    var work: std.ArrayList(Loan) = .empty;
+    try work.appendSlice(self.arena(), loans);
+    var seen: std.ArrayList(Loan) = .empty;
+    while (work.pop()) |l| {
+        if (containsLoan(seen.items, l)) continue;
+        try seen.append(self.arena(), l);
+        if (l.root >= self.vars.items.len) return notes.err(self, l.pos, "internal error: a loan outlives the var it is on", .{});
+        if (l.ext or try mayOwnView(self, l.root, ty)) {
+            var kept = l;
+            if (reads and !l.ext and l.kind == .write) {
+                kept.kind = .read;
+                kept.read_of_write = true;
+            }
+            if (!containsLoan(out.items, kept)) try out.append(self.arena(), kept);
+        }
+        if (l.ext) continue;
+        for (self.flows.items[l.root].loans) |h| {
+            var k = h;
+            if (h.ext and h.root == l.root and isSelfVar(self, l.root) and l.path != whole_path and self.paths.within(l.path, h.path)) k.path = l.path;
+            try work.append(self.arena(), k);
+        }
+    }
+}
+
 /// Whether var `id`'s value may own memory a value of type `view`
 /// views, or hold a write view of it (`sema.ViewReach.owned`). A
 /// closure, and a var whose type is not known, may.
 pub fn mayOwnView(self: *Checker, id: VarId, view: TypeId) Error!bool {
     const ctx = self.sema;
-    // An associated type an instance gives may view anything.
-    if (generic.holdsItem(self, view)) return true;
+    // In a closure, a type parameter's value may view anything.
+    if (self.asks == null and generic.holdsItem(self, view)) return true;
     const v = self.vars.items[id];
-    if (v.closure) return true;
-    const t = v.ty orelse return true;
+    // In a second walk a closure owns what its captures do: what one views is
+    // no closure's.
+    if (v.closure) {
+        if (v.lambda == .nil) return true;
+        if (self.asks == null) {
+            again.differs(self);
+            return true;
+        }
+        for (sema.captureList(ir.Lambda.captures(v.lambda))) |cap| {
+            const t = types.symType(self, sema.captureNameNode(cap) orelse return true) orelse return true;
+            if (sema.calledFn(ctx, t) != null or try mayOwnAs(self, t, view)) return true;
+        }
+        return false;
+    }
+    return mayOwnAs(self, v.ty orelse return true, view);
+}
+
+/// `mayOwnView` of a value of type `t`.
+fn mayOwnAs(self: *Checker, t: TypeId, view: TypeId) Error!bool {
+    const ctx = self.sema;
     if (types.isPoisonType(self, t) or ctx.types.get(t) == .unknown) return true;
+    if (self.asks != null and generic.holdsItem(self, view)) return again.yes(self, .{ .owns = .{ .holder = t, .view = view } });
     const key: ReachKey = .{ .holder = t, .view = view };
     if (self.reaches.get(key)) |r| return r == .owned;
     var scratch = std.heap.ArenaAllocator.init(self.gpa);
@@ -361,10 +421,14 @@ pub fn absorbThroughViews(self: *Checker, v: Value, stored: Value, views: []cons
 
 /// Each value of `reached` takes the loans `stored` carries
 /// (`absorbLoans`); only a value that can hold a view can have one
-/// stored in it.
+/// stored in it. What a function value may put in a value that could hold a
+/// view only in a type parameter's each instance answers
+/// (`generic.heldStore`), in a second walk too.
 fn absorbEach(self: *Checker, reached: []const VarId, stored: Value, pos: u32, via: ?[]const u8, deeper: bool, views: []const Loan) Error!void {
     for (reached) |r| {
-        if (types.mayCarryLoan(self, types.pointee(self, self.vars.items[r].ty))) {
+        const ty = types.pointee(self, self.vars.items[r].ty);
+        const asked = ty != null and self.held_store != null and self.held_store.?.asked and generic.genericOnly(self, ty.?);
+        if (types.mayCarryLoan(self, ty) and !asked) {
             try absorbLoans(self, r, stored, pos, reached, via, deeper, views);
         } else try generic.genericStoreIn(self, r, stored, pos, 0);
     }
@@ -412,6 +476,7 @@ pub fn placeDepth(self: *const Checker, target: Sexp, writes_through: bool) u32 
 /// the write loans held on the way), which are the way in, not views
 /// stored.
 pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []const VarId, via: ?[]const u8, deeper: bool, views: []const Loan) Error!void {
+    if (try selfViewIn(self, id, v_in.loans, views, through)) |l| return notes.reportSelfView(self, id, l, views, pos, via);
     // A closure's captured write view (`|!d|`) takes a store as the
     // place it views, whatever writes it, a method called on it
     // (`!d.copy(s)`) as an assignment (`d[0] = x`) does: what its
@@ -419,8 +484,8 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
     // only the closure's own values are refused (`storeThroughCapture`).
     const cap = self.vars.items[id];
     if (self.func.in_closure and cap.kind == .capture and cap.ref == .write) {
-        // The capture's own view and the views the store goes through
-        // are the way in, not views stored.
+        // A view of the capture still here is the way in: any other was
+        // reported above.
         var stored: std.ArrayList(Loan) = .empty;
         for (v_in.loans) |l| {
             if (l.root == id or std.mem.findScalar(VarId, through, l.root) != null or containsLoan(views, l)) continue;
@@ -428,7 +493,6 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
         }
         return transfer.storeThroughCapture(self, cap, pos, .{ .loans = stored.items });
     }
-    if (try selfViewIn(self, id, v_in.loans, views, through)) |l| return notes.reportSelfView(self, id, l, views, pos, via);
     // A value that holds only Strings keeps only what leads to a String.
     // What lands in a value that holds only Strings needs only what
     // could hold them (`carry`).
@@ -658,8 +722,14 @@ pub fn selfViewIn(self: *Checker, id: VarId, loans: []const Loan, views: []const
 /// The origins of the function or method declared with name `name`:
 /// which arguments its callers pass loans on from.
 pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
-    const ctx = self.sema;
     if (name != .src) return .{};
+    return originsOf(self, name) orelse .{};
+}
+
+/// `declOrigins`, or null where no symbol holds `name`: a body that
+/// would be walked against no signature.
+pub fn originsOf(self: *const Checker, name: Sexp) ?sema.Origins {
+    const ctx = self.sema;
     // An addition's method, which no symbol's fields hold.
     for (ctx.conformances.items) |c| for (c.methods) |f| {
         if (f.decl_pos == name.src.pos) return f.origins;
@@ -673,11 +743,11 @@ pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
         for (fields) |f| {
             if (f.is_method and f.decl_pos == name.src.pos) return f.origins;
         }
-        return .{};
+        return null;
     }
-    const sym = ctx.symbolOf(name) orelse return .{};
+    const sym = ctx.symbolOf(name) orelse return null;
     const s = ctx.symbols.items[sym];
-    return if (s.kind == .function) s.origins else .{};
+    return if (s.kind == .function) s.origins else null;
 }
 
 /// The origins a call of a value of function type `fn_ty` has: those
@@ -825,6 +895,9 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     const n = @min(items.len, @bitSizeOf(sema.ParamMask));
     for (0..n) |i| {
         const bit = sema.paramBit(i);
+        // What a function value gives, each instance answers in a second walk
+        // (`generic.requireResult`): it is no view of the function.
+        if (self.asks != null) if (sema.paramNameNode(items[i])) |pn| if (types.symType(self, pn)) |t| if (sema.calledFn(self.sema, t) != null) continue;
         const named = try paramShown(self, items[i]);
         const pname = named.shown;
         if (self.func.returned & bit != 0 and o.result & bit == 0) {

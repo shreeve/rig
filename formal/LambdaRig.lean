@@ -19,3 +19,4 @@ import LambdaRig.TaskViews
 import LambdaRig.Temps
 import LambdaRig.Stores
 import LambdaRig.Fields
+import LambdaRig.Generics

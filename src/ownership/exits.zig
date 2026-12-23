@@ -14,6 +14,7 @@ const ir = parser.ir;
 const Error = std.mem.Allocator.Error;
 const state = @import("state.zig");
 const live = @import("live.zig");
+const generic = @import("generic.zig");
 const transfer = @import("transfer.zig");
 const lowered = @import("lowered.zig");
 const lir = @import("../lir.zig");
@@ -254,7 +255,8 @@ pub fn runDefersTo(self: *Checker, scope_depth: usize, fails: bool, result: []co
 /// drop runs a user `drop` body must not view, directly or through
 /// what it views, a younger value dropped (or out of scope) before
 /// it: the body could read it after. A value moved on some paths here is
-/// dropped on the others (`Checker.mayDrop`).
+/// dropped on the others (`Checker.mayDrop`). What a type parameter
+/// stands for answers at each instance (`generic.dropReads`).
 pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
     const len: u32 = @intCast(self.vars.items.len);
@@ -262,7 +264,8 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
     for (start..len) |i| {
         const h = self.vars.items[i];
         if (!self.mayDrop(@intCast(i)) or h.payload_view or h.loop_view or h.ref != .none) continue;
-        if (sema.dropRunsBody(ctx, h.ty orelse continue) != .yes) continue;
+        const ty = h.ty orelse continue;
+        if (!try generic.dropReads(self, @intCast(i), ty, false)) continue;
         reach.clearRetainingCapacity();
         try reach.append(self.arena(), @intCast(i));
         var k: usize = 0;
@@ -273,9 +276,10 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
                 const x = self.vars.items[l.root];
                 if (l.root < i or !self.mayDrop(l.root)) continue;
                 const glue = if (x.ty) |t| sema.typeHasDropGlue(ctx, t) else true;
+                const same = !x.temp_value and scopeOf(self, l.root) == scopeOf(self, @intCast(i));
                 // A local with nothing to drop keeps its storage to its
                 // scope's end; a temporary's slot ends with its drop.
-                if (!glue and !x.temp_value and scopeOf(self, l.root) == scopeOf(self, @intCast(i))) continue;
+                if (!glue and same and !try generic.dropFrees(self, x.ty.?)) continue;
                 if (x.temp_value and h.temp_value) {
                     try notes.reportTempOutlived(self, l, @intCast(i));
                     continue;

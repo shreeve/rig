@@ -272,8 +272,26 @@ pub fn functionValue(self: *Checker, ty: TypeId, name: []const u8, pos: u32, inl
     return ty;
 }
 
+/// Whether `sym` is C data, which `extern name: T` declares.
+pub fn isCData(self: *const Checker, sym: sema.Symbol) bool {
+    return sym.kind == .@"extern" and self.ctx.types.get(sym.ty) != .function;
+}
+
+/// A use of C data's name outside `raw`, which is rejected whatever it
+/// does with it, as a call to a C function is: only the declaration says
+/// what the C holds, C may change it at any time, and no loan is kept on
+/// it.
+pub fn checkRawName(self: *Checker, leaf: Sexp, sym: sema.Symbol) Error!void {
+    if (!isCData(self, sym)) return;
+    self.names_c_data = true;
+    if (self.raw_depth > 0) return;
+    try self.c_outside.append(self.ctx.allocator, leaf.src.pos);
+    try self.errAt(leaf, "`{s}` is C data, which Rig cannot check, so its use requires a `raw` block: indent the statement under `raw`, or give the value from a function whose body is a `raw` block", .{self.text(leaf)});
+}
+
 /// Resolve an identifier use, record the fact, and diagnose unbound
-/// names and outer locals referenced from inside a closure.
+/// names, outer locals referenced from inside a closure, and C data
+/// outside `raw`.
 pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
     if (leaf != .src) return null;
     const name = self.text(leaf);
@@ -309,6 +327,7 @@ pub fn useName(self: *Checker, leaf: Sexp) Error!?SymbolId {
             const sym = self.ctx.symbols.items[id];
             const kind = sym.kind;
             if (sym.flags.group) try self.noteGroupUse(leaf, sym);
+            try checkRawName(self, leaf, sym);
             // An API is no value; a call names one of its methods,
             // `Shape.area(x)` (`apiNameCall`).
             if (kind == .api) {
@@ -1010,27 +1029,7 @@ pub fn meetsTypeVar(self: *Checker, tv: TypeId, other: TypeId, req: Requirement)
 
 pub fn require(self: *Checker, param: SymbolId, req: Requirement, pos: u32, op: []const u8) Error!void {
     if (try decidedByOwnerBounds(self, param, req, pos)) return;
-    var r: sema.GenericRequirement = .{ .param = param, .req = req, .pos = pos, .op = op };
-    // What a method's body gives a task, or hides from the rules that
-    // wait for one, is checked where the method is reached.
-    if (req == .task or req == .no_task) if (bodyParam(self, param)) |index| {
-        r.body = self.body_pos;
-        r.index = index;
-    };
-    try self.ctx.add(.generic_requirements, r);
-}
-
-/// `param`'s place among the parameters the reach of the method being
-/// checked binds (`sema.BodyReach`): an API default's `Self`, or the
-/// type's or the addition's own; null for another.
-pub fn bodyParam(self: *Checker, param: SymbolId) ?u32 {
-    if (self.body_pos == sema.no_body) return null;
-    switch (self.ctx.types.get(self.nominal.self_type)) {
-        .type_var => |s| return if (s == self.ctx.ref(param)) 0 else null,
-        else => {},
-    }
-    const i = std.mem.findScalar(SymbolId, self.nominal.type_params, param) orelse return null;
-    return @intCast(i);
+    try self.ctx.add(.generic_requirements, .{ .param = param, .req = req, .pos = pos, .op = op, .body = sema.requirementBody(self.ctx, self.nominal, StdFormCheck.bodyRef(self), param, req) });
 }
 
 /// Whether the method of the type being checked declared at `pos` is

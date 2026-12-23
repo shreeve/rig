@@ -1337,6 +1337,14 @@ later pass reads. It runs these steps in order:
    components of the by-value graph (`Components`, Tarjan's algorithm
    with an explicit stack), so no walk nests once per link of a long
    chain of types. Then a type that holds itself by value is rejected.
+   A field may hold an associated type (`it: J.Item`), which is none of
+   the instance's type arguments: `Contents.assoc` marks such a type, and
+   `recordAssocParts` finds, once for each instance, the types its fields'
+   associated types stand for there. Every walk of what a type holds
+   (`holdsIn`, `reachOf`, `ownedParts`, `runsDropBody`, `blockerIn`,
+   `frozenIn`, `unprintedIn`, `deepCloneable`) goes through them
+   (`assocParts`) beside the type arguments, so a value holds what its
+   fields hold at its instance.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
@@ -1377,9 +1385,14 @@ ownership:
   `errdefer` needs the same: a body that can fail, or it would never
   run;
 - **the raw boundary**: builtins other than Rig's own (`$size`,
-  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), and calls to `extern` functions,
-  must be inside a `raw` block. An `extern` function can only be
-  called, so it cannot leave `raw` as a value.
+  `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), calls
+  to `extern` functions, and uses of C data (`expr.checkRawName`) must
+  be inside a `raw` block. An `extern` function can only be called, so
+  it cannot leave `raw` as a value. No loan is kept on C data, so
+  nothing would end a view of it that lasted: once the bodies are typed,
+  `ViewCheck.checkCViews` refuses each one that is no call's argument or
+  self, or that its call keeps or gives back (`sema.CallParams`). It
+  walks only a module that names C data (`Checker.names_c_data`).
 
 Temporaries (SPEC §7) desugar into a hidden binding per statement. A
 value made where it is only read (`readLeaf`: a `print` or `String`
@@ -3767,7 +3780,10 @@ requirements, made in the body of a method of a generic type, an
 addition, or an API's default on the parameters its reach binds, are
 the method's (`GenericRequirement.body`), not its type's. They are
 checked at each `sema.BodyReach`: a call (`Checker.noteMethodTarget`),
-a call through a bound (`implInstance`), or an erasure to an object,
+a call through a bound (`implInstance`), a call or a loop's call of
+`next` on an `I` bounded by `Iter`, which a type provides by declaring
+it, so no witness names it (`BodyReach.own`, found when `I` is known),
+or an erasure to an object,
 whose table holds every method of its API (`reachMembers`, once
 conformances are known). A reach over a body's parameters is expanded
 with that body's instances (`expandReaches`), one in a method's body
@@ -4270,7 +4286,9 @@ value (a local or a parameter) in what its own parameters lead to,
 since a call of it passes on only its arguments' views
 (`origins.enclosingLoan`), while a captured write view may take one,
 which the closure's making records, by a method called on it as by an
-assignment (`absorbLoans` gives it to `storeThroughCapture`). A closure body is checked with
+assignment (`absorbLoans` gives it to `storeThroughCapture`, once
+`selfViewIn` has found no view of the captured value in what is
+stored: only the view the call goes through is the way in). A closure body is checked with
 its type parameters as read views (`generic.holdsItem`, as the walk of
 an associated type's instance is): a value of a type parameter's type
 carries what reached it as a `?String` does, through locals,
@@ -4318,15 +4336,58 @@ instance's arguments into the type (through `interner`, the same
 the result can hold a view. Then the value's own loans need no `keeps`:
 a result that can hold none carries none. A built-in table's `update`
 and `retain` record it at their call (`Field.views_entries`). A
-requirement a method of a generic type makes (`method`) is checked at
-each call of the method (`method_calls`, `checkMethodCalls`), with the
+requirement a method of a generic type makes (`method`) is checked
+where the program reaches the method (`checkReaches`), with the
 self's type's arguments, not at each instance of the type, so a
 `Map[String, (?String)?]` is refused only where `update`, `retain`, or
 `ensure_with` is called on one; at a caller's own parameters it becomes
-the caller's requirement, until no call adds one. A method of the type
+the caller's requirement, until no reach adds one. Typecheck records
+every reach (`sema.BodyReach`), whatever its spelling: `x.go(v)`,
+`G[S].go(v)`, an alias, a handle, or an API's call, so the ownership
+checker tells none apart. A method that gives the type its own `print`,
+`==`, hash, or order (`ownsApiAt`) is run with no call of it written,
+so each instance of the type is checked. A method of the type
 argument whose result views self or an argument, held as a `T` the
 body holds, is refused by typecheck (`checkMethodCall`), beside one
 that keeps an argument's view.
+
+**A second walk, at each instance.** The walks above leave open what
+only an instance can say, and each such question is a `sema.Fact`:
+whether what a type parameter stands for can hold a view (`holds`),
+runs a `drop` body that reads one (`reads`), or is freed when dropped
+(`frees`); whether one type can own what another views (`owns`); which
+side of an `if $plain(T)` is compiled (`compiled`, `other`); and
+whether an iterator's item views the iterator itself (`itself`).
+`ownership/again.zig` asks and answers them. After a body's walk finds
+no error, `record` walks it once more with every fact true. A fact that
+is true only adds loans, reads and code, so a body that walk accepts
+keeps its rules at every instance, and nothing is recorded. The walk is
+left out where the first one met no question it answers another way
+(`again.unmet`): each place that reads `Checker.asks` says so when it
+does, and a self-check build takes the walk all the same and stops if
+it finds anything. One it rejects is recorded
+(`PlainRequirement.again`), and each concrete instance walks it with
+that instance's own facts (`failureAt`), once for each set of answers.
+An instance whose walk finds an error is refused, and the error says
+the line in the body. The instances of types and functions are asked in
+`checkInstance`, an API's defaults and an addition's methods where the
+program reaches them (`checkReaches`). formal/LambdaRig/Generics.lean
+proves the rule for a small language and lists what the compiler must
+meet. Until the older checks of instances go, they stand beside this
+one, and once one has refused, the second walks say nothing more
+(`Checker.instance_said`).
+
+No body may be compiled at an instance that was not asked. `recordType`
+is the one place every expression's type passes, and
+`completeInstances` adds to `instantiation_sites` any instance among
+them (`typed_instances`) that no check recorded. And the build stops at
+a miss: a body that some instance may break a rule of names itself in
+its Zig (`rig.asked`), each module lists the instances it asked of it
+(`SemContext.asked_bodies`), and an instance in no list of the program
+the body is part of is a compile error that says the compiler has a
+bug. Nor is a body compiled that no walk saw: emit writes only those in
+`SemContext.walked_bodies`, and `rig.declClass` places every kind of
+declaration, so a new one fails to compile until each pass does.
 
 A value of an associated type (`S.Item`) is judged per instance too.
 A module-level function whose calls give one (`noteItems`) is walked

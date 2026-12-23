@@ -1,0 +1,747 @@
+# ownership: tests whose names start `generic element`: what a built-in type
+# asks of what it holds is asked at every instance of a generic body,
+# however the body names it: `T`, `M.Item`, an API's `Item` or `Self`, or
+# a type that holds one.
+
+fail "generic element refused", "313:3: `table[V]` instantiates `Table[V, 4]`", "314:3: `table_item[OfV]` instantiates `Table[V, 6]`", "315:3: `table_in[V]` instantiates `Table[V?, 5]`", "316:3: `table_item_in[OfV]` instantiates `Table[V?, 7]`", "317:3: `table[H]` instantiates `Table[H, 4]`", "318:3: `table_item[OfH]` instantiates `Table[H, 6]`", "319:3: `cell[V]` cannot use `T = V`: `V` may hold a view", "320:3: `cell_item[OfV]` cannot use `M.Item = V`: `V` may hold a view", "321:3: `cell_in[V]` cannot use `T = V`: `V` may hold a view", "322:3: `cell_item_in[OfV]` cannot use `M.Item = V`: `V` may hold a view", "323:3: `signal[V]` cannot use `T = V`: `V` may hold a view", "324:3: `signal_item[OfV]` cannot use `M.Item = V`: `V` may hold a view", "325:3: `signal_in[V]` cannot use `T = V`: `V` may hold a view", "326:3: `signal_item_in[OfV]` cannot use `M.Item = V`: `V` may hold a view", "327:3: `chan[V]` cannot use `T = V`: `V` may hold a view", "328:3: `chan_item[OfV]` cannot use `M.Item = V`: `V` may hold a view", "329:3: `chan_in[V]` cannot use `T = V`: `V` may hold a view", "330:3: `chan_item_in[OfV]` cannot use `M.Item = V`: `V` may hold a view", "331:3: `actor[V]` cannot use `T = V`: `V` may hold a view", "332:3: `actor_item[OfV]` cannot use `M.Item = V`: `V` may hold a view", "333:3: `actor_in[V]` cannot use `T = V`: `V` may hold a view", "334:3: `actor_item_in[OfV]` cannot use `M.Item = V`: `V` may hold a view", "335:3: `closure[V]` cannot use `T = V`: `V` may hold a view", "336:3: `closure_item[OfV]` cannot use `M.Item = V`: `V` may hold a view", "337:3: `closure_in[V]` cannot use `T = V`: `V` may hold a view", "338:3: `closure_item_in[OfV]` cannot use `M.Item = V`: `V` may hold a view", "339:3: `map[H]` cannot use `T = H`: `H` cannot be hashed", "340:3: `Map[H, Int]` cannot use `K = H`: `H` cannot be hashed", "340:3: `map_item[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "341:3: `map_in[H]` cannot use `T = H`: `H` cannot be hashed", "342:3: `Map[H?, Int]` cannot use `K = H?`: `H?` cannot be hashed", "342:3: `map_item_in[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "343:3: `hash_map[H]` cannot use `T = H`: `H` cannot be hashed", "344:3: `HashMap[H, Int]` cannot use `K = H`: `H` cannot be hashed", "344:3: `hash_map_item[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "345:3: `hash_map_in[H]` cannot use `T = H`: `H` cannot be hashed", "346:3: `HashMap[H?, Int]` cannot use `K = H?`: `H?` cannot be hashed", "346:3: `hash_map_item_in[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "347:3: `set[H]` cannot use `T = H`: `H` cannot be hashed", "348:3: `Set[H]` cannot use `K = H`: `H` cannot be hashed", "348:3: `set_item[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "349:3: `set_in[H]` cannot use `T = H`: `H` cannot be hashed", "350:3: `Set[H?]` cannot use `K = H?`: `H?` cannot be hashed", "350:3: `set_item_in[OfH]` cannot use `M.Item = H`: `H` cannot be hashed", "351:3: `frozen[H]` cannot use `T = H`: the generic body freezes", "352:3: `frozen_item[OfH]` cannot use `M.Item = H`: the generic body freezes", "353:3: `frozen_in[H]` cannot use `T = H`: the generic body freezes", "354:3: `frozen_item_in[OfH]` cannot use `M.Item = H`: the generic body freezes", "356:11: `Made[OfV].table` instantiates `Table[V, 8]`", "357:3: `calls[OfV]` instantiates `Table[V, 9]`", "359:12: `GivesV.table` instantiates `Table[V, 10]`", "360:12: `GivesV.frozen` cannot use `Item = V`: the generic body freezes a value", "361:14: `GivesV.frozen_self` cannot use `Self = GivesV`: the generic body freezes a value", "363:11: `Made[OfH].table` instantiates `Table[H, 8]`", "364:3: `calls[OfH]` instantiates `Table[H, 9]`", "366:12: `GivesH.table` instantiates `Table[H, 10]`", "367:12: `GivesH.frozen` cannot use `Item = H`: the generic body freezes a value", "368:14: `GivesH.frozen_self` cannot use `Self = GivesH`: the generic body freezes a value", errors: 58
+  # Each at a type its rule refuses: `V` holds a view, and `H` a handle.
+  obj V
+    v: ?String = ""
+
+  obj H
+    h: *Int
+
+  obj N
+    n: Int = 0
+
+  obj Hold[T]
+    x: T
+
+    sub hi(!@)
+      print("hi")
+
+  fun some[Z](x: Z) -> Z?
+    <x
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj OfV: Src
+    n: Int = 0
+
+    fun take(!@) -> V?
+      V(v: "x")
+
+  obj OfH: Src
+    n: Int = 0
+
+    fun take(!@) -> H?
+      H(h: *1)
+
+  sub table[T](x: T)
+    f: Table[T, 4] = Table()
+    print(f.len)
+    _ = <x
+
+  sub table_in[T](x: T)
+    f: Table[T?, 5] = Table()
+    print(f.len)
+    _ = some(<x)
+
+  sub table_item[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Table[M.Item, 6] = Table()
+    print(f.len)
+    _ = <x
+
+  sub table_item_in[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Table[M.Item?, 7] = Table()
+    print(f.len)
+    _ = some(<x)
+
+  sub cell[T: Owned](x: T)
+    f: *Cell[T] = *Cell(<x)
+    _ = ?f
+
+  sub cell_in[T: Owned](x: T)
+    f: *Cell[T?] = *Cell(some(<x))
+    _ = ?f
+
+  sub cell_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Cell[M.Item] = *Cell(<x)
+    _ = ?f
+
+  sub cell_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Cell[M.Item?] = *Cell(some(<x))
+    _ = ?f
+
+  sub signal[T: Copy + Owned](x: T)
+    f: *Signal[T] = *Signal(x)
+    _ = ?f
+
+  sub signal_in[T: Copy + Owned](x: T)
+    f: *Signal[T?] = *Signal(some(x))
+    _ = ?f
+
+  sub signal_item[M: Src, M.Item: Copy + Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Signal[M.Item] = *Signal(x)
+    _ = ?f
+
+  sub signal_item_in[M: Src, M.Item: Copy + Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Signal[M.Item?] = *Signal(some(x))
+    _ = ?f
+
+  sub chan[T: Owned](x: T)
+    f = *Chan[T](1)
+    _ = <x
+    _ = ?f
+
+  sub chan_in[T: Owned](x: T)
+    f = *Chan[T?](1)
+    _ = some(<x)
+    _ = ?f
+
+  sub chan_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Chan[M.Item](1)
+    _ = <x
+    _ = ?f
+
+  sub chan_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Chan[M.Item?](1)
+    _ = some(<x)
+    _ = ?f
+
+  sub actor[T: Owned + Sends](x: T)
+    f = *Actor(Hold[T](x: <x))
+    _ = ?f
+
+  sub actor_in[T: Owned + Sends](x: T)
+    f = *Actor(Hold[T?](x: some(<x)))
+    _ = ?f
+
+  sub actor_item[M: Src, M.Item: Owned + Sends](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Actor(Hold[M.Item](x: <x))
+    _ = ?f
+
+  sub actor_item_in[M: Src, M.Item: Owned + Sends](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Actor(Hold[M.Item?](x: some(<x)))
+    _ = ?f
+
+  sub closure[T: Owned](x: T)
+    y: T = <x
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_in[T: Owned](x: T)
+    y: T? = some(<x)
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    y: M.Item = <x
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    y: M.Item? = some(<x)
+    f = *|<y| print("runs")
+    f()
+
+  sub map[T: Hash](x: T)
+    f: Map[T, Int] = Map()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub map_in[T: Hash](x: T)
+    f: Map[T?, Int] = Map()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub map_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Map[M.Item, Int] = Map()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub map_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Map[M.Item?, Int] = Map()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub hash_map[T: Hash](x: T)
+    f: HashMap[T, Int] = HashMap()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub hash_map_in[T: Hash](x: T)
+    f: HashMap[T?, Int] = HashMap()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub hash_map_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: HashMap[M.Item, Int] = HashMap()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub hash_map_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: HashMap[M.Item?, Int] = HashMap()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub set[T: Hash](x: T)
+    f: Set[T] = Set()
+    _ = !f.add(<x)
+    print(f.len)
+
+  sub set_in[T: Hash](x: T)
+    f: Set[T?] = Set()
+    _ = !f.add(some(<x))
+    print(f.len)
+
+  sub set_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Set[M.Item] = Set()
+    _ = !f.add(<x)
+    print(f.len)
+
+  sub set_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Set[M.Item?] = Set()
+    _ = !f.add(some(<x))
+    print(f.len)
+
+  sub frozen[T](x: T)
+    f = *Frozen(Hold[T](x: <x))
+    _ = ?f
+
+  sub frozen_in[T](x: T)
+    f = *Frozen(Hold[T?](x: some(<x)))
+    _ = ?f
+
+  sub frozen_item[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Frozen(Hold[M.Item](x: <x))
+    _ = ?f
+
+  sub frozen_item_in[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Frozen(Hold[M.Item?](x: some(<x)))
+    _ = ?f
+
+  obj Made[M: Src]
+    m: M
+
+    sub table(!@)
+      x = !@m.take() ?? return
+      f: Table[M.Item, 8] = Table()
+      print(f.len)
+      _ = <x
+
+  sub sized[T](x: T)
+    f: Table[T, 9] = Table()
+    print(f.len)
+    _ = <x
+
+  sub calls[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    sized(<x)
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      x = !@give() ?? return
+      f: Table[Item, 10] = Table()
+      print(f.len)
+      _ = <x
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub frozen_self(<@)
+      f = *Frozen(<@)
+      _ = ?f
+
+  obj GivesV: Gives
+    v: ?String
+
+    fun give(!@) -> V?
+      V(v: "x")
+
+  obj GivesH: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    table(V(v: "x"))
+    table_item(OfV())
+    table_in(V(v: "x"))
+    table_item_in(OfV())
+    table(H(h: *1))
+    table_item(OfH())
+    cell(V(v: "x"))
+    cell_item(OfV())
+    cell_in(V(v: "x"))
+    cell_item_in(OfV())
+    signal(V(v: "x"))
+    signal_item(OfV())
+    signal_in(V(v: "x"))
+    signal_item_in(OfV())
+    chan(V(v: "x"))
+    chan_item(OfV())
+    chan_in(V(v: "x"))
+    chan_item_in(OfV())
+    actor(V(v: "x"))
+    actor_item(OfV())
+    actor_in(V(v: "x"))
+    actor_item_in(OfV())
+    closure(V(v: "x"))
+    closure_item(OfV())
+    closure_in(V(v: "x"))
+    closure_item_in(OfV())
+    map(H(h: *1))
+    map_item(OfH())
+    map_in(H(h: *1))
+    map_item_in(OfH())
+    hash_map(H(h: *1))
+    hash_map_item(OfH())
+    hash_map_in(H(h: *1))
+    hash_map_item_in(OfH())
+    set(H(h: *1))
+    set_item(OfH())
+    set_in(H(h: *1))
+    set_item_in(OfH())
+    frozen(H(h: *1))
+    frozen_item(OfH())
+    frozen_in(H(h: *1))
+    frozen_item_in(OfH())
+    made_v = Made(m: OfV())
+    !made_v.table()
+    calls(OfV())
+    gives_v = GivesV(v: "x")
+    !gives_v.table()
+    !gives_v.frozen()
+    (<gives_v).frozen_self()
+    made_h = Made(m: OfH())
+    !made_h.table()
+    calls(OfH())
+    gives_h = GivesH(h: *1)
+    !gives_h.table()
+    !gives_h.frozen()
+    (<gives_h).frozen_self()
+
+test "generic element accepted", '''
+  0
+  0
+  0
+  0
+  runs
+  runs
+  runs
+  runs
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  1
+  0
+  0
+  0
+'''
+  # The same bodies at a type every rule takes.
+  obj V
+    v: ?String = ""
+
+  obj H
+    h: *Int
+
+  obj N
+    n: Int = 0
+
+  obj Hold[T]
+    x: T
+
+    sub hi(!@)
+      print("hi")
+
+  fun some[Z](x: Z) -> Z?
+    <x
+
+  api Src
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj OfN: Src
+    n: Int = 0
+
+    fun take(!@) -> N?
+      N(n: 1)
+
+  sub table[T](x: T)
+    f: Table[T, 4] = Table()
+    print(f.len)
+    _ = <x
+
+  sub table_in[T](x: T)
+    f: Table[T?, 5] = Table()
+    print(f.len)
+    _ = some(<x)
+
+  sub table_item[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Table[M.Item, 6] = Table()
+    print(f.len)
+    _ = <x
+
+  sub table_item_in[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Table[M.Item?, 7] = Table()
+    print(f.len)
+    _ = some(<x)
+
+  sub cell[T: Owned](x: T)
+    f: *Cell[T] = *Cell(<x)
+    _ = ?f
+
+  sub cell_in[T: Owned](x: T)
+    f: *Cell[T?] = *Cell(some(<x))
+    _ = ?f
+
+  sub cell_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Cell[M.Item] = *Cell(<x)
+    _ = ?f
+
+  sub cell_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Cell[M.Item?] = *Cell(some(<x))
+    _ = ?f
+
+  sub signal[T: Copy + Owned](x: T)
+    f: *Signal[T] = *Signal(x)
+    _ = ?f
+
+  sub signal_in[T: Copy + Owned](x: T)
+    f: *Signal[T?] = *Signal(some(x))
+    _ = ?f
+
+  sub signal_item[M: Src, M.Item: Copy + Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Signal[M.Item] = *Signal(x)
+    _ = ?f
+
+  sub signal_item_in[M: Src, M.Item: Copy + Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: *Signal[M.Item?] = *Signal(some(x))
+    _ = ?f
+
+  sub chan[T: Owned](x: T)
+    f = *Chan[T](1)
+    _ = <x
+    _ = ?f
+
+  sub chan_in[T: Owned](x: T)
+    f = *Chan[T?](1)
+    _ = some(<x)
+    _ = ?f
+
+  sub chan_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Chan[M.Item](1)
+    _ = <x
+    _ = ?f
+
+  sub chan_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Chan[M.Item?](1)
+    _ = some(<x)
+    _ = ?f
+
+  sub actor[T: Owned + Sends](x: T)
+    f = *Actor(Hold[T](x: <x))
+    _ = ?f
+
+  sub actor_in[T: Owned + Sends](x: T)
+    f = *Actor(Hold[T?](x: some(<x)))
+    _ = ?f
+
+  sub actor_item[M: Src, M.Item: Owned + Sends](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Actor(Hold[M.Item](x: <x))
+    _ = ?f
+
+  sub actor_item_in[M: Src, M.Item: Owned + Sends](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Actor(Hold[M.Item?](x: some(<x)))
+    _ = ?f
+
+  sub closure[T: Owned](x: T)
+    y: T = <x
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_in[T: Owned](x: T)
+    y: T? = some(<x)
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_item[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    y: M.Item = <x
+    f = *|<y| print("runs")
+    f()
+
+  sub closure_item_in[M: Src, M.Item: Owned](m: M)
+    b = <m
+    x = !b.take() ?? return
+    y: M.Item? = some(<x)
+    f = *|<y| print("runs")
+    f()
+
+  sub map[T: Hash](x: T)
+    f: Map[T, Int] = Map()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub map_in[T: Hash](x: T)
+    f: Map[T?, Int] = Map()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub map_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Map[M.Item, Int] = Map()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub map_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Map[M.Item?, Int] = Map()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub hash_map[T: Hash](x: T)
+    f: HashMap[T, Int] = HashMap()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub hash_map_in[T: Hash](x: T)
+    f: HashMap[T?, Int] = HashMap()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub hash_map_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: HashMap[M.Item, Int] = HashMap()
+    !f.put(<x, 1)
+    print(f.len)
+
+  sub hash_map_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: HashMap[M.Item?, Int] = HashMap()
+    !f.put(some(<x), 1)
+    print(f.len)
+
+  sub set[T: Hash](x: T)
+    f: Set[T] = Set()
+    _ = !f.add(<x)
+    print(f.len)
+
+  sub set_in[T: Hash](x: T)
+    f: Set[T?] = Set()
+    _ = !f.add(some(<x))
+    print(f.len)
+
+  sub set_item[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Set[M.Item] = Set()
+    _ = !f.add(<x)
+    print(f.len)
+
+  sub set_item_in[M: Src, M.Item: Hash](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f: Set[M.Item?] = Set()
+    _ = !f.add(some(<x))
+    print(f.len)
+
+  sub frozen[T](x: T)
+    f = *Frozen(Hold[T](x: <x))
+    _ = ?f
+
+  sub frozen_in[T](x: T)
+    f = *Frozen(Hold[T?](x: some(<x)))
+    _ = ?f
+
+  sub frozen_item[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Frozen(Hold[M.Item](x: <x))
+    _ = ?f
+
+  sub frozen_item_in[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    f = *Frozen(Hold[M.Item?](x: some(<x)))
+    _ = ?f
+
+  obj Made[M: Src]
+    m: M
+
+    sub table(!@)
+      x = !@m.take() ?? return
+      f: Table[M.Item, 8] = Table()
+      print(f.len)
+      _ = <x
+
+  sub sized[T](x: T)
+    f: Table[T, 9] = Table()
+    print(f.len)
+    _ = <x
+
+  sub calls[M: Src](m: M)
+    b = <m
+    x = !b.take() ?? return
+    sized(<x)
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      x = !@give() ?? return
+      f: Table[Item, 10] = Table()
+      print(f.len)
+      _ = <x
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub frozen_self(<@)
+      f = *Frozen(<@)
+      _ = ?f
+
+  obj GivesN: Gives
+    n: Int
+
+    fun give(!@) -> N?
+      N(n: 1)
+
+  sub main()
+    table(N(n: 1))
+    table_item(OfN())
+    table_in(N(n: 1))
+    table_item_in(OfN())
+    cell(N(n: 1))
+    cell_item(OfN())
+    cell_in(N(n: 1))
+    cell_item_in(OfN())
+    signal(N(n: 1))
+    signal_item(OfN())
+    signal_in(N(n: 1))
+    signal_item_in(OfN())
+    chan(N(n: 1))
+    chan_item(OfN())
+    chan_in(N(n: 1))
+    chan_item_in(OfN())
+    actor(N(n: 1))
+    actor_item(OfN())
+    actor_in(N(n: 1))
+    actor_item_in(OfN())
+    closure(N(n: 1))
+    closure_item(OfN())
+    closure_in(N(n: 1))
+    closure_item_in(OfN())
+    map(N(n: 1))
+    map_item(OfN())
+    map_in(N(n: 1))
+    map_item_in(OfN())
+    hash_map(N(n: 1))
+    hash_map_item(OfN())
+    hash_map_in(N(n: 1))
+    hash_map_item_in(OfN())
+    set(N(n: 1))
+    set_item(OfN())
+    set_in(N(n: 1))
+    set_item_in(OfN())
+    frozen(N(n: 1))
+    frozen_item(OfN())
+    frozen_in(N(n: 1))
+    frozen_item_in(OfN())
+    made_n = Made(m: OfN())
+    !made_n.table()
+    calls(OfN())
+    gives_n = GivesN(n: 1)
+    !gives_n.table()
+    !gives_n.frozen()
+    (<gives_n).frozen_self()

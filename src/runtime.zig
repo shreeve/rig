@@ -9737,6 +9737,38 @@ fn siteTables() []const SiteTable {
     return out;
 }
 
+/// Stops the build where the generic body `name`, declared at `place`, is
+/// compiled at an instance, `args`, that the ownership checker did not ask: a
+/// body whose instances may break a rule names it, and each module declares
+/// `list`, the instances it asked of that body. Only the programs that
+/// `module`, the body's own, is part of are looked in: in a batch another
+/// program's list of the name is of another body.
+pub fn asked(comptime module: type, comptime place: []const u8, comptime name: []const u8, comptime list: []const u8, comptime args: anytype) void {
+    @setEvalBranchQuota(eval_quota);
+    const programs = if (@hasDecl(root, decl(.site_programs))) root.__rig_site_programs else if (@hasDecl(root, decl(.program))) .{root.__rig_program} else .{root};
+    for (programs) |p| {
+        const others = if (@hasDecl(p, decl(.sites_of))) p.__rig_sites_of else .{};
+        if (p != module) for (others) |m| {
+            if (m == module) break;
+        } else continue;
+        if (askedIn(p, list, args)) return;
+        for (others) |m| if (askedIn(m, list, args)) return;
+    }
+    comptime var types: []const u8 = "";
+    for (args) |t| types = types ++ (if (types.len > 0) ", " else "") ++ @typeName(t);
+    @compileError(place ++ ": compiler bug: `" ++ name ++ "` is used at a type its ownership check was not asked about (" ++ types ++ "), so this program is not built; please report it, with the program");
+}
+
+fn askedIn(comptime m: type, comptime list: []const u8, comptime args: anytype) bool {
+    if (!@hasDecl(m, list)) return false;
+    for (@field(m, list)) |x| {
+        for (x, args) |a, b| {
+            if (a != b) break;
+        } else return true;
+    }
+    return false;
+}
+
 /// The Rig place of the site at `line` and `column` of emitted Zig, from
 /// its sites, a line `L:C place` each.
 fn placeAt(sites: []const u8, line: u64, column: u64) ?[]const u8 {

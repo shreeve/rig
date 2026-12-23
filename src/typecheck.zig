@@ -101,6 +101,7 @@ pub fn checkModule(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!vo
     // it (`resolve.ensureCtFun`, `checkCtFun`).
     for (ir.Module.decls(tree)) |*decl| if (!rig.isModuleConst(decl.*) and !rig.isCtFun(decl.*)) try c.checkRewritten(decl, Checker.checkDecl, .{});
     for (ir.Module.decls(tree)) |decl| if (!rig.isCtFun(decl)) try ViewCheck.checkViewBases(&c, decl, decl, false, true);
+    if (c.names_c_data) try ViewCheck.checkCViews(&c, tree);
 }
 
 /// Check the body of compile-time function `decl` as any function body
@@ -144,9 +145,9 @@ pub fn flattenGroups(ctx: *SemContext, tree: Sexp) Error!void {
     defer flat.deinit(ctx.allocator);
     for (ir.Module.decls(tree)) |decl| {
         const d = rig.unpub(decl);
-        switch (d.kind() orelse continue) {
-            .fun, .sub => if (hasGroup(d)) try c.flattenIn(p, d, sema.symbol_invalid, &sites, &flat),
-            .@"struct", .@"enum", .generic_struct, .generic_enum => {
+        switch (rig.declClass(d.kind() orelse continue)) {
+            .code => if ((d.isKind(.fun) or d.isKind(.sub)) and hasGroup(d)) try c.flattenIn(p, d, sema.symbol_invalid, &sites, &flat),
+            .type => {
                 const any = for (ir.rest(d, .members)) |m| {
                     if ((m.isKind(.fun) or m.isKind(.sub)) and hasGroup(m)) break true;
                 } else false;
@@ -157,7 +158,9 @@ pub fn flattenGroups(ctx: *SemContext, tree: Sexp) Error!void {
                 defer c.nominal = prev;
                 for (ir.rest(d, .members)) |m| if (m.isKind(.fun) or m.isKind(.sub)) try c.flattenIn(p, m, sym, &sites, &flat);
             },
-            else => {},
+            // An API's methods take no group, nor an addition's. A form that
+            // is no declaration is reported by `checkDecl`.
+            .api, .value, .bodiless, .module, .public, .none => {},
         }
     }
     if (flat.items.len > 0) try resolve.fillGroupDefaults(ctx);
@@ -532,6 +535,12 @@ pub const Checker = struct {
     projections: std.ArrayList(Projection.Found) = .empty,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
+    /// Whether the code checked names C data, whose views are then
+    /// checked (`ViewCheck.checkCViews`).
+    names_c_data: bool = false,
+    /// Where C data was named outside `raw`, by position in the source:
+    /// reported there, and not again for a view of it.
+    c_outside: std.ArrayList(u32) = .empty,
     /// The index names `utf8.loop`'s exact fixes gave, each with its
     /// loop's span: a loop inside one picks another (`flow.freshIndex`).
     byte_loops: std.ArrayList(ByteLoop) = .empty,
@@ -1035,6 +1044,7 @@ pub const Checker = struct {
         self.block_views.deinit(a);
         self.clone_whole.deinit(a);
         self.projections.deinit(a);
+        self.c_outside.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
         self.viewed_unwraps.deinit(a);

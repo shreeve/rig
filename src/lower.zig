@@ -284,6 +284,9 @@ pub const Options = struct {
     /// lowering does not cover (`Lowerer.uncovered`) are lowered all the
     /// same, since emit never reads this lowering.
     checked: bool = false,
+    /// Lower only the body this declares, and its closures, for the ownership
+    /// checker's second walk of it (`ownership/again.zig`).
+    only: ?Sexp = null,
 };
 
 /// Lower module `tree`, which sema checked, into `ctx.lowered`: first
@@ -440,6 +443,7 @@ pub fn lowerModule(gpa: std.mem.Allocator, ctx: *SemContext, tree: Sexp, opts: O
     try l.coercibleNodes();
     for (m.owners, 0..) |o, i| {
         if (o.root.isKind(.lambda)) continue;
+        if (opts.only) |r| if (sema.decisionKeyOf(o.root).? != sema.decisionKeyOf(r).?) continue;
         // The module's compile-time body goes in an arena of its own,
         // freed once the checker has walked it (`dropConstants`), unless
         // a closure in it was lowered with it.
@@ -748,15 +752,16 @@ const Lowerer = struct {
     /// declare by value, as the ownership checker walks them
     /// (`walkDecl`).
     fn constants(l: *Lowerer, decl: Sexp, r: RegionId) Error!void {
-        switch (decl.kind() orelse return) {
+        switch (rig.declClass(decl.kind() orelse return)) {
             .module => {
                 for (ir.Module.decls(decl)) |d| if (rig.isModuleConst(d)) try l.constants(d, r);
                 for (ir.Module.decls(decl)) |d| if (!rig.isModuleConst(d)) try l.constants(d, r);
             },
-            .@"struct", .@"enum", .errors, .generic_struct => for (ir.rest(decl, .members)) |c| try l.constants(c, r),
-            .@"pub" => try l.constants(ir.Pub.decl(decl), r),
-            .fun, .sub, .drop_decl, .@"test", .api, .api_add, .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .variant, .@":" => {},
-            else => try l.stmt(decl, r),
+            .type => for (ir.rest(decl, .members)) |c| try l.constants(c, r),
+            .public => try l.constants(ir.Pub.decl(decl), r),
+            .code, .api, .bodiless => {},
+            .value => try l.stmt(decl, r),
+            .none => rig.notDeclared(decl),
         }
     }
 

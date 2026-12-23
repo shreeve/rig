@@ -434,7 +434,7 @@ pub fn functionCall(self: *Checker, callee: Sexp, sym: sema.Symbol, ct: ?Sexp, a
         try self.errAt(callee, "call to extern function `{s}` requires `raw` block; extern functions are the FFI boundary and bypass Rig's ownership and effect checks", .{name});
     }
     const info = CallCheck.paramsOf(sym, self.ctx.source);
-    const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, name, callee.src.pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, name, callee.src.pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
     if (sym.kind == .function) try noteTarget(self, self.ctx.module_id, sym.decl_pos, sym.flags.inline_marked, .empty);
     // A generic function's callee has the instance's signature.
     if (fty.function.ct_params.len > 0) try self.ctx.recordType(callee, try self.ctx.internCopy(.{ .function = f }));
@@ -475,7 +475,7 @@ pub fn discardedSwap(self: *Checker, stmt: Sexp) Error!bool {
 /// (`sema.isWordValue`); `add` and `sub` count, so they are a
 /// `Cell[Int]`'s. Any other method fits every Cell. Reports a call
 /// that does not fit.
-pub fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) Error!bool {
+fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) Error!bool {
     const counts = std.mem.eql(u8, method, "add") or std.mem.eql(u8, method, "sub");
     if (!counts and !std.mem.eql(u8, method, "compare_swap")) return true;
     const elem = CompatCheck.cellElementType(self.ctx, obj_ty) orelse return true;
@@ -489,6 +489,32 @@ pub fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) 
         return false;
     }
     return true;
+}
+
+/// What a built-in type's method asks of self's type beyond its
+/// signature, asked of both spellings of the call: `obj.method(args)`
+/// (`CallCheck.methodOn`), and `T.method(obj, args)` (`associatedCall`),
+/// whose `args` are those after self. The call's type after a
+/// diagnostic; null when it may stand.
+pub fn builtinRefuses(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    if (sema.containsPoison(self.ctx, obj_ty)) return null;
+    if (try spelledWait(self, obj, obj_ty, method, pos, args)) |ty| return ty;
+    if (try unstoppable(self, obj, obj_ty, method, pos, args)) |ty| return ty;
+    if (!try cellMethod(self, obj_ty, method, pos)) return try CallCheck.skipCall(self, args);
+    return null;
+}
+
+/// Only a task that can fail can be stopped: one that cannot runs to its
+/// end. So neither `t.cancel()` nor `ts.wait_first()`, which cancels the
+/// tasks behind the first, stands on tasks that cannot fail.
+fn unstoppable(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+    const held = sema.unwrapViews(self.ctx, obj_ty);
+    const one = sema.isTask(self.ctx, held) and std.mem.eql(u8, method, "cancel");
+    if (!one and !(sema.isTaskSet(self.ctx, held) and std.mem.eql(u8, method, "wait_first"))) return null;
+    if (self.ctx.types.get(sema.taskResult(self.ctx, held).?) == .fallible) return null;
+    const shown = CallCheck.sourceText(self, if (obj.isKind(.move)) ir.Move.operand(obj) else obj);
+    if (one) return try CallCheck.badCall(self, args, pos, "`{s}` cannot fail, so it cannot be canceled: it runs to its end; wait for it, `>{s}`", .{ try self.tyName(held), shown });
+    return try CallCheck.badCall(self, args, pos, "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `{s}` cannot fail, so they cannot be canceled: wait for all of them, `>{s}`", .{ try self.tyName(held), shown });
 }
 
 /// The type a bare name holds, when it holds a view: what tells a held
@@ -2820,7 +2846,7 @@ pub fn objectCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, o: se
     const fn_ty = self.ctx.types.get(fn_ty_id).function;
     const info = CallCheck.methodParams(m.field, false, home.source);
     const shown = try a.print("{s}.{s}", .{ declarer, method });
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty, null)) orelse return CallCheck.skipCall(self, args);
     try noteCallee(self, f);
     self.expect.view_call = true;
     try CallCheck.checkArgs(self, args, f, info, shown, pos, .{ .origins = m.field.origins, .declared = fn_ty.params });
@@ -2838,6 +2864,7 @@ pub fn iterNextCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, tv:
     if (sema.unwrapViews(self.ctx, obj_ty) != tv) return CallCheck.badCall(self, args, pos, "a method on a `{s}` is called on a `{s}` or a view of one, and `{s}` is a `{s}`", .{ tname, tname, CallCheck.sourceText(self, CompatCheck.stripSigil(obj)), try self.tyName(obj_ty) });
     const item = try self.ctx.intern(.{ .type_var = self.ctx.ref(try sema.assocParam(self.ctx, param, .iter, "Item")) });
     const returns = try self.ctx.intern(.{ .optional = item });
+    if (self.tentative == 0) _ = try self.ctx.recordBodyReach(.{ .fun = .{ .module = 0, .pos = 0 }, .in = bodyRef(self), .params = &.{}, .args = &.{}, .recv = tv, .method = "next", .site = pos, .own = true });
     _ = try noteMethod(self, callee, .write, returns);
     const misplaced_sigil = try ViewCheck.checkSelfSigil(self, obj, .write, returns, "next");
     if (!misplaced_sigil) {
@@ -2895,7 +2922,7 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
         try ViewCheck.checkSelfMode(self, obj, self_mode, kind, method, pos, fn_ty.returns);
     }
     const info = CallCheck.methodParams(m.field, true, m.home.source);
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 1, method, pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 1, method, pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
     const own: Checker.OwnArgs = .{ .args = self.inst_own.args, .slots = self.inst_slots };
     if (sema.isGenericFn(self.ctx, fn_ty)) try noteCallee(self, f);
     const rest: FunctionType = .{ .params = f.params[1..], .returns = f.returns, .is_sub = f.is_sub };
@@ -3025,7 +3052,7 @@ pub fn apiNameCall(self: *Checker, ref: sema.ApiRef, api_text: []const u8, metho
     const fn_ty = self.ctx.types.get(fn_ty_id).function;
     const info = CallCheck.methodParams(m.field, false, m.home.source);
     const shown = try self.ctx.arena.allocator().print("{s}.{s}", .{ api_text, method });
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty, null)) orelse return CallCheck.skipCall(self, args);
     const own: Checker.OwnArgs = .{ .args = self.inst_own.args, .slots = self.inst_slots };
     try noteCallee(self, f);
     self.expect.view_call = true;
@@ -3189,7 +3216,7 @@ pub fn frozenMake(self: *Checker, node: Sexp, callee: Sexp, args: []const Sexp) 
     }
     if (try sema.frozenBlocker(self.ctx, ty)) |blocker| return CallCheck.badCall(self, args, value, "{s}", .{try sema.frozenMessage(self.ctx, ty, blocker)});
     if (sema.heapStacked(self.ctx, ty)) return CallCheck.badCall(self, args, value, "this value is already `{s}`; `*Frozen` would hold it twice; " ++ sema.heap_stacked_rule, .{try self.tyName(ty)});
-    try sema.requireFrozen(self.ctx, ty, self.startOf(value));
+    try sema.requireFrozen(self.ctx, self.nominal, bodyRef(self), ty, self.startOf(value));
     const frozen = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = self.ctx.builtins.frozen, .args = try self.ctx.dupeIds(&.{ty}) } });
     const call: FunctionType = .{ .params = try self.ctx.dupeIds(&.{ty}), .returns = frozen, .is_sub = false };
     try noteCallee(self, call);
@@ -3396,7 +3423,14 @@ pub fn noteMethodTarget(self: *Checker, field: Field, owner: sema.Symbol, module
     const declared = module orelse self.ctx.module_id;
     try noteTarget(self, declared, field.decl_pos, field.inline_marked, recv);
     if (recv.params.len == 0 or self.tentative != 0 or field.decl_pos >= sema.imported_decl_pos or self.isPoison(recv_ty)) return;
-    _ = try self.ctx.recordBodyReach(.{ .fun = .{ .module = declared, .pos = field.decl_pos }, .in = bodyRef(self), .params = recv.params, .args = recv.args, .recv = recv_ty, .method = field.name, .site = pos });
+    _ = try self.ctx.recordBodyReach(.{ .fun = .{ .module = declared, .pos = field.decl_pos }, .in = bodyRef(self), .params = recv.params, .args = recv.args, .recv = recv_ty, .method = field.name, .site = pos, .call = if (self.expect.current_call) |c| self.startOf(c) else pos });
+}
+
+/// The method `field` of `owner`, declared as `noteMethodTarget` takes it;
+/// null for a built-in type's.
+pub fn methodRef(self: *Checker, field: Field, owner: sema.Symbol, module: ?u32) ?sema.FnRef {
+    if (owner.decl_pos == sema.builtin_decl_pos or field.decl_pos >= sema.imported_decl_pos) return null;
+    return .{ .module = module orelse self.ctx.module_id, .pos = field.decl_pos };
 }
 
 /// The method whose body is being checked, when it is one a call
@@ -5536,13 +5570,6 @@ pub fn taskSetWait(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, meth
         try ViewCheck.checkSelfMode(self, obj, .value, CompatCheck.classifySelfType(self.ctx, obj_ty, self.ctx.localSym(self.ctx.builtins.tasks)), method, pos, result);
     }
     const shown = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
-    // Only tasks that can fail can be stopped: neither the first to
-    // finish nor a deadline can leave the others behind.
-    if (first and !fails) {
-        try self.err(pos, "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `{s}` cannot fail, so they cannot be canceled: wait for all of them, `>{s}`", .{ try self.tyName(set), shown });
-        try CallCheck.synthArgs(self, args);
-        return self.t().invalid_id;
-    }
     if (args.len > 0) {
         try self.err(pos, "`wait_first` takes nothing; to give it a deadline, call it in `time.within`: `time.within(2, |<{s}| <{s}.wait_first()!)`", .{ shown, shown });
         try CallCheck.synthArgs(self, args);
@@ -5566,7 +5593,7 @@ pub fn waitOperand(self: *Checker, obj: Sexp, obj_ty: TypeId, pos: u32, args: []
 
 /// `t.wait()` written out: a task is waited for with `>t`; a
 /// deadline is `time.within`'s.
-pub fn spelledWait(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
+fn spelledWait(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp) Error!?TypeId {
     const held = sema.unwrapViews(self.ctx, obj_ty);
     if (!sema.isTask(self.ctx, held) or !std.mem.eql(u8, method, "wait")) return null;
     const task = CompatCheck.stripSigil(obj);
@@ -5779,10 +5806,14 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             const self_arg = m.self_mode != .none and !builtin_owner;
             const saved_brackets = self.expect.no_brackets;
             if (builtin_owner) self.expect.no_brackets = true;
-            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv);
+            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv, methodRef(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null));
             self.expect.no_brackets = saved_brackets;
             f = (try instance) orelse return CallCheck.skipCall(self, args);
             try noteMethodTarget(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv, if (recv.args.len > 0) try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = nt.ref(self.ctx), .args = try self.ctx.dupeIds(recv.args) } }) else sema.type_invalid, pos);
+            if (m.self_mode != .none and args.len > 0 and nt.ref(self.ctx).module_id == sema.builtin_module) if (try builtinRefuses(self, args[0], f.params[0], name, pos, after_self)) |ty| {
+                _ = try CallCheck.skipCall(self, args[0..1]);
+                return ty;
+            };
             if (!try ViewCheck.meetsNeeds(self, m, nt.id, recv.args, pos, if (m.self_mode != .none and args.len > 0) args[1..] else args)) return CallCheck.skipCall(self, args);
             if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
             try noteCallee(self, f);

@@ -680,6 +680,9 @@ const FunState = struct {
     /// In a split build, the call of the unit that owns the function,
     /// which every other unit's copy makes first (`emitCut`).
     cut: []const u8 = "",
+    /// What a body some of whose instances may break a rule starts with
+    /// (`askedLine`).
+    asked: []const u8 = "",
     /// The function is cut: its call of the owner reads every parameter,
     /// so none is discarded unused.
     cut_reads: bool = false,
@@ -962,6 +965,7 @@ pub const Emitter = struct {
         try self.emitWitnesses();
         try self.emitCtHidden();
         try self.emitTestTable();
+        try self.emitAsked();
         if (self.uses_module) try self.w.writeAll("\nconst __rig_module = @This();\n");
         if (self.uses_names) try self.emitNamesTable();
         for ([_]SymbolId{ self.facts.builtins.endian.sym, self.facts.builtins.arch.sym, self.facts.builtins.os.sym, self.facts.builtins.feature.sym, self.facts.builtins.order.sym }) |sym| if (self.facts.hasTextTable(sym)) try self.emitTextTable(sym);
@@ -1240,6 +1244,7 @@ pub const Emitter = struct {
     /// checked and left out.
     fn emitTest(self: *Emitter, node: Sexp) Error!void {
         if (!self.facts.is_root) return;
+        try self.expectWalked(node);
         const func = try self.fmt("__rig_test_{d}", .{self.tests.items.len});
         try self.tests.append(self.allocator, .{ .name = self.srcText(ir.Test.name(node)), .func = func });
         // A test that may fail with fields is given the slot they go in,
@@ -2260,14 +2265,63 @@ pub const Emitter = struct {
         }
     }
 
+    /// Every body emit writes, `root`'s, the ownership checker walked
+    /// (`SemContext.walked_bodies`): one it missed would run unchecked.
+    fn expectWalked(self: *Emitter, root: Sexp) Error!void {
+        if (self.facts.walkedBody(root)) return;
+        const at = diag.lineCol(self.source, self.facts.node(.startOf, root));
+        std.debug.print("{d}:{d}: internal error: the ownership checker never walked this body; please report it\n", .{ at.line, at.col });
+        return error.Unsupported;
+    }
+
+    /// What stops the build where the body `root` declares, named `name`, is
+    /// compiled at an instance the ownership checker did not ask
+    /// (`ownership/again.zig`); empty for a body it need not ask.
+    fn askedLine(self: *Emitter, root: Sexp, name: []const u8) Error![]const u8 {
+        const tvars = self.facts.askedParams(root) orelse return "";
+        const pos = self.facts.node(.startOf, root);
+        var out: std.Io.Writer.Allocating = .init(self.arena.allocator());
+        self.uses_module = true;
+        try out.writer.print("comptime " ++ rt(.asked) ++ "(__rig_module, \"{f}\", \"{f}\", \"" ++ asked_list ++ "\", .{{", .{ std.zig.fmtString(try self.shownPlace(root)), std.zig.fmtString(name), self.facts.moduleId(), pos });
+        const saved = self.w;
+        defer self.w = saved;
+        self.w = &out.writer;
+        for (tvars) |s| {
+            try self.writeTypeParam(s);
+            try self.w.writeAll(", ");
+        }
+        try out.writer.writeAll("});");
+        return out.written();
+    }
+
+    /// The name of the list of instances asked of the generic body at a
+    /// position of a module (`rig.asked`).
+    const asked_list = "__rig_asked_{d}_{d}";
+
+    /// The instances this module asked of each generic body
+    /// (`SemContext.asked_bodies`).
+    fn emitAsked(self: *Emitter) Error!void {
+        const asked = self.facts.askedBodies();
+        for (asked.keys(), asked.values()) |body, instances| {
+            try self.w.print("\npub const " ++ asked_list ++ " = .{{", .{ body.module, body.pos });
+            for (instances.items) |args| {
+                try self.w.writeAll(" .{");
+                for (args) |t| try self.w.print(" {s},", .{try self.typeText(t)});
+                try self.w.writeAll(" },");
+            }
+            try self.w.writeAll(" };\n");
+        }
+    }
+
     /// `(drop_decl params block)`: the body becomes `__rig_user_drop`, and
     /// `__rig_drop` runs it and then drops every field.
     fn emitDropDecl(self: *Emitter, node: Sexp) Error!void {
+        try self.expectWalked(node);
         const nom = self.nominal.?.name;
         // A large frame is never inlined into `__rig_drop`'s.
         try self.w.print("{s}fn __rig_user_drop(self: *{s}) void ", .{ if (self.facts.isLargeOwner(node)) "noinline " else "", nom });
         const params = ir.DropDecl.params(node);
-        self.fun = .{ .name = try self.methodName("drop"), .params = params };
+        self.fun = .{ .name = try self.methodName("drop"), .params = params, .asked = try self.askedLine(node, "drop") };
         try self.pushScope();
         try self.bindParams(params, false);
         try self.enterLine(node);
@@ -2300,6 +2354,7 @@ pub const Emitter = struct {
 
     /// `(fun name params returns body)` / `(sub name params _ body)`.
     fn emitFun(self: *Emitter, node: Sexp) Error!void {
+        try self.expectWalked(node);
         const name_node = ir.get(node, .name);
         const name = self.srcText(name_node);
         const params = ir.get(node, .params);
@@ -2320,7 +2375,7 @@ pub const Emitter = struct {
         // A function that always panics is cold, as a `rarely` one is,
         // so a call of it is laid out off the path that does not.
         const cold = marker == .rarely or (marker == .none and !is_main and rig.alwaysPanics(body));
-        self.fun = .{ .name = try self.methodName(name), .return_ty = return_ty, .params = params, .tparams = tparams, .leak_check = is_main, .inlined = inlined, .cold = cold, .rarely = facts.syntax.funRarely(node), .entry_check = entry_check };
+        self.fun = .{ .name = try self.methodName(name), .return_ty = return_ty, .params = params, .tparams = tparams, .leak_check = is_main, .inlined = inlined, .cold = cold, .rarely = facts.syntax.funRarely(node), .entry_check = entry_check, .asked = try self.askedLine(node, name) };
         // `main` holds the slot its failure's fields go in.
         // (A `main` that declares no failure but uses `!` fails with any
         // error.)
@@ -2540,6 +2595,7 @@ pub const Emitter = struct {
                 self.fun.cut = "";
             }
             if (!self.fun.inlined) try self.line("@setEvalBranchQuota(" ++ rt(.eval_quota) ++ ");", .{});
+            if (self.fun.asked.len > 0) try self.line("{s}", .{self.fun.asked});
             if (self.fun.entry_check) try self.line(rt(.tickCall) ++ "();", .{});
         }
         if (self.fun.leak_check) {
@@ -4221,8 +4277,8 @@ pub const Emitter = struct {
         if (taken) |t| try self.w.print(" {s} = 0;", .{t.from});
     }
 
-    /// Where the `raw` block `node` starts, as `file.rig:L:C`.
-    fn rawAt(self: *Emitter, node: Sexp) Error![]const u8 {
+    /// Where `node` starts, as `file.rig:L:C`.
+    fn shownPlace(self: *Emitter, node: Sexp) Error![]const u8 {
         const pos = self.facts.node(.startOf, node);
         const at = self.file.locate(pos);
         const lc = diag.lineCol(at.text, pos - at.start);
@@ -4260,7 +4316,7 @@ pub const Emitter = struct {
     /// jump too. True when it opened one, which the caller closes.
     fn openRaw(self: *Emitter, node: Sexp, body: Sexp, label: []const u8) Error!bool {
         if (self.raw_depth > 0) return false;
-        self.raw_frame = .{ .at = try self.rawAt(node), .closures = self.closure_depth, .targets = self.targets.items.len };
+        self.raw_frame = .{ .at = try self.shownPlace(node), .closures = self.closure_depth, .targets = self.targets.items.len };
         const places = try self.rawPlaces(body);
         if (places.len == 0) return false;
         const id = self.nextId();
@@ -12424,6 +12480,7 @@ pub const Emitter = struct {
     ///
     ///     struct { cap_x: T, pub fn __rig_invoke(__rig_self: *@This(), a: A) R { ... } }
     fn emitClosureStruct(self: *Emitter, lambda: Sexp, caps: []const Capture) Error!void {
+        try self.expectWalked(lambda);
         const params = ir.Lambda.params(lambda);
         const ret = self.lambdaReturn(lambda);
 

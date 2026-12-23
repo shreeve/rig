@@ -182,6 +182,7 @@ pub fn lowerUnit(a: std.mem.Allocator, m: *const lib.modules.Module, unit: Unit)
         .planned = true,
         .module = m,
         .may_defer = true,
+        .of_instance = std.mem.startsWith(u8, unit.name, instance_prefix),
     };
     l.run(unit) catch |err| switch (err) {
         error.Found => {},
@@ -205,6 +206,20 @@ const Callee = struct {
 pub var program_modules: []const lib.modules.Module = &.{};
 pub var copies_memo: std.AutoHashMapUnmanaged(struct { u32, u32 }, Copies) = .empty;
 pub const Copies = enum { pending, none, some };
+/// The program's instances are written out and checked as functions of
+/// their own (instances.zig), so a call of one that is in no generic body
+/// is checked by its signature alone.
+pub var instances_written = false;
+/// What the name of an instance's written form starts with.
+pub const instance_prefix = "inst__";
+
+/// Read the bodies of `mods` from here on.
+pub fn setProgram(mods: []const lib.modules.Module) void {
+    program_modules = mods;
+    copies_memo = .empty;
+    item_memo = .empty;
+    view_memo = .empty;
+}
 /// `itemFinding`'s answers, by the body and the associated type.
 pub var item_memo: std.AutoHashMapUnmanaged(struct { u32, u32, sema.SymbolId }, ItemCheck) = .empty;
 pub const ItemCheck = union(enum) { pending, clean, unknown, found: core.Finding };
@@ -364,7 +379,7 @@ fn moduleById(id: u32) ?*const lib.modules.Module {
 /// their iterators), which the oracle checks as it checks a List: by
 /// what their methods' signatures say (`from`, `keeps`, and the types
 /// that say what a call may store), never by their bodies.
-fn rigBuiltin(ctx: *const sema.SemContext, r: sema.SymbolRef) bool {
+pub fn rigBuiltin(ctx: *const sema.SemContext, r: sema.SymbolRef) bool {
     const in = sema.homeOf(ctx, r);
     const m = for (program_modules) |*m| {
         if (m.sema == in) break m;
@@ -639,6 +654,8 @@ const Lowerer = struct {
     /// In a generic body: the generic functions it calls at its own type
     /// parameters, whose bodies its instances also run.
     t_calls: std.ArrayList(Callee) = .empty,
+    /// The body is an instance's written form (`instance_prefix`).
+    of_instance: bool = false,
     /// The condition `header` is reading, whose top `and` chain narrows
     /// at a `$plain(T)` operand (`inChain`).
     cond_root: Sexp = .nil,
@@ -1228,7 +1245,7 @@ const Lowerer = struct {
                 // A stack closure is bound to a local, which is fixed
                 // (Core §7, SPEC "Stack closures").
                 const lambda = rhs.isKind(.lambda);
-                const viewed = if (ir.Set.@"type"(s) == .nil) try self.viewedJoin(rhs) else null;
+                const viewed = if (ir.Set.type(s) == .nil) try self.viewedJoin(rhs) else null;
                 const v = if (lambda) try self.closure(rhs, false) else if (viewed) |ty| blk: {
                     const t = try self.viewTemp(ty, .read_view, pos);
                     try self.valueInto(rhs, .take, t);
@@ -1787,7 +1804,7 @@ const Lowerer = struct {
         if (held_parts) |hp| try self.bindParts(ir.AsResults.names(cond).items(), hp);
         if (region and j != null) self.namesOnly(1);
         const mark = try self.kinds.narrow(if (self.narrows(e, j == null)) try self.plainTests(cond) else &.{});
-        if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
+        if (try self.neverPlain(cond)) self.cur = try self.newBlock() else if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
         if (region) try self.popRegion(self.posOf(e));
         try self.goto(x);
@@ -1815,7 +1832,7 @@ const Lowerer = struct {
         const pushed = try self.condChain(ir.If.cond(e), el, self.narrows(e, j == null));
         self.tail_floor = floor;
         if (j != null) self.namesOnly(pushed);
-        if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
+        if (try self.neverPlain(ir.If.cond(e))) self.cur = try self.newBlock() else if (j) |jv| try self.armValue(ir.If.then(e), how, jv) else try self.blockStmts(ir.If.then(e));
         self.kinds.widen(mark);
         for (0..pushed) |_| try self.popRegion(self.posOf(e));
         try self.goto(x);
@@ -1871,6 +1888,13 @@ const Lowerer = struct {
             // The parts after a `$plain(T)`, and the body, run only where
             // it held; the caller widens the kinds again.
             if (narrowing and !rig.isAsPart(p)) _ = try self.kinds.narrow(try self.plainTests(p));
+            if (!rig.isAsPart(p) and try self.neverPlain(p)) {
+                var k: usize = 0;
+                while (k < pushed) : (k += 1) try self.killRegion(self.regions.items[self.regions.items.len - 1 - k], self.posOf(p), false);
+                try self.goto(fail);
+                self.cur = try self.newBlock();
+                return pushed;
+            }
             const ok = try self.newBlock();
             const no = try self.newBlock();
             try self.branch(ok, no);
@@ -2342,7 +2366,7 @@ const Lowerer = struct {
                 self.cur = held_blk;
             }
             self.tail_floor = floor;
-            if (j) |jv| try self.armValue(ir.Arm.body(arm), how, jv) else try self.blockStmts(ir.Arm.body(arm));
+            if (guard != .nil and try self.neverPlain(guard)) self.cur = try self.newBlock() else if (j) |jv| try self.armValue(ir.Arm.body(arm), how, jv) else try self.blockStmts(ir.Arm.body(arm));
             self.tail_floor = null;
             try self.popRegion(self.posOf(arm));
             try self.goto(x);
@@ -2481,6 +2505,29 @@ const Lowerer = struct {
         return ops.out.items;
     }
 
+    /// Whether `cond`'s `and` chain asks `$plain(X)` of a type that owns
+    /// what it holds, written out: what it guards is never compiled.
+    fn neverPlain(self: *Lowerer, cond: Sexp) Error!bool {
+        const Ops = struct {
+            l: *Lowerer,
+            never: bool = false,
+            pub fn part(v: *@This(), p: Sexp) Error!void {
+                try rig.eachGuardOperand(p, v, @This().operand);
+            }
+            fn operand(v: *@This(), o: Sexp) Error!void {
+                const l = v.l;
+                if (!l.isPlainBuiltin(o) or ir.Builtin.args(o).len != 1) return;
+                const x = ir.Builtin.args(o)[0];
+                const of = if (x.isKind(.builtin) and ir.Builtin.args(x).len == 1) ir.Builtin.args(x)[0] else x;
+                const ty = l.ctx.typeOf(of) orelse return;
+                if (!l.ctx.typeInfo(ty).has_type_var and (try l.kinds.of(ty)).kind == .owning) v.never = true;
+            }
+        };
+        var ops: Ops = .{ .l = self };
+        try rig.eachGuardPart(cond, &ops);
+        return ops.never;
+    }
+
     /// `$plain(T)` of a type parameter or an associated type: `T`'s
     /// symbol; null for any other expression.
     fn plainTestOf(self: *Lowerer, e: Sexp) ?SymbolId {
@@ -2565,7 +2612,7 @@ const Lowerer = struct {
         try self.pushRegion();
         self.loops.items[self.loops.items.len - 1].cont_depth = self.regions.items.len;
         const mark = try self.kinds.narrow(try self.plainTests(cond));
-        try self.blockStmts(ir.While.body(s));
+        if (try self.neverPlain(cond)) self.cur = try self.newBlock() else try self.blockStmts(ir.While.body(s));
         try self.goto(st);
         self.cur = st;
         if (step != .nil) try self.stmt(step);
@@ -4395,6 +4442,9 @@ const Lowerer = struct {
             try self.emit(.{ .pos = pos, .what = .take, .reads = try self.one(p.root), .def = t, .access = .{ .root = p.root, .path = p.loanPath(), .deref = p.via == .write, .kind = .write }, .untake = true });
             return t;
         }
+        // In an instance written out, the declared `T` may own what it holds,
+        // and `<` of one that copies here copies.
+        if (info.kind.copies() and self.of_instance) return self.eval(operand, .take, null);
         if (info.kind.copies()) return self.found(.C3, pos, "a part that copies is neither ended nor emptied; `<` would leave it as it was", .{});
         return try self.moveField(p, pos);
     }
@@ -4785,6 +4835,17 @@ const Lowerer = struct {
                 // A variant's constructor, or a function of the type.
                 const ft: ?sema.Type = if (self.ctx.typeOf(callee)) |t| self.ctx.types.get(t) else null;
                 if (ft != null and ft.? == .function) {
+                    // A built-in's method called through its type, self
+                    // its first argument (`Cell[T].set(!c, v)`), stores
+                    // where `!c.set(v)` does.
+                    const own = if (self.ctx.callTargetOf(e)) |t| t == .function else false;
+                    const ps = ft.?.function.params;
+                    if (!own and ps.len > 0 and self.sharedHome(ps[0])) {
+                        cell_store = true;
+                        const st = try self.a.alloc(bool, ps.len);
+                        for (st, 0..) |*x, i| x.* = i > 0;
+                        stored = st;
+                    }
                     shapes = try self.shapesOf(self.ctx, ft.?.function.params);
                     // A generic function's callee has its instance's
                     // signature; only a plain one says what it was declared.
@@ -4798,15 +4859,14 @@ const Lowerer = struct {
                 const recv_mode, const fn_params = try self.method(e, callee);
                 const recv_obj = if (obj.isKind(.read) or obj.isKind(.write) or obj.isKind(.move)) ir.get(obj, .operand) else obj;
                 const recv_ty = try self.typeOf(recv_obj);
-                cell_store = self.isCell(recv_ty);
+                // What a channel is sent, it holds until a task takes it:
+                // a channel is a shared home (SPEC "Channels").
+                cell_store = self.sharedHome(recv_ty);
                 // A method called through an actor's handle is a message
                 // (SPEC "Actors"): its `!` puts a read loan on the actor, as
                 // any value that changes by a marked call (`putsReadLoan`),
                 // and as a task it keeps none of the handle.
                 actor_call = sema.actorOfHandle(self.ctx, recv_ty) != null;
-                // What a channel is sent, it holds until a task takes it:
-                // a channel is a shared home (SPEC "Channels").
-                if (sema.chanOfHandle(self.ctx, recv_ty) != null) cell_store = true;
                 if (fn_params) |fp| {
                     try self.entryViews(callee, recv_ty, fp);
                     shapes = try self.shapesOf(fp.ctx, if (fp.ctx == self.ctx) try self.instParams(recv_ty, fp.params) else fp.params);
@@ -5803,6 +5863,7 @@ const Lowerer = struct {
     /// A value of a user generic type at type arguments of plain data;
     /// any other type passes.
     fn plainInstance(self: *Lowerer, ty: TypeId) Error!void {
+        if (self.instanceWritten()) return;
         switch (self.ctx.types.get(ty)) {
             .read_view, .write_view, .shared, .weak, .optional => |inner| return self.plainInstance(inner),
             .fallible => |inner| return self.plainInstance(inner.ok),
@@ -5893,6 +5954,7 @@ const Lowerer = struct {
     /// default's body holds of that type, checked as one (`viewFinding`),
     /// as a generic call's is.
     fn defaultCall(self: *Lowerer, e: Sexp) Error!void {
+        if (self.instanceWritten()) return;
         const span = self.parser.span(e);
         for (self.ctx.body_reaches.items) |r| {
             if (r.site < span.start or r.site >= span.end or r.args.len != 1 or r.erase != null) continue;
@@ -5934,6 +5996,7 @@ const Lowerer = struct {
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
         try self.boundFacts(e, type_args);
+        if (self.instanceWritten()) return;
         // An owner whose associated type may hold a view (`M = Mv` with
         // `Item = ?String`) is a view instance for what the body holds of
         // that type: checked as one (`viewFinding`), and where that check
@@ -5973,6 +6036,12 @@ const Lowerer = struct {
         if (own_params and !try self.argsNarrowed(type_args)) try self.t_calls.append(self.a, callee);
         if (owners and !try copiesNoT(self.a, callee)) return abstain("a generic instance at an owner whose body copies a `T`");
         if (owners) try self.itemInstance(e, callee, type_args);
+    }
+
+    /// Whether the instances this body makes are checked where they are
+    /// written out (`instances_written`).
+    fn instanceWritten(self: *const Lowerer) bool {
+        return instances_written and !self.kinds.generic;
     }
 
     /// Whether every type argument that holds a type parameter holds only
@@ -6120,6 +6189,8 @@ const Lowerer = struct {
             if (bounds.count() == 0) continue;
             const info = try self.kinds.of(t);
             if (info.unsupported != null) return abstain("a bound at an unusual type");
+            // A function copies.
+            if (self.ctx.types.get(t) == .function) continue;
             if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "a type argument that does not copy, for a parameter bounded `Copy`", .{});
             if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "a type argument that may carry a loan, for a parameter bounded `Owned`", .{});
         }
@@ -6209,6 +6280,12 @@ const Lowerer = struct {
             .parameterized_nominal => |pn| pn.sym == self.ctx.builtins.cell or pn.sym == self.ctx.builtins.signal,
             else => false,
         };
+    }
+
+    /// Whether what a built-in's method stores in a value of `ty` stays
+    /// where every handle reaches it: a Cell's, a Signal's, a channel's.
+    fn sharedHome(self: *Lowerer, ty: TypeId) bool {
+        return self.isCell(ty) or sema.chanOfHandle(self.ctx, ty) != null;
     }
 
     const MethodParams = struct {

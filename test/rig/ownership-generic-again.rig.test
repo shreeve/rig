@@ -1,0 +1,2566 @@
+# ownership: tests whose names start `generic again`: a generic body that keeps
+# its rules at some instances and not at others is judged at each.
+
+fail "generic again new two instances bad", "32:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `z3` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 1
+  # Each instance by its own answers.
+  api Kp
+    fun name(?@) -> ?String from @
+
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Q: Kp
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    q = Beside(a: <x, v: ?z3[0].name())
+    !ys.push(<q.a)
+
+  sub main()
+    go(K(), K(), K(), K())
+
+fail "generic again place default K", "28:5: `Z.df`, which an API gives `Z`, breaks a rule in the generic body, where `Self = Z` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself; give `Z` its own `df`", errors: 1
+  # Every body the program reaches is asked.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  api Df
+    fun dup2(?@) -> Self from @
+
+    sub kp2(!@, v: ?String) keeps v
+
+    sub df(?@)
+      o = Od(a: @dup2(), s: mks())
+      !o.a.kp2(?o.s)
+  obj Od[X: Df]
+    a: X
+    s: String
+
+  obj Z: Df
+    v: ?String = ""
+
+    fun dup2(?@) -> Z from @
+      Z(v: @v)
+
+    sub kp2(!@, v: ?String) keeps v
+      @v = v
+
+  sub main()
+    z = Z()
+    z.df()
+
+fail "generic again place default add K", "52:6: `W[K].df`, which an API gives `W[K]`, breaks a rule in the generic body, where `Self = W[K]` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself; give `W[K]` its own `df`", errors: 1
+  # Every body the program reaches is asked.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun dup(?@) -> Self from @
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  api Df
+    fun dup2(?@) -> Self from @
+
+    sub kp2(!@, v: ?String) keeps v
+
+    sub sh2(?@)
+
+    sub df(?@)
+      o = Od(a: @dup2(), s: mks())
+      !o.a.kp2(?o.s)
+  obj Od[X: Df]
+    a: X
+    s: String
+
+  obj W[X: Kp]
+    a: X
+
+  add W[X: Kp]: Df
+    fun dup2(?@) -> W[X] from @
+      W(a: @a.dup())
+
+    sub kp2(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+    sub sh2(?@)
+      @a.show()
+
+  sub main()
+    z = W(a: K())
+    Df.df(z)
+
+fail "generic again place add list K", "35:7: `List[K].tie`, which an `add` gives `List[K]`, breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself; give `List[K]` its own `tie`", "35:7: `List[K].tie` breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 2
+  # Every body the program reaches is asked.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    fun dup(?@) -> Self from @
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  api Tie
+    sub tie(?@)
+
+  add List[X: Kp]: Tie
+    sub tie(?@)
+      o = Own(a: @[0].dup(), s: mks())
+      !o.a.keeps_(?o.s)
+  sub main()
+    b = lst_(K())
+    Tie.tie(?b)
+
+fail "generic again place object add K", "49:7: `S[K].ob`, which an `add` gives `S[K]`, breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself; give `S[K]` its own `ob`", errors: 1
+  # Every body the program reaches is asked.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  api Ob
+    fun nm(?@) -> ?String from @
+
+    sub ob(?@)
+
+  obj S[X: Kp]
+    a: X
+
+  add S[X: Kp]: Ob
+    fun nm(?@) -> ?String from @
+      ?@a.name()
+
+    sub ob(?@)
+      o = Own(a: @a.dup(), s: mks())
+      !o.a.keeps_(?o.s)
+  sub see(o: ?{Ob})
+    o.ob()
+
+  sub main()
+    b = S(a: K())
+    see(b)
+
+fail "generic again place alias K", "24:3: `bad[K]` breaks a rule in the generic body, where `T = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 1
+  # Every body the program reaches is asked.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  sub bad[T: Kp](x: T)
+    o = Own(a: <x, s: mks())
+    !o.a.keeps_(?o.s)
+  type AA = K
+
+  sub main()
+    a: AA = K()
+    bad(<a)
+
+fail "generic again place defer K", "21:9: `bad[K]` breaks a rule in the generic body, where `T = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself", errors: 1
+  # Every body the program reaches is asked.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  sub bad[T: Kp](x: T)
+    o = Own(a: <x, s: mks())
+    !o.a.keeps_(?o.s)
+  sub main()
+    defer bad(K())
+
+fail "generic again route for loop", "35:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  sub each[I: Iter](it: I)
+    for x in <it
+      print(1)
+
+  sub main()
+    h: H[S] = H(f: make)
+    each(<h)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
+fail "generic again route inferred", "34:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  sub each[I: Iter](it: I)
+    for x in <it
+      print(1)
+
+  sub main()
+    each(H(f: make))
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
+fail "generic again route inferred two deep", "37:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  sub each[I: Iter](it: I)
+    for x in <it
+      print(1)
+
+  sub outer[I: Iter](it: I)
+    each(<it)
+
+  sub main()
+    outer(H(f: make))
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
+fail "generic again route while next", "36:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  sub each[I: Iter](it: I)
+    i = <it
+    while <!i.next() as x
+      print(1)
+
+  sub main()
+    h: H[S] = H(f: make)
+    each(<h)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: ?String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @s
+      return none if @n > 1
+      @n += 1
+      @s
+
+fail "generic again route method default", "40:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  api Go
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(1)
+
+  obj G: Go
+    n: Int = 0
+
+  sub main()
+    h: H[S] = H(f: make)
+    g = G()
+    g.go(<h)
+
+fail "generic again route method erases", "33:7: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  api Hn
+    sub hn(?@)
+
+  obj H[T: Way]: Hn
+    f: fun() -> T
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+  obj G
+    sub go[A: Hn](?@, x: A)
+      o: ^{Hn} = ^<x
+  sub main()
+    h: H[S] = H(f: make)
+    G().go(<h)
+
+fail "generic again route method of api", "42:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  api Go
+    sub go[I: Iter](?@, it: I)
+
+  obj G: Go
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(1)
+
+  sub us[A: Go](g: ?A)
+    h: H[S] = H(f: make)
+    g.go(<h)
+
+  sub main()
+    us(?G())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj G2: Go
+    v: ?String
+
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(@v)
+
+fail "generic again route method own", "37:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  obj G
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(1)
+
+  sub main()
+    h: H[S] = H(f: make)
+    g = G()
+    g.go(<h)
+
+fail "generic again route method through bound", "42:3: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  api Go
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(1)
+
+  obj G: Go
+    n: Int = 0
+
+  sub us[A: Go](g: ?A)
+    h: H[S] = H(f: make)
+    g.go(<h)
+
+  sub main()
+    us(?G())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj G2: Go
+    v: ?String
+
+    sub go[I: Iter](?@, it: I)
+      for x in <it
+        print(@v)
+
+fail "generic again route method while", "41:5: `H[S]` cannot use `T = S`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `S` it is a `S`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # Every body the program reaches is asked.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way]
+    f: fun() -> T
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      @n
+
+  api Go
+    sub go[I: Iter](?@, it: I)
+      i = <it
+      while <!i.next() as x
+        print(1)
+
+  obj G: Go
+    n: Int = 0
+
+  sub main()
+    h: H[S] = H(f: make)
+    g = G()
+    g.go(<h)
+
+fail "generic again dead dead own then own K", "21:3: `go[K, String]` breaks a rule in the generic body, where `T = K` can hold a view: cannot let this call store a view of `p.b` in `p.a`: a value never holds a view of itself", errors: 1
+  # Each instance walks the side of `$plain` it compiles.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Pair[X, Y]
+    a: X
+    b: Y
+
+  sub go[T: Kp, U](x: T, x1: T, u: U)
+    p = Pair(a: <x, b: mks())
+    !p.a.keeps_(?p.b)
+  sub main()
+    go(K(), K(), mks())
+
+fail "generic again dead dead own else own K", "24:3: `go[K, String]` breaks a rule in the generic body, where `T = K` can hold a view: cannot let this call store a view of `p.b` in `p.a`: a value never holds a view of itself", errors: 1
+  # Each instance walks the side of `$plain` it compiles.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Pair[X, Y]
+    a: X
+    b: Y
+
+  sub go[T: Kp, U](x: T, x1: T, u: U)
+    if $plain(U)
+      p1 = Pair(a: <x1, b: mks())
+    else
+      p = Pair(a: <x, b: mks())
+      !p.a.keeps_(?p.b)
+  sub main()
+    go(K(), K(), mks())
+
+fail "generic again more ext field K", "20:6: `m[K]` cannot use `T = K`: the generic body holds what an API method gives when passed a view of memory it owns, and tracks no view in it, but at `K` it is a `K`, which can hold the view; use a `T` whose method's result owns what it holds", errors: 1
+  # What is taken out of a holder carries what the holder views.
+  api Kp
+    fun with_(?@, v: ?String) -> Self from v
+
+  obj K: Kp
+    v: ?String = ""
+    fun with_(?@, v: ?String) -> K from v
+      K(v: v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bx
+    s: String
+
+    sub m[T: Kp](!@, x: T)
+      y = x.with_(?@s)
+  sub main()
+    b = Bx(s: mks())
+    !b.m(K())
+
+fail "generic again list direct push K", "12:3: cannot change `z3` while a read view of it is still in use", errors: 1
+  # What is taken out of a holder carries what the holder views.
+  api Kp
+    fun name(?@) -> ?String from @
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    z3: List[T] = List()
+    q = Beside(a: <x, v: ?z3[0].name())
+    !z3.clear()
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+fail "generic again hold for loc K", "23:5: cannot let this call store a view of `h.xs` in `h.q.a`: a value never holds a view of itself", errors: 1
+  # What is taken out of a holder carries what the holder views.
+  api Kp
+    sub merge(!@, o: ?Self) keeps o
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    for k in ?h.xs
+      !h.q.a.merge(?k)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
+
+fail "generic again iter coll move own", "25:3: `go[It]` cannot use `I.Item = ?String`: a `?String` may view memory `It` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `It` itself, or give items that own what they hold", errors: 1
+  # An item of an iterator views the iterator or what it views.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub see[Z](xs: ?List[Z])
+    print(xs.len)
+
+  sub eat[Z](x: Z)
+    y = <x
+
+  obj It
+    s: String
+    fun next(!@) -> (?String)? from @
+      ?@s
+
+  fun mkit() -> It
+    It(s: mks())
+
+  sub go[I: Iter](mk: ?fun() -> I)
+    it = mk()
+    ys: List[I.Item] = List()
+    for x in !it
+      !ys.push(<x)
+  sub main()
+    go(|| mkit())
+
+fail "generic again iter one own", "24:3: `go[It]` cannot use `I.Item = ?String`: a `?String` may view memory `It` owns, and the generic body holds an `I.Item` past a change of the `I` it came from; use `It` itself, or give items that own what they hold", errors: 1
+  # An item of an iterator views the iterator or what it views.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub see1[Z](x: ?Z)
+    print(1)
+
+  sub eat[Z](x: Z)
+    y = <x
+
+  obj It
+    s: String
+    fun next(!@) -> (?String)? from @
+      ?@s
+
+  fun mkit() -> It
+    It(s: mks())
+
+  sub go[I: Iter](mk: ?fun() -> I)
+    it = mk()
+    x = !it.next() ?? return
+    eat(<it)
+  sub main()
+    go(|| mkit())
+
+fail "generic again hold el name q loc K", "27:3: cannot let this call store a view of `h.xs` in `h.q`: a value never holds a view of itself", errors: 1
+  # A value never holds a view of itself.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    fun name(?@) -> ?String from @
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+    sub put(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    !h.q.put(?h.xs[0].name())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+fail "generic again hold q shift loc K", "22:3: cannot store in `h.q.v` a view of `h.a`: a value never holds a view of itself", errors: 1
+  # A value never holds a view of itself.
+  api Kp
+    fun name(?@) -> ?String from @
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    h.q.v = ?h.a.name()
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+fail "generic again hold merge loc K", "22:3: cannot let this call store a view of `h.a` in `h.q.a`: a value never holds a view of itself", errors: 1
+  # A value never holds a view of itself.
+  api Kp
+    sub merge(!@, o: ?Self) keeps o
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    !h.q.a.merge(?h.a)
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj K: Kp
+    v: ?String = ""
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
+
+fail "generic again hold swap loc K", "31:3: `go[K]` cannot use `T = K`: the generic body lets a call keep a view of memory it owns in a value of its own that holds `T`s, where it tracks no view, and a `?String` may view a String (a `Static` holds no view); use a `T` that owns what it holds", errors: 1
+  # A value never holds a view of itself.
+  api Kp
+    fun dup(?@) -> Self from @
+
+  obj K: Kp
+    v: ?String = ""
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    o: T? = ?h.a.dup()
+    swap(!h.one, !o)
+
+  sub main()
+    go(K(), K(), K())
+
+fail "generic again more self for K", "29:3: `S[K]` breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `@own` in `@xs`: a value never holds a view of itself", errors: 1
+  # A value never holds a view of itself.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj S[X: Kp]
+    a: X
+    own: String
+    xs: List[X]
+
+    sub m(!@)
+      for x in !@xs
+        !x.keeps_(?@own)
+
+  sub go[T: Kp](x: T, z: T)
+    b = S(a: <x, own: mks(), xs: lst_(<z))
+  sub main()
+    go(K(), K())
+
+fail "generic again list direct young K", "26:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `z3` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    fun name(?@) -> ?String from @
+
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    q = Beside(a: <x, v: ?z3[0].name())
+    !ys.push(<q.a)
+
+  sub main()
+    go(K(), K(), K(), K())
+
+fail "generic again kind beside young KEnD", "34:3: `go[KEnD]` breaks a rule in the generic body, where `T = KEnD` can hold a view: `s` is dropped before `ks`, whose `drop` body could still read it through this view", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  enum Ed
+    has(v: K)
+    no
+
+  obj KEnD: Kp
+    k: Ed = .no
+    sub keeps_(!@, v: ?String) keeps v
+      @k = Ed.has(K(v: v))
+
+  sub go[T: Kp](x: T, z: T)
+    ks: List[Beside[T]] = List()
+    s = mks()
+    !ks.push(Beside(a: <x, v: ?s))
+  sub main()
+    go(KEnD(), KEnD())
+
+fail "generic again new map key beside drop", "23:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: cannot reassign `s` while a read view of it is still in use", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub go[T: Kp](x: T, z: T)
+    s = mks()
+    m: Map[?String, T] = Map()
+    !m.put(?s, <x)
+    s = mks()
+
+  sub main()
+    go(K(), K())
+
+fail "generic again list loop young K", "26:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `z3` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 1
+  # A loop is walked until nothing is added.
+  api Kp
+    fun name(?@) -> ?String from @
+
+  obj K: Kp
+    v: ?String = ""
+    own: String = "own"
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    q = Beside(a: <x, v: ?z3[0].name())
+    !ys.push(<q.a)
+
+  sub main()
+    go(K(), K(), K(), K())
+
+fail "generic again new second round bad", "24:5: cannot reassign `s` while a read view of it is still in use", errors: 1
+  # A loop is walked until nothing is added.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> K from v
+      K(v: v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub go(x: K)
+    s = mks()
+    y = x.with_(?s)
+    for _ in 0..3
+      y.show()
+      s = mks()
+
+fail "generic again hold fnv loc K", "30:3: `go[K]` cannot use `T = K`: the generic body holds as a `T` what a `fun(?K) -> K` gives when passed a view, and tracks no view in it, but a `K` can hold a view; use a `T` that owns what it holds", errors: 1
+  # What a function value gives.
+  api Kp
+    fun dup(?@) -> Self from @
+
+  obj K: Kp
+    v: ?String = ""
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+  fun lst_[U](x: U) -> List[U]
+    xs: List[U] = List()
+    <xs
+
+  obj Hp[X: Kp]
+    a: X
+    one: X?
+    xs: List[X]
+    m: Map[Int, X]
+    q: Beside[X]
+
+  sub go[T: Kp](x: T, z: T, y: T)
+    h = Hp(a: <x, one: none, xs: lst_(<z), m: Map(), q: Beside(a: <y, v: ""))
+    f = |t: ?T| ?t.dup()
+    x9 = f(?h.a)
+  sub main()
+    go(K(), K(), K())
+
+fail "generic again result a2 el finnamed K", "34:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `s` is dropped before `x2`, whose `drop` body could still read it through this view", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    fun with_(?@, v: ?String) -> Self from v
+
+  obj K: Kp
+    v: ?String = ""
+    fun with_(?@, v: ?String) -> K from v
+      K(v: v)
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun fin(<@) -> X from @
+      me = <@
+      <me.a
+
+  sub go[T: Kp](y: T, x: T, z: T)
+    x2 = <x
+    s = mks()
+    ks: List[?String] = List()
+    !ks.push(?s)
+    k = ks[0]
+    q = Bz(a: <y, v: k)
+    t = <q.fin()
+    x2 = <t
+  sub main()
+    go(K(), K(), K())
+
+fail "generic again result a2 key mv K", "33:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `s` is dropped before `x4`, whose `drop` body could still read it through this view", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    fun dup(?@) -> Self from @
+
+  obj K: Kp
+    v: ?String = ""
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun mv(<@) -> Bz[X] from @
+      me = <@
+      Bz(a: <me.a, v: "")
+
+  sub go[T: Kp](y: T, x: T, z: T)
+    x4 = Bz(a: <z, v: "")
+    s = mks()
+    m: Map[?String, Int] = Map()
+    !m.put(?s, 1)
+    for k, _ in ?m
+      q = Bz(a: ?y.dup(), v: k)
+      x4 = <q.mv()
+  sub main()
+    go(K(), K(), K())
+
+fail "generic again result a4 ext wfld K", "34:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: cannot assign to `w.s` while a read view of it is still in use", errors: 1
+  # A `drop` body reads what an instance holds.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String = ""
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun fin(<@) -> X from @
+      me = <@
+      <me.a
+
+  obj Hold2[X: Kp]
+    a: X
+    s: String
+
+  sub go[T: Kp](x: T, w: !Hold2[T])
+    q = Bz(a: <x, v: ?w.s)
+    t = <q.fin()
+    w.s = mks()
+  sub main()
+    w = Hold2(a: K(), s: mks())
+    go(K(), !w)
+
+fail "generic again result a4 cl env2 K", "32:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: cannot reassign `s` while a read view of it is still in use", errors: 1
+  # An item of an iterator views the iterator or what it views.
+  api Kp
+    sub show(?@)
+
+  obj K: Kp
+    v: ?String = ""
+    sub show(?@)
+      print("show", @v)
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun fin(<@) -> X from @
+      me = <@
+      <me.a
+
+  sub go[T: Kp](y: T, x: T, z: T)
+    s = mks()
+    q = Bz(a: <y, v: ?s)
+    t = <q.fin()
+    f = |<t| ?t.show()
+    f()
+    s = mks()
+  sub main()
+    go(K(), K(), K())
+
+test "generic again iter held made", '''
+  2
+'''
+  # What an associated type holds: an instance that breaks no rule.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub see[Z](xs: ?List[Z])
+    print(xs.len)
+
+  obj It
+    n: Int = 0
+
+    fun next(!@) -> String?
+      return none if @n > 1
+      @n += 1
+      mks()
+
+  fun mkit() -> It
+    It()
+
+  obj Ho[J: Iter]
+    j: J
+    got: List[J.Item]
+
+    sub fill(!@)
+      while !@j.next() as x
+        !@got.push(<x)
+
+  sub go[I: Iter](mk: ?fun() -> I)
+    h = Ho[I](j: mk(), got: List())
+    !h.fill()
+    see(?h.got)
+
+  sub main()
+    go(|| mkit())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
+test "generic again new two instances ok", '''
+  end
+'''
+  # Each instance by its own answers: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+    sub put(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    !z3.push(<z9)
+    q = Beside(a: <x, v: ?z3[0].name())
+    !q.a.keeps_(q.v)
+    !ys.push(<q.a)
+
+  sub main()
+    go(Q(), Q(), Q(), Q())
+    go(Q(), Q(), Q(), Q())
+    print("end")
+
+test "generic again dead deadonly own K", '''
+  show v
+  drop v
+  drop v
+'''
+  # Each instance walks the side of `$plain` it compiles: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj K: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> K from v
+      K(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Pair[X, Y]
+    a: X
+    b: Y
+
+  sub go[T: Kp, U](x: T, x1: T, u: U)
+    if $plain(U)
+      p1 = Pair(a: <x1, b: mks())
+      !p1.a.keeps_(?p1.b)
+      p1.a.show()
+    x.show()
+
+  sub main()
+    go(K(), K(), mks())
+
+test "generic again iter coll drop made", '''
+  2
+  2
+'''
+  # An item of an iterator views the iterator or what it views: an instance that breaks no rule.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub see[Z](xs: ?List[Z])
+    print(xs.len)
+
+  obj It
+    n: Int = 0
+
+    fun next(!@) -> String?
+      return none if @n > 1
+      @n += 1
+      mks()
+
+  fun mkit() -> It
+    It()
+
+  sub go[I: Iter](mk: ?fun() -> I)
+    ys: List[I.Item] = List()
+    if ys.len == 0
+      it = mk()
+      for x in !it
+        !ys.push(<x)
+    print(ys.len)
+    see(?ys)
+
+  sub main()
+    go(|| mkit())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
+test "generic again iter one made", '''
+  1
+'''
+  # An item of an iterator views the iterator or what it views: an instance that breaks no rule.
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub see1[Z](x: ?Z)
+    print(1)
+
+  sub eat[Z](x: Z)
+    y = <x
+
+  obj It
+    n: Int = 0
+
+    fun next(!@) -> String?
+      return none if @n > 1
+      @n += 1
+      mks()
+
+  fun mkit() -> It
+    It()
+
+  sub go[I: Iter](mk: ?fun() -> I)
+    it = mk()
+    x = !it.next() ?? return
+    eat(<it)
+    see1(?x)
+
+  sub main()
+    go(|| mkit())
+
+  # The instance tools/generic-diff.py writes this body out at.
+  obj Words
+    s: String
+    n: Int = 0
+
+    fun next(!@) -> (?String)? from @
+      return none if @n > 1
+      @n += 1
+      ?@s
+
+test "generic again list direct young Q", '''
+  end
+'''
+  # A `drop` body reads what an instance holds: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+    sub put(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    !z3.push(<z9)
+    q = Beside(a: <x, v: ?z3[0].name())
+    !q.a.keeps_(q.v)
+    !ys.push(<q.a)
+
+  sub main()
+    go(Q(), Q(), Q(), Q())
+    print("end")
+
+test "generic again more map young Q", '''
+  end
+'''
+  # A `drop` body reads what an instance holds: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub go[T: Kp](x: T, z: T)
+    m: Map[?String, T] = Map()
+    s = mks()
+    !m.put(?s, <x)
+
+  sub main()
+    go(Q(), Q())
+    print("end")
+
+test "generic again kind beside young KEn", '''
+  end
+'''
+  # A `drop` body reads what an instance holds: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+    sub put(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  enum Ek
+    has(v: ?String)
+    no
+
+  obj KEn: Kp
+    k: Ek = .no
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @k = Ek.has(v)
+
+    sub show(?@)
+      print("show")
+
+    fun with_(?@, v: ?String) -> KEn from v
+      z = KEn()
+      !z.keeps_(v)
+      <z
+
+    fun give(<@) -> ?String from @
+      ""
+
+    fun dup(?@) -> KEn from @
+      KEn()
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?KEn) keeps o
+      print(1)
+
+  sub go[T: Kp](x: T, z: T)
+    ks: List[Beside[T]] = List()
+    s = mks()
+    !ks.push(Beside(a: <x, v: ?s))
+    !ks[0].shift()
+
+  sub main()
+    go(KEn(), KEn())
+    print("end")
+
+test "generic again list loop young Q", '''
+  end
+'''
+  # A loop is walked until nothing is added: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  obj Beside[X: Kp]
+    a: X
+    v: ?String
+
+    sub put(!@, v: ?String) keeps v
+      !@a.keeps_(v)
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
+    ys: List[T] = List()
+    z3: List[T] = List()
+    !z3.push(<z9)
+    q = Beside(a: <x, v: ?z3[0].name())
+    for _ in 0..2
+      !q.shift()
+    !ys.push(<q.a)
+
+  sub main()
+    go(Q(), Q(), Q(), Q())
+    print("end")
+
+test "generic again new second round ok", '''
+  show a text long enough for the heap, 1
+  a text long enough for the heap, 1
+  show a text long enough for the heap, 1
+  a text long enough for the heap, 1
+  show a text long enough for the heap, 1
+  a text long enough for the heap, 1
+  drop a text long enough for the heap, 1
+  drop v
+'''
+  # A loop is walked until nothing is added: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj K: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> K from v
+      K(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> K from @
+      K(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?K) keeps o
+      @v = o.v
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  sub go(x: K)
+    s = mks()
+    y = x.with_(?s)
+    for _ in 0..3
+      y.show()
+      print(s)
+
+  sub main()
+    go(K())
+
+test "generic again result a2 el finnamed Q", '''
+  end
+'''
+  # A `drop` body reads what an instance holds: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun fin(<@) -> X from @
+      me = <@
+      !me.a.keeps_(me.v)
+      <me.a
+
+    fun mk(?@) -> X from @
+      ?@a.with_(@v)
+
+    fun mv(<@) -> Bz[X] from @
+      me = <@
+      !me.a.keeps_(me.v)
+      Bz(a: <me.a, v: "")
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+    sub giveto(!@, o: !X) keeps @
+      !o.keeps_(@v)
+
+  sub go[T: Kp](y: T, x: T, z: T)
+    x2 = <x
+    x3: List[T] = List()
+    x4 = Bz(a: <z, v: "")
+    s = mks()
+    ks: List[?String] = List()
+    !ks.push(?s)
+    k = ks[0]
+    q = Bz(a: <y, v: k)
+    t = <q.fin()
+    x2 = <t
+    print("end")
+
+  sub main()
+    go(Q(), Q(), Q())
+
+test "generic again result a4 ext wfld Q", '''
+  end
+'''
+  # A `drop` body reads what an instance holds: an instance that breaks no rule.
+  api Kp
+    sub keeps_(!@, v: ?String) keeps v
+
+    sub show(?@)
+
+    fun with_(?@, v: ?String) -> Self from v
+
+    fun dup(?@) -> Self from @
+
+    fun name(?@) -> ?String from @
+
+    sub merge(!@, o: ?Self) keeps o
+
+    fun give(<@) -> ?String from @
+
+    sub dflt(!@, v: ?String) keeps v
+      !@keeps_(v)
+
+  obj Q: Kp
+    v: ?String = "v"
+    own: String = "own"
+
+    sub keeps_(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print("show", @v)
+
+    fun with_(?@, v: ?String) -> Q from v
+      Q(v: v)
+
+    fun give(<@) -> ?String from @
+      @v
+
+    fun dup(?@) -> Q from @
+      Q(v: @v)
+
+    fun name(?@) -> ?String from @
+      ?@own
+
+    sub merge(!@, o: ?Q) keeps o
+      @v = o.v
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  obj Bz[X: Kp]
+    a: X
+    v: ?String
+
+    fun fin(<@) -> X from @
+      me = <@
+      !me.a.keeps_(me.v)
+      <me.a
+
+    sub shift(!@)
+      !@a.keeps_(@v)
+
+  obj Hold2[X: Kp]
+    a: X
+    s: String
+
+  sub go[T: Kp](x: T, w: !Hold2[T])
+    q = Bz(a: <x, v: ?w.s)
+    t = <q.fin()
+    w.s = mks()
+    print("end")
+
+  sub main()
+    w = Hold2(a: Q(), s: mks())
+    go(Q(), !w)
+
+fail "generic again a table keyed by a view, of values whose drop body reads one", "27:9: `keep[Guard]` breaks a rule in the generic body, where `G = Guard` can hold a view: `s` is dropped before `m`, whose `drop` body could still read it through this view", "29:9: `useit[Guard]` breaks a rule in the generic body, where `G = Guard` can hold a view: cannot change `u` while a read view of it is still in use", errors: 2
+  # A table that drops such a value may read any view it holds, as with the
+  # type written out.
+  obj Guard
+    s: ?String
+
+    drop(!@)
+      print("guard", @s.len)
+
+  sub clr(t: !String)
+    t = String("gone gone gone gone gone gone gone")
+
+  fun keep[G](gd: G) -> Int
+    m = Map[?String, G]()
+    s = String("alpha beta gamma delta epsilon")
+    !m.put(?s, <gd)
+    m.len
+
+  fun useit[G](gd: G, u: !String) -> Int
+    m = Map[?String, G]()
+    !m.put(?u, <gd)
+    n = m.len
+    clr(!u)
+    n
+
+  sub main()
+    v = String("mu nu xi omicron pi rho")
+    print(keep(Guard(s: ?v)))
+    u = String("zeta eta theta iota kappa lambda")
+    print(useit(Guard(s: ?v), !u))
+
+test "generic again a default with a parameter of its own, at both its types", '''
+1 1 1 1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  obj P: Go
+    n: Int
+
+  obj R: Go
+    s: String
+
+  obj Str
+    n: Int
+
+    fun next(!@) -> String?
+      return none if @n == 0
+      @n -= 1
+      String("s", @n)
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    r = R(s: String("r", 1))
+    t = Str(n: 3)
+    print((!p).go(!q), (!r).go(!t), (!r).go(!q), (!p).go(!t))
+
+test "generic again a default with a parameter of its own, of an addition", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  add List[T]: Go
+
+  sub main()
+    q = Own(n: 3)
+    p = List([1, 2])
+    print((!p).go(!q))
+
+test "generic again a default with a parameter of its own, two generic functions down", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  obj P: Go
+    v: ?String
+
+  fun c[X: Go, J: Iter, J.Item: Owned](x: !X, q: !J) -> Int
+    !x.go(!q)
+
+  fun b[Y: Go](x: !Y, q: !Own) -> Int
+    c(!x, !q)
+
+  sub main()
+    q = Own(n: 3)
+    s = String("a", 1)
+    p = P(v: ?s)
+    print(b(!p, !q))
+
+test "generic again a default with a parameter of its own, called by a default", '''
+2
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun top[J: Iter, J.Item: Owned](!@, u: !J) -> Int
+      !@go(!u) + 1
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    print((!p).top(!q))
+
+test "generic again a default with a parameter of its own, called through an API's object", '''
+1
+'''
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Own) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Own(n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+fail "generic again a default with a parameter of its own, of an addition, at a view", "32:14: `List[Int].go`, which an API gives `List[Int]`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "32:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+  add List[T]: Go
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = List([1, 2])
+    print((!p).go(!q))
+
+fail "generic again a default with a parameter of its own, called by a default, at a view", "36:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "36:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun top[J: Iter](!@, u: !J) -> Int
+      !@go(!u) + 1
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    print((!p).top(!q))
+
+fail "generic again a default with a parameter of its own, called through an API's object, at a view", "36:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "28:7: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+  fun keep[K](k: K) -> Int
+    1
+
+  obj Own
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Words
+    s: String
+    n: Int
+
+    fun next(!@) -> (?String)? from @
+      return none if @n == 0
+      @n -= 1
+      ?@s
+
+  api Go
+    fun go[I: Iter](!@, u: !I) -> Int
+      y = (!u).next() ?? return 0
+      z = (!u).next()
+      keep(<y)
+
+    fun run(!@, q: !Words) -> Int
+      !@go(!q)
+
+  obj P: Go
+    n: Int
+
+  sub main()
+    q = Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    o: ^{Go} = ^<p
+    print(!o.run(!q))
+
+test "generic again a default with a parameter of its own, of an API in another module", '''
+1
+'''
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+  sub main()
+    q = lib.Own(n: 3)
+    p = P(n: 1)
+    print((!p).go(!q))
+
+  file "lib.rig"
+    pub fun keep[K](k: K) -> Int
+      1
+
+    pub obj Own
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        return none if @n == 0
+        @n -= 1
+        @n
+
+    pub obj Words
+      pub s: String
+      pub n: Int
+
+      pub fun next(!@) -> (?String)? from @
+        return none if @n == 0
+        @n -= 1
+        ?@s
+
+    pub api Go
+      fun go[I: Iter, I.Item: Owned](!@, u: !I) -> Int
+        y = (!u).next() ?? return 0
+        z = (!u).next()
+        keep(<y)
+
+fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "9:14: `go[lib.Words]` cannot use `I.Item = ?String`: a `?String` may view memory `lib.Words` owns", errors: 2
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+  sub main()
+    q = lib.Words(s: String("abc", 9), n: 3)
+    p = P(n: 1)
+    print((!p).go(!q))
+
+  file "lib.rig"
+    pub fun keep[K](k: K) -> Int
+      1
+
+    pub obj Own
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        return none if @n == 0
+        @n -= 1
+        @n
+
+    pub obj Words
+      pub s: String
+      pub n: Int
+
+      pub fun next(!@) -> (?String)? from @
+        return none if @n == 0
+        @n -= 1
+        ?@s
+
+    pub api Go
+      fun go[I: Iter](!@, u: !I) -> Int
+        y = (!u).next() ?? return 0
+        z = (!u).next()
+        keep(<y)

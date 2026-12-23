@@ -177,6 +177,14 @@ fail "cancel infallible", "`Task[Int]` cannot fail, so it cannot be canceled: it
   t = sq(3)&
   print(<t.cancel())
 
+fail "cancel infallible by type", "`Task[Int]` cannot fail, so it cannot be canceled: it runs to its end; wait for it, `>t`", errors: 1
+  # `Task[T].m(<t)` is asked what `<t.m()` is.
+  fun sq(x: Int) -> Int
+    x * x
+
+  t = sq(3)&
+  print(Task[Int].cancel(<t))
+
 fail "cancel sleep unhandled", "fallible call to `time.sleep` must be wrapped with `!` (propagate) or `catch` (handle)", errors: 1
   use std.time
 

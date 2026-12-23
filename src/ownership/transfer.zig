@@ -19,6 +19,7 @@ const rules = @import("rules.zig");
 const origins = @import("origins.zig");
 const exits = @import("exits.zig");
 const generic = @import("generic.zig");
+const again = @import("again.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
 const lowered = @import("lowered.zig");
@@ -71,7 +72,7 @@ pub fn hasLoanOn(loans: []const Loan, root: VarId) bool {
 // -----------------------------------------------------------------------------
 
 pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
-    switch (sexp.kind() orelse return) {
+    switch (rig.declClass(sexp.kind() orelse return)) {
         .module => {
             // What no function holds (the module's constants, and what
             // its types declare by value) is one compile-time body,
@@ -94,16 +95,17 @@ pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
             // A body with an error in it may be walked in part.
             if (self_check and self.errors_found == 0) expectViewsWalked(self, sexp);
         },
-        .fun, .sub, .drop_decl, .@"test", .api, .api_add => if (self.decl_phase != .values) try walkCode(self, sexp),
-        .@"struct", .@"enum", .errors, .generic_struct => {
+        .code, .api => if (self.decl_phase != .values) try walkCode(self, sexp),
+        .type => {
             const saved = self.decl_owner;
             defer self.decl_owner = saved;
             self.decl_owner = self.sema.symbolOf(ir.get(sexp, .name));
             for (ir.rest(sexp, .members)) |c| try walkDecl(self, c);
         },
-        .@"pub" => try walkDecl(self, ir.Pub.decl(sexp)),
-        .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .variant, .@":" => {},
-        else => if (self.decl_phase == .values) try walkConstant(self, sexp),
+        .public => try walkDecl(self, ir.Pub.decl(sexp)),
+        .bodiless => {},
+        .value => if (self.decl_phase == .values) try walkConstant(self, sexp),
+        .none => rig.notDeclared(sexp),
     }
 }
 
@@ -141,18 +143,36 @@ fn walkCode(self: *Checker, sexp: Sexp) Error!void {
                 if ((c.isKind(.fun) or c.isKind(.sub)) and ir.get(c, .body) != .nil) try walkDecl(self, c);
             }
         },
-        else => unreachable,
+        else => rig.notDeclared(sexp),
     }
+}
+
+/// That the body `root` declares was walked, and a named one against the
+/// signature its symbol holds: emit writes no other
+/// (`SemContext.walked_bodies`).
+fn noteWalked(self: *Checker, root: Sexp, name: Sexp) Error!void {
+    if (name == .src and origins.originsOf(self, name) == null) return;
+    if (sema.decisionKeyOf(root)) |k| try self.interner.walked_bodies.put(self.interner.allocator, k, {});
 }
 
 /// Walk a function, method, drop body or test body, declared by `root`.
 /// `tparams`: its compile-time parameters, whose values (`n: Int`) are
 /// Copy.
 pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
-    const top = self.fn_depth == 0 and self.item == null;
+    const top = self.fn_depth == 0 and self.item == null and self.asks == null;
+    const found = self.errors_found;
+    const reqs = self.plain_reqs.items.len;
     if (top) self.items_seen.clearRetainingCapacity();
-    try walkFunOnce(self, root, name, tparams, params, returns, body);
+    const again_body: sema.BodyAgain = .{ .root = root, .name = name, .tparams = tparams, .params = params, .returns = returns, .body = body, .owner = self.decl_owner, .method = self.method_pos };
+    const tvars = if (top) try again.typeParams(self, again_body) else null;
+    var open = false;
+    if (tvars != null) self.open = &open;
+    const walked = walkFunOnce(self, root, name, tparams, params, returns, body);
+    if (tvars != null) self.open = null;
+    try walked;
+    if (top) try noteWalked(self, root, name);
     if (top and self.items_seen.items.len > 0) try generic.walkItemInstances(self, root, name, tparams, params, returns, body);
+    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs, open);
 }
 
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
@@ -472,13 +492,8 @@ pub fn walkPayloadHolder(self: *Checker, node: Sexp, he: lowered.Expr, t: ?Tail)
 pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
     const sexp = ex.node;
     switch (kind) {
-        .fun, .sub, .drop_decl, .@"struct", .@"enum", .errors => {
-            // A declaration in a body is walked whole.
-            const saved = self.decl_phase;
-            defer self.decl_phase = saved;
-            self.decl_phase = .all;
-            try walkDecl(self, sexp);
-        },
+        // The type checker allows no declaration in a body.
+        .fun, .sub, .drop_decl, .@"test", .@"struct", .@"enum", .errors, .generic_struct, .generic_enum, .api, .api_add, .module, .@"pub", .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .error_join, .api_type => std.debug.panic("internal error: a `{s}` in a body", .{@tagName(kind)}),
         .set => try walkSet(self, sexp, lowered.stepsIn(self, ex)),
         .destructure => try walkDestructure(self, ex),
         .drop => try walkDrop(self, ex),
@@ -551,7 +566,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
             },
             // A block is walked by its region.
             .raw_block => walkTailPartE(self, .{ .node = ir.RawBlock.body(sexp), .id = ex.id, .r = ex.r }, takeTail(self, sexp)),
-            .enum_lit, .symbol, .use, .type, .generic_struct, .generic_inst => .{},
+            .enum_lit, .symbol, .generic_inst => .{},
             // Operators on values produce fresh Copy results. A binary
             // operator reads its left operand where it runs, and uses
             // it after the right one runs.
@@ -2125,15 +2140,15 @@ pub fn walkSet(self: *Checker, node: Sexp, set_steps: []const lir.Step) Error!vo
     if (std.mem.eql(u8, name, "_")) return;
 
     switch (kind) {
-        .shadow => try bindNew(self, target, false, is_lambda, value),
-        .fixed => try bindNew(self, target, true, is_lambda, value),
+        .shadow => try bindNew(self, target, false, if (is_lambda) expr else .nil, value),
+        .fixed => try bindNew(self, target, true, if (is_lambda) expr else .nil, value),
         .default => {
             if (self.find(target)) |id| {
                 const repoints = self.sema.repoints(node);
                 try reassign(self, id, pos, value, repoints);
                 return;
             } else {
-                try bindNew(self, target, false, is_lambda, value);
+                try bindNew(self, target, false, if (is_lambda) expr else .nil, value);
             }
         },
         // Compound assignment (`+=`, ...).
@@ -2173,16 +2188,17 @@ pub fn leavesEarly(self: *const Checker, e: Sexp) bool {
 /// Whether dropping the environment of closure literal `lambda` may
 /// run a `drop` body (`sema.dropRunsBody`).
 pub fn envDropReads(self: *const Checker, lambda: Sexp) bool {
-    const ctx = self.sema;
     for (sema.captureList(ir.Lambda.captures(lambda))) |cap| {
         const ty = types.symType(self, sema.captureNameNode(cap).?) orelse return true;
-        if (sema.dropRunsBody(ctx, ty) != .no) return true;
+        if (generic.dropReads(self, null, ty, true) catch true) return true;
     }
     return false;
 }
 
-/// A new binding named by `node`, holding `value`.
-pub fn bindNew(self: *Checker, node: Sexp, fixed: bool, closure: bool, value: Value) Error!void {
+/// A new binding named by `node`, holding `value`: the closure literal
+/// `lambda`, or nil for any other.
+pub fn bindNew(self: *Checker, node: Sexp, fixed: bool, lambda: Sexp, value: Value) Error!void {
+    const closure = lambda != .nil;
     const pos = node.src.pos;
     const ty = types.symType(self, node);
     // A read binding whose type is no view, a type parameter's value
@@ -2199,6 +2215,7 @@ pub fn bindNew(self: *Checker, node: Sexp, fixed: bool, closure: bool, value: Va
         .ref = types.refOfType(self, ty),
         .fixed = fixed or closure,
         .closure = closure,
+        .lambda = lambda,
         .as_view = in_place,
     }, .{ .loans = if (closure or in_place) value.loans else if (types.mayCarryLoan(self, ty)) (try origins.carry(self, ty, value)).loans else generic.taintedNone(self, ty, value) });
 }
@@ -2241,7 +2258,7 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
     }
     // The old value is dropped (if still owned) and the binding is
     // live again with the new value. Its `drop` body reads what it views.
-    if (v.ty) |ty| if (sema.dropRunsBody(self.sema, ty) != .no) try rules.checkDeferredReach(self, id, pos);
+    if (v.ty) |ty| if (try generic.dropReads(self, id, ty, true)) try rules.checkDeferredReach(self, id, pos);
     try self.setFlow(id, .{ .loans = if (types.mayCarryLoan(self, v.ty)) (try origins.carry(self, v.ty, value)).loans else generic.taintedNone(self, v.ty, value) });
 }
 
@@ -2691,7 +2708,6 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // in a value of a type parameter's type, each instance answers
     // (`requireCallable`).
     const value_ty = try generic.calledValueType(self, node, callee, field_call);
-    if (callee.isKind(.member) and !field_call) try generic.noteMethodCall(self, node, callee);
 
     // `print`, `String(...)`, and `!t.append(...)` only read their
     // arguments, and hold none of them past the call: a String keeps
@@ -2707,10 +2723,12 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // `send`) may not hold a view. Of the arms of `task.select`, only a
     // send's puts a value in its channel, as `send` does.
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
+    // `Cell[T].set(!c, v)`: self is the first argument, and `v` the next.
+    const first_value: usize = @intFromBool(callee.isKind(.member) and generic.builtinThroughType(self, node, callee));
     const into = if (arm != null and arm.? != .send)
         null
     else if (callee.isKind(.member) and !rules.namesType(self, callee))
-        types.builtinName(self, types.exprType(self, ir.Member.object(callee)))
+        types.builtinName(self, generic.selfType(self, node, callee))
     else if (rules.namesType(self, callee)) types.builtinName(self, types.exprType(self, node)) else null;
     const cell: ?[]const u8 = if (into != null and !std.mem.eql(u8, into.?, "List")) into else null;
     // `!xs.extend(?s)` copies `s`'s elements and keeps no loan of
@@ -2729,14 +2747,17 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // A value of the associated type a walk as an instance judges
     // carries what the call is passed, whatever the callee's origins
     // say of a type parameter (`walkItemInstances`).
-    const carry_all = generic.holdsItem(self, types.exprType(self, node));
+    // A type parameter's value is one the callee's origins name.
+    const carry_all = if (self.func.in_closure or self.item != null) generic.holdsItem(self, types.exprType(self, node)) else try again.holdsAssoc(self, types.exprType(self, node));
     try generic.noteItems(self, types.exprType(self, node));
     // What the result carries of self and arguments.
     var from_args: Value = .{};
     if (params == null or carry_all or params.?.resultCarriesSelf()) {
         // A `from` that names paths of self narrows what the result
         // carries of self (Core sentence 7).
-        const paths = if (params) |p| p.origins.self_paths else &.{};
+        const paths: []const sema.SelfPath = if (!try again.viewsItself(self, node, callee))
+            &.{.{ .fields = &.{}, .via_view = true }}
+        else if (params) |p| p.origins.self_paths else &.{};
         const recv_part = if (paths.len > 0 and callee.isKind(.member) and recv_mode != .value and !actor_call and !field_call)
             try origins.selfPathsResult(self, paths, recv_root, recv_path, recv_loan, notes.startOf(self, ir.Member.object(callee)), recv_held, recv_value)
         else
@@ -2752,6 +2773,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     // Whether it may store a value of a type parameter's type, which
     // carries no loan in a generic body (`noteGenericStore`).
     var stores_generic = (params == null or params.?.storesSelf()) and callee.isKind(.member) and generic.holdsGeneric(self, types.pointee(self, types.exprType(self, unsigiled(ir.Member.object(callee)))));
+    // What of `stored` the arguments carry.
+    var arg_stored: Value = .{};
     var carried: Value = .{};
     // What the callables the call is passed whose results are values of
     // a type parameter's type hold, which its result carries as it
@@ -2780,8 +2803,8 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
         // A generic body's `T` holds no loan here, but an instance's
         // may be a `?String` viewing a String.
         // A send arm stores its value, its first argument, alone.
-        if (extends and i == 0) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, a), .list_extend);
-        const stores_arg = cell != null and (arm == null or i == 0);
+        if (extends and i == first_value) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, a), .list_extend);
+        const stores_arg = cell != null and i >= first_value and (arm == null or i == 0);
         if (stores_arg) try generic.requireNoView(self, notes.startOf(self, a), types.exprType(self, av), if (std.mem.eql(u8, cell.?, "Chan")) .channel else if (std.mem.eql(u8, cell.?, "Signal")) .signal else .cell);
         if (stores_arg and v.loans.len > 0 and !types.rejected(self, av)) {
             const held = v.*;
@@ -2799,18 +2822,26 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
         // which carry what those elements carry, not `src`'s loan
         // on what holds them (Core sentence 7).
         if (params == null or params.?.stores(i)) {
-            stored = try self.valueUnion(stored, if (origins.copiedElem(self, callee)) |elem| try origins.carry(self, elem, v.*) else v.*);
+            const adds = if (origins.copiedElem(self, callee)) |elem| try origins.carry(self, elem, v.*) else v.*;
+            stored = try self.valueUnion(stored, adds);
+            if (self.asks != null) arg_stored = try self.valueUnion(arg_stored, adds);
             if (generic.holdsGeneric(self, types.exprType(self, av))) stores_generic = true;
         }
         if (params == null or carry_all or params.?.resultCarries(i)) {
             if (origins.callsForGeneric(self, a)) called = try self.valueUnion(called, v.*) else carried = try self.valueUnion(carried, v.*);
         }
     }
-    result = try self.valueUnion(result, try self.valueUnion(carried, called));
+    // What a function value's result, a type parameter's value, keeps of the
+    // views the call is passed, each instance answers (`requireResult`, below).
+    const by_value = (self.asks != null or again.unmet(self)) and value_ty != null and !self.api_call and callsValue(self, callee, field_call);
+    if (by_value and self.asks == null) again.differs(self);
+    if (self.asks) |asks| if (by_value) try asks.value_calls.append(self.gpa, notes.startOf(self, node));
+    const unasked = self.asks != null and by_value and if (types.exprType(self, node)) |t| generic.genericOnly(self, t) and generic.holdsGeneric(self, t) else false;
+    result = try self.valueUnion(result, if (unasked) called else try self.valueUnion(carried, called));
     from_args = try self.valueUnion(from_args, try self.valueUnion(carried, called));
     // A table's `update` and `retain` give views of their own entries
     // to the function value they are given (`Field.views_entries`).
-    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, callee)) for (args) |a| {
+    if (callee.isKind(.member) and !field_call and generic.viewsEntries(self, node, callee)) for (args) |a| {
         const t = types.exprType(self, lowering.argValue(a)) orelse continue;
         const ctx = self.sema;
         if (sema.calledFn(ctx, t) != null) try generic.requireCallable(self, notes.startOf(self, node), t, false);
@@ -2834,6 +2865,15 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     defer self.api_call = saved_api;
     self.api_call = if (self.sema.dispatchOf(node)) |d| d.viaApi() else false;
     if ((stored.loans.len > 0 or stores_generic) and !origins.storesNothing(self, callee)) {
+        // What self is given: in a second walk, no view of itself.
+        const self_obj = if (callee.isKind(.member)) ir.Member.object(callee) else .nil;
+        const self_place: ?Place = if (self.asks == null) null else if (recv_root) |id|
+            .{ .root = id, .path = recv_path, .whole = recv_path == whole_path }
+        else if (recv_mode == .value and self_obj.isKind(.write))
+            resolvePlace(self, ir.get(self_obj, .operand))
+        else
+            null;
+        const stored_elsewhere = if (self_place) |p| try generic.notItself(self, stored, arg_stored, p.root, p.path) else stored;
         // A read view of self is never written through (Core sentence 9:
         // what changes through one is a Cell, which holds no loan). A
         // write view of self holds what the call stores, whatever
@@ -2847,14 +2887,16 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             if (types.mayCarryLoan(self, self_ty) or generic.genericType(self, self_ty)) {
                 const pos = notes.startOf(self, obj);
                 const viewed: Value = if (recv_root) |id| .{ .loans = try self.oneLoan(.{ .root = id, .path = recv_path, .kind = .write, .pos = pos }) } else recv_value;
-                try storeThroughView(self, viewed, stored, pos, null);
+                try storeThroughView(self, viewed, stored_elsewhere, pos, null);
             }
         }
         // Only a value that can write leads a store: a write view, or a
         // value holding a write view. A read view that carries the
         // write loans of what reached it (a parameter's own, a write
         // view's) writes nothing.
-        if (callee.isKind(.member) and types.mayWrite(self, types.exprType(self, ir.Member.object(callee)))) try origins.absorbThroughWrites(self, consumed_recv, stored, notes.startOf(self, callee), null, null);
+        if (callee.isKind(.member) and types.mayWrite(self, types.exprType(self, ir.Member.object(callee)))) {
+            try origins.absorbThroughWrites(self, consumed_recv, stored_elsewhere, notes.startOf(self, callee), null, null);
+        }
         // The loans of the function values the call is passed are
         // theirs, not views it is given (`heldStore`), but for those on
         // memory the body owns: what a function value gives may view
@@ -2874,7 +2916,7 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             if (!types.mayWrite(self, types.exprType(self, lowering.argValue(a)))) continue;
             const saved_held = self.held_store;
             defer self.held_store = saved_held;
-            self.held_store = if (value_ty) |t| .{ .callable = t, .pos = notes.startOf(self, node), .own = (try self.valueUnion(v, passed_fns)).loans } else null;
+            self.held_store = if (value_ty) |t| .{ .callable = t, .pos = notes.startOf(self, node), .own = (try self.valueUnion(v, passed_fns)).loans, .asked = by_value } else null;
             try origins.absorbThroughWrites(self, v, stored, notes.startOf(self, a), null, null);
             // A function value given a write view of a value of the
             // body's that holds a type parameter's type beside views of
@@ -2953,6 +2995,15 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const kept = if (ir.Call.task(node) != .nil) try origins.carry(self, ty, result) else try origins.carryResult(self, ty, result);
     if (origins.viewsOnlyRead(self, ty)) return endWriteViews(self, temps_start, stored, kept);
     return kept;
+}
+
+/// Whether a call of `callee` runs a function value, whose type alone says what
+/// it keeps, not a function its declaration names, whose origins say so.
+fn callsValue(self: *const Checker, callee: Sexp, field_call: bool) bool {
+    if (field_call) return true;
+    if (callee.isKind(.member)) return false;
+    const id = self.sema.symbolOf(callee) orelse return true;
+    return self.sema.symbols.items[id].kind != .function;
 }
 
 /// A call that gives several results, `-> (A, B)`: each carries the
@@ -3055,7 +3106,7 @@ pub fn walkDestructure(self: *Checker, e: lowered.Expr) Error!void {
     const tys: []const TypeId = if (types.exprType(self, value)) |t| sema.resultsOf(self.sema, t) orelse &.{} else &.{};
     var kept: Value = .{};
     for (targets, held, parts, 0..) |t, *h, part, k| {
-        h.* = t.isKind(.set) or k >= tys.len or sema.dropRunsBody(self.sema, tys[k]) != .no;
+        h.* = t.isKind(.set) or k >= tys.len or try generic.dropReads(self, null, tys[k], true);
         if (h.*) kept = try self.valueUnion(kept, part);
     }
     const pos = notes.startOf(self, node);
@@ -3352,6 +3403,10 @@ pub fn newHandle(self: *Checker, pos: u32, what: []const u8, ty: ?TypeId, id: ?V
         };
         return .{};
     }
+    // A clone of a type parameter's value carries what a store put in the
+    // value cloned.
+    if (self.asks != null) return origins.carry(self, ty, out);
+    if (out.loans.len > 0) again.differs(self);
     return out;
 }
 
@@ -3402,6 +3457,7 @@ pub fn walkLambda(self: *Checker, le: lowered.Expr, owned: bool) Error!Value {
         try notes.errAt(self, node, "closures cannot escape their defining scope; bind the closure to a local (`f = |...| ...`) and call `f()`, or make it owned (`*|...| body`) to pass, store, or return it", .{});
     }
     self.lambda_ok = false;
+    if (sema.decisionKeyOf(node)) |k| try self.interner.walked_bodies.put(self.interner.allocator, k, {});
 
     // Captures take effect on the enclosing scope, at construction.
     var value: Value = .{};
@@ -3816,9 +3872,13 @@ pub fn walkIf(self: *Checker, e: lowered.Expr) Error!Value {
     _ = try walkStmtValueE(self, lowered.exprFor(self, cond, lir_if.cond), null);
     const base = try beforeParts(self, &.{ then_b, else_b });
     const past = live.ctlOf(node).exit;
-    const v1 = try walkTailPartE(self, branchOf(self, then_b, lir_if, true), t);
+    const then_runs = try again.compiled(self, notes.startOf(self, then_b));
+    if (!then_runs) self.reachable = false;
+    const v1 = if (!then_runs) Value{} else try walkTailPartE(self, branchOf(self, then_b, lir_if, true), t);
     const s1 = try self.leave(base, past);
-    const v2 = if (else_b == .nil) Value{} else try walkTailPartE(self, branchOf(self, else_b, lir_if, false), t);
+    const else_runs = try again.elseCompiled(self, cond);
+    if (!else_runs) self.reachable = false;
+    const v2 = if (else_b == .nil or !else_runs) Value{} else try walkTailPartE(self, branchOf(self, else_b, lir_if, false), t);
     const s2 = try self.leave(base, past);
     try self.apply(try self.join(s1, s2));
     return self.valueUnion(v1, v2);
@@ -3922,7 +3982,7 @@ pub fn walkConditionPart(self: *Checker, ce: lowered.Expr, body: Sexp) Error!voi
     const bound = if (header != null) try walkView(self, value, .read) else try walkConsumedE(self, value, .binding);
     self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
     try self.pushScopeFor(.block, body);
-    try bindNew(self, ir.As.name(cond), false, false, bound);
+    try bindNew(self, ir.As.name(cond), false, .nil, bound);
     // The binding holds the value from the part's own point on.
     if (live.ptOf(self, ce)) |p| self.point = p;
     try endTemps(self, try lowered.endsAt(self, value, vars_mark, .header));

@@ -833,9 +833,8 @@ pub fn usesAhead(self: *const Checker, sym: SymbolId) []const Flow.Use {
 /// live value that views it; any other holder as `holderLive` says.
 pub fn holdsPastDrop(self: *const Checker, holder: VarId, depth: u8) bool {
     if (!self.isStmtTemp(holder) or depth > 16) return holderLive(self, holder, null);
-    const ctx = self.sema;
     const ty = self.vars.items[holder].ty orelse return true;
-    if (sema.dropRunsBody(ctx, ty) != .no) return true;
+    if (generic.dropReads(self, holder, ty, true) catch true) return true;
     if (self.isViewed(holder)) for (self.flows.items, 0..) |f, j| {
         if (j == holder) continue;
         for (f.loans) |l| if (l.root == holder and !l.ext) {
@@ -861,12 +860,11 @@ pub fn holderLive(self: *const Checker, id: VarId, at: ?Loc) bool {
 
 pub fn holderLiveDepth(self: *const Checker, id: VarId, at: ?Loc, depth: u8) bool {
     if (!self.nll or depth > 16) return true;
-    const ctx = self.sema;
     const v = self.vars.items[id];
     // An owning temporary is used by its `drop` body, or through what
     // views it.
     if (v.temp_value) {
-        if (v.ty == null or sema.dropRunsBody(ctx, v.ty.?) != .no) return true;
+        if (v.ty == null or generic.dropReads(self, id, v.ty.?, true) catch true) return true;
         return viewedByLive(self, id, at, depth);
     }
     // A parameter is live at every exit: the caller uses the value
@@ -878,7 +876,7 @@ pub fn holderLiveDepth(self: *const Checker, id: VarId, at: ?Loc, depth: u8) boo
     // its views only through a `drop` body. (A match payload or a
     // viewed loop element only views a value.)
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
-    if (owns and sema.dropRunsBody(ctx, ty) != .no) return true;
+    if (owns and generic.dropReads(self, id, ty, true) catch true) return true;
     if (usedAfter(self, sym, at)) return true;
     return viewedByLive(self, id, at, depth);
 }

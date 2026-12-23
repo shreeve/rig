@@ -446,6 +446,14 @@ fail "sets wait first infallible", "`wait_first` takes the first task to succeed
   !ts.add(sq(2)&)
   print(<ts.wait_first())
 
+fail "sets wait first infallible by type", "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `Tasks[Int]` cannot fail, so they cannot be canceled: wait for all of them, `>ts`", errors: 1
+  fun sq(x: Int) -> Int
+    x * x
+
+  ts = Tasks[Int]()
+  !ts.add(sq(2)&)
+  print(Tasks[Int].wait_first(<ts))
+
 fail "sets wait first args", "`wait_first` takes nothing; to give it a deadline, call it in `time.within`: `time.within(2, |<ts| <ts.wait_first()!)`", errors: 1
   fun sq(x: Int) -> Int!
     x * x

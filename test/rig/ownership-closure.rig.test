@@ -1335,3 +1335,207 @@ fail "a closure that captured a read view through a held write view, reached thr
 
   sub main()
     d_long_ok()
+
+fail "closure stores a view of its capture in it by a method", "18:14: cannot let this call store a view of `@own` in `@i`: a value never holds a view of itself", "20:14: cannot let this call store a view of `@own` in `@vs`: a value never holds a view of itself", "35:12: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "40:13: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "42:18: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "44:23: cannot let this call store a view of `b.own` in `b.vs`: a value never holds a view of itself", "46:13: cannot let this call store a view of `b.own` in `b.m`: a value never holds a view of itself", "50:5: cannot let this call store a view of `b.own` in `b.vs`: a value never holds a view of itself", "54:16: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "58:7: cannot let this call store a view of `b.vs` in `b.i`: a value never holds a view of itself", "61:11: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", errors: 11
+  # A value never holds a view of itself: what a method, a function, or a
+  # `swap` stores through a captured write view is judged as the same call
+  # on the place itself is, as an assignment there is. A view of the
+  # capture is the way in only where the call goes through it.
+  obj I
+    v: ?String = ""
+
+    sub put(!@, v: ?String) keeps v
+      @v = v
+
+  obj S
+    i: I
+    vs: List[?String]
+    m: Map[Int, ?String]
+    own: String
+
+    sub stores(!@)
+      c = |!@| !@i.put(?@own)
+      c()
+      d = |!@| !@vs.push(?@own)
+      d()
+
+  fun text(n: Int) -> String
+    String("a text long enough ", n)
+
+  fun make() -> S
+    vs: List[?String] = List()
+    !vs.push("lit")
+    S(i: I(), vs: <vs, m: Map(), own: text(1))
+
+  sub fill(i: !I, v: ?String) keeps v
+    i.v = v
+
+  sub param(b: !S)
+    c = |!b| !b.i.put(?b.own)
+    c()
+
+  sub main()
+    b = make()
+    c1 = |!b| !b.i.put(?b.own)
+    c1()
+    c2 = |!b| fill(!b.i, ?b.own)
+    c2()
+    c3 = |!b| List.push(!b.vs, ?b.own)
+    c3()
+    c4 = |!b| !b.m.put(1, ?b.own)
+    c4()
+    c5 = |!b|
+      r: ?String = ?b.own[2..]
+      !b.vs.push(r)
+    c5()
+    c6 = |!b|
+      j = I(v: ?b.own)
+      swap(!b.i, !j)
+    c6()
+    c7 = |!b|
+      for v in b.vs[..]
+        !b.i.put(v)
+    c7()
+    c8 = |!b|
+      defer !b.i.put(?b.own)
+      print(b.own.len)
+    c8()
+    !b.stores()
+    param(!b)
+    t = param(!b)&
+    >t
+    b.own = text(2)
+    print(b.i.v)
+
+fail "closure stores a view of its capture in it, whatever it captures", "31:16: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "35:12: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "37:12: cannot let this call store a view of `w.own` in `w.i`: a value never holds a view of itself", "40:14: cannot let this call store a view of `x.own` in `x.i`: a value never holds a view of itself", "46:14: cannot let this call store a view of `x.own` in `x.i`: a value never holds a view of itself", "50:14: cannot let this call store a view of `y.own` in `y.i`: a value never holds a view of itself", "53:12: cannot let this call store a view of `q.own` in `q.i`: a value never holds a view of itself", errors: 7
+  # A capture of a capture, of a loop's or a pattern's write view, of a
+  # box, of a closure's own parameter, and one passed on as a function
+  # value.
+  obj I
+    v: ?String = ""
+
+    sub put(!@, v: ?String) keeps v
+      @v = v
+
+  obj S
+    i: I
+    vs: List[?String]
+    m: Map[Int, ?String]
+    own: String
+
+  fun text(n: Int) -> String
+    String("a text long enough ", n)
+
+  fun make() -> S
+    vs: List[?String] = List()
+    !vs.push("lit")
+    S(i: I(), vs: <vs, m: Map(), own: text(1))
+
+  sub run(f: ?sub())
+    f()
+
+  sub main()
+    b = make()
+    c = |!b|
+      d = |!b|
+        e = |!b| !b.i.put(?b.own)
+        e()
+      d()
+    c()
+    run(|!b| !b.i.put(?b.own))
+    w = !b
+    f = |!w| !w.i.put(?w.own)
+    f()
+    g = |x: !S|
+      h = |!x| !x.i.put(?x.own)
+      h()
+    g(!b)
+    l = List[S]()
+    !l.push(make())
+    for x in !l
+      k = |!x| !x.i.put(?x.own)
+      k()
+    o: S? = make()
+    if !o as y
+      m = |!y| !y.i.put(?y.own)
+      m()
+    q = ^make()
+    n = |!q| !q.i.put(?q.own)
+    n()
+
+fail "a place stores a view of itself, with no closure", "25:3: cannot let this call store a view of `b.own` in `b.i`: a value never holds a view of itself", "27:13: cannot let this call store a view of `a.own` in `a.vs`: a value never holds a view of itself", "29:9: cannot let this call store a view of `d.own` in `d.i`: a value never holds a view of itself", "33:9: cannot let this call store a view of `e.own` in `e.i`: a value never holds a view of itself", errors: 4
+  # The plain forms of the two above, and two views of one place's parts
+  # that a closure captures apart.
+  obj I
+    v: ?String = ""
+
+    sub put(!@, v: ?String) keeps v
+      @v = v
+
+  obj S
+    i: I
+    vs: List[?String]
+    m: Map[Int, ?String]
+    own: String
+
+  fun text(n: Int) -> String
+    String("a text long enough ", n)
+
+  fun make() -> S
+    vs: List[?String] = List()
+    !vs.push("lit")
+    S(i: I(), vs: <vs, m: Map(), own: text(1))
+
+  sub main()
+    b = make()
+    !b.i.put(?b.own)
+    a = make()
+    List.push(!a.vs, ?a.own)
+    d = make()
+    defer !d.i.put(?d.own)
+    e = make()
+    i = !e.i
+    o = ?e.own
+    c = |!i, ?o| !i.put(o)
+    c()
+
+test "closure stores in its capture what the capture already views", '''
+  a text long enough 3 a text long enough 3 a text long enough 3 a text long enough 3 lit a text long enough 4
+'''
+  obj I
+    v: ?String = ""
+
+    sub put(!@, v: ?String) keeps v
+      @v = v
+
+  obj S
+    i: I
+    vs: List[?String]
+    m: Map[Int, ?String]
+    own: String
+
+  fun text(n: Int) -> String
+    String("a text long enough ", n)
+
+  fun make() -> S
+    vs: List[?String] = List()
+    !vs.push("lit")
+    S(i: I(), vs: <vs, m: Map(), own: text(1))
+
+  sub main()
+    s = text(3)
+    b = make()
+    !b.vs.push(?s)
+    v: ?String = ?s
+    l = [v]
+    c = |!b, +l|
+      !b.i.put(b.vs[1])
+      !b.vs.push(b.i.v)
+      !b.m.put(1, b.vs[0])
+      x = b.vs[2]
+      !b.vs.push(x)
+      !b.vs.push(l[0])
+      !b.vs.swap(0, 1)
+    c()
+    b.own = text(4)
+    print(b.i.v, b.vs[0], b.vs[3], b.vs[4], b.m.get(1) ?? "none", b.own)

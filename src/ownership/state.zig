@@ -23,6 +23,7 @@ const transfer = @import("transfer.zig");
 const rules = @import("rules.zig");
 const exits = @import("exits.zig");
 const generic = @import("generic.zig");
+const again = @import("again.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
 const lowered = @import("lowered.zig");
@@ -217,6 +218,8 @@ pub const Var = struct {
     ref: Ref = .none,
     fixed: bool = false,
     closure: bool = false,
+    /// The literal a closure's binding names.
+    lambda: Sexp = .nil,
     /// A closure whose environment's drop may run a `drop` body
     /// (`sema.dropRunsBody`): dropping it at scope exit may read what it
     /// captured.
@@ -571,19 +574,6 @@ pub const DroppedBefore = struct {
     }
 };
 
-/// A call of a method of a generic type (`Checker.method_calls`): where
-/// it is, the method it reaches, self's type and the arguments
-/// it gives the type's parameters, and the method of a generic type the
-/// call is made in, if any.
-pub const MethodCall = struct {
-    pos: u32,
-    target: sema.FnRef,
-    recv: TypeId,
-    params: []const sema.SymbolRef,
-    args: []const TypeId,
-    scope: ?u32,
-};
-
 /// A view a call kept (`kept_views`): the callee, the parameter its
 /// `keeps` names, and the var the call stored it in.
 pub const KeptView = struct { callee: []const u8, param: []const u8, holder: []const u8 };
@@ -665,11 +655,7 @@ pub const Checker = struct {
     /// one of its write arguments (`genericStoreIn`): the value's type,
     /// where the call is, and that argument's own loans, which are the
     /// path, not something stored.
-    held_store: ?struct { callable: TypeId, pos: u32, own: []const Loan } = null,
-    /// The calls of methods of generic types this module makes, whose
-    /// bodies' requirements are checked at self's type
-    /// (`checkMethodCalls`).
-    method_calls: std.ArrayList(MethodCall) = .empty,
+    held_store: ?struct { callable: TypeId, pos: u32, own: []const Loan, asked: bool } = null,
     /// The match arm being bound: its read arm's hidden var
     /// (`Var.arm_of`), made when a binding first needs it; its subject,
     /// as written; and the owner's name that subject could take instead
@@ -840,6 +826,15 @@ pub const Checker = struct {
     /// The associated types the calls of the module-level function being
     /// walked give values of (`noteItems`), each walked again so.
     items_seen: std.ArrayList(SymbolId) = .empty,
+    /// The facts a generic body's second walk asks (`again.zig`); null in a
+    /// first.
+    asks: ?*again.Asks = null,
+    /// In a generic body's first walk: whether it met a question the second
+    /// answers another way (`again.differs`).
+    open: ?*bool = null,
+    /// A requirement an instance does not meet has been reported: the second
+    /// walks, which mostly find the same mistake again, report nothing more.
+    instance_said: bool = false,
 
     // -------------------------------------------------------------------------
     // The checker: its life, and the module it checks
@@ -897,7 +892,6 @@ pub const Checker = struct {
         self.written_reqs.deinit(self.gpa);
         self.old_nones.deinit(self.gpa);
         if (self_check) self.views_walked.deinit(self.gpa);
-        self.method_calls.deinit(self.gpa);
         self.items_seen.deinit(self.gpa);
         self.kept_views.deinit(self.gpa);
         self.once_uses.deinit(self.gpa);
@@ -920,8 +914,11 @@ pub const Checker = struct {
 
     pub fn check(self: *Checker, sexp: Sexp) Error!void {
         try transfer.walkDecl(self, sexp);
-        try generic.checkMethodCalls(self);
+        const found = self.errors_found;
+        try generic.checkReaches(self);
         try generic.checkDefaults(self);
+        self.instance_said = self.errors_found != found;
+        if (!self.instance_said) try again.checkReaches(self);
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);

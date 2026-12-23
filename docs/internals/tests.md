@@ -371,6 +371,28 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core.
 
+`cli.generic_ways` holds the ways to reach a method (a bound, an API
+object, an operator, `for`, a default, an associated type, a closure,
+...), each inside each other, down to a generic function that breaks an
+ownership rule at the cell's type, asks of the type what it does not
+give, or is safe at it. `rig check` must refuse every unsafe cell by
+name, and the safe ones must build and run sanitizer-clean, so an
+instance no check is asked about fails it. A new way to reach a body is
+a row of `WAYS`, and a new thing a body may ask a row of `KINDS`, in
+`test/cli/_generic_ways.py`.
+
+There the body that breaks a rule is always a generic function that is
+called. `cli.generic_rules` breaks each rule in the body itself: every
+thing a body may ask of an instance that no bound states
+(`Requirement`, src/sema.zig), in every kind of body (a type's own
+method, an addition's, a default's, a closure in one, `eq`, ...),
+reached every way, each beside a type that keeps the rule. `rig check`
+must refuse each in that rule's own words, as one file and through an
+imported module, and `cli.generic_rules_run_1` to `_8` run the safe ones
+sanitized. A new requirement is a row of `RULES`, a new kind of body a
+row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
+`test/cli/_generic_rules.py`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
@@ -592,10 +614,26 @@ compiler rejects a function the oracle accepts, the set fails unless
 `test/oracle/differences` lists it (`STRICTER`, with the line to add):
 each entry is `program function prod-rejects CLASS note`, the class
 `prod-strict` (a compiler rejection the Core allows), `ref-gap` (an
-oracle gap), or `core-gap` (a question the Core leaves open). The list
+oracle gap), `core-gap` (a question the Core leaves open), or the name
+of a rule by which SPEC "Generic bodies" refuses an instance more
+strictly than its written form: `function-value`, `keeps-call`, or
+`result` (a line under one of these also fails once no body the function
+reaches has a call of that rule). The list
 is exact: a set also fails when a listed difference is gone
 (`FIXED`), or when the oracle decides fewer functions than the set's
 floor in `test/oracle/coverage`.
+
+For a generic instance the oracle takes the simplest reference there is
+(`test/oracle/instances.zig`): for each call of a generic body, and each
+type made of a generic one, it writes the body again with its types
+written out, has the front end read the program with these copies, and
+checks each as an ordinary function, and the calls it makes in turn. A
+function whose instance is refused is refused. An instance it can't
+write (a generic of another module, a type with no name in the source),
+or whose written form the front end stops at, is undecided, never agreed
+on: the run prints how many were checked and how many not, `--stats` by
+reason, and `-v` at each program. So is a copy `test/oracle/generic-diff`
+lists as refused for more than the instance needs.
 
 A test may state the oracle's own verdict on one of its functions, in
 a comment line the oracle checks on every run, whatever the compiler
@@ -609,9 +647,8 @@ The word after the function is `accept`, or `reject` with the rule
 the oracle names (C1–C10, B1–B4, T1, an API object given to a task
 without the crossing bound its form needs, and T2, a task holding a write view
 moved from where it is bound), or `unknown`, which pins an abstention
-the oracle is known to make (a generic instance at an owner or a view,
-whose instance check it does not model), so that one turning into a
-verdict shows. A different verdict, or none, fails
+the oracle is known to make (a call through a method of a handle), so
+that one turning into a verdict shows. A different verdict, or none, fails
 the set. These lines are
 the oracle's own tests: each of the oracle's header rules (a subject
 that is a place, a made value, a part of one, a view of one, or a

@@ -377,7 +377,7 @@ pub fn noteHolderUse(self: *Checker, h: VarId, l: Loan, at: u32, depth: u8) Erro
     // A value that owns what it holds uses its views where it is
     // dropped only through a `drop` body; a task's waits for its call.
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
-    if (owns and v.name.len > 0) if (v.ty) |ty| if (sema.dropRunsBody(ctx, ty) != .no) {
+    if (owns and v.name.len > 0) if (v.ty) |ty| if (generic.dropReads(self, h, ty, true) catch true) {
         // An exit's defers are checked with its statement's temporaries held.
         if (v.temp_value and self.in_defer and !inDeferred(self, v.decl)) return note(self, v.decl, "`{s}` is a temporary of the statement that leaves the scope, and its `drop` body could still read the view; bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", .{v.name});
         if (v.temp_value) return note(self, v.decl, "`{s}` is a temporary, dropped where its statement ends, and its `drop` body could still read the view", .{v.name});
