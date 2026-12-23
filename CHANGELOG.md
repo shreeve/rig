@@ -23,6 +23,11 @@ the `rig` to check with).
 ### Breaking
 
 - **A call that could mean an API's method or one its type has already is rejected, and the error names both.** With `add List[T]: Tk` giving `sum`, `xs.sum()` ran the chain, and `n.abs()` the compiler's `abs`, while `Tk.sum(xs)` ran the addition; which one a reader got depended on which kind of name it was. Now the call is an error, whose fix is `Tk.sum(xs)`, so a name std gains never changes what a call means. An API's default is the same: on an iterator whose header names `Tk`, `!i.sum()` ran the chain and `i.hash()` the compiler's, and a default beside a field of its name ran by itself; a method the type writes is still its own. On a value of a type parameter, a method its bound's API declares is always the API's, `hash` and `order` too: `x.hash()` under `X: Tk` ran the compiler's, or was an error, though SPEC gives it to `Tk`. An addition may in turn name a method its type has (`contains`, `push`, `len`), which was an error at the `add`. An addition's `eq`, `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`, or `Print` fixes is an error, since `==`, `<`, hashing, and `print` passed it by. No program in std, the docs, examples, bench, or Trig is newly rejected ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+- **A `?` on a part of a value a loop's header makes is rejected** (Core §3), also where the value copies: `for x in ?mk().xs` is `for x in mk().xs`, which means the same. The mark did nothing, and read as if it could keep a view past the loop. The error's fix, `loop.made_part`, removes it. A `?` on a place, on a view a call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on a whole value made there that copies (`?[1, 2]`) is accepted as before. Nothing in std, examples, or bench changes ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
+
+### Fixed
+
+- The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
 
 ## Unreleased
 
