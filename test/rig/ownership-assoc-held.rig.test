@@ -882,6 +882,519 @@ fail "assoc held under a method's own bound, an item past a change of its base",
     c = (!z).swap(X(s: text(2)))
     print(c.x)
 
+# Where the program can write no bound on an associated type, the error of a
+# body that needs one says what it can do: each edit it names is made in the
+# tests after it.
+
+fail "assoc bound where two APIs name one, a copy", "37:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", "38:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<q`; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Copy]`", errors: 2
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub copies[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(q)
+    eat(q)
+
+  sub main()
+    m = X(n: 7)
+    copies(?m, Q(x: ?m.make()))
+    print("end")
+
+fail "assoc bound where two APIs name one, a clone and a kept value", "45:3: `keep[Q[M]]` cannot use `T = Q[M]`: `Q[M]` may hold a view; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk + Owned, M.Item: Owned]`", "40:8: `M.Item` has no bound, so it does not give a value that clones; where the body owns `q`, `<q` moves it; no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk, M.Item: Clone]`", errors: 2
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub keep[T: Owned](x: T)
+    _ = <x
+
+  sub clones[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(+q)
+    eat(<q)
+
+  sub owned[M: Mk + Mj + Owned](m: ?M, q: Q[M])
+    _ = m
+    keep(<q)
+
+  sub main()
+    m = X(n: 7)
+    clones(?m, Q(x: ?m.make()))
+    owned(?m, Q(x: ?m.make()))
+    print("end")
+
+test "assoc bound where two APIs name one, moved", "end"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub keep[T: Owned](x: T)
+    _ = <x
+
+  sub copies[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(<q)
+
+  sub clones[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(<q)
+
+  sub owned[M: Mk + Owned, M.Item: Owned](m: ?M, q: Q[M])
+    _ = m
+    keep(<q)
+
+  sub main()
+    m = X(n: 7)
+    copies(?m, Q(x: ?m.make()))
+    clones(?m, Q(x: ?m.make()))
+    owned(?m, Q(x: ?m.make()))
+    print("end")
+
+test "assoc bound where two APIs name one, under one alone", "end"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub keep[T: Owned](x: T)
+    _ = <x
+
+  sub copies[M: Mk, M.Item: Copy](m: ?M, q: Q[M])
+    _ = m
+    eat(q)
+    eat(q)
+
+  sub clones[M: Mk, M.Item: Clone](m: ?M, q: Q[M])
+    _ = m
+    eat(+q)
+    eat(<q)
+
+  sub owned[M: Mk + Owned, M.Item: Owned](m: ?M, q: Q[M])
+    _ = m
+    keep(<q)
+
+  sub main()
+    m = X(n: 7)
+    copies(?m, Q(x: ?m.make()))
+    clones(?m, Q(x: ?m.make()))
+    owned(?m, Q(x: ?m.make()))
+    print("end")
+
+fail "assoc bound where a method's own bound names one, a copy", "48:7: `M.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its methods", "57:9: `I.Item` has no bound, so it does not give a copy; move it in place of the copy: `<a`; or bound it in its type's header, `obj Ig[I: Iter, I.Item: Copy]`, and take `Iter` off `I` in its methods", errors: 2
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  obj It
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].copy(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    b = a
+    _ = ?a
+    <b
+
+  obj Ig[I]
+    g: I
+
+  fun Ig[I: Iter].two(!@) -> Bool
+    if !@g.next() as a
+      b = a
+      _ = ?a
+      _ = ?b
+      return true
+    false
+
+  sub main()
+    x = Bg(g: X(n: 7))
+    print((?x.copy()).x)
+    z = Ig(g: It(n: 3))
+    print((!z).two())
+
+fail "assoc bound where a method's own bound names one, a clone", "43:12: `M.Item` has no bound, so it does not give a value that clones; where the body owns `a`, `<a` moves it; or bound it in its type's header, `enum Eg[T: Print, M: Mk, M.Item: Clone]`, and take `Mk` off `M` in its methods"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  enum Eg[T: Print, M]
+    one(g: M)
+    two(t: T)
+
+  fun Eg[T, M: Mk].clone(?@) -> Q[M]? from @
+    match ?@
+      .one(g) =>
+        a = Q[M](x: g.make())
+        b = +a
+        _ = ?a
+        <b
+      .two(t) =>
+        print(t)
+        none
+
+  sub main()
+    y: Eg[Int, X] = Eg.one(X(n: 8))
+    if ?y.clone() as q
+      print(q.x)
+
+test "assoc bound where a method's own bound names one, moved", "7\n8\ntrue"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  obj It
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].copy(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    b = <a
+    <b
+
+  enum Eg[T: Print, M]
+    one(g: M)
+    two(t: T)
+
+  fun Eg[T, M: Mk].clone(?@) -> Q[M]? from @
+    match ?@
+      .one(g) =>
+        a = Q[M](x: g.make())
+        b = <a
+        <b
+      .two(t) =>
+        print(t)
+        none
+
+  obj Ig[I]
+    g: I
+
+  fun Ig[I: Iter].two(!@) -> Bool
+    if !@g.next() as a
+      b = <a
+      _ = ?b
+      return true
+    false
+
+  sub main()
+    x = Bg(g: X(n: 7))
+    print((?x.copy()).x)
+    y: Eg[Int, X] = Eg.one(X(n: 8))
+    if ?y.clone() as q
+      print(q.x)
+    z = Ig(g: It(n: 3))
+    print((!z).two())
+
+test "assoc bound where a method's own bound names one, in its type's header", "7\n8\ntrue"
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mk + Mj
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> Int
+      @n
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  sub eat[T](x: T)
+    _ = <x
+
+  obj It
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+  obj Bg[M: Mk, M.Item: Copy]
+    g: M
+
+  fun Bg[M].copy(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    b = a
+    _ = ?a
+    <b
+
+  enum Eg[T: Print, M: Mk, M.Item: Clone]
+    one(g: M)
+    two(t: T)
+
+  fun Eg[T, M].clone(?@) -> Q[M]? from @
+    match ?@
+      .one(g) =>
+        a = Q[M](x: g.make())
+        b = +a
+        _ = ?a
+        <b
+      .two(t) =>
+        print(t)
+        none
+
+  obj Ig[I: Iter, I.Item: Copy]
+    g: I
+
+  fun Ig[I].two(!@) -> Bool
+    if !@g.next() as a
+      b = a
+      _ = ?a
+      _ = ?b
+      return true
+    false
+
+  sub main()
+    x = Bg(g: X(n: 7))
+    print((?x.copy()).x)
+    y: Eg[Int, X] = Eg.one(X(n: 8))
+    if ?y.clone() as q
+      print(q.x)
+    z = Ig(g: It(n: 3))
+    print((!z).two())
+
 test "assoc held by a type of another module", '''
   an owner that lives in the heap, 1
   an owner that lives in the heap, 1 an owner that lives in the heap, 2

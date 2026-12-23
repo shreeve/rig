@@ -1249,8 +1249,7 @@ fn orderArg(ctx: *SemContext, param: SymbolId, arg: TypeId, seen: *std.AutoHashM
 pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8) Error!void {
     if (try sema.reportStated(ctx, pos, param, api, "")) return;
     const a = ctx.arena.allocator();
-    const sym = ctx.symbols.items[param];
-    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, param, api, what, pos)});
 }
 
 /// The APIs this module's types name on their headers. A type that
