@@ -91,6 +91,8 @@ pub const type_invalid: TypeId = 0;
 /// `error`, an error of any set: the set of a `T!` (`Fallible`). Every
 /// `TypeStore` interns it at this place (`TypeStore.init`).
 pub const type_any_error: TypeId = 12;
+/// The id of `StandIn.unresolved` in every store.
+const type_unresolved: TypeId = 15;
 
 /// The first scope a module's check opens.
 pub const module_scope: ScopeId = 1;
@@ -384,11 +386,27 @@ pub const ForeignFrame = struct { module: u32, pos: u32, bytes: u64 };
 /// where it is inlined.
 pub const Frame = struct { label: []const u8, pos: u32, tys: []const TypeId, names: []const []const u8, copies: u32 = 0, marked: u32 = 0, marked_copies: u32 = 0, params: u32 = 0, module_id: u32 = 0 };
 
+/// What a `Type.stand_in` stands for.
+pub const StandIn = enum {
+    /// What an associated type in a field stands for, where the argument
+    /// gives it nothing. It may be anything, so it answers each question
+    /// about what it holds the safe way: it moves, drops, runs a `drop`
+    /// body, holds each kind of view, and goes to no task. The argument has
+    /// its error, or the compiler lost the type (`reportUnresolved`).
+    unresolved,
+    /// Any plain type, in place of a type parameter and of each associated
+    /// type of it (`plainLeafRefs`).
+    plain,
+};
+
 pub const Type = union(enum) {
     /// A type error was reported here.
     invalid,
     /// Not known; only ever produced after a diagnostic.
     unknown,
+    /// A type no program has, which the compiler asks its facts of in
+    /// place of one it can't name.
+    stand_in: StandIn,
 
     void,
     bool,
@@ -952,6 +970,7 @@ pub const TypeStore = struct {
         std.debug.assert(s.any_error_id == type_any_error);
         s.static_id = try s.intern(allocator, .static);
         s.symbol_id = try s.intern(allocator, .symbol);
+        std.debug.assert(try s.intern(allocator, .{ .stand_in = .unresolved }) == type_unresolved);
         return s;
     }
 
@@ -4341,10 +4360,11 @@ fn plainLeafRefs(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]const 
     const a = ctx.arena.allocator();
     var out: std.ArrayList(SymbolRef) = .empty;
     try reachedRefs(ctx, ty, &out, a);
-    // Plain where each is: as it is where each is an `Int`.
-    const ints = try a.alloc(TypeId, out.items.len);
-    @memset(ints, ctx.types.int_id);
-    const skeleton = try substituteType(ctx, ty, .{ .params = out.items, .args = ints });
+    // Plain where each is: as it is where each is `StandIn.plain`, and so
+    // each associated type of it.
+    const plain = try a.alloc(TypeId, out.items.len);
+    @memset(plain, try ctx.intern(.{ .stand_in = .plain }));
+    const skeleton = try substituteType(ctx, ty, .{ .params = out.items, .args = plain });
     return if (!ctx.typeInfo(skeleton).has_type_var and try isPlain(ctx, skeleton)) out.items else null;
 }
 
@@ -4609,11 +4629,11 @@ pub const PlainRequirement = struct {
     /// String. `home` says which, for the message.
     view: bool = false,
     home: NoLoanHome = .cell,
-    /// Not a copy: the body holds a value of `param`'s associated type of
-    /// this name (`S.Item`) past a write, move, or drop of the `S` it came
+    /// Not a copy: the body holds a value of `param`'s associated type
+    /// `item` (`S.Item`) past a write, move, or drop of the `S` it came
     /// from, which views it in an instance whose associated type may view
     /// memory its base owns (`SemContext.item_views`), and only there.
-    item: []const u8 = "",
+    item: SymbolId = symbol_invalid,
     /// Not a copy: a call of a function value of this type, in the
     /// body's terms, is given a view of memory the body owns and may put
     /// it in a `param` the body holds by value, whose loans it does not
@@ -7752,9 +7772,13 @@ pub const SemContext = struct {
         if (!self.contents_ready or t.syncing) return;
         t.syncing = true;
         defer t.syncing = false;
+        // An associated type may stand for one interned only as it is found
+        // (`Ho[Ms]` for `Item = Ho[N]` at `N = Ms`), whose own parts the
+        // facts read: every one's parts are found first.
+        var parts: TypeId = @intCast(t.facts_done);
         while (t.facts_done < t.info.items.len) : (t.facts_done += 1) {
+            while (parts < t.info.items.len) : (parts += 1) try recordAssocParts(self, parts);
             const id: TypeId = @intCast(t.facts_done);
-            try recordAssocParts(self, id);
             t.info.items[id] = try computeTypeInfo(self, id);
         }
     }
@@ -8267,6 +8291,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.expanded = true;
     try recordInstancePlain(&ctx);
     try typecheck.checkGenericInstantiations(&ctx);
+    try reportUnresolved(&ctx);
     ctx.seal(.check);
     if (self_check) {
         try checkBindingAccess(&ctx);
@@ -8326,6 +8351,27 @@ fn checkBindingAccess(ctx: *SemContext) std.mem.Allocator.Error!void {
         if (agrees) continue;
         const a = ctx.arena.allocator();
         try ctx.err(sym.decl_pos, "internal error: binding `{s}` has type `{s}`, which its access ({s}) does not give", .{ sym.name, try formatTypeIn(ctx, a, sym.ty), if (sym.access) |x| @tagName(x) else "none" });
+    }
+}
+
+/// A type whose fields hold an associated type its argument gives nothing
+/// (`StandIn.unresolved`) has an error, that of the argument under the
+/// bound; with none, the compiler lost what the type holds. That is an
+/// error in every build. A type that still names a type parameter holds
+/// anything until its instance is checked, and only a self-checking build
+/// reports it.
+fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
+    if (!ctx.program_types.any_assoc or ctx.hasErrors() or ctx.failed_elsewhere) return;
+    for (ctx.interned.items) |ty| {
+        const pn = switch (ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => continue,
+        };
+        if (!symbolAt(ctx, pn.sym).contents.assoc or (!self_check and containsTypeVar(ctx, ty))) continue;
+        for (heldAssocParts(ctx, ty)) |p| if (p.ty == type_unresolved) {
+            try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "internal error: what an associated type in the fields of `{s}` stands for was not found", .{try formatType(ctx, ty)});
+            return;
+        };
     }
 }
 
@@ -9577,7 +9623,7 @@ pub inline fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.E
 
 fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
     const t = ctx.program_types;
-    const parts = t.assoc_parts.get(ty) orelse return .{};
+    const parts = t.assoc_parts.get(ty) orelse return .{ .parts = &unresolved_parts };
     if (std.mem.findScalar(TypeId, t.assoc_open.items, ty) != null) return .{};
     try t.assoc_open.append(ctx.allocator, ty);
     return .{ .parts = parts, .open = &t.assoc_open };
@@ -9587,8 +9633,11 @@ fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!As
 fn heldAssocParts(ctx: *const SemContext, ty: TypeId) []const AssocPart {
     const t = ctx.program_types;
     if (!t.any_assoc or !symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).contents.assoc) return &.{};
-    return t.assoc_parts.get(ty) orelse &.{};
+    return t.assoc_parts.get(ty) orelse &unresolved_parts;
 }
+
+/// What an instance whose associated types are not found holds: anything.
+const unresolved_parts = [1]AssocPart{.{ .ty = type_unresolved, .by_value = true, .drops = true, .reach = .all }};
 
 const AssocWalk = struct {
     parts: []const AssocPart = &.{},
@@ -9607,7 +9656,8 @@ const AssocWalk = struct {
 };
 
 /// What associated type `sym` of module `ctx` stands for where the type
-/// parameters `params` are `args`; null for one no instance recorded.
+/// parameters `params` are `args`; null for one no instance
+/// recorded, which may be anything.
 pub fn assocPartAt(ctx: *const SemContext, sym: SymbolId, params: []const SymbolId, args: []const TypeId) ?TypeId {
     const of = ctx.symbols.items[sym].assoc_of orelse return null;
     const base = if (std.mem.findScalar(SymbolId, params, of.base)) |i| (if (i < args.len) args[i] else return null) else assocPartAt(ctx, of.base, params, args) orelse return null;
@@ -9704,12 +9754,12 @@ const AssocFind = struct {
         const ctx = w.ctx;
         const pn = ctx.types.get(of.ty).parameterized_nominal;
         // One nested deeper is rejected where its instances are expanded.
-        if (!instanceNests(ctx, pn)) return;
+        if (!instanceNests(ctx, pn)) return w.add(&w.out, unresolved_parts[0]);
         const all = try withAssoc(ctx, paramRefs(ctx, pn.sym), pn.args);
         const subst: TypeSubst = .{ .params = all.params, .args = all.args };
         for (all.params, all.args) |p, arg| {
             const a = symbolAt(ctx, p).assoc_of orelse continue;
-            const base = subst.lookup(homeOf(ctx, p).ref(a.base)) orelse continue;
+            const base = subst.lookup(homeOf(ctx, p).ref(a.base)).?;
             try ctx.program_types.assoc_at.put(ctx.allocator, .{ .assoc = p, .base = base }, arg);
         }
         for (symbolAt(ctx, pn.sym).fields orelse &.{}) |*f| {
@@ -9721,7 +9771,7 @@ const AssocFind = struct {
         const ctx = w.ctx;
         switch (ctx.types.get(ty)) {
             .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
-                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse ctx.types.invalid_id, .by_value = by_value, .drops = drops, .reach = reach });
+                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse type_unresolved, .by_value = by_value, .drops = drops, .reach = reach });
             },
             .optional => |inner| try w.field(inner, subst, by_value, drops, reach),
             .fallible => |f| try w.field(f.ok, subst, by_value, drops, reach),
@@ -9758,6 +9808,10 @@ fn holdsIn(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool)
     }
     return switch (ctx.types.get(ty)) {
         .bool, .int, .float, .string_view, .static, .symbol, .ct_value, .ct_param, .slot => .{ .plain = true },
+        .stand_in => |s| switch (s) {
+            .plain => .{ .plain = true },
+            .unresolved => .{ .glue = true, .any_error = true },
+        },
         .string => .{ .glue = true },
         // An error of any set is owning in every program, whatever the
         // program's sets hold (Core §2, "A failure moves its error").
@@ -9932,6 +9986,7 @@ fn computeReach(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// to `into.owner` is added instead.
 fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edges: *std.ArrayList(ReachEdge), owner: SymbolId }) std.mem.Allocator.Error!Reach {
     const r: Reach = switch (ctx.types.get(ty)) {
+        .stand_in => |s| if (s == .unresolved) .all else .{},
         .slice => .{ .views = .{ .marked = true } },
         .read_view => |inner| (Reach{ .views = .{ .marked = true } }).with(try reachOf(ctx, inner, mask.within(Reach.string_only), into)),
         .write_view => |inner| (Reach{ .views = .{ .marked = true, .write = true } }).with(try reachOf(ctx, inner, mask.within(Reach.string_only), into)),
@@ -10008,7 +10063,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
 /// from, which were interned before it.
 fn typeStructure(ctx: *const SemContext, id: TypeId) TypeInfo {
     const ty = ctx.types.get(id);
-    var info: TypeInfo = .{ .instance = ty == .parameterized_nominal, .has_type_var = ty == .type_var or ty == .ct_param, .object = ty == .api_object, .poison = ty == .invalid or ty == .unknown };
+    var info: TypeInfo = .{ .instance = ty == .parameterized_nominal, .has_type_var = ty == .type_var or ty == .ct_param, .object = ty == .api_object, .poison = ty == .invalid or ty == .unknown or id == type_unresolved };
     var deepest: ?u8 = null;
     var highest: ?u8 = null;
     var it: TypeChildren = .{ .ty = ty };
@@ -10596,6 +10651,7 @@ pub const TypeChildren = struct {
 /// (`List[T]`, `T?`, `Bag[T]`), but no function, and not a compile-time
 /// value (`Simd[U8, n]`).
 pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
+    if (ty == type_unresolved) return true;
     if (!ctx.typeInfo(ty).has_type_var) return false;
     const t = ctx.types.get(ty);
     switch (t) {
@@ -10621,6 +10677,7 @@ pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
 /// field beside its `K`, `(K, ?String)`, `List[K]`, `K?`; not `?H[K]`,
 /// whose `K` is what it views).
 pub fn carriesUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
+    if (ty == type_unresolved) return true;
     if (!ctx.typeInfo(ty).has_type_var) return false;
     const t = ctx.types.get(ty);
     switch (t) {
@@ -10791,7 +10848,7 @@ fn minBytesOf(ctx: *SemContext, ty: TypeId, top: bool) std.mem.Allocator.Error!?
     if (slot.found_existing) return slot.value_ptr.*;
     slot.value_ptr.* = null;
     const bytes: ?u128 = switch (ctx.types.get(ty)) {
-        .invalid, .unknown, .type_var, .ct_param => null,
+        .invalid, .unknown, .stand_in, .type_var, .ct_param => null,
         .void, .noreturn, .none_literal => 0,
         .bool => 1,
         .symbol => 4,
@@ -11112,7 +11169,7 @@ pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
 }
 
 fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
-    if (ctx.types.get(ty) == .callable) return true;
+    if (ctx.types.get(ty) == .callable or ty == type_unresolved) return true;
     var parts: TypeChildren = .held(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (findCallable(ctx, part)) return true;
@@ -11354,6 +11411,7 @@ fn handleAt(ctx: *const SemContext, ty: TypeId, path: ?*const TypePath) bool {
     return switch (ctx.types.get(ty)) {
         // An API object's hidden value may hold one (Core §4).
         .shared, .weak, .api_object => true,
+        .stand_in => |s| s == .unresolved,
         .range, .callable => |inner| handleAt(ctx, inner, path),
         .nominal => fieldsHoldHandle(ctx, ty, path),
         else => blk: {
@@ -11946,6 +12004,7 @@ pub fn heldObjectOwned(ctx: *const SemContext, ty: TypeId, h: ObjectHeld) bool {
 }
 
 fn objectUnownedIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void)) std.mem.Allocator.Error!?TypeId {
+    if (ty == type_unresolved) return ty;
     if (objectHeld(ctx, ty)) |h| return if (heldObjectOwned(ctx, ty, h)) null else ty;
     if (apiObject(ctx, ty)) |o| return if (objectBounds(ctx, o).contains(.Owned)) null else ty;
     switch (ctx.types.get(ty)) {
@@ -12011,8 +12070,8 @@ pub fn objectMeets(ctx: *const SemContext, o: ApiObject, form: ObjectForm, api: 
 /// Parameters `params` at `args`, followed by each associated type made
 /// for one of them (`Symbol.assoc`) at what its argument gives it
 /// (`assocType`): an instance's checks reach `I.Item` as they reach `I`.
-/// One whose argument gives it nothing is left out, for the base's bound
-/// to report.
+/// One whose argument gives it nothing is `StandIn.unresolved`, for the
+/// base's bound to report; one whose argument follows an error is left out.
 pub fn withAssoc(ctx: *SemContext, params: []const SymbolRef, args: []const TypeId) std.mem.Allocator.Error!struct { params: []const SymbolRef, args: []const TypeId } {
     const any = for (params) |p| {
         if (p.sym != symbol_invalid and symbolAt(ctx, p).assoc.len > 0) break true;
@@ -12031,7 +12090,7 @@ pub fn withAssoc(ctx: *SemContext, params: []const SymbolRef, args: []const Type
         for (home.symbols.items[p.sym].assoc) |assoc| {
             const of = home.symbols.items[assoc].assoc_of.?;
             if (containsPoison(ctx, as.items[i])) continue;
-            const ty = (try assocType(ctx, as.items[i], of.api, of.name)) orelse continue;
+            const ty = (try assocType(ctx, as.items[i], of.api, of.name)) orelse type_unresolved;
             try ps.append(a, home.ref(assoc));
             try as.append(a, ty);
         }
@@ -12776,6 +12835,23 @@ pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.
     return if (found) |f| .{ .one = f } else .none;
 }
 
+/// `api` as type parameter `base`'s bounds reach it, where they do and it
+/// declares the associated type `name`. Two of its bounds may each declare
+/// one of that name (`M: Mk + Mj`): the program can't write `M.Item` then
+/// (`assocApiOf`), but a type it names holds one of them, `Q[M]` with
+/// `obj Q[M: Mk]` the one of `Mk`.
+fn assocApiBy(ctx: *const SemContext, base: SymbolId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?AssocApi {
+    const sym = ctx.symbols.items[base];
+    if (api == .iter) return if (boundApis(ctx, sym).contains(.Iter)) .iter else null;
+    var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
+    defer scratch.deinit();
+    for (sym.user_apis) |b| for (try apiClosure(ctx, scratch.allocator(), b)) |c| {
+        const here: AssocApi = .{ .user = .{ .api = c, .via = b } };
+        if (here.sameApi(api) and apiDeclaresAssoc(ctx, c, name)) return here;
+    };
+    return null;
+}
+
 /// The associated type `name` of type parameter `base` by `api`, one
 /// symbol however often it is named: an API's own (`Item` of `Self`), one
 /// imported with its base, or one made now.
@@ -12815,10 +12891,10 @@ pub fn assocParam(ctx: *SemContext, base: SymbolId, api: AssocApi, name: []const
 /// such API.
 pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?TypeId {
     switch (ctx.types.get(ty)) {
-        .type_var => |p| switch (try assocApiOf(homeOf(ctx, p), p.sym, name)) {
-            .one => |found| if (found.sameApi(api)) return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null }),
-            else => {},
+        .type_var => |p| if (try assocApiBy(homeOf(ctx, p), p.sym, api, name)) |found| {
+            return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null });
         },
+        .stand_in => return ty,
         else => {},
     }
     return switch (api) {
@@ -14617,7 +14693,7 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// through views, handles, optionals, elements, and type arguments. A
 /// declared type's fields are decided where they are declared.
 fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
-    if (ctx.types.get(ty) == .write_view) return true;
+    if (ctx.types.get(ty) == .write_view or ty == type_unresolved) return true;
     var parts: TypeChildren = .held(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
@@ -15685,6 +15761,7 @@ fn blockerIn(ctx: *const SemContext, ty: TypeId, how: Crossing, local: bool, wal
         // captures, which its type does not show.
         .function => null,
         .callable => here,
+        .stand_in => |s| if (s == .unresolved) here else null,
         // An API object's erased type may hold anything, what goes to no
         // task included (an owned closure, a set of tasks): it goes to a
         // task only by the bound its braces or API name, checked on the
@@ -15773,6 +15850,7 @@ fn frozenIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void))
         // An API object's hidden type may hold a Cell or a handle, so
         // whether it freezes is not known (docs/design/apis.md, Stage 4).
         .api_object => here,
+        .stand_in => |s| if (s == .unresolved) here else null,
         // A generic parameter is decided in each instance: a declaration
         // freezing one requires it (`Requirement.frozen`), and a generic
         // type's fields stand for its arguments, decided above.
@@ -15857,6 +15935,7 @@ pub fn holdsTask(ctx: *const SemContext, ty: TypeId) bool {
 
 fn taskIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void)) bool {
     switch (ctx.types.get(ty)) {
+        .stand_in => |s| return s == .unresolved,
         .range => |inner| return taskIn(ctx, inner, seen),
         .results => |parts| for (parts) |part| {
             if (taskIn(ctx, part, seen)) return true;
@@ -15910,7 +15989,7 @@ fn instanceBlock(ctx: *const SemContext, ty: TypeId, pn: ParamNominal, how: Cros
         // A parameter's associated type is what the argument gives it.
         const at: InstancePart = .{ .ty = ty, .param = r.param, .how = r.reach.how, .local = local };
         const i = std.mem.findScalar(SymbolId, params, r.param) orelse {
-            const part = assocPartAt(decl.ctx, r.param, params, pn.args) orelse continue;
+            const part = assocPartAt(decl.ctx, r.param, params, pn.args) orelse type_unresolved;
             // One the walk is inside may hold this instance again.
             for (walk.inside.items) |x| {
                 if (std.meta.eql(x, at)) break;
@@ -17152,6 +17231,7 @@ fn unprintedIn(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator, find: e
                 if (item.top) if (vars) |v| if (ctx.owns(param) and std.mem.findScalar(SymbolId, v.out.items, param.sym) == null) try v.out.append(v.a, param.sym);
                 continue;
             },
+            .stand_in => |s| if (s == .unresolved) return item.ty else continue,
             .slice => |sl| {
                 if (find == .bytes and c.types.get(sl.elem) == .int and c.types.get(sl.elem).int.bits == 8 and !c.types.get(sl.elem).int.signed) return item.ty;
                 try todo.append(a, .{ .ctx = c, .ty = sl.elem, .top = item.top });
@@ -17234,6 +17314,7 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
         // An API object's value may have a `drop` body, which may read
         // its loans (docs/design/apis.md, Stage 4).
         .api_object => .yes,
+        .stand_in => |s| if (s == .unresolved) .yes else .no,
         .parameterized_nominal => |pn| blk: {
             // A task's drop waits for its call, which uses the loans the
             // task keeps (CORE sentence 6).
@@ -18305,6 +18386,7 @@ const TypePrinter = struct {
         return switch (ty) {
             .invalid => "invalid",
             .unknown => "unknown",
+            .stand_in => "an unknown type",
             .void => "Void",
             .bool => "Bool",
             .string_view => "?String",
@@ -20936,6 +21018,44 @@ test "TypeStore: many distinct types stay distinct" {
     for (ids) |id| {
         try std.testing.expectEqual(id, try store.intern(a, .{ .optional = prev }));
         prev = id;
+    }
+}
+
+test "StandIn.unresolved: each question about what a type holds is answered the safe way" {
+    const a = std.testing.allocator;
+    var ctx = try check(a, "", .{ .nil = {} }, .{});
+    defer ctx.deinit();
+    const u = type_unresolved;
+    try std.testing.expect(ctx.types.get(u).stand_in == .unresolved);
+    for ([_]TypeId{ u, try ctx.intern(.{ .optional = u }), try ctx.intern(.{ .array = .{ .elem = u, .len = try ctx.intern(.{ .ct_value = .{ .int = 2 } }) } }) }) |ty| {
+        try std.testing.expectEqual(Answer.yes, moves(&ctx, ty));
+        try std.testing.expectEqual(Answer.no, copies(&ctx, ty));
+        try std.testing.expect(cloneable(&ctx, ty) == .no);
+        try std.testing.expect(!try isPlain(&ctx, ty));
+        try std.testing.expect(!try printable(&ctx, ty));
+        try std.testing.expectEqual(Answer.yes, dropRunsBody(&ctx, ty));
+        try std.testing.expect(argDropRunsBody(&ctx, ty));
+        try std.testing.expect(typeHasDropGlue(&ctx, ty));
+        try std.testing.expect(isUnique(&ctx, ty));
+        try std.testing.expect(holdsAnyError(&ctx, ty));
+        try std.testing.expect(holdsCellByValue(&ctx, ty));
+        try std.testing.expect(mayHoldView(&ctx, ty));
+        try std.testing.expect(holdsMarkedView(&ctx, ty));
+        try std.testing.expect(holdsWriteView(&ctx, ty));
+        try std.testing.expect(nestsWriteView(&ctx, ty));
+        try std.testing.expect(!holdsNoLoanButText(&ctx, ty));
+        try std.testing.expect(holdsUnownedParam(&ctx, ty));
+        try std.testing.expect(carriesUnownedParam(&ctx, ty));
+        try std.testing.expect(holdsCallable(&ctx, ty));
+        try std.testing.expect(holdsHandle(&ctx, ty));
+        try std.testing.expect(holdsTask(&ctx, ty));
+        try std.testing.expect(try objectUnowned(&ctx, ty) != null);
+        try std.testing.expect(try frozenBlocker(&ctx, ty) != null);
+        for ([_]Crossing{ .moves, .shares }) |how| for ([_]bool{ false, true }) |local| {
+            var walk: Walk = .{};
+            defer walk.deinit(ctx.allocator);
+            try std.testing.expect(walk.run(&ctx, ty, how, local) != null);
+        };
     }
 }
 

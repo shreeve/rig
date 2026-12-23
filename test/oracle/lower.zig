@@ -6217,7 +6217,7 @@ const Lowerer = struct {
             .user => |u| {
                 for (self.ctx.conformances.items) |c| {
                     if (c.ty != base or !(c.api.eql(u.api) or c.api.eql(u.via))) continue;
-                    for (c.assoc) |b| if (std.mem.eql(u8, b.name, of.name)) {
+                    for (c.assoc) |b| if (b.api.eql(u.api) and std.mem.eql(u8, b.name, of.name)) {
                         return .{ .ty = b.ty, .views_base = try reach.owns(self.ctx, base, b.ty) };
                     };
                 }

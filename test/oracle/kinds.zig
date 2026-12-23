@@ -492,6 +492,7 @@ const Scan = struct {
             .fallible => |inner| try self.walk(ctx, inner.ok, depth + 1, in_generic),
             // Several results are held together, as an object's fields.
             .results => |parts| for (parts) |part| try self.walk(ctx, part, depth + 1, in_generic),
+            .stand_in => |s| if (s == .unresolved) return self.mark("an associated type that was not found"),
             .slice => |s| {
                 const saved = self.under_view;
                 self.under_view = true;
@@ -599,7 +600,7 @@ const Scan = struct {
     fn assocOf(self: *Scan, ctx: *const SemContext, of: sema.SymbolRef, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
         const home = sema.homeOf(ctx, p);
         for (home.symbols.items[p.sym].assoc) |x| {
-            const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse continue;
+            const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse return self.mark("an associated type that was not found");
             const saved = self.under_view;
             if (!try self.ownsVar(ctx, of, home.ref(x))) self.under_view = true;
             defer self.under_view = saved;

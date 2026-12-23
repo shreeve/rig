@@ -1345,6 +1345,12 @@ later pass reads. It runs these steps in order:
    `frozenIn`, `unprintedIn`, `deepCloneable`) goes through them
    (`assocParts`) beside the type arguments, so a value holds what its
    fields hold at its instance.
+   An associated type is its base, the API that declares it, and its name:
+   two of `M`'s bounds may each give it an `Item`, and `Q[M]` with `obj
+   Q[M: Mk]` holds the one of `Mk` (`assocApiBy`). One that can't be found
+   is `StandIn.unresolved`, a type that holds everything: each walk
+   answers for it the safe way. It follows an error, or `reportUnresolved`
+   makes it one, in every build.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
