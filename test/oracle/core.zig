@@ -326,6 +326,10 @@ pub const Func = struct {
     /// A copy no bound allows (SPEC "Generic bodies"), which rejects the
     /// function where no other rule does.
     uncopied: ?Finding = null,
+    /// Why no accept can be given: a form read here as the nearest one the
+    /// core has. The rest of the function is checked all the same, and a
+    /// finding in it rejects the function.
+    unsure: ?[]const u8 = null,
     /// What a `from` clause says the result views (Core s7), a bit per
     /// parameter in `params`' order; null when the function writes none.
     from: ?u64 = null,
