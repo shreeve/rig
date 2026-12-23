@@ -7356,9 +7356,9 @@ pub const Parser = struct {
         const callee = ir.Call.callee(old);
         const args = ir.Call.args(old);
         const recv = args[0];
-        const at: @TypeOf(self.span(callee)) = .{ .start = self.span(callee).start, .end = self.span(recv).end };
         const name = ir.Member.name(calleeMember(callee));
-        var method = try self.base.newNode(.member, &.{ recv, name }, at);
+        // At the text written, `List.push`, by which an error names it.
+        var method = try self.base.newNode(.member, &.{ recv, name }, self.span(calleeMember(callee)));
         // `List.read[U32, .little](b, 0)`.
         if (isBracketList(callee)) {
             const list = callee.items();
