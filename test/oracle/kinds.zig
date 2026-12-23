@@ -511,9 +511,25 @@ const Scan = struct {
                     if (!self.read_only) self.task = true;
                 }
                 for (pn.args) |arg| try self.walk(ctx, arg, depth + 1, in_generic);
+                // A field of an associated type (`it: J.Item`) holds what
+                // that type is at the instance.
+                if (sema.symbolAt(ctx, pn.sym).contents.assoc) for (sema.paramRefs(ctx, pn.sym), 0..) |p, i| {
+                    if (i < pn.args.len) try self.assocOf(ctx, p, pn.args[i], depth, in_generic);
+                };
                 if (pn.sym != ctx.builtins.list and pn.sym != ctx.builtins.box) try self.fields(sema.homeOf(ctx, pn.sym), pn.sym.sym, depth, true);
             },
             else => {},
+        }
+    }
+
+    /// The associated types of type parameter `p`, and of those, where `p`
+    /// is `base`.
+    fn assocOf(self: *Scan, ctx: *const SemContext, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
+        const home = sema.homeOf(ctx, p);
+        for (home.symbols.items[p.sym].assoc) |x| {
+            const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse continue;
+            try self.walk(ctx, ty, depth + 1, in_generic);
+            try self.assocOf(ctx, home.ref(x), ty, depth, in_generic);
         }
     }
 
@@ -612,9 +628,20 @@ pub const Reach = struct {
         ctx: *const SemContext,
         outer: ?*const Subst,
 
-        fn lookup(self: *const Subst, sym: sema.SymbolRef) ?struct { ctx: *const SemContext, ty: TypeId } {
+        const Bound = struct { ctx: *const SemContext, ty: TypeId };
+
+        fn lookup(self: *const Subst, sym: sema.SymbolRef) ?Bound {
             for (self.params, 0..) |p, i| if (p == sym and i < self.args.len) return .{ .ctx = self.ctx, .ty = self.args[i] };
-            return null;
+            // An associated type is the one its base's type gives.
+            const home = sema.homeOf(self.ctx, sym);
+            const of = home.symbols.items[sym.sym].assoc_of orelse return null;
+            var base = self.lookup(home.ref(of.base)) orelse return null;
+            var outer = self.outer;
+            while (outer) |o| : (outer = o.outer) switch (base.ctx.types.get(base.ty)) {
+                .type_var => |v| base = o.lookup(v) orelse return null,
+                else => break,
+            };
+            return .{ .ctx = base.ctx, .ty = self.ctx.program_types.assoc_at.get(.{ .assoc = home.ref(sym.sym), .base = base.ty }) orelse return null };
         }
     };
 

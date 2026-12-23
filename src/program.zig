@@ -87,6 +87,22 @@ pub const Table = struct {
 pub const Types = struct {
     store: sema.TypeStore,
     info: std.ArrayList(sema.TypeInfo) = .empty,
+    /// How many types of `info` have their ownership facts
+    /// (`SemContext.syncTypeInfo`): working out what an associated type
+    /// stands for may intern types while a type's facts are worked out.
+    facts_done: usize = 0,
+    syncing: bool = false,
+    /// Whether the fields of any generic type hold an associated type
+    /// (`Contents.assoc`); none does in most programs.
+    any_assoc: bool = false,
+    /// What the associated types in a generic instance's fields stand for
+    /// (`sema.recordAssocParts`), kept in `keys`.
+    assoc_parts: sema.AssocParts = .empty,
+    /// What an associated type stands for where its base is a type.
+    assoc_at: sema.AssocAt = .empty,
+    /// The instances a walk of what types hold is inside, whose associated
+    /// types' values hold them again (`sema.assocParts`).
+    assoc_open: std.ArrayList(sema.TypeId) = .empty,
     /// The types every store starts with, before any module interns one.
     primitives: TypeId,
     /// The facts of every type in the store are final: a module has
@@ -118,6 +134,9 @@ pub const Types = struct {
         }
         t.store.deinit(a);
         t.info.deinit(a);
+        t.assoc_parts.deinit(a);
+        t.assoc_at.deinit(a);
+        t.assoc_open.deinit(a);
         t.keys.deinit();
     }
 };
