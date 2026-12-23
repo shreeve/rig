@@ -20,11 +20,12 @@ the `rig` to check with).
 
 ## Unreleased (0.7.10)
 
-> **Safety release.** 0.7.10 closes eight memory-safety holes. A view could be
+> **Safety release.** 0.7.10 closes nine memory-safety holes. A view could be
 > used after the value it views was changed, moved, or dropped: an optional
 > view of a value made in the same statement (since 0.7.5), a value read
 > through a view while a later part of the same expression changes it, and
-> what a method added to a `List`, a `Cell`, or a number gives back. In
+> what a method added to a `List`, a `Cell`, or a number gives back. An array
+> chosen by `if` or `??` was read after its index had changed or freed it. In
 > generic code, a type with a field of an associated type could be taken to
 > hold nothing, and such a field could store a write view. A `drop` body could
 > read what was gone. Most are in every release, 0.3.0 through 0.7.9

@@ -37,7 +37,7 @@ previous agents' private notes: what was decided is in this repository.
   merge of its release commit, on which every release gate ran
   (`tools/release-gates`). `v0.7.9` to `v0.7.5` are the merges of their
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
-- **0.7.10 holds** ([CHANGELOG](CHANGELOG.md)): eight memory-safety holes
+- **0.7.10 holds** ([CHANGELOG](CHANGELOG.md)): nine memory-safety holes
   closed ([advisory](docs/advisories/2026-12-23-views-of-gone-values.md), in seven
   parts), one of them new in 0.7.5; a call that could mean an API's method or
   the type's own is an error; `List.sum(xs)` reaches every method; a `for`

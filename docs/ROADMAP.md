@@ -39,9 +39,9 @@ change, so that a program migrates once for each:
   ([advisory](advisories/2026-12-23-generic-and-called.md),
   [release notes](releases/v0.7.9.md)).
 - **0.7.10, safety, and what a call and a loop mean: done** (owner,
-  2026-12-23). Eight memory-safety holes closed; the
+  2026-12-23). Nine memory-safety holes closed; the
   [advisory](advisories/2026-12-23-views-of-gone-values.md) has seven
-  parts, since two of them share one. A call that could mean two methods is an
+  parts, two of which cover two holes each. A call that could mean two methods is an
   error, a type's name reaches every method Rig gives the type, a `for` names
   its variable, and a `$plain` that a generic body cannot answer is an error
   ([release notes](releases/v0.7.10.md)).

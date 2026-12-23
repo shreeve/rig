@@ -76,6 +76,13 @@ later part that changes, moves or replaces the very value viewed. The same with
 it is right. 0.7.10 rejects these: "cannot change `z` while a read view of it is
 still in use".
 
+How wide this is: we generated 18,025 programs written to hit this fault, 1,750
+of which were not valid programs. 0.7.9 accepts 2,132 that must be rejected.
+Built with a sanitizer and run, 1,028 of them read freed memory, 462 print a
+changed value, 2 stop, and 640 print the right value in that run. These are
+shapes made to provoke the fault, not a rate for ordinary code. 0.7.10 rejects
+all 2,132, and no other program of these that 0.7.9 accepts.
+
 One form needs no view. An array chosen by `if` or `??` and indexed at once is
 plain data, which must be copied before the index runs; the program that was
 built read it after the index instead:
