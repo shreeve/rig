@@ -610,8 +610,9 @@ pub const Checker = struct {
     /// The same context, through which the instance check of a function
     /// value's type (`PlainRequirement.callable`) makes the type at the
     /// instance's arguments, and the module's compile-time body's LIR is
-    /// freed once walked (`lowered.dropConstants`); nothing else is
-    /// written through it.
+    /// freed once walked (`lowered.dropConstants`); and emit is told each
+    /// view of a younger name (`noteOlderView`). Nothing else is written
+    /// through it.
     interner: *sema.SemContext,
     diagnostics: std.ArrayList(Diagnostic) = .empty,
 

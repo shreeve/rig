@@ -308,7 +308,12 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
                 const same = !x.temp_value and scopeOf(self, l.root) == scopeOf(self, @intCast(i));
                 // A local with nothing to drop keeps its storage to its
                 // scope's end; a temporary's slot ends with its drop.
-                if (!glue and same and !try generic.dropFrees(self, x.ty.?)) continue;
+                if (!glue and same and !try generic.dropFrees(self, x.ty.?)) {
+                    // Emit declares both in one Zig block, which
+                    // `Emitter.checkOlderViews` holds it to.
+                    if (h.sym) |older| if (x.sym) |younger| try self.interner.noteOlderView(older, younger);
+                    continue;
+                }
                 if (x.temp_value and h.temp_value) {
                     try notes.reportTempOutlived(self, l, @intCast(i));
                     continue;
