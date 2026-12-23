@@ -425,6 +425,15 @@ pub const Facts = struct {
     pub fn typePlainBits(f: Facts, ty: TypeId) []const PlainArg {
         return f.c().type_plain_bits.get(ty) orelse &.{};
     }
+    /// The type parameters of generic body `root`, where some instance may
+    /// break a rule (`SemContext.asked_bodies`); null for any other body.
+    pub fn askedParams(f: Facts, root: Sexp) ?[]const SymbolId {
+        return f.c().asking.get(sema.decisionKeyOf(root) orelse return null);
+    }
+    /// The instances the module asked of such bodies.
+    pub fn askedBodies(f: Facts) *const @FieldType(SemContext, "asked_bodies") {
+        return &f.c().asked_bodies;
+    }
     /// What `$plain` of `ty` gives where the module tests it
     /// (`sema.recordPlainFacts`).
     pub fn plainTestBit(f: Facts, ty: TypeId) ?PlainBit {

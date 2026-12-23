@@ -23,6 +23,7 @@ const transfer = @import("transfer.zig");
 const rules = @import("rules.zig");
 const exits = @import("exits.zig");
 const generic = @import("generic.zig");
+const again = @import("again.zig");
 const types = @import("types.zig");
 const notes = @import("notes.zig");
 const lowered = @import("lowered.zig");
@@ -159,9 +160,14 @@ pub const Loan = struct {
     /// view sees (Core sentence 7). So it is never reported as leaving
     /// its scope or the function.
     deref: bool = false,
+    /// In a second walk (`Checker.asks`): held by a part
+    /// of its holder that is no type parameter's value, a key or an
+    /// element of a type that holds none, so that no `drop` body of one
+    /// reads it (`generic.apartStore`). False says only that it may be.
+    apart: bool = false,
 
     pub fn sameAs(a: Loan, b: Loan) bool {
-        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
+        return a.apart == b.apart and a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
     }
 };
 
@@ -217,6 +223,8 @@ pub const Var = struct {
     ref: Ref = .none,
     fixed: bool = false,
     closure: bool = false,
+    /// The literal a closure's binding names.
+    lambda: Sexp = .nil,
     /// A closure whose environment's drop may run a `drop` body
     /// (`sema.dropRunsBody`): dropping it at scope exit may read what it
     /// captured.
@@ -652,7 +660,7 @@ pub const Checker = struct {
     /// one of its write arguments (`genericStoreIn`): the value's type,
     /// where the call is, and that argument's own loans, which are the
     /// path, not something stored.
-    held_store: ?struct { callable: TypeId, pos: u32, own: []const Loan } = null,
+    held_store: ?struct { callable: TypeId, pos: u32, own: []const Loan, asked: bool } = null,
     /// The match arm being bound: its read arm's hidden var
     /// (`Var.arm_of`), made when a binding first needs it; its subject,
     /// as written; and the owner's name that subject could take instead
@@ -823,6 +831,12 @@ pub const Checker = struct {
     /// The associated types the calls of the module-level function being
     /// walked give values of (`noteItems`), each walked again so.
     items_seen: std.ArrayList(SymbolId) = .empty,
+    /// The facts a generic body's second walk asks (`again.zig`); null in a
+    /// first.
+    asks: ?*again.Asks = null,
+    /// A requirement an instance does not meet has been reported: the second
+    /// walks, which mostly find the same mistake again, report nothing more.
+    instance_said: bool = false,
 
     // -------------------------------------------------------------------------
     // The checker: its life, and the module it checks
@@ -902,8 +916,11 @@ pub const Checker = struct {
 
     pub fn check(self: *Checker, sexp: Sexp) Error!void {
         try transfer.walkDecl(self, sexp);
+        const found = self.errors_found;
         try generic.checkReaches(self);
         try generic.checkDefaults(self);
+        self.instance_said = self.errors_found != found;
+        if (!self.instance_said) try again.checkReaches(self);
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);

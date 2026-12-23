@@ -1943,9 +1943,20 @@ pub fn instantiate(self: *Checker, gref: SymbolRef, args: []const TypeId, pos: u
         // the body makes this one, which meets its bounds by the body's
         // (as `resolve` checks a spelled one).
         if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
-        try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
+        _ = try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos);
     }
     return ty;
+}
+
+/// Record the instance `ty` of a generic type a constructor makes from the
+/// type expected of it (`Wrap(v: 3)` passed to a generic function), which a
+/// check taken back may alone have spelled.
+fn noteMade(self: *Checker, gref: SymbolRef, ty: TypeId, pos: u32) Error!void {
+    if (!sema.containsTypeVar(self.ctx, ty)) {
+        if (try self.ctx.addInstance(ty, pos)) try sema.checkInstanceStacked(self.ctx, ty, pos);
+    } else if (try self.ctx.addUse(ty, StdFormCheck.bodyRef(self), pos)) {
+        if (sema.symbolAt(self.ctx, gref).type_params != null) _ = try sema.checkBounds(self.ctx, sema.paramRefs(self.ctx, gref), self.ctx.types.get(ty).parameterized_nominal.args, pos, .{ .type = ty });
+    }
 }
 
 /// `module.function(args)` or `module.Type(fields)`.
@@ -4300,6 +4311,7 @@ pub fn contextualCall(self: *Checker, e: Sexp, expected: TypeId, target: TypeId)
     } else {
         const r = self.ctx.ref(id);
         const foreign: ?Checker.ForeignFields = if (self.ctx.owns(r)) null else .{ .ctx = self.ctx.foreign_semas.get(r.module_id).?, .module_id = r.module_id };
+        try noteMade(self, r, target, callee.src.pos);
         // `Map(capacity: n)` where a `Map[K, V]` is expected: written
         // through the maker its type has.
         if (try CallCheck.genericMaker(self, e, r, ir.Call.args(e), callee.src.pos)) |_| return target;
@@ -4345,6 +4357,7 @@ pub fn checkDotConstructor(self: *Checker, e: Sexp, target: TypeId) Error!TypeId
         .parameterized_nominal => |pn| .{ .params = sema.paramRefs(self.ctx, pn.sym), .args = pn.args },
         else => TypeSubst.empty,
     };
+    if (!subst.isEmpty()) try noteMade(self, self.ctx.types.get(target).parameterized_nominal.sym, target, self.startOf(callee));
     return CallCheck.construct(self, decl.?.sym, args, self.startOf(callee), subst, foreign);
 }
 

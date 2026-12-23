@@ -284,6 +284,9 @@ pub const Options = struct {
     /// lowering does not cover (`Lowerer.uncovered`) are lowered all the
     /// same, since emit never reads this lowering.
     checked: bool = false,
+    /// Lower only the body this declares, and its closures, for the ownership
+    /// checker's second walk of it (`ownership/again.zig`).
+    only: ?Sexp = null,
 };
 
 /// Lower module `tree`, which sema checked, into `ctx.lowered`: first
@@ -440,6 +443,7 @@ pub fn lowerModule(gpa: std.mem.Allocator, ctx: *SemContext, tree: Sexp, opts: O
     try l.coercibleNodes();
     for (m.owners, 0..) |o, i| {
         if (o.root.isKind(.lambda)) continue;
+        if (opts.only) |r| if (sema.decisionKeyOf(o.root).? != sema.decisionKeyOf(r).?) continue;
         // The module's compile-time body goes in an arena of its own,
         // freed once the checker has walked it (`dropConstants`), unless
         // a closure in it was lowered with it.

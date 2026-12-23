@@ -4347,6 +4347,36 @@ argument whose result views self or an argument, held as a `T` the
 body holds, is refused by typecheck (`checkMethodCall`), beside one
 that keeps an argument's view.
 
+**A second walk, at each instance.** The walks above leave open what
+only an instance can say, and each such question is a `sema.Fact`:
+whether what a type parameter stands for can hold a view (`holds`),
+runs a `drop` body that reads one (`reads`), or is freed when dropped
+(`frees`); whether one type can own what another views (`owns`);
+which side of an `if $plain(T)` is compiled (`compiled`, `other`); and
+whether an iterator's item views the iterator itself (`itself`).
+`ownership/again.zig` asks and answers them. After a body's walk finds
+no error, `record` walks it once more with every fact true. A fact that
+is true only adds loans, reads and code, so a body that walk accepts
+keeps its rules at every instance, and nothing is recorded. One it
+rejects is recorded (`PlainRequirement.again`), and each concrete
+instance walks it with that instance's own facts (`failureAt`), once
+for each set of answers. An instance whose walk finds an error is
+refused, and the error says the line in the body. The instances of
+types and functions are asked in `checkInstance`, an API's defaults and
+an addition's methods where the program reaches them (`checkReaches`).
+formal/LambdaRig/Generics.lean proves the rule for a small language and
+lists what the compiler must meet. Until the older checks of instances
+go, they stand beside this one, and once one has refused, the second
+walks say nothing more (`Checker.instance_said`).
+
+No body may be compiled at an instance that was not asked. `intern` is
+the one place every type passes, and `completeInstances` adds to
+`instantiation_sites` any instance the module's expressions have that no
+check recorded. And the build stops at a miss: a body that some instance
+may break a rule of names itself in its Zig (`rig.asked`), each module
+lists the instances it asked of it (`SemContext.asked_bodies`), and an
+instance in no list is a compile error that says the compiler has a bug.
+
 A value of an associated type (`S.Item`) is judged per instance too.
 A module-level function whose calls give one (`noteItems`) is walked
 again for each such associated type, as at an instance whose `S.Item`

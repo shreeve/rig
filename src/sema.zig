@@ -2924,7 +2924,7 @@ pub const JumpDest = struct {
 /// answer can no longer change.
 pub const TypeMemo = struct {
     /// `runsDropBody` of a type, with nothing yet looked into.
-    drop_body: FastMap(TypeId, bool) = .empty,
+    drop_body: FastMap(TypeId, Answer) = .empty,
     /// `printable` of a type.
     printable: FastMap(TypeId, bool) = .empty,
     /// Whether what a type's values hold no longer changes: set once its
@@ -4282,7 +4282,7 @@ pub fn liveAt(ctx: *const SemContext, module_id: u32, pos: u32, params: []const 
 
 /// `paramPlain` from what `recordInstancePlain` recorded; true where it
 /// recorded nothing.
-fn plainKnown(ctx: *const SemContext, param: SymbolRef, params: []const SymbolRef, args: []const TypeId) bool {
+pub fn plainKnown(ctx: *const SemContext, param: SymbolRef, params: []const SymbolRef, args: []const TypeId) bool {
     const subst: TypeSubst = .{ .params = params, .args = args };
     if (subst.lookup(param)) |arg| return ctx.plain_answers.get(arg) orelse true;
     const of = symbolAt(ctx, param).assoc_of orelse return true;
@@ -4461,8 +4461,69 @@ pub const PlainRequirement = struct {
     /// each call of the method, where self's type gives the
     /// arguments, not at each instance of the type.
     method: ?u32 = null,
+    /// Not a copy: a generic body that breaks a rule at some instance, walked
+    /// again at each (`ownership/again.zig`).
+    again: ?*BodyAgain = null,
     /// The module whose source `pos` is in; 0 for this one.
     module_id: u32 = 0,
+};
+
+/// What only an instance of a generic body can say (`ownership/again.zig`).
+/// Each symbol is a type parameter or an associated type of the body's module.
+pub const Fact = union(enum) {
+    /// What it stands for can hold a view.
+    holds: SymbolId,
+    /// It has a `drop` body that may read a view it holds.
+    reads: SymbolId,
+    /// It is freed when it is dropped.
+    frees: SymbolId,
+    /// It is plain data, so code only a `$plain` of it guards is compiled.
+    compiled: SymbolId,
+    /// It is not plain data, so the `else` of a `$plain` of it is compiled.
+    other: SymbolId,
+    /// The item type of an iterator whose `next` gives a view of the iterator
+    /// itself, not only of what it views (`assocViewsBase`).
+    itself: SymbolId,
+    /// A `holder` can own what a `view` views (`viewReach`).
+    owns: struct { holder: TypeId, view: TypeId },
+};
+
+pub const FactAnswer = struct { fact: Fact, yes: bool };
+
+/// A body's error at an instance, and its notes.
+pub const BodyFailure = struct {
+    pos: u32,
+    message: []const u8,
+    notes: []const Note = &.{},
+
+    pub const Note = struct { pos: u32, message: []const u8 };
+};
+
+/// A generic body some instance may break a rule of (`BodyAgain`), by its
+/// module and position.
+pub const BodyAt = struct { module: u32, pos: u32 };
+
+/// A generic body its instances walk again (`PlainRequirement.again`), or
+/// one no instance breaks but by what it requires of its parameters
+/// (`accepted`), which each is asked.
+pub const BodyAgain = struct {
+    root: Sexp,
+    name: Sexp,
+    tparams: Sexp,
+    params: Sexp,
+    returns: Sexp,
+    body: Sexp,
+    /// The type or API that declares it, and its declaration's position.
+    owner: ?SymbolId,
+    method: ?u32,
+    /// The type parameters an instance binds: its own, then its type's.
+    tvars: []const SymbolId = &.{},
+    /// Whether it breaks no rule with every fact true.
+    accepted: bool = false,
+    /// Its walks so far, each by the facts it asked.
+    walks: std.ArrayList(PastWalk) = .empty,
+
+    pub const PastWalk = struct { asked: []const FactAnswer, failure: ?BodyFailure };
 };
 
 /// Where a generic body keeps a value of a type parameter that no loan
@@ -4957,6 +5018,15 @@ pub const SemContext = struct {
     /// checker rejects such an instance of a body that holds a value of
     /// it past a change of its base (`PlainRequirement.item`).
     item_views: FastMap(ItemView, TypeId) = .empty,
+    /// The instances this module asked of each generic body that some
+    /// instance may break a rule of: what the body's type parameters
+    /// (`BodyAgain.tvars`) are at each. Its Zig lists them
+    /// (`emit.emitAsked`), and such a body stops the build at an instance no
+    /// module asked (`rig.asked`).
+    asked_bodies: std.AutoArrayHashMapUnmanaged(BodyAt, std.ArrayList([]const TypeId)) = .empty,
+    /// This module's such bodies (`decisionKeyOf` of each), and their type
+    /// parameters.
+    asking: FastMap(u64, []const SymbolId) = .empty,
     /// The method calls generic bodies make on type parameters.
     generic_methods: std.ArrayList(GenericMethodCall) = .empty,
     /// The module's bodies lowered (`src/lower.zig`), after the
@@ -5248,6 +5318,8 @@ pub const SemContext = struct {
         self.generic_uses_guard.deinit(self.allocator);
         self.generic_fn_uses_guard.deinit(self.allocator);
         self.item_views.deinit(self.allocator);
+        self.asked_bodies.deinit(self.allocator);
+        self.asking.deinit(self.allocator);
         self.generic_methods.deinit(self.allocator);
         if (self.lowered) |*m| m.deinit();
         self.used.deinit(self.allocator);
@@ -7286,30 +7358,31 @@ pub const SemContext = struct {
     /// Add `ty`, an instance spelled with type parameters, to
     /// `generic_uses`, made at `site` in the body of method `in` (null for
     /// any other place); one already there, made in the same place or in
-    /// every instance, is not added again.
-    pub fn addUse(self: *SemContext, ty: TypeId, in: ?FnRef, site: u32) !void {
+    /// every instance, is not added again. Whether it was new.
+    pub fn addUse(self: *SemContext, ty: TypeId, in: ?FnRef, site: u32) !bool {
         return self.addUseGuarded(ty, in, site, try plainGuardAt(self, site));
     }
 
     /// `addUse` of a use made under `guard` (`generic_uses_guard`); one
     /// already recorded keeps only what both narrow.
-    pub fn addUseGuarded(self: *SemContext, ty: TypeId, in: ?FnRef, site: u32, guard: ?[]const SymbolId) !void {
+    pub fn addUseGuarded(self: *SemContext, ty: TypeId, in: ?FnRef, site: u32, guard: ?[]const SymbolId) !bool {
         for (self.generic_uses.items, self.generic_uses_in.items, 0..) |u, at, i| {
             if (u != ty) continue;
             const old = at orelse {
                 try self.meetGuard(.generic_uses_guard, i, guard);
-                return;
+                return false;
             };
             const new = in orelse continue;
             if (old.module == new.module and old.pos == new.pos) {
                 try self.meetGuard(.generic_uses_guard, i, guard);
-                return;
+                return false;
             }
         }
         try self.addGeneric(.uses, ty);
         try self.add(.generic_uses_in, in);
         try self.add(.generic_uses_at, site);
         try self.add(.generic_uses_guard, guard);
+        return true;
     }
 
     /// Add `entry` to `list`, indexed by the type and integer parameters
@@ -7932,6 +8005,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try typecheck.checkDeclaredApis(&ctx);
     try computePlainBits(&ctx);
     try expandInstantiations(&ctx);
+    if (try completeInstances(&ctx, tree)) try expandInstantiations(&ctx);
     try recordInstancePlain(&ctx);
     try typecheck.checkGenericInstantiations(&ctx);
     ctx.seal(.check);
@@ -8137,6 +8211,37 @@ fn namedInTree(ctx: *const SemContext, node: Sexp, read: *const std.bit_set.Dyna
         };
     }
     for (node.items()) |child| namedInTree(ctx, child, read, named);
+}
+
+/// Add each instance of a generic type a program declares that the module's
+/// expressions have and neither a check nor an expansion recorded. `intern`
+/// is the one place every type passes, so the instances each generic body is
+/// checked at (`instantiation_sites`) are complete whatever way a type was
+/// inferred. Whether any was missing.
+fn completeInstances(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!bool {
+    var missing: FastMap(TypeId, void) = .empty;
+    defer missing.deinit(ctx.allocator);
+    for (ctx.interned.items) |ty| {
+        const pn = switch (ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => continue,
+        };
+        if (ctx.typeInfo(ty).has_type_var or ctx.instantiation_sites.contains(ty)) continue;
+        const sym = symbolAt(ctx, pn.sym);
+        if (sym.decl_pos == builtin_decl_pos or sym.type_params == null or containsPoison(ctx, ty)) continue;
+        try missing.put(ctx.allocator, ty, {});
+    }
+    const known = ctx.instantiation_sites.count();
+    if (missing.count() > 0) try instancesIn(ctx, tree, &missing);
+    return ctx.instantiation_sites.count() > known;
+}
+
+/// Record each of `missing` an expression under `node` has.
+fn instancesIn(ctx: *SemContext, node: Sexp, missing: *const FastMap(TypeId, void)) std.mem.Allocator.Error!void {
+    if (ctx.typeOf(node)) |ty| if (missing.contains(ty)) {
+        _ = try ctx.addInstance(ty, ctx.startOf(node));
+    };
+    if (node == .list) for (node.items()) |child| try instancesIn(ctx, child, missing);
 }
 
 /// Add the instances a program reaches through generic bodies: when
@@ -11543,7 +11648,7 @@ pub fn withAssoc(ctx: *SemContext, params: []const SymbolRef, args: []const Type
 /// itself (Core sentence 7). Recorded for each instance as
 /// `SemContext.item_views`, which the ownership checker reads where a
 /// generic body holds such a value past a change of its base.
-fn assocViewsBase(ctx: *SemContext, params: []const SymbolRef, args: []const TypeId, base: SymbolRef, assoc: AssocOf, item: TypeId) std.mem.Allocator.Error!?TypeId {
+pub fn assocViewsBase(ctx: *SemContext, params: []const SymbolRef, args: []const TypeId, base: SymbolRef, assoc: AssocOf, item: TypeId) std.mem.Allocator.Error!?TypeId {
     const i = std.mem.findScalar(SymbolRef, params, base) orelse return null;
     if (i >= args.len) return null;
     const base_ty = args[i];
@@ -12285,7 +12390,7 @@ pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) 
 
 /// An associated type whose base `subst` replaces is what the base's
 /// replacement gives it (`assocType`); null for any other symbol.
-fn assocSubst(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Allocator.Error!?TypeId {
+pub fn assocSubst(ctx: *SemContext, sym: SymbolRef, subst: TypeSubst) std.mem.Allocator.Error!?TypeId {
     const of = symbolAt(ctx, sym).assoc_of orelse return null;
     const base = homeOf(ctx, sym).ref(of.base);
     const arg = subst.lookup(base) orelse try assocSubst(ctx, base, subst) orelse return null;
@@ -16510,13 +16615,41 @@ pub const Answer = enum { no, yes, depends };
 /// optional, array, box's or counted handle's contents), never one a weak
 /// handle or a view reaches. A `drop` body may read what the value views;
 /// any other drop only releases memory, which uses no view (Core sentence
-/// 6). `depends` for a value holding a type parameter, whose instances
-/// answer for themselves; a type declared in another module answers by
-/// whether it has drop glue.
+/// 6). `depends` for a value whose drop reaches one of a type parameter
+/// (`droppedTypeVars`), by value or in heap memory it owns (a `T`,
+/// `List[T]`, `^T`, `*T`): its instances answer for themselves. So it
+/// asks more than `TypeInfo.holds_type_var`, which is by value alone. A
+/// type declared in another module answers by whether it has drop glue.
 pub fn dropRunsBody(ctx: *const SemContext, ty: TypeId) Answer {
-    if (dropBodyOf(ctx, ty)) return .yes;
-    const info = ctx.holds(ty);
-    return if (info.holds_type_var or info.poison) .depends else .no;
+    const a = dropBodyOf(ctx, ty);
+    return if (a == .no and ctx.holds(ty).poison) .depends else a;
+}
+
+/// `dropRunsBody` of a type parameter's argument, which another module's
+/// type answers by what it holds too: whether an instance is refused.
+pub fn argDropRunsBody(ctx: *const SemContext, ty: TypeId) bool {
+    return ctx.holds(ty).poison or runsDropBody(ctx, ty, null, true) != .no;
+}
+
+/// The type parameters whose values dropping a `ty` drops, appended to
+/// `out`: those that make `dropRunsBody` say `depends`. None is reached
+/// through a view or a weak handle.
+pub fn droppedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    switch (ctx.types.get(ty)) {
+        .type_var => |sym| if (ctx.owns(sym) and std.mem.findScalar(SymbolId, out.items, sym.sym) == null) try out.append(a, sym.sym),
+        .shared, .optional => |inner| try droppedTypeVars(ctx, inner, out, a),
+        .fallible => |f| try droppedTypeVars(ctx, f.ok, out, a),
+        .array => |arr| try droppedTypeVars(ctx, arr.elem, out, a),
+        .results => |parts| for (parts) |part| try droppedTypeVars(ctx, part, out, a),
+        .parameterized_nominal => |pn| {
+            for (pn.args) |arg| try droppedTypeVars(ctx, arg, out, a);
+            var it = try assocParts(ctx, ty);
+            defer it.close();
+            while (it.next()) |p| try droppedTypeVars(ctx, p.ty, out, a);
+        },
+        else => {},
+    }
 }
 
 /// Whether `print` can write a value of `ty`: unless it writes a `[]U8`
@@ -16624,10 +16757,10 @@ fn unprintedIn(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator, find: e
 
 /// `runsDropBody` of `ty`, worked out once declarations are resolved
 /// (`TypeMemo`).
-fn dropBodyOf(ctx: *const SemContext, ty: TypeId) bool {
-    if (!ctx.contents_ready) return runsDropBody(ctx, ty, null);
+fn dropBodyOf(ctx: *const SemContext, ty: TypeId) Answer {
+    if (!ctx.contents_ready) return runsDropBody(ctx, ty, null, false);
     if (ctx.type_memo.drop_body.get(ty)) |b| return b;
-    const b = runsDropBody(ctx, ty, null);
+    const b = runsDropBody(ctx, ty, null, false);
     ctx.type_memo.drop_body.put(ctx.allocator, ty, b) catch std.debug.panic("out of memory", .{});
     return b;
 }
@@ -16635,49 +16768,65 @@ fn dropBodyOf(ctx: *const SemContext, ty: TypeId) bool {
 /// The declared types a walk is inside, nearest first.
 const SymPath = struct { sym: SymbolId, up: ?*const SymPath };
 
+/// The answer for a value holding both: one that surely runs a body does.
+fn eitherRuns(a: Answer, b: Answer) Answer {
+    if (a == .yes or b == .yes) return .yes;
+    return if (a == .depends or b == .depends) .depends else .no;
+}
+
 /// `path` holds the declared types being looked into: a cycle adds nothing.
-fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath) bool {
+/// `exact` looks into a type of another module too.
+fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact: bool) Answer {
     return switch (ctx.types.get(ty)) {
-        .shared, .optional => |i| runsDropBody(ctx, i, path),
-        .fallible => |i| runsDropBody(ctx, i.ok, path),
-        .array => |a| runsDropBody(ctx, a.elem, path),
-        .nominal => |r| if (ctx.owns(r)) fieldsRunDropBody(ctx, r.sym, path) else typeHasDropGlue(ctx, ty),
+        .shared, .optional => |i| runsDropBody(ctx, i, path, exact),
+        .fallible => |i| runsDropBody(ctx, i.ok, path, exact),
+        .array => |a| runsDropBody(ctx, a.elem, path, exact),
+        .results => |parts| blk: {
+            var out: Answer = .no;
+            for (parts) |part| out = eitherRuns(out, runsDropBody(ctx, part, path, exact));
+            break :blk out;
+        },
+        // In a generic type's own fields (`path`), each parameter is the
+        // instance's argument, which is asked beside them.
+        .type_var => if (path == null) .depends else .no,
+        .nominal => |r| if (exact or ctx.owns(r)) fieldsRunDropBody(homeOf(ctx, r), r.sym, path, exact) else if (typeHasDropGlue(ctx, ty)) .yes else .no,
         // An API object's value may have a `drop` body, which may read
         // its loans (docs/design/apis.md, Stage 4).
-        .api_object => true,
+        .api_object => .yes,
         .parameterized_nominal => |pn| blk: {
             // A task's drop waits for its call, which uses the loans the
             // task keeps (CORE sentence 6).
-            if (pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks) break :blk true;
+            if (pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks) break :blk .yes;
             // A hash table's drop (`__rig_drop` in src/ordered.zig and
             // src/unordered.zig) drops each entry's value and key and
             // frees its memory, as a List's drops its elements; it
             // hashes and compares nothing, so it runs a body only where
             // a key or value does.
-            for (pn.args) |a| if (runsDropBody(ctx, a, path)) break :blk true;
+            var out: Answer = .no;
+            for (pn.args) |a| out = eitherRuns(out, runsDropBody(ctx, a, path, exact));
             var it = assocParts(ctx, ty) catch std.debug.panic("out of memory", .{});
             defer it.close();
-            while (it.next()) |p| if (runsDropBody(ctx, p.ty, path)) break :blk true;
-            break :blk fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path);
+            while (it.next()) |p| out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
+            if (out == .yes) break :blk .yes;
+            break :blk eitherRuns(out, fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path, exact));
         },
-        else => false,
+        else => .no,
     };
 }
 
-fn fieldsRunDropBody(ctx: *const SemContext, sid: SymbolId, path: ?*const SymPath) bool {
+fn fieldsRunDropBody(ctx: *const SemContext, sid: SymbolId, path: ?*const SymPath, exact: bool) Answer {
     var at = path;
-    while (at) |p| : (at = p.up) if (p.sym == sid) return false;
+    while (at) |p| : (at = p.up) if (p.sym == sid) return .no;
     const node: SymPath = .{ .sym = sid, .up = path };
     const inner = &node;
-    const fields = ctx.symbols.items[sid].fields orelse return false;
-    for (fields) |f| if (f.is_drop_method) return true;
+    const fields = ctx.symbols.items[sid].fields orelse return .no;
+    for (fields) |f| if (f.is_drop_method) return .yes;
+    var out: Answer = .no;
     for (fields) |f| {
-        if (f.is_method) continue;
-        if (f.is_variant) {
-            for (f.payload orelse &.{}) |pf| if (runsDropBody(ctx, pf.ty, inner)) return true;
-        } else if (runsDropBody(ctx, f.ty, inner)) return true;
+        for (dataFields(&f)) |d| out = eitherRuns(out, runsDropBody(ctx, d.ty, inner, exact));
+        if (out == .yes) break;
     }
-    return false;
+    return out;
 }
 
 /// Whether `ty` is unique: declared `unique`, or a `Cell`, or holds one
@@ -20532,7 +20681,7 @@ test "trail: a rollback takes back what each list a check adds to took since the
     const generic: FnInstance = .{ .name = "f", .params = refs, .args = &.{open}, .own = 1 };
 
     // One use stands before the mark, whose guard the check narrows.
-    try ctx.addUseGuarded(open, null, 0, &.{param});
+    _ = try ctx.addUseGuarded(open, null, 0, &.{param});
     var lens: [n_lists]usize = undefined;
     inline for (0..n_lists) |i| lens[i] = listLen(ctx, @fromBackingInt(@intCast(i)));
     const indexed = ctx.paramEntries(.uses, param).len;
@@ -20545,8 +20694,8 @@ test "trail: a rollback takes back what each list a check adds to took since the
         try std.testing.expect(try ctx.recordFnInstance(inst, 0, null));
         try std.testing.expect(try ctx.recordFnInstanceGuarded(generic, 0, null, null));
         try std.testing.expect(!try ctx.recordFnInstanceGuarded(generic, 0, null, null));
-        try ctx.addUseGuarded(open, null, 0, null);
-        try ctx.addUseGuarded(try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.dupeIds(&.{open}) } }), null, 0, null);
+        _ = try ctx.addUseGuarded(open, null, 0, null);
+        _ = try ctx.addUseGuarded(try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.dupeIds(&.{open}) } }), null, 0, null);
         try ctx.add(.generic_requirements, .{ .param = param, .req = .not_error, .pos = 0, .op = "!" });
         try std.testing.expectEqual(null, ctx.generic_uses_guard.items[ctx.generic_uses_guard.items.len - 2]);
         try std.testing.expectEqual(indexed + 1, ctx.paramEntries(.uses, param).len);
