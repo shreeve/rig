@@ -3767,7 +3767,10 @@ requirements, made in the body of a method of a generic type, an
 addition, or an API's default on the parameters its reach binds, are
 the method's (`GenericRequirement.body`), not its type's. They are
 checked at each `sema.BodyReach`: a call (`Checker.noteMethodTarget`),
-a call through a bound (`implInstance`), or an erasure to an object,
+a call through a bound (`implInstance`), a call or a loop's call of
+`next` on an `I` bounded by `Iter`, which a type provides by declaring
+it, so no witness names it (`BodyReach.own`, found when `I` is known),
+or an erasure to an object,
 whose table holds every method of its API (`reachMembers`, once
 conformances are known). A reach over a body's parameters is expanded
 with that body's instances (`expandReaches`), one in a method's body
