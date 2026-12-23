@@ -2182,3 +2182,195 @@ fail "generic again a table keyed by a view, of values whose drop body reads one
     print(keep(Guard(s: ?v)))
     u = String("zeta eta theta iota kappa lambda")
     print(useit(Guard(s: ?v), !u))
+
+test "generic again views alone", '''
+  1
+  drop a
+  1
+  drop b
+  held
+  drop c
+  1
+  drop d
+  1
+  drop e
+  1
+  drop own
+'''
+  # A generic object that only views its `T`, declared before it: its own drop
+  # reaches no `T`, whatever `drop` body `T` has.
+  obj K
+    v: ?String = ""
+
+    drop(!@)
+      print("drop", @v)
+
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj RK: Src
+    s: String = "own"
+
+    fun make(?@) -> K from @
+      K(v: ?@s)
+
+  obj Views[T]
+    vs: List[?T]
+
+  obj Outer[T]
+    o: List[Views[T]]
+
+  obj Node[T]
+    v: (?T)? = none
+    next: (^Node[T])? = none
+
+  obj Two[A, B]
+    a: List[A]
+    b: List[?B]
+
+  obj P[X, Y]
+    v: List[?X]
+    next: (^Q[Y, X])? = none
+
+  obj Q[X, Y]
+    o: List[X]
+    next: (^P[Y, X])? = none
+
+  obj Of[M: Src]
+    vs: List[?M.Item]
+
+  sub views[T](t: T)
+    h = Views[T](vs: List())
+    x = <t
+    !h.vs.push(?x)
+    print(h.vs.len)
+
+  sub outer[T](t: T)
+    h = Outer[T](o: List())
+    x = <t
+    w = Views[T](vs: List())
+    !w.vs.push(?x)
+    !h.o.push(<w)
+    print(h.o.len)
+
+  sub node[T](t: T)
+    h = Node[T]()
+    x = <t
+    h.next = ^Node(v: ?x)
+    print("held")
+
+  sub two[T](t: T)
+    h = Two[Int, T](a: List(), b: List())
+    x = <t
+    !h.b.push(?x)
+    print(h.b.len)
+
+  sub swapped[T](t: T)
+    h = P[T, Int](v: List())
+    x = <t
+    !h.v.push(?x)
+    print(h.v.len)
+
+  sub item[M: Src](m: ?M)
+    h = Of[M](vs: List())
+    x = m.make()
+    !h.vs.push(?x)
+    print(h.vs.len)
+
+  sub main()
+    views(K(v: "a"))
+    outer(K(v: "b"))
+    node(K(v: "c"))
+    two(K(v: "d"))
+    swapped(K(v: "e"))
+    item(?RK())
+
+fail "generic again views and owned", "`go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 6
+  # One that also owns a `T`, by value or in heap memory, drops it, and
+  # that `T` may hold the younger one's view.
+  obj K
+    v: ?String = ""
+
+    drop(!@)
+      print("drop", @v)
+
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj RK: Src
+    s: String = "own"
+
+    fun make(?@) -> K from @
+      K(v: ?@s)
+
+  obj Both[T]
+    vs: List[?T]
+    own: List[T]
+
+  obj Outer[T]
+    o: List[Both[T]]
+
+  obj Node[T]
+    v: (?T)? = none
+    own: T? = none
+    next: (^Node[T])? = none
+
+  obj Two[A, B]
+    a: *List[A]
+    b: List[?B]
+
+  obj P[X, Y]
+    v: List[?X]
+    next: (^Q[Y, X])? = none
+
+  obj Q[X, Y]
+    o: List[Y]
+    next: (^P[Y, X])? = none
+
+  obj Of[M: Src]
+    vs: List[?M.Item]
+    own: List[M.Item]
+
+  sub go[T](t: T)
+    h = Both[T](vs: List(), own: List())
+    x = <t
+    !h.vs.push(?x)
+
+  sub outer[T](t: T)
+    h = Outer[T](o: List())
+    x = <t
+    w = Both[T](vs: List(), own: List())
+    !w.vs.push(?x)
+    !h.o.push(<w)
+
+  sub node[T](t: T)
+    h = Node[T]()
+    x = <t
+    h.next = ^Node(v: ?x)
+
+  sub two[T](t: T)
+    h = Two[T, T](a: *List(), b: List())
+    x = <t
+    !h.b.push(?x)
+
+  sub swapped[T](t: T)
+    h = P[T, Int](v: List())
+    x = <t
+    !h.v.push(?x)
+
+  sub item[M: Src](m: ?M)
+    h = Of[M](vs: List(), own: List())
+    x = m.make()
+    !h.vs.push(?x)
+
+  sub main()
+    go(K(v: "a"))
+    outer(K(v: "b"))
+    node(K(v: "c"))
+    two(K(v: "d"))
+    swapped(K(v: "e"))
+    item(?RK())
