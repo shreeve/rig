@@ -17,7 +17,7 @@
 
 const std = @import("std");
 
-const version = "0.7.8";
+const version = "0.7.9";
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});

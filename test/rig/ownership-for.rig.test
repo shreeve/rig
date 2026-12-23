@@ -1769,3 +1769,186 @@ test "D12 the `?` offered for a result that views a `for`'s element", "3"
   for b in balls
     best = ?b.hit()
   print(best.n)
+
+test "for _ drops each element it takes", release: true, '''
+  drop 1
+  turn
+  drop 2
+  turn
+  --- an index
+  drop 1
+  0
+  drop 2
+  1
+  --- no name at all
+  drop 1
+  turn
+  drop 2
+  turn
+  --- an array made here, and one taken
+  drop 6
+  turn
+  drop 7
+  turn
+  drop 8
+  turn
+  --- a generic body
+  drop 1
+  turn
+  drop 2
+  turn
+  --- optionals, one of them none
+  drop 5
+  turn
+  turn
+  --- Lists, handles, boxes, text, a plain element
+  drop 2
+  drop 1
+  turn
+  drop 8
+  turn
+  drop 9
+  turn
+  turn
+  turn
+  end
+'''
+  # `for _ in <v` names no element, and the loop has taken it: its `drop`
+  # body runs and its memory is freed, as `_ = <e` does it. The run checks
+  # for leaks.
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun list() -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: 1))
+    !v.push(D(n: 2))
+    v
+
+  sub drain[T](v: List[T])
+    for _ in <v
+      print("turn")
+
+  v = list()
+  for _ in <v
+    print("turn")
+  print("--- an index")
+  w = list()
+  for i, _ in <w
+    print(i)
+  print("--- no name at all")
+  bare = list()
+  for <bare
+    print("turn")
+  print("--- an array made here, and one taken")
+  for _ in [D(n: 6), D(n: 7)]
+    print("turn")
+  a = [D(n: 8)]
+  for _ in <a
+    print("turn")
+  print("--- a generic body")
+  drain(list())
+  print("--- optionals, one of them none")
+  o: List[D?] = List()
+  !o.push(D(n: 5))
+  !o.push(none)
+  for _ in <o
+    print("turn")
+  print("--- Lists, handles, boxes, text, a plain element")
+  ls: List[List[D]] = List()
+  !ls.push(list())
+  for _ in <ls
+    print("turn")
+  s: List[*D] = List()
+  !s.push(*D(n: 8))
+  for _ in <s
+    print("turn")
+  b: List[^D] = List()
+  !b.push(^D(n: 9))
+  for _ in <b
+    print("turn")
+  t: List[String] = List()
+  !t.push(String("some text long enough to need memory of its own"))
+  for _ in <t
+    print("turn")
+  p: List[Int] = List()
+  !p.push(3)
+  for _ in <p
+    print("turn")
+  print("end")
+
+test "for _ drops each element once at every exit", release: true, '''
+  drop 1
+  drop 2
+  break
+  drop 1
+  drop 2
+  continue
+  drop 1
+  drop 2
+  return 0
+  drop 1
+  drop 2
+  failed
+  drop 1
+  drop 1
+  drop 2
+  drop 2
+  drop 1
+  drop 2
+  nested
+  empty
+'''
+  # `break`, `return`, and a failure leave the rest behind: they are
+  # dropped with the List, each once.
+
+  error Oops
+    now
+
+  obj D
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun list() -> List[D]
+    v: List[D] = List()
+    !v.push(D(n: 1))
+    !v.push(D(n: 2))
+    v
+
+  fun back() -> Int
+    v = list()
+    for i, _ in <v
+      return i
+    9
+
+  sub fails(v: List[D])!
+    for _ in <v
+      return Oops.now
+
+  v = list()
+  for _ in <v
+    break
+  print("break")
+  w = list()
+  for _ in <w
+    continue
+  print("continue")
+  print("return", back())
+  fails(list()) catch |_|
+    print("failed")
+  o = list()
+  for _ in <o
+    q = list()
+    for _ in <q
+      break
+  print("nested")
+  none_: List[D] = List()
+  for _ in <none_
+    print("never")
+  print("empty")

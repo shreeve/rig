@@ -107,7 +107,14 @@ pub fn checkDeferredReach(self: *Checker, id: VarId, pos: u32) Error!void {
         for (self.flows.items[reach.items[k]].loans) |l| {
             if (l.ext or std.mem.findScalar(VarId, reach.items, l.root) != null) continue;
             if (dropped.has(l.root)) {
-                try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer` and dropped before it runs", .{ self.vars.items[l.root].name, self.vars.items[id].name, self.vars.items[l.root].name });
+                const x = self.vars.items[l.root];
+                // A name with nothing to drop still has its value, but
+                // deferred code reads no name declared after it. A
+                // temporary has no declaration to move.
+                const plain = x.kind != .hidden and x.ty != null and !sema.typeHasDropGlue(self.sema, x.ty.?) and !try generic.dropFrees(self, x.ty.?);
+                if (plain) {
+                    try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer`: declare `{s}` before it", .{ x.name, self.vars.items[id].name, x.name, x.name });
+                } else try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer` and dropped before it runs", .{ x.name, self.vars.items[id].name, x.name });
                 try notes.noteLoan(self, l);
                 return;
             }
@@ -242,14 +249,15 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
             // a tail it returns moves out, like a bare return; an
             // operand it passes through does not. `m?` copies out
             // the value inside `m`, which only matters when that
-            // value owns or holds a write view.
+            // value owns or holds a write view; the tails of a
+            // branching `m` it returns move out as without the `?`.
             .made, .branches => {
                 const ty = types.exprType(self, expr);
                 var parts = sema.valueParts(expr);
                 while (parts.next()) |p| switch (p.via) {
                     .tail => try checkNoImplicitCopy(self, p.node, sink, top_return),
                     .operand, .result => try checkNoImplicitCopy(self, p.node, sink, false),
-                    .unwrapped => if (types.owningKind(self, ty) != null or types.carriesWriteView(self, ty)) try checkNoImplicitCopy(self, p.node, sink, false),
+                    .unwrapped => if (types.owningKind(self, ty) != null or types.carriesWriteView(self, ty)) try checkNoImplicitCopy(self, p.node, sink, top_return and sema.yieldsThroughParts(p.node)),
                 };
             },
             .view, .jump, .none => {},

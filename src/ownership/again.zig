@@ -314,13 +314,20 @@ fn outcome(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyA
     return null;
 }
 
+/// What the type parameters of `body`, a generic body of `home`, are at the
+/// instance `subst`; null where it leaves one open.
+fn argsAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAgain, subst: sema.TypeSubst) Error!?[]const sema.TypeId {
+    const args = try self.interner.arena.allocator().alloc(sema.TypeId, body.tvars.len);
+    for (body.tvars, args) |s, *t| t.* = try generic.standsFor(self, home, s, subst) orelse return null;
+    return args;
+}
+
 /// Record that this module asked the instance `subst` of `body`
 /// (`SemContext.asked_bodies`).
 fn noteAsked(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAgain, subst: sema.TypeSubst) Error!void {
     if (home.asking.get(sema.decisionKeyOf(body.root).?) == null) return;
     const ctx = self.interner;
-    const args = try ctx.arena.allocator().alloc(sema.TypeId, body.tvars.len);
-    for (body.tvars, args) |s, *t| t.* = try generic.standsFor(self, home, s, subst) orelse return;
+    const args = try argsAt(self, home, body, subst) orelse return;
     const gop = try ctx.asked_bodies.getOrPut(ctx.allocator, .{ .module = home.module_id, .pos = home.startOf(body.root) });
     if (!gop.found_existing) gop.value_ptr.* = .empty;
     for (gop.value_ptr.items) |x| if (std.mem.eql(sema.TypeId, x, args)) return;
@@ -333,6 +340,12 @@ fn noteAsked(self: *Checker, home: *const sema.SemContext, body: *const sema.Bod
 pub fn failureAt(self: *Checker, home: *const sema.SemContext, body: *sema.BodyAgain, subst: sema.TypeSubst) Error!?Refusal {
     const ctx = self.sema;
     for (subst.args) |t| if (ctx.typeInfo(t).has_type_var or sema.containsPoison(ctx, t)) return null;
+    // Asked with one of them open, whose facts would all be true, the body
+    // would break a rule that no instance of it breaks: the instance of a
+    // method with parameters of its own asks it, not where the method is
+    // reached or its API's method called.
+    const args = try argsAt(self, home, body, subst) orelse return null;
+    if (self_check) _ = try sema.checkedBefore(ctx, try self.asked_key.ofBody(ctx, home.module_id, home.startOf(body.root), args));
     if (body.accepted and !self_check) {
         try noteAsked(self, home, body, subst);
         return null;
@@ -445,4 +458,48 @@ pub fn checkReaches(self: *Checker) Error!void {
 pub fn noteFailure(self: *Checker, module_id: u32, f: sema.BodyFailure) Error!void {
     try notes.noteIn(self, module_id, f.pos, "here", .{});
     for (f.notes) |n| try notes.noteIn(self, module_id, n.pos, "{s}", .{n.message});
+}
+
+/// A self-checking build stops where the program makes an instance, or
+/// reaches a method, whose body no module asked there. A call's instance of
+/// an API's method is one of no body: the implementation's is.
+pub fn assertAsked(self: *Checker) Error!void {
+    const ctx = self.sema;
+    if (self.errors_found > 0 or ctx.hasErrors() or ctx.failed_elsewhere) return;
+    for (ctx.fn_instances.items) |f| try assertAskedOf(self, f.inst.params, f.inst.subst(), f.inst.body, true);
+    for (ctx.repeat_instances.items) |inst| try assertAskedOf(self, inst.params, inst.subst(), inst.body, true);
+    for (ctx.body_reaches.items) |r| try assertAskedOf(self, r.params, .{ .params = r.params, .args = r.args }, r.fun, false);
+    for (ctx.instantiation_sites.keys()) |ty| switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| {
+            const params = sema.paramRefs(ctx, pn.sym);
+            if (params.len == pn.args.len) try assertAskedOf(self, params, .{ .params = params, .args = pn.args }, null, false);
+        },
+        else => {},
+    };
+}
+
+/// Each body recorded in the modules of `params` that `subst` is an instance
+/// of was asked there: the body `fun`, all of whose parameters an instance
+/// that `binds` them gives; or, for null, each on one of `params` that no
+/// reach asks and whose parameters are all given.
+fn assertAskedOf(self: *Checker, params: []const sema.SymbolRef, subst: sema.TypeSubst, fun: ?sema.FnRef, binds: bool) Error!void {
+    const ctx = self.sema;
+    for (subst.args) |t| if (ctx.typeInfo(t).has_type_var or sema.containsPoison(ctx, t)) return;
+    if (params.len == 0) return;
+    const home = if (fun) |f| (if (f.module == ctx.module_id) ctx else ctx.foreign_semas.get(f.module) orelse return) else sema.homeOf(ctx, params[params.len - 1]);
+    for (if (home == ctx) self.plain_reqs.items else home.plainReqs()) |r| {
+        const body = r.again orelse continue;
+        if (r.module_id != 0 and r.module_id != home.module_id) continue;
+        if (fun) |f| {
+            if (body.name != .src or body.name.src.pos != f.pos) continue;
+        } else if (r.method != null or for (params) |p| {
+            if (p == home.ref(r.param)) break false;
+        } else true) continue;
+        const args = try argsAt(self, home, body, subst) orelse {
+            if (fun != null and binds) std.debug.panic("{s}: internal error: an instance of the generic method at {d} leaves a parameter of its body open", .{ ctx.name, home.startOf(body.root) });
+            continue;
+        };
+        if (ctx.program_types.checked.contains(try self.asked_key.ofBody(ctx, home.module_id, home.startOf(body.root), args))) continue;
+        std.debug.panic("{s}: internal error: the program makes an instance of the generic body at {d} of `{s}` that the ownership check was not asked about", .{ ctx.name, home.startOf(body.root), home.name });
+    }
 }

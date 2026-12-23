@@ -135,6 +135,16 @@ pub fn hasRegion(self: *const Checker, id: state.VarId) bool {
     return std.mem.findScalar(state.VarId, b.made, id) != null;
 }
 
+/// The code of the region that declares the slot of the temporary checker
+/// var `id` was made for, whose end drops it; null where no region does
+/// (`hasRegion`).
+pub fn slotScope(self: *const Checker, id: state.VarId) ?Sexp {
+    const b = self.lir_body orelse return null;
+    const lv: lir.VarId = @intCast(std.mem.findScalar(state.VarId, b.made, id) orelse return null);
+    for (b.f.regions.items) |reg| if (std.mem.findScalar(lir.VarId, reg.decls.items, lv) != null) return reg.node;
+    return null;
+}
+
 /// The checker vars made since var `mark` for the hidden vars region `r`
 /// declares, newest first, that are still held: those a call holds
 /// (`call`), or a statement's. Leaving `r` ends them, so none is made
