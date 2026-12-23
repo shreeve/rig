@@ -9717,7 +9717,10 @@ pub inline fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.E
 
 fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
     const t = ctx.program_types;
-    const parts = t.assoc_parts.get(ty) orelse return .{ .parts = &unresolved_parts };
+    const parts = t.assoc_parts.get(ty) orelse {
+        if (self_check and !ctx.contents_ready and !ctx.hasErrors()) std.debug.panic("what a `{s}` holds is asked before it is known", .{formatTypeIn(ctx, ctx.allocator, ty) catch "?"});
+        return .{ .parts = &unresolved_parts };
+    };
     if (std.mem.findScalar(TypeId, t.assoc_open.items, ty) != null) return .{};
     try t.assoc_open.append(ctx.allocator, ty);
     return .{ .parts = parts, .open = &t.assoc_open };
@@ -10720,6 +10723,21 @@ pub const TypeChildren = struct {
         return .{ .ty = ctx.types.get(ty), .held_only = true, .assoc = assocParts(ctx, ty) catch std.debug.panic("out of memory", .{}) };
     }
 
+    /// `held`, for a rule asked where a declaration writes `ty`, before what
+    /// types hold is known (`contents_ready`): then the types it is written
+    /// with, for a type of this module and of another alike. What the
+    /// associated types in its fields stand for is not known then, so it is
+    /// never answered for: each instance decides it
+    /// (`generics.misplacedArgs`), and so does each binding's type.
+    fn heldOrWritten(ctx: *const SemContext, ty: TypeId) TypeChildren {
+        return if (ctx.contents_ready) .held(ctx, ty) else .written(ctx, ty);
+    }
+
+    /// The types `ty` is written with that a value of it may hold.
+    fn written(ctx: *const SemContext, ty: TypeId) TypeChildren {
+        return .{ .ty = ctx.types.get(ty), .held_only = true };
+    }
+
     pub fn close(self: *TypeChildren) void {
         self.assoc.close();
     }
@@ -11278,7 +11296,7 @@ pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
 
 fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .callable or ty == type_unresolved) return true;
-    var parts: TypeChildren = .held(ctx, ty);
+    var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (findCallable(ctx, part)) return true;
     return false;
@@ -14860,7 +14878,8 @@ pub fn unsizedAt(ctx: *const SemContext, ty: TypeId, home: Home) bool {
 /// `(!T)!` stand only in a signature or a binding, and `!T` inside an
 /// optional; never in a field, an element, a type argument, or behind a
 /// view or a handle. Decided by the type's structure alone, so a type
-/// is rejected where it is written, before what types hold is known.
+/// is rejected where it is written, before what types hold is known;
+/// once it is, by what an associated type in its fields stands for too.
 pub fn writeViewMisplaced(ctx: *const SemContext, ty: TypeId, home: Home) bool {
     if (!nestsWriteView(ctx, ty)) return false;
     return switch (home) {
@@ -14884,7 +14903,7 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// declared type's fields are decided where they are declared.
 fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .write_view or ty == type_unresolved) return true;
-    var parts: TypeChildren = .held(ctx, ty);
+    var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
     return false;
@@ -17998,8 +18017,7 @@ pub fn setParamAsValue(ctx: *const SemContext, ty: TypeId) ?SymbolId {
             return setParamAsValue(ctx, f.returns);
         },
         else => {
-            var parts: TypeChildren = .held(ctx, ty);
-            defer parts.close();
+            var parts: TypeChildren = .written(ctx, ty);
             while (parts.next()) |part| if (setParamAsValue(ctx, part)) |sym| return sym;
         },
     }
@@ -18028,8 +18046,7 @@ pub fn setParamUnviewed(ctx: *const SemContext, ty: TypeId) ?SymbolId {
             if (setParamUnviewed(ctx, part)) |sym| break sym;
         } else null,
         else => blk: {
-            var parts: TypeChildren = .held(ctx, ty);
-            defer parts.close();
+            var parts: TypeChildren = .written(ctx, ty);
             while (parts.next()) |part| if (setParamUnviewed(ctx, part)) |sym| break :blk sym;
             break :blk null;
         },
