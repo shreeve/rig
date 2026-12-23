@@ -887,7 +887,15 @@ fail "generic asked a freeze of an API's `Self`, at an addition", "30:9: `List[K
     f.all()
     print(t.len)
 
-fail "generic asked a bound through an API: an implementation's `U.Item`", "45:9: `P.go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+# The method's header is refused first here, wherever it bounds `U.Item`
+# otherwise than its API (types-apis, "apis own bounds on an associated
+# type"), so no program reaches the call's own check of such a bound
+# (`silent` in src/check/generics.zig) before it is refused. That check has
+# no test of its own: at 3939de3e9, which has it and not the header rule,
+# it refuses the call in each of these four ("`P.go[Q]` cannot use
+# `U.Item = String`").
+
+fail "generic asked a bound through an API: an implementation's `U.Item`", "30:7: `P.go` bounds `U.Item` by `Copy`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters", errors: 1
   api Source
     type Item
 
@@ -939,7 +947,7 @@ fail "generic asked a bound through an API: an implementation's `U.Item`", "45:9
     !l.push(String("a long text for the heap, ", 3))
     l
 
-fail "generic asked a bound through an API, at a known argument", "40:5: `P.go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+fail "generic asked a bound through an API, at a known argument", "30:7: `P.go` bounds `U.Item` by `Copy`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters", errors: 1
   api Source
     type Item
 
@@ -991,7 +999,7 @@ fail "generic asked a bound through an API, at a known argument", "40:5: `P.go[Q
     !l.push(String("a long text for the heap, ", 3))
     l
 
-fail "generic asked a bound through an API: of `Iter`", "29:9: `P.go[Q]` cannot use `I.Item = String`: `String` cannot be copied", errors: 1
+fail "generic asked a bound through an API: of `Iter`", "13:7: `P.go` bounds `I.Item` by `Copy + Print`, but `Go` declares `go[I: Iter](?@, u: !I) -> Int`; a method meets its API with the same compile-time parameters", errors: 1
   api Go
     fun go[I: Iter](?@, u: !I) -> Int
 
@@ -1022,7 +1030,7 @@ fail "generic asked a bound through an API: of `Iter`", "29:9: `P.go[Q]` cannot 
     q = Q(xs: <l)
     print(run(?p, !q))
 
-fail "generic asked a bound through an API: of an addition", "45:9: `List[Int].go[Q]` cannot use `U.Item = String`: `String` cannot be copied", errors: 1
+fail "generic asked a bound through an API: of an addition", "28:7: `List[T].go` bounds `U.Item` by `Copy + Print`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters", errors: 1
   api Source
     type Item
 
