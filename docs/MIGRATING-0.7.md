@@ -729,6 +729,18 @@ sub main()
 1
 ```
 
+Inside `raw` too, a view of C data is only a call's argument or self, where
+the call keeps no view of it and gives none back: `inc(!optind)` is accepted.
+A view in a name, in a value, returned, or given to a task is an error now.
+Copy the value and view the copy; to change C's value, do it in `raw`, with
+`optind += 1` or `swap`:
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| `v = ?optind` | `v = optind` |
+| `!xs.push(?optind)` | `n = optind`, then `!xs.push(?n)` |
+| `fun index() -> !I32` that returns `!optind` | `sub set_index(n: I32)` that does `_ = swap(!optind, n)` in `raw` |
+
 ## What a temporary views lasts until its `drop` body runs (0.7.8)
 
 A value made within a statement is dropped where the statement ends, and

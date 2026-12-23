@@ -216,6 +216,21 @@ sub main()
   inc(!environ)              # now it points elsewhere
 ```
 
+A `raw` block did not stop this either. A view made in one could be returned,
+or kept in a value, and used after the block by code with no `raw`:
+
+```
+fun env() -> !Int
+  raw
+    !environ                 # the view leaves the block
+
+sub main()
+  inc(env())                 # the same change, with no `raw` here
+```
+
+In 0.7.9 any use of C data needs `raw`, and a view of it is only a call's
+argument or self, where the call keeps no view of it and gives none back.
+
 ## Which releases
 
 | Form | Accepted by |
@@ -230,6 +245,7 @@ sub main()
 | 4. The same, where the closure is in deferred code | **0.7.8** alone: no earlier release tested accepts it. Our own fix for deferred code in 0.7.8 opened it (0efcc4937) |
 | 5. A method of a generic enum | 0.3.0 through 0.7.8 |
 | 6. C data without `raw` | 0.3.0 through 0.7.8 |
+| 6. A view of C data that leaves its `raw` block | 0.3.0 and 0.7.8, the two releases tested; assume that every release between them does too |
 
 Some of the programs did not compile on an early release for another reason,
 such as a method it did not have yet. Those were written again in that
@@ -314,7 +330,8 @@ sub main()
   on `fill` above, and in `from` each parameter that the result may view. The
   compiler does check the calls against that. This does not help where the type
   argument holds a view: write the types out.
-- **Use C data only in a `raw` block,** and give other code its value:
+- **Use C data only in a `raw` block,** and give other code its value, never a
+  view of it:
 
 ```
 extern optind: I32
