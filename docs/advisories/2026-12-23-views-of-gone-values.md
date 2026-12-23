@@ -69,11 +69,92 @@ sub main()
 
 `y.s` is read through `y`, a view of `z`; then `num(!z)` replaces the text; then
 `first` reads the old one, whose memory was freed. In the same way: the left
-side of a comparison, `(?z) == next(<z)`, a slice, `y.s[num(!z)..]`, a method's
-own value, and `print(y.s, num(!z))`. It takes a later part that changes, moves
-or replaces the very value viewed. The same with `z.s` itself is rejected, and
-plain data (numbers) is copied when it is read, so it is right. 0.7.10 rejects
-these: "cannot change `z` while a read view of it is still in use".
+side of a comparison, `(?z) == next(<z)`, a slice, `y.s[num(!z)..]`, an element,
+`y.k[grow(!ds)]`, a method's own value, and `print(y.s, num(!z))`. It takes a
+later part that changes, moves or replaces the very value viewed. The same with
+`z.s` itself is rejected, and plain data (numbers) is copied when it is read, so
+it is right. 0.7.10 rejects these: "cannot change `z` while a read view of it is
+still in use".
+
+One form needs no view. An array chosen by `if` or `??` and indexed at once is
+plain data, which must be copied before the index runs; the program that was
+built read it after the index instead:
+
+```
+error Er
+  bad
+
+obj Pt
+  x: Int
+  s: ?String
+
+obj Nt
+  t: Int
+  s: ?String
+
+enum En
+  one(s: ?String, n: Int)
+  two
+
+obj Fn
+  f: *fun(Int) -> Int
+
+obj In
+  k: [4]Int
+  m: [2][2]Int
+  s: String
+  os: String?
+  l: List[Int]
+  a: [2]String
+  o: ([4]Int)?
+
+fun t(n: Int) -> String
+  String("a text long enough for the heap, ", n)
+
+fun mk(n: Int) -> In
+  l: List[Int] = List()
+  for _ in 0..20
+    !l.push(n)
+  In(os: t(n), k: [4 of n], m: [[n, n], [n, n]], s: t(n), l: <l, a: [t(n), t(n)], o: [4 of n])
+
+fun yes() -> Bool
+  true
+
+fun of4(a: ?[4]Int) -> ?[4]Int from a
+  a
+
+obj Wr
+  k: [4]Int
+
+fun sm(a: [4]Int, n: Int) -> Int
+  a[0] + a[3] + n * 100
+
+fun un(x: ?In) -> [4]Int
+  x.k
+
+fun num(z: !In) -> Int
+  z = mk(9)
+  1
+
+fun numb(z: !^In) -> Int
+  z = ^mk(9)
+  1
+
+fun grow(ds: !List[In]) -> Int
+  for i in 0..100
+    !ds.push(mk(i + 50))
+  1
+
+sub main()
+  ds: List[In] = List()
+  !ds.push(mk(1))
+  y = ?ds[0]
+  print((y.o ?? [4 of 0])[grow(!ds)])
+```
+
+Where the index frees what the array is in, that reads freed memory; where it
+only changes the array, it gives the new element in place of the old one. 0.7.10
+makes the copy, so the program is accepted and right.
 
 ### 3. A method added to a built-in type that gives back a view
 
@@ -223,9 +304,11 @@ sub main()
 ```
 
 In 0.7.9 this prints `closing` twice, the second time from freed memory. With
-the one bound `M: Reads`, 0.7.9 rejects the same body. 0.7.10 rejects both:
-"`M.Item` has no bound, so it does not give a copy; give it one: `[M.Item:
-Copy]`".
+the one bound `M: Reads`, 0.7.9 rejects the same body. 0.7.10 rejects this one
+too: "`M.Item` has no bound, so it does not give a copy; move it in place of the
+copy: `<e`; no bound can be written on it where two bounds of `M` name an
+associated type `Item`; a body that needs no `Writes` can say `[M: Reads,
+M.Item: Copy]`".
 
 The same mistake could leave a value unfreed, and `$plain` could answer `true`
 for a type that owns or views memory.
@@ -276,8 +359,10 @@ was freed and used again for `t`. The default build then stops with "double
 free"; a release build ends normally. A body could also keep a view past a
 change of what it views. With the bound in the header, `obj Bg[M: Mk]`, the same
 body is accepted from 0.3.0 through 0.7.8 and is as unsafe; 0.7.9 rejects that
-one, and missed this one. 0.7.10 rejects both: "`M.Item` has no bound, so it
-does not give a copy; give it one: `[M.Item: Copy]`".
+one, and missed this one. 0.7.10 rejects this one too: "`M.Item` has no bound,
+so it does not give a copy; move it in place of the copy: `<a`; or bound it in
+its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its
+methods".
 
 ### 6. A value that stores a write view
 
@@ -366,8 +451,9 @@ that, 0.7.9 rejects 79. 0.7.10 rejects all 80: "`s` is dropped before `k`, whose
 ## What to do
 
 Upgrade to 0.7.10 and build again. A program it accepts needs no change. One it
-rejects for these reasons was unsafe where the value is owned or viewed; the
-error says what to write.
+rejects for these reasons was unsafe, or could not be told from one that was:
+part 6 rejects every value that stores a write view, also where a program used
+it only once and ran correctly. The error says what to write.
 
 ## How it was found, and what we did
 
@@ -382,6 +468,6 @@ Each release was built from its tag and run.
 
 | Release | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| 0.3.0 | no | comparisons only | yes | yes | yes | yes | none of 1,375 numberings accepted |
+| 0.3.0 | no | comparisons and elements only | yes | yes | yes | yes | none of 1,375 numberings accepted |
 | 0.4.0 through 0.7.4 | no | yes | yes | yes | yes | yes | yes |
 | 0.7.5 through 0.7.9 | yes | yes | yes | yes | yes | yes | yes (48 of 1,375 numberings in 0.4.0 and in 0.7.9) |
