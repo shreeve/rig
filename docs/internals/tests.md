@@ -393,6 +393,14 @@ sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
 
+`cli.generic_items` holds the places an associated type (`M.Item`) can
+stand in a signature, each declared every way a bound on `M` can be (a
+function's, the type's, a method's own, ...), at items that hold a view
+and items that own what they hold. A call must keep what its item views,
+once, and nothing where it views nothing. A new place is a row of
+`SHAPES`, and a new way to declare one a row of `FORMS`, in
+`test/cli/_generic_items.py`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and

@@ -2919,6 +2919,18 @@ reach the marked `inline` calls land in it, and what the rule inlines
 into it; `--facts=frames-all` prints every module's, each after a
 `== NAME` line.
 
+A method declared outside its type's body under bounds of its own
+(`fun Bag[M: Mk].give(?@) -> M.Item`) is checked over parameters of its
+own (`Field.own_params`), and its signature is written in them. So every
+use of it reads that signature through `sema.methodSubst`, which gives
+the method's parameters, and their associated types, what the use gives
+the type's: `M.Item` left as it stands would look like a type that holds
+no view, and the ownership rules would let go of what it views.
+`instantiateCall` looks over what each call gives, and a parameter of
+the callee's left in it (`strayParam`) is an internal error in every
+build (`sema.reportStrays`), never an accepted program.
+`cli.generic_items` tries every place an item can stand.
+
 Instances come from the program: `instantiation_sites` holds each
 generic type instance and where it is first spelled or inferred, and
 `fn_instances` each generic function instance (`FnInstance`: the
@@ -3009,6 +3021,9 @@ bit passed on through a type that holds a parameter in no field would
 differ from the instance's own answer (`Tag[T]` at an owning `T`), the
 instance is rejected (`plainBitsAgree`). A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
+A method under bounds of its own that asks `$plain(M.Item)`, where the
+type has no such associated type, takes the bit from each call, after
+self and the witnesses (`ownerBitParams`, `lir.Args.Slot.bit`).
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
 records an `ApiCall` once (`api_call_set`): the type that provides
