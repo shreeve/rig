@@ -105,6 +105,7 @@ test/reject/probes/optwrite-review-h01-box-path.rig set prod-rejects ref-gap sto
 test/reject/probes/optwrite-review-i03-closure-result.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j01-box-opt.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
 test/reject/probes/optwrite-review-j02-slice-obj.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds
+test/reject/probes/optwrite-review-d01-generic-put.rig set prod-rejects ref-gap stores a view of a local through the write view a `(!T)?` parameter holds: `put(<w, In(s: ?d))` of `put[T: Copy]`, as its twin without generics, optwrite-r18-call-stores.rig
 
 # A local that holds a parameter's write view (`x = <w`, `x = <w ?? e`)
 # is treated as the function's own: a view of it stored into, or returned
@@ -227,18 +228,41 @@ test/reject/ownership/names_h98_b_loop3.rig main prod-rejects ref-gap a view kep
 # naming only `a` does not cover (g25 F10, documented rejection).
 test/reject/ownership/generic_held_f10_conservative_plain_function_view.rig f prod-rejects prod-strict `call(?fn)` of a plain `fn: fun() -> T` counts as a view of `fn`
 
-# Known oracle gaps (g25 Q1/R1, 12-21): use-after-frees the compiler
-# refuses that the oracle does not find. Its check of a generic instance
-# whose associated type may hold a view (`viewFinding`) does not follow
-# a pushed `M.Item` into a List the body hands a function value, a
-# method of a generic type, a chain through another generic body, a
-# function value giving `List[M.Item]`, or an API default reached on a
-# generic type.
-test/reject/ownership/generic_held_q1_pushed_into_a_List.rig main prod-rejects ref-gap `!ks.push(m.make(?t))`, then `t` reassigned, at `M.Item = ?String`
-test/reject/ownership/generic_held_q1_a_method_on_self.rig main prod-rejects ref-gap `@m.make(?t)` in a method of `Box[M]`, at `M.Item = ?String`
-test/reject/ownership/generic_held_q1_through_another_generic.rig main prod-rejects ref-gap `inner(m)` returns `m.make(?t)` of `inner`'s local, at `M.Item = ?String`
-test/reject/ownership/generic_held_q1_a_function_value_giving_a_List_of_an_associated_type.rig main prod-rejects ref-gap `f(?t)` of `f: ?fun(?String) -> List[M.Item]`, at `M.Item = ?String`
-test/reject/ownership/generic_held_r1_an_API_default_on_a_generic_type.rig main prod-rejects ref-gap `d.dflt()` of a `Dg[Int]` whose `Item` is a `?String`
+# What the text itself refuses more strictly at an instance than the
+# same body with its types written out (SPEC "Generic bodies", "For a few
+# calls, the body does not track the views they give a `T` it holds"),
+# each classed by its rule. The oracle decides the written body, and a
+# line here fails the run once no body the function reaches has a call of
+# its rule (test/oracle/instances.zig, `Rule`).
+#
+# function-value: a function value given a write view of a held `T`
+# beside a view of memory the body owns or may write.
+test/reject/ownership/generic_held_f12_conservative_holder_beside_a_view,_safe_order.rig main prod-rejects function-value `sub(!level, ?job)` at `K = ?String`, in an order that is safe
+test/reject/ownership/generic_held_f13_conservative_callable_view,_safe_order.rig main prod-rejects function-value a `?sub(!List[K], ?fun() -> K)` given `!ks` beside a closure, in an order that is safe
+test/reject/ownership/generic_value_through_two_write_views.rig main prod-rejects function-value `f(!@a, !@b)` of `f: ?sub(!V, !V)`, at a `V` that holds a view
+# keeps-call: a method that `keeps` a view, given one beside a write view
+# of a held `T`; a bound API's is refused in the body itself.
+test/reject/ownership/generic_again_hold_for_loc_K.rig go prod-rejects keeps-call `!h.q.a.merge(?k)` of an element of `h.xs`: `merge` keeps what it is given
+test/reject/ownership/generic_again_hold_merge_loc_K.rig go prod-rejects keeps-call `!h.q.a.merge(?h.a)`: `merge` keeps what it is given
+# result: what a function value or an API's method gives, held as a `T` or
+# an associated type, from a call given such a view.
+test/reject/ownership/generic_held_f11_conservative_write_view_parameter,_no_write.rig main prod-rejects result `r = f(!w)` of `f: ?fun(!P) -> T`, which writes nothing
+test/reject/ownership/generic_held_f14_conservative_closure_store,_safe_order.rig main prod-rejects result `!ks.push(mk(t))` in a closure, with `ks` dropped before `t` changes
+test/reject/ownership/generic_again_hold_fnv_loc_K.rig main prod-rejects result a `fun(?T) -> T` given a view of a part of `h`, at `T = K`, which holds a view
+test/reject/ownership/generic_again_hold_swap_loc_K.rig main prod-rejects result `o: T? = ?h.a.dup()`, then `swap(!h.one, !o)`, at a `K` that owns nothing it could view
+test/reject/ownership/generic_again_iter_one_own.rig main prod-rejects result `x = !it.next()`, then `eat(<it)`, at `I.Item = ?String`, with `x` not read after
+test/reject/ownership/generic_again_more_ext_field_K.rig main prod-rejects result `y = x.with_(?@s)` of a bound API, at `T = K`, which holds a view
+test/reject/ownership/generic_again_route_method_of_api.rig main prod-rejects result `y = (@f()).withv(?s)`, at `T = S`, which holds a view
+test/reject/ownership/generic_again_route_method_through_bound.rig main prod-rejects result `y = (@f()).withv(?s)`, at `T = S`, which holds a view
+test/reject/ownership/generic_held_f10_chain1_gencall_ret_own_view.rig f prod-rejects result `h1.r.v.mk(?own)` of a bound API in the closure `call` runs: the body itself is refused; the oracle refuses its instance
+test/reject/ownership/generic_held_f10_chain3_gencall_method_own_view.rig Sink.put prod-rejects result `h3.r.r.r.v.mk(?own)` of a bound API in the closure `call` runs: the body itself is refused; the oracle refuses its instance
+test/reject/ownership/generic_held_f10_full_clause_own_view.rig f prod-rejects result `h1.r.v.mk(?own)` of a bound API in the closure `call` runs: the body itself is refused; the oracle refuses its instance
+test/reject/ownership/generic_held_f10_only_named_capture_own_view.rig f prod-rejects result `ha.r.v.mk(?own)` of a bound API in the closure `call` runs: the body itself is refused; the oracle refuses its instance
+
+# A value holding a `T` beside a view is taken to run a `drop` body that
+# may read the view, as `T`'s may be one, so what it views stays as it is
+# until then; the oracle takes the body of a bounded `T` to read none.
+test/reject/ownership/generic_again_list_direct_push_K.rig go prod-rejects prod-strict `q = Beside(a: <x, v: ?z3[0].name())`, then `!z3.clear()`, with `q` dropped after
 
 # A statement's temporaries are dropped before the deferred code of a
 # scope it leaves runs (Core §3); the compiler checks that code with them

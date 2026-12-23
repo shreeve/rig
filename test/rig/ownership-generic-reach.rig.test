@@ -1743,3 +1743,150 @@ test "generic reach in another module, owned", '''
 
     pub fun pass[U: lib.Way](x: U) -> U
       lib.G[U].go(<x)
+
+fail "generic reach through a bound, and on", "65:3: `deep[S]` breaks a rule in the generic body, where `U = S` can hold a view: `x` is dropped before `ys`, whose `drop` body could still read it through this view", "66:3: `far[S]` breaks a rule in the generic body, where `U = S` can hold a view: `x` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 2
+  # `go` calls `run` through its bound, `run` is the generic type's own, and
+  # what it calls is asked at `S` too, one function on or two.
+  api Way
+    fun copy(?@) -> Self from @
+
+    fun dup(?@) -> Self from @
+
+  obj S: Way
+    own: String = ""
+    v: ?String = ""
+
+    fun copy(?@) -> S from @
+      S(own: +@own)
+
+    fun dup(?@) -> S from @
+      S(v: ?@own)
+
+    drop(!@)
+      print("drop", @v)
+
+  api Run
+    sub run(?@)
+
+  obj V: Run
+    v: ?String
+
+    sub run(?@)
+      print(@v)
+
+  sub deep[U: Way](u: ?U)
+    ys: List[U] = List()
+    x = u.copy()
+    y = ?x.dup()
+    !ys.push(<y)
+    print(ys.len)
+
+  sub far[U: Way](u: ?U)
+    ys: List[U] = List()
+    x = u.copy()
+    y = ?x.dup()
+    !ys.push(<y)
+    print(ys.len)
+
+  obj H[T: Way]: Run
+    b: T
+
+    sub run(?@)
+      deep(?@b)
+
+  obj F[T: Way]: Run
+    b: T
+
+    sub run(?@)
+      far(?@b)
+
+  sub go[X: Run](x: ?X)
+    x.run()
+
+  sub via[X: Run](x: ?X)
+    go(x)
+
+  sub main()
+    h = H(b: S())
+    f = F(b: S())
+    go(?h)
+    via(?f)
+
+test "generic reach through a bound, and on, owned", '''
+  1
+  1
+  v
+'''
+  api Way
+    fun copy(?@) -> Self from @
+
+    fun dup(?@) -> Self from @
+
+  obj S: Way
+    own: String = ""
+    v: ?String = ""
+
+    fun copy(?@) -> S from @
+      S(own: +@own)
+
+    fun dup(?@) -> S from @
+      S(v: ?@own)
+
+  api Run
+    sub run(?@)
+
+  obj V: Run
+    v: ?String
+
+    sub run(?@)
+      print(@v)
+
+  sub deep[U: Way](u: ?U)
+    ys: List[U] = List()
+    x = u.copy()
+    y = ?x.dup()
+    !ys.push(<y)
+    print(ys.len)
+
+  obj H[T: Way]: Run
+    b: T
+
+    sub run(?@)
+      deep(?@b)
+
+  sub go[X: Run](x: ?X)
+    x.run()
+
+  sub via[X: Run](x: ?X)
+    go(x)
+
+  sub main()
+    h = H(b: S(own: String("a text long enough ", 1)))
+    go(?h)
+    via(?h)
+    go(V(v: "v"))
+
+fail "generic reach through a bound, ever deeper", "23:3: `go[Box[Int]]` leads to ever deeper instances of generic functions (through `go[Nest[Box[T]]]`)"
+  api Run
+    sub run(?@)
+
+  obj Box[T]: Run
+    b: T
+
+    sub run(?@)
+      d = Nest[Box[T]]()
+      go(?d)
+
+  obj Nest[T]: Run
+    n: Int = 0
+
+    sub run(?@)
+      d = Nest[Box[T]]()
+      go(?d)
+
+  sub go[X: Run](x: ?X)
+    x.run()
+
+  sub main()
+    b = Box(b: 1)
+    go(?b)

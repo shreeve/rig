@@ -620,6 +620,9 @@ STORE_FORMS = {
 # the body may return it) or only `d`.
 # Unnamed, the body is rejected; named, the result keeps `p`'s argument
 # read-only, so `main` may read it, and may not drop what it views first.
+# What a field's function gives may view the field's object too, so its
+# `from` names `@` as well; `gen.field.argonly.read` names only `p`, and is
+# rejected at `K` as it is with `K` written out.
 # Cells are `gen.<form>.<said>.<then>`.
 # -----------------------------------------------------------------------------
 
@@ -635,7 +638,7 @@ GEN_FORMS = {
                args="o"),
     "closure": dict(params="f: ?fun(?String) -> T, p: ?String", said="f, p", body=["h = |?f, ?p| f(p)", "h()"],
                     setup=[], args="|s: ?String| s, ?t"),
-    "field": dict(field=True, params="p: ?String", said="p", body=["@f(p)"], setup=[], args="?t"),
+    "field": dict(field=True, params="p: ?String", said="@, p", body=["@f(p)"], setup=[], args="?t"),
     "match": dict(params="p: ?Opt[T]", bound=": Copy", said="p, d", body=["match p", "  .some(v) => v", "  .nothing => d"],
                   setup=["o = Opt[?String].some(?t)"], args="?o"),
 }
@@ -644,12 +647,13 @@ GEN_FORMS = {
 def gen_program(fname, said, then):
     """The program for one `gen.` cell, and what it prints."""
     f = GEN_FORMS[fname]
-    origin = f["said"] if said else "d"
+    origin = {"said": f["said"], "argonly": "p", "unsaid": "d"}[said]
     out = ["obj K\n  s: ?String\n", "enum Opt[T]\n  some(value: T)\n  nothing\n"]
     if f.get("field"):
         out.append("obj H[T]\n  f: *fun(?String) -> T\n\n"
                    f"  fun g(?@, {f['params']}, d: ?String) -> T from {origin}\n{indent(f['body'], 4)}\n")
-        call = "r = h.g(?t, ?u)"
+        # A result that views `h` is made through a view of it.
+        call = f"r = {'?' if '@' in origin else ''}h.g(?t, ?u)"
         setup = ["h = H[K](f: *|s| K(s: s))"]
         show = "print(r.s)"
     else:
@@ -660,7 +664,7 @@ def gen_program(fname, said, then):
     main = ['t = String("abc")', 'u = String("u")'] + setup + [call]
     main += (["<t"] if then == "drop" else []) + [show]
     out.append("sub main()\n" + indent(main, 2) + "\n")
-    expect = "abc\n" if said and then == "read" else "(rejected)\n"
+    expect = "abc\n" if said == "said" and then == "read" else "(rejected)\n"
     return "\n".join(out), expect
 
 
@@ -4310,12 +4314,14 @@ def main():
                     if expect != "(rejected)\n":
                         release.add(ident)
     for fname in GEN_FORMS:
-        for said in ("said", "unsaid"):
+        for said in ("said", "unsaid", "argonly"):
             for then in ("read", "drop"):
+                if said == "argonly" and (fname, then) != ("field", "read"):
+                    continue
                 ident = f"gen.{fname}.{said}.{then}"
                 if not wanted(ident):
                     continue
-                src, expects[ident] = gen_program(fname, said == "said", then)
+                src, expects[ident] = gen_program(fname, said, then)
                 path = os.path.join(work, ident.replace(".", "__") + ".rig")
                 with open(path, "w") as fh:
                     fh.write(_at(src))
