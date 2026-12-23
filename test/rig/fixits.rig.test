@@ -1052,6 +1052,17 @@ fix "loop.items", "for e in m", resolved: false, prints: "a 1"
   for e in ?m.items()
     print(e.key, e.value)
 
+fix "loop.made_part", "for x in mk(1).xs", resolved: false, prints: "1\n2"
+  # A `for`'s `?` on a part of a value its header makes keeps nothing.
+  obj Two
+    xs: [2]Int
+
+  fun mk(n: Int) -> Two
+    Two(xs: [n, n + 1])
+
+  for x in ?mk(1).xs
+    print(x)
+
 fix "view.kept", "r = head(?xs)", resolved: false, prints: "4"
   fun head(v: ?List[String]) -> ?String
     ?v[0]

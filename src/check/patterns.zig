@@ -352,6 +352,28 @@ pub fn madeBase(self: *Checker, subject: Sexp) Sexp {
     return if (ViewCheck.hands(self, base).kind == .made) base else .nil;
 }
 
+/// The value made here that `e`, a field or element path, is a place in
+/// (`mk()` in `mk().v[0]`); null where the path passes through a view on
+/// its way, or gives one, so what it reaches is where that view says.
+pub fn madeOwner(self: *Checker, e: Sexp) ?Sexp {
+    if (ViewCheck.hands(self, e).kind != .part_of_made or viewsElsewhere(self, e)) return null;
+    var p = e;
+    while (p.isKind(.member) or p.isKind(.index)) {
+        p = ir.get(p, .object);
+        if (viewsElsewhere(self, p)) return null;
+    }
+    return if (ViewCheck.hands(self, p).kind == .made) p else null;
+}
+
+/// Whether `e` is a view by its type: a `?T`, a `!T`, or a slice.
+fn viewsElsewhere(self: *Checker, e: Sexp) bool {
+    const ty = self.ctx.typeOf(e) orelse return true;
+    return switch (self.ctx.types.get(ty)) {
+        .read_view, .write_view, .slice, .string_view => true,
+        else => false,
+    };
+}
+
 /// For binding `sym` that a read match binds to read (its access,
 /// `Symbol.access`), the hint naming the match that writes through
 /// it; empty for any other binding.

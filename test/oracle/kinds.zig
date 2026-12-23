@@ -210,6 +210,7 @@ pub const Kinds = struct {
         const ti = ctx.typeInfo(ty);
         var scan: Scan = .{ .a = self.a };
         defer scan.seen.deinit(self.a);
+        defer scan.owning.deinit(self.a);
         try scan.walk(ctx, ty, 0, self.generic);
         // An optional of a bounded type parameter moves or copies as the
         // parameter's bounds say (an `E?` of an `E: Copy` copies): it
@@ -481,7 +482,7 @@ fn objectFieldsBlock(ctx: *const SemContext, ty: TypeId, sym: sema.SymbolId, sha
 /// in whichever module declares them.
 const Scan = struct {
     a: std.mem.Allocator,
-    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool }, void) = .empty,
+    seen: std.AutoHashMapUnmanaged(struct { usize, TypeId, bool, bool, bool }, void) = .empty,
     unsupported: ?[]const u8 = null,
     drop_body: bool = false,
     /// A task or a set of tasks it holds, not through a view or handle.
@@ -492,15 +493,21 @@ const Scan = struct {
     under_weak: bool = false,
     /// Walking what a read view or a handle reaches, which is only read.
     read_only: bool = false,
+    /// Walking what a view reaches, which dropping the view never drops
+    /// (Core s6): only a drop body its holder's own drop runs uses views.
+    under_view: bool = false,
+    /// The questions `ownsVar` is in the middle of.
+    owning: std.ArrayList(struct { of: sema.SymbolRef, v: sema.SymbolRef }) = .empty,
 
     fn walk(self: *Scan, ctx: *const SemContext, ty: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
-        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only });
+        const gop = try self.seen.getOrPut(self.a, .{ @intFromPtr(ctx), ty, self.under_weak, self.read_only, self.under_view });
         if (gop.found_existing) return;
         switch (ctx.types.get(ty)) {
             .invalid, .unknown => self.mark("a type with an error"),
-            // An API object's hidden value may have a `drop` body; one a
-            // view reaches is only read.
-            .api_object => if (!self.read_only and !self.under_weak) {
+            // An API object's hidden value may have a `drop` body, which
+            // dropping the last handle on it runs too; one a view or a
+            // weak handle reaches is not dropped.
+            .api_object => if (!self.under_weak and !self.under_view) {
                 self.drop_body = true;
             },
             // A handle carries its contents' loans (Core s9), and
@@ -536,20 +543,31 @@ const Scan = struct {
             // or a handle reaches could only be read, which the oracle
             // does not model.
             .write_view => |inner| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
                 if (self.read_only) self.mark("a write view seen through a read view or a handle");
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .read_view => |inner| {
                 const saved = self.read_only;
+                const saved_view = self.under_view;
                 self.read_only = true;
+                self.under_view = true;
                 defer self.read_only = saved;
+                defer self.under_view = saved_view;
                 try self.walk(ctx, inner, depth + 1, in_generic);
             },
             .optional, .range => |inner| try self.walk(ctx, inner, depth + 1, in_generic),
             .fallible => |inner| try self.walk(ctx, inner.ok, depth + 1, in_generic),
             // Several results are held together, as an object's fields.
             .results => |parts| for (parts) |part| try self.walk(ctx, part, depth + 1, in_generic),
-            .slice => |s| try self.walk(ctx, s.elem, depth + 1, in_generic),
+            .slice => |s| {
+                const saved = self.under_view;
+                self.under_view = true;
+                defer self.under_view = saved;
+                try self.walk(ctx, s.elem, depth + 1, in_generic);
+            },
             .array => |arr| try self.walk(ctx, arr.elem, depth + 1, in_generic),
             .nominal => |in| if (ctx.owns(in)) try self.fields(ctx, in.sym, depth, in_generic) else {
                 const foreign = ctx.foreign_semas.get(in.module_id) orelse return self.mark("an unknown module's type");
@@ -580,11 +598,18 @@ const Scan = struct {
                     self.reached_task = true;
                     if (!self.read_only) self.task = true;
                 }
-                for (pn.args) |arg| try self.walk(ctx, arg, depth + 1, in_generic);
+                // `Views[K]` whose fields hold only `?K`s drops no `K`.
+                const params = sema.paramRefs(ctx, pn.sym);
+                for (pn.args, 0..) |arg, i| {
+                    const saved = self.under_view;
+                    if (i < params.len and !try self.ownsVar(ctx, pn.sym, params[i])) self.under_view = true;
+                    defer self.under_view = saved;
+                    try self.walk(ctx, arg, depth + 1, in_generic);
+                }
                 // A field of an associated type (`it: J.Item`) holds what
                 // that type is at the instance.
-                if (sema.symbolAt(ctx, pn.sym).contents.assoc) for (sema.paramRefs(ctx, pn.sym), 0..) |p, i| {
-                    if (i < pn.args.len) try self.assocOf(ctx, p, pn.args[i], depth, in_generic);
+                if (sema.symbolAt(ctx, pn.sym).contents.assoc) for (params, 0..) |p, i| {
+                    if (i < pn.args.len) try self.assocOf(ctx, pn.sym, p, pn.args[i], depth, in_generic);
                 };
                 if (pn.sym != ctx.builtins.list and pn.sym != ctx.builtins.box) try self.fields(sema.homeOf(ctx, pn.sym), pn.sym.sym, depth, true);
             },
@@ -592,14 +617,65 @@ const Scan = struct {
         }
     }
 
-    /// The associated types of type parameter `p`, and of those, where `p`
-    /// is `base`.
-    fn assocOf(self: *Scan, ctx: *const SemContext, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
+    /// Whether a value of generic type `of` may hold a value of its type
+    /// parameter, or associated type, `v` other than through a view or a
+    /// weak handle, so that dropping the one drops the other. Read from
+    /// the declared fields, apart from the compiler's own answer
+    /// (`Contents.dropped`); what this can't tell counts as held.
+    fn ownsVar(self: *Scan, ctx: *const SemContext, of: sema.SymbolRef, v: sema.SymbolRef) std.mem.Allocator.Error!bool {
+        if (of.module_id == sema.builtin_module) return true;
+        // A type inside itself adds nothing its first visit doesn't find.
+        for (self.owning.items) |x| if (x.of == of and x.v == v) return false;
+        try self.owning.append(self.a, .{ .of = of, .v = v });
+        defer _ = self.owning.pop();
+        const home = sema.homeOf(ctx, of);
+        const sym = home.symbols.items[of.sym];
+        if (sema.isAlias(sym)) return true;
+        for (sym.fields orelse return true) |*f| {
+            for (sema.dataFields(f)) |d| if (try self.holdsVar(home, d.ty, v)) return true;
+        }
+        return false;
+    }
+
+    /// Whether a value of type `ty`, written in `ctx`, may hold a `v` so.
+    fn holdsVar(self: *Scan, ctx: *const SemContext, ty: TypeId, v: sema.SymbolRef) std.mem.Allocator.Error!bool {
+        if (!ctx.typeInfo(ty).has_type_var) return false;
+        switch (ctx.types.get(ty)) {
+            .type_var => |sym| return sym == v,
+            .read_view, .write_view, .slice, .weak => return false,
+            .shared, .optional, .range => |inner| return self.holdsVar(ctx, inner, v),
+            .fallible => |inner| return self.holdsVar(ctx, inner.ok, v),
+            .array => |arr| return self.holdsVar(ctx, arr.elem, v),
+            .results => |parts| {
+                for (parts) |part| if (try self.holdsVar(ctx, part, v)) return true;
+                return false;
+            },
+            .parameterized_nominal => |pn| {
+                // `H[M]` may hold an `M.Item` that no argument names.
+                if (sema.symbolAt(ctx, pn.sym).contents.assoc and sema.symbolAt(ctx, v).assoc_of != null) return true;
+                const params = sema.paramRefs(ctx, pn.sym);
+                for (pn.args, 0..) |arg, i| {
+                    if (!try self.holdsVar(ctx, arg, v)) continue;
+                    if (i >= params.len or try self.ownsVar(ctx, pn.sym, params[i])) return true;
+                }
+                return false;
+            },
+            else => return true,
+        }
+    }
+
+    /// The associated types of `of`'s type parameter `p`, and of those,
+    /// where `p` is `base`.
+    fn assocOf(self: *Scan, ctx: *const SemContext, of: sema.SymbolRef, p: sema.SymbolRef, base: TypeId, depth: u32, in_generic: bool) std.mem.Allocator.Error!void {
         const home = sema.homeOf(ctx, p);
         for (home.symbols.items[p.sym].assoc) |x| {
             const ty = ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base }) orelse continue;
+            const saved = self.under_view;
+            if (!try self.ownsVar(ctx, of, home.ref(x))) self.under_view = true;
+            defer self.under_view = saved;
             try self.walk(ctx, ty, depth + 1, in_generic);
-            try self.assocOf(ctx, home.ref(x), ty, depth, in_generic);
+            self.under_view = saved;
+            try self.assocOf(ctx, of, home.ref(x), ty, depth, in_generic);
         }
     }
 
@@ -612,7 +688,7 @@ const Scan = struct {
             return self.mark("an imported generic type");
         }
         for (sym.fields orelse &.{}) |*f| {
-            if (f.is_drop_method and !self.under_weak) self.drop_body = true;
+            if (f.is_drop_method and !self.under_weak and !self.under_view) self.drop_body = true;
             for (sema.dataFields(f)) |d| try self.walk(ctx, d.ty, depth + 1, in_generic);
         }
     }

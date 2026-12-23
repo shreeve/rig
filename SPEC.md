@@ -4510,7 +4510,11 @@ names, on a type that names the API, is an error. So is the very
 signature on a type that does not name the API, since `==` and the
 others would pass it by: `` `P.eq` has the signature `Eq` fixes, but
 `P` does not name `Eq`, so `==` does not use it: name it on the header,
-`obj P: Eq`, or rename the method ``. A method under one of these names
+`obj P: Eq`, or rename the method ``. A method declared under a bound,
+`sub Stack[T: Print].print(?@, out: !Printer)`, is no different: the
+type has the API for every `T` or not at all, so the header takes the
+bound too, `obj Stack[T: Print]: Print`, and the method is written
+`sub Stack[T].print`. A method under one of these names
 with another signature, on a type that does not name the API, is an
 ordinary method. Naming an API without writing its method keeps the
 derived meaning: `Eq`, `Hash`, and `Print` by the fields, and `Ord` by
@@ -4702,8 +4706,18 @@ a type parameter, `add Slot[n]: Shape`, `add Table[T, n]: Shape`, and
 its methods read `n`. A
 type provides an API once in the whole program, in its own module or
 the API's; an addition gives the APIs its API builds on too, so it is
-written where each of them may be. An addition names no member the type
-has already, a built-in type's included (a String's `push` and `len`).
+written where each of them may be.
+An addition, or an API's default, may give a method a name the type has
+already. A call by that name, `xs.sum()`, is then an error that names
+both, whether the other is a method of the type, a chain's word, or a
+method the compiler gives (`n.abs()`):
+`` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
+`Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
+API's. An `eq`, `hash_into`, `order`, or `print` with the signature
+`Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition
+gives it, and where a type takes it as an API's default: `==`, hashing,
+`<`, and `print` would pass it by. The type names `Eq` on its header and
+writes its own `eq`, and so for the others.
 
 A method meets its API exactly: in how it takes self, in each
 parameter's type and mode, in `once`, in its compile-time parameters,
@@ -7365,6 +7379,31 @@ held for the loop, which owns its elements. A part of a value made
 there (`mk().arr`) is walked in that value, which the loop holds until
 it ends.
 
+A `?` on such a part is rejected, also where the value copies: the loop
+takes the value with no `?`, to the same meaning, and a `?` there keeps
+no view past the loop. Write `for x in mk().arr`, or bind the value to a
+name first to keep a view of an element. A `?` stays legal on a view a
+call returns (`?first(?ls)`), on what a view reaches, and on a whole
+value made there that copies (`?[1, 2]`).
+
+```rig reject
+obj Row
+  arr: [3]Int
+
+fun mk(n: Int) -> Row
+  Row(arr: [n, n + 1, n + 2])
+
+sub main()
+  for x in mk(1).arr
+    print(x)
+  for x in ?mk(4).arr
+    print(x)
+```
+
+```error
+this `?` views a part of `mk(4)`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, bind `mk(4)` to a name first: `t = mk(4)`, then `for x in ?t.arr`
+```
+
 A List or an array that a shared handle holds (`h: *List[T]`,
 `*Frozen[List[T]]`, `*[N]T`, or a view of one) is walked through the
 handle: `for x in ?h`, or `for x in h`, reads each element where it
@@ -7728,7 +7767,9 @@ its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
-directly. A type's own method of the same name is called instead.
+directly. A type's own method of the same name is called instead; where
+an addition or an API's default gives the name, the call is an error
+([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|
@@ -8662,15 +8703,17 @@ function exits with an error, so it is written only where one can: in
 a `fun f() -> T!`, a `sub f()!`, `sub main()`, a closure whose type can
 fail, or a test. In a function, closure, or `drop` body that cannot
 fail, or inside deferred code, it is rejected: write `defer`. A deferred body may not move or drop
-outer bindings, even one it assigns again (`defer x = f(<x)`), or propagate with `!`. It runs after the values declared
-after it are dropped, so it may not read one through a view. An exit
-inside a call's arguments, `!v.push(parse(w)!)`, leaves before the call
-starts, so a deferred body it runs may write `v`, the call's self: the
-call never takes it. A view an earlier argument already made,
-`keep(!v, parse(w)!)`, stays in force while it runs. A
-one-line `defer` or `errdefer` cannot declare a name, nor several
-results' names (`defer q, r = f()`); a deferred block can. Nor is its
-statement a `defer` or an `errdefer` itself: it runs at the exit already.
+outer bindings, even one it assigns again (`defer x = f(<x)`), or
+propagate with `!`. It runs after the values declared after it are
+dropped, so it may not read, through a view, a name declared after it,
+one with nothing to drop included. An exit inside a call's arguments,
+`!v.push(parse(w)!)`, leaves before the call starts, so a deferred body
+it runs may write `v`, the call's self: the call never takes it. A view
+an earlier argument already made, `keep(!v, parse(w)!)`, stays in force
+while it runs. A one-line `defer` or `errdefer` cannot declare a name,
+nor several results' names (`defer q, r = f()`); a deferred block can.
+Nor is its statement a `defer` or an `errdefer` itself: it runs at the
+exit already.
 
 ```rig reject
 sub main()
@@ -9094,8 +9137,10 @@ drop 1
 ```
 
 Automatic drops at the end of a block run in reverse order of
-declaration. So a value whose drop runs a `drop` body may not view a
-value declared after it: that value is dropped first.
+declaration. So a value whose drop uses its views, in a `drop` body or
+as a task's handle does, may not view a value declared after it that has
+something to drop: that value is dropped first. A value with nothing to
+drop lasts until every drop in its block has run.
 
 ### Views
 
@@ -15626,6 +15671,43 @@ sub main()
 ```error
 a C declaration cannot be named `rig`
 ```
+
+### What `raw` code may rely on
+
+- A `raw` block turns off no check but those this section names. Moves,
+  views, and drops are checked inside it as outside, a value it declares
+  is dropped where the block ends, and an index, an overflow, or a
+  division that panics outside `raw` panics inside it.
+- A cast gives the value or panics, in every build mode. `$intCast`
+  panics where the integer does not fit, `$trunc` where the float's
+  integer part does not, and `$fromBackingInt` where no variant has the
+  number. `$truncate` keeps the low bits, and `$bitCast` reads a
+  number's bits as another number type of the same size, and nothing
+  else.
+- Only integers, floats, and `Bool` cross to C, as arguments, results,
+  and data.
+- Text may hold any bytes inside `raw`, and must be UTF-8 as it leaves
+  ([Strings](#strings)). Text that leaves otherwise breaks this contract
+  and never memory safety.
+
+### What `raw` code must keep
+
+- An `extern` declaration matches the C it names: Rig cannot check its
+  types, and a wrong one is undefined behavior.
+- A C function called from Rig leaves Rig's values as they were.
+
+### What is not promised
+
+- **The thread.** A task may move to another thread between any two
+  calls in a `raw` block, so C state kept for each thread (`errno`, a
+  library's "current" context) may not be there at the next call.
+- **Layout.** `$size` and `$align` say what this compiler chose. The
+  order of an object's fields, the padding, and how an optional, an
+  enum, or a String is held may change in any release.
+- **Addresses.** Rig has no raw pointers, and no builtin gives or takes
+  an address. A number that C returns as one is only a number to Rig.
+- **The Zig underneath.** The Zig a program becomes, its names, and any
+  Zig builtin SPEC does not list are not part of the language.
 
 ### Zig-backed declarations
 

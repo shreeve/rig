@@ -829,6 +829,9 @@ pub const Checker = struct {
     /// The facts a generic body's second walk asks (`again.zig`); null in a
     /// first.
     asks: ?*again.Asks = null,
+    /// The key of an instance asked, or looked for (`again.assertAsked`), in
+    /// a self-checking build.
+    asked_key: sema.InstanceKey = .{},
     /// In a generic body's first walk: whether it met a question the second
     /// answers another way (`again.differs`).
     open: ?*bool = null,
@@ -905,6 +908,7 @@ pub const Checker = struct {
         for (self.scopes.items) |*s| s.defers.deinit(self.gpa);
         self.scopes.deinit(self.gpa);
         self.temps.deinit(self.gpa);
+        self.asked_key.deinit(self.sema.allocator);
         self.reaches.deinit(self.gpa);
         self.arm_binds.deinit(self.gpa);
         self.paths.deinit(self.gpa);
@@ -925,6 +929,7 @@ pub const Checker = struct {
         self.own_plain_reqs = self.plain_reqs.items.len;
         try generic.checkBoundedCopies(self);
         try generic.checkInstantiations(self);
+        if (@import("build_options").self_check) try again.assertAsked(self);
     }
 
     pub fn hasErrors(self: *const Checker) bool {

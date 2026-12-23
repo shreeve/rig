@@ -378,8 +378,6 @@ pub fn noteHolderUse(self: *Checker, h: VarId, l: Loan, at: u32, depth: u8) Erro
     // dropped only through a `drop` body; a task's waits for its call.
     const owns = !v.payload_view and !v.loop_view and v.ref == .none;
     if (owns and v.name.len > 0) if (v.ty) |ty| if (generic.dropReads(self, h, ty, true) catch true) {
-        // An exit's defers are checked with its statement's temporaries held.
-        if (v.temp_value and self.in_defer and !inDeferred(self, v.decl)) return note(self, v.decl, "`{s}` is a temporary of the statement that leaves the scope, and its `drop` body could still read the view; bind the value made with it to a name in a statement before, so that it is dropped before the deferred code runs", .{v.name});
         if (v.temp_value) return note(self, v.decl, "`{s}` is a temporary, dropped where its statement ends, and its `drop` body could still read the view", .{v.name});
         if (scopeEnd(self, h)) |e| {
             if (sema.isTaskSet(ctx, ty))
@@ -1493,6 +1491,13 @@ pub fn reportMoveLeaf(self: *Checker, leaf: sema.MoveLeaf, top: Sexp, each: ?Mov
     }
 }
 
+/// Whether what ends at `end` is passed on there: `v?`, `v!`.
+fn passedOn(self: *const Checker, end: usize) bool {
+    const rest = self.source[@min(end, self.source.len)..];
+    return (std.mem.startsWith(u8, rest, "?") and !std.mem.startsWith(u8, rest, "??")) or
+        (std.mem.startsWith(u8, rest, "!") and !std.mem.startsWith(u8, rest, "!="));
+}
+
 /// What a bare use that would copy a moving value names: a binding,
 /// or a field or element, which stays where it is.
 pub const Aliased = enum { name, field, element };
@@ -1510,6 +1515,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     const t = ty orelse return;
     const shown = try sema.formatTypeIn(ctx, a, t);
     const is_name = aliased == .name;
+    const unwrapped = is_name and (self.inner_name == .propagated or passedOn(self, pos + @as(u32, @intCast(what.len))));
     var fixes: std.ArrayList([]const u8) = .empty;
     // A name moves; a part moves out only from an optional, which
     // `<` leaves `none`, unless nothing can assign its binding
@@ -1522,7 +1528,7 @@ pub fn reportAlias(self: *Checker, pos: u32, what: []const u8, aliased: Aliased,
     }
     if (is_name) {
         // `<v?` would move what `v?` gives, not `v`.
-        try fixes.append(a, if (self.inner_name == .propagated) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
+        try fixes.append(a, if (unwrapped) try a.print("`(<{s})` to move it", .{what}) else try a.print("`<{s}` to move it", .{what}));
     } else if (types.typeData(self, t) == .optional) if (part) |p| {
         // `<b.o?`, as `<v?`, would move what `b.o?` gives.
         const end = span(self, p).end;

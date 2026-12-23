@@ -34,9 +34,12 @@ change, so that a program migrates once for each:
   [deferred code and moved values](advisories/2026-12-22-deferred-and-moved.md)); `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop`; clearer
   error messages; a generic that names a `Signal[T]` states `T: Copy`;
   and debt item 1 ([release notes](releases/v0.7.8.md)).
-- **After 0.7.8, the last of the language work** (owner, 2026-12-22: all of
-  it finishes in 0.7.x). The memory-safety fixes that remain come first.
-  Then: a bound on one method is being tried; the reference
+- **0.7.9, safety only: done** (owner, 2026-12-22). The
+  memory-safety holes found in generic code, calls, closures, and C data closed
+  ([advisory](advisories/2026-12-23-generic-and-called.md),
+  [release notes](releases/v0.7.9.md)).
+- **0.7.10, the last of the language work** (owner, 2026-12-22: all of
+  it finishes in 0.7.x). A bound on one method is being tried; the reference
   checker's generic abstentions; and the generic loop over a `?` of a
   value its header makes, where the compiler accepts what CORE rejects
   (ACCEPTANCE §7, last box). The allocator's settings (item 3) and the
@@ -97,7 +100,11 @@ change, so that a program migrates once for each:
   guide; a design round on how far views reach; and the Lean model
   extended to headers, temporaries, and slices.
 - **1.0.** The freeze, tagged: code that compiles on 1.0 compiles on
-  every 1.x. Only additions and speed after it.
+  every 1.x. Only additions and speed after it. A release may add names
+  to std, to built-in types, and to chains. That never changes what a
+  program that compiles does: a type's own method and a module's own
+  function keep their names, and a call that could now mean an API's
+  method or the new name is an error that says how to write each.
 
 Each release's decisions pass a board of three experts of different
 backgrounds before the owner decides: each reviews alone, then answers

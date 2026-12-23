@@ -3073,8 +3073,10 @@ pub const BuiltinCall = enum {
     list_clear,
     list_truncate,
     list_get,
-    /// `ts.wait_first()` of a task set.
-    wait_first,
+    /// `ts.wait_first()` of a task set, and it and a task's `cancel`
+    /// called through the type, `Task[T].cancel(<t)`: the runtime's form
+    /// that takes the slot a failure's fields go in.
+    into_slot,
     /// `xs.get(i)` of an array, a slice, or a `?String`.
     element_get,
     /// `set`, `swap`, `compare_swap`, `add`, and `sub` of a Cell reached
@@ -4246,6 +4248,100 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
     }
     var it = ctx.facts.generic_calls.valueIterator();
     while (it.next()) |call| call.plain = try plainArgs(ctx, call.params, call.type_args);
+    i = 0;
+    while (i < ctx.witness_bits.count()) : (i += 1) {
+        const w = ctx.witness_bits.keys()[i];
+        const params = try conformanceParams(ctx, w.module_id, w.index);
+        const bits = try plainArgs(ctx, params, try conformanceArgs(ctx, ctx.arena.allocator(), w.ty));
+        ctx.witness_bits.values()[i] = bits;
+    }
+    for (ctx.conformances.items, 0..) |conf, c| for (conf.members, 0..) |m, k| switch (m.from) {
+        .default => |api| {
+            const bits = try defaultBits(ctx, conf, api);
+            if (bits.len > 0) try ctx.default_bits.put(ctx.allocator, .{ .index = @intCast(c), .api = api }, bits);
+        },
+        .own, .added => if (try unanswered(ctx, conf, m)) |u| try ctx.unanswered.put(ctx.allocator, .{ .index = @intCast(c), .member = @intCast(k) }, u),
+    };
+}
+
+/// A method of a conformance whose own type parameter `param` asks
+/// `$plain` where the API's method does not (`asks`), or the other way
+/// round: a call through the API passes the bits the API's method takes,
+/// which are not this one's. `pos` is the method's, `api` the API that
+/// declares it.
+pub const Unanswered = struct { pos: u32, param: []const u8, api: ApiRef, asks: bool };
+
+/// Member `member` of conformance `index` of this module.
+pub const MemberKey = struct { index: u32, member: u32 };
+
+/// Whether a call through the API cannot tell method `m` of `conf`, the
+/// type's own or an addition's, what it asks (`Unanswered`).
+fn unanswered(ctx: *SemContext, conf: Conformance, m: WitnessMember) std.mem.Allocator.Error!?Unanswered {
+    const fields = if (m.from == .added) conf.methods else (nominalDecl(ctx, conf.ty) orelse return null).symbol().fields orelse return null;
+    const field = methodNamed(fields, m.name) orelse return null;
+    if (ctx.types.get(field.ty) != .function) return null;
+    const own = ctx.types.get(field.ty).function;
+    for (try apiClosure(ctx, ctx.arena.allocator(), conf.api)) |api| {
+        const home = apiContext(ctx, api) orelse continue;
+        const declared = methodNamed((apiSymbol(ctx, api) orelse continue).fields orelse continue, m.name) orelse continue;
+        if (home.types.get(declared.ty) != .function) continue;
+        const theirs = home.types.get(declared.ty).function;
+        if (own.ct_params.len != theirs.ct_params.len) return null;
+        for (own.ct_params, theirs.ct_params) |mine, other| {
+            const p = typeParamOf(ctx, mine) orelse continue;
+            const q = typeParamOf(home, other) orelse continue;
+            if (needsPlainBitAt(ctx, p) != needsPlainBitAt(home, q)) return .{ .pos = field.decl_pos, .param = symbolAt(ctx, p).name, .api = api, .asks = needsPlainBitAt(ctx, p) };
+            for (symbolAt(ctx, p).assoc, 0..) |assoc, i| {
+                const given = symbolAt(home, q).assoc;
+                const theirs_asks = i < given.len and needsPlainBit(homeOf(home, q), given[i]);
+                const asks = needsPlainBit(homeOf(ctx, p), assoc);
+                if (asks == theirs_asks) continue;
+                return .{ .pos = field.decl_pos, .param = homeOf(ctx, p).symbols.items[assoc].name, .api = api, .asks = asks };
+            }
+        }
+        return null;
+    }
+    return null;
+}
+
+fn methodNamed(fields: []const Field, name: []const u8) ?Field {
+    for (fields) |f| if (f.is_method and std.mem.eql(u8, f.name, name)) return f;
+    return null;
+}
+
+/// A conformance's witness as a body names it: conformance `index` of
+/// module `module_id`, for `ty`, a type of this module.
+pub const WitnessKey = struct { module_id: u32, index: u32, ty: TypeId };
+
+/// The defaults of `api` that conformance `index` of this module takes.
+pub const DefaultsKey = struct { index: u32, api: ApiRef };
+
+/// The type parameters the witness of conformance `index` of module
+/// `module_id` takes: an addition's own, or the generic type's.
+fn conformanceParams(ctx: *SemContext, module_id: u32, index: u32) std.mem.Allocator.Error![]const SymbolRef {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return &.{};
+    if (found.conf.kind != .add) return switch (found.home.types.get(found.conf.ty)) {
+        .parameterized_nominal => |pn| paramRefs(found.home, pn.sym),
+        else => &.{},
+    };
+    const out = try ctx.arena.allocator().alloc(SymbolRef, found.conf.params.len);
+    for (found.conf.params, out) |p, *r| r.* = found.home.ref(p);
+    return out;
+}
+
+/// The bits the defaults of `api` take after `Self`, as the witness of
+/// this module's conformance `conf` passes them: of its type, and of
+/// what it gives each associated type.
+fn defaultBits(ctx: *SemContext, conf: Conformance, api: ApiRef) std.mem.Allocator.Error![]const PlainArg {
+    const self = apiSelf(ctx, api) orelse return &.{};
+    return plainArgs(ctx, &.{self}, &.{conf.ty});
+}
+
+/// The `Self` of `api`, over which its defaults are written.
+fn apiSelf(ctx: *SemContext, api: ApiRef) ?SymbolRef {
+    const home = apiContext(ctx, api) orelse return null;
+    const params = (apiSymbol(ctx, api) orelse return null).type_params orelse return null;
+    return if (params.len == 0) null else home.ref(params[0]);
 }
 
 /// Record whether each instance's arguments are plain data, and their
@@ -4293,16 +4389,25 @@ fn recordArgsPlain(ctx: *SemContext, params: []const SymbolRef, args: []const Ty
 /// a compile-time Bool (`plain_bits`). `out` grows on `ctx.allocator`.
 pub fn plainLeaves(ctx: *SemContext, ty: TypeId, out: *std.ArrayList(SymbolId)) std.mem.Allocator.Error!bool {
     out.clearRetainingCapacity();
-    if (!ctx.typeInfo(ty).has_type_var) return isPlain(ctx, ty);
-    // Another module's parameter stays in the type below: not plain.
-    try reachedVars(ctx, ty, out, ctx.allocator, true);
+    const leaves = (try plainLeafRefs(ctx, ty)) orelse return false;
+    // Another module's parameter has no bit here: not plain.
+    for (leaves) |l| if (!ctx.owns(l)) return false;
+    for (leaves) |l| try out.append(ctx.allocator, l.sym);
+    return true;
+}
+
+/// `plainLeaves` of a type any module's body writes, each parameter with
+/// its module; null when no instance of it is plain.
+fn plainLeafRefs(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]const SymbolRef {
+    if (!ctx.typeInfo(ty).has_type_var) return if (try isPlain(ctx, ty)) &.{} else null;
+    const a = ctx.arena.allocator();
+    var out: std.ArrayList(SymbolRef) = .empty;
+    try reachedRefs(ctx, ty, &out, a);
     // Plain where each is: as it is where each is an `Int`.
-    const ints = try ctx.arena.allocator().alloc(TypeId, out.items.len);
+    const ints = try a.alloc(TypeId, out.items.len);
     @memset(ints, ctx.types.int_id);
-    const skeleton = try substituteType(ctx, ty, .{ .params = try ctx.refs(out.items), .args = ints });
-    if (!ctx.typeInfo(skeleton).has_type_var and try isPlain(ctx, skeleton)) return true;
-    out.clearRetainingCapacity();
-    return false;
+    const skeleton = try substituteType(ctx, ty, .{ .params = out.items, .args = ints });
+    return if (!ctx.typeInfo(skeleton).has_type_var and try isPlain(ctx, skeleton)) out.items else null;
 }
 
 /// Whether type parameter `sym` of module `ctx` (or an associated type)
@@ -4465,6 +4570,20 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
         for (ctx.generic_fn_uses.items) |use| {
             changed = (try passPlainBits(ctx, use.ownParams(), use.ownArgs(), &leaves)) or changed;
         }
+        // A witness takes the bits of its conformance's parameters, and
+        // passes those of its type to the defaults it takes.
+        i = 0;
+        while (i < ctx.witness_bits.count()) : (i += 1) {
+            const w = ctx.witness_bits.keys()[i];
+            if (!ctx.typeInfo(w.ty).has_type_var) continue;
+            changed = (try passPlainBits(ctx, try conformanceParams(ctx, w.module_id, w.index), try conformanceArgs(ctx, ctx.arena.allocator(), w.ty), &leaves)) or changed;
+        }
+        for (ctx.conformances.items) |conf| for (conf.members) |m| switch (m.from) {
+            .default => |api| if (apiSelf(ctx, api)) |self| {
+                changed = (try passPlainBits(ctx, &.{self}, &.{conf.ty}, &leaves)) or changed;
+            },
+            .own, .added => {},
+        };
         // A method's own parameter is its type's in the Zig emitted.
         var own = ctx.stands_for.iterator();
         while (own.next()) |e| {
@@ -4503,22 +4622,47 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
     if (callee_params.len == 0 or generic_args.len != args.len) return true;
     const generic_all = try withAssoc(ctx, callee_params, generic_args);
     const all = try withAssoc(ctx, callee_params, args);
-    var leaves: std.ArrayList(SymbolId) = .empty;
-    defer leaves.deinit(ctx.allocator);
     for (all.params, 0..) |p, i| {
         if (i >= all.args.len or i >= generic_all.args.len or !needsPlainBitAt(ctx, p)) continue;
         if (!ctx.typeInfo(generic_all.args[i]).has_type_var or ctx.typeInfo(all.args[i]).has_type_var) continue;
-        var bit = try plainLeaves(ctx, generic_all.args[i], &leaves);
-        var owner: ?SymbolId = null;
-        if (bit) for (leaves.items) |l| {
-            if (!try paramPlain(ctx, ctx.ref(l), subst.params, subst.args)) {
+        const leaves = try plainLeafRefs(ctx, generic_all.args[i]);
+        var bit = leaves != null;
+        var owner: ?SymbolRef = null;
+        for (leaves orelse &.{}) |l| {
+            if (!try paramPlain(ctx, l, subst.params, subst.args)) {
                 bit = false;
                 owner = owner orelse l;
             }
-        };
+        }
         if (bit == try isPlain(ctx, all.args[i])) continue;
-        const leaf = if (owner) |o| ctx.symbols.items[o].name else "its type parameters";
+        const leaf = if (owner) |o| symbolAt(ctx, o).name else "its type parameters";
         try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether `{s}` is plain, so the generic body that makes it cannot pass the answer on", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), try formatType(ctx, generic_all.args[i]), leaf });
+        return false;
+    }
+    return true;
+}
+
+/// `plainBitsAgree` of the bits conformance `index` of module `module_id`
+/// passes to a default of `api` at `recv`, a known type: what it makes of
+/// its own bits, which must be the `$plain` of `recv`, and of what `recv`
+/// gives each associated type.
+fn defaultBitsAgree(ctx: *SemContext, module_id: u32, index: u32, api: ApiRef, recv: TypeId, method: []const u8, site: u32) std.mem.Allocator.Error!bool {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return true;
+    const self = apiSelf(ctx, api) orelse return true;
+    const bits = if (found.home == @as(*const SemContext, ctx)) try defaultBits(ctx, found.conf, api) else found.home.default_bits.get(.{ .index = index, .api = api }) orelse return true;
+    const params = try conformanceParams(ctx, module_id, index);
+    const args = try conformanceArgs(ctx, ctx.arena.allocator(), recv);
+    for (bits, try plainArgs(ctx, &.{self}, &.{recv})) |bit, real| {
+        const leaves = switch (bit.bit) {
+            .known => continue,
+            .leaves => |l| l,
+        };
+        const owner = for (leaves) |l| {
+            if (!try paramPlain(ctx, found.home.ref(l), params, args)) break l;
+        } else continue;
+        if (real.bit == .known and !real.bit.known) continue;
+        const leaf = found.home.symbols.items[owner].name;
+        try ctx.err(site, "`{s}` cannot take the default `{s}`: `$plain` there depends on more than whether `{s}` is plain, so the type cannot pass the answer on", .{ try formatType(ctx, recv), method, leaf });
         return false;
     }
     return true;
@@ -5130,6 +5274,15 @@ pub const SemContext = struct {
     /// The bits each generic type's instance passes after its arguments
     /// (`recordPlainFacts`), for emit.
     type_plain_bits: FastMap(TypeId, []const PlainArg) = .empty,
+    /// The bits the witness of each generic conformance this module names
+    /// takes after its arguments (`recordPlainFacts`), for emit.
+    witness_bits: fastmap.OrderedMap(WitnessKey, []const PlainArg) = .empty,
+    /// The bits each of this module's conformances passes to the defaults
+    /// it takes (`recordPlainFacts`), for emit.
+    default_bits: FastMap(DefaultsKey, []const PlainArg) = .empty,
+    /// The methods of this module's conformances that a call through the
+    /// API cannot tell what they ask (`recordPlainFacts`), for emit.
+    unanswered: FastMap(MemberKey, Unanswered) = .empty,
     /// What `$plain` of each tested type gives (`recordPlainFacts`).
     plain_test_bits: FastMap(TypeId, PlainBit) = .empty,
     /// For each entry of `generic_uses`, the parameters narrowed where it
@@ -5449,6 +5602,9 @@ pub const SemContext = struct {
         self.plain_answers.deinit(self.allocator);
         self.plain_items.deinit(self.allocator);
         self.type_plain_bits.deinit(self.allocator);
+        self.witness_bits.deinit(self.allocator);
+        self.default_bits.deinit(self.allocator);
+        self.unanswered.deinit(self.allocator);
         self.plain_test_bits.deinit(self.allocator);
         self.generic_uses_guard.deinit(self.allocator);
         self.generic_fn_uses_guard.deinit(self.allocator);
@@ -8855,6 +9011,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
             continue;
         }
         if (ctx.typeInfo(r.recv).has_type_var or argsHaveTypeVar(ctx, args)) continue;
+        if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, try formatType(ctx, r.recv))) return;
         r.args = args;
         r.site = item.site;
         r.via = item.root;
@@ -8955,6 +9112,9 @@ fn implReach(ctx: *SemContext, call: ApiCall, site: u32, via: ?InstanceRoot, mod
             fn_ty = ctx.types.get(ty).function;
             const home_self = (sym.type_params orelse return implLost(ctx, call, site, "its API has no `Self`"))[0];
             outer = .{ .params = try a.dupe(SymbolRef, &.{home.ref(home_self)}), .args = try a.dupe(TypeId, &.{call.recv}) };
+            if (ctx.uses_plain_bits and mode != .over_params and !ctx.typeInfo(call.recv).has_type_var) {
+                if (!try defaultBitsAgree(ctx, w.module_id, w.index, ref, call.recv, call.method, site)) return null;
+            }
             fun = .{ .module = ref.module_id, .pos = f.decl_pos };
         },
     }
@@ -9230,6 +9390,11 @@ pub const Contents = struct {
     plain: bool = false,
     /// A generic type: which of its parameters it holds by value.
     held: []const bool = &.{},
+    /// A generic type: which of its parameters dropping one drops a value
+    /// of (`computeDropped`), by value or in heap memory it owns, and never
+    /// one it only views. Empty for a built-in type, which may drop any
+    /// (`drops`).
+    dropped: []const bool = &.{},
     /// A generic type whose fields hold an associated type of a parameter
     /// (`it: J.Item`), their own or a generic type's they hold: each
     /// instance holds what that stands for there (`assocParts`).
@@ -9244,6 +9409,11 @@ pub const Contents = struct {
     vector: bool = false,
     /// Holds an `error` inline, as `vector` reaches (see `moves`).
     any_error: bool = false,
+
+    /// Whether dropping an instance may drop a value of its argument `i`.
+    fn drops(c: *const Contents, i: usize) bool {
+        return i >= c.dropped.len or c.dropped[i];
+    }
 };
 
 /// Whether values hold a marked view (`?T`, `!T`, a slice), whether they
@@ -9334,6 +9504,7 @@ fn computeContents(ctx: *SemContext) std.mem.Allocator.Error![]const SymbolId {
     var c = try Components.run(ctx, true);
     defer c.deinit();
     for (c.order.items) |id| try symbolContents(ctx, id);
+    try computeDropped(ctx, c.order.items);
     try recordAllAssocParts(ctx);
     try computeReach(ctx);
     ctx.contents_ready = true;
@@ -9422,6 +9593,59 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
     ctx.symbols.items[id].contents = c;
 }
 
+/// Find which parameters each generic type drops values of
+/// (`Contents.dropped`): the least answer that agrees with every field, so a
+/// type that holds itself in heap memory (`next: (^Node[T])?`) drops what its
+/// other fields do. `order` puts most types after those they hold, so few
+/// rounds are needed.
+fn computeDropped(ctx: *SemContext, order: []const SymbolId) std.mem.Allocator.Error!void {
+    for (order) |id| {
+        const sym = &ctx.symbols.items[id];
+        if (sym.decl_pos == builtin_decl_pos or sym.fields == null) continue;
+        const dropped = try ctx.arena.allocator().alloc(bool, (sym.type_params orelse continue).len);
+        @memset(dropped, false);
+        sym.contents.dropped = dropped;
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (order) |id| {
+            const sym = ctx.symbols.items[id];
+            for (sym.type_params orelse continue, 0..) |param, i| {
+                if (sym.contents.drops(i)) continue;
+                const found = fields: for (sym.fields.?) |*f| {
+                    for (dataFields(f)) |d| if (dropsVar(ctx, d.ty, param)) break :fields true;
+                } else false;
+                if (!found) continue;
+                @constCast(sym.contents.dropped)[i] = true;
+                changed = true;
+            }
+        }
+    }
+}
+
+/// Whether dropping a `ty`, in a generic type's field, drops a value of type
+/// parameter `param`, or of an associated type of it.
+fn dropsVar(ctx: *const SemContext, ty: TypeId, param: SymbolId) bool {
+    return switch (ctx.types.get(ty)) {
+        .type_var => |r| ctx.owns(r) and base: {
+            var at = r.sym;
+            while (at != param) at = (ctx.symbols.items[at].assoc_of orelse break :base false).base;
+            break :base true;
+        },
+        .shared, .optional => |inner| dropsVar(ctx, inner, param),
+        .fallible => |f| dropsVar(ctx, f.ok, param),
+        .array => |a| dropsVar(ctx, a.elem, param),
+        .results => |parts| for (parts) |part| {
+            if (dropsVar(ctx, part, param)) break true;
+        } else false,
+        .parameterized_nominal => |pn| for (pn.args, 0..) |arg, i| {
+            if (symbolAt(ctx, pn.sym).contents.drops(i) and dropsVar(ctx, arg, param)) break true;
+        } else false,
+        else => false,
+    };
+}
+
 /// What the values of a declared type hold, once computed. A type not
 /// computed yet holds itself by value (`computeContents` computes each
 /// after those it holds), which `checkInfiniteTypes` reports.
@@ -9432,9 +9656,9 @@ fn contentsOf(ctx: *const SemContext, id: SymbolId) Contents {
 
 /// A type an associated type in a generic type's fields stands for at an
 /// instance, whether the instance holds a value of it by value, as
-/// `Contents.held` says of a parameter, and what of it reaches the instance
-/// (`reachOf`).
-pub const AssocPart = struct { ty: TypeId, by_value: bool, reach: Reach };
+/// `Contents.held` says of a parameter, whether dropping the instance drops
+/// one (`Contents.dropped`), and what of it reaches the instance (`reachOf`).
+pub const AssocPart = struct { ty: TypeId, by_value: bool, drops: bool, reach: Reach };
 pub const AssocParts = FastMap(TypeId, []const AssocPart);
 pub const AssocAt = FastMap(ItemView, TypeId);
 
@@ -9559,7 +9783,7 @@ fn recordAssocParts(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
         w.out.deinit(ctx.allocator);
         w.todo.deinit(ctx.allocator);
     }
-    try w.todo.append(ctx.allocator, .{ .ty = ty, .by_value = true, .reach = .all });
+    try w.todo.append(ctx.allocator, .{ .ty = ty, .by_value = true, .drops = true, .reach = .all });
     var i: usize = 0;
     while (i < w.todo.items.len) : (i += 1) try w.instance(w.todo.items[i]);
     try ctx.program_types.assoc_parts.put(ctx.allocator, ty, try ctx.program_types.keys.allocator().dupe(AssocPart, w.out.items));
@@ -9574,7 +9798,7 @@ const AssocFind = struct {
     todo: std.ArrayList(AssocPart) = .empty,
 
     fn add(w: *AssocFind, list: *std.ArrayList(AssocPart), part: AssocPart) std.mem.Allocator.Error!void {
-        for (list.items) |x| if (x.ty == part.ty and (x.by_value or !part.by_value) and part.reach.within(x.reach) == part.reach) return;
+        for (list.items) |x| if (x.ty == part.ty and (x.by_value or !part.by_value) and (x.drops or !part.drops) and part.reach.within(x.reach) == part.reach) return;
         try list.append(w.ctx.allocator, part);
     }
 
@@ -9591,31 +9815,32 @@ const AssocFind = struct {
             try ctx.program_types.assoc_at.put(ctx.allocator, .{ .assoc = p, .base = base }, arg);
         }
         for (symbolAt(ctx, pn.sym).fields orelse &.{}) |*f| {
-            for (dataFields(f)) |d| try w.field(d.ty, subst, of.by_value, of.reach);
+            for (dataFields(f)) |d| try w.field(d.ty, subst, of.by_value, of.drops, of.reach);
         }
     }
 
-    fn field(w: *AssocFind, ty: TypeId, subst: TypeSubst, by_value: bool, reach: Reach) std.mem.Allocator.Error!void {
+    fn field(w: *AssocFind, ty: TypeId, subst: TypeSubst, by_value: bool, drops: bool, reach: Reach) std.mem.Allocator.Error!void {
         const ctx = w.ctx;
         switch (ctx.types.get(ty)) {
             .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
-                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse ctx.types.invalid_id, .by_value = by_value, .reach = reach });
+                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse ctx.types.invalid_id, .by_value = by_value, .drops = drops, .reach = reach });
             },
-            .optional => |inner| try w.field(inner, subst, by_value, reach),
-            .fallible => |f| try w.field(f.ok, subst, by_value, reach),
-            .array => |a| try w.field(a.elem, subst, by_value, reach),
-            .shared, .weak => |inner| try w.field(inner, subst, false, reach.within(.views_only)),
-            .read_view, .write_view => |inner| try w.field(inner, subst, false, reach.within(.string_only)),
-            .slice => |sl| try w.field(sl.elem, subst, false, reach.within(.string_only)),
-            .results => |parts| for (parts) |part| try w.field(part, subst, by_value, reach),
+            .optional => |inner| try w.field(inner, subst, by_value, drops, reach),
+            .fallible => |f| try w.field(f.ok, subst, by_value, drops, reach),
+            .array => |a| try w.field(a.elem, subst, by_value, drops, reach),
+            .shared => |inner| try w.field(inner, subst, false, drops, reach.within(.views_only)),
+            .weak => |inner| try w.field(inner, subst, false, false, reach.within(.views_only)),
+            .read_view, .write_view => |inner| try w.field(inner, subst, false, false, reach.within(.string_only)),
+            .slice => |sl| try w.field(sl.elem, subst, false, false, reach.within(.string_only)),
+            .results => |parts| for (parts) |part| try w.field(part, subst, by_value, drops, reach),
             .parameterized_nominal => |pn| {
                 const c = symbolAt(ctx, pn.sym).contents;
-                if (c.assoc) try w.add(&w.todo, .{ .ty = try substituteType(ctx, ty, subst), .by_value = by_value, .reach = reach });
+                if (c.assoc) try w.add(&w.todo, .{ .ty = try substituteType(ctx, ty, subst), .by_value = by_value, .drops = drops, .reach = reach });
                 const inl = by_value and !isHeapBuiltin(ctx, pn.sym);
                 const in: Reach = if (isCellBuiltin(ctx, pn.sym)) reach.within(.string_only) else if (isHeapBuiltin(ctx, pn.sym)) reach.within(.views_only) else reach;
                 for (pn.args, 0..) |arg, i| {
                     const held = !c.done or (i < c.held.len and c.held[i]);
-                    try w.field(arg, subst, inl and held, if (held) in else in.within(.no_cell));
+                    try w.field(arg, subst, inl and held, drops and c.drops(i), if (held) in else in.within(.no_cell));
                 }
             },
             else => {},
@@ -12029,6 +12254,17 @@ pub const InstanceKey = struct {
         return k.bytes.items;
     }
 
+    /// The generic body at `pos` of `module`, asked at `args`, what its
+    /// parameters are there (a self-checking build's `again.assertAsked`).
+    pub fn ofBody(k: *InstanceKey, ctx: *const SemContext, module: u32, pos: u32, args: []const TypeId) std.mem.Allocator.Error![]const u8 {
+        k.bytes.clearRetainingCapacity();
+        try k.tag(ctx, 'b');
+        try k.word(ctx, module);
+        try k.word(ctx, pos);
+        try k.types(ctx, args);
+        return k.bytes.items;
+    }
+
     fn tag(k: *InstanceKey, ctx: *const SemContext, t: u8) std.mem.Allocator.Error!void {
         try k.bytes.append(ctx.allocator, t);
     }
@@ -12454,6 +12690,7 @@ pub fn witnessFor(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.Allocator.E
                 else => &.{},
             };
             const arg_ws = (try argWitnesses(ctx, found.home, params, args)) orelse return null;
+            if (params.len > 0) _ = try ctx.witness_bits.getOrPutValue(ctx.allocator, .{ .module_id = c.module_id, .index = c.index, .ty = ty }, &.{});
             return .{ .conformance = .{ .module_id = c.module_id, .index = c.index, .ty = ty, .args = arg_ws } };
         },
     }
@@ -16858,10 +17095,11 @@ pub fn droppedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(S
         .array => |arr| try droppedTypeVars(ctx, arr.elem, out, a),
         .results => |parts| for (parts) |part| try droppedTypeVars(ctx, part, out, a),
         .parameterized_nominal => |pn| {
-            for (pn.args) |arg| try droppedTypeVars(ctx, arg, out, a);
+            const c = symbolAt(ctx, pn.sym).contents;
+            for (pn.args, 0..) |arg, i| if (c.drops(i)) try droppedTypeVars(ctx, arg, out, a);
             var it = try assocParts(ctx, ty);
             defer it.close();
-            while (it.next()) |p| try droppedTypeVars(ctx, p.ty, out, a);
+            while (it.next()) |p| if (p.drops) try droppedTypeVars(ctx, p.ty, out, a);
         },
         else => {},
     }
@@ -17002,7 +17240,8 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
             break :blk out;
         },
         // In a generic type's own fields (`path`), each parameter is the
-        // instance's argument, which is asked beside them.
+        // instance's argument, which is asked beside them where a drop
+        // reaches one (`Contents.dropped`).
         .type_var => if (path == null) .depends else .no,
         .nominal => |r| if (exact or ctx.owns(r)) fieldsRunDropBody(homeOf(ctx, r), r.sym, path, exact) else if (typeHasDropGlue(ctx, ty)) .yes else .no,
         // An API object's value may have a `drop` body, which may read
@@ -17018,10 +17257,15 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
             // hashes and compares nothing, so it runs a body only where
             // a key or value does.
             var out: Answer = .no;
-            for (pn.args) |a| out = eitherRuns(out, runsDropBody(ctx, a, path, exact));
+            const c = symbolAt(ctx, pn.sym).contents;
+            for (pn.args, 0..) |a, i| {
+                if (c.drops(i)) out = eitherRuns(out, runsDropBody(ctx, a, path, exact));
+            }
             var it = assocParts(ctx, ty) catch std.debug.panic("out of memory", .{});
             defer it.close();
-            while (it.next()) |p| out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
+            while (it.next()) |p| {
+                if (p.drops) out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
+            }
             if (out == .yes) break :blk .yes;
             break :blk eitherRuns(out, fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path, exact));
         },
@@ -17429,18 +17673,29 @@ pub fn heldTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(Symb
 /// (`heldTypeVars`): where the loans a value carries matter, this is the
 /// walk.
 pub fn reachedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
-    return reachedVars(ctx, ty, out, a, false);
-}
-
-/// `reachedTypeVars`; `others`: another module's are left out (`plainLeaves`).
-fn reachedVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator, others: bool) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     switch (ctx.types.get(ty)) {
-        .type_var => |sym| if (ctx.owns(sym) or !others) try addTypeVar(ctx, sym, out, a),
+        .type_var => |sym| try addTypeVar(ctx, sym, out, a),
         else => {
             var parts: TypeChildren = .held(ctx, ty);
             defer parts.close();
-            while (parts.next()) |part| try reachedVars(ctx, part, out, a, others);
+            while (parts.next()) |part| try reachedTypeVars(ctx, part, out, a);
+        },
+    }
+}
+
+/// `reachedTypeVars`, each with its module.
+fn reachedRefs(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolRef), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    if (!ctx.typeInfo(ty).has_type_var) return;
+    switch (ctx.types.get(ty)) {
+        .type_var => |sym| {
+            for (out.items) |seen| if (seen == sym) return;
+            try out.append(a, sym);
+        },
+        else => {
+            var parts: TypeChildren = .held(ctx, ty);
+            defer parts.close();
+            while (parts.next()) |part| try reachedRefs(ctx, part, out, a);
         },
     }
 }

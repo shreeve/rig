@@ -939,6 +939,108 @@ test "imported plain narrows another module's generic", "3 1 1 3 1 2 1"
       !out.push(<x)
       out
 
+test "imported plain passed on by another module's own generics", "1 2 1 2 1"
+  # A generic body of another module gives `Box` its own `V`: the answer
+  # it passes on is that module's to work out, not this one's.
+  use lib
+
+  sub main()
+    a = lib.Out(z: lib.Box(b: 1))
+    b = lib.Out(z: lib.Box(b: String("a string long enough to live on the heap")))
+    print(a.at(), b.at(), lib.far(1), lib.far(String("a string long enough to live on the heap")), lib.tag(1))
+
+  file "lib.rig"
+    pub obj Box[T]
+      pub b: T
+
+      pub fun run(?@) -> Int
+        if $plain(T)
+          return 1
+        2
+
+    pub obj Out[V]
+      pub z: Box[V]
+
+      pub fun at(?@) -> Int
+        @z.run()
+
+    pub fun far[V](v: V) -> Int
+      z = Box(b: <v)
+      z.run()
+
+    pub obj Tag[T]
+      pub n: Int
+
+    pub fun tag[V](v: V) -> Int
+      _ = <v
+      z = Box(b: Tag[V](n: 1))
+      z.run()
+
+fail "imported plain beside a parameter that holds a view", "6:7: `lib.deep[lib.K]` breaks a rule in the generic body, where `U = lib.K` can hold a view: cannot move `x` while a read view of it is still in use", errors: 1
+  # The plain `A = Int` was refused here, wrongly, and hid this.
+  use lib
+
+  sub main()
+    k = lib.K(own: String("a string long enough to live on the heap"))
+    lib.far(1, <k)
+
+  file "lib.rig"
+    pub api Kp
+      fun dup(?@) -> Self from @
+
+    pub obj K: Kp
+      pub own: String = ""
+      pub v: ?String = ""
+
+      pub fun dup(?@) -> K from @
+        K(v: ?@own)
+
+    pub sub sink[U](u: U)
+      _ = <u
+
+    pub sub deep[U: Kp](u: U)
+      x = <u
+      y = ?x.dup()
+      sink(<x)
+      print($size(U))
+      _ = <y
+
+    pub obj Box[A, T: Kp]
+      pub a: A
+      pub b: T
+
+      pub sub run(?@)
+        if $plain(A)
+          print("plain")
+        deep(@b.dup())
+
+    pub sub far[Q, V: Kp](a: Q, v: V)
+      z = Box(a: <a, b: <v)
+      z.run()
+
+fail "imported plain that another module's body cannot pass on", "`lib.Box[lib.Tag[String]]` cannot use `T = lib.Tag[String]`: `$plain(lib.Tag[V])` depends on more than whether `V` is plain", errors: 1
+  use lib
+
+  sub main()
+    print(lib.tag(String("a string long enough to live on the heap")))
+
+  file "lib.rig"
+    pub obj Box[T]
+      pub b: T
+
+      pub fun run(?@) -> Int
+        if $plain(T)
+          return 1
+        2
+
+    pub obj Tag[T]
+      pub n: Int
+
+    pub fun tag[V](v: V) -> Int
+      _ = <v
+      z = Box(b: Tag[V](n: 1))
+      z.run()
+
 fail "imported write call short form", "12:6: `!` makes a write view of `b` and never negates: write `(!b).take()` for what `take` returns, or `not (!b).take()` for its opposite", "14:6: `!` makes a write view of `s` and never negates: write `(!s).mark(1)` for what `mark` returns, or `not (!s).mark(1)` for its opposite", errors: 2
   # A method of another module's type is written short as a local one
   # is: its result is judged with self's type arguments applied, so a

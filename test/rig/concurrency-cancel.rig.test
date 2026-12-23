@@ -177,6 +177,63 @@ fail "cancel infallible", "`Task[Int]` cannot fail, so it cannot be canceled: it
   t = sq(3)&
   print(<t.cancel())
 
+test "cancel by type", ''', seeds: 20
+  2 2 2
+  type E.bad(msg: "big")
+  alias E.bad(msg: "big")
+  left out E.bad(msg: "big")
+  sub E.bad(msg: "no")
+  n
+'''
+  # `Task[T].cancel(<t)`, through an alias, and with `T` left out, is
+  # `<t.cancel()`, and gives a failure's fields as it does.
+  use std.task
+
+  error E
+    bad(msg: String)
+
+  error L = E | task.Error
+
+  type J = Task[Int!L]
+
+  fun twice(n: Int) -> Int!L
+    return E.bad(msg: String("big")) if n > 5
+    n * 2
+
+  sub quiet()!L
+    return E.bad(msg: String("no"))
+
+  fun name() -> String!L
+    String("n")
+
+  fun by_type(n: Int) -> Int!L
+    t = twice(n)&
+    Task[Int!L].cancel(<t)!
+
+  fun by_alias(n: Int) -> Int!L
+    t = twice(n)&
+    J.cancel(<t)!
+
+  fun left_out(n: Int) -> Int!L
+    t = twice(n)&
+    Task.cancel(<t)!
+
+  sub main()
+    print(by_type(1) catch -1, by_alias(1) catch -1, left_out(1) catch -1)
+    _ = by_type(9) catch |e|
+      print("type", e)
+      0
+    _ = by_alias(9) catch |e|
+      print("alias", e)
+      0
+    _ = left_out(9) catch |e|
+      print("left out", e)
+      0
+    q = quiet()&
+    Task.cancel(<q) catch |e| print("sub", e)
+    s = name()&
+    print(Task[String!L].cancel(<s) catch "none")
+
 fail "cancel infallible by type", "`Task[Int]` cannot fail, so it cannot be canceled: it runs to its end; wait for it, `>t`", errors: 1
   # `Task[T].m(<t)` is asked what `<t.m()` is.
   fun sq(x: Int) -> Int

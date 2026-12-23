@@ -8786,12 +8786,16 @@ test "a fiber waiting on a pipe wakes when its other end is written, and a deadl
 /// (`tasks.Control`), for the tests below.
 const TestControl = @typeInfo(@typeInfo(@FieldType(rt.TaskState, "control")).optional.child).pointer.child;
 
+/// A pipe whose ends do not block. A test that opens hundreds needs more
+/// open files than some shells allow (256 on macOS), so a refusal names
+/// the limit; `zig build test` raises it before it runs the tests.
 fn testPipe() [2]i32 {
     var fds: [2]i32 = undefined;
-    if (builtin.os.tag == .linux) {
-        _ = std.os.linux.pipe2(&fds, .{ .NONBLOCK = true });
-    } else {
-        _ = std.c.pipe(&fds);
+    const linux = builtin.os.tag == .linux;
+    const e = std.posix.errno(if (linux) std.os.linux.pipe2(&fds, .{ .NONBLOCK = true }) else std.c.pipe(&fds));
+    if (e == .MFILE) @panic("the test needs more open files than the limit allows: raise it (`ulimit -n 1024`)");
+    if (e != .SUCCESS) std.debug.panic("pipe failed: {t}", .{e});
+    if (!linux) {
         for (fds) |fd| _ = std.c.fcntl(fd, std.c.F.SETFL, @as(c_int, @bitCast(std.c.O{ .NONBLOCK = true })));
     }
     return fds;

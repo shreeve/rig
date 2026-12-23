@@ -812,6 +812,12 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
                 const shown = CallCheck.sourceText(self, temp);
                 try self.errAt(temp, "the loop would walk the temporary `{s}` after its header drops it; {s}", .{ shown, try bindHint(self, temp, shown, '?', .it) });
             }
+            // A `?` on a place in a value made here (`?mk().xs`) keeps
+            // nothing, also where the value copies: the loop takes such
+            // a value with no `?`, to the same meaning (Core §3).
+            if (mode == .read and walks_temp == null and !self.isPoison(source_ty) and !self.isPoison(elem_ty) and !Projection.made(self, source)) {
+                if (PatternCheck.madeOwner(self, source)) |owner| try madePartMark(self, source, owner);
+            }
             // `for x in ?e` and `for x in !e` view `e`: one made here
             // would end with the header. A call's result is taken:
             // `for x in e`. A view a call returns, whose loans name only
@@ -1110,6 +1116,20 @@ fn bindHint(self: *Checker, node: Sexp, shown: []const u8, sigil: u8, it: enum {
     if (fix.len == 0) if (hoist.viewedMade(self.ctx, if (node.isKind(.read) or node.isKind(.write)) node.items()[1] else node)) |inner|
         return a.print("{s} views `{s}`, so give each a name before the loop", .{ name, diag.textOf(self.ctx.source, self.ctx.span(inner)) });
     return a.print("bind {s} to a name first{s}", .{ name, fix });
+}
+
+/// Report the `?` a `for` writes on `source`, a part of `owner`, which
+/// its header makes. Its fix removes the mark.
+fn madePartMark(self: *Checker, source: Sexp, owner: Sexp) Error!void {
+    const text = self.ctx.source;
+    // Before the source, or the parentheses it starts with.
+    var at = self.ctx.span(source).start;
+    while (at > 0 and (text[at - 1] == '(' or text[at - 1] == ' ')) at -= 1;
+    const written = at > 0 and text[at - 1] == '?';
+    const edits = [1]diag.Edit{.{ .start = if (written) at - 1 else at, .end = at, .text = "" }};
+    const row = comptime fixits.byId("loop.made_part");
+    const shown = CallCheck.sourceText(self, owner);
+    try self.ctx.errAtEdits(source, row, edits[0..@intFromBool(written)], "this `?` views a part of `{s}`, which the loop's header makes and no name holds: remove the `?`; to keep a view past the loop, {s}", .{ shown, try bindHint(self, owner, shown, '?', .named) });
 }
 
 /// Whether a `for` is a loop over an iterator `it`, which is the

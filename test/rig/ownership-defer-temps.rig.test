@@ -1,0 +1,895 @@
+# Deferred code runs after the statement temporaries made since its `defer`
+# (Core §3), so it may change what they viewed.
+
+test "deferred code changes what a temporary dropped before it viewed", '''
+  block_value
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  breaks
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  break_part
+  drop H 7
+  deferred 7
+  drop T 7
+  7
+  catch_block_older_defer
+  true
+  drop H 7
+  deferred 7
+  drop T 7
+  3
+  catch_return
+  drop H 7
+  deferred 7
+  drop T 7
+  3
+  closure_own_defer
+  drop H 7
+  deferred 7
+  drop T 7
+  2
+  drop_writes_fails
+  drop W 100
+  deferred 100
+  -1
+  drop_writes_fallback
+  drop W 100
+  deferred 100
+  3
+  drop_writes_last
+  drop W 100
+  deferred 100
+  3
+  drop_writes_return
+  drop W 100
+  deferred 100
+  3
+  errdefer_binding
+  drop H 7
+  errdeferred 7
+  drop T 7
+  -1
+  errdefer_plain
+  drop H 7
+  errdeferred 7
+  drop T 7
+  -1
+  fails_fallback
+  drop H 7
+  deferred 7
+  drop T 7
+  -1
+  fails_plain
+  drop H 7
+  deferred 7
+  drop T 7
+  -1
+  inner_return
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  last_call
+  drop H 7
+  deferred 7
+  drop T 7
+  101
+  last_fallback
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  last_if
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  last_plain
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  match_arm
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  named_before
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  nones
+  drop H 7
+  deferred 7
+  drop T 7
+  -1
+  return_fallback
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  return_fallback_skipped
+  deferred 7
+  drop T 7
+  1
+  return_part
+  drop H 7
+  deferred 7
+  drop T 7
+  3
+  return_plain
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_closure
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_handler
+  true
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_handler_if
+  true
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_handler_view
+  true
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_if
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_match
+  drop H 7
+  deferred 7
+  drop T 7
+  1
+  tail_string
+  true
+  deferred 7
+  drop T 7
+  7
+  temp_views_temp
+  deferred 7
+  drop T 7
+  1
+  two_defers
+  drop H 7
+  second 39
+  deferred 7
+  drop T 7
+  1
+  two_scopes
+  drop H 7
+  inner 39
+  deferred 7
+  drop T 7
+  1
+'''
+  # Every way out of a scope, and every place in the statement where the
+  # temporary is made. `drop H` comes before `deferred`.
+
+  error E
+    bad
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop T", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    fun len(?@) -> Int
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("drop H", seen(v))
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    fun sum(?@) -> Int
+      n = 0
+      for v in ?@vs
+        n += seen(v)
+      n
+
+  obj P
+    v: ?String
+
+    fun me(?@) -> ?P
+      ?@
+
+  obj W
+    c: *Cell[Int]
+
+    fun bump(!@) -> Int
+      3
+
+    drop(!@)
+      !@c.set(100)
+      print("drop W", @c.get())
+
+  fun mk(n: Int) -> T
+    T(t: String(`text number {n}, long enough for the heap`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun mkw(c: *Cell[Int]) -> W
+    W(c: <c)
+
+  fun two(a: Int, n: Int) -> Int!
+    return E.bad if n < 0
+    a + n
+
+  fun seen(v: ?String) -> Int
+    panic("READ WHAT IS GONE OR CHANGED") if not v.starts_with("text number 7")
+    7
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  fun change(x: !T) -> Int
+    x.t = String("new text, long enough for the heap as well")
+    x.n
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.keep(v)
+    h
+
+  fun len2(h: H, n: Int) -> Int!
+    return E.bad if n < 0
+    h.len()
+
+  fun call(f: ?fun() -> Int) -> Int
+    f()
+
+  fun block_value(k: Int) -> Int
+    x = mk(7)
+    r = if yes(k)
+      defer print("deferred", change(!x))
+      !mkh().keep(?x.t)
+    else
+      0
+    r
+
+  fun breaks(k: Int) -> Int
+    x = mk(7)
+    r = loop
+      defer print("deferred", change(!x))
+      break !mkh().keep(?x.t)
+    r
+
+  fun break_part(k: Int) -> Int
+    x = mk(7)
+    loop
+      defer print("deferred", change(!x))
+      n = both(!mkh().keep(?x.t), opt(-k) ?? break)
+      print(n)
+    x.n
+
+  fun catch_block_older_defer(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    n = two(!mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      return 3
+    n
+
+  fun catch_return(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    n = two(!mkh().keep(?x.t), -k) catch return 3
+    n
+
+  fun closure_own_defer(k: Int) -> Int
+    f = |+k|
+      x = mk(7)
+      defer print("deferred", change(!x))
+      !mkh().keep(?x.t) + k
+    f()
+
+  fun drop_writes_fails(k: Int) -> Int!
+    c = *Cell(7)
+    defer print("deferred", c.get())
+    both(!mkw(+c).bump(), res(-k)!)
+
+  fun drop_writes_fallback(k: Int) -> Int
+    c = *Cell(7)
+    defer print("deferred", c.get())
+    return opt(-k) ?? !mkw(+c).bump()
+
+  fun drop_writes_last(k: Int) -> Int
+    c = *Cell(7)
+    defer print("deferred", c.get())
+    !mkw(+c).bump()
+
+  fun drop_writes_return(k: Int) -> Int
+    c = *Cell(7)
+    defer print("deferred", c.get())
+    return !mkw(+c).bump()
+
+  fun errdefer_binding(k: Int) -> Int!
+    x = mk(7)
+    errdefer print("errdeferred", change(!x))
+    n = both(!mkh().keep(?x.t), res(-k)!)
+    n + x.n
+
+  fun errdefer_plain(k: Int) -> Int!
+    x = mk(7)
+    errdefer print("errdeferred", change(!x))
+    both(!mkh().keep(?x.t), res(-k)!)
+
+  fun fails_fallback(k: Int) -> Int!
+    x = mk(7)
+    defer print("deferred", change(!x))
+    both(opt(-k) ?? !mkh().keep(?x.t), res(-k)!)
+
+  fun fails_plain(k: Int) -> Int!
+    x = mk(7)
+    defer print("deferred", change(!x))
+    both(!mkh().keep(?x.t), res(-k)!)
+
+  fun inner_return(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    if yes(k)
+      return !mkh().keep(?x.t)
+    0
+
+  fun last_call(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    both(!mkh().keep(?x.t), k)
+
+  fun last_fallback(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    opt(-k) ?? !mkh().keep(?x.t)
+
+  fun last_if(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    !mkh().keep(?x.t) if yes(k) else 0
+
+  fun last_plain(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    !mkh().keep(?x.t)
+
+  fun match_arm(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    match k
+      1 => return !mkh().keep(?x.t)
+      _ => return 0
+
+  fun named_before(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    n = !mkh().keep(?x.t)
+    return n
+
+  fun nones(k: Int) -> Int?
+    x = mk(7)
+    defer print("deferred", change(!x))
+    both(!mkh().keep(?x.t), opt(-k)?)
+
+  fun return_fallback(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    return opt(-k) ?? !mkh().keep(?x.t)
+
+  fun return_fallback_skipped(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    return opt(k) ?? !mkh().keep(?x.t)
+
+  fun return_part(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    n = both(!mkh().keep(?x.t), opt(-k) ?? return 3)
+    n
+
+  fun return_plain(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    return !mkh().keep(?x.t)
+
+  fun tail_closure(k: Int) -> Int
+    x = mk(7)
+    n = call(|!x|
+      defer print("deferred", change(!x))
+      !mkh().keep(?x.t)
+    )
+    n
+
+  fun tail_handler(k: Int) -> Int
+    x = mk(7)
+    n = two(k, -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      !mkh().keep(?x.t)
+    n
+
+  fun tail_handler_if(k: Int) -> Int
+    x = mk(7)
+    n = two(k, -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      !mkh().keep(?x.t) if yes(k) else 0
+    n
+
+  fun tail_handler_view(k: Int) -> Int
+    x = mk(7)
+    n = len2(mkh(), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      hold(?x.t).len()
+    n
+
+  fun tail_if(k: Int) -> Int
+    x = mk(7)
+    n = if yes(k)
+      defer print("deferred", change(!x))
+      opt(-k) ?? !mkh().keep(?x.t)
+    else
+      0
+    n
+
+  fun tail_match(k: Int) -> Int
+    x = mk(7)
+    n = match k
+      1 =>
+        defer print("deferred", change(!x))
+        opt(-k) ?? !mkh().keep(?x.t)
+      _ => 0
+    n
+
+  fun tail_string(k: Int) -> Int
+    x = mk(7)
+    n = two(k, -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      seen(mkp(?x.t).v)
+    n
+
+  fun temp_views_temp(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    return !mkn().keep(mkp(?x.t).v)
+
+  fun two_defers(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    defer print("second", x.t.len)
+    return !mkh().keep(?x.t)
+
+  fun two_scopes(k: Int) -> Int
+    x = mk(7)
+    defer print("deferred", change(!x))
+    if yes(k)
+      defer print("inner", x.t.len)
+      return !mkh().keep(?x.t)
+    0
+
+  sub main()
+    print("block_value")
+    print(block_value(1))
+    print("breaks")
+    print(breaks(1))
+    print("break_part")
+    print(break_part(1))
+    print("catch_block_older_defer")
+    print(catch_block_older_defer(1))
+    print("catch_return")
+    print(catch_return(1))
+    print("closure_own_defer")
+    print(closure_own_defer(1))
+    print("drop_writes_fails")
+    print(drop_writes_fails(1) catch -1)
+    print("drop_writes_fallback")
+    print(drop_writes_fallback(1))
+    print("drop_writes_last")
+    print(drop_writes_last(1))
+    print("drop_writes_return")
+    print(drop_writes_return(1))
+    print("errdefer_binding")
+    print(errdefer_binding(1) catch -1)
+    print("errdefer_plain")
+    print(errdefer_plain(1) catch -1)
+    print("fails_fallback")
+    print(fails_fallback(1) catch -1)
+    print("fails_plain")
+    print(fails_plain(1) catch -1)
+    print("inner_return")
+    print(inner_return(1))
+    print("last_call")
+    print(last_call(1))
+    print("last_fallback")
+    print(last_fallback(1))
+    print("last_if")
+    print(last_if(1))
+    print("last_plain")
+    print(last_plain(1))
+    print("match_arm")
+    print(match_arm(1))
+    print("named_before")
+    print(named_before(1))
+    print("nones")
+    print(nones(1) ?? -1)
+    print("return_fallback")
+    print(return_fallback(1))
+    print("return_fallback_skipped")
+    print(return_fallback_skipped(1))
+    print("return_part")
+    print(return_part(1))
+    print("return_plain")
+    print(return_plain(1))
+    print("tail_closure")
+    print(tail_closure(1))
+    print("tail_handler")
+    print(tail_handler(1))
+    print("tail_handler_if")
+    print(tail_handler_if(1))
+    print("tail_handler_view")
+    print(tail_handler_view(1))
+    print("tail_if")
+    print(tail_if(1))
+    print("tail_match")
+    print(tail_match(1))
+    print("tail_string")
+    print(tail_string(1))
+    print("temp_views_temp")
+    print(temp_views_temp(1))
+    print("two_defers")
+    print(two_defers(1))
+    print("two_scopes")
+    print(two_scopes(1))
+
+fail "deferred code changes what is still viewed where it runs", "159:38: cannot change `x` while a read view of `x.t` is still in use", "168:37: cannot change `x` while a read view of `x.t` is still in use", "177:37: cannot change `x` while a read view of `x.t` is still in use", "186:39: cannot change `x` while a read view of `x.t` is still in use", "195:37: cannot change `x` while a read view of `x.t` is still in use", "203:37: cannot change `x` while a read view of `x.t` is still in use", "211:37: cannot change `x` while a read view of `x.t` is still in use", "219:37: cannot change `x` while a read view of `x.t` is still in use", "226:37: cannot change `x` while a read view of `x.t` is still in use", "234:39: cannot change `x` while a read view of `x.t` is still in use", "242:19: `mkp(?x.t)` is dropped before `k2`, whose `drop` body could still read it through this view", "242:19: a view of the temporary `mkp(?x.t)` outlives its statement, which drops it", "247:35: cannot change `x` while a read view of `x.t` is still in use", "253:27: deferred code reads `mkp(?x.t)` through `k2`, but `mkp(?x.t)` is declared after the `defer` and dropped before it runs", "254:19: a view of the temporary `mkp(?x.t)` outlives its statement, which drops it", "259:27: deferred code reads `mkp(?x.t)` through `k2`, but `mkp(?x.t)` is declared after the `defer` and dropped before it runs", "266:35: cannot change `x` while a read view of `x.t` is still in use", "272:24: deferred code reads `mkp(?x.t)` through `k2`, but `mkp(?x.t)` is declared after the `defer` and dropped before it runs", "274:24: a view of the temporary `mkp(?x.t)` outlives its statement, which drops it", "277:35: cannot change `x` while a read view of `x.t` is still in use", "283:37: cannot change `x` while a read view of `x.t` is still in use", "292:37: cannot change `x` while a read view of `x.t` is still in use", errors: 22
+  # What it changes is still viewed by an older temporary (the `defer` is in
+  # the handler, the closure or the body its statement runs), by an older
+  # name, or by the value the scope gives; or the deferred code reads a
+  # temporary that has ended.
+  # oracle: closure_captures reject C4
+  # oracle: for_over_temp reject C4
+  # oracle: handler_and_inner_temp reject C4
+  # oracle: handler_break reject C4
+  # oracle: handler_fails reject C4
+  # oracle: handler_in_part reject C4
+  # oracle: handler_last reject C4
+  # oracle: handler_return reject C4
+  # oracle: if_as reject C4
+  # oracle: match_of_temp reject C4
+  # oracle: older_drop_reads_temp reject C5
+  # oracle: older_drop_reads_x reject C4
+  # oracle: older_reads_temp reject C5
+  # oracle: older_reads_temp_last reject C5
+  # oracle: older_reads_x_later reject C4
+  # oracle: older_through_temp reject C5
+  # oracle: result reject C4
+  # oracle: result_block reject C4
+  # oracle: result_break reject C4
+
+  error E
+    bad
+
+  obj T
+    t: String
+    n: Int
+
+    drop(!@)
+      print("drop T", @n)
+
+  obj H
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    fun len(?@) -> Int
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("drop H", seen(v))
+
+  obj N
+    vs: List[?String]
+
+    fun keep(!@, v: ?String) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    fun sum(?@) -> Int
+      n = 0
+      for v in ?@vs
+        n += seen(v)
+      n
+
+  obj P
+    v: ?String
+
+    fun me(?@) -> ?P
+      ?@
+
+  obj K
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    fun sum(?@) -> Int
+      n = 0
+      for v in ?@vs
+        n += seen(v.v)
+      n
+
+  obj KD
+    vs: List[?P]
+
+    fun keep(!@, v: ?P) -> Int keeps v
+      !@vs.push(v)
+      @vs.len
+
+    drop(!@)
+      for v in ?@vs
+        print("drop KD", seen(v.v))
+
+  fun mk(n: Int) -> T
+    T(t: String(`text number {n}, long enough for the heap`), n: n)
+
+  fun mkh() -> H
+    H(vs: List())
+
+  fun mkn() -> N
+    N(vs: List())
+
+  fun mkk() -> K
+    K(vs: List())
+
+  fun mkkd() -> KD
+    KD(vs: List())
+
+  fun mkp(v: ?String) -> P from v
+    P(v: v)
+
+  fun two(a: Int, n: Int) -> Int!
+    return E.bad if n < 0
+    a + n
+
+  fun seen(v: ?String) -> Int
+    panic("READ WHAT IS GONE OR CHANGED") if not v.starts_with("text number 7")
+    7
+
+  fun opt(n: Int) -> Int?
+    return none if n < 0
+    n
+
+  fun res(n: Int) -> Int!
+    return E.bad if n < 0
+    n
+
+  fun yes(n: Int) -> Bool
+    n > 0
+
+  fun both(a: Int, b: Int) -> Int
+    a * 100 + b
+
+  fun change(x: !T) -> Int
+    x.t = String("new text, long enough for the heap as well")
+    x.n
+
+  fun hold(v: ?String) -> H from v
+    h = mkh()
+    !h.keep(v)
+    h
+
+  fun held(v: ?String) -> H? from v
+    hold(v)
+
+  enum Boxed
+    empty
+    full(h: H)
+
+  fun boxed(v: ?String) -> Boxed from v
+    Boxed.full(h: hold(v))
+
+  fun call(f: ?fun() -> Int) -> Int
+    f()
+
+  fun pick(n: Int, v: ?String) -> ?String from v
+    v
+
+  fun closure_captures(k: Int) -> Int
+    x = mk(7)
+    n = both(!mkh().keep(?x.t), call(|!x|
+      defer print("deferred", change(!x))
+      3
+    ))
+    n
+
+  fun for_over_temp(k: Int) -> Int
+    x = mk(7)
+    for v in hold(?x.t).vs
+      defer print("deferred", change(!x))
+      print(seen(v))
+      return 3
+    1
+
+  fun handler_and_inner_temp(k: Int) -> Int
+    x = mk(7)
+    n = two(!mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      return !mkh().keep(?x.t)
+    n
+
+  fun handler_break(k: Int) -> Int
+    x = mk(7)
+    loop
+      n = two(!mkh().keep(?x.t), -k) catch |e|
+        print(e matches E.bad)
+        defer print("deferred", change(!x))
+        break
+      print(n)
+    1
+
+  fun handler_fails(k: Int) -> Int!
+    x = mk(7)
+    n = two(!mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      res(-k)!
+    n
+
+  fun handler_in_part(k: Int) -> Int
+    x = mk(7)
+    n = two(opt(-k) ?? !mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      return 3
+    n
+
+  fun handler_last(k: Int) -> Int!
+    x = mk(7)
+    n = two(!mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      3
+    n
+
+  fun handler_return(k: Int) -> Int!
+    x = mk(7)
+    n = two(!mkh().keep(?x.t), -k) catch |e|
+      print(e matches E.bad)
+      defer print("deferred", change(!x))
+      return 3
+    n
+
+  fun if_as(k: Int) -> Int
+    x = mk(7)
+    if held(?x.t) as h
+      defer print("deferred", change(!x))
+      return h.len()
+    1
+
+  fun match_of_temp(k: Int) -> Int
+    x = mk(7)
+    match boxed(?x.t)
+      .full(h) =>
+        defer print("deferred", change(!x))
+        return h.len()
+      .empty => return 1
+
+  fun older_drop_reads_temp(k: Int) -> Int
+    x = mk(7)
+    k2 = mkkd()
+    defer print("deferred", change(!x))
+    return !k2.keep(mkp(?x.t).me())
+
+  fun older_drop_reads_x(k: Int) -> Int
+    x = mk(7)
+    h = mkh()
+    defer print("deferred", change(!x))
+    return !h.keep(?x.t)
+
+  fun older_reads_temp(k: Int) -> Int
+    x = mk(7)
+    k2 = mkk()
+    defer print("deferred", k2.sum())
+    return !k2.keep(mkp(?x.t).me())
+
+  fun older_reads_temp_last(k: Int) -> Int
+    x = mk(7)
+    k2 = mkk()
+    defer print("deferred", k2.sum())
+    !k2.keep(mkp(?x.t).me())
+
+  fun older_reads_x_later(k: Int) -> Int
+    x = mk(7)
+    h = mkn()
+    defer print("first", h.sum())
+    defer print("deferred", change(!x))
+    return !h.keep(?x.t)
+
+  fun older_through_temp(k: Int) -> Int
+    x = mk(7)
+    k2 = mkk()
+    defer print("first", k2.sum())
+    defer print("deferred", change(!x))
+    return both(!k2.keep(mkp(?x.t).me()), k)
+
+  fun result(x: !T, k: Int) -> ?String from x
+    defer print("deferred", change(!x))
+    return pick(!mkh().keep(?x.t), ?x.t)
+
+  fun result_block(k: Int) -> Int
+    x = mk(7)
+    r = if yes(k)
+      defer print("deferred", change(!x))
+      pick(!mkh().keep(?x.t), ?x.t)
+    else
+      ?x.t
+    seen(r)
+
+  fun result_break(k: Int) -> Int
+    x = mk(7)
+    r = loop
+      defer print("deferred", change(!x))
+      break pick(!mkh().keep(?x.t), ?x.t)
+    seen(r)
+
+  sub main()
+    print(1)

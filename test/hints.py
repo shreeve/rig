@@ -148,6 +148,8 @@ ROWS = [
     (r'declare the place `(?P<type>[^`]+)`', 'decl'),
     (r'write `\[(?P<param>\w+): (?P<bound>[^`\]]+)\]`', 'bound'),
     (r'say so: `(?P<tail>keeps [^`]+)`', 'header'),
+    # A type's header, and the start of the method's written outside it.
+    (r'`(?P<type>(?:obj|enum) [^`]+)`, and declare it as `(?P<method>[^`]+)`', 'outside'),
     # A module named first, then its name used.
     (r'write `use (?P<use>[\w.]+)`(?:, then `(?P<fix>[^`]+)`)?', 'use'),
     (r'write `(?P<fix>[^`]+)`, with `use (?P<use>[\w.]+)`', 'use'),
@@ -155,6 +157,8 @@ ROWS = [
     (r'take the subject with `(?P<subject>[^`]+)` and move it with `(?P<fix>[^`]+)`', 'subject'),
     (r'(?:or|with|write|, ) ?`(?P<subject>(?:match|if|while|for) [^`]+|[^`]+ as \w+)`', 'subject'),
     (r'(?:\b[Ww]rite|: |, ) ?`(?P<subject>(?:pub )?(?:fun|sub|obj|enum|add|use) [^`]+)`', 'subject'),
+    # A call that names both its meanings, rewritten whole.
+    (r"^`(?P<old>[^`]+)` could be an? \S+'s own .*; write `(?P<fix>[^`]+)`$", 'call'),
     # A sigil taken away; a name replaced.
     (r'remove the `(?P<sigil>[^`]+)`(?P<block> before the block)?', 'remove'),
     (r'^`(?P<old>\w+)` is (?:bound|assigned)[^;]*; name it `(?P<fix>_)`', 'rename'),
@@ -202,7 +206,7 @@ def shown(how, g):
         return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -393,6 +397,21 @@ def apply(lines, at, col, how, g, msg=''):
             return None
         t = re.sub(r' keeps .*$', '', lines[r - 1].rstrip())
         put(r, (t + ' ' + g['tail'], (len(t) + 1, len(t) + 1 + len(g['tail']))))
+    elif how == 'call':
+        s = next((m.start() for m in re.finditer(re.escape(g['old']), text) if m.start() <= col < m.end()), None)
+        if s is None:
+            return None
+        put(at, (text[:s] + g['fix'] + text[s + len(g['old']):], (s, s + len(g['fix']))))
+    elif how == 'outside':
+        # The type's header wherever it is, and at the error `Name[...].m`.
+        kind, name = re.match(r'(\w+) (\w+)', g['type']).groups()
+        r = next((r for r, t in enumerate(lines, 1) if re.match(rf'(pub )?{kind} {name}\b', t)), None)
+        m = re.search(rf"\b{name}\[.*?\]\.{g['method'].rsplit('.', 1)[1]}(?=\()", text)
+        if r is None or m is None:
+            return None
+        s = 4 if lines[r - 1].startswith('pub ') else 0
+        put(r, (lines[r - 1][:s] + g['type'], (s, s + len(g['type']))))
+        put(at, (text[:m.start()] + g['method'] + text[m.end():], (m.start(), m.start() + len(g['method']))))
     elif how == 'use':
         top = max([i + 1 for i, t in enumerate(lines) if t.startswith('use ')], default=0)
         lines.insert(top, 'use ' + g['use'])

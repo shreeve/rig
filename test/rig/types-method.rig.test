@@ -509,3 +509,80 @@ fail "method a generic object's constant", "a generic object declares no constan
     pub empty = Box(v: 0)
 
   print(1)
+
+test "inline methods through an alias", '''
+  three
+  three
+  three
+  three
+  9 9
+  three
+  3 4
+  three
+  3
+  three
+  {"a": 4}
+  1
+'''
+  # An alias names the type, this module's or another's (`Map`):
+  # `B.add(!b, k)` is `Box.add(!b, k)`, its arguments evaluated before
+  # the call or not.
+  obj Box
+    n: Int
+
+    inline fun of(n: Int) -> Box
+      Box(n: n)
+
+    inline sub add(!@, k: Int)
+      @n += k
+
+    inline fun more(?@, k: Int) -> Int
+      @n + k
+
+    fun plain(?@, k: Int) -> Int
+      @n + k
+
+  obj Pair[T]
+    v: T
+
+    inline fun at(?@, k: Int) -> Int
+      k
+
+    inline fun mk(v: T) -> Pair[T]
+      Pair(v: <v)
+
+  enum Lamp
+    on
+    off
+
+    inline fun flip(?@, k: Int) -> Int
+      return k if @ == .on
+      0
+
+  type B = Box
+  type P = Pair[Int]
+  type M = Map[String, Int]
+  type HM = HashMap[String, Int]
+  type LL = Lamp
+
+  fun three() -> Int
+    print("three")
+    3
+
+  sub main()
+    b = B.of(three())
+    B.add(!b, three())
+    print(B.more(?b, three()), B.plain(?b, three()))
+    p = P.mk(4)
+    print(P.at(?p, three()), p.v)
+    l = Lamp.on
+    print(LL.flip(?l, three()))
+    m = Map[String, Int]()
+    !m.put("a", 1)
+    M.update(!m, |_, v| v = v + three())
+    M.retain(!m, |_, v| v > 0)
+    print(m)
+    h = HashMap[String, Int]()
+    !h.put("a", 1)
+    HM.update(!h, |_, v| v = v + 1)
+    print(h.len)
