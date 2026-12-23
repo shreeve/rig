@@ -8910,11 +8910,13 @@ pub const Views = packed struct(u4) {
 /// Facts about an interned type, recorded when it is interned
 /// (`SemContext.intern`). The structural facts are always known; the
 /// rest once declarations are resolved (`SemContext.contents_ready`).
-pub const TypeInfo = packed struct(u30) {
+pub const TypeInfo = packed struct(u31) {
     /// Mentions a generic parameter anywhere.
     has_type_var: bool = false,
     /// Is or mentions an API object anywhere, `{Shape}` (`mentionsObject`).
     object: bool = false,
+    /// Is or holds a callable view (`holdsCallable`).
+    callable: bool = false,
     /// Holds a generic parameter by value, so whether it owns a resource
     /// depends on the instantiation.
     holds_type_var: bool = false,
@@ -9561,6 +9563,7 @@ fn computeTypeInfo(ctx: *SemContext, id: TypeId) std.mem.Allocator.Error!TypeInf
     info.cell = r.cell;
     info.unique = r.unique;
     info.views = r.views;
+    info.callable = findCallable(ctx, id);
     return info;
 }
 
@@ -10622,10 +10625,17 @@ pub fn callableOfFn(ctx: *SemContext, fn_ty: TypeId) !TypeId {
 /// optional, a handle, an array or slice, or a type argument). A
 /// callable view is only ever a parameter, a local, or a result.
 pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
+    const t = ctx.program_types;
+    if (!ctx.contents_ready or ty >= t.facts_done) return findCallable(ctx, ty);
+    if (self_check) std.debug.assert(t.info.items[ty].callable == findCallable(ctx, ty));
+    return t.info.items[ty].callable;
+}
+
+fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .callable) return true;
     var parts: TypeChildren = .held(ctx, ty);
     defer parts.close();
-    while (parts.next()) |part| if (holdsCallable(ctx, part)) return true;
+    while (parts.next()) |part| if (findCallable(ctx, part)) return true;
     return false;
 }
 
