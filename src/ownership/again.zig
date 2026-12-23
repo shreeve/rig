@@ -9,7 +9,9 @@
 //!
 //!  1. `record` walks the body again with every fact true. That walk carries
 //!     every loan and drops none for want of an answer, so a body it accepts
-//!     breaks no rule at any instance, and nothing is recorded.
+//!     breaks no rule at any instance, and nothing is recorded. It is not
+//!     taken where the first walk met no question it answers another way
+//!     (`unmet`): that walk was the same.
 //!  2. A body it rejects is recorded on a parameter an instance binds
 //!     (`PlainRequirement.again`), and each concrete instance walks it once
 //!     more with that instance's own facts (`failureAt`), remembered by the
@@ -18,7 +20,8 @@
 //!
 //! Step 1 rests on one claim: a fact that turns true never removes an error. A
 //! self-checking build tests it: it records every body, walks each instance,
-//! and stops where a body step 1 accepted has an error at an instance.
+//! and stops where a body step 1 accepted has an error at an instance, or
+//! where a walk step 1 leaves out finds anything.
 
 const std = @import("std");
 const parser = @import("../parser.zig");
@@ -54,6 +57,23 @@ pub const Instance = struct {
     home: *const sema.SemContext,
     subst: sema.TypeSubst,
 };
+
+/// Whether this is a first walk that has met no open question yet: each place
+/// that reads `asks` looks there whether a walk with every fact true goes
+/// another way, and says so (`differs`), but where the second only refuses
+/// less than the first, which found nothing (`origins.checkOrigins` of a
+/// function value, `generic.notItself`, and `origins.mayOwnView` of what a
+/// closure holds). A first walk that met none is that
+/// walk too, so `record` takes no second.
+pub fn unmet(self: *const Checker) bool {
+    return if (self.open) |o| !o.* else false;
+}
+
+/// Note that a walk with every fact true goes another way here than this
+/// first walk.
+pub fn differs(self: *const Checker) void {
+    if (self.open) |o| o.* = true;
+}
 
 /// Whether `fact` is so: false in a body's first walk.
 pub fn yes(self: *const Checker, fact: Fact) Error!bool {
@@ -122,28 +142,33 @@ pub fn viewsItself(self: *const Checker, node: Sexp, callee: Sexp) Error!bool {
 /// The first type parameter or associated type a value of `ty` reaches that
 /// may hold a view here; null for none, and in a first walk.
 pub fn holder(self: *const Checker, ty: sema.TypeId) Error!?SymbolId {
-    if (self.asks == null) return null;
-    const ctx = self.sema;
-    if (!ctx.typeInfo(ty).has_type_var) return null;
-    var held: std.ArrayList(SymbolId) = .empty;
-    defer held.deinit(self.gpa);
-    try reached(self, ty, &held);
-    for (held.items) |s| if (mayHold(ctx, s) and try yes(self, .{ .holds = s })) return s;
-    return null;
+    return firstHolder(self, ty, false);
 }
 
 /// Whether a value of `ty` reaches an associated type's that may hold a view
 /// here.
 pub fn holdsAssoc(self: *const Checker, ty: ?sema.TypeId) Error!bool {
-    if (self.asks == null) return false;
+    return try firstHolder(self, ty orelse return false, true) != null;
+}
+
+/// `holder`, of the associated types alone where `assoc`.
+fn firstHolder(self: *const Checker, ty: sema.TypeId, assoc: bool) Error!?SymbolId {
     const ctx = self.sema;
-    const t = ty orelse return false;
-    if (!ctx.typeInfo(t).has_type_var) return false;
+    if (self.asks == null and !unmet(self)) return null;
+    if (!ctx.typeInfo(ty).has_type_var) return null;
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(self.gpa);
-    try reached(self, t, &held);
-    for (held.items) |s| if (ctx.symbols.items[s].assoc_of != null and mayHold(ctx, s) and try yes(self, .{ .holds = s })) return true;
-    return false;
+    try reached(self, ty, &held);
+    for (held.items) |s| {
+        if (assoc and ctx.symbols.items[s].assoc_of == null) continue;
+        if (!mayHold(ctx, s)) continue;
+        if (self.asks == null) {
+            differs(self);
+            return null;
+        }
+        if (try yes(self, .{ .holds = s })) return s;
+    }
+    return null;
 }
 
 /// The type parameters and associated types a value of `ty` reaches, or each
@@ -196,9 +221,12 @@ fn factAt(by: *Checker, home: *const sema.SemContext, fact: Fact, subst: sema.Ty
 /// nothing. `requires`: whether the first walk left something for each
 /// instance to meet (`PlainRequirement`), which the build is to stop at an
 /// instance not asked for too (`rig.asked`).
-pub fn record(self: *Checker, body: sema.BodyAgain, requires: bool) Error!void {
+/// A first walk that met no question the second answers another way (`open`)
+/// was that walk: only a self-checking build takes the second then, and stops
+/// where it finds anything.
+pub fn record(self: *Checker, body: sema.BodyAgain, tvars: []const SymbolId, requires: bool, open: bool) Error!void {
+    if (!open and !requires and !self_check) return;
     const ctx = self.sema;
-    const tvars = try typeParams(self, body) orelse return;
     const param = tvars[0];
     const reqs = self.plain_reqs.items.len;
     const diags = self.diagnostics.items.len;
@@ -206,7 +234,7 @@ pub fn record(self: *Checker, body: sema.BodyAgain, requires: bool) Error!void {
     var asks: Asks = .{};
     defer asks.value_calls.deinit(self.gpa);
     self.asks = &asks;
-    const walked = transfer.walkFunOnce(self, body.root, body.name, body.tparams, body.params, body.returns, body.body);
+    const walked = if (open or self_check) transfer.walkFunOnce(self, body.root, body.name, body.tparams, body.params, body.returns, body.body);
     self.asks = null;
     try walked;
     const failed = self.errors_found != found;
@@ -221,6 +249,7 @@ pub fn record(self: *Checker, body: sema.BodyAgain, requires: bool) Error!void {
         kept += 1;
     };
     self.plain_reqs.shrinkRetainingCapacity(kept);
+    if (!open and (failed or kept > reqs)) std.debug.panic("{s}: internal error: the generic body at {d} met no open question, and its second walk finds more", .{ ctx.name, notes.startOf(self, body.root) });
     const asks_each = failed or requires or kept > reqs;
     if (!asks_each and !self_check) return;
     if (asks_each) try self.interner.asking.put(self.interner.allocator, sema.decisionKeyOf(body.root).?, tvars);
@@ -239,7 +268,7 @@ pub fn record(self: *Checker, body: sema.BodyAgain, requires: bool) Error!void {
 /// The type parameters an instance binds, its own before its type's (for an
 /// API's default, `Self`): the first is bound with the last, so the body is
 /// recorded on it. Null where no fact of any is open.
-fn typeParams(self: *Checker, body: sema.BodyAgain) Error!?[]const SymbolId {
+pub fn typeParams(self: *Checker, body: sema.BodyAgain) Error!?[]const SymbolId {
     const ctx = self.sema;
     var out: std.ArrayList(SymbolId) = .empty;
     const a = self.interner.arena.allocator();

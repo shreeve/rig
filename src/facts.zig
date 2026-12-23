@@ -428,7 +428,11 @@ pub const Facts = struct {
     /// The type parameters of generic body `root`, where some instance may
     /// break a rule (`SemContext.asked_bodies`); null for any other body.
     pub fn askedParams(f: Facts, root: Sexp) ?[]const SymbolId {
-        return f.c().asking.get(sema.decisionKeyOf(root) orelse return null);
+        return f.c().askedParams(root);
+    }
+    /// Whether the ownership checker walked the body `root` declares.
+    pub fn walkedBody(f: Facts, root: Sexp) bool {
+        return f.c().walkedBody(root);
     }
     /// The instances the module asked of such bodies.
     pub fn askedBodies(f: Facts) *const @FieldType(SemContext, "asked_bodies") {

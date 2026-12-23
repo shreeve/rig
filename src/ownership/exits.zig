@@ -265,15 +265,12 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
         const h = self.vars.items[i];
         if (!self.mayDrop(@intCast(i)) or h.payload_view or h.loop_view or h.ref != .none) continue;
         const ty = h.ty orelse continue;
-        const depends = sema.dropRunsBody(ctx, ty) == .depends;
         if (!try generic.dropReads(self, @intCast(i), ty, false)) continue;
         reach.clearRetainingCapacity();
         try reach.append(self.arena(), @intCast(i));
         var k: usize = 0;
         while (k < reach.items.len) : (k += 1) {
             for (self.flows.items[reach.items[k]].loans) |l| {
-                // No type parameter's `drop` body reads one held apart.
-                if (k == 0 and depends and l.apart) continue;
                 if (l.ext or l.root < start or std.mem.findScalar(VarId, reach.items, l.root) != null) continue;
                 try reach.append(self.arena(), l.root);
                 const x = self.vars.items[l.root];

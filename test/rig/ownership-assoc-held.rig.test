@@ -239,6 +239,13 @@ fail "assoc held owner", "24:7: `h` owns a `Hold[M]`, which can't be copied by `
     c = *k
     print(c.it)
 
+  # The instance tools/generic-diff.py writes this body out at.
+  obj V: Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
 fail "assoc held drop body", "30:11: `m` is dropped before `h`, whose `drop` body could still read it through this view", errors: 1
   # A `drop` body an associated type's value brings runs as its holder is
   # dropped, so what it reads must outlive the holder.

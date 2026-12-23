@@ -9740,13 +9740,19 @@ fn siteTables() []const SiteTable {
 /// Stops the build where the generic body `name`, declared at `place`, is
 /// compiled at an instance, `args`, that the ownership checker did not ask: a
 /// body whose instances may break a rule names it, and each module declares
-/// `list`, the instances it asked of that body.
-pub fn asked(comptime place: []const u8, comptime name: []const u8, comptime list: []const u8, comptime args: anytype) void {
+/// `list`, the instances it asked of that body. Only the programs that
+/// `module`, the body's own, is part of are looked in: in a batch another
+/// program's list of the name is of another body.
+pub fn asked(comptime module: type, comptime place: []const u8, comptime name: []const u8, comptime list: []const u8, comptime args: anytype) void {
     @setEvalBranchQuota(eval_quota);
     const programs = if (@hasDecl(root, decl(.site_programs))) root.__rig_site_programs else if (@hasDecl(root, decl(.program))) .{root.__rig_program} else .{root};
     for (programs) |p| {
+        const others = if (@hasDecl(p, decl(.sites_of))) p.__rig_sites_of else .{};
+        if (p != module) for (others) |m| {
+            if (m == module) break;
+        } else continue;
         if (askedIn(p, list, args)) return;
-        if (@hasDecl(p, decl(.sites_of))) for (p.__rig_sites_of) |m| if (askedIn(m, list, args)) return;
+        for (others) |m| if (askedIn(m, list, args)) return;
     }
     comptime var types: []const u8 = "";
     for (args) |t| types = types ++ (if (types.len > 0) ", " else "") ++ @typeName(t);

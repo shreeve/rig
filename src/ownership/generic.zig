@@ -631,23 +631,19 @@ pub fn dropReads(self: *const Checker, id: ?VarId, ty: TypeId, by_value: bool) E
         .depends => {},
     }
     const info = ctx.typeInfo(ty);
-    if (self.asks == null) return by_value and (info.holds_type_var or info.poison);
+    if (self.asks == null) {
+        if (!info.poison or !by_value) again.differs(self);
+        return by_value and (info.holds_type_var or info.poison);
+    }
     if (info.poison) return true;
-    // It reads no view the caller gave the body, which ends none, nor one
-    // held apart from it.
+    // It reads no view the caller gave the body, which ends none.
     if (id) |v| for (self.flows.items[v].loans) |l| {
-        if (!l.apart and !l.ext) break;
+        if (!l.ext) break;
     } else return false;
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(self.gpa);
     try sema.droppedTypeVars(ctx, ty, &held, self.gpa);
-    for (held.items) |sym| {
-        // One that owns what it holds reads nothing the body ends, and
-        // one that copies drops nothing.
-        const apis = sema.boundApis(ctx, ctx.symbols.items[sym]);
-        if (apis.contains(.Owned) or apis.contains(.Copy)) continue;
-        if (try again.yes(self, .{ .reads = sym })) return true;
-    }
+    for (held.items) |sym| if (try again.yes(self, .{ .reads = sym })) return true;
     return false;
 }
 
@@ -655,62 +651,16 @@ pub fn dropReads(self: *const Checker, id: ?VarId, ty: TypeId, by_value: bool) E
 /// instance says so (`sema.maybeDropGlue`): as `dropReads`.
 pub fn dropFrees(self: *const Checker, ty: TypeId) Error!bool {
     const ctx = self.sema;
-    if (self.asks == null or !sema.maybeDropGlue(ctx, ty)) return false;
+    if (!sema.maybeDropGlue(ctx, ty)) return false;
+    if (self.asks == null) {
+        again.differs(self);
+        return false;
+    }
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(self.gpa);
     try sema.heldTypeVars(ctx, ty, &held, self.gpa);
-    for (held.items) |sym| {
-        if (sema.boundApis(ctx, ctx.symbols.items[sym]).contains(.Copy)) continue;
-        if (try again.yes(self, .{ .frees = sym })) return true;
-    }
+    for (held.items) |sym| if (try again.yes(self, .{ .frees = sym })) return true;
     return false;
-}
-
-/// In a second walk (`Checker.asks`), what call `callee` stores
-/// (`stored`), by whether it may land in a type parameter's value, where
-/// a `drop` body reads it (`Loan.apart`). A List's method, or one of a
-/// type std's prelude declares (`Map`, `Set`, `HashMap`, `HashSet`), calls
-/// no method of a value's that could keep a view, so it puts an argument
-/// of a type that names no parameter in a key or an element that is none
-/// (`m.put(?s, <g)` of a `Map[?String, G]`), unless it is given a
-/// function value. Any
-/// other call may put what it is given, and what it can write holds
-/// already, in any value it reaches.
-pub fn apartStore(self: *Checker, callee: Sexp, plain_call: bool, recv: ?VarId, recv_value: Value, args: []const Sexp, arg_values: []const Value, stored: Value) Error!Value {
-    const ctx = self.sema;
-    const own_method = plain_call and callee.isKind(.member) and blk: {
-        const t = types.pointee(self, types.exprType(self, unsigiled(ir.Member.object(callee)))) orelse break :blk false;
-        break :blk switch (ctx.types.get(t)) {
-            .parameterized_nominal => |pn| pn.sym == ctx.builtins.list or sema.isHashTable(ctx, pn.sym) or sema.isPrelude(sema.homeOf(ctx, pn.sym)),
-            else => false,
-        };
-    };
-    if (own_method) {
-        const out = try self.arena().dupe(Loan, stored.loans);
-        for (out) |*l| {
-            l.apart = false;
-            for (args, arg_values) |arg, v| {
-                if (!containsLoan(v.loans, l.*)) continue;
-                const t = types.exprType(self, lowering.argValue(arg)) orelse break;
-                if (ctx.typeInfo(t).has_type_var or sema.calledFn(ctx, t) != null) break;
-            } else l.apart = true;
-        }
-        return .{ .loans = out };
-    }
-    var reach: std.ArrayList(VarId) = .empty;
-    if (recv) |id| try reach.append(self.arena(), id);
-    for (recv_value.loans) |l| if (l.kind == .write) try reach.append(self.arena(), l.root);
-    for (arg_values) |v| for (v.loans) |l| if (l.kind == .write) try reach.append(self.arena(), l.root);
-    var k: usize = 0;
-    while (k < reach.items.len) : (k += 1) {
-        const id = reach.items[k];
-        if (std.mem.findScalar(VarId, reach.items[0..k], id) != null) continue;
-        var f = self.flows.items[id];
-        for (f.loans) |l| if (l.kind == .write) try reach.append(self.arena(), l.root);
-        f.loans = (try heldAnywhere(self, f.loans)) orelse continue;
-        try self.setFlow(id, f);
-    }
-    return .{ .loans = (try heldAnywhere(self, stored.loans)) orelse return stored };
 }
 
 /// What a call whose self is the place `path` of var `root` may store in it, of
@@ -745,16 +695,6 @@ pub fn notItself(self: *Checker, stored: Value, given: Value, root: VarId, path:
         if (!by_self or by_arg) try out.append(self.arena(), l);
     }
     return .{ .loans = out.items };
-}
-
-/// `loans` with none of them `apart`; null when none is.
-fn heldAnywhere(self: *Checker, loans: []const Loan) Error!?[]const Loan {
-    for (loans) |l| {
-        if (l.apart) break;
-    } else return null;
-    const out = try self.arena().dupe(Loan, loans);
-    for (out) |*l| l.apart = false;
-    return out;
 }
 
 // -----------------------------------------------------------------------------
@@ -814,8 +754,13 @@ pub fn walkItemInstances(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, 
 /// through locals, containers, loops, and calls, so a closure keeps no
 /// view of an enclosing value where its caller cannot see it
 /// (`origins.enclosingLoan`).
-pub fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
+pub inline fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
     const t = ty orelse return false;
+    return self.sema.typeInfo(t).has_type_var and holdsParam(self, t);
+}
+
+/// `holdsItem` of a type that names a type parameter.
+fn holdsParam(self: *const Checker, t: TypeId) bool {
     if (self.func.in_closure and sema.holdsUnownedParam(self.sema, t)) return true;
     if (self.item) |it| return sema.reachesTypeVar(self.sema, t, it);
     return (again.holder(self, t) catch return true) != null;

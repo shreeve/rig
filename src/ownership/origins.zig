@@ -82,6 +82,7 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value 
     if (!viewsOnlyRead(self, t)) return v;
     const reads = result or sema.holdsViewOnly(ctx, t);
     var out: std.ArrayList(Loan) = .empty;
+    if (ctx.typeInfo(t).has_type_var) again.differs(self);
     if (self.asks != null and ctx.typeInfo(t).has_type_var) {
         try carryAsked(self, &out, t, reads, v.loans);
         return .{ .loans = out.items };
@@ -102,7 +103,10 @@ pub fn viewsOnlyRead(self: *const Checker, ty: TypeId) bool {
     const info = ctx.typeInfo(ty);
     if (info.poison or info.views.write) return false;
     if (generic.holdsItem(self, ty)) return true;
-    if (info.holds_type_var) return self.asks != null;
+    if (info.holds_type_var) {
+        if (self.asks == null) again.differs(self);
+        return self.asks != null;
+    }
     return info.views.marked or info.views.string_view;
 }
 
@@ -169,7 +173,11 @@ pub fn mayOwnView(self: *Checker, id: VarId, view: TypeId) Error!bool {
     // In a second walk a closure owns what its captures do: what one views is
     // no closure's.
     if (v.closure) {
-        if (self.asks == null or v.lambda == .nil) return true;
+        if (v.lambda == .nil) return true;
+        if (self.asks == null) {
+            again.differs(self);
+            return true;
+        }
         for (sema.captureList(ir.Lambda.captures(v.lambda))) |cap| {
             const t = types.symType(self, sema.captureNameNode(cap) orelse return true) orelse return true;
             if (sema.calledFn(ctx, t) != null or try mayOwnAs(self, t, view)) return true;
@@ -714,8 +722,14 @@ pub fn selfViewIn(self: *Checker, id: VarId, loans: []const Loan, views: []const
 /// The origins of the function or method declared with name `name`:
 /// which arguments its callers pass loans on from.
 pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
-    const ctx = self.sema;
     if (name != .src) return .{};
+    return originsOf(self, name) orelse .{};
+}
+
+/// `declOrigins`, or null where no symbol holds `name`: a body that
+/// would be walked against no signature.
+pub fn originsOf(self: *const Checker, name: Sexp) ?sema.Origins {
+    const ctx = self.sema;
     // An addition's method, which no symbol's fields hold.
     for (ctx.conformances.items) |c| for (c.methods) |f| {
         if (f.decl_pos == name.src.pos) return f.origins;
@@ -729,11 +743,11 @@ pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
         for (fields) |f| {
             if (f.is_method and f.decl_pos == name.src.pos) return f.origins;
         }
-        return .{};
+        return null;
     }
-    const sym = ctx.symbolOf(name) orelse return .{};
+    const sym = ctx.symbolOf(name) orelse return null;
     const s = ctx.symbols.items[sym];
-    return if (s.kind == .function) s.origins else .{};
+    return if (s.kind == .function) s.origins else null;
 }
 
 /// The origins a call of a value of function type `fn_ty` has: those
@@ -852,9 +866,6 @@ pub fn paramShown(self: *Checker, param: Sexp) Error!struct { shown: []const u8,
 /// sentence 7): what it returns and stores comes from the parameters
 /// its origins name. `params` are its run-time parameters.
 pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
-    // What a parameter's views reach, the body's own walk has judged
-    // (`generic.taintGeneric`).
-    if (self.asks != null) return;
     try checkSelfPaths(self, name);
     if (self.func.returned | self.func.stored | self.func.generic == 0) return;
     const what = try whatOf(self, name);
@@ -884,6 +895,9 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     const n = @min(items.len, @bitSizeOf(sema.ParamMask));
     for (0..n) |i| {
         const bit = sema.paramBit(i);
+        // What a function value gives, each instance answers in a second walk
+        // (`generic.requireResult`): it is no view of the function.
+        if (self.asks != null) if (sema.paramNameNode(items[i])) |pn| if (types.symType(self, pn)) |t| if (sema.calledFn(self.sema, t) != null) continue;
         const named = try paramShown(self, items[i]);
         const pname = named.shown;
         if (self.func.returned & bit != 0 and o.result & bit == 0) {

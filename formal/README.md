@@ -46,6 +46,7 @@ model checks, by hand: several minutes and 8 GB.
 | `LambdaRig/TaskViews.lean` | A task given `?y` or `!y`: its loan holds at whatever moments it runs, until it is waited for |
 | `LambdaRig/Stores.lean` | Views kept and stored, over values: what a result and a holder carry, at any depth |
 | `LambdaRig/Fields.lean` | An owned object's fields, partial moves, and the drop of the fields still held |
+| `LambdaRig/Generics.lean` | Generic bodies: one walk with every fact true, exact walks at the instances, and the facts of a type |
 | `LambdaRig/Wait.lean` | The wait protocol of `sched.Wait`, as atomic steps, and what it guarantees a waker and a cancel |
 | `LambdaRig/Tasks.lean` | The task machine: who holds each handle, cores, pins, and the values that stay on one thread |
 | `LambdaRig/TasksSound.lean` | Its invariant, kept by every step, and what follows from it |

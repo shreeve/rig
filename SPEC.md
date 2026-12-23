@@ -3912,6 +3912,13 @@ reported at the call or type that makes the instance, with a note at
 the body line that needs the operation, in the module that declares the
 body. A body cannot read a field of a `T` or call `T` itself.
 
+A generic body keeps every ownership rule at every instance. Some rules
+depend on the type argument: whether it can hold a view, whether its
+`drop` body reads one, and whether it owns memory that a view reaches.
+An instance that breaks such a rule is refused at the call or type that
+makes it, with a note at the body line. `T: Owned` rules out every type
+argument that can hold a view.
+
 A body calls a method on a `T`, or on a view of one (`?T`, `!T`), only
 through an API its bounds name ([APIs](#apis)): `x.m(args)` reads self,
 `!x.m(args)` writes it, and `<x.m(args)` consumes it, as the sigil says
@@ -3919,18 +3926,25 @@ at any call, and the API's declaration gives the method's arguments and
 result. A method no bound names is rejected at the type parameter, with
 the API that declares it, or the advice to declare one; which API a `T`
 is bound by, every instance's type then provides, so that fix is the
-writer's. A `T` the body holds by value, in a local, a parameter it
-owns, or self's storage, holds no view it tracks. So wherever the body
-could put a view into one, its type argument must hold no view. That
-happens where a function value is given a write view of one beside
-another view, read or write, and where the body holds as one a function
-value's result from a call given a view of memory the body owns. An
-instance whose type argument can hold the view, one that is not
-`Owned`, is refused at the call or type that makes it, with a note at
-the body line; the function value's type at the instance decides, so a
-`Map[?String, Int]`'s `update` passes, since an `Int` holds no view. A
-view passed to the body stays tracked as any view parameter is: through
-a write view, `!T`, the function's own `keeps` says what may be stored.
+writer's. For a few calls, the body does not track the views they give
+a `T` it holds by value (in a local, a parameter it owns, or self's
+storage), so these are refused more strictly than the same code with
+its types written out:
+
+- a function value, or a function that `keeps` a view, given a write
+  view of such a `T` beside a view of memory the body owns or may
+  write;
+- a function value's or an API method's result, held as a `T` or an
+  associated type (`M.Item`), from a call given such a view.
+
+An instance where the type argument, or that result, can hold the view
+is refused at the call or type that makes it, with a note at the body
+line. A bound API's method that `keeps` a view is refused in the body
+itself, unless `T: Owned`. The function value's type at the instance
+decides, so a `Map[?String, Int]`'s `update` passes, since an `Int`
+holds no view. A view passed to the body stays tracked as any view
+parameter is: through a write view, `!T`, the function's own `keeps`
+says what may be stored.
 
 ```rig reject
 sub main()
@@ -4011,7 +4025,8 @@ sub main()
 `fun scale[T: Num]` does arithmetic on `T`s: write `[T: Integer]`
 ```
 
-The body is ownership-checked once, for a `T` that may own a resource.
+The body is ownership-checked for a `T` that may own a resource, and
+again for each instance that might break a rule in it.
 A `T` that owns a resource moves where the body
 moves it, and is dropped where the body lets it go. Where the body
 copies a `T`, every instance must be plain data or a read view; the same holds where it
@@ -15574,8 +15589,9 @@ sub main()
 functions; `extern name: T` declares C data, which is an integer, a
 float, or a `Bool`. Only integers, floats, and `Bool` cross the C boundary, and a C function
 cannot return a Rig error union. A call to a C function and a use of C
-data both need `raw`. An `extern` is visible to importers
-only through `pub` wrappers.
+data both need `raw`. A view of C data is only a call's argument or self,
+inside `raw`, where the call keeps no view of it and gives none back.
+An `extern` is visible to importers only through `pub` wrappers.
 
 ```rig reject
 extern fun abs(n: I32) -> I32

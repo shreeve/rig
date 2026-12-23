@@ -272,12 +272,20 @@ pub fn functionValue(self: *Checker, ty: TypeId, name: []const u8, pos: u32, inl
     return ty;
 }
 
+/// Whether `sym` is C data, which `extern name: T` declares.
+pub fn isCData(self: *const Checker, sym: sema.Symbol) bool {
+    return sym.kind == .@"extern" and self.ctx.types.get(sym.ty) != .function;
+}
+
 /// A use of C data's name outside `raw`, which is rejected whatever it
 /// does with it, as a call to a C function is: only the declaration says
 /// what the C holds, C may change it at any time, and no loan is kept on
 /// it.
 pub fn checkRawName(self: *Checker, leaf: Sexp, sym: sema.Symbol) Error!void {
-    if (sym.kind != .@"extern" or self.raw_depth > 0 or self.ctx.types.get(sym.ty) == .function) return;
+    if (!isCData(self, sym)) return;
+    self.names_c_data = true;
+    if (self.raw_depth > 0) return;
+    try self.c_outside.append(self.ctx.allocator, leaf.src.pos);
     try self.errAt(leaf, "`{s}` is C data, which Rig cannot check, so its use requires a `raw` block: indent the statement under `raw`, or give the value from a function whose body is a `raw` block", .{self.text(leaf)});
 }
 
