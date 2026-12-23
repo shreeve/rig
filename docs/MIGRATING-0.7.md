@@ -176,16 +176,19 @@ error. "Exact" is a fix `rig check --fixes=json` gives, ready to apply;
 | `for nums()`, `for (0..2).reverse()` | `for _ in nums()`, `for _ in (0..2).reverse()` | `` a `for` names its variable: write `for _ in nums()` `` | the same |
 | `for x in ?two().xs`, where a `?` views a part of a value the header makes and its elements copy | `for x in two().xs` | `` this `?` views a part of `two()`, which the loop's header makes and no name holds: remove the `?` `` | exact, `loop.made_part` |
 | `xs.sum()`, where `add List[T]: Tk` gives `sum` | `List.sum(xs)` for the List's own, which 0.7.9 ran; `Tk.sum(xs)` for the API's | `` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)` `` | by hand: only you know which was meant |
+| `m.len()` or `!m.take(1)`, where `add Map[K, V]: Tk` gives `len` or `take`; the same for a `Set`, `HashMap` or `HashSet` | `Tk.len(m)`, `Tk.take(!m, 1)`, as 0.7.9; or the Map's own length, `m.len` | `` `m.len()` could be a Map's own `len` or `Tk.len`, which `Tk` adds; write `m.len` or `Tk.len(m)` `` | by hand |
 | `n.abs()`, where `add Int: Tk` gives `abs` | `Int.abs(n)`, as 0.7.9; or `Tk.abs(n)` | `` `n.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write ... `` | by hand |
 | `!it.sum()`, `p.hash()`, where the type's API gives `sum` or `hash` a default | `It.sum(!it)`, `P.hash(p)`, as 0.7.9; or `Tk.sum(it)`, `Tk.hash(p)` | `` `!it.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write ... `` | by hand |
 | `p.size()`, where `size` is a field and the API's default gives a method `size` | `Tk.size(p)`, as 0.7.9; or the field, `p.size` | `` `p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `p.size` or `Tk.size(p)` `` | by hand |
 | `(!it).count()`, where `count` is a field that holds a function | `it.count()` calls the field. 0.7.9 ran the chain: for that, write the loop | `` `(!it).count`: put the sigil on the whole path, not its base `` | by hand |
+| `(!it).filter(\|x\| x > 1)`, where the type has a `next` and its own `filter(!@, n: Int)`: any stage whose arguments the type's own method does not take | rename the type's method, or write the loop. 0.7.9 ran the chain's `filter` | about the argument: `` closure parameter `x` needs a type `` | by hand |
 | an addition's `eq`, `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`, or `Print` fixes | another name: `same` | `` `add List[T]: Tk` declares `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it `` | by hand |
 | the same as an API's default, which a type takes | the type names `Eq` on its header and writes `eq`. `==` then calls it, so what it answers can change | `` `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header `` | by hand |
 | `sub Stack[T: Print].print(?@, out: !Printer)` on an `obj Stack[T]` | `obj Stack[T: Print]: Print` and `sub Stack[T].print(...)`. `print(s)` then calls it, so what it prints changes; or rename the method | `` name it on the header, with the method's bounds, `obj Stack[T: Print]: Print`, and declare it as `Stack[T].print`, or rename the method `` | by hand |
 | `sub drop(!@)` in an object | `drop(!@)`, which then runs when the value is dropped; or another name | `` a method named `drop` that takes only self never runs by itself: a `drop` body is written `drop(!@)`, with no `sub` or `fun` `` | by hand |
 | `sub drop(!@)` in a generic object, an enum, or an API | another name: `close`, and `!r.close()` at its calls | `` ... and a generic object has no `drop` body: name the method something else, such as `close` `` | by hand |
 | `$plain(Tag[V])` in a generic body, where `Tag` holds no `V` in a field and `V` is not plain | `$plain(V)`, which gives the same `false`; or ask where the type is known, `$plain(Tag[String])`, and pass the `Bool` on, which gives the right answer, `true` | `` `$plain(Tag[V])` depends on more than whether `V` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known `` | by hand |
+| `$plain(Q[M])` in a generic body, where the field of `Q` is `x: M.Item`, `M` is not plain, and its `Item` is | `$plain(M.Item)`, which gives the right answer, `true` | the same, about `$plain(Q[M])` | by hand |
 | `first = ?names.head()`, then `!names.clear()`, then `print(first)`, where `add List[T]: First` gives `head` with `from @`; the same for an addition to `Cell`, and for one to a number, `Slot`, `Symbol` or `Static` that gives a write view | use `first` before the change; or change the List after its last use | `` cannot change `names` while a read view of it is still in use `` | by hand: 0.7.9 read freed memory there |
 | `!c.edge()` given back by a function, where `c` is its own and `add Int: Edge` gives `edge` | make the view where the value lives: `c = 7`, then `r = !c.edge()` | `` cannot return a view of `c`, which belongs to this function `` | by hand: the same |
 | `r = ?mm().get(1)` of a Map made there, and any `?` of a call that gives an optional view of a value made there | `t = mm()`, then `r = ?t.get(1)` | `` a view of the temporary `mm()` outlives its statement, which drops it; bind the value to a name first: `t = mm()`, then `r = ?t.get(1)` `` | by hand: the same |
@@ -1085,8 +1088,11 @@ sub main()
 `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `List.sum(xs)` or `Tk.sum(xs)`
 ```
 
-The call ran the type's own before: `List.sum(xs)` still does, and
-`Tk.sum(xs)` calls the API's. Self comes first, with the sigil the
+Such a call mostly ran the type's own before: `List.sum(xs)` still does,
+and `Tk.sum(xs)` calls the API's. In two places it ran the API's: `len`
+and `take` that an addition gives a `Map`, `Set`, `HashMap`, or
+`HashSet`, and an API's default beside a field of its name. To keep
+that, name the API: `Tk.take(!m, 1)`. Self comes first, with the sigil the
 dotted call has: `!xs.push(4)` is `List.push(!xs, 4)`. Where the module
 declares a `Map`, `Set`, or `Table` of its own, which hides Rig's, write
 the call in another module, or rename the type. An addition's `eq`,
@@ -1150,8 +1156,11 @@ sub main()
 It printed 3, the sum of the first two items `next` gives. A field that
 holds a function (`map: *fun(Int) -> List[Int]`) is called the same way.
 
-**No error marks this change: such a program compiles as before and gives
-another result.** Only a type that has a `next` and a stage's name of its
+**Where the type's own method takes the same arguments, no error marks
+this change: such a program compiles as before and gives another
+result.** Where it does not, the call is an error about its arguments:
+with an own `filter(!@, n: Int)`, `(!deck).filter(|x| x > 1)` says that
+`x` needs a type. Only a type that has a `next` and a stage's name of its
 own is concerned. These two searches list every declaration of such a
 name, a method and then a field:
 
