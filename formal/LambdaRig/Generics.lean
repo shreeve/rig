@@ -48,9 +48,12 @@ A. Facts go through a type's parts with its arguments and its associated
 B. A walk asks an instance only through its facts, and a remembered walk
    is used again only where every fact it asked is the same (`again.zig`:
    `yes`, `factAt`, `failureAt`). `Φ` in `walk`.
-C. Every body an instance compiles is walked at that instance: a type's
-   methods, functions, an API's defaults, and an `add`'s methods
-   (`again.zig`: `record`, `checkInstance`, `checkReaches`). `σ`.
+C. Every body an instance compiles is walked at that instance: an
+   object's and an enum's methods, functions, an API's defaults, and an
+   `add`'s methods (`again.zig`: `record`, `checkInstance`,
+   `checkReaches`). The walk takes every kind of declaration from one full
+   list (`rig.zig`: `declClass`), and emit writes no body that was not
+   walked against its own signature (`sema.zig`: `walked_bodies`). `σ`.
 D. A yes takes away no loan, no read, and no code, except where the walk
    with every fact false has already judged what a no keeps
    (`origins.zig`: `carryAsked`, `viewsOnlyRead`). `walk_mono`.
@@ -71,7 +74,7 @@ H. A store reaches the variable written, whatever name or captured view
    `notItself`), since C and `no_self_view` refuse the body that would
    store one. `store`.
 I. A drop is let past a view it could read only where no `drop` body of
-   the type's reaches that view (`generic.zig`: `dropReads`, `apartStore`;
+   the type's reaches that view (`generic.zig`: `dropReads`;
    `exits.zig`), and a value whose drop frees nothing (`dropFrees`) leaves
    what views it whole until its scope ends. `dropVar`.
 J. A loop is walked from a state that holds everything its body comes
@@ -81,6 +84,15 @@ K. What a function value's call stores or gives is judged where the
 
 Not modelled either: write views held in values, tasks, early exits, and
 what a signature's `from` and `keeps` promise (Calls.lean).
+
+The first of those is an assumption, not only a gap: **no value holds a
+write view** (CORE §5; a field of type `!T` is refused, and so is a type
+argument that holds one). Two things the compiler does rest on it alone:
+a call whose result only reads ends the write views its arguments made
+(`transfer.zig`: `endWriteViews`), and a type parameter's value that a call
+gives keeps a write loan as a read one (`origins.zig`: `carryResult`,
+`viewsOnlyRead`). A rule that lets a value hold a write view takes both
+away.
 -/
 
 namespace LambdaRig.Generics
