@@ -4711,9 +4711,11 @@ both, whether the other is a method of the type, a chain's word, or a
 method the compiler gives (`n.abs()`):
 `` `xs.sum()` could be a List's own `sum` or `Tk.sum`, which `Tk` adds; write `Tk.sum(xs)` ``.
 `Tk.sum(xs)`, and `x.sum()` on a `T` bounded by `Tk`, always call the
-API's. An addition's `eq`, `hash_into`, `order`, or `print` with the
-signature `Eq`, `Hash`, `Ord`, or `Print` fixes is an error: `==`,
-hashing, `<`, and `print` would pass it by.
+API's. An `eq`, `hash_into`, `order`, or `print` with the signature
+`Eq`, `Hash`, `Ord`, or `Print` fixes is an error where an addition
+gives it, and where a type takes it as an API's default: `==`, hashing,
+`<`, and `print` would pass it by. The type names `Eq` on its header and
+writes its own `eq`, and so for the others.
 
 A method meets its API exactly: in how it takes self, in each
 parameter's type and mode, in `once`, in its compile-time parameters,

@@ -898,3 +898,29 @@ so where that is what the program means, write a List's chain over a
 slice, `xs[..].sum()`, or rename the API's method. An addition's `eq`,
 `order`, `hash_into`, or `print` with the signature `Eq`, `Ord`, `Hash`,
 or `Print` fixes is an error too: rename the API's method.
+
+So is a type that takes such a method as an API's default: `==` and
+`print` never called it. Name the built-in API on the type's header and
+write the method there, and `==` calls it:
+
+```rig reject
+api Named
+  fun name(?@) -> Int
+
+  fun eq(?@, other: ?Self) -> Bool
+    @name() == other.name()
+
+obj P: Named
+  id: Int
+  seen: Int
+
+  fun name(?@) -> Int
+    @id
+
+sub main()
+  print(P(id: 1, seen: 0) == P(id: 1, seen: 5))
+```
+
+```error
+`P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
+```

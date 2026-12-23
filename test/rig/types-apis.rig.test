@@ -2066,6 +2066,110 @@ fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with t
   sub main()
     print(1)
 
+fail "apis own default passed by", errors: 6, "`P` takes `Tk`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header", "`P` takes `Tk`'s default `order`, with the signature `Ord` fixes, and `<` would pass it by", "`P` takes `Tk`'s default `hash_into`, with the signature `Hash` fixes, and hashing would pass it by", "`P` takes `Tk`'s default `print`, with the signature `Print` fixes, and `print` would pass it by", "`G` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `G`, and name `Eq` on its header", "`E` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `E`, and name `Eq` on its header"
+  # A type that takes an API's default by its header has a method `==`,
+  # `<`, hashing, and `print` never call, as an addition's.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+    fun order(?@, other: ?Self) -> Order
+      .less
+
+    sub hash_into(?@, h: !Hasher)
+      pass
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Tk
+    n: Int
+
+  obj G[T]: Te
+    n: T
+
+  enum E: Te
+    a
+    b
+
+  print(1)
+
+fail "apis own default passed by, the built-in API named", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`"
+  # `Eq` on the header with no `eq` written compares the fields, so the
+  # default is passed by all the same.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  obj P: Te + Eq
+    n: Int
+
+  print(P(n: 1) == P(n: 2))
+
+fail "apis own default passed by, from an API it builds on", errors: 1, "`P` takes `Te`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by"
+  # The default comes from the API the header's API builds on.
+
+  api Te
+    fun eq(?@, other: ?Self) -> Bool
+      true
+
+  api Tf: Te
+    fun f(?@) -> Int
+
+  obj P: Tf
+    n: Int
+
+    fun f(?@) -> Int
+      @n
+
+  print(P(n: 1).f())
+
+test "apis own default the type writes itself", '''
+  true true
+  P 1
+  false true
+'''
+  # The type names `Eq` and `Print` and writes both methods, so `==` and
+  # `print` call them, and so does a call through the API. A default under
+  # one of the names with another signature is an ordinary method.
+
+  api Tk
+    fun eq(?@, other: ?Self) -> Bool
+      false
+
+    sub print(?@, out: !Printer)
+      pass
+
+  api To
+    fun eq(?@) -> Bool
+      true
+
+  obj P: Tk + Eq + Print
+    n: Int
+    seen: Int
+
+    fun eq(?@, other: ?Self) -> Bool
+      @n == other.n
+
+    sub print(?@, out: !Printer)
+      !out.text("P ")
+      !out.value(@n)
+
+  obj Q: To
+    n: Int
+
+  p = P(n: 1, seen: 0)
+  q = P(n: 1, seen: 5)
+  print(p == q, Tk.eq(p, ?q))
+  print(p)
+  print(Q(n: 1) == Q(n: 2), To.eq(Q(n: 1)))
+
 fail "apis own clash default", errors: 6, "`i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `Tk.sum(i)`", "`!i.sum()` could be an It's own `sum` or `Tk.sum`, which `Tk` gives; write `Tk.sum(i)`", "`!i.map()` could be an It's own `map` or `Tk.map`, which `Tk` gives; write `Tk.map(i)`", "`p.hash()` could be a P's own `hash` or `Tk.hash`, which `Tk` gives; write `Tk.hash(p)`", "`e.text()` could be an E's own `text` or `Tk.text`, which `Tk` gives; write `Tk.text(e)`", "`p.size()` could be a P's own `size` or `Tk.size`, which `Tk` gives; write `Tk.size(p)`"
   # A default an API gives a type that names it on its header, as one an
   # addition gives: a chain's word, a method the compiler gives, and a
