@@ -852,9 +852,6 @@ pub fn paramShown(self: *Checker, param: Sexp) Error!struct { shown: []const u8,
 /// sentence 7): what it returns and stores comes from the parameters
 /// its origins name. `params` are its run-time parameters.
 pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
-    // What a parameter's views reach, the body's own walk has judged
-    // (`generic.taintGeneric`).
-    if (self.asks != null) return;
     try checkSelfPaths(self, name);
     if (self.func.returned | self.func.stored | self.func.generic == 0) return;
     const what = try whatOf(self, name);
@@ -884,6 +881,9 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
     const n = @min(items.len, @bitSizeOf(sema.ParamMask));
     for (0..n) |i| {
         const bit = sema.paramBit(i);
+        // What a function value gives, each instance answers in a second walk
+        // (`generic.requireResult`): it is no view of the function.
+        if (self.asks != null) if (sema.paramNameNode(items[i])) |pn| if (types.symType(self, pn)) |t| if (sema.calledFn(self.sema, t) != null) continue;
         const named = try paramShown(self, items[i]);
         const pname = named.shown;
         if (self.func.returned & bit != 0 and o.result & bit == 0) {

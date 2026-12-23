@@ -4198,7 +4198,8 @@ fn recordArgsPlain(ctx: *SemContext, params: []const SymbolRef, args: []const Ty
 pub fn plainLeaves(ctx: *SemContext, ty: TypeId, out: *std.ArrayList(SymbolId)) std.mem.Allocator.Error!bool {
     out.clearRetainingCapacity();
     if (!ctx.typeInfo(ty).has_type_var) return isPlain(ctx, ty);
-    try reachedTypeVars(ctx, ty, out, ctx.allocator);
+    // Another module's parameter stays in the type below: not plain.
+    try reachedVars(ctx, ty, out, ctx.allocator, true);
     // Plain where each is: as it is where each is an `Int`.
     const ints = try ctx.arena.allocator().alloc(TypeId, out.items.len);
     @memset(ints, ctx.types.int_id);
@@ -6885,6 +6886,12 @@ pub const SemContext = struct {
     /// The vector type a scalar operand stands for (`Facts.splats`).
     pub fn splatOf(self: *const SemContext, node: Sexp) ?TypeId {
         return self.facts.splats.get(exprKey(node) orelse return null);
+    }
+
+    /// The type parameters of generic body `root`, where some instance may
+    /// break a rule (`asking`); null for any other body.
+    pub fn askedParams(self: *const SemContext, root: Sexp) ?[]const SymbolId {
+        return self.asking.get(decisionKeyOf(root) orelse return null);
     }
 
     /// The built-in element method a call's callee (`member`) names.
@@ -16637,7 +16644,7 @@ pub fn argDropRunsBody(ctx: *const SemContext, ty: TypeId) bool {
 pub fn droppedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     switch (ctx.types.get(ty)) {
-        .type_var => |sym| if (ctx.owns(sym) and std.mem.findScalar(SymbolId, out.items, sym.sym) == null) try out.append(a, sym.sym),
+        .type_var => |sym| try addTypeVar(ctx, sym, out, a),
         .shared, .optional => |inner| try droppedTypeVars(ctx, inner, out, a),
         .fallible => |f| try droppedTypeVars(ctx, f.ok, out, a),
         .array => |arr| try droppedTypeVars(ctx, arr.elem, out, a),
@@ -17174,14 +17181,20 @@ pub fn readsAsValue(ctx: *const SemContext, ty: TypeId) bool {
     return isScalar(ctx, ty) or isPlainEnum(ctx, ty);
 }
 
+/// Add type parameter `sym` to `out`, once. It is this module's: another's is
+/// bound by the instance that reaches it, which this module never writes, and
+/// one left out would answer "no" to what is asked of it.
+fn addTypeVar(ctx: *const SemContext, sym: SymbolRef, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    if (!ctx.owns(sym)) std.debug.panic("internal error: a type parameter of another module in a type of `{s}`", .{ctx.name});
+    if (std.mem.findScalar(SymbolId, out.items, sym.sym) == null) try out.append(a, sym.sym);
+}
+
 /// The type parameters `ty` holds by value, appended to `out`: every
 /// one `holdsIn` finds, so the two agree on what a value holds.
 pub fn heldTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
     if (!ctx.holds(ty).holds_type_var) return;
     switch (ctx.types.get(ty)) {
-        // Another module's parameter is bound by the instance that
-        // reaches it, which this module never writes.
-        .type_var => |sym| if (ctx.owns(sym) and std.mem.findScalar(SymbolId, out.items, sym.sym) == null) try out.append(a, sym.sym),
+        .type_var => |sym| try addTypeVar(ctx, sym, out, a),
         .optional => |inner| try heldTypeVars(ctx, inner, out, a),
         .fallible => |inner| try heldTypeVars(ctx, inner.ok, out, a),
         .array => |arr| try heldTypeVars(ctx, arr.elem, out, a),
@@ -17208,15 +17221,18 @@ pub fn heldTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(Symb
 /// (`heldTypeVars`): where the loans a value carries matter, this is the
 /// walk.
 pub fn reachedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator) std.mem.Allocator.Error!void {
+    return reachedVars(ctx, ty, out, a, false);
+}
+
+/// `reachedTypeVars`; `others`: another module's are left out (`plainLeaves`).
+fn reachedVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(SymbolId), a: std.mem.Allocator, others: bool) std.mem.Allocator.Error!void {
     if (!ctx.typeInfo(ty).has_type_var) return;
     switch (ctx.types.get(ty)) {
-        // Another module's parameter is bound by the instance that
-        // reaches it, which this module never writes.
-        .type_var => |sym| if (ctx.owns(sym) and std.mem.findScalar(SymbolId, out.items, sym.sym) == null) try out.append(a, sym.sym),
+        .type_var => |sym| if (ctx.owns(sym) or !others) try addTypeVar(ctx, sym, out, a),
         else => {
             var parts: TypeChildren = .held(ctx, ty);
             defer parts.close();
-            while (parts.next()) |part| try reachedTypeVars(ctx, part, out, a);
+            while (parts.next()) |part| try reachedVars(ctx, part, out, a, others);
         },
     }
 }

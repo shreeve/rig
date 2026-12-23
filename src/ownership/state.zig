@@ -160,14 +160,9 @@ pub const Loan = struct {
     /// view sees (Core sentence 7). So it is never reported as leaving
     /// its scope or the function.
     deref: bool = false,
-    /// In a second walk (`Checker.asks`): held by a part
-    /// of its holder that is no type parameter's value, a key or an
-    /// element of a type that holds none, so that no `drop` body of one
-    /// reads it (`generic.apartStore`). False says only that it may be.
-    apart: bool = false,
 
     pub fn sameAs(a: Loan, b: Loan) bool {
-        return a.apart == b.apart and a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
+        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
     }
 };
 

@@ -2852,7 +2852,6 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const saved_api = self.api_call;
     defer self.api_call = saved_api;
     self.api_call = if (self.sema.dispatchOf(node)) |d| d.viaApi() else false;
-    if (self.asks != null) stored = try generic.apartStore(self, callee, value_ty == null and !field_call and !self.api_call, if (recv_loan == .write) recv_root else null, recv_value, args, arg_values, stored);
     if ((stored.loans.len > 0 or stores_generic) and !origins.storesNothing(self, callee)) {
         // What self is given: in a second walk, no view of itself.
         const self_obj = if (callee.isKind(.member)) ir.Member.object(callee) else .nil;
