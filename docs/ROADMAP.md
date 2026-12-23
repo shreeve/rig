@@ -99,12 +99,38 @@ change, so that a program migrates once for each:
   building with only Zig, `rig test` without Swarm, and a contributor's
   guide; a design round on how far views reach; and the Lean model
   extended to headers, temporaries, and slices.
-- **1.0.** The freeze, tagged: code that compiles on 1.0 compiles on
-  every 1.x. Only additions and speed after it. A release may add names
-  to std, to built-in types, and to chains. That never changes what a
-  program that compiles does: a type's own method and a module's own
-  function keep their names, and a call that could now mean an API's
-  method or the new name is an error that says how to write each.
+- **1.0.** The freeze, tagged. **A program that compiles on 1.0 compiles
+  on every 1.x and means the same.** This covers the language and what
+  the documentation says of the standard library. Speed, the wording of
+  messages, and how the compiler works inside may change.
+
+  There are two exceptions:
+
+  - **A name that gains a second meaning.** Where an API gives a type a
+    method, by an `add` or a default, and Rig later gives that type a
+    method or a chain word of the same name, the call is an error, never
+    a silent change. The error names both meanings and shows how to
+    write each. Where the program's own type hides Rig's name, such as
+    its own `Map`, it says to write the call in another module, or to
+    rename the type.
+  - **A memory-safety fix.** It may refuse programs that the hole let
+    through, and safe ones it can't tell from them. The release notes
+    say so and give the rewrite.
+
+  To keep the promise, Rig holds itself to this:
+
+  - A program's own fields, functions, types, and variables, and the
+    methods its types declare themselves, win over every name Rig adds.
+  - Rig reserves no new word or type name.
+  - It adds no method to an API that a program's type can name, no API
+    that would refuse a method a program's type already has, and no
+    bound to a function.
+  - It adds no variant to an enum or error set that a program can match.
+  - It makes no change to a standard library type or function that SPEC
+    calls a breaking change, such as giving a type a `drop` body or
+    making a function keep more.
+
+  Everything else is additions and speed.
 
 Each release's decisions pass a board of three experts of different
 backgrounds before the owner decides: each reviews alone, then answers

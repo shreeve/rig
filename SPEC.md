@@ -10027,6 +10027,8 @@ the checker tracks where every one came from.
   a value a call may have stored a view into (its self passed as a
   write view, and what its `!` arguments and other write views lead to):
   a view of each argument the call keeps, as above.
+- A signature that keeps more is a breaking change too: adding a
+  parameter to `keeps` or `from`, or removing a `from`.
 - A view may not outlive the value it views: not past the end of
   its block, not through `break`, and not out of the function.
 
@@ -10816,6 +10818,14 @@ recurses the same way, as it would in Rust. No field can be moved out,
 because the fields are released after the body returns.
 `drop` bodies are only for non-generic objects; enums and generic
 objects get structural glue only.
+
+Giving a type a `drop` body is a breaking change:
+
+- its fields can no longer be taken;
+- neither it nor a type that holds it can be copied or cloned;
+- neither has the built-in `==` any more;
+- a value it views must be declared before it, unless the viewed value
+  has nothing to drop.
 
 A method named `drop` that takes only self, in a type or an API, is an
 error: a `drop` body is written `drop(!@)`, with no `sub` or `fun`.

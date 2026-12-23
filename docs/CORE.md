@@ -2248,6 +2248,15 @@ is used.
 A function type's parameters and result are not parts of a value of
 that type: `List[*sub(!Checker)]` holds no write view. *(built)*
 
+A plain type parameter `T` (not an item, `I.Item`) and an API object
+`{A}` never hold a write view or a callable view, at any depth: not in a
+field, an element, or the type that stands behind the object. `error`
+and an owned closure hold no view at all. So a call's **result** keeps
+nothing of a callable view where it is only such a value, and nothing of
+any view where it is only an `error` or an owned closure. What a call
+keeps elsewhere, in an argument it may write, is asked for each argument
+as always.
+
 `<` always leaves its source done: a name is ended, an optional place
 is emptied to `none`, a field of an owned object moves like a name
 (below), and any other place is rejected, a part of a value made there
