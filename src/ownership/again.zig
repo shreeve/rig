@@ -279,7 +279,7 @@ pub fn typeParams(self: *Checker, body: sema.BodyAgain) Error!?[]const SymbolId 
         open = open or isOpen(ctx, s);
         try out.append(a, s);
     }
-    const outer = if (addedBy(ctx, body)) |c| c.params else if (body.owner) |o| ctx.symbols.items[o].type_params orelse &.{} else &.{};
+    const outer = if (addedBy(ctx, body)) |c| c.params else if (body.owner) |o| sema.bodyParams(ctx, o, body.method) else &.{};
     for (outer) |s| if (ctx.symbols.items[s].kind != .param) {
         open = open or isOpen(ctx, s);
         try out.append(a, s);

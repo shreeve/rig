@@ -3418,8 +3418,9 @@ pub fn noteTarget(self: *Checker, module: u32, pos: u32, marked: bool, recv: Typ
 /// another module's generic type, in the module the proxy stands for.
 /// The program reaches the method at self's arguments, on
 /// `recv_ty` (`sema.BodyReach`), at `pos`.
-pub fn noteMethodTarget(self: *Checker, field: Field, owner: sema.Symbol, module: ?u32, recv: TypeSubst, recv_ty: TypeId, pos: u32) Error!void {
+pub fn noteMethodTarget(self: *Checker, field: Field, owner: sema.Symbol, module: ?u32, of_type: TypeSubst, recv_ty: TypeId, pos: u32) Error!void {
     if (owner.decl_pos == sema.builtin_decl_pos) return;
+    const recv = try sema.methodSubst(self.ctx, field, module, of_type);
     const declared = module orelse self.ctx.module_id;
     try noteTarget(self, declared, field.decl_pos, field.inline_marked, recv);
     if (recv.params.len == 0 or self.tentative != 0 or field.decl_pos >= sema.imported_decl_pos or self.isPoison(recv_ty)) return;
@@ -5806,7 +5807,9 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             const self_arg = m.self_mode != .none and !builtin_owner;
             const saved_brackets = self.expect.no_brackets;
             if (builtin_owner) self.expect.no_brackets = true;
-            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv, methodRef(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null));
+            const from = if (nt.foreign) |fo| fo.module_id else null;
+            if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, from, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
+            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, try sema.methodSubst(self.ctx, m, from, recv), methodRef(self, m, nt.sym, from));
             self.expect.no_brackets = saved_brackets;
             f = (try instance) orelse return CallCheck.skipCall(self, args);
             try noteMethodTarget(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv, if (recv.args.len > 0) try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = nt.ref(self.ctx), .args = try self.ctx.dupeIds(recv.args) } }) else sema.type_invalid, pos);
@@ -5815,7 +5818,6 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
                 return ty;
             };
             if (!try ViewCheck.meetsNeeds(self, m, nt.id, recv.args, pos, if (m.self_mode != .none and args.len > 0) args[1..] else args)) return CallCheck.skipCall(self, args);
-            if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
             try noteCallee(self, f);
             self.expect.view_call = true;
             try CallCheck.checkArgs(self, args, f, info, name, pos, .{ .origins = m.origins, .declared = fty.function.params });
