@@ -703,3 +703,17 @@ test "added view: an addition to a Cell reads a view it is passed", '''
     n = *Cell(1)
     c = *Cell[?String]("a")
     both(!n, !c)
+
+fail "added view: a value an addition's method takes, named in its message", "12:10: `eat` takes ownership of a `String`, and `s` can't be copied: write `<s` to move it or `+s` to pass a clone; if `eat` only reads it, make its parameter a `?String`"
+  # The method is declared in Rig, so its parameter could be a view; a
+  # List's own `push` has no such advice.
+  api Eat
+    sub eat(!@, x: String)
+
+  add List[T]: Eat
+    sub eat(!@, x: String)
+      print(x.len)
+
+  c = List[Int]()
+  s = String("a")
+  !c.eat(s)
