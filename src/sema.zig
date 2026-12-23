@@ -9038,13 +9038,15 @@ pub const Views = packed struct(u4) {
 /// Facts about an interned type, recorded when it is interned
 /// (`SemContext.intern`). The structural facts are always known; the
 /// rest once declarations are resolved (`SemContext.contents_ready`).
-pub const TypeInfo = packed struct(u31) {
+pub const TypeInfo = packed struct(u32) {
     /// Is an instance of a generic type (`parameterized_nominal`).
     instance: bool = false,
     /// Mentions a generic parameter anywhere.
     has_type_var: bool = false,
     /// Is or mentions an API object anywhere, `{Shape}` (`mentionsObject`).
     object: bool = false,
+    /// Is or holds a callable view (`holdsCallable`).
+    callable: bool = false,
     /// Holds a generic parameter by value, so whether it owns a resource
     /// depends on the instantiation.
     holds_type_var: bool = false,
@@ -9215,13 +9217,28 @@ pub const AssocAt = FastMap(ItemView, TypeId);
 /// goes through these beside its type arguments. None for an instance the
 /// walk is inside already, which a value of an associated type may hold
 /// again (`Item = List[Ho[M]]` for an `Ho[M]`). `close` it once walked.
-pub fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
+pub inline fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
+    // Few types have any, and most walks ask of one that has none.
+    if (!ctx.program_types.any_assoc) return .{};
+    return switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| if (symbolAt(ctx, pn.sym).contents.assoc) try openAssocParts(ctx, ty) else .{},
+        else => .{},
+    };
+}
+
+fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
     const t = ctx.program_types;
-    if (!t.any_assoc) return .{};
     const parts = t.assoc_parts.get(ty) orelse return .{};
     if (std.mem.findScalar(TypeId, t.assoc_open.items, ty) != null) return .{};
     try t.assoc_open.append(ctx.allocator, ty);
     return .{ .parts = parts, .open = &t.assoc_open };
+}
+
+/// What `assocParts` walks, of a type any walk may be inside.
+fn heldAssocParts(ctx: *const SemContext, ty: TypeId) []const AssocPart {
+    const t = ctx.program_types;
+    if (!t.any_assoc or !symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).contents.assoc) return &.{};
+    return t.assoc_parts.get(ty) orelse &.{};
 }
 
 const AssocWalk = struct {
@@ -9676,6 +9693,7 @@ fn computeTypeInfo(ctx: *SemContext, id: TypeId) std.mem.Allocator.Error!TypeInf
     info.cell = r.cell;
     info.unique = r.unique;
     info.views = r.views;
+    info.callable = findCallable(ctx, id);
     return info;
 }
 
@@ -10737,10 +10755,17 @@ pub fn callableOfFn(ctx: *SemContext, fn_ty: TypeId) !TypeId {
 /// optional, a handle, an array or slice, or a type argument). A
 /// callable view is only ever a parameter, a local, or a result.
 pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
+    const t = ctx.program_types;
+    if (!ctx.contents_ready or ty >= t.facts_done) return findCallable(ctx, ty);
+    if (self_check) std.debug.assert(t.info.items[ty].callable == findCallable(ctx, ty));
+    return t.info.items[ty].callable;
+}
+
+fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .callable) return true;
     var parts: TypeChildren = .held(ctx, ty);
     defer parts.close();
-    while (parts.next()) |part| if (holdsCallable(ctx, part)) return true;
+    while (parts.next()) |part| if (findCallable(ctx, part)) return true;
     return false;
 }
 
@@ -15745,12 +15770,12 @@ fn viewAtom(ctx: *const SemContext, ty: TypeId) u64 {
 
 /// A type in the module whose types it is written in. A generic type's
 /// declared field is read in its generic context, where a type
-/// parameter stands for the instance's arguments (`args`), which are
-/// read where the instance is.
+/// parameter stands for the arguments of the instance (`inst`) it is a
+/// field of, which are read where the instance is.
 const ViewNode = struct {
     ctx: *const SemContext,
     ty: TypeId,
-    args: ?Args = null,
+    inst: ?TypeId = null,
     /// An element of an array, a slice, or a generic instance's
     /// argument, which a slice may view (`elem_view`).
     elem: bool = false,
@@ -15759,18 +15784,16 @@ const ViewNode = struct {
     /// walked itself may be a closure binding's.
     held: bool = false,
 
-    /// An instance's arguments, then what the associated types in its fields
+    /// The `i`th type a type parameter in the instance's fields may stand
+    /// for: its arguments, then what the associated types in its fields
     /// stand for (`assocParts`).
-    const Args = struct {
-        ctx: *const SemContext,
-        tys: []const TypeId,
-        assoc: []const AssocPart = &.{},
-
-        fn at(args: Args, i: usize) ?TypeId {
-            if (i < args.tys.len) return args.tys[i];
-            return if (i - args.tys.len < args.assoc.len) args.assoc[i - args.tys.len].ty else null;
-        }
-    };
+    fn argAt(node: ViewNode, i: usize) ?TypeId {
+        const inst = node.inst orelse return null;
+        const args = node.ctx.types.get(inst).parameterized_nominal.args;
+        if (i < args.len) return args[i];
+        const parts = heldAssocParts(node.ctx, inst);
+        return if (i - args.len < parts.len) parts[i - args.len].ty else null;
+    }
 };
 
 /// The bit `viewAtom` sets on the target of a slice: memory a slice
@@ -15785,9 +15808,9 @@ const elem_view: u64 = 1 << 62;
 fn ownedParts(node: ViewNode, f: anytype) std.mem.Allocator.Error!void {
     const ctx = node.ctx;
     switch (ctx.types.get(node.ty)) {
-        .optional, .shared, .weak => |inner| try f.visit(.{ .ctx = ctx, .ty = inner, .args = node.args, .held = true }),
-        .fallible => |inner| try f.visit(.{ .ctx = ctx, .ty = inner.ok, .args = node.args, .held = true }),
-        .array => |a| try f.visit(.{ .ctx = ctx, .ty = a.elem, .args = node.args, .elem = true, .held = true }),
+        .optional, .shared, .weak => |inner| try f.visit(.{ .ctx = ctx, .ty = inner, .inst = node.inst, .held = true }),
+        .fallible => |inner| try f.visit(.{ .ctx = ctx, .ty = inner.ok, .inst = node.inst, .held = true }),
+        .array => |a| try f.visit(.{ .ctx = ctx, .ty = a.elem, .inst = node.inst, .elem = true, .held = true }),
         .nominal => {
             const decl = nominalDecl(ctx, node.ty) orelse return;
             for (decl.symbol().fields orelse &.{}) |*fld| {
@@ -15795,15 +15818,14 @@ fn ownedParts(node: ViewNode, f: anytype) std.mem.Allocator.Error!void {
             }
         },
         .parameterized_nominal => |pn| {
-            for (pn.args) |arg| try f.visit(.{ .ctx = ctx, .ty = arg, .args = node.args, .elem = true, .held = true });
-            const parts = ctx.program_types.assoc_parts.get(node.ty) orelse &.{};
-            for (parts) |p| try f.visit(.{ .ctx = ctx, .ty = p.ty, .args = node.args, .elem = true, .held = true });
+            for (pn.args) |arg| try f.visit(.{ .ctx = ctx, .ty = arg, .inst = node.inst, .elem = true, .held = true });
+            for (heldAssocParts(ctx, node.ty)) |p| try f.visit(.{ .ctx = ctx, .ty = p.ty, .inst = node.inst, .elem = true, .held = true });
             for (symbolAt(ctx, pn.sym).fields orelse &.{}) |*fld| {
-                for (dataFields(fld)) |d| try f.visit(.{ .ctx = ctx, .ty = d.ty, .args = .{ .ctx = ctx, .tys = pn.args, .assoc = parts }, .held = true });
+                for (dataFields(fld)) |d| try f.visit(.{ .ctx = ctx, .ty = d.ty, .inst = node.ty, .held = true });
             }
         },
         // Several results are held as an object's fields are.
-        .results => |parts| for (parts) |part| try f.visit(.{ .ctx = ctx, .ty = part, .args = node.args, .held = true }),
+        .results => |parts| for (parts) |part| try f.visit(.{ .ctx = ctx, .ty = part, .inst = node.inst, .held = true }),
         else => {},
     }
 }
@@ -15849,7 +15871,7 @@ const TargetWalk = struct {
     /// write view leads to it.
     todo: std.ArrayList(Pending) = .empty,
 
-    const SeenKey = struct { ctx: usize, ty: TypeId, args: usize, written: bool };
+    const SeenKey = struct { ctx: usize, ty: TypeId, inst: ?TypeId, written: bool };
     const Pending = struct { node: ViewNode, written: bool };
 
     /// Visits `node` and every type it holds.
@@ -15882,18 +15904,18 @@ const TargetWalk = struct {
     fn target(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
         const ctx = node.ctx;
         switch (ctx.types.get(node.ty)) {
-            .type_var => if (node.args) |args| {
+            .type_var => if (node.inst != null) {
                 var i: usize = 0;
-                while (args.at(i)) |t| : (i += 1) switch (args.ctx.types.get(t)) {
-                    .type_var => if (self.by_name) try self.target(.{ .ctx = args.ctx, .ty = t, .elem = node.elem }) else {
+                while (node.argAt(i)) |t| : (i += 1) switch (ctx.types.get(t)) {
+                    .type_var => if (self.by_name) try self.target(.{ .ctx = ctx, .ty = t, .elem = node.elem }) else {
                         self.out.any = true;
                     },
                     .invalid, .unknown => self.out.any = true,
                     else => {
-                        try self.target(.{ .ctx = args.ctx, .ty = t, .elem = node.elem });
+                        try self.target(.{ .ctx = ctx, .ty = t, .elem = node.elem });
                         // A read view of a `T` that is `String` is a
                         // `?String`, which views the text's bytes.
-                        if (!node.elem and t == args.ctx.types.string_id) self.out.bytes = true;
+                        if (!node.elem and t == ctx.types.string_id) self.out.bytes = true;
                     },
                 };
             } else if (self.by_name) {
@@ -15919,7 +15941,7 @@ const TargetWalk = struct {
     fn copied(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
         switch (node.ctx.types.get(node.ty)) {
             .slice, .function, .callable => try self.visit(node),
-            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .args = node.args }),
+            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .inst = node.inst }),
             else => {},
         }
     }
@@ -15935,18 +15957,18 @@ const TargetWalk = struct {
         if (is_view and (!self.written_only or self.written)) switch (t) {
             // A `![]T` points at its elements; a `?[]T` at a slice.
             .write_view => |inner| try self.target(switch (ctx.types.get(inner)) {
-                .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true },
-                else => .{ .ctx = ctx, .ty = inner, .args = node.args },
+                .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true },
+                else => .{ .ctx = ctx, .ty = inner, .inst = node.inst },
             }),
             .read_view => |inner| {
-                try self.target(.{ .ctx = ctx, .ty = inner, .args = node.args });
-                try self.copied(.{ .ctx = ctx, .ty = inner, .args = node.args });
-                if (ctx.types.get(inner) == .type_var) if (node.args) |args| {
+                try self.target(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
+                try self.copied(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
+                if (ctx.types.get(inner) == .type_var) if (node.inst != null) {
                     var i: usize = 0;
-                    while (args.at(i)) |arg| : (i += 1) try self.copied(.{ .ctx = args.ctx, .ty = arg });
+                    while (node.argAt(i)) |arg| : (i += 1) try self.copied(.{ .ctx = ctx, .ty = arg });
                 };
             },
-            .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true }),
+            .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true }),
             .string_view => self.out.bytes = true,
             else => self.out.any = true,
         };
@@ -15957,7 +15979,7 @@ const TargetWalk = struct {
                     .slice => |sl| sl.elem,
                     else => inner,
                 };
-                return self.push(.{ .ctx = ctx, .ty = elem, .args = node.args }, true);
+                return self.push(.{ .ctx = ctx, .ty = elem, .inst = node.inst }, true);
             },
             // In a generic type's field, a type parameter stands for the
             // instance's arguments, which `ownedParts` walked where the
@@ -15965,7 +15987,7 @@ const TargetWalk = struct {
             // parameters theirs: walked again here, out of that context,
             // an argument that is itself a type parameter (`Entry[K, V]`
             // in a `Map[K, V]`'s field) would stand for anything.
-            .type_var => if (node.args != null) {
+            .type_var => if (node.inst != null) {
                 return;
             } else if (!self.written_only or self.written) {
                 self.out.any = true;
@@ -15996,7 +16018,7 @@ const TargetWalk = struct {
         // loan views nothing (`heldObjectOwned`).
         if (objectHeld(ctx, node.ty)) |h| if (heldObjectOwned(ctx, node.ty, h)) return;
         // Each type is walked once per context.
-        const key: SeenKey = .{ .ctx = @intFromPtr(ctx), .ty = node.ty, .args = if (node.args) |args| @intFromPtr(args.tys.ptr) else 0, .written = self.written };
+        const key: SeenKey = .{ .ctx = @intFromPtr(ctx), .ty = node.ty, .inst = node.inst, .written = self.written };
         if ((try self.seen.getOrPut(self.a, key)).found_existing) return;
         try ownedParts(node, Parts{ .w = self });
     }
@@ -16068,7 +16090,7 @@ const ReachWalk = struct {
     }
 
     fn push(self: *ReachWalk, node: ViewNode, path: Path) std.mem.Allocator.Error!void {
-        const key: SeenKey = .{ .ctx = @intFromPtr(node.ctx), .ty = node.ty, .path = path, .generic = node.args != null, .elem = node.elem };
+        const key: SeenKey = .{ .ctx = @intFromPtr(node.ctx), .ty = node.ty, .path = path, .generic = node.inst != null, .elem = node.elem };
         if ((try self.seen.getOrPut(self.a, key)).found_existing) return;
         try self.queue.append(self.a, .{ .node = node, .path = path });
     }
@@ -16096,7 +16118,7 @@ const ReachWalk = struct {
             // A type parameter stands for anything; in a generic type's
             // field, for the instance's arguments, which are walked apart.
             .type_var => {
-                if (node.args != null) return;
+                if (node.inst != null) return;
                 if (!self.by_name) return self.reached(path, true);
             },
             else => {},
@@ -16106,12 +16128,12 @@ const ReachWalk = struct {
             (node.elem and std.mem.findScalar(u64, self.targets.atoms.items, atom | elem_view) != null);
         if (self.targets.any or hit) self.reached(path, path.viewed);
         switch (t) {
-            .read_view => |inner| try self.push(.{ .ctx = ctx, .ty = inner, .args = node.args }, read),
-            .slice => |sl| try self.push(.{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true }, read),
+            .read_view => |inner| try self.push(.{ .ctx = ctx, .ty = inner, .inst = node.inst }, read),
+            .slice => |sl| try self.push(.{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true }, read),
             .write_view => |inner| {
                 const next: ViewNode = switch (ctx.types.get(inner)) {
-                    .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .args = node.args, .elem = true },
-                    else => .{ .ctx = ctx, .ty = inner, .args = node.args },
+                    .slice => |sl| .{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true },
+                    else => .{ .ctx = ctx, .ty = inner, .inst = node.inst },
                 };
                 try self.push(next, .{ .read = path.read, .viewed = true });
             },
