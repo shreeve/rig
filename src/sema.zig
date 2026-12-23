@@ -392,7 +392,10 @@ pub const StandIn = enum {
     /// gives it nothing. It may be anything, so it answers each question
     /// about what it holds the safe way: it moves, drops, runs a `drop`
     /// body, holds each kind of view, and goes to no task. The argument has
-    /// its error, or the compiler lost the type (`reportUnresolved`).
+    /// its error, or the compiler lost the type (`reportUnresolved`). Only
+    /// a walk of what a type holds meets it: no expression has it, since
+    /// `substituteType` leaves an associated type not found as its
+    /// parameter.
     unresolved,
     /// Any plain type, in place of a type parameter and of each associated
     /// type of it (`plainLeafRefs`).
@@ -16401,7 +16404,7 @@ const TargetWalk = struct {
                     .type_var => if (self.by_name) try self.target(.{ .ctx = ctx, .ty = t, .elem = node.elem }) else {
                         self.out.any = true;
                     },
-                    .invalid, .unknown => self.out.any = true,
+                    .invalid, .unknown, .stand_in => self.out.any = true,
                     else => {
                         try self.target(.{ .ctx = ctx, .ty = t, .elem = node.elem });
                         // A read view of a `T` that is `String` is a
@@ -16416,7 +16419,7 @@ const TargetWalk = struct {
             },
             // An API object's value may be anything (docs/design/apis.md,
             // Stage 4).
-            .function, .callable, .api_object, .invalid, .unknown => self.out.any = true,
+            .function, .callable, .api_object, .invalid, .unknown, .stand_in => self.out.any = true,
             else => {
                 try self.out.add(self.a, viewAtom(ctx, node.ty) | if (node.elem) elem_view else 0);
                 // A `[]?String` also views the elements of a `[]Static`
@@ -16484,7 +16487,7 @@ const TargetWalk = struct {
                 self.out.any = true;
             },
             // An API object's value may hold a view of anything.
-            .api_object, .invalid, .unknown => if (!self.written_only or self.written) {
+            .api_object, .invalid, .unknown, .stand_in => if (!self.written_only or self.written) {
                 self.out.any = true;
             },
             // An owned closure's environment counts as anything, as a
@@ -16601,7 +16604,7 @@ const ReachWalk = struct {
             // and an owned closure's environment, may be anything too. A
             // function value held in a value, a named function's
             // address, holds nothing (Core §7).
-            .callable, .api_object, .invalid, .unknown => return self.reached(path, true),
+            .callable, .api_object, .invalid, .unknown, .stand_in => return self.reached(path, true),
             .shared, .weak => |inner| if (ctx.types.get(inner) == .function) return self.reached(path, true),
             .function => return if (!node.held) self.reached(path, true),
             // A task keeps whatever its call was given (`holdsCallLoans`).
@@ -21065,6 +21068,13 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
     const gives_none = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "Q").?), .args = &.{ctx.types.int_id} } });
     const lost = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "W").?), .args = &.{ctx.types.bool_id} } });
     try std.testing.expect(ctx.program_types.assoc_parts.remove(lost));
+    // `instanceBlock` asks for each part by its base (`assocPartAt`).
+    var at: std.ArrayList(ItemView) = .empty;
+    defer at.deinit(std.testing.allocator);
+    var recorded = ctx.program_types.assoc_at.keyIterator();
+    while (recorded.next()) |k| if (k.base == ctx.types.bool_id) try at.append(std.testing.allocator, k.*);
+    try std.testing.expect(at.items.len > 0);
+    for (at.items) |k| try std.testing.expect(ctx.program_types.assoc_at.remove(k));
     const two = try ctx.intern(.{ .ct_value = .{ .int = 2 } });
     var failed = false;
     for ([_]TypeId{ u, try ctx.intern(.{ .optional = u }), try ctx.intern(.{ .array = .{ .elem = u, .len = two } }), gives_none, lost }) |ty| {
@@ -21095,6 +21105,10 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
             .{ "frozenBlocker", try frozenBlocker(ctx, ty) != null },
             .{ "blockerOf moves", blockerOf(ctx, ty, .moves) != null },
             .{ "blockerOf shares", blockerOf(ctx, ty, .shares) != null },
+            .{ "viewReach from", try viewReach(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) == .owned },
+            .{ "viewReach into", try viewReach(ctx, ctx.arena.allocator(), ctx.types.string_id, ty) == .owned },
+            .{ "ownsViewed", try ownsViewed(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) },
+            .{ "storeTargets", (try storeTargets(ctx, ctx.arena.allocator(), &.{try ctx.intern(.{ .write_view = ty })})).any },
         };
         for (asked) |q| if (!q[1]) {
             std.debug.print("{s} of {s}\n", .{ q[0], try formatType(ctx, ty) });
