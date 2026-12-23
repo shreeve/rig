@@ -1358,8 +1358,8 @@ fail "generic plain asked in a field's type, which holds the parameter in no fie
     print(mo[Int]().i.ask())
     print(mo[String]().i.ask())
 
-fail "generic plain asked in a field's type, of two APIs that each name an `Item`", "56:9: `Bp[Q[Ms]]` cannot use `T = Q[Ms]`: `$plain(Q[M])` depends on more than whether each type parameter is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
-  # Without the check the answer is `true` for a type that holds a `String`.
+test "generic plain asked in a field's type, of two APIs that each name an `Item`", "true\nfalse"
+  # `Q[M]` holds the `Item` that `Mk` declares, a `String` at `Ms`.
   api Mk
     type Item
 
@@ -1416,9 +1416,9 @@ fail "generic plain asked in a field's type, of two APIs that each name an `Item
     print(mo[Mi]().i.ask())
     print(mo[Ms]().i.ask())
 
-fail "generic plain passed on for an `Item` that two APIs name", "41:9: `g[Mt]` cannot use `N.Item = Int`: `$plain(N.Item)` depends on more than whether each type parameter is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", errors: 1
-  # Refused because `f` finds no one meaning for the `Item` of its `m`. Once it
-  # does, this is legal and prints `1 1`.
+test "generic plain passed on for an `Item` that two APIs name", "1 1 1\n2 2 2"
+  # `g` asks of the `Item` that `Mk` declares, whichever of the two the
+  # body that calls it names first.
   api Mk
     type Item
 
@@ -1435,6 +1435,9 @@ fail "generic plain passed on for an `Item` that two APIs name", "41:9: `g[Mt]` 
     2
 
   fun f[M: Mk + Mj](m: ?M) -> Int
+    g(m)
+
+  fun h[M: Mj + Mk](m: ?M) -> Int
     g(m)
 
   obj Mv: Mk + Mj
@@ -1455,6 +1458,17 @@ fail "generic plain passed on for an `Item` that two APIs name", "41:9: `g[Mt]` 
     fun some(?@) -> String
       String("a string long enough to live on the heap")
 
+  obj Ms: Mk + Mj
+    z: Int
+
+    fun make(?@) -> String
+      String("a string long enough to live on the heap")
+
+    fun some(?@) -> Int
+      @z
+
   sub main()
     a = Mt(z: 1)
-    print(f(?a), g(?a))
+    print(f(?a), h(?a), g(?a))
+    b = Ms(z: 1)
+    print(f(?b), h(?b), g(?b))

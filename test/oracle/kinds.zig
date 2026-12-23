@@ -807,7 +807,7 @@ pub const Reach = struct {
     fn anything(n: Node) bool {
         return switch (n.ctx.types.get(n.ty)) {
             .function => !n.held,
-            .callable, .api_object, .invalid, .unknown => true,
+            .callable, .api_object, .invalid, .unknown, .stand_in => true,
             .parameterized_nominal => |pn| pn.sym == n.ctx.builtins.task or pn.sym == n.ctx.builtins.tasks,
             .type_var => |sym| if (n.subst) |s| s.lookup(sym) == null else true,
             else => false,

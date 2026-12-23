@@ -15,6 +15,7 @@ is in [machines.md](machines.md).
 | `src/alloc.zig`, `src/sched.zig`, or another path only a release build takes | also Trig's release-check; runtime and scheduler changes are also timed on pup |
 | An ownership rule, or the view checker | also views-full, and the projection gates below; its tests are written from the approved spec before the code |
 | A speed change | the 0.15% bar (below and [rules.md](rules.md)) |
+| A new Zig version | all of the above but the speed bar; and check again that a local's storage lasts until its function ends, on which plain data viewed by an older holder rests (Core §2): the three "a big plain value" cases of `test/rig/ownership-older-holder.rig.test` pass in a release build, and in the LLVM code Zig writes for them (`zig build-exe --verbose-llvm-ir=FILE` on the emitted package) no lifetime marker ends a local before its function does |
 | A major or minor release | all of the above on the release commit, plus `all` on burst and the Mac and Trig's full gate ([release.md](release.md)) |
 
 ## Building and testing

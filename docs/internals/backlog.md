@@ -406,6 +406,12 @@ Parked from the assessment fixes (#1433, #1435; owner, 2026-12-08).
   and out of reach of the program, so it is sound; harden it in a later cleanup so the index
   is right at every point.
 
+- **Claims with no example.** A claim that the SPEC makes only in prose is
+  never tested: the paragraph that gave `max`, `min`, and `clamp` as
+  methods stayed after the methods went. List the SPEC's
+  paragraphs that promise a form of call and have no example, and give
+  each one.
+
 Ideas from the huge-pages round (2026-11-30..12-02) that did not land as
 built; their code is kept as archive tags (records/archive-tags.md).
 
