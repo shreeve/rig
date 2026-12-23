@@ -1,0 +1,705 @@
+# ownership: a method an addition gives a built-in type is checked as a
+# method of the program's own type is, by its signature. A List's or a
+# Cell's own methods give values alone and store what they are given; an
+# addition's may give a view of self (`from @`), so self stays viewed
+# while the result lives, and it keeps what its `keeps` says.
+
+fail "added view: a List changed while a view of its element lives", "24:3: cannot reassign `c` while a read view of it is still in use", "32:3: cannot change `c` while a read view of it is still in use", "38:8: cannot move `c` while a read view of it is still in use", "45:3: cannot change `c` while a read view of it is still in use", "51:3: cannot change `c` while a read view of it is still in use", "57:3: cannot change `c` while a read view of it is still in use", "65:5: cannot change `c` while a read view of it is still in use", "71:3: cannot change `c` while a read view of it is still in use", "78:3: cannot change `c` while a read view of it is still in use", "84:3: cannot change `c` while a read view of it is still in use", errors: 10
+  # `head` is not the List's own: its `from @` says what it views. The last
+  # calls it through the API.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub again()
+    c = names()
+    r = ?c.head()
+    c = List[String]()
+    print(r)
+    _ = ?c
+
+  sub empty()
+    c = names()
+    r = ?c.head()
+    d = r
+    !c.clear()
+    print(d)
+
+  sub gone()
+    c = names()
+    r = ?c.head()
+    d = <c
+    print(r)
+    _ = ?d
+
+  sub nth()
+    c = names()
+    r = ?c.at(0)
+    !c.clear()
+    print(r)
+
+  sub chain()
+    c = names()
+    r = ?c.head().trim()
+    !c.clear()
+    print(r)
+
+  sub marked()
+    c = names()
+    r = (?c).head()
+    !c.clear()
+    print(r)
+
+  sub turns()
+    c = names()
+    r = ?c.head()
+    for _ in 0..2
+      print(r)
+      !c.clear()
+
+  sub later()
+    c = names()
+    r = ?c.head()
+    defer print(r)
+    !c.clear()
+
+  sub some()
+    c = names()
+    r: ?String = "none"
+    if c.len > 0
+      r = ?c.head()
+    !c.clear()
+    print(r)
+
+  sub api_form()
+    c = names()
+    r = Head.head(?c)
+    !c.clear()
+    print(r)
+
+  sub main()
+    again()
+    empty()
+    gone()
+    nth()
+    chain()
+    marked()
+    turns()
+    later()
+    some()
+    api_form()
+
+fail "added view: a List in a field, a List, a handle, and a box", "26:3: cannot change `b.xs` while a read view of it is still in use", "33:3: cannot change `b` while a read view of it is still in use", "39:3: cannot reassign `b` while a read view of it is still in use", "46:3: cannot reassign `b` while a read view of `b.xs` is still in use", errors: 4
+  # Self is the part, and the value that holds it stays viewed.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  obj Row
+    xs: List[String]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub field()
+    b = Row(xs: names())
+    r = ?b.xs.head()
+    !b.xs.clear()
+    print(r)
+
+  sub element()
+    b = List[List[String]]()
+    !b.push(names())
+    r = ?b[0].head()
+    !b.clear()
+    print(r)
+
+  sub handle()
+    b = *Row(xs: names())
+    r = ?b.xs.head()
+    b = *Row(xs: List())
+    print(r)
+    _ = ?b
+
+  sub box()
+    b = ^Row(xs: names())
+    r = ?b.xs.head()
+    b = ^Row(xs: List())
+    print(r)
+    _ = ?b
+
+  sub main()
+    field()
+    element()
+    handle()
+    box()
+
+fail "added view: a view of a value of the function returned", "21:4: cannot return a view of `xs`, which belongs to this function", "24:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it", "27:7: a view of the temporary `names()` outlives its statement, which drops it", errors: 3
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  fun local() -> ?String
+    xs = names()
+    ?xs.head()
+
+  fun taken(xs: List[String]) -> ?String
+    ?xs.head()
+
+  sub main()
+    r = names().head()
+    print(r)
+    print(local())
+    print(taken(names()))
+
+fail "added view: each kind of view a method may give", "50:3: cannot change `c` while a read view of it is still in use", "56:3: cannot change `c` while a read view of it is still in use", "62:3: cannot change `c` while a read view of it is still in use", "68:3: cannot change `c` while a read view of it is still in use", errors: 4
+  # A view of the List, an optional of one, of its elements, and an object
+  # that holds one.
+  obj Hd[T]
+    v: ?T
+
+  api Whole
+    type Out
+
+    fun whole(?@) -> Out from @
+
+  add List[T]: Whole
+    fun whole(?@) -> ?List[T] from @
+      ?@
+
+  api May
+    type Out
+
+    fun may(?@) -> Out from @
+
+  add List[T]: May
+    fun may(?@) -> (?T)? from @
+      ?@[0]
+
+  api Part
+    type Out
+
+    fun part(?@) -> Out from @
+
+  add List[T]: Part
+    fun part(?@) -> []T from @
+      ?@[0..]
+
+  api Held
+    type Out
+
+    fun held(?@) -> Out from @
+
+  add List[T]: Held
+    fun held(?@) -> Hd[T] from @
+      Hd(v: ?@[0])
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub whole()
+    c = names()
+    r = ?c.whole()
+    !c.clear()
+    print(r)
+
+  sub may()
+    c = names()
+    r = ?c.may()
+    !c.clear()
+    print(r)
+
+  sub part()
+    c = names()
+    r = ?c.part()
+    !c.clear()
+    print(r)
+
+  sub held()
+    c = names()
+    r = ?c.held()
+    !c.clear()
+    print(r.v)
+
+  sub main()
+    whole()
+    may()
+    part()
+    held()
+
+fail "added view: two write views of one element", "28:8: cannot use `c` while a write view of it is still in use", "35:3: cannot reassign `c` while a write view of it is still in use", "42:9: cannot use `c` while a write view of it is still in use", errors: 3
+  # `edge` gives a write view, which views alone.
+  api Edge
+    type Out
+
+    fun edge(!@) -> Out from @
+
+  add List[T]: Edge
+    fun edge(!@) -> !T from @
+      !@[0]
+
+  api Whole
+    type Out
+
+    fun whole(!@) -> Out from @
+
+  add List[T]: Whole
+    fun whole(!@) -> !List[T] from @
+      !@
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub two()
+    c = names()
+    r = !c.edge()
+    q = !c.edge()
+    !r.append("x")
+    !q.append("y")
+
+  sub again()
+    c = names()
+    r = !c.edge()
+    c = List[String]()
+    !r.append("x")
+    _ = ?c
+
+  sub read()
+    c = names()
+    r = !c.whole()
+    print(c.len)
+    !r.clear()
+
+  sub main()
+    two()
+    again()
+    read()
+
+fail "added view: in a generic body and in a default", "21:3: cannot change `c` while a read view of it is still in use", "28:3: cannot change `c` while a read view of it is still in use", errors: 2
+  # A default calls `head` on `?@`, and a generic body on a `List[T]`.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+
+    fun twice(?@) -> Out from @
+      ?@head()
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub first[T: Print](c: !List[T])
+    r = ?c.head()
+    !c.clear()
+    print(r)
+
+  sub main()
+    c = names()
+    first(!c)
+    r = ?c.twice()
+    !c.clear()
+    print(r)
+
+fail "added view: a Cell whose holder goes while a view of it lives", "20:3: cannot reassign `o` while a read view of it is still in use", "27:3: cannot reassign `o` while a read view of it is still in use", "35:3: cannot change `xs` while a read view of it is still in use", "39:4: cannot return a view of `o`: a parameter taken by value belongs to this function and ends with it", errors: 4
+  # A Cell's own methods give values alone; `whole` gives a view of the Cell.
+  api Whole
+    type Out
+
+    fun whole(?@) -> Out from @
+
+  add Cell[T]: Whole
+    fun whole(?@) -> ?Cell[T] from @
+      ?@
+
+  obj Box
+    n: Cell[Int]
+
+  obj Row
+    b: Box
+
+  sub again()
+    o = *Box(n: Cell(1))
+    r = ?o.n.whole()
+    o = *Box(n: Cell(2))
+    print(r.get())
+    _ = ?o
+
+  sub deep()
+    o = *Row(b: Box(n: Cell(1)))
+    r = ?o.b.n.whole()
+    o = *Row(b: Box(n: Cell(2)))
+    print(r.get())
+    _ = ?o
+
+  sub element()
+    xs = List[*Box]()
+    !xs.push(*Box(n: Cell(1)))
+    r = ?xs[0].n.whole()
+    !xs.clear()
+    print(r.get())
+
+  fun back(o: *Box) -> ?Cell[Int]
+    ?o.n.whole()
+
+  sub main()
+    again()
+    deep()
+    element()
+    print(back(*Box(n: Cell(1))).get())
+
+fail "added view: a view an addition's method stores in a List", "24:3: cannot reassign `s` while a read view of it is still in use", "32:3: cannot reassign `s` while a read view of it is still in use", "40:3: cannot reassign `s` while a read view of it is still in use", errors: 3
+  # Also by a name the List has for its own, called through the API: what
+  # `extend` and `fill` keep is what their signatures say.
+  api Keep
+    type Item
+
+    sub hold(!@, x: Item)
+    sub extend(!@, x: Item)
+    sub fill(!@, x: Item)
+
+  add List[T]: Keep
+    sub hold(!@, x: T)
+      !@push(<x)
+
+    sub extend(!@, x: T)
+      !@push(<x)
+
+    sub fill(!@, x: T)
+      !@push(<x)
+
+  sub dotted()
+    s = String("a")
+    c = List[?String]()
+    !c.hold(?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub extended()
+    s = String("a")
+    c = List[?String]()
+    Keep.extend(!c, ?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub filled()
+    s = String("a")
+    c = List[?String]()
+    Keep.fill(!c, ?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub main()
+    dotted()
+    extended()
+    filled()
+
+fail "added view: a view an addition's method stores in a Cell", "12:10: cannot store a view of `x` in a `Cell`", "19:11: cannot store a view of `x` in a `Cell`", "22:16: cannot store a view of `x` in a `Cell`", "25:18: cannot store a view of `x` in a `Cell`", "28:24: cannot store a view of `x` in a `Cell`", "11:9: `sub put[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "17:10: `add Cell[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "31:6: `Cell[?String].hold` cannot use `T = ?String`", errors: 8
+  # The body is refused, not the call: `x` may view what it is passed, and
+  # every handle to the Cell could reach it.
+  api Hold
+    type Item
+
+    sub hold(!@, x: Item)
+    sub swapped(!@, x: Item)
+    sub through(!@, x: Item)
+    sub closed(!@, x: Item)
+
+  sub put[T](c: !Cell[T], x: T)
+    !c.set(<x)
+
+  sub run(g: once ?sub())
+    g()
+
+  add Cell[T]: Hold
+    sub hold(!@, x: T)
+      !@set(<x)
+
+    sub swapped(!@, x: T)
+      _ = !@swap(<x)
+
+    sub through(!@, x: T)
+      Cell.set(!@, <x)
+
+    sub closed(!@, x: T)
+      run(|!@, <x| !@set(<x))
+
+  sub text(c: !Cell[?String], s: String)
+    !c.hold(?s)
+
+  sub main()
+    c = *Cell[?String]("a")
+    text(!c, String("b"))
+    print(c.get())
+
+fail "added view: a view an addition's method copies into a Cell, at its instance", "13:6: `Cell[?String].hold`, which an `add` gives `Cell[?String]`, breaks a rule in the generic body, where `T = ?String` can hold a view: cannot store a view of `x` in a `Cell`", "7:10: `add Cell[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "13:6: `Cell[?String].hold` cannot use `T = ?String`", errors: 3
+  # `keeps x` lets the body store it, and at `T = ?String` it may not.
+  api Hold
+    type Item
+
+    sub hold(!@, x: ?Item) keeps x
+
+  add Cell[T: Copy]: Hold
+    sub hold(!@, x: ?T) keeps x
+      !@set(x)
+
+  sub dotted(c: !Cell[?String], s: String)
+    v: ?String = ?s
+    !c.hold(?v)
+
+  sub api_form(c: !Cell[?String], s: String)
+    v: ?String = ?s
+    Hold.hold(!c, ?v)
+
+  sub main()
+    c = *Cell[?String]("a")
+    dotted(!c, String("b"))
+    api_form(!c, String("b"))
+    print(c.get())
+
+fail "added view: a view of self that a method keeps in what it is given", "20:3: cannot change `c` while a read view of it is still in use", "27:3: cannot reassign `o` while a read view of it is still in use", "35:3: cannot reassign `o` while a read view of it is still in use", errors: 3
+  # `keeps @` puts a view of the List, or the Cell, in `out`.
+  api Give
+    sub give(?@, out: !List[?Self]) keeps @
+
+  add List[T]: Give
+    sub give(?@, out: !List[?List[T]]) keeps @
+      !out.push(@)
+
+  add Cell[T]: Give
+    sub give(?@, out: !List[?Cell[T]]) keeps @
+      !out.push(@)
+
+  obj Box
+    n: Cell[Int]
+
+  sub list()
+    c = List[String]()
+    out = List[?List[String]]()
+    ?c.give(!out)
+    !c.push(String("b"))
+    print(out[0].len)
+
+  sub cell()
+    o = *Box(n: Cell(1))
+    out = List[?Cell[Int]]()
+    ?o.n.give(!out)
+    o = *Box(n: Cell(2))
+    print(out[0].get())
+    _ = ?o
+
+  sub api_form()
+    o = *Box(n: Cell(1))
+    out = List[?Cell[Int]]()
+    Give.give(?o.n, !out)
+    o = *Box(n: Cell(2))
+    print(out[0].get())
+    _ = ?o
+
+  sub main()
+    list()
+    cell()
+    api_form()
+
+fail "added view: what an addition to a Cell keeps in another value", "14:3: cannot reassign `s` while a read view of it is still in use"
+  api Note
+    type Item
+
+    sub push_to(!@, o: !List[Item], x: Item)
+
+  add Cell[T]: Note
+    sub push_to(!@, o: !List[T], x: T)
+      !o.push(<x)
+
+  sub both(c: !Cell[?String])
+    s = String("abc")
+    o = List[?String]()
+    !c.push_to(!o, ?s)
+    s = String("other")
+    print(o)
+    _ = ?s
+
+  sub main()
+    c = *Cell[?String]("a")
+    both(!c)
+
+test "added view: what stays accepted", '''
+  first second 5
+  ["first!", "second"]
+  2 other word 0
+  made
+'''
+  # A view is over at its last use; a result that is no view, one `from` an
+  # argument, and one that views static text leave self alone; a made List
+  # lasts its statement.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  api More
+    type Item
+
+    fun many(?@) -> Int
+    fun or(?@, o: ?Item) -> ?Item from o
+    fun word(?@) -> ?String from static
+
+  add List[T]: More
+    fun many(?@) -> Int
+      @len
+
+    fun or(?@, o: ?T) -> ?T from o
+      o
+
+    fun word(?@) -> ?String from static
+      "word"
+
+  api Edge
+    type Out
+
+    fun edge(!@) -> Out from @
+
+  add List[T]: Edge
+    fun edge(!@) -> !T from @
+      !@[0]
+
+  fun made() -> List[String]
+    xs = List[String]()
+    !xs.push(String("made"))
+    xs
+
+  sub main()
+    c = List[String]()
+    !c.push(String("first"))
+    !c.push(String("second"))
+    r = ?c.head()
+    print(r, c.at(1), c.head().len)
+    e = !c.edge()
+    !e.append("!")
+    print(c)
+    n = c.many()
+    t = String("other")
+    o = ?c.or(?t)
+    w = c.word()
+    !c.clear()
+    print(n, o, w, c.len)
+    print(made().head())
+
+test "added view: the compiler's own methods give values", '''
+  b viewed 0
+  x 0
+  one two
+'''
+  # What `pop` and `get` give views what the element views, never the List.
+  sub main()
+    s = String("viewed")
+    v = List[?String]()
+    !v.push(?s)
+    !v.push("b")
+    a = !v.pop()
+    b = ?v.get(0)
+    !v.clear()
+    print(a, b, v.len)
+    c = List[String]()
+    !c.push(String("x"))
+    !c.push(String("y"))
+    d = !c.remove_at(0)
+    !c.clear()
+    print(d, c.len)
+    h = *Cell[?String]("one")
+    g = ?h.get()
+    !h.set("two")
+    print(g, h.get())
+
+test "added view: an addition to a Cell reads a view it is passed", '''
+  3
+  3
+  ["other"]
+'''
+  # `note` keeps nothing, so the text may go after it; `push_to` keeps `x` in
+  # `o`, not in the Cell.
+  api Note
+    type Item
+
+    sub note(!@, x: ?String)
+    sub push_to(!@, o: !List[Item], x: Item)
+
+  add Cell[T]: Note
+    sub note(!@, x: ?String)
+      print(x.len)
+
+    sub push_to(!@, o: !List[T], x: T)
+      !o.push(<x)
+
+  sub both(n: !Cell[Int], c: !Cell[?String])
+    s = String("abc")
+    !n.note(?s)
+    Note.note(!n, ?s)
+    s = String("other")
+    o = List[?String]()
+    !c.push_to(!o, ?s)
+    print(o)
+
+  sub main()
+    n = *Cell(1)
+    c = *Cell[?String]("a")
+    both(!n, !c)
