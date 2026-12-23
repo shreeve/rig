@@ -62,7 +62,8 @@ pub const Instance = struct {
 /// that reads `asks` looks there whether a walk with every fact true goes
 /// another way, and says so (`differs`), but where the second only refuses
 /// less than the first, which found nothing (`origins.checkOrigins` of a
-/// function value, `generic.notItself`). A first walk that met none is that
+/// function value, `generic.notItself`, and `origins.mayOwnView` of what a
+/// closure holds). A first walk that met none is that
 /// walk too, so `record` takes no second.
 pub fn unmet(self: *const Checker) bool {
     return if (self.open) |o| !o.* else false;

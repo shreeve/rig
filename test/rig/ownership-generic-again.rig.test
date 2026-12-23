@@ -780,28 +780,6 @@ fail "generic again more ext field K", "20:6: `m[K]` cannot use `T = K`: the gen
     b = Bx(s: mks())
     !b.m(K())
 
-fail "generic again list loop push K", "12:3: cannot change `z3` while a read view of it is still in use", errors: 1
-  # What is taken out of a holder carries what the holder views.
-  api Kp
-    fun name(?@) -> ?String from @
-
-  obj Beside[X: Kp]
-    a: X
-    v: ?String
-
-  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
-    z3: List[T] = List()
-    q = Beside(a: <x, v: ?z3[0].name())
-    !z3.clear()
-
-  # The instance tools/generic-diff.py writes this body out at.
-  obj K: Kp
-    v: ?String = ""
-    own: String = "own"
-
-    fun name(?@) -> ?String from @
-      ?@own
-
 fail "generic again list direct push K", "12:3: cannot change `z3` while a read view of it is still in use", errors: 1
   # What is taken out of a holder carries what the holder views.
   api Kp
@@ -1164,28 +1142,6 @@ fail "generic again new map key beside drop", "23:3: `go[K]` breaks a rule in th
 
   sub main()
     go(K(), K())
-
-fail "generic again list loop push K", "12:3: cannot change `z3` while a read view of it is still in use", errors: 1
-  # A loop is walked until nothing is added.
-  api Kp
-    fun name(?@) -> ?String from @
-
-  obj Beside[X: Kp]
-    a: X
-    v: ?String
-
-  sub go[T: Kp](x: T, z9: T, z8: T, z8b: T)
-    z3: List[T] = List()
-    q = Beside(a: <x, v: ?z3[0].name())
-    !z3.clear()
-
-  # The instance tools/generic-diff.py writes this body out at.
-  obj K: Kp
-    v: ?String = ""
-    own: String = "own"
-
-    fun name(?@) -> ?String from @
-      ?@own
 
 fail "generic again list loop young K", "26:3: `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: `z3` is dropped before `ys`, whose `drop` body could still read it through this view", errors: 1
   # A loop is walked until nothing is added.
