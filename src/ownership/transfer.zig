@@ -2738,7 +2738,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
     // `Cell[T].set(!c, v)`: self is the first argument, and `v` the next.
     const first_value: usize = @intFromBool(callee.isKind(.member) and generic.builtinThroughType(self, node, callee));
-    const into = if (arm != null and arm.? != .send)
+    // Only the compiler's own methods put it there unseen: one declared
+    // in Rig, an addition's, stores what its signature says it keeps.
+    const into = if ((arm != null and arm.? != .send) or self.sema.methodOf(node) == .declared)
         null
     else if (callee.isKind(.member) and !rules.namesType(self, callee))
         types.builtinName(self, generic.selfType(self, node, callee))
@@ -3316,10 +3318,9 @@ fn walkNotingStarts(self: *Checker, e: lowered.Expr, steps: []const u64) Error!s
 }
 
 /// Whether the method `call` runs on `obj` gives values alone, never a
-/// view of self, as a built-in's methods do. A List's `reduce` gives what
-/// its function makes of the elements it is passed views of.
+/// view of self (`sema.givesValues`).
 fn handsOutValues(self: *const Checker, call: Sexp, obj: Sexp) bool {
-    return types.builtinName(self, types.exprType(self, obj)) != null and !self.sema.isReduceCall(call);
+    return sema.givesValues(self.sema, call, types.exprType(self, obj));
 }
 
 /// Whether `e` is a field or element of a value that is no place.
