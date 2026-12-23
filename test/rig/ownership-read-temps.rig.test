@@ -1,0 +1,242 @@
+# ownership: a value made where a built-in method or a comparison only
+# reads it is its statement's temporary, dropped where the statement ends
+# (Core §3). A test that runs is held to the leak checker, so a value
+# nothing drops fails it.
+
+test "read temporaries, is_empty of each built-in type", "false false false false false false false false false false true"
+  # A String, a List, an array, one holding owners, one in a box, behind a
+  # handle, and in a Cell.
+
+  fun mk() -> String
+    String("text long enough to need the heap")
+
+  fun ml() -> List[Int]
+    List([1, 2, 3])
+
+  fun mls() -> List[String]
+    xs = List[String]()
+    !xs.push(mk())
+    !xs.push(mk())
+    xs
+
+  fun ma() -> [2]String
+    [mk(), mk()]
+
+  fun cell() -> *Cell[List[Int]]
+    *Cell(ml())
+
+  s = mk()
+  print(mk().is_empty(), (+s).is_empty(), ml().is_empty(), mls().is_empty(), ma().is_empty(), [mk(), mk()].is_empty(), (^mk()).is_empty(), (*mk()).is_empty(), (*ml()).is_empty(), cell().is_empty(), List[String]().is_empty())
+
+test "read temporaries, is_empty of a value made in parts", '''
+  false false false false
+  false false false
+  -1
+'''
+  # A branching value, a value unwrapped on the way, and a chain's List;
+  # and a call that fails once another temporary is made.
+
+  error Bad
+    no
+
+  fun mk(ok: Bool) -> String!Bad
+    return Bad.no if not ok
+    String("text long enough to need the heap")
+
+  fun mo(some: Bool) -> String?
+    return none if not some
+    String("text long enough to need the heap")
+
+  fun shown() -> Int!Bad
+    s = mk(true)!
+    print((mk(true)!).is_empty(), (mk(false) catch +s).is_empty(), (mo(true) ?? +s).is_empty(), (mo(false) ?? s).is_empty())
+    xs = List([1, 2, 3])
+    print((+s if xs.len > 2 else mk(true)!).is_empty(), xs.filter(|x| x > 1).collect().is_empty(), xs.map(|x| x + 1).collect().is_empty())
+    n = 1 if mk(true)!.is_empty() == mk(false)!.is_empty() else 2
+    n
+
+  print(shown() catch -1)
+
+test "read temporaries, is_empty where only some paths run", '''
+  body
+  2
+  true false false
+  second
+  1
+  0
+  1
+'''
+  # In the header of an `if`, a `while`, and a `match`, on either side of
+  # `and` and `or`, in a guard, and in deferred code.
+
+  fun mk() -> String
+    String("text long enough to need the heap")
+
+  fun guarded() -> Int
+    return 0 if mk().is_empty()
+    1
+
+  s = mk()
+  if not mk().is_empty()
+    print("body")
+  n = 0
+  while n < 2 and not mk().is_empty()
+    n += 1
+  print(n)
+  print(s.len > 900 or not mk().is_empty(), s.len > 900 and mk().is_empty(), mk().is_empty() and mk().is_empty())
+  match mk().is_empty()
+    true => print("first")
+    false => print("second")
+  match s.len
+    1 => print(9)
+    _ if mk().is_empty() => print(8)
+    _ => print(1)
+  for i in 0..3
+    continue if (+s).is_empty()
+    print(i)
+    break
+  print(guarded())
+
+test "read temporaries, a value is dropped after its statement read it", '''
+  false
+  drop 1
+  next
+  true
+  drop 3
+  drop 2
+  last
+'''
+  # Neither before the read is over, nor twice.
+
+  obj B: Eq
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+    fun eq(?@, other: ?B) -> Bool
+      @n > 0 and other.n > 0
+
+  fun one() -> List[B]
+    xs = List[B]()
+    !xs.push(B(n: 1))
+    xs
+
+  fun two() -> [1]B
+    [B(n: 2)]
+
+  print(one().is_empty())
+  print("next")
+  print(two() == [B(n: 3)])
+  print("last")
+
+test "read temporaries, an array beside an array literal", '''
+  true false true false
+  true true true
+  false true true
+  true false
+  equal
+'''
+  # Each side owns what it holds, made there or not, and the literal is on
+  # either side; an array of objects, of enums, and of arrays.
+
+  obj P
+    s: String
+
+  enum Ev
+    empty
+    text(s: String)
+
+  fun mk() -> String
+    String("text long enough to need the heap")
+
+  fun ma() -> [2]String
+    [mk(), mk()]
+
+  fun mp() -> [2]P
+    [P(s: mk()), P(s: mk())]
+
+  fun me() -> [2]Ev
+    [.text(mk()), .empty]
+
+  fun mm() -> [1][2]String
+    [ma()]
+
+  a = ma()
+  s = mk()
+  print(ma() == [mk(), mk()], ma() != [mk(), mk()], a == [+s, mk()], a == ["x", "y"])
+  print([mk(), mk()] == ma(), [+s, +s] == a, (+a) == [+s, +s])
+  print(["x", "{s}"] == ma(), mp() == [P(s: mk()), P(s: mk())], me() == [.text(mk()), .empty])
+  print(mm() == [[mk(), mk()]], [ma()] != mm())
+  if ma() == [mk(), mk()] and s.len > 0
+    print("equal")
+
+test "read temporaries, an optional text beside an optional view", "true true false false"
+  # `String?` and `(?String)?` compare by their bytes; the one made there
+  # is dropped.
+
+  fun mo(some: Bool) -> String?
+    return none if not some
+    String("text long enough to need the heap")
+
+  s = String("text long enough to need the heap")
+  v: (?String)? = ?s
+  print(mo(true) == v, v == mo(true), v != mo(true), mo(false) == v)
+
+test "read temporaries, errors that own a field", '''
+  true true true
+  true true
+  true false
+  true false
+'''
+  # Two errors compare their fields, in an optional and in an array too.
+
+  error Load
+    bad(path: String)
+    gone
+
+  fun me() -> Load
+    Load.bad(path: String("text long enough to need the heap"))
+
+  fun mo() -> Load?
+    me()
+
+  a = me()
+  print(me() == me(), me() == a, me() == Load.bad(path: String("text long enough to need the heap")))
+  print(mo() == mo(), mo() != none)
+  print([me(), me()] == [me(), me()], [me(), Load.gone] == [me(), me()])
+  both = [me(), me()]
+  print(both == [me(), me()], [me(), .gone] == both)
+
+test "read temporaries, in a generic body", "false true true"
+  # Its instance's value is an owner.
+
+  fun some[T: Owned](x: List[T]) -> Bool
+    (<x).is_empty()
+
+  fun same[T: Eq + Owned](x: T, y: T) -> Bool
+    x == y
+
+  fun mk() -> String
+    String("text long enough to need the heap")
+
+  xs = List[String]()
+  !xs.push(mk())
+  print(some(<xs), same(mk(), mk()), same([mk(), mk()], [mk(), mk()]))
+
+test "read temporaries, get and is_empty of a branching value in a generic body", "1 3 4 2 false"
+  # Its leaves are read where they are; `T` may move, for all the body
+  # knows, though `get` takes only one that copies.
+
+  fun first[T: Copy](a: [2]T, b: [2]T, c: Bool) -> T?
+    (a if c else b).get(0)
+
+  fun second[T: Copy](o: ([2]T)?, b: [2]T) -> T?
+    (o ?? b).get(1)
+
+  fun empty[T: Copy](a: [2]T, b: [2]T, c: Bool) -> Bool
+    (a if c else b).is_empty()
+
+  a = [1, 2]
+  b = [3, 4]
+  print(first(a, b, true), first(a, b, false), second(none, b), second(a, b), empty(a, b, true))

@@ -1,6 +1,5 @@
 # types: the built-in functions `max(a, b)`, `min(a, b)`, and
-# `clamp(x, lo, hi)`, and their methods `a.max(b)`, `a.min(b)`, and
-# `x.clamp(lo, hi)` on every type that provides `Ord`.
+# `clamp(x, lo, hi)`, and the messages for them written as methods.
 
 
 test "max min numbers", "9 3 5 1.0 200 -4"
@@ -10,8 +9,8 @@ test "max min numbers", "9 3 5 1.0 200 -4"
   print(max(3, 9), min(3, 9), max(-1, x), min(2.5, 1), max(U8(200), 7), min(-4, 0))
 
 test "max min float nan loses", "1.5 1.5 -2.0 2.5 true"
-  # Of floats, a NaN loses to a number, whichever side it is on, as a
-  # float's own `a.max(b)`; two NaNs give a NaN.
+  # Of floats, a NaN loses to a number, whichever side it is on; two
+  # NaNs give a NaN.
 
   nan = Float.nan
   both = max(nan, nan)
@@ -89,11 +88,11 @@ bomb "clamp bounds of text", "clamp: the low bound is above the high bound"
 
   print(clamp("m", "z", "a"))
 
-test "max min methods chain", '''
+test "max min nested", '''
   9 3 10 4
   .large pear 2.5
 '''
-  # `a.max(b)` is `max(a, b)`, so a chain takes the largest of several.
+  # The functions nest, so `max(max(a, b), c)` takes the largest of several.
 
   enum Size: Ord
     small
@@ -137,7 +136,7 @@ test "a module's own max hides the built-in", "3"
 
 test "a type's own max, min, and clamp methods stay its own", "own max 2 own min 1 own clamp 9"
   # An ordered type that declares methods by these names keeps them: the
-  # built-in methods are for types that declare none.
+  # functions beside them are the built-in ones.
 
   obj Score: Ord
     n: Int

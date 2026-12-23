@@ -2356,8 +2356,8 @@ pub const DeferredCheck = union(enum) {
     instance_stacking: struct { pos: u32, ty: TypeId },
     /// A generic instance spelled at `pos` inside a generic declaration
     /// while declarations are resolved: its arguments meet its bounds by
-    /// the declaration's, asked once every implied bound is known, under
-    /// the bounds a method there adds (`widened`; `TypeResolver.instanceOf`).
+    /// the declaration's, or those of a method under bounds of its own,
+    /// asked once every implied bound is known (`TypeResolver.instanceOf`).
     bounds: struct { pos: u32, ty: TypeId },
     /// `*fun(...) -> R`, with the function type spelled at `node`.
     /// A type spelled at `node` that stands at `home`, where a value
@@ -2457,8 +2457,8 @@ pub const ConstNames = struct {
 
 /// "type" when a generic type's parameters are all types, and
 /// "compile-time" when some are values.
-pub fn argsNoun(ctx: *const SemContext, tparams: []const SymbolId) []const u8 {
-    for (tparams) |tp| if (ctx.symbols.items[tp].kind == .param) return "compile-time";
+pub fn argsNoun(home: *const SemContext, tparams: []const SymbolId) []const u8 {
+    for (tparams) |tp| if (home.symbols.items[tp].kind == .param) return "compile-time";
     return "type";
 }
 
@@ -2640,6 +2640,10 @@ pub const TypeResolver = struct {
             const name = ir.get(m, .name);
             const mname = identAt(self.ctx.source, name) orelse continue;
             if (try self.checkDuplicateMember(&names, mname, name.src.pos, owner)) continue;
+            try self.checkDropName(m, switch (of) {
+                .api => "an API",
+                .add => "an addition",
+            });
             // Its signature is made where the method is reached, as a
             // type's method's is (`resolveFunction`).
             const prev_body = self.body;
@@ -3828,6 +3832,7 @@ pub const TypeResolver = struct {
                             }
                             const mname_node = ir.get(m, .name);
                             if (try self.reservedEnumMember(plain_enum, .method, identAt(self.ctx.source, mname_node) orelse "", mname_node.src.pos)) continue;
+                            try self.checkDropName(m, if (is_enum) "an enum" else if (generic) "a generic object" else null);
                             try self.resolveMethod(m, isPubMember(node, m), sym_id, &fields, &names);
                         },
                         .none_value => {
@@ -3975,7 +3980,7 @@ pub const TypeResolver = struct {
             return true;
         }
         if (sema.writeViewMisplaced(self.ctx, ty, home)) {
-            try self.ctx.errAt(node, sema.write_view_misplaced, .{try sema.formatType(self.ctx, ty)});
+            try sema.reportWriteView(self.ctx, self.ctx.span(node), ty);
             return true;
         }
         // A frozen value lives only behind `*`, whose allocation holds it.
@@ -4524,6 +4529,20 @@ pub const TypeResolver = struct {
         const f = &fields.items[fields.items.len - 1];
         f.ty = fn_ty;
         try self.methodParams(f, params);
+    }
+
+    /// Reject method `node` when it is named `drop` and takes only self: it
+    /// reads as a `drop` body, and never runs by itself. `bodyless` says
+    /// what declares it where no `drop` body can stand.
+    fn checkDropName(self: *TypeResolver, node: Sexp, bodyless: ?[]const u8) Error!void {
+        const name = ir.get(node, .name);
+        const params = ir.get(node, .params).items();
+        if (params.len != 1 or !self.isSelfParam(params[0]) or !std.mem.eql(u8, identAt(self.ctx.source, name) orelse "", "drop")) return;
+        const what = "a method named `drop` that takes only self never runs by itself";
+        if (bodyless) |where|
+            try self.ctx.errAt(name, what ++ ", and {s} has no `drop` body: name the method something else, such as `close`", .{where})
+        else
+            try self.ctx.errAt(name, what ++ ": a `drop` body is written `drop(!@)`, with no `sub` or `fun`; name a method to call something else, such as `close`", .{});
     }
 
     /// Method `f`'s parameters as a call reads them: their names, their
@@ -5392,7 +5411,7 @@ pub const TypeResolver = struct {
             inline_len = (try self.inlineLen(ir.Kwarg.value(kw))) orelse return t.invalid_id;
         }
         if (supplied.len != tparams.len) {
-            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(self.ctx, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
+            try self.ctx.err(pos, "generic type `{s}` expects {d} {s} argument{s}, got {d}", .{ name, tparams.len, argsNoun(home, tparams), if (tparams.len == 1) @as([]const u8, "") else "s", supplied.len });
             return t.invalid_id;
         }
         var args: std.ArrayList(TypeId) = .empty;

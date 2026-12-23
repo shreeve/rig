@@ -3607,3 +3607,345 @@ test "a view of an optional where a generic optional view goes infers its elemen
   !xs.push(String("b"))
   o: List[String]? = <xs
   print(n(?o))
+
+test "generic unbox of a bounded parameter", "3 2 5 7"
+  # `unbox` is the box's own method, whatever `T`'s bounds declare.
+  api Go
+    fun go(?@) -> Int
+
+  api Un
+    fun unbox(?@) -> Int
+
+  obj P: Go + Un
+    s: ?String
+
+    fun go(?@) -> Int
+      @s.len
+
+    fun unbox(?@) -> Int
+      7
+
+  fun f[T: Go](b: ^T) -> Int
+    x = <b.unbox()
+    x.go()
+
+  fun g[T](b: ^T) -> T
+    <b.unbox()
+
+  fun h[T: Copy](b: ^T) -> T
+    <b.unbox()
+
+  fun u[T: Un](b: ^T) -> Int
+    x = <b.unbox()
+    x.unbox()
+
+  sub main()
+    print(f(^P(s: "abc")), g(^P(s: "ab")).go(), h(^5), u(^P(s: "a")))
+
+fail "generic unbox moves a bounded parameter's box", "a method on a `T` is called on a `T` or a view of one, and `b` is a `^T`"
+  api Go
+    fun go(?@) -> Int
+
+  obj P: Go
+    s: ?String
+
+    fun go(?@) -> Int
+      @s.len
+
+  fun f[T: Go](b: ^T) -> Int
+    x = <b.unbox()
+    x.go() + b.go()
+
+  sub main()
+    print(f(^P(s: "a")))
+
+test "generic instance without a method whose own bound it does not meet", '''
+  1 2
+  3
+  4 3
+  5 6
+'''
+  # `Q[Int]` is no type: `Bg[Int]` has no method `q`, and its other uses are
+  # those of any instance.
+
+  use lib
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].q(?@) -> Q[M] from @
+    Q[M](x: ?@g.make())
+
+  enum En[M]
+    one(g: M)
+
+  fun En[M: Mk].q(?@) -> Q[M] from @
+    match ?@
+      .one(g) => Q[M](x: ?g.make())
+
+  api Go
+    fun go(?@) -> Int
+
+  obj Ad[M]
+    g: M
+
+  add Ad[M: Mk]: Go
+    fun go(?@) -> Int
+      q = Q[M](x: ?@g.make())
+      _ = ?q
+      3
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  sub main()
+    a = Bg(g: 1)
+    b = Bg(g: X(n: 2))
+    q = ?b.q()
+    print(a.g, q.x)
+    c = En[Int].one(g: 1)
+    d = En[X].one(g: X(n: 3))
+    r = ?d.q()
+    _ = ?c
+    print(r.x)
+    e = Ad(g: 4)
+    print(e.g, Ad(g: X(n: 1)).go())
+    f = lib.Bg(g: 5)
+    g = lib.Bg(g: lib.X(n: 6))
+    s = ?g.q()
+    print(f.g, s.x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+    pub obj X: Mk
+      pub n: Int
+
+      pub fun make(?@) -> Int
+        @n
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub obj Bg[M]
+      pub g: M
+
+    pub fun Bg[M: Mk].q(?@) -> Q[M] from @
+      Q[M](x: ?@g.make())
+
+fail "generic instance without a method whose own bound it does not meet, called", "52:18: `Bg[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "54:11: `En[Int?].q` needs `M: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", "55:18: no method `go` on type `Ad`", "56:22: `Bg[Int?].q` needs `M: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "56:22: `lib.Q[Int?]` cannot use `J = Int?`: `lib.Q` needs `J: lib.Mk`, and `Int?` does not provide `lib.Mk`; an optional provides no API of a program's own", "54:11: `Q[Int?]` cannot use `J = Int?`: `Q` needs `J: Mk`, and `Int?` does not provide `Mk`; an optional provides no API of a program's own", errors: 6
+  # A call of the method names the bound that is not met.
+
+  use lib
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].q(?@) -> Q[M] from @
+    Q[M](x: ?@g.make())
+
+  enum En[M]
+    one(g: M)
+
+  fun En[M: Mk].q(?@) -> Q[M] from @
+    match ?@
+      .one(g) => Q[M](x: ?g.make())
+
+  api Go
+    fun go(?@) -> Int
+
+  obj Ad[M]
+    g: M
+
+  add Ad[M: Mk]: Go
+    fun go(?@) -> Int
+      q = Q[M](x: ?@g.make())
+      _ = ?q
+      3
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  sub main()
+    n: Int? = 1
+    print(Bg(g: n).q().x)
+    e = En[Int?].one(g: n)
+    print(e.q().x)
+    print(Ad(g: n).go())
+    print(lib.Bg(g: n).q().x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+    pub obj X: Mk
+      pub n: Int
+
+      pub fun make(?@) -> Int
+        @n
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub obj Bg[M]
+      pub g: M
+
+    pub fun Bg[M: Mk].q(?@) -> Q[M] from @
+      Q[M](x: ?@g.make())
+
+test "generic instance without a method whose own bound it does not meet, an array", "2 3"
+  # Nor does it have what the method spells and builds: no `[2]?Q[Int]`.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].views(?@, p: [2]?Q[M]) -> Int
+    k = Q[M](x: ?@g.make())
+    r = [?k, p[0]]
+    _ = r
+    2
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    k = Q[X](x: 1)
+    print(x.views([?k, ?k]), Bg(g: 3).g)
+
+test "generic instance without a method whose own bound it does not meet, a built-in bound", '''
+  1
+  5
+'''
+  # `Int` is no iterator.
+
+  obj Q[J: Iter]
+    x: J.Item
+
+  obj V
+    s: ?String
+
+    fun next(!@) -> (?String)? from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Iter].q(!@) -> Q[M]? from @
+    for x in !@g
+      return Q[M](x: <x)
+    none
+
+  obj Up
+    n: Int
+
+    fun next(!@) -> Int?
+      @n += 1
+      @n
+
+  sub main()
+    a = Bg(g: 1)
+    print(a.g)
+    b = Bg(g: Up(n: 4))
+    q = <(!b).q()
+    v = q ?? return
+    print(v.x)
+
+test "generic instance without a method whose signature stacks two holdings", "4"
+  # A `*U` has no order, so `Bg[*U]` has no `hold`, which would give a `**U`.
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Ord].hold(?@, m: M) -> *M
+    _ = ?@g
+    *<m
+
+  obj U unique
+    n: Int
+
+  sub main()
+    a = Bg(g: *U(n: 4))
+    print(a.g.n)
+
+fail "generic instance with a method whose signature stacks two holdings", "11:7: `Bg[*String]` holds `**String`, which stacks one heap holding on another; a value is held one way on the heap, as `^T` (one owner), `*T` (counted), or `~T` (weak)", errors: 1
+  # A `*String` prints, so `Bg[*String]` has `hold`.
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Print].hold(?@, m: M) -> *M
+    _ = ?@g
+    *<m
+
+  sub main()
+    a = Bg(g: *String("a text long enough for the heap"))
+    print(a.g)

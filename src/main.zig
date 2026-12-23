@@ -2632,6 +2632,7 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
         var em = emit.Emitter.init(allocator, m.source, &file_buffer.writer, emit_facts.Facts.of(m.sema));
         defer em.deinit();
         em.poison = env.sanitize();
+        if (build_options.self_check) em.nest_younger = env.flag("RIG_SELF_CHECK_NEST");
         em.no_proofs = env.flag("RIG_NO_PROOFS");
         em.strict_optionals = env.flag("RIG_STRICT_OPTIONALS");
         em.yield_checks = tasks;

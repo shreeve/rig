@@ -508,6 +508,9 @@ pub const Assign = struct {
 pub const Answers = struct {
     hands: sema.Hands.Kind = .place,
     reaches_leaf: bool = false,
+    /// A value an element is read from, copied before the index runs
+    /// (`lower.copiedBase`).
+    copied_base: bool = false,
     /// A value read by address where its leaves are (`lower.leafStep`).
     leaf_step: ?LeafStep = null,
     /// `+`, `-`, `*`, or `-x` checked on a vector's integer lanes.

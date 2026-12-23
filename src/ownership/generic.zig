@@ -49,7 +49,7 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
         // So is a view a declared call keeps in the body's own value
         // (`.kept`), as one a function value stores there is
         // (`heldStore`).
-        if (r.item.len > 0 or r.callable != null or r.again != null or (r.view and r.home == .kept)) continue;
+        if (r.item != sema.symbol_invalid or r.callable != null or r.again != null or (r.view and r.home == .kept)) continue;
         const sym = ctx.symbols.items[r.param];
         if (!sema.checkedByBounds(sym)) continue;
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
@@ -73,7 +73,7 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
             continue;
         }
         const what = if (r.view) try std.fmt.allocPrint(a, "a value that holds no view, which {s} keeps", .{r.home.keeper()}) else if (r.element) "taking an element its collection still owns" else "a copy";
-        try notes.err(self, r.pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+        try notes.err(self, r.pos, "{s}", .{try sema.unboundedMessage(ctx, a, r.param, api, what, if (r.element or r.view) null else r.pos)});
     }
     for (stated.items) |s| {
         const e = (try sema.statedError(ctx, a, s.param, s.adds, s.does.items)) orelse continue;
@@ -552,14 +552,10 @@ pub fn checkItems(self: *Checker, site: u32, shown: []const u8, param: SymbolRef
     const on = reqsOf(self, param);
     for (on.list) |r0| {
         const r = on.on(ctx, r0, param) orelse continue;
-        if (r.item.len == 0) continue;
+        if (r.item == sema.symbol_invalid) continue;
         if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
-        const assoc = for (on.home.symbols.items[param.sym].assoc) |a| {
-            const of = on.home.symbols.items[a].assoc_of orelse continue;
-            if (std.mem.eql(u8, of.name, r.item)) break a;
-        } else continue;
-        const item = ctx.item_views.get(.{ .assoc = on.home.ref(assoc), .base = arg }) orelse continue;
-        const aname = on.home.symbols.items[assoc].name;
+        const item = ctx.item_views.get(.{ .assoc = on.home.ref(r.item), .base = arg }) orelse continue;
+        const aname = on.home.symbols.items[r.item].name;
         const pname = on.home.symbols.items[param.sym].name;
         const iname = try sema.formatTypeIn(ctx, self.arena(), item);
         const bname = try sema.formatTypeIn(ctx, self.arena(), arg);
@@ -602,7 +598,7 @@ pub fn checkCopies(self: *Checker, site: u32, shown: []const u8, param: SymbolRe
     const on = reqsOf(self, param);
     for (on.list) |r0| {
         const r = on.on(ctx, r0, param) orelse continue;
-        if (r.view or r.item.len > 0 or r.callable != null or r.again != null) continue;
+        if (r.view or r.item != sema.symbol_invalid or r.callable != null or r.again != null) continue;
         if (!try sema.liveAt(ctx, r.module_id, r.pos, subst.params, subst.args)) continue;
         if (sema.typeHasDropGlue(ctx, arg)) {
             try notes.err(self, site, "`{s}` cannot use `{s} = {s}`: the generic body copies a `{s}`, which would duplicate the resource `{s}` owns", .{ shown, pname, try sema.formatTypeIn(ctx, self.arena(), arg), pname, try sema.formatTypeIn(ctx, self.arena(), arg) });
@@ -646,7 +642,7 @@ pub fn addRequirement(self: *Checker, pos: u32, ty: TypeId, req: PlainRequiremen
     if (req.view) try sema.reachedTypeVars(ctx, ty, &held, self.arena()) else try sema.heldTypeVars(ctx, ty, &held, self.arena());
     for (held.items) |param| {
         for (self.plain_reqs.items) |r| {
-            if (r.param == param and r.pos == pos and r.view == req.view and r.item.len == 0 and r.again == null) break;
+            if (r.param == param and r.pos == pos and r.view == req.view and r.item == sema.symbol_invalid and r.again == null) break;
         } else {
             var r = req;
             r.param = param;
@@ -781,7 +777,7 @@ pub fn walkItemInstances(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, 
         self.diagnostics.shrinkRetainingCapacity(diags);
         self.plain_reqs.shrinkRetainingCapacity(reqs);
         self.errors_found = found;
-        if (at) |pos| try self.plain_reqs.append(self.gpa, .{ .param = of.base, .pos = pos, .item = of.name });
+        if (at) |pos| try self.plain_reqs.append(self.gpa, .{ .param = of.base, .pos = pos, .item = assoc });
     }
 }
 

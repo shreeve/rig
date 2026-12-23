@@ -708,12 +708,7 @@ pub fn synthOrdering(self: *Checker, e: Sexp, op: []const u8) Error!TypeId {
     // may own a resource too.
     const ordered = try orderedBeside(self, a, b);
     if (ordered or sema.containsTypeVar(self.ctx, a) or sema.containsTypeVar(self.ctx, b)) {
-        // An operand whose value may move is read where it is, and a
-        // temporary of it is dropped with its statement, as beside `==`.
-        for ([2]Sexp{ l, r }) |operand| {
-            const own = self.ctx.typeOf(operand) orelse continue;
-            if (!self.isPoison(own) and sema.moves(self.ctx, own) != .no) try ViewCheck.readLeaf(self, operand);
-        }
+        try readOperands(self, l, r);
         if (ordered) return self.t().bool_id;
     }
     if (CallCheck.enumValues(self, a) != null or CallCheck.enumValues(self, b) != null) {
@@ -1379,6 +1374,7 @@ fn synthEqualityOf(self: *Checker, e: Sexp) Error!TypeId {
         const other_ty = try ViewCheck.synthReached(self, other);
         if (self.ctx.types.get(other_ty) == .array) {
             try ViewCheck.checkExpr(self, lit, other_ty);
+            try readOperands(self, l, r);
             try checkEquatable(self, other_ty, l, op);
             return self.t().bool_id;
         }
@@ -1394,6 +1390,17 @@ fn synthEqualityOf(self: *Checker, e: Sexp) Error!TypeId {
     }
     if (self.isPoison(a) or self.isPoison(b)) return self.t().bool_id;
     return finishEquality(self, e, l, r, a, b, op);
+}
+
+/// The operands of a comparison, typed, are read. One whose value may
+/// move (an owner, a unique value, or a type parameter's, which emit
+/// consumes) is read where it is, and a temporary of it is dropped with its
+/// statement; a view compared owns nothing.
+fn readOperands(self: *Checker, l: Sexp, r: Sexp) Error!void {
+    for ([2]Sexp{ l, r }) |operand| {
+        const own = self.ctx.typeOf(operand) orelse continue;
+        if (!self.isPoison(own) and sema.moves(self.ctx, own) != .no) try ViewCheck.readLeaf(self, operand);
+    }
 }
 
 /// `e == E.name`, where member `name` of set `nt` has fields: a test
@@ -1438,6 +1445,7 @@ pub fn namesErrorMember(self: *Checker, e: Sexp) bool {
 pub fn finishEquality(self: *Checker, e: Sexp, l: Sexp, r: Sexp, a_ty: TypeId, b_ty: TypeId, op: []const u8) Error!TypeId {
     const a = try comparedAs(self, a_ty);
     const b = try comparedAs(self, b_ty);
+    try readOperands(self, l, r);
     // Two optionals of text compare by their bytes, as two texts do.
     if (a != b and textOptionals(self.ctx, a, b)) return self.t().bool_id;
     if (try ViewCheck.byteBeside(self, .{ l, r }, a, b) != null) return self.t().bool_id;
@@ -1448,14 +1456,6 @@ pub fn finishEquality(self: *Checker, e: Sexp, l: Sexp, r: Sexp, a_ty: TypeId, b
     if (!optional and (sema.simdOf(self.ctx, a) != null or sema.simdOf(self.ctx, b) != null)) {
         const vt = try StdFormCheck.simdOperands(self, e, op, .equatable, a, b);
         return if (self.isPoison(vt)) vt else StdFormCheck.maskOf(self, self.ctx.types.get(vt).simd);
-    }
-    // An operand whose value may move (an owner, a unique value, or
-    // a type parameter's, which emit consumes) is read where it is,
-    // and a temporary of it is dropped with its statement; a view
-    // compared owns nothing.
-    for ([2]Sexp{ l, r }) |operand| {
-        const own = self.ctx.typeOf(operand) orelse continue;
-        if (!self.isPoison(own) and sema.moves(self.ctx, own) != .no) try ViewCheck.readLeaf(self, operand);
     }
     if (sema.isNumeric(self.ctx, a) and sema.isNumeric(self.ctx, b)) {
         _ = try checkNumericComparison(self, l, r, a, b, op);

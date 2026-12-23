@@ -16,6 +16,7 @@ test/reject/types/closure_view_hints_ownership.rig outer prod-rejects prod-stric
 
 # `-cb` of a `for cb in ?subs` element ends a read view (SPEC "Drop").
 test/reject/ownership/vec_for_drop_elem.rig main prod-rejects prod-strict `-cb` of a `for cb in ?subs` element view
+test/reject/ownership/made_list:_an_element_of_a_part_dropped.rig main prod-rejects prod-strict `<x` of a `for x in bag().xs` element view
 
 # A view reached through a slice or a write view carries that view's
 # loans, not a loan on what holds it (Core s7).

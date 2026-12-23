@@ -42,7 +42,7 @@ pub fn misplacedArgs(ctx: *SemContext, args: []const TypeId, report: ?u32) Error
         const shown = try sema.formatType(ctx, arg);
         switch (why) {
             .cell => try ctx.err(site, sema.cell_misplaced, .{ shown, shown }),
-            .write_view => try ctx.err(site, sema.write_view_misplaced, .{shown}),
+            .write_view => try sema.reportWriteView(ctx, .{ .start = site, .end = site }, arg),
             .unsized => try ctx.err(site, sema.object_unsized_arg, .{shown}),
             .frozen => try ctx.err(site, sema.frozen_misplaced_arg, .{ shown, shown }),
             .actor => try ctx.err(site, sema.actor_misplaced, .{shown}),
@@ -147,6 +147,8 @@ fn checkTypeInstance(ctx: *SemContext, reqs: *Requirements, ty: TypeId, params: 
     if (try misplacedArgs(ctx, pn.args, site)) return;
     const of: sema.InstanceRoot = .{ .type = ty };
     if (!try sema.checkBounds(ctx, params, pn.args, site, of)) return;
+    // Nor does it store a write view through an associated type in its fields.
+    if (!sema.containsPoison(ctx, ty) and sema.nestsWriteView(ctx, ty)) return sema.reportWriteView(ctx, .{ .start = site, .end = site }, ty);
     if (!try checkRequirements(ctx, reqs, params, pn.args, null, site, of)) return;
     if (!try checkMethodCalls(ctx, .{ .params = params, .args = pn.args }, params, site, of)) return;
     try checkInstanceSizes(ctx, params, pn.args, site, of);
@@ -725,6 +727,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .not_error => try ctx.err(at, "`{s}` cannot use `{s} = {s}`: a return type `{s}!` would make a failure and a success both `{s}` values", .{ inst, pname, aname, pname, aname }),
                 .error_set => try ctx.err(at, "`{s}` cannot use `{s} = {s}`: `{s}` names an error set, and `{s}` is not one", .{ inst, pname, aname, pname, aname }),
                 .not_function => try ctx.err(at, cannot ++ "makes a handle `{s}{s}` of a `{s}`, and `{s}` is a function type: `*{s}` is an owned closure, not a handle of a function. Hold the owned closure itself in a `{s}`: `{s} = *{s}`", .{ inst, pname, aname, req.op[1..2], pname, pname, aname, aname, pname, pname, aname }),
+                .no_write_view => try ctx.err(at, cannot ++ "makes a handle `{s}` of a value that holds a `{s}`, and a write view is never stored inside a value; hold the `{s}` itself, and take the `{s}` from it where it is used", .{ inst, pname, aname, req.op[1..2], pname, pname[0 .. std.mem.findScalarLast(u8, pname, '.') orelse pname.len], pname }),
                 .named => {
                     const held = sema.unnameable(ctx, arg).?;
                     const what = if (held == arg) "is one" else try ctx.arena.allocator().print("holds `{s}`", .{try sema.formatType(ctx, held)});
@@ -754,6 +757,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .bytes, .fits, .float, .wide_float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
                 .not_error => try ctx.noteIn(req.module_id, req.pos, "`{s}!` returned here", .{pname}),
                 .error_set => try ctx.noteIn(req.module_id, req.pos, "`!{s}` here", .{pname}),
+                .no_write_view => try ctx.noteIn(req.module_id, req.pos, "the handle is made here", .{}),
                 .not_function => try ctx.noteIn(req.module_id, req.pos, "`{s}{s}` here", .{ req.op[1..2], pname }),
                 .named => try ctx.noteIn(req.module_id, req.pos, "`$name` here", .{}),
                 .printable => try ctx.noteIn(req.module_id, req.pos, "written here", .{}),
@@ -1011,7 +1015,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .named, .frozen, .no_task, .task, .extreme => null,
+        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .task, .extreme => null,
     };
 }
 
@@ -1093,7 +1097,7 @@ pub fn checkStatedForwards(ctx: *SemContext) Error!void {
         };
         if (sema.boundApis(ctx, sym).contains(api)) continue;
         if ((try reported.getOrPut(ctx.allocator, .{ g.param, api })).found_existing) continue;
-        try reportUnbounded(ctx, g.pos, g.param, api, what);
+        try reportUnbounded(ctx, g.pos, g.param, api, what, false);
     }
 }
 
@@ -1134,7 +1138,7 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
         if (sema.plainApis().contains(api) and sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         if (try sema.reportStated(ctx, r.pos, r.param, api, r.op)) continue;
-        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}));
+        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}), r.req == .copies or r.req == .clones);
     }
 }
 
@@ -1239,12 +1243,12 @@ fn orderArg(ctx: *SemContext, param: SymbolId, arg: TypeId, seen: *std.AutoHashM
 
 /// A body at `pos` does with a `T` (`param`, which every generic
 /// declaration's is checked by its bounds) what `api` gives (`what`), and its bounds do
-/// not name it.
-pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8) Error!void {
+/// not name it. `moves`: it copies or clones the value there, which a move
+/// may do instead.
+pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8, moves: bool) Error!void {
     if (try sema.reportStated(ctx, pos, param, api, "")) return;
     const a = ctx.arena.allocator();
-    const sym = ctx.symbols.items[param];
-    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, param, api, what, if (moves) pos else null)});
 }
 
 /// The APIs this module's types name on their headers. A type that

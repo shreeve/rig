@@ -29,7 +29,7 @@ sys.exit(0 if i >= 0 and int.from_bytes(d[i + 16:i + 24], "little") > 0 else 1)
 PY
 exec ./dense
 EOF2
-"$RIG" emit dense.rig 2>&1 | grep -q 'spawnDense(one' || fail $? "dense.rig: one is not on a dense stack"
+"$RIG" emit dense.rig 2>&1 | has 'spawnDense(one' || fail $? "dense.rig: one is not on a dense stack"
 out=$(rig build --release --pgo -o dense dense.rig -- sh train.sh 2>&1); expect_rc $? 0 "build with a sealed trained program: $out"
 expect_eq "$(./dense)" "1" "the program trained on a dense stack"
 

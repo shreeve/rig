@@ -523,9 +523,10 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
         var required: usize = 0;
         for (0..n) |i| required += @intFromBool(info.default(i) == null);
         if (args.len > n or args.len < required) {
+            const first = StdFormCheck.selfArgument(self, args);
             if (required == n) {
-                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ method, n, CompatCheck.plural(n), args.len });
-            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ method, required, n, args.len });
+                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ method, n + first, CompatCheck.plural(n + first), args.len + first });
+            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ method, required + first, n + first, args.len + first });
         }
     }
     if (self.ctx.diagnostics.items.len > mark) return try skipCall(self, args);
@@ -1961,7 +1962,7 @@ pub fn synthArray(self: *Checker, node: Sexp) Error!TypeId {
     }
     const concrete = ExprCheck.canonical(self, elem);
     if (sema.writeViewMisplaced(self.ctx, concrete, .element)) {
-        try self.errAt(node, sema.write_view_misplaced, .{try self.tyName(concrete)});
+        try sema.reportWriteView(self.ctx, self.ctx.span(node), concrete);
         return self.t().invalid_id;
     }
     if (concrete != elem) {
@@ -2663,10 +2664,12 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
     // A group's field left out, given by position, or named but no
     // parameter is said by name, below, as for a spread's call.
     if ((given > f.params.len and (info.groups == null or positional.len > f.params.len)) or (given < required and info.groups == null)) {
+        const first = StdFormCheck.selfArgument(self, args);
+        const most = f.params.len + first;
         if (required == f.params.len) {
-            try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ callee, f.params.len, CompatCheck.plural(f.params.len), given });
+            try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ callee, most, CompatCheck.plural(most), given + first });
         } else {
-            try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ callee, required, f.params.len, given });
+            try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ callee, required + first, most, given + first });
         }
         try synthArgs(self, args);
         return;
@@ -5215,6 +5218,13 @@ pub fn memberType(self: *Checker, foreign: ?Checker.ForeignFields, ty: TypeId) E
     return sema.importType(self.ctx, fo.ctx, ty, fo.module_id);
 }
 
+/// Self `obj` of a built-in method that only reads it, typed: a value made
+/// there is a temporary, which its statement drops.
+fn readSelf(self: *Checker, obj: Sexp) Error!void {
+    // Avoids recording a read of a value that is stored; no program is known to show it.
+    if (!ViewCheck.hands(self, obj).hasStorage()) try ViewCheck.readLeaf(self, obj);
+}
+
 /// `obj.name(args)`, a call whose callee is `(member obj name)`; the
 /// callee node's type is the resolved method's signature. `ct` is
 /// the bracket list of `obj.name[...](args)`, compile-time arguments
@@ -5261,6 +5271,8 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         if (ct == null) if (try StdFormCheck.stdForm(self, id, method, pos, args)) |ty| return StdFormCheck.misreachedWrite(self, misreached, obj, method, ty);
         return StdFormCheck.misreachedWrite(self, misreached, obj, method, try ViewCheck.crossModuleCall(self, id, method, pos, args, ct));
     }
+    // `List.sum(xs)`: a method Rig gives the type, self first.
+    if (misreached == null) if (try StdFormCheck.ownCallOf(self, callee)) |ty| return ty;
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |vt| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.simdTypeCall(self, callee, vt, method, pos, args, ct));
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |st| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.slotTypeCall(self, callee, st, method, pos, args, ct));
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
@@ -5376,7 +5388,8 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
             if (builtinRow(self, obj_ty, method)) |r| return reportRow(self, callee, obj, obj_ty, r, pos, args, ct, resolving, try self.ctx.arena.allocator().print("cannot call `{s}` on optional `{s}`", .{ method, try self.tyName(peeled) }));
             return badCall(self, args, pos, "cannot call `{s}` on optional `{s}`; take the value out first with `x ?? fallback`", .{ method, try self.tyName(peeled) });
         },
-        .type_var => |param| return StdFormCheck.typeParamCall(self, callee, obj, obj_ty, peeled, self.ctx.localSym(param), method, pos, args, ct),
+        // A method found on a `^T` is the box's own, as `unbox`.
+        .type_var => |param| if (resolved_method == null) return StdFormCheck.typeParamCall(self, callee, obj, obj_ty, peeled, self.ctx.localSym(param), method, pos, args, ct),
         .api_object => |o| return StdFormCheck.objectCall(self, callee, obj, obj_ty, o, null, method, pos, args, ct, false),
         else => {},
     }
@@ -5389,7 +5402,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     };
     if (resolved_method == null and std.mem.eql(u8, method, "get")) if (try StdFormCheck.sequenceGet(self, obj_ty, pos, args)) |ty| {
         try self.ctx.record(.builtin_calls, callee, .element_get);
-        _ = try ViewCheck.checkSelfSigil(self, obj, .read, ty, method);
+        if (!try ViewCheck.checkSelfSigil(self, obj, .read, ty, method)) try readSelf(self, obj);
         return StdFormCheck.noteMethod(self, callee, .read, ty);
     };
 
@@ -5402,7 +5415,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
         try StdFormCheck.noteCallee(self, f);
         try self.ctx.record(.builtin_calls, callee, .is_empty);
         try checkArgs(self, args, .{ .params = f.params[1..], .returns = f.returns, .is_sub = false }, .{}, "is_empty", pos, .{ .has_self = true });
-        _ = try ViewCheck.checkSelfSigil(self, obj, .read, f.returns, method);
+        if (!try ViewCheck.checkSelfSigil(self, obj, .read, f.returns, method)) try readSelf(self, obj);
         return StdFormCheck.noteMethod(self, callee, .read, f.returns);
     }
 

@@ -20,17 +20,22 @@ CORPUS_GZ=$HOME/rig-cache/projection-corpus-v0.7.4.jsonl.gz
 V=/tmp/rig-ruleoff-${HS:0:10}; mkdir -p "$V"; trap 'rm -rf -- "${V:?}"' EXIT # a tmpfs, as burst-core's RIG_VIEWS_DIR
 step() { echo "== $1 $(date +%T)"; }
 
+MAX=${RIG_PROJ_MAX:-$(nproc)} VMAX=${RIG_VIEWS_MAX:-$(nproc)} # live tasks; the CPUs and the memory decide, unless these say less
+
 step build
+# SHARED, in a release, holds the Zig cache that burst-all builds the same self-check rig with (run/same-rigs).
 [ -d "$D/repo" ] || git clone -q git@github.com:shreeve/rig.git "$D/repo" || exit 2
 git -C "$D/repo" fetch -q origin || exit 2
 for a in base head; do
   s=$BS; [ $a = head ] && s=$HS
   [ -d "$D/$a" ] || git -C "$D/repo" worktree add -q --detach "$D/$a" "$s" || exit 2
   [ "$(git -C "$D/$a" rev-parse HEAD)" = "$s" ] || { echo "ruleoff.sh: $D/$a is not at $s"; exit 2; }
-  ( ripsaw run -l rig:build -t 40m --memory-max 16G --memory-need 10G -- bash -c "cd $D/$a && zig build install oracle -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
+  ( if [ $a = head ] && [ -n "${SHARED:-}" ]; then export ZIG_LOCAL_CACHE_DIR=$SHARED/zig; fi
+    ripsaw run -l rig:build -t 40m --memory-max 16G --memory-need 10G -- bash -c "cd $D/$a && zig build install oracle -j8 -Dself-check=true -Dnexus=$HOME/src/nexus/bin/nexus > build.log 2>&1" </dev/null || tail -20 "$D/$a/build.log" ) &
 done
 wait
 H=$D/head
+[ -z "${SHARED:-}" ] || bash "$HERE/same-rigs" "$SHARED" "$H/bin" || exit 2
 for a in base head; do
   [ -x "$D/$a/bin/rig" ] && [ -x "$D/$a/bin/rig-oracle" ] || { echo "ruleoff.sh: $a did not build"; exit 2; }
   said=$(bash "$H/tools/no-projection-switch" "$D/$a/bin/rig"); rc=$?
@@ -45,7 +50,7 @@ T=$H/docs/history/records/2026-12/projection/tools; AL=$O/all.jsonl
 gunzip -c "$CORPUS_GZ" >"$AL" || exit 2
 for a in base head; do
   rm -rf "$O/corpus.$a"; mkdir -p "$O/corpus.$a"
-  ( ripsaw run -l rig:proj -n 1000 -t 10m --max-job 48 --memory-max 2G -- python3 "$T/chk.py" "$AL" "$O/corpus.$a/c" "$D/$a/bin/rig" </dev/null >"$O/corpus.$a.log" 2>&1
+  ( ripsaw run -l rig:proj -n 1000 -t 10m --max-job "$MAX" --memory-max 2G -- python3 "$T/chk.py" "$AL" "$O/corpus.$a/c" "$D/$a/bin/rig" </dev/null >"$O/corpus.$a.log" 2>&1
     echo $? >"$O/corpus.$a.rc" ) &
 done
 wait
@@ -83,7 +88,7 @@ python3 "$D/head/test/views/views.py" --set full --shard "$k/256" --rig "$D/$r/b
 [ -s "$(printf '%s/out/full/0256-%04d.json.gz' "$RIG_VIEWS_DIR" "$k")" ]
 S
 export V D
-ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label 72 --memory-max 8G --memory-need 1G -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
+ripsaw run -l rig:views -n "$(wc -l <"$V/jobs")" -t 60m --max-label "$VMAX" --memory-max 8G --memory-need 1280M -- bash "$V/one.sh" </dev/null >"$O/views.log" 2>&1 || red+=" views-shards"
 python3 "$HERE/offcmp.py" views "$V" "$HERE/changed" $shards | tee "$O/views.report"
 [ "${PIPESTATUS[0]}" = 0 ] || red+=" views"
 grep -ho "CPU [0-9.]* s" "$O/views.log" | awk '{s += $2} END {printf "  views-full: %d CPU seconds\n", s}'

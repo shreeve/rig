@@ -251,6 +251,9 @@ pub fn calleeName(self: *Checker, callee: Sexp) Error![]const u8 {
         const owner_leaf = if (obj.isKind(.member)) ir.Member.name(obj) else obj;
         if (owner_leaf == .src) if (rig.BuiltinOwner.ofHidden(self.text(owner_leaf))) |o|
             return sema.memberText(self.ctx.arena.allocator(), o.shown(), name);
+        // A call written through its type, `P.one(p)`, has its self after
+        // its name (`ownCall`).
+        if (self.startOf(obj) > self.startOf(ir.Member.name(callee))) return CallCheck.sourceText(self, callee);
         if (obj == .src) return sema.memberText(self.ctx.arena.allocator(), self.text(obj), name);
         return name;
     }
@@ -271,6 +274,8 @@ pub fn synthCallInner(self: *Checker, node: Sexp) Error!TypeId {
             return CallCheck.badCall(self, args, callee, "`{s}` takes no compile-time arguments: its type is its arguments', `{s}`", .{ @tagName(op), extremeForm(op) });
         };
     }
+    // `List.read[U32, .little](b, 0)`, a method Rig gives the type.
+    if (rig.isBracketList(callee)) if (try ownCall(self, node)) |ty| return ty;
     if (rig.isBracketList(callee)) if (try CallCheck.instTarget(self, ir.get(callee, .object))) |target| switch (target) {
         .generic => |nt| return if (nt.ref(self.ctx) == self.ctx.builtins.simd)
             simdConvert(self, try CallCheck.typeInstance(self, callee, nt), args, self.startOf(callee))
@@ -463,7 +468,7 @@ pub fn discardedSwap(self: *Checker, stmt: Sexp) Error!bool {
     if (callee.isKind(.member) and std.mem.eql(u8, self.text(ir.Member.name(callee)), "swap") and args.len == 1) {
         const obj = ir.Member.object(callee);
         const obj_ty = self.ctx.typeOf(obj) orelse return false;
-        if (CompatCheck.cellElementType(self.ctx, obj_ty) == null) return false;
+        if (CompatCheck.cellElementType(self.ctx, obj_ty) == null or isOwnCall(self, call)) return false;
         const c = CallCheck.sourceText(self, if (obj.isKind(.write)) ir.Write.operand(obj) else obj);
         try self.errAt(stmt, "this `swap` gives back the Cell's old value, which a statement throws away: to store `{s}`, write `!{s}.set({s})`", .{ v, c, v });
         return true;
@@ -2971,7 +2976,7 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
 /// instance of the implementation is checked (`sema.ApiCall`).
 pub fn recordApiCall(self: *Checker, self_ty: TypeId, m: ApiCheck.ApiMethod, own: Checker.OwnArgs, pos: u32) Error!void {
     if (self.tentative != 0 or self.isPoison(self_ty)) return;
-    try self.ctx.recordApiCall(.{ .recv = self_ty, .api = m.api, .method = m.field.name, .args = own.args, .slots = own.slots, .pos = pos });
+    try self.ctx.recordApiCall(.{ .recv = self_ty, .api = m.api, .method = m.field.name, .args = own.args, .slots = own.slots, .pos = pos, .in = bodyRef(self) });
 }
 
 /// The names of the methods the APIs this module sees declare, those
@@ -2996,9 +3001,40 @@ const Given = struct { m: ApiCheck.ApiMethod, added: bool };
 /// The API whose method `method` an addition or a default gives `value`,
 /// among those this module sees; the first, of two. A name the compiler
 /// writes is never one.
-fn givenBy(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8) Error!?Given {
+/// Whether `call` was written through its self's type, `List.sum(xs)`
+/// (`ownCall`), which says that it is the type's own and no API's.
+pub fn isOwnCall(self: *Checker, call: Sexp) bool {
+    const p = self.ctx.parser orelse return false;
+    return p.marked(.own_call, call);
+}
+
+/// 1 where `args` are those of the call being checked and its self is
+/// written first among them, `P.up(!p, 1)`, so an error that counts
+/// them counts it too; otherwise 0.
+pub fn selfArgument(self: *Checker, args: []const Sexp) usize {
+    const call = self.expect.current_call orelse return 0;
+    return @intFromBool(isOwnCall(self, call) and ir.Call.args(call).ptr == args.ptr);
+}
+
+/// `ownCall` of the call being checked, where `callee` is the member it
+/// calls.
+pub fn ownCallOf(self: *Checker, callee: Sexp) Error!?TypeId {
+    const p = self.ctx.parser orelse return null;
+    if (self.rewrites_open == 0 or !p.mayNameType(ir.Member.object(callee))) return null;
+    return ownCall(self, callOf(self, callee) orelse return null);
+}
+
+/// The call being checked, where `callee` is the member it calls.
+pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
+    const call = self.expect.current_call orelse return null;
+    const written = ir.Call.callee(call);
+    return if (rig.isMethodCallee(written) and CompatCheck.sameNode(rig.calleeMember(written), callee)) call else null;
+}
+
+fn givenBy(self: *Checker, call: ?Sexp, value: TypeId, name_node: Sexp, method: []const u8) Error!?Given {
     if (name_node == .src and rig.isHiddenLeaf(name_node)) return null;
     if (!(try apiMethodNames(self)).contains(method)) return null;
+    if (call) |c| if (isOwnCall(self, c)) return null;
     switch (self.ctx.types.get(value)) {
         .type_var, .shared, .weak, .optional, .function => return null,
         else => {},
@@ -3023,8 +3059,10 @@ fn givenBy(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8) E
 /// error that names both, so that a name std gains never changes what a
 /// call means. Null when neither gives one.
 pub fn addedCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    // Most calls are of a name no API declares.
+    if (!(try apiMethodNames(self)).contains(method)) return null;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
-    const given = (try givenBy(self, value, ir.Member.name(callee), method)) orelse return null;
+    const given = (try givenBy(self, callOf(self, callee), value, ir.Member.name(callee), method)) orelse return null;
     if (!try hasName(self, value, method)) return apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct);
     return try reportClash(self, self.expect.current_call, obj, value, given, pos, args);
 }
@@ -3041,7 +3079,206 @@ fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, given: Giv
     if (ViewCheck.isSelfSigil(self, obj) and std.mem.findScalar(u8, "(?!<", shown[0]) == null) {
         shown = try self.ctx.arena.allocator().print("{s}{s}", .{ if (obj.isKind(.write)) "!" else if (obj.isKind(.move)) "<" else "?", shown });
     }
-    return CallCheck.badCall(self, args, pos, "`{s}` could be {s} {s}'s own `{s}` or `{s}.{s}`, which `{s}` {s}; write `{s}`", .{ shown, resolve.an(owner), owner, method, api, method, api, @as([]const u8, if (given.added) "adds" else "gives"), try throughApi(self, obj, given.m, args) });
+    return CallCheck.badCall(self, args, pos, "`{s}` could be {s} {s}'s own `{s}` or `{s}.{s}`, which `{s}` {s}; write {s}", .{ shown, resolve.an(owner), owner, method, api, method, api, @as([]const u8, if (given.added) "adds" else "gives"), try bothForms(self, call, obj, value, method, args, try throughApi(self, obj, given.m, args)) });
+}
+
+/// What a clash's error says to write: the call of `value`'s own `method`
+/// that names its type, and `through`, the API's. Only a form that works
+/// here is offered.
+fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []const u8, args: []const Sexp, through: []const u8) Error![]const u8 {
+    const a = self.ctx.arena.allocator();
+    const plain = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
+    // A String has no `push` but an error that says to `append`.
+    if (value == self.t().string_id and std.mem.eql(u8, method, "push")) return a.print("`{s}`", .{through});
+    // A length and a variant's name are read, not called.
+    if ((std.mem.eql(u8, method, "len") and ApiCheck.builtinMember(self.ctx, value, method)) or
+        (std.mem.eql(u8, method, "text") and (value == self.t().symbol_id or (try CallCheck.findMethod(self, value, method) == null and CallCheck.hasVariantNames(self, value)))))
+        return a.print("`{s}.{s}` or `{s}`", .{ plain, method, through });
+    if (try CallCheck.findMethod(self, value, method) == null) {
+        if (try ownsFunctionField(self, value, method)) return a.print("`{s}`, or give the field a name and call that: `f = +{s}.{s}`, then `f(...)`", .{ through, plain, method });
+        if (try hasDataField(self, value, method)) return a.print("`{s}.{s}` or `{s}`", .{ plain, method, through });
+    }
+    const reached = try nameHere(self, value, self.startOf(obj));
+    const named = switch (reached) {
+        .name, .hidden => |n| n,
+        .unnamed => |n| return if (boundFor(method)) |b|
+            a.print("`{s}`; this module cannot name `{s}`, so for its own `{s}`, call `x.{s}` in a function over `[T: {s}]`", .{ through, n, method, method, b })
+        else
+            a.print("`{s}`", .{through}),
+        .none => return a.print("`{s}`", .{through}),
+    };
+    // A variant of the name is what `E.name` means.
+    if (sema.nominalDecl(self.ctx, value)) |d| for (d.symbol().fields orelse &.{}) |f| {
+        if (f.is_variant and std.mem.eql(u8, f.name, method)) return if (boundFor(method)) |b|
+            a.print("`{s}`; `{s}.{s}` is its variant, so for its own `{s}`, call `x.{s}` in a function over `[T: {s}]`", .{ through, named, method, method, method, b })
+        else
+            a.print("`{s}`", .{through});
+    };
+    // A chain advances an iterator, which it takes a write view of.
+    const advances = (rig.isChainConsumer(method) or rig.isChainStage(method)) and !madeHere(obj) and !obj.isKind(.move) and try sema.iterItem(self.ctx, value) == .item and try CallCheck.findMethod(self, value, method) == null;
+    const sigil: []const u8 = if (obj.isKind(.write) or advances) "!" else if (std.mem.eql(u8, method, "get") and sema.listElem(self.ctx, value) != null and !madeHere(obj)) "?" else if (obj.isKind(.move)) "<" else "";
+    var own: std.ArrayList(u8) = .empty;
+    try own.print(a, "`{s}.{s}", .{ named, method });
+    // Compile-time arguments, `List.read[U32, .little](b, 0)`.
+    if (call) |c| if (rig.isBracketList(ir.Call.callee(c))) {
+        const text = CallCheck.sourceText(self, ir.Call.callee(c));
+        const member = CallCheck.sourceText(self, rig.calleeMember(ir.Call.callee(c)));
+        if (std.mem.startsWith(u8, text, member)) try own.appendSlice(a, text[member.len..]);
+    };
+    try own.print(a, "({s}{s}", .{ sigil, plain });
+    for (args) |arg| try own.print(a, ", {s}", .{CallCheck.sourceText(self, arg)});
+    if (reached == .hidden) {
+        const of = CallCheck.lookupAt(self, self.scope, named, self.startOf(obj));
+        const what: []const u8 = if (of) |id| switch (self.ctx.symbols.items[id].kind) {
+            .nominal_type, .generic_type, .type_alias => "the type",
+            else => "it",
+        } else "it";
+        return a.print("`{s}`; this module's own `{s}` hides the name in {s})`: write that call in another module, or rename {s}", .{ through, named, own.items, what });
+    }
+    try own.print(a, ")` or `{s}`", .{through});
+    return own.items;
+}
+
+/// The name a call at `pos` reaches `value`'s type by: `name`, `List`,
+/// `Int`, or `lib.It`; `hidden`, the name of a type of Rig's that this
+/// module gives something of its own, its own `Map`; `unnamed`, a type
+/// that another module keeps private or this one does not import; `none`,
+/// a type without a name, an array's.
+const NameHere = union(enum) { name: []const u8, hidden: []const u8, unnamed: []const u8, none };
+
+fn nameHere(self: *Checker, value: TypeId, pos: u32) Error!NameHere {
+    const decl = sema.nominalDecl(self.ctx, value) orelse {
+        const name = switch (self.ctx.types.get(value)) {
+            .string, .string_view, .static => "String",
+            .slot => "Slot",
+            .array, .slice => return .none,
+            else => try self.tyName(value),
+        };
+        const id = CallCheck.lookupAt(self, self.scope, name, pos) orelse return .{ .name = name };
+        return if (self.ctx.ref(id) == self.ctx.builtins.slot) .{ .name = name } else .{ .hidden = name };
+    };
+    const name = decl.symbol().name;
+    const ref: sema.SymbolRef = switch (self.ctx.types.get(value)) {
+        .nominal => |r| r,
+        .parameterized_nominal => |pn| pn.sym,
+        else => return .none,
+    };
+    if (CallCheck.lookupAt(self, self.scope, name, pos)) |id| {
+        const sym = self.ctx.symbols.items[id];
+        if (sym.kind == .nominal_type or sym.kind == .generic_type) if ((try CallCheck.localNamed(self, id, sym)).ref(self.ctx) == ref) return .{ .name = name };
+    }
+    if (decl.module_id == null or sema.isPrelude(decl.ctx)) return .{ .hidden = name };
+    if (decl.symbol().flags.is_public) for (self.ctx.imports) |imp| if (imp.module_id == decl.module_id.?) return .{ .name = try self.ctx.arena.allocator().print("{s}.{s}", .{ imp.local_name, name }) };
+    return .{ .unnamed = name };
+}
+
+/// The bound under which a function's own body can still say `method` of
+/// a value of a type this module cannot name.
+fn boundFor(method: []const u8) ?[]const u8 {
+    if (rig.isChainConsumer(method) or rig.isChainStage(method)) return "Iter";
+    if (std.mem.eql(u8, method, "hash")) return "Hash";
+    if (std.mem.eql(u8, method, "order")) return "Ord";
+    return null;
+}
+
+/// A call through its self's type, `List.sum(xs)`, `Int.abs(n)`, or
+/// `lib.It.count(!it)`, of a method the type has: one it declares, one the
+/// compiler gives, one std's prelude declares, or a chain's word
+/// (`hasName`). It is found (`own_calls`) for its statement to be checked
+/// again with the call written `xs.sum()`, which is then the type's own
+/// whatever an API adds (`rig.Parser.ownCalls`), so it may do all the
+/// dotted call may: `List.push(!xs, xs.len)`. Null when it has none, and
+/// for a declared one that takes no self, or is given another type's value
+/// or a self the dotted call cannot write.
+pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
+    const p = self.ctx.parser orelse return null;
+    if (self.rewrites_open == 0 or !p.mayBeOwnCall(call)) return null;
+    const callee = rig.calleeMember(ir.Call.callee(call));
+    const args = ir.Call.args(call);
+    const of = ir.Member.object(callee);
+    const method = self.text(ir.Member.name(callee));
+    if (args[0].isKind(.kwarg)) return null;
+    const errors = self.ctx.diagnostics.items.len;
+    const exact: ?TypeId = if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |t| t else if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |t| t else if (symbolNamed(self, of)) self.t().symbol_id else if (try ViewCheck.numberType(self, of)) |t| t else if (of == .src and CallCheck.lookupQuiet(self, of) == null) (if (std.mem.eql(u8, self.text(of), "Bool")) self.t().bool_id else if (std.mem.eql(u8, self.text(of), "String")) self.t().string_id else null) else null;
+    const named = if (exact == null) (try CallCheck.namedType(self, of)) orelse return null else null;
+    const fields = if (named) |nt| nt.sym.fields orelse &.{} else &.{};
+    const declared = try sema.findMember(self.ctx, fields, method, .any);
+    if (declared) |i| {
+        if (!fields[i].is_method) return null;
+        const self_mode = fields[i].self_mode;
+        if (self_mode == .none) return null;
+        // The dotted call differs in that the other arguments may read
+        // self, which takes a place. Any other self stays an argument of
+        // a function, and so does one the dotted call cannot write:
+        // `P.area(<p)` gives `p` away to a method that reads it, and
+        // `P.into(?p)` and `P.into(p)&` copy plain data.
+        if (sema.pathRoot(CompatCheck.stripSigil(args[0])) != .src) return null;
+        const moved = args[0].isKind(.move);
+        if (if (self_mode == .value) args[0].isKind(.read) or (!moved and ir.Call.task(call) != .nil) else moved) return null;
+    }
+    if (self.isPoison(exact orelse self.t().void_id)) return null;
+    // `Int.parse(s)`: a function std's prelude declares, with no self.
+    const owner: ?rig.BuiltinOwner = if (exact) |t| (if (t == self.t().bool_id) .bool else sema.builtinOwnerOfType(self.ctx, t)) else if (named.?.ref(self.ctx) == self.ctx.builtins.list) .list else null;
+    if (owner) |o| if (sema.preludeMethod(self.ctx, o, method)) |m| if (m.field.self_mode == .none) return null;
+    // Self may be a slice as written, `String.trim(s[1..])`, as the
+    // self of `s[1..].trim()` may.
+    const view_arg = self.expect.view_arg;
+    self.expect.view_arg = args[0];
+    // Checked once, and kept where it has an error or a call to write
+    // again: a row of these, `String.trim(String.trim(s))`, costs what
+    // its length does.
+    const m = self.ctx.mark();
+    const found = self.rewritesFound();
+    const ty = try PatternCheck.synthExpr(self, args[0]);
+    self.expect.view_arg = view_arg;
+    if (self.isPoison(ty)) {
+        if (declared != null) {
+            try self.ctx.rollback(m);
+            return null;
+        }
+        self.ctx.commit(m);
+        try CallCheck.synthArgs(self, args[1..]);
+        if (!self.ctx.hasErrors() and std.meta.eql(found, self.rewritesFound())) try self.errAt(args[0], "the type of `{s}` is not known here: name it first, `x = ...`, then `{s}.{s}(x)`", .{ CallCheck.sourceText(self, args[0]), CallCheck.sourceText(self, of), method });
+        return ty;
+    }
+    try self.ctx.rollback(m);
+    // A name that holds a view of plain data, `P.into(w, p.n)` with
+    // `w = !p`, gives a method that takes self itself the copy an argument
+    // is, made before the others are read; the dotted call reads it after.
+    if (declared) |i| if (fields[i].self_mode == .value and sema.isReadOrWriteView(self.ctx, ty)) return null;
+    const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, ty));
+    // Text of any kind has a String's methods.
+    const text = exact == self.t().string_id and switch (self.ctx.types.get(value)) {
+        .string_view, .static => true,
+        else => false,
+    };
+    const is_its = if (exact) |t| value == t or text else switch (self.ctx.types.get(value)) {
+        .nominal => |r| r == named.?.ref(self.ctx),
+        .parameterized_nominal => |pn| pn.sym == named.?.ref(self.ctx) and (named.?.args == null or std.mem.eql(TypeId, named.?.args.?, pn.args)),
+        .simd => named.?.ref(self.ctx) == self.ctx.builtins.simd,
+        .slot => named.?.ref(self.ctx) == self.ctx.builtins.slot,
+        else => false,
+    };
+    const shown = CallCheck.sourceText(self, of);
+    if (!is_its) {
+        if (declared != null) return null;
+        if (!try hasName(self, value, method) and !try typeHasName(self, exact, named, method)) return null;
+        // This module's own `Map`, which has no such method.
+        if (try nameHere(self, value, self.startOf(args[0])) == .hidden) return null;
+        try self.errAt(args[0], "`{s}.{s}` takes its self first, {s} `{s}`; `{s}` is {s} `{s}`", .{ shown, method, resolve.an(shown), shown, CallCheck.sourceText(self, args[0]), resolve.an(try self.tyName(value)), try self.tyName(value) });
+        return try CallCheck.skipCall(self, args);
+    }
+    if (!try hasName(self, value, method)) return null;
+    if (declared == null and std.mem.eql(u8, method, "len")) {
+        try self.errAt(callee, "`{s}.len` is no method; `len` is a field: write `{s}.len`", .{ shown, try ViewCheck.plainText(self, CompatCheck.stripSigil(args[0])) });
+        return try CallCheck.skipCall(self, args);
+    }
+    // The call written again names no type, so one the type written has an
+    // error is not: `Signal[String].get(s)` says that error here.
+    if (self.ctx.diagnostics.items.len > errors) return try CallCheck.skipCall(self, args);
+    for (self.own_calls.items) |id| if (id == call.list.id) return self.t().unknown_id;
+    try self.own_calls.append(self.ctx.allocator, call.list.id);
+    return self.t().unknown_id;
 }
 
 /// `Shape.area(!x, n)`: a call of `obj`'s method `m`, through its API by
@@ -3060,6 +3297,17 @@ fn throughApi(self: *Checker, obj: Sexp, m: ApiCheck.ApiMethod, args: []const Se
     return named.items;
 }
 
+/// `hasName` of any value of the type a call names: `exact`, or `named`.
+fn typeHasName(self: *Checker, exact: ?TypeId, named: ?Checker.NamedType, method: []const u8) Error!bool {
+    if (exact) |t| return hasName(self, t, method);
+    const nt = named.?;
+    if (nt.sym.kind != .generic_type) return hasName(self, try CallCheck.namedTypeValue(self, nt), method);
+    const list = nt.ref(self.ctx) == self.ctx.builtins.list;
+    if (list and (sema.preludeMethod(self.ctx, .list, method) != null or std.mem.eql(u8, method, "is_empty"))) return true;
+    const table = if (nt.foreign) |fo| sema.isPrelude(fo.ctx) else false;
+    return (list or table) and (rig.isChainConsumer(method) or rig.isChainStage(method));
+}
+
 /// Whether a call of `method` on a `value` means something with no
 /// addition and no default: a member its type declares that this module may name, a
 /// method the compiler gives, or a chain's word on what a `for` walks.
@@ -3073,6 +3321,7 @@ fn hasName(self: *Checker, value: TypeId, method: []const u8) Error!bool {
         if (f.is_pub or decl.module_id == null) return true;
     };
     if (ApiCheck.builtinMember(ctx, value, method)) return true;
+    if (value == self.t().string_view_id and sema.preludeMethod(ctx, .string, method) != null) return true;
     if (std.mem.eql(u8, method, "text") and CallCheck.hasVariantNames(self, value)) return true;
     if (std.mem.eql(u8, method, "hash")) return try sema.lacks(ctx, value, .Hash) == null;
     if (std.mem.eql(u8, method, "order")) return try sema.lacks(ctx, value, .Ord) == null;
@@ -3116,13 +3365,14 @@ fn hasName(self: *Checker, value: TypeId, method: []const u8) Error!bool {
 /// an addition's method included. Null when none does; two make the
 /// call name the API (`Shape.area(c)`).
 pub fn apiShorthand(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    if (!(try apiMethodNames(self)).contains(method)) return null;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
     switch (self.ctx.types.get(value)) {
         .type_var, .shared, .weak, .optional, .function => return null,
         else => {},
     }
+    if (callOf(self, callee)) |call| if (isOwnCall(self, call)) return null;
     const visible = try visibleApis(self);
-    if (visible.len == 0) return null;
     const a = self.ctx.arena.allocator();
     var found: std.ArrayList(ApiCheck.ApiMethod) = .empty;
     for (visible) |ref| {
@@ -3779,15 +4029,15 @@ fn chainClash(self: *Checker, word: Sexp, root: Sexp, method: []const u8) Error!
     if (self.isPoison(ty)) return false;
     const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, ty));
     const name = ir.Member.name(ir.Call.callee(word));
-    const given = (try givenBy(self, value, name, method)) orelse return false;
+    const given = (try givenBy(self, word, value, name, method)) orelse return false;
     if (!try hasName(self, value, method)) return false;
     _ = try reportClash(self, word, root, value, given, sema.srcPos(name, self.startOf(root)), ir.Call.args(word));
     return true;
 }
 
 /// A chain, `xs.filter(f).count()`: stages on a `for` source whose type
-/// declares no method of the name, ended by a consumer, or the source
-/// of a `for`. It is found (`chains`) for its statement to be checked
+/// has no method, and no field that holds a function, of the first one's
+/// name, ended by a consumer, or the source of a `for`. It is found (`chains`) for its statement to be checked
 /// again with the chain rewritten into the loop it means
 /// (`checkRewritten`); this check gives it no type. Null when the call
 /// is no chain: self's own method, or a self no `for` walks.
@@ -3799,16 +4049,32 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var innermost = callee;
     var word = call;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
-        const stage = self.text(ir.Member.name(ir.Call.callee(root)));
-        // An iterator with a `reverse` of its own gives the chain's
-        // source by it.
-        if (std.mem.eql(u8, stage, "reverse") and try ownReverse(self, ir.Member.object(ir.Call.callee(root)))) break;
+        // `List.filter(xs, f).count()`: written again as `xs.filter(f)`
+        // first, a stage as any other.
+        if (try ownCall(self, root)) |ty| {
+            try CallCheck.synthArgs(self, args);
+            return ty;
+        }
         stages += 1;
-        first = stage;
         word = root;
         innermost = ir.Call.callee(root);
+        first = self.text(ir.Member.name(innermost));
         root = ir.Member.object(innermost);
     }
+    // A name of the source's own is no word of the chain: what its call
+    // gives is the source (`it.take(1).sum()`, `take` the type's own).
+    while (stages > 0 and try ownsWord(self, root, word, first)) {
+        root = word;
+        stages -= 1;
+        word = call;
+        for (0..stages) |_| word = ir.Member.object(ir.Call.callee(word));
+        innermost = ir.Call.callee(word);
+        first = self.text(ir.Member.name(innermost));
+    }
+    // The call itself may be the type's own too, which its method's call
+    // checks (`addedCall`, for a clash). Asked before anything else types
+    // the source, so that a row of them costs what its length does.
+    if (stages == 0 and try ownsWord(self, root, call, method)) return null;
     if (try chainClash(self, word, root, first)) {
         if (stages > 0) try CallCheck.synthArgs(self, args);
         return self.t().invalid_id;
@@ -3820,7 +4086,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
     switch (try tableRoot(self, root, method, stages)) {
-        .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call)) return self.t().invalid_id,
+        .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call, root)) return self.t().invalid_id,
         .rejected => return self.t().invalid_id,
         .map, .set => |table| {
             // `!s.take(k)`, a call no chain could be (it ends in no
@@ -3840,7 +4106,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
                 try self.errAt(ir.Member.name(innermost), "`{s}` is a {s}'s own method, which {s}; for the chain's stage over its {s}, write `?{s}.items().{s}(...)`", .{ first, what, does, items, try ViewCheck.plainText(self, root), first });
                 return self.t().invalid_id;
             }
-            if (table == .map and try twoNamesOverEntries(self, call)) return self.t().invalid_id;
+            if (table == .map and try twoNamesOverEntries(self, call, root)) return self.t().invalid_id;
             const p = self.ctx.parser.?;
             root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
             @constCast(innermost.items())[ir.slot(.member, .object)] = root;
@@ -3849,7 +4115,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
-    if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
+    if (try noEnumerate(self, call, root, for_source)) return self.t().invalid_id;
     if (!try reverseStage(self, call, root, kind, for_source)) return self.t().invalid_id;
     if (!for_source and !self.expect.discard_named and CompatCheck.sameNode(call, self.expect.discarded)) {
         try unusedChain(self, call, root, kind, consumer);
@@ -3888,6 +4154,14 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     // cannot.
     if (kind == .iterator and (root.isKind(.read) or (!for_source and !madeHere(root) and !root.isKind(.write)))) {
         const shown = try ViewCheck.plainText(self, if (root.isKind(.read)) ir.get(root, .operand) else root);
+        // `It.count(it)` says its own form.
+        if (isOwnCall(self, word)) switch (try nameHere(self, ExprCheck.canonical(self, sema.unwrapViews(self.ctx, try FlowCheck.synthQuiet(self, root))), self.startOf(root))) {
+            .name => |n| {
+                try self.errAt(root, "a chain advances the iterator `{s}`: make a write view of it, `{s}.{s}(!{s})`", .{ shown, n, first, shown });
+                return self.t().invalid_id;
+            },
+            else => {},
+        };
         try self.errAt(root, "a chain advances the iterator `{s}`: make a write view of it, `(!{s}).{s}(...)`", .{ shown, shown, first });
         return self.t().invalid_id;
     }
@@ -3896,7 +4170,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var zip_copies = true;
     var zips: usize = 0;
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         const c = ir.Call.callee(at);
         if (!std.mem.eql(u8, self.text(ir.Member.name(c)), "zip")) continue;
         zips += 1;
@@ -3924,14 +4198,14 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var views = false;
     if (!try chainTypes(self, call, root, kind, zip, &views)) return self.t().invalid_id;
     if (views and !for_source and !std.mem.eql(u8, method, "reduce")) {
-        const second: Sexp = if (zips > 0) zipSource(self, call) else .nil;
+        const second: Sexp = if (zips > 0) zipSource(self, call, root) else .nil;
         try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
     } else if (!for_source and std.mem.eql(u8, method, "reduce")) {
         // What a `reduce` gives may view its source's items, its `zip`'s,
         // or what its start views.
         const start = args[0];
         const ty = try FlowCheck.synthQuiet(self, start);
-        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
+        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call, root) else .nil, start } });
     }
     const node = if (for_source) self.expect.chain_for else call;
     const id = node.list.id;
@@ -3950,15 +4224,48 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     return self.t().unknown_id;
 }
 
-/// Whether `e.reverse()` is a method `e`'s own type gives, not the
-/// chain's stage: an iterator's. (A List's writes it in place, and is
-/// called with `!`.)
-fn ownReverse(self: *Checker, e: Sexp) Error!bool {
-    const ty = try FlowCheck.synthQuiet(self, e);
-    if (self.isPoison(ty)) return false;
-    const peeled = sema.unwrapViews(self.ctx, ty);
-    if (sema.listElem(self.ctx, peeled) != null) return false;
-    return (try sema.methodOfType(self.ctx, peeled, "reverse")) != null;
+/// Whether `word`, a call of `name` on `root`, is no stage of a chain but
+/// what `root`'s type has of its own (`ownsName`). One found so is kept:
+/// each call of a row of them asks about those before it.
+fn ownsWord(self: *Checker, root: Sexp, word: Sexp, name: []const u8) Error!bool {
+    if (root.isKind(.@"..")) return false;
+    const id = CompatCheck.nodeId(word);
+    if (id != 0 and self.own_words.contains(id)) return true;
+    // A module's, a type's, or an API's function (`par.map(xs, f)`,
+    // `Tk.take(xs, 1)`) is no stage.
+    if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null or (try apiNamedCallee(self, root)) != null) return true;
+    const ty = try synthSource(self, root);
+    if (self.isPoison(ty) or !try ownsName(self, sema.unwrapViews(self.ctx, ty), name)) return false;
+    if (id != 0) try self.own_words.put(self.ctx.allocator, id, {});
+    return true;
+}
+
+/// Whether `x.name(...)` on a `value` is its type's own, whatever a chain's
+/// words are: a method it declares or a bound's API gives, or a field that
+/// holds a function, as this module may name it. A List's `reverse` writes
+/// it in place, and is called with `!`; a Map's or a Set's own `take` is
+/// reported (`chainCall`).
+fn ownsName(self: *Checker, value: TypeId, name: []const u8) Error!bool {
+    if (sema.listElem(self.ctx, value) != null or try CallCheck.hashTable(self, value) != null) return false;
+    if (try boundGives(self, value, name)) return true;
+    if (try CallCheck.findMethod(self, value, name)) |m| return m.field.is_pub or m.module == null or m.module.? == self.ctx.module_id;
+    return ownsFunctionField(self, value, name);
+}
+
+/// Whether `value`'s type has a data field `name` that holds a function
+/// or a closure, which `x.name(...)` calls.
+fn ownsFunctionField(self: *Checker, value: TypeId, name: []const u8) Error!bool {
+    if (!try hasDataField(self, value, name)) return false;
+    const m = FlowCheck.beginQuiet(self);
+    const ty = try CallCheck.dataField(self, value, name, 0, .nil);
+    if (try FlowCheck.endQuiet(self, m) != 0) return false;
+    return sema.ownedClosureFn(self.ctx, ty orelse return false) != null or self.ctx.types.get(ty.?) == .function;
+}
+
+/// Whether `at` is a call of the chain whose source is `root`: a stage,
+/// or its consumer.
+fn inChain(at: Sexp, root: Sexp) bool {
+    return !CompatCheck.sameSite(at, root) and at.isKind(.call) and ir.Call.callee(at).isKind(.member);
 }
 
 /// Whether a chain's `root` is a Map or a Set, which has no method
@@ -3979,9 +4286,9 @@ fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Erro
 /// `?m.items().take(2)`) would be a count and an entry where `for k, v
 /// in m` is a key and a value: reported, for the `for` whose source the
 /// chain `call` is. True when reported.
-fn twoNamesOverEntries(self: *Checker, call: Sexp) Error!bool {
+fn twoNamesOverEntries(self: *Checker, call: Sexp, root: Sexp) Error!bool {
     const loop = self.expect.chain_for;
-    if (loop == .nil or ir.For.index(loop) == .nil or !CompatCheck.sameNode(call, CompatCheck.stripSigil(ir.For.source(loop))) or makesItems(self, call)) return false;
+    if (loop == .nil or ir.For.index(loop) == .nil or !CompatCheck.sameNode(call, CompatCheck.stripSigil(ir.For.source(loop))) or makesItems(self, call, root)) return false;
     const v = self.text(ir.For.@"var"(loop));
     try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try FlowCheck.headerSource(self, loop), v, v });
     return true;
@@ -4001,9 +4308,9 @@ fn entriesRoot(self: *Checker, root: Sexp) Error!bool {
 
 /// Whether a chain gives other items than its source's: a `map` stage
 /// or a `zip` makes new ones.
-fn makesItems(self: *Checker, call: Sexp) bool {
+fn makesItems(self: *Checker, call: Sexp, root: Sexp) bool {
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         const n = self.text(ir.Member.name(ir.Call.callee(at)));
         if (std.mem.eql(u8, n, "map") or std.mem.eql(u8, n, "zip")) return true;
     }
@@ -4014,10 +4321,10 @@ fn makesItems(self: *Checker, call: Sexp) bool {
 /// any source's items. One that ends a `for`'s source is dropped
 /// exactly (`for i, x in xs.enumerate()` is `for i, x in xs`); one
 /// elsewhere in a chain gets a suggestion. True when reported.
-fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
+fn noEnumerate(self: *Checker, call: Sexp, root: Sexp, for_source: bool) Error!bool {
     var at = call;
     var last = true;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (last = false) {
+    while (inChain(at, root)) : (last = false) {
         const callee = ir.Call.callee(at);
         const name = ir.Member.name(callee);
         const text = self.text(name);
@@ -4027,7 +4334,7 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
             // After a `zip`, a `for`'s two names are the pair, so a count
             // has no spelling: dropping the stage would bind the pair's
             // second item where the count was.
-            if (zipBelow(self, ir.Member.object(callee))) {
+            if (zipBelow(self, ir.Member.object(callee), root)) {
                 try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop", .{});
                 return true;
             }
@@ -4120,18 +4427,18 @@ fn unusedChain(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, co
 }
 
 /// The second source of the `zip` in the chain `call`.
-fn zipSource(self: *Checker, call: Sexp) Sexp {
+fn zipSource(self: *Checker, call: Sexp, root: Sexp) Sexp {
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return ir.Call.args(at)[0];
     }
     return .nil;
 }
 
-/// Whether a stage of the chain that ends at `e` is a `zip`.
-fn zipBelow(self: *Checker, e: Sexp) bool {
+/// Whether a stage of the chain over `root` that ends at `e` is a `zip`.
+fn zipBelow(self: *Checker, e: Sexp, root: Sexp) bool {
     var at = e;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return true;
     }
     return false;
@@ -4143,8 +4450,8 @@ pub fn madeHere(e: Sexp) bool {
 }
 
 /// What a chain whose stages end at `root` walks, or null when `root`
-/// is no `for` source, or its type declares `method` itself, or, with
-/// no stage, a List's own `sum` or `reduce` takes the call.
+/// is no `for` source, or, with no stage, `method` is a List's own `sum`
+/// or `reduce`. (`chainCall` asks first whether it is another type's own.)
 pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!?struct { kind: rig.ChainSource, copies: bool = true, ty: TypeId = sema.type_invalid } {
     if (root.isKind(.@"..")) return .{ .kind = .range };
     // A module's or a type's function (`par.map`, `task.all`) is no chain.
@@ -4166,7 +4473,6 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         .item => {},
         else => return null,
     }
-    if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
     if (sema.projection()) try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }

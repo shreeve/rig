@@ -46,7 +46,7 @@ export ZIG=$PWD/zig-listed
 compiles() { grep -c . zig.log; }
 stripped() { grep -c -- ' -fstrip ' zig.log; }
 
-"$RIG" emit p.rig 2>&1 | grep -q 'spawnDense(one' || fail $? "p.rig: one is not on a dense stack"
+"$RIG" emit p.rig 2>&1 | has 'spawnDense(one' || fail $? "p.rig: one is not on a dense stack"
 guard() {
     python3 - "$1" <<'PY'
 import sys

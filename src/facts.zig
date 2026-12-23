@@ -218,7 +218,8 @@ pub const Facts = struct {
         "viewHeldAsPointer", "viewByValue",      "viewsStringBytes",        "genericReadView",
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
-        "slicePatternElem",  "isOpenErrorSet",         "ownerBitParams",
+        "slicePatternElem",  "isOpenErrorSet",   "ownerBitParams",          "olderViews",
+        "isOwnerParam",      "typeAssoc",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {

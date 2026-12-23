@@ -680,6 +680,15 @@ const Checker = struct {
                 }
             }
         }
+        // Core §7: deferred code uses no view of a name declared after its
+        // `defer`, one that keeps its value to the block's end included.
+        for (op.later) |k| for ([_][]const VarId{ op.reads, op.moves, op.uses, op.keep, if (op.kill) |x| (if (self.f.vars.items[x].drop_reads) &.{x} else &.{}) else &.{} }) |g| for (g) |u| {
+            for (self.f.loans.items, 0..) |l, li| {
+                if (l.external or l.deref or l.root != k or !st.holds[u].has(li)) continue;
+                try self.report(.C5, op.pos, "deferred code reads `{s}`, declared after its `defer`, through a view", .{self.name(k)});
+                return;
+            }
+        };
         // T2 (SPEC §18, "Loans"): a task that carries a write loan is
         // bound where it is made and waited for there; no other move,
         // return, or store takes it on, since no value holds a write view.

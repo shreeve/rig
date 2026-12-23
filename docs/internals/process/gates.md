@@ -15,6 +15,7 @@ is in [machines.md](machines.md).
 | `src/alloc.zig`, `src/sched.zig`, or another path only a release build takes | also Trig's release-check; runtime and scheduler changes are also timed on pup |
 | An ownership rule, or the view checker | also views-full, and the projection gates below; its tests are written from the approved spec before the code |
 | A speed change | the 0.15% bar (below and [rules.md](rules.md)) |
+| A new Zig version | all of the above but the speed bar; and check again that a local's storage lasts until its function ends, on which plain data viewed by an older holder rests (Core §2): the three "a big plain value" cases of `test/rig/ownership-older-holder.rig.test` pass in a release build, and in the LLVM code Zig writes for them (`zig build-exe --verbose-llvm-ir=FILE` on the emitted package) no lifetime marker ends a local before its function does |
 | A major or minor release | all of the above on the release commit, plus `all` on burst and the Mac and Trig's full gate ([release.md](release.md)) |
 
 ## Building and testing
@@ -68,7 +69,7 @@ added here goes into `tools/release/gates` too
 (`test/cli/release_gates.sh` compares them).
 
 On the Mac the core and `all` queue `oracle.trig` (the oracle over
-Trig, 48G) only with `TRIG` set; without it the run prints `oracle.trig:
+Trig, 8G) only with `TRIG` set; without it the run prints `oracle.trig:
 not run here`. A release or merge gate taken from a Mac core alone is
 then not complete: burst's `oracle` area must pass too.
 
@@ -267,7 +268,7 @@ Each gate script fails, with one line saying why, rather than compare nothing. `
 | **run.py** | every accepted row, 105 programs a build (`PACK=105`; each then runs by itself), built debug with `RIG_SANITIZE=1` and `--release`, and run | 0 failed, and every bare form prints what its `?` twin prints (62,210 rows, 0 differ) |
 | **zig.py** | each equivalent pair's Zig, debug and the real release package | identical but the 135 twins that hold a call's result in a temporary first (34,235 of 34,370 identical) |
 | **Examples and bench** | `rig check` and `rig emit` of every program under `examples/` and `bench/`, base and head | 0 verdict changes; the same Zig, but for the emit guard's own lines (`rig.asked`, its `__rig_asked_*` tables, `__rig_module`), which `ex.py` leaves out where the base's Zig has no guard, and lists by program (approved by the owner, 2026-12-23). The rule on against off: Rule off, below, and `cli.projection_emit` in the core |
-| **Rule off** | the corpus verdicts and all of views-full with `RIG_SELF_CHECK_PROJECTION=0`, base and head, both self-check builds (`-Dself-check=true`), a program the base's tree does not generate on head alone, on against off; and head with the projection on against off, `rig check` and `rig emit` of every program under `examples/` and `bench/`; `tools/release/proj/ruleoff.sh` ([release.md](release.md), `rule-off`) | equal to the base; on equal to off; no program of the base gone unless listed; no program, of the corpus or of views-full, rejected with another class of error unless `tools/release/proj/changed` lists it with its new message and a reason; one that either side accepts, or a safety finding, can't be listed |
+| **Rule off** | the corpus verdicts and all of views-full with `RIG_SELF_CHECK_PROJECTION=0`, base and head, both self-check builds (`-Dself-check=true`), a program the base's tree does not generate on head alone, on against off; and head with the projection on against off, `rig check` and `rig emit` of every program under `examples/` and `bench/`; `tools/release/proj/ruleoff.sh` ([release.md](release.md), `rule-off`) | equal to the base; on equal to off; no program of the base gone unless listed; no program, of the corpus or of views-full, rejected with another class of error unless `tools/release/proj/changed` lists it with its new message and a reason; no corpus row that the base refuses with `MARK` and head accepts, unless a line there says so with a reason, after the program was run (approved by the owner, 2026-12-23); one that the base accepts and head refuses, or a safety finding, can't be listed |
 | **Verify** | `vchk.py` (`RIG_PROJECTION_VERIFY=1`) over every 10th corpus row | 0 reports |
 
 `zig.py`'s release arm builds with `rig build --release` and a stand-in

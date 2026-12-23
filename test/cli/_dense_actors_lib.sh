@@ -5,7 +5,7 @@ source "$ROOT/test/cli/_lib.sh"
 
 check() { # NAME EXPECTED
     local name=$1 want=$2 out run
-    "$RIG" emit "$name.rig" 2>&1 | grep -q 'spawnDense(' || fail $? "$name: no task is on a dense stack"
+    "$RIG" emit "$name.rig" 2>&1 | has 'spawnDense(' || fail $? "$name: no task is on a dense stack"
     rig build --release -o "$name" "$name.rig" >build.txt 2>&1 || fail $? "build $name: $(cat build.txt)"
     python3 - "$name" <<'PY' || fail $? "$name: no guard was written into the executable"
 import sys
