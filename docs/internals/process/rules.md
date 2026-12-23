@@ -340,6 +340,9 @@ answer routine questions as he would; the language's own maxims are in
 - **"Never guess when correctness depends on knowing"** (2026-12-23).
 - **"The compiler may become smarter without requiring the programmer to
   learn new rules"** (2026-12-23).
+- **"A shared name does not establish a shared identity"** (2026-12-23).
+- **"Combining abstractions should preserve their individual contracts"**
+  (2026-12-23).
 
 **Speed**
 

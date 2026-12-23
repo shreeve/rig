@@ -1,0 +1,3743 @@
+# ownership: a holder declared before what it views, "an older holder".
+# Names drop last first, so what it comes to view is gone before it:
+# where that is plain data, whose storage lasts until the function ends,
+# the holder's `drop` body, or a task's `defer`, reads it still; where it
+# is an owner, or declared in an inner block, the program is refused.
+# Six holders (an object, an enum's payload, a generic type's field, a
+# List's element, a closure's captured holder, and a task) by eleven ways
+# to come to hold the view. A `drop` body panics, and a task prints DEAD,
+# when what it reads has changed, and `deep` writes over the stack a
+# function has left.
+
+test "an older holder takes a view of plain data on each branch of an `if`", release: true, '''
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    if k > 0
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h = EP.one(h: HP(v: ?x))
+    else
+      h = EP.one(h: HP(v: ?y))
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h.v = HP(v: ?x)
+    else
+      h.v = HP(v: ?y)
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    y = mkP()
+    if k > 0
+      !h.push(HP(v: ?x))
+    else
+      !h.push(HP(v: ?y))
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h.v = ?x
+    else
+      h.v = ?y
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h = wP(?x)&
+    else
+      h = wP(?y)&
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data in a `defer`", release: true, '''
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  body
+  drop reads 7
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  drop reads 7
+  body
+  drop reads 7
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  drop reads 7
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  body
+  7031
+  body
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    defer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    defer
+      h = EP.one(h: HP(v: ?x))
+    print("body")
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    defer
+      h.v = HP(v: ?x)
+    print("body")
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    defer
+      !h.push(HP(v: ?x))
+    print("body")
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    defer
+      h.v = ?x
+    print("body")
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    defer
+      h = wP(?x)&
+    print("body")
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data and is read in a `defer`", release: true, '''
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  drop reads 7
+  read 7
+  drop reads 7
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  drop reads 7
+  read 7
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    defer
+      print("read", h.v.n)
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    defer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    defer
+      print("read", h.v.v.n)
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    defer
+      for e in ?h
+        print("read", e.v.n)
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    defer
+      print("read", h.v.n)
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+
+test "an older holder takes a view of plain data and is dropped by name", release: true, '''
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+  drop reads 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  drop reads 7
+  after 7
+  drop reads 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  drop reads 7
+  after 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+  after 7
+  7031
+  after 7
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    <h
+    print("after", x.n)
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    <h
+    print("after", x.n)
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    <h
+    print("after", x.n)
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    <h
+    print("after", x.n)
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    <h
+    print("after", x.n)
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    <h
+    print("after", x.n)
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data before an early `return`", release: true, '''
+  drop reads 7
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  late
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  late
+  drop reads 7
+  drop reads 7
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  7031
+  late
+  drop reads 7
+  7031
+  late
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return if k > 0
+    print("late")
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    return if k > 0
+    print("late")
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    return if k > 0
+    print("late")
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    return if k > 0
+    print("late")
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data in an `errdefer`", release: true, '''
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  E.bad
+  7031
+  late
+'''
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    errdefer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub of_enum(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    errdefer
+      h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub of_generic(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    errdefer
+      h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub of_list(k: Int)!
+    h: List[HP] = List()
+    x = mkP()
+    errdefer
+      !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub of_obj(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    errdefer
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub of_task(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    errdefer
+      h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main_closure()
+    of_closure(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_closure(0) catch |e|
+      print(e)
+
+  sub main_enum()
+    of_enum(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_enum(0) catch |e|
+      print(e)
+
+  sub main_generic()
+    of_generic(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_generic(0) catch |e|
+      print(e)
+
+  sub main_list()
+    of_list(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_list(0) catch |e|
+      print(e)
+
+  sub main_obj()
+    of_obj(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_obj(0) catch |e|
+      print(e)
+
+  sub main_task()
+    of_task(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_task(0) catch |e|
+      print(e)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data and is read in an `errdefer`", release: true, '''
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  drop reads 7
+  late
+  drop reads 7
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  drop reads 7
+  late
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    errdefer
+      print("read", h.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub of_enum(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    return E.bad if k > 0
+    print("late")
+
+  sub of_generic(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    errdefer
+      print("read", h.v.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub of_list(k: Int)!
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    errdefer
+      for e in ?h
+        print("read", e.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub of_obj(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    errdefer
+      print("read", h.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub main_closure()
+    of_closure(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_closure(0) catch |e|
+      print(e)
+
+  sub main_enum()
+    of_enum(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_enum(0) catch |e|
+      print(e)
+
+  sub main_generic()
+    of_generic(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_generic(0) catch |e|
+      print(e)
+
+  sub main_list()
+    of_list(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_list(0) catch |e|
+      print(e)
+
+  sub main_obj()
+    of_obj(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    of_obj(0) catch |e|
+      print(e)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+
+test "an older holder takes a view of plain data and is returned", release: true, '''
+  7031
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun of_closure(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    k_p = |!h, ?p|
+      h.v = ?p
+    k_p()
+    return <h
+
+  fun of_enum(f0: ?P, p: ?P) -> EP
+    h = EP.one(h: HP(v: f0))
+    h = EP.one(h: HP(v: p))
+    return <h
+
+  fun of_generic(f0: ?P, p: ?P) -> Bx[HP]
+    h = Bx[HP](v: HP(v: f0))
+    h.v = HP(v: p)
+    return <h
+
+  fun of_list(p: ?P) -> List[HP]
+    h: List[HP] = List()
+    !h.push(HP(v: p))
+    return <h
+
+  fun of_obj(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    h.v = p
+    return <h
+
+  fun of_task(f0: ?P, p: ?P) -> Task[Int]
+    h = wP(f0)&
+    h = wP(p)&
+    return <h
+
+  sub main_closure()
+    a = mkP()
+    b = mkP()
+    h = of_closure(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main_enum()
+    a = mkP()
+    b = mkP()
+    h = of_enum(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main_generic()
+    a = mkP()
+    b = mkP()
+    h = of_generic(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main_list()
+    a = mkP()
+    b = mkP()
+    _ = a.n
+    h = of_list(?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main_obj()
+    a = mkP()
+    b = mkP()
+    h = of_obj(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main_task()
+    a = mkP()
+    b = mkP()
+    h = of_task(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data in a loop's body", release: true, '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?f0))
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = Bx[HP](v: HP(v: ?f0))
+      x = mkP()
+      h.v = HP(v: ?x)
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub of_list(k: Int)
+    for i in 0..3
+      h: List[HP] = List()
+      x = mkP()
+      !h.push(HP(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      x = mkP()
+      h.v = ?x
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = wP(?f0)&
+      x = mkP()
+      h = wP(?x)&
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data in a loop, itself outside it", release: true, '''
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    for i in 0..3
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      break if i == 1
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?x))
+      break if i == 1
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    for i in 0..3
+      h.v = HP(v: ?x)
+      break if i == 1
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    for i in 0..3
+      !h.push(HP(v: ?x))
+      break if i == 1
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    for i in 0..3
+      h.v = ?x
+      break if i == 1
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    for i in 0..3
+      h = wP(?x)&
+      break if i == 1
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+test "an older holder takes a view of plain data twice", release: true, '''
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub of_closure(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    k_y = |!h, ?y|
+      h.v = y
+    k_y()
+
+  sub of_enum(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    h = EP.one(h: HP(v: ?x))
+    h = EP.one(h: HP(v: ?y))
+
+  sub of_generic(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    h.v = HP(v: ?x)
+    h.v = HP(v: ?y)
+
+  sub of_list(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    y = mkP()
+    !h.push(HP(v: ?x))
+    !h.push(HP(v: ?y))
+
+  sub of_obj(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    h.v = ?x
+    h.v = ?y
+
+  sub of_task(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    y = mkP()
+    h = wP(?x)&
+    h = wP(?y)&
+
+  sub main_closure()
+    of_closure(1)
+    print(deep(5, 1, 2))
+    of_closure(0)
+
+  sub main_enum()
+    of_enum(1)
+    print(deep(5, 1, 2))
+    of_enum(0)
+
+  sub main_generic()
+    of_generic(1)
+    print(deep(5, 1, 2))
+    of_generic(0)
+
+  sub main_list()
+    of_list(1)
+    print(deep(5, 1, 2))
+    of_list(0)
+
+  sub main_obj()
+    of_obj(1)
+    print(deep(5, 1, 2))
+    of_obj(0)
+
+  sub main_task()
+    of_task(1)
+    print(deep(5, 1, 2))
+    of_task(0)
+
+  sub main()
+    main_closure()
+    main_enum()
+    main_generic()
+    main_list()
+    main_obj()
+    main_task()
+
+fail "an older holder takes a view of an owner, or of an inner block's value, on each branch of an `if`", "58:10: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "63:10: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "70:29: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "73:29: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "80:20: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "83:20: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "89:23: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "92:23: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "99:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "102:13: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "109:16: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "112:16: `y` is dropped here, at the end of its scope, while a read view of it is still in use", "120:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "124:17: `y` is dropped before `h`, whose `drop` body could still read it through this view", "134:25: `x` is dropped before `h`, whose `drop` body could still read it through this view", "136:25: `y` is dropped before `h`, whose `drop` body could still read it through this view", "144:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "146:17: `y` is dropped before `h`, whose `drop` body could still read it through this view", "153:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "155:19: `y` is dropped before `h`, whose `drop` body could still read it through this view", "163:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "165:11: `y` is dropped before `h`, whose `drop` body could still read it through this view", "173:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", "175:12: `y` is dropped before `h`, whose `drop` body could still read it through this view", errors: 24
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      y = mkP()
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    else
+      y = mkP()
+      h = EP.one(h: HP(v: ?y))
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h.v = HP(v: ?x)
+    else
+      y = mkP()
+      h.v = HP(v: ?y)
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    if k > 0
+      x = mkP()
+      !h.push(HP(v: ?x))
+    else
+      y = mkP()
+      !h.push(HP(v: ?y))
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      h.v = ?x
+    else
+      y = mkP()
+      h.v = ?y
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    if k > 0
+      x = mkP()
+      h = wP(?x)&
+    else
+      y = mkP()
+      h = wP(?y)&
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    if k > 0
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h = ES.one(h: HS(v: ?x))
+    else
+      h = ES.one(h: HS(v: ?y))
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h.v = HS(v: ?x)
+    else
+      h.v = HS(v: ?y)
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    y = mkS()
+    if k > 0
+      !h.push(HS(v: ?x))
+    else
+      !h.push(HS(v: ?y))
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h.v = ?x
+    else
+      h.v = ?y
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h = wS(?x)&
+    else
+      h = wS(?y)&
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, in a `defer`", "58:10: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "66:29: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "74:20: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "81:23: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "89:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "97:16: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "105:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "115:25: `x` is dropped before `h`, whose `drop` body could still read it through this view", "123:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "130:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "138:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "146:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 12
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    defer
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    print("body")
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    defer
+      x = mkP()
+      h.v = HP(v: ?x)
+    print("body")
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    defer
+      x = mkP()
+      !h.push(HP(v: ?x))
+    print("body")
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      x = mkP()
+      h.v = ?x
+    print("body")
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    defer
+      x = mkP()
+      h = wP(?x)&
+    print("body")
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    defer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    defer
+      h = ES.one(h: HS(v: ?x))
+    print("body")
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    defer
+      h.v = HS(v: ?x)
+    print("body")
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    defer
+      !h.push(HS(v: ?x))
+    print("body")
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    defer
+      h.v = ?x
+    print("body")
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    defer
+      h = wS(?x)&
+    print("body")
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, and is read in a `defer`", "55:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "65:12: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "66:32: deferred code reads `x` through `g`, but `x` is declared after the `defer`: declare `x` before it", "75:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "82:15: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "91:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "99:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", "99:20: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "107:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "109:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "117:12: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "118:32: deferred code reads `x` through `g`, but `x` is declared after the `defer` and dropped before it runs", "121:23: `x` is dropped before `h`, whose `drop` body could still read it through this view", "127:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "129:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "134:15: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "137:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "143:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "145:9: `x` is dropped before `h`, whose `drop` body could still read it through this view", "151:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", "151:20: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "161:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", errors: 22
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      print("read", h.v.n)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    defer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    defer
+      print("read", h.v.v.n)
+    x = mkP()
+    h.v = HP(v: ?x)
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    defer
+      for e in ?h
+        print("read", e.v.n)
+    x = mkP()
+    !h.push(HP(v: ?x))
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      print("read", h.v.n)
+    x = mkP()
+    h.v = ?x
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    defer
+      print("read", >h)
+    x = mkP()
+    h = wP(?x)&
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    defer
+      print("read", h.v)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    defer
+      match ?h
+        .one(g) => print("read", g.v)
+        .none_ => print("none")
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    defer
+      print("read", h.v.v)
+    x = mkS()
+    h.v = HS(v: ?x)
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    defer
+      for e in ?h
+        print("read", e.v)
+    x = mkS()
+    !h.push(HS(v: ?x))
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    defer
+      print("read", h.v)
+    x = mkS()
+    h.v = ?x
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    defer
+      print("read", >h)
+    x = mkS()
+    h = wS(?x)&
+
+  sub task_plain(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    defer
+      print("read", >h)
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, and is dropped by name", "58:8: cannot move `x` while a read view of it is still in use", "66:8: cannot move `x` while a read view of it is still in use", "74:8: cannot move `x` while a read view of it is still in use", "81:8: cannot move `x` while a read view of it is still in use", "89:8: cannot move `x` while a read view of it is still in use", "97:8: cannot move `x` while a read view of it is still in use", "107:4: cannot drop `x` while a read view of it is still in use", "104:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "114:4: cannot drop `x` while a read view of it is still in use", "113:23: `x` is dropped before `h`, whose `drop` body could still read it through this view", "121:4: cannot drop `x` while a read view of it is still in use", "120:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "127:4: cannot drop `x` while a read view of it is still in use", "126:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "134:4: cannot drop `x` while a read view of it is still in use", "133:9: `x` is dropped before `h`, whose `drop` body could still read it through this view", "141:4: cannot drop `x` while a read view of it is still in use", "140:10: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 18
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    z = <x
+    print(z.n)
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    z = <x
+    print(z.n)
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    z = <x
+    print(z.n)
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    z = <x
+    print(z.n)
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    z = <x
+    print(z.n)
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    z = <x
+    print(z.n)
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    <x
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    <x
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    <x
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    <x
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    h.v = ?x
+    <x
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    h = wS(?x)&
+    <x
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, before an early `return`", "56:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "67:26: `x` is dropped before `h`, whose `drop` body could still read it through this view", "76:18: `x` is dropped before `h`, whose `drop` body could still read it through this view", "84:20: `x` is dropped before `h`, whose `drop` body could still read it through this view", "93:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", "102:13: `x` is dropped before `h`, whose `drop` body could still read it through this view", "110:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "120:23: `x` is dropped before `h`, whose `drop` body could still read it through this view", "128:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "135:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "143:9: `x` is dropped before `h`, whose `drop` body could still read it through this view", "151:10: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 12
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      return
+    print("late")
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      return
+    print("late")
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h.v = HP(v: ?x)
+      return
+    print("late")
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    if k > 0
+      x = mkP()
+      !h.push(HP(v: ?x))
+      return
+    print("late")
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      h.v = ?x
+      return
+    print("late")
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    if k > 0
+      x = mkP()
+      h = wP(?x)&
+      return
+    print("late")
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return if k > 0
+    print("late")
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    return if k > 0
+    print("late")
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    h.v = ?x
+    return if k > 0
+    print("late")
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    h = wS(?x)&
+    return if k > 0
+    print("late")
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, in an `errdefer`", "61:10: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "70:29: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "79:20: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "87:23: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "96:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "105:16: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "114:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "125:25: `x` is dropped before `h`, whose `drop` body could still read it through this view", "134:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "142:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "151:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "160:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 12
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub enum_inner(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    errdefer
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub generic_inner(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    errdefer
+      x = mkP()
+      h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub list_inner(k: Int)!
+    h: List[HP] = List()
+    errdefer
+      x = mkP()
+      !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub obj_inner(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      x = mkP()
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub task_inner(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    errdefer
+      x = mkP()
+      h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub closure_owner(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    errdefer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub enum_owner(k: Int)!
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    errdefer
+      h = ES.one(h: HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub generic_owner(k: Int)!
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    errdefer
+      h.v = HS(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub list_owner(k: Int)!
+    h: List[HS] = List()
+    x = mkS()
+    errdefer
+      !h.push(HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub obj_owner(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    errdefer
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub task_owner(k: Int)!
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    errdefer
+      h = wS(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, and is read in an `errdefer`", "58:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "70:12: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "71:32: deferred code reads `x` through `g`, but `x` is declared after the `defer`: declare `x` before it", "82:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "91:15: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "102:19: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "112:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", "112:20: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "122:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "124:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "134:12: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "135:32: deferred code reads `x` through `g`, but `x` is declared after the `defer` and dropped before it runs", "138:23: `x` is dropped before `h`, whose `drop` body could still read it through this view", "146:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "148:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "155:15: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "158:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "166:19: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "168:9: `x` is dropped before `h`, whose `drop` body could still read it through this view", "176:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", "176:20: deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "178:10: `x` is dropped before `h`, whose `drop` body could still read it through this view", "188:5: a `defer` body cannot move or drop `h`; it runs when the scope exits", errors: 23
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      print("read", h.v.n)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub enum_inner(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub generic_inner(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    errdefer
+      print("read", h.v.v.n)
+    x = mkP()
+    h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub list_inner(k: Int)!
+    h: List[HP] = List()
+    errdefer
+      for e in ?h
+        print("read", e.v.n)
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub obj_inner(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      print("read", h.v.n)
+    x = mkP()
+    h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub task_inner(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    errdefer
+      print("read", >h)
+    x = mkP()
+    h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub closure_owner(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    errdefer
+      print("read", h.v)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub enum_owner(k: Int)!
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v)
+        .none_ => print("none")
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub generic_owner(k: Int)!
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    errdefer
+      print("read", h.v.v)
+    x = mkS()
+    h.v = HS(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub list_owner(k: Int)!
+    h: List[HS] = List()
+    errdefer
+      for e in ?h
+        print("read", e.v)
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub obj_owner(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    errdefer
+      print("read", h.v)
+    x = mkS()
+    h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub task_owner(k: Int)!
+    f0 = mkS()
+    h = wS(?f0)&
+    errdefer
+      print("read", >h)
+    x = mkS()
+    h = wS(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub task_plain(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    errdefer
+      print("read", >h)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, and is returned", "54:15: cannot return a view of `x`, which belongs to this function", "62:24: cannot return a view of `x`, which belongs to this function", "68:16: cannot return a view of `x`, which belongs to this function", "74:18: cannot return a view of `x`, which belongs to this function", "80:10: cannot return a view of `x`, which belongs to this function", "86:11: cannot return a view of `x`, which belongs to this function", "92:15: cannot return a view of `x`, which belongs to this function", "100:23: cannot return a view of `x`, which belongs to this function", "106:15: cannot return a view of `x`, which belongs to this function", "112:17: cannot return a view of `x`, which belongs to this function", "118:9: cannot return a view of `x`, which belongs to this function", "124:10: cannot return a view of `x`, which belongs to this function", errors: 12
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun closure_inner(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return <h
+
+  fun enum_inner(f0: ?P, p: ?P) -> EP
+    h = EP.one(h: HP(v: f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return <h
+
+  fun generic_inner(f0: ?P, p: ?P) -> Bx[HP]
+    h = Bx[HP](v: HP(v: f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    return <h
+
+  fun list_inner(p: ?P) -> List[HP]
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return <h
+
+  fun obj_inner(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    x = mkP()
+    h.v = ?x
+    return <h
+
+  fun task_inner(f0: ?P, p: ?P) -> Task[Int]
+    h = wP(f0)&
+    x = mkP()
+    h = wP(?x)&
+    return <h
+
+  fun closure_owner(f0: ?String, p: ?String) -> HS
+    h = HS(v: f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return <h
+
+  fun enum_owner(f0: ?String, p: ?String) -> ES
+    h = ES.one(h: HS(v: f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return <h
+
+  fun generic_owner(f0: ?String, p: ?String) -> Bx[HS]
+    h = Bx[HS](v: HS(v: f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    return <h
+
+  fun list_owner(p: ?String) -> List[HS]
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return <h
+
+  fun obj_owner(f0: ?String, p: ?String) -> HS
+    h = HS(v: f0)
+    x = mkS()
+    h.v = ?x
+    return <h
+
+  fun task_owner(f0: ?String, p: ?String) -> Task[Int]
+    h = wS(f0)&
+    x = mkS()
+    h = wS(?x)&
+    return <h
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, in a loop's body", "57:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "69:28: `x` is dropped before `h`, whose `drop` body could still read it through this view", "79:20: `x` is dropped before `h`, whose `drop` body could still read it through this view", "88:22: `x` is dropped before `h`, whose `drop` body could still read it through this view", "98:14: `x` is dropped before `h`, whose `drop` body could still read it through this view", "108:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "117:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "129:25: `x` is dropped before `h`, whose `drop` body could still read it through this view", "139:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "148:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "158:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "168:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 12
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      if i > 0
+        x = mkP()
+        k_x = |!h, ?x|
+          h.v = x
+        k_x()
+        continue
+      print("late", i)
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?f0))
+      if i > 0
+        x = mkP()
+        h = EP.one(h: HP(v: ?x))
+        continue
+      print("late", i)
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = Bx[HP](v: HP(v: ?f0))
+      if i > 0
+        x = mkP()
+        h.v = HP(v: ?x)
+        continue
+      print("late", i)
+
+  sub list_inner(k: Int)
+    for i in 0..3
+      h: List[HP] = List()
+      if i > 0
+        x = mkP()
+        !h.push(HP(v: ?x))
+        continue
+      print("late", i)
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      if i > 0
+        x = mkP()
+        h.v = ?x
+        continue
+      print("late", i)
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = wP(?f0)&
+      if i > 0
+        x = mkP()
+        h = wP(?x)&
+        continue
+      print("late", i)
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = HS(v: ?f0)
+      x = mkS()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = ES.one(h: HS(v: ?f0))
+      x = mkS()
+      h = ES.one(h: HS(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = Bx[HS](v: HS(v: ?f0))
+      x = mkS()
+      h.v = HS(v: ?x)
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub list_owner(k: Int)
+    for i in 0..3
+      h: List[HS] = List()
+      x = mkS()
+      !h.push(HS(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = HS(v: ?f0)
+      x = mkS()
+      h.v = ?x
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = wS(?f0)&
+      x = mkS()
+      h = wS(?x)&
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, in a loop, itself outside it", "59:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "67:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "75:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "82:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "90:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "98:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "105:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "115:25: `x` is dropped before `h`, whose `drop` body could still read it through this view", "123:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "130:19: `x` is dropped before `h`, whose `drop` body could still read it through this view", "138:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "146:12: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 12
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    for i in 0..3
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      print(i)
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    for i in 0..3
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      print(i)
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    for i in 0..3
+      x = mkP()
+      h.v = HP(v: ?x)
+      print(i)
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    for i in 0..3
+      x = mkP()
+      !h.push(HP(v: ?x))
+      print(i)
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    for i in 0..3
+      x = mkP()
+      h.v = ?x
+      print(i)
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    for i in 0..3
+      x = mkP()
+      h = wP(?x)&
+      print(i)
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    for i in 0..3
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      break if i == 1
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    for i in 0..3
+      h = ES.one(h: HS(v: ?x))
+      break if i == 1
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    for i in 0..3
+      h.v = HS(v: ?x)
+      break if i == 1
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    for i in 0..3
+      !h.push(HS(v: ?x))
+      break if i == 1
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    for i in 0..3
+      h.v = ?x
+      break if i == 1
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    for i in 0..3
+      h = wS(?x)&
+      break if i == 1
+
+  sub main()
+    print(1)
+
+fail "an older holder takes a view of an owner, or of an inner block's value, twice", "58:3: cannot reassign `x` while a read view of it is still in use", "65:3: cannot reassign `x` while a read view of it is still in use", "72:3: cannot reassign `x` while a read view of it is still in use", "78:3: cannot reassign `x` while a read view of it is still in use", "85:3: cannot reassign `x` while a read view of it is still in use", "92:3: cannot reassign `x` while a read view of it is still in use", "99:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "102:15: `y` is dropped before `h`, whose `drop` body could still read it through this view", "112:23: `y` is dropped before `h`, whose `drop` body could still read it through this view", "119:15: `x` is dropped before `h`, whose `drop` body could still read it through this view", "120:15: `y` is dropped before `h`, whose `drop` body could still read it through this view", "126:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "127:17: `y` is dropped before `h`, whose `drop` body could still read it through this view", "134:9: `x` is dropped before `h`, whose `drop` body could still read it through this view", "135:9: `y` is dropped before `h`, whose `drop` body could still read it through this view", "143:10: `y` is dropped before `h`, whose `drop` body could still read it through this view", errors: 16
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum EP
+    none_
+    one(h: HP)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wP(p: ?P) -> Int
+    defer
+      print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun wS(p: ?String) -> Int
+    defer
+      print("DEAD") if p.len < 10
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  sub closure_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    x = P(n: 8, m: 8)
+
+  sub enum_inner(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    x = P(n: 8, m: 8)
+
+  sub generic_inner(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    x = P(n: 8, m: 8)
+
+  sub list_inner(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    x = P(n: 8, m: 8)
+
+  sub obj_inner(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    x = P(n: 8, m: 8)
+
+  sub task_inner(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    x = P(n: 8, m: 8)
+
+  sub closure_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    k_y = |!h, ?y|
+      h.v = y
+    k_y()
+
+  sub enum_owner(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    h = ES.one(h: HS(v: ?x))
+    h = ES.one(h: HS(v: ?y))
+
+  sub generic_owner(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    h.v = HS(v: ?x)
+    h.v = HS(v: ?y)
+
+  sub list_owner(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    y = mkS()
+    !h.push(HS(v: ?x))
+    !h.push(HS(v: ?y))
+
+  sub obj_owner(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    h.v = ?x
+    h.v = ?y
+
+  sub task_owner(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    y = mkS()
+    h = wS(?x)&
+    h = wS(?y)&
+
+  sub main()
+    print(1)
+
+fail "an older holder views a younger name with nothing to drop, and what that views", "20:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "36:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "43:11: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", errors: 3
+  # `x` keeps its value until its block's drops have run, but the
+  # String it views does not (`bad`), nor does `x` outlast an inner
+  # block (`inner`), and deferred code reads no name declared after it
+  # (`later`); one it does not read is fine (`unread`).
+
+  obj P2
+    t: ?String
+
+  obj H
+    v: ?P2
+
+    drop(!@)
+      print("drop reads", @v.t)
+
+  sub bad()
+    s0 = String("one text")
+    x0 = P2(t: ?s0)
+    h = H(v: ?x0)
+    s = String("a younger text")
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub fine()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub inner(k: Int)
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    if k > 0
+      x = P2(t: ?s)
+      h.v = ?x
+
+  sub later()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = ?x0
+    defer
+      print(h.t)
+    x = P2(t: ?s)
+    h = ?x
+
+  sub unread()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    defer
+      print("nothing of h")
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub main()
+    bad()
+    fine()
+    inner(1)
+    later()
+    unread()
+
+test "a big plain value viewed by an older holder outlasts an early return", release: true, '''
+  drop reads 704
+  7031
+  late
+  drop reads 704
+'''
+  # Zig must keep `x` in its frame until the function ends: check a new
+  # Zig with it (docs/internals/process/gates.md, "Which gates, when").
+
+  use std.os
+
+  obj P
+    n: Int
+    m: Int
+    a0: Int
+    a1: Int
+    a2: Int
+    a3: Int
+    a4: Int
+    a5: Int
+    a6: Int
+    a7: Int
+    a8: Int
+    a9: Int
+    a10: Int
+    a11: Int
+    a12: Int
+    a13: Int
+    a14: Int
+    a15: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", look(@v, 3))
+
+  fun look(p: ?P, n: Int) -> Int
+    return p.n * 100 + p.m + p.a15 if n <= 0
+    (look(p, n - 1) + look(p, n - 2)) / 2
+
+  fun mkP() -> P
+    t = os.args().len
+    P(n: 6 + t, m: 3, a0: t, a1: t, a2: t, a3: t, a4: t, a5: t, a6: t, a7: t, a8: t, a9: t, a10: t, a11: t, a12: t, a13: t, a14: t, a15: t)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "a big plain value an errdefer gives an older holder outlasts the error", release: true, '''
+  drop reads 704
+  E.bad
+  7031
+  late
+  drop reads 704
+'''
+  # Zig must keep `x` in its frame until the function ends: check a new
+  # Zig with it (docs/internals/process/gates.md, "Which gates, when").
+
+  use std.os
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+    a0: Int
+    a1: Int
+    a2: Int
+    a3: Int
+    a4: Int
+    a5: Int
+    a6: Int
+    a7: Int
+    a8: Int
+    a9: Int
+    a10: Int
+    a11: Int
+    a12: Int
+    a13: Int
+    a14: Int
+    a15: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", look(@v, 3))
+
+  fun look(p: ?P, n: Int) -> Int
+    return p.n * 100 + p.m + p.a15 if n <= 0
+    (look(p, n - 1) + look(p, n - 2)) / 2
+
+  fun mkP() -> P
+    t = os.args().len
+    P(n: 6 + t, m: 3, a0: t, a1: t, a2: t, a3: t, a4: t, a5: t, a6: t, a7: t, a8: t, a9: t, a10: t, a11: t, a12: t, a13: t, a14: t, a15: t)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    errdefer
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "a big plain value viewed by an older holder outlasts its turn of a loop", release: true, '''
+  drop reads 704
+  drop reads 704
+  drop reads 704
+  drop reads 704
+  7031
+  drop reads 704
+  drop reads 704
+  drop reads 704
+  drop reads 704
+'''
+  # Zig must keep `x` in its frame until the function ends: check a new
+  # Zig with it (docs/internals/process/gates.md, "Which gates, when").
+
+  use std.os
+
+  obj P
+    n: Int
+    m: Int
+    a0: Int
+    a1: Int
+    a2: Int
+    a3: Int
+    a4: Int
+    a5: Int
+    a6: Int
+    a7: Int
+    a8: Int
+    a9: Int
+    a10: Int
+    a11: Int
+    a12: Int
+    a13: Int
+    a14: Int
+    a15: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", look(@v, 3))
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun look(p: ?P, n: Int) -> Int
+    return p.n * 100 + p.m + p.a15 if n <= 0
+    (look(p, n - 1) + look(p, n - 2)) / 2
+
+  fun mkP() -> P
+    t = os.args().len
+    P(n: 6 + t, m: 3, a0: t, a1: t, a2: t, a3: t, a4: t, a5: t, a6: t, a7: t, a8: t, a9: t, a10: t, a11: t, a12: t, a13: t, a14: t, a15: t)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?f0))
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
