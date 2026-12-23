@@ -165,7 +165,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
             if (std.mem.eql(u8, w.field.name, m.name)) break true;
         } else false;
         if (!declared and !try anotherApiDeclares(ctx, conf, m.name)) try ctx.err(m.decl_pos, "`add {s}: {s}` declares `{s}`, which `{s}` does not: an addition's methods are its API's", .{ tname, api_name, m.name, api_name });
-        if (declared) try checkPassedBy(ctx, conf, m, m.decl_pos, "declares");
+        if (declared) try checkPassedBy(ctx, conf, m, m.decl_pos, .declared);
     };
     var members: std.ArrayList(sema.WitnessMember) = .empty;
     defer ctx.conformances.items[index].members = members.items;
@@ -177,11 +177,9 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         if (!first) continue;
         const have = findMethod(provider, w.field.name) orelse {
             if (w.field.is_default) {
-                if (conf.kind == .add) {
-                    var given = w.field;
-                    if (w.home != @as(*const SemContext, ctx)) given.ty = try sema.importType(ctx, w.home, given.ty, w.api.module_id);
-                    try checkPassedBy(ctx, conf, given, conf.pos, "adopts the default");
-                }
+                var given = w.field;
+                if (w.home != @as(*const SemContext, ctx)) given.ty = try sema.importType(ctx, w.home, given.ty, w.api.module_id);
+                try checkPassedBy(ctx, conf, given, conf.pos, .{ .default = w.api });
                 try members.append(a, .{ .name = w.field.name, .from = .{ .default = w.api } });
                 // Two defaults for one name, until the type writes it: from
                 // the APIs this one builds on, or another API the type
@@ -227,11 +225,12 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
     }
 }
 
-/// An addition's method `m` with the very signature a built-in API fixes
-/// under its name, `eq`, `order`, `hash_into`, or `print`: `==`, `<`,
-/// hashing, or `print` would pass it by, and none is a call to report, so
-/// the addition is.
-fn checkPassedBy(ctx: *SemContext, conf: sema.Conformance, m: Field, pos: u32, how: []const u8) Error!void {
+/// A method `m` that an addition declares, or that a type takes as an
+/// API's default, by an addition or its header, with the very signature a
+/// built-in API fixes under its name, `eq`, `order`, `hash_into`, or
+/// `print`: `==`, `<`, hashing, or `print` would pass it by, and none is
+/// a call to report, so the addition or the header is.
+fn checkPassedBy(ctx: *SemContext, conf: sema.Conformance, m: Field, pos: u32, how: union(enum) { declared, default: sema.ApiRef }) Error!void {
     for ([_]sema.Api{ .Eq, .Hash, .Ord, .Print }) |api| {
         if (!std.mem.eql(u8, sema.apiMethodName(api).?, m.name)) continue;
         if ((try GenericCheck.apiMethodMismatch(ctx, api, m)) != null) return;
@@ -242,7 +241,15 @@ fn checkPassedBy(ctx: *SemContext, conf: sema.Conformance, m: Field, pos: u32, h
             .Print => "`print`",
             else => unreachable,
         };
-        return ctx.err(pos, "`add {s}: {s}` {s} `{s}` with the signature `{s}` fixes, and {s} would pass it by: rename it", .{ try sema.formatType(ctx, conf.ty), try sema.apiName(ctx, conf.api), how, m.name, @tagName(api), by });
+        if (conf.kind == .add) return ctx.err(pos, "`add {s}: {s}` {s} `{s}` with the signature `{s}` fixes, and {s} would pass it by: rename it", .{ try sema.formatType(ctx, conf.ty), try sema.apiName(ctx, conf.api), if (how == .declared) "declares" else "adopts the default", m.name, @tagName(api), by });
+        const sym = ctx.symbols.items[sema.nominalDecl(ctx, conf.ty).?.sym];
+        const a = ctx.arena.allocator();
+        const params: []const u8 = if (sym.kind == .generic_type) try a.print("[{s}]", .{tparamNames(ctx, sym)}) else "";
+        const is_enum = for (sym.fields orelse &.{}) |f| {
+            if (f.is_variant) break true;
+        } else false;
+        const fix = if (sym.apis.contains(api)) try a.print("declare `{s}` in `{s}`", .{ m.name, sym.name }) else try a.print("name `{s}` on the header, `{s} {s}{s}: {s}`, and declare `{s}` in `{s}`", .{ @tagName(api), if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api), m.name, sym.name });
+        return ctx.err(pos, "`{s}` takes `{s}`'s default `{s}`, with the signature `{s}` fixes, and {s} would pass it by: {s}", .{ sym.name, try sema.apiName(ctx, how.default), m.name, @tagName(api), by, fix });
     }
 }
 
