@@ -326,3 +326,144 @@ warn "an Int element named as an index warns where it indexes another List", "3:
   b = [10, 20]
   for x, i in a
     print(x + b[i])
+
+fail "for without a variable", "10:5: a `for` names its variable: write `for _ in xs`, or `for x in xs` to use each element; only a range written there, as in `for 0..8`, needs none", "12:6: a `for` names its variable: write `for _ in ?xs`, or `for x in ?xs` to use each element", "14:6: a `for` names its variable: write `for _ in !c`, or `for x in !c`", "16:5: a `for` names its variable: write `for _ in mk()`; only a range", "18:5: a `for` names its variable: write `for _ in xs[0..1]`; only a range", "20:5: a `for` names its variable: write `for _ in (0..8).reverse()`; only a range", "22:6: a `for` names its variable: write `for _ in (xs)`", "24:9: a `for` names its variable: write `for _ in xs`", "25:7: a `for` names its variable: write `for _ in x`, or `for e in x`", "28:5: a `for` names its variable: write `for _ in mk().map(|d| ...`; only a range", "33:12: a `for` names its variable: write `for _ in xs`", "36:6: a `for` names its variable: write `for _ in <v`, or `for x in <v`", errors: 12
+  # Each loop is one error, and its body is checked as that of `for _ in`:
+  # nested, labeled, over a header of two lines, and in a match's arm.
+  fun mk() -> List[Int]
+    List([1, 2])
+
+  xs = [1, 2]
+  x = [3]
+  c = String("a b").split(" ")
+  v = mk()
+  for xs
+    print("a")
+  for ?xs
+    print("a")
+  for !c
+    print("a")
+  for mk()
+    print("a")
+  for xs[0..1]
+    print("a")
+  for (0..8).reverse()
+    print("a")
+  for (xs)
+    print("a")
+  $o: for xs
+    for x
+      break $o
+      print("never")
+  for mk().map(|d|
+    d + 1
+  )
+    print("a")
+  match x[0]
+    3 => for xs
+      print("a")
+    _ => print("b")
+  for <v
+    print("a")
+
+fail "for without a variable where its body has an error", "5:5: a `for` names its variable: write `for _ in xs`", "6:5: use of unbound name `nope`", "7:7: use of unbound name `missing`", errors: 3
+  # The body's own errors are reported too, and a source's own error
+  # stands for the loop's.
+  xs = [1]
+  n = 0
+  for xs
+    nope()
+  for missing
+    n += 1
+  print(n)
+
+fail "for without a variable over an iterator a name holds", "12:5: a `for` names its variable: write `for _ in !c`, or `for x in !c` to use each element", "14:6: a `for` names its variable: write `for _ in !c`, or `for x in !c`", errors: 2
+  # The loop to write advances it, so its `!` is in the error.
+  obj Count
+    hi: Int
+
+    fun next(!@) -> Int?
+      return none if @hi <= 0
+      @hi -= 1
+      @hi
+
+  c = Count(hi: 2)
+  print(c.hi)
+  for c
+    print("a")
+  for ?c
+    print("a")
+
+fail "for over a name that would hold a range", "`a..b` can only be used as a `for` loop source", errors: 1
+  # No name holds a range, so a `for` with no variable always shows its
+  # bounds.
+  r = 0..8
+  for r
+    print("a")
+
+fail "for without a variable in a generic", "4:7: a `for` names its variable: write `for _ in v`", "13:9: a `for` names its variable: write `for _ in @it`; only a range", errors: 2
+  # Once, whatever the instances.
+  fun size[T](v: ?List[T]) -> Int
+    n = 0
+    for v
+      n += 1
+    n
+
+  obj Bag[T]
+    it: List[T]
+
+    fun size(?@) -> Int
+      n = 0
+      for @it
+        n += 1
+      n
+
+  print(size(?List([1, 2])), size(?List(["a"])))
+  print(Bag(it: List([1])).size(), Bag(it: List(["a"])).size())
+
+test "for over a range written there needs no variable", '''
+  exclusive 2
+  inclusive 3
+  bounds 2
+  parentheses 2
+  twice 3
+  empty 0
+  label 1
+'''
+  # `for 0..2` repeats its body. The parentheses around a range are the
+  # range's, as in `for x in (0..2)`.
+  obj Span
+    lo: Int
+
+  a = Span(lo: 1)
+  xs = [1, 2, 3]
+  n = 0
+  for 0..2
+    n += 1
+  print("exclusive", n)
+  n = 0
+  for 0..=2
+    n += 1
+  print("inclusive", n)
+  n = 0
+  for a.lo..xs.len
+    n += 1
+  print("bounds", n)
+  n = 0
+  for (0..2)
+    n += 1
+  print("parentheses", n)
+  n = 0
+  for ((0..=2))
+    n += 1
+  print("twice", n)
+  n = 0
+  for 2..2
+    n += 1
+  print("empty", n)
+  n = 0
+  $o: for 0..3
+    for 0..3
+      n += 1
+      break $o
+  print("label", n)

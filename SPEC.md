@@ -7432,10 +7432,12 @@ sub main()
 6
 ```
 
-`for source`, with no variable, is `for _ in source` and nothing else:
-the same sources, sigils, checks and lowering, with no binding. The
-parser takes `for NAME in` and `for NAME, NAME in` as the binding form
-and anything else as the bare one. `it` is not special.
+`for 0..8` repeats its body 8 times: a range written there needs no
+variable, in parentheses too. Any other loop names its variable, or
+writes `_`: `for _ in xs` runs the body once per item and binds nothing,
+with the sources, sigils, and checks of `for x in xs`. `for xs`,
+`for !it`, and `for (0..8).reverse()` are errors, whose fix writes the
+`_ in`. `it` is not special.
 
 ```rig
 sub find(xs: ?[4]Int, target: Int)

@@ -630,6 +630,52 @@ fn reversedBound(self: *Checker, range: Sexp) Error!bool {
     return true;
 }
 
+/// `for xs`, a loop with no variable over anything but a range written
+/// there (`for 0..8`, which repeats its body): reported, and true, with
+/// `for _ in xs`, which means the same, as the fix; a source with an
+/// error of its own is reported for that. The variable the parser put
+/// there is the discard name at the `for` keyword
+/// (`rig.Parser.bareFor`).
+fn unnamedLoop(self: *Checker, node: Sexp) Error!bool {
+    const binding = ir.For.@"var"(node);
+    const source = ir.For.source(node);
+    const mode = ir.For.mode(node).tag;
+    if (source.isKind(.@"..") or binding != .src or !std.mem.eql(u8, self.text(binding), "_")) return false;
+    const text = self.ctx.source;
+    const start = self.ctx.span(node).start;
+    if (self.startOf(binding) != start or !std.mem.startsWith(u8, text[start..], "for")) return false;
+    const ty = try synthQuiet(self, source);
+    if (self.isPoison(ty)) {
+        const errors = self.ctx.diagnostics.items.len;
+        const chains = self.chains.items.len;
+        const saved = self.expect.chain_for;
+        self.expect.chain_for = node;
+        defer self.expect.chain_for = saved;
+        _ = if (rig.isRangeIndex(source)) try ViewCheck.viewSlice(self, source, if (mode == .write) .write else .read) else try PatternCheck.synthExpr(self, source);
+        // A chain found is not rewritten: its loop is an error.
+        self.chains.shrinkRetainingCapacity(chains);
+        if (self.ctx.diagnostics.items.len > errors or source == .src) return true;
+    }
+    // An iterator a name holds is advanced through a `!`.
+    const advanced = !self.isPoison(ty) and (mode == .iter or mode == .read) and try iteratorShape(self, ty) == .iterator and ViewCheck.hands(self, source).kind == .place;
+    // The source as written, with its sigil and its parentheses.
+    var at = start + 3;
+    while (at < text.len and (text[at] == ' ' or text[at] == '\t')) at += 1;
+    var end = @max(at, self.ctx.span(source).end);
+    var open = std.mem.count(u8, text[at..end], "(") -| std.mem.count(u8, text[at..end], ")");
+    while (open > 0 and end < text.len and (text[end] == ')' or text[end] == ' ')) : (end += 1) {
+        if (text[end] == ')') open -= 1;
+    }
+    const a = self.ctx.arena.allocator();
+    const written = text[at..end];
+    const shown = if (advanced) try a.print("!{s}", .{std.mem.trimStart(u8, written, "?")}) else if (std.mem.indexOfScalar(u8, written, '\n')) |line| try a.print("{s} ...", .{std.mem.trimEnd(u8, written[0..line], " \t\r")}) else written;
+    // A name alone may be a loop whose variable was forgotten.
+    const named = if (source == .src and self.ctx.symbolOf(source) != null) try a.print(", or `for {s} in {s}` to use each element", .{ if (std.mem.eql(u8, self.text(source), "x")) "e" else "x", shown }) else "";
+    const edits = [1]diag.Edit{.{ .start = at, .end = at, .text = "_ in " }};
+    try self.ctx.errAtEdits(source, comptime fixits.byId("loop.unnamed"), edits[0..@intFromBool(!advanced)], "a `for` names its variable: write `for _ in {s}`{s}; only a range written there, as in `for 0..8`, needs none", .{ shown, named });
+    return true;
+}
+
 pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var frame: Checker.LoopFrame = undefined;
     try enterLoop(self, &frame, node);
@@ -651,7 +697,9 @@ pub fn checkFor(self: *Checker, node: Sexp) Error!void {
     var elem_poisoned = false;
     // A loop over an iterator, checked as the `while` it means.
     var rewrite: ?struct { how: rig.IterSource, mark: sema.Mark } = null;
-    if (source.isKind(.@"..")) {
+    if (try unnamedLoop(self, node)) {
+        // The body is checked as that of `for _ in`.
+    } else if (source.isKind(.@"..")) {
         if (try reversedBound(self, source)) {
             elem_ty = self.t().invalid_id;
             elem_poisoned = true;
@@ -1146,10 +1194,7 @@ pub fn iterLoop(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: 
     }
     const shown = CallCheck.sourceText(self, source);
     const name = self.text(ir.For.@"var"(node));
-    // A bare `for xs` hints in its own form: `for !it`, not `for _ in !it`.
-    const head = if (self.startOf(ir.For.@"var"(node)) == self.startOf(node))
-        "for "
-    else if (ir.For.index(node) != .nil)
+    const head = if (ir.For.index(node) != .nil)
         try self.ctx.arena.allocator().print("for {s}, {s} in ", .{ self.text(ir.For.index(node)), name })
     else
         try self.ctx.arena.allocator().print("for {s} in ", .{name});
