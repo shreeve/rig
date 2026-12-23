@@ -69,7 +69,7 @@ added here goes into `tools/release/gates` too
 (`test/cli/release_gates.sh` compares them).
 
 On the Mac the core and `all` queue `oracle.trig` (the oracle over
-Trig, 48G) only with `TRIG` set; without it the run prints `oracle.trig:
+Trig, 8G) only with `TRIG` set; without it the run prints `oracle.trig:
 not run here`. A release or merge gate taken from a Mac core alone is
 then not complete: burst's `oracle` area must pass too.
 
