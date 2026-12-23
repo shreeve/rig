@@ -1760,7 +1760,7 @@ fn resolveAssocBounds(ctx: *SemContext) Error!void {
         const api = switch (try sema.assocApiOf(ctx, d.param, name)) {
             .one => |api| api,
             .ambiguous => {
-                try ctx.errAt(d.node, "`{s}.{s}` could name the associated type of two APIs among the bounds of `{s}`", .{ owner, name, owner });
+                try sema.reportTwoAssoc(ctx, d.node, owner, d.param, name);
                 continue;
             },
             .none => {
@@ -5191,7 +5191,7 @@ pub const TypeResolver = struct {
         const bsym = self.ctx.symbols.items[base];
         switch (try sema.assocApiOf(self.ctx, base, name)) {
             .one => |api| return try self.ctx.intern(.{ .type_var = self.ctx.ref(try sema.assocParam(self.ctx, base, api, name)) }),
-            .ambiguous => try self.ctx.errAt(sexp, "`{s}.{s}` could name the associated type of two APIs among the bounds of `{s}`, `{s}`", .{ oname, name, oname, try sema.formatBounds(self.ctx, self.ctx.arena.allocator(), bsym, null) }),
+            .ambiguous => try sema.reportTwoAssoc(self.ctx, sexp, oname, base, name),
             .none => if (sema.hasBounds(bsym))
                 try self.ctx.errAt(sexp, "`{s}` has no associated type `{s}`: its bounds, `{s}`, declare none; `Iter` gives `Item`, and an API gives what it declares with `type {s}`", .{ oname, name, try sema.formatBounds(self.ctx, self.ctx.arena.allocator(), bsym, null), name })
             else

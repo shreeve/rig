@@ -4085,6 +4085,1245 @@ test "apis own associated type across modules", "4 2\n7"
       c = Count(n: 0, hi: 7)
       top(!c) ?? -1
 
+# ---- one name of two APIs ----
+
+test "apis one name an API built on two that each declare it", "1 a true false true\n3 7 z"
+  # Each `Item` is the one its own API declares, in that API's defaults, in
+  # a body bounded by it, and in a type that names it.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun twice(?@) -> Bool
+      a: Item = @make()
+      _ = ?a
+      $plain(Item)
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+    fun other(?@) -> Bool
+      a: Item = @give()
+      _ = ?a
+      $plain(Item)
+
+  api Mb: Mk + Mj
+    fun more(?@) -> Int
+
+    fun all(?@) -> Bool
+      @twice() and not @other()
+
+  obj X: Mb
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun give(?@) -> String
+      String("a")
+
+    fun more(?@) -> Int
+      3
+
+  obj Pair[A: Mk, B: Mj]
+    a: A.Item
+    b: B.Item
+
+  fun g[N: Mk](n: ?N) -> N.Item from n
+    n.make()
+
+  fun h[N: Mj](n: ?N) -> N.Item from n
+    n.give()
+
+  fun pair[M: Mb](m: ?M, p: ?Pair[M, M]) -> Int
+    _ = g(?m)
+    _ = h(?m)
+    _ = ?p.a
+    _ = ?p.b
+    m.more()
+
+  sub main()
+    x = X(n: 1)
+    print(g(?x), h(?x), x.twice(), x.other(), x.all())
+    p = Pair[X, X](a: 7, b: String("z"))
+    print(pair(?x, ?p), p.a, p.b)
+
+test "apis one name an API built on two, in the other order", "1 a true false true\n3 7 z"
+  # The order an API names those it builds on changes nothing.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun twice(?@) -> Bool
+      a: Item = @make()
+      _ = ?a
+      $plain(Item)
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+    fun other(?@) -> Bool
+      a: Item = @give()
+      _ = ?a
+      $plain(Item)
+
+  api Mb: Mj + Mk
+    fun more(?@) -> Int
+
+    fun all(?@) -> Bool
+      @twice() and not @other()
+
+  obj X: Mb
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun give(?@) -> String
+      String("a")
+
+    fun more(?@) -> Int
+      3
+
+  obj Pair[A: Mk, B: Mj]
+    a: A.Item
+    b: B.Item
+
+  fun g[N: Mk](n: ?N) -> N.Item from n
+    n.make()
+
+  fun h[N: Mj](n: ?N) -> N.Item from n
+    n.give()
+
+  fun pair[M: Mb](m: ?M, p: ?Pair[M, M]) -> Int
+    _ = g(?m)
+    _ = h(?m)
+    _ = ?p.a
+    _ = ?p.b
+    m.more()
+
+  sub main()
+    x = X(n: 1)
+    print(g(?x), h(?x), x.twice(), x.other(), x.all())
+    p = Pair[X, X](a: 7, b: String("z"))
+    print(pair(?x, ?p), p.a, p.b)
+
+test "apis one name two APIs of one name, in two modules", "1 a 3 true\n2 y"
+  # Two APIs named `Mk`, each with an `Item`, and an API over them here and
+  # over two others there.
+
+  use lib
+
+  api Mk
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Mb: Mk + lib.Mk
+    fun more(?@) -> Int
+
+  obj X: Mb
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun give(?@) -> String
+      String("a")
+
+    fun more(?@) -> Int
+      3
+
+  fun h[N: Mk](n: ?N) -> N.Item from n
+    n.give()
+
+  fun both[M: Mb](m: ?M) -> Int
+    _ = h(?m)
+    _ = lib.made(?m)
+    m.more()
+
+  sub main()
+    x = X(n: 1)
+    print(lib.made(?x), h(?x), both(?x), lib.kept(?x))
+    y = lib.Y(n: 2)
+    print(lib.made(?y), lib.given(?y))
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub api Mj
+      type Item
+
+      fun give(?@) -> Item from @
+
+    pub api Mb: Mj + Mk
+      fun less(?@) -> Int
+
+    pub obj Y: Mb
+      pub n: Int
+
+      pub fun make(?@) -> Int
+        @n
+
+      pub fun give(?@) -> String
+        String("y")
+
+      pub fun less(?@) -> Int
+        0
+
+    pub fun made[N: Mk](n: ?N) -> N.Item from n
+      n.make()
+
+    pub fun given[N: Mj](n: ?N) -> N.Item from n
+      n.give()
+
+    pub fun kept[N: Mk](n: ?N) -> Bool
+      a: N.Item = n.make()
+      _ = ?a
+      $plain(N.Item)
+
+test "apis one name an API and an iterator", "a 8 1 6"
+  # An iterator's `Item` beside one of an API's own.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mb: Iter + Mk
+    fun more(?@) -> Int
+
+  obj X: Mb
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+    fun make(?@) -> String
+      String("a")
+
+    fun more(?@) -> Int
+      1
+
+  fun g[N: Mk](n: ?N) -> N.Item from n
+    n.make()
+
+  fun first[I: Iter](it: !I) -> I.Item?
+    !it.next()
+
+  fun both[M: Mb](m: !M) -> Int
+    _ = g(?m)
+    _ = first(!m)
+    m.more()
+
+  sub main()
+    x = X(n: 9)
+    print(g(?x), first(!x) ?? -1, both(!x), first(!x) ?? -1)
+
+test "apis one name one declaration by two paths", "1 1 1"
+  # An API that two others build on declares its `Item` once, so the
+  # bounds that reach it by both give one `M.Item`.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api D: B + C
+    fun d(?@) -> Int
+
+  obj X: D
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+  fun two[M: B + C](m: ?M) -> M.Item from m
+    m.make()
+
+  fun one[M: D](m: ?M) -> M.Item from m
+    m.make()
+
+  fun again[M: A + C + B](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    x = X(n: 1)
+    print(two(?x), one(?x), again(?x))
+
+test "apis one name one declaration three levels deep", "1 1 1 1 9"
+  # Paths of three lengths to one declaration, a direct one among them, and
+  # its default by each.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun shown(?@) -> Int
+      a: Item = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api D: C
+    fun d(?@) -> Int
+
+  api E: D + B
+    fun e(?@) -> Int
+
+  obj X: E
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+    fun e(?@) -> Int
+      5
+
+  fun f1[M: E](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f2[M: A + E](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f3[M: E + B + A](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f4[M: B + D](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  sub main()
+    x = X(n: 1)
+    print(f1(?x), f2(?x), f3(?x), f4(?x), x.shown())
+
+test "apis one name one declaration, a path of its own among them", "1 1 7 7 7 9 9"
+  # The API itself among the bounds, beside one that builds on it.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun shown(?@) -> Int
+      a: Item = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  obj X: A + B
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+  obj Y: C + B
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+  fun f1[M: A + B](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f2[M: B + A](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f3[M: B + C](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  sub main()
+    x = X(n: 1)
+    y = Y(n: 7)
+    print(f1(?x), f2(?x), f1(?y), f2(?y), f3(?y), x.shown(), y.shown())
+
+test "apis one name one declaration by paths of two modules", "1 1 1 1 9"
+  # The declaration and one path are of another module.
+
+  use lib
+
+  api C: lib.A
+    fun c(?@) -> Int
+
+  api D: C + lib.B
+    fun d(?@) -> Int
+
+  obj X: D
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+  fun f1[M: D](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f2[M: lib.B + C](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  fun f3[M: C + lib.A + lib.B](m: ?M) -> M.Item from m
+    _ = m.shown()
+    m.make()
+
+  sub main()
+    x = X(n: 1)
+    print(f1(?x), f2(?x), f3(?x), lib.f(?x), x.shown())
+
+  file "lib.rig"
+    pub api A
+      type Item
+
+      fun make(?@) -> Item from @
+
+      fun shown(?@) -> Int
+        a: Item = @make()
+        _ = ?a
+        9
+
+    pub api B: A
+      fun b(?@) -> Int
+
+    pub fun f[M: B](m: ?M) -> M.Item from m
+      m.make()
+
+test "apis one name an iterator by two paths", "8 7 6"
+  # `Iter` is the API that both build on.
+
+  api B: Iter
+    fun b(?@) -> Int
+
+  api C: Iter
+    fun c(?@) -> Int
+
+  api D: B + C
+    fun d(?@) -> Int
+
+  obj X: D
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 0
+      @n -= 1
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+  fun f1[M: D](m: !M) -> M.Item?
+    !m.next()
+
+  fun f2[M: B + C](m: !M) -> M.Item?
+    !m.next()
+
+  fun f3[M: Iter + C + B](m: !M) -> M.Item?
+    !m.next()
+
+  sub main()
+    x = X(n: 9)
+    print(f1(!x) ?? -1, f2(!x) ?? -1, f3(!x) ?? -1)
+
+test "apis one name one method by two paths", "1 9 1\n1 9 1\n6 9 6"
+  # A method, and a default, that two paths reach is one: through an API
+  # object, through bounds, and by an addition.
+
+  api A
+    fun make(?@) -> Int
+
+    fun shown(?@) -> Int
+      a: Int = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api D: B + C
+    fun d(?@) -> Int
+
+  obj X: D
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+  add Int: D
+    fun make(?@) -> Int
+      @
+
+    fun b(?@) -> Int
+      2
+
+    fun c(?@) -> Int
+      3
+
+    fun d(?@) -> Int
+      4
+
+  sub f[M: B + C](m: ?M)
+    print(m.make(), m.shown(), A.make(m))
+
+  sub main()
+    x = X(n: 1)
+    v: ?{D} = ?x
+    print(v.make(), v.shown(), A.make(v))
+    f(?x)
+    n = 6
+    f(?n)
+
+test "apis one name a method two APIs require", "4 4 5 x 1\n4 4 5 6 x 1\n5 5"
+  # One method of the type meets both, and a call names the API, through a
+  # bound and through an API object, whose table has an entry for each.
+
+  api A
+    fun area(?@) -> Int
+
+    fun at(?@, i: Int) -> Int!
+
+  api B
+    fun area(?@) -> Int
+
+    fun at(?@, i: Int) -> Int!
+
+    fun name(?@) -> String
+
+  api C: A + B
+    fun more(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      @n
+
+    fun at(?@, i: Int) -> Int!
+      @n + i
+
+    fun name(?@) -> String
+      String("x")
+
+    fun more(?@) -> Int
+      1
+
+  sub f[M: C](m: ?M)
+    print(A.area(m), B.area(m), A.at(m, 1) catch 0, m.name(), m.more())
+
+  sub g(v: ?{C})
+    print(A.area(v), B.area(v), A.at(v, 1) catch 0, B.at(v, 2) catch 0, v.name(), v.more())
+
+  sub main()
+    x = X(n: 4)
+    f(?x)
+    g(?x)
+    b: ^{C} = ^X(n: 5)
+    print(A.area(b), B.area(b))
+
+test "apis one name a method two APIs require, in the other order", "4 4 5 x 1\n4 4 5 6 x 1\n5 5"
+  # The order an API names those it builds on changes nothing.
+
+  api A
+    fun area(?@) -> Int
+
+    fun at(?@, i: Int) -> Int!
+
+  api B
+    fun area(?@) -> Int
+
+    fun at(?@, i: Int) -> Int!
+
+    fun name(?@) -> String
+
+  api C: B + A
+    fun more(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      @n
+
+    fun at(?@, i: Int) -> Int!
+      @n + i
+
+    fun name(?@) -> String
+      String("x")
+
+    fun more(?@) -> Int
+      1
+
+  sub f[M: C](m: ?M)
+    print(A.area(m), B.area(m), A.at(m, 1) catch 0, m.name(), m.more())
+
+  sub g(v: ?{C})
+    print(A.area(v), B.area(v), A.at(v, 1) catch 0, B.at(v, 2) catch 0, v.name(), v.more())
+
+  sub main()
+    x = X(n: 4)
+    f(?x)
+    g(?x)
+    b: ^{C} = ^X(n: 5)
+    print(A.area(b), B.area(b))
+
+test "apis one name a method two APIs of one name require", "4 4 1"
+  # Two APIs named `A`, of two modules, in one table.
+
+  use lib
+
+  api A
+    fun area(?@) -> Int
+
+  api C: lib.A + A
+    fun more(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      @n
+
+    fun more(?@) -> Int
+      1
+
+  sub main()
+    x = X(n: 4)
+    v: ?{C} = ?x
+    print(lib.A.area(v), A.area(v), v.more())
+
+  file "lib.rig"
+    pub api A
+      fun area(?@) -> Int
+
+fail "apis one name ambiguous", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # The error names both, with a note at each declaration.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  fun f[M: Mk + Mj](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous, in the other order", errors: 1, "`M.Item` could be the `Item` of `Mj` or of `Mk`: the bounds of `M`, `Mj + Mk`, give it both; name it in a generic bounded by one of them, `[N: Mj]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # Neither order picks one.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  fun f[M: Mj + Mk](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous under one API", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mb`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # The two APIs that declare it are named, not the ones they are reached by.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  api Mb: Mk + Ml
+    fun much(?@) -> Int
+
+  fun f[M: Mb](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous of three", errors: 1, "`M.Item` could be the `Item` of `Mk`, of `Mj`, or of `Iter`: the bounds of `M`, `Mk + Ml + Iter`, give it each; name it", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # `Iter` has no declaration to note.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  fun f[M: Iter + Mk + Ml](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous in a bound", errors: 1, "`M.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `M`, `Mk + Mj`, give it both; name it in a generic bounded by one of them, `[N: Mk]` with `N.Item`", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # A bound on it is as ambiguous as a use.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  sub f[M: Mk + Mj, M.Item: Copy](m: ?M)
+    _ = m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous in an API", errors: 1, "`Self.Item` could be the `Item` of `Mk` or of `Mj`: the bounds of `Self`, `Mb`, give it both", "note: `Mk` declares `type Item` here", "note: `Mj` declares `type Item` here"
+  # An API over both names neither.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  api Mb: Mk + Mj
+    fun much(?@) -> Self.Item from @
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous, one of the two by two paths", errors: 1, "`M.Item` could be the `Item` of `A` or of `E`: the bounds of `M`, `B + C + E`, give it both; name it in a generic bounded by one of them, `[N: A]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+  # One declaration reached twice, and another: two, and the error names
+  # those.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun shown(?@) -> Int
+      a: Item = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api E
+    type Item
+
+    fun other(?@) -> Item from @
+
+  api F: B + E + C
+    fun f(?@) -> Int
+
+  fun f[M: B + C + E](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous, one of the two by two paths, in another order", errors: 1, "`M.Item` could be the `Item` of `E` or of `A`: the bounds of `M`, `E + C + B`, give it both; name it in a generic bounded by one of them, `[N: E]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+  # One declaration reached twice, and another: two, and the error names
+  # those.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun shown(?@) -> Int
+      a: Item = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api E
+    type Item
+
+    fun other(?@) -> Item from @
+
+  api F: B + E + C
+    fun f(?@) -> Int
+
+  fun f[M: E + C + B](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous, one of the two by two paths, under one API", errors: 1, "`M.Item` could be the `Item` of `A` or of `E`: the bounds of `M`, `F`, give it both; name it in a generic bounded by one of them, `[N: A]` with `N.Item`", "note: `A` declares `type Item` here", "note: `E` declares `type Item` here"
+  # One declaration reached twice, and another: two, and the error names
+  # those.
+
+  api A
+    type Item
+
+    fun make(?@) -> Item from @
+
+    fun shown(?@) -> Int
+      a: Item = @make()
+      _ = ?a
+      9
+
+  api B: A
+    fun b(?@) -> Int
+
+  api C: A
+    fun c(?@) -> Int
+
+  api E
+    type Item
+
+    fun other(?@) -> Item from @
+
+  api F: B + E + C
+    fun f(?@) -> Int
+
+  fun f[M: F](m: ?M) -> M.Item from m
+    m.make()
+
+  sub main()
+    print(1)
+
+fail "apis one name declared again", errors: 1, "`Mb` builds on `Mj`, which declares `type Item`: an API takes the associated types of those it builds on as they are, and declares none of them again", "note: `Mj` declares `type Item` here"
+  # `M.Item` would be two of every `M` it bounds.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  api Mb: Ml
+    type Item
+
+    fun much(?@) -> Item from @
+
+  sub main()
+    print(1)
+
+fail "apis one name declared again beside an iterator", errors: 1, "`Mb` builds on `Iter`, which gives `Item`: an API takes the associated types of those it builds on as they are, and declares none of them again"
+  # `Iter` gives `Item` as an API of its own would.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api Ml: Mj
+    fun more(?@) -> Int
+
+  api Mb: Iter
+    type Item
+
+    fun much(?@) -> Item from @
+
+  sub main()
+    print(1)
+
+fail "apis one name ambiguous and declared again, of another module", errors: 2, "`M.Item` could be the `Item` of `Mk` or of `lib.Mk`", "`Mb` builds on `lib.Mk`, which declares `type Item`", "lib.rig:2:8: note: `lib.Mk` declares `type Item` here"
+  # The note stands in the module of the declaration.
+
+  use lib
+
+  api Mk
+    type Item
+
+    fun give(?@) -> Item from @
+
+  fun f[M: Mk + lib.Mk](m: ?M) -> M.Item from m
+    m.give()
+
+  api Mb: lib.Mk
+    type Item
+
+    fun much(?@) -> Item from @
+
+  sub main()
+    print(1)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+fail "apis one name a default of another API, `A + B` under an API", errors: 2, "`X` provides `C` but has no method `area`; declare `fun area(?@) -> Int` in `X`", "`X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`"
+  # What `A` requires, `B`'s default does not give, in either order.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  api C: A + B
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
+fail "apis one name a default of another API, `A + B` on the type", errors: 2, "`X` provides `A` but has no method `area`; declare `fun area(?@) -> Int` in `X`", "`X` provides `A` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`"
+  # What `A` requires, `B`'s default does not give, in either order.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  obj X: A + B
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
+test "apis one name a default the type writes over, `A + B`", "6 6 6 true 6 6"
+  # The type writes the method, which meets both.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  api C: A + B
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      6
+
+    fun same(?@, o: ?Self) -> Bool
+      @n == o.n
+
+    fun size(?@) -> Int
+      @n
+
+  fun both[M: C](m: ?M) -> Bool
+    A.area(m) == B.area(m) and A.same(m, m) and B.same(m, m)
+
+  sub main()
+    x = X(n: 1)
+    v: ?{C} = ?x
+    print(x.area(), A.area(x), B.area(x), both(?x), A.area(v), B.area(v))
+
+fail "apis one name a method that meets one API of two, `A + B`", errors: 1, "`X.area` gives `Int`, but `B` declares `area(?@) -> String`; a method meets its API with the same result: write `-> String`"
+  # Each API is checked, whichever is named first.
+
+  api A
+    fun area(?@) -> Int
+
+  api B
+    fun area(?@) -> String
+
+  api C: A + B
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      1
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
+fail "apis one name a default of another API, `B + A` under an API", errors: 2, "`X` provides `C` but has no method `area`; declare `fun area(?@) -> Int` in `X`", "`X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`"
+  # What `A` requires, `B`'s default does not give, in either order.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  api C: B + A
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
+fail "apis one name a default of another API, `B + A` on the type", errors: 2, "`X` provides `A` but has no method `area`; declare `fun area(?@) -> Int` in `X`", "`X` provides `A` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`"
+  # What `A` requires, `B`'s default does not give, in either order.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  obj X: B + A
+    n: Int
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
+test "apis one name a default the type writes over, `B + A`", "6 6 6 true 6 6"
+  # The type writes the method, which meets both.
+
+  api A
+    fun area(?@) -> Int
+
+    fun same(?@, o: ?Self) -> Bool
+
+  api B
+    fun area(?@) -> Int
+      5
+
+    fun same(?@, o: ?Self) -> Bool
+      false
+
+  api C: B + A
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      6
+
+    fun same(?@, o: ?Self) -> Bool
+      @n == o.n
+
+    fun size(?@) -> Int
+      @n
+
+  fun both[M: C](m: ?M) -> Bool
+    A.area(m) == B.area(m) and A.same(m, m) and B.same(m, m)
+
+  sub main()
+    x = X(n: 1)
+    v: ?{C} = ?x
+    print(x.area(), A.area(x), B.area(x), both(?x), A.area(v), B.area(v))
+
+fail "apis one name a method that meets one API of two, `B + A`", errors: 1, "`X.area` gives `Int`, but `B` declares `area(?@) -> String`; a method meets its API with the same result: write `-> String`"
+  # Each API is checked, whichever is named first.
+
+  api A
+    fun area(?@) -> Int
+
+  api B
+    fun area(?@) -> String
+
+  api C: B + A
+    fun size(?@) -> Int
+
+  obj X: C
+    n: Int
+
+    fun area(?@) -> Int
+      1
+
+    fun size(?@) -> Int
+      @n
+
+  sub main()
+    print(X(n: 1).size())
+
 fail "apis own associated type matched exactly", "`Count.put` takes `x` as `String`, but `Source` declares `put(!@, x: Item)`"
   # What a provider's methods give an associated type, they give it
   # everywhere the API names it.

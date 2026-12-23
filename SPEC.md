@@ -5046,6 +5046,52 @@ sub main()
 4 10
 ```
 
+When the bounds of `M` provide two independently declared associated types
+named `Item`, `M.Item` is ambiguous. The diagnostic identifies both
+declarations. Rig currently provides no syntax for selecting one directly.
+
+To refer to each separately, use distinct generic parameters, such as
+`obj Pair[A: Mk, B: Mj]`, with `A.Item` and `B.Item`, instantiated as
+`Pair[M, M]`. Alternatively, pass `M` to a function bounded by the
+relevant API.
+
+```rig
+api Mk
+  type Item
+
+  fun make(?@) -> Item from @
+
+api Mj
+  type Item
+
+  fun give(?@) -> Item from @
+
+obj Both: Mk + Mj
+  n: Int
+
+  fun make(?@) -> Int
+    @n
+
+  fun give(?@) -> String
+    String("two")
+
+obj Pair[A: Mk, B: Mj]
+  a: A.Item
+  b: B.Item
+
+fun pair_of[M: Mk + Mj](m: ?M) -> Pair[M, M] from m
+  Pair(a: m.make(), b: m.give())
+
+sub main()
+  x = Both(n: 1)
+  p = pair_of(?x)
+  print(p.a, p.b)
+```
+
+```output
+1 two
+```
+
 ```rig reject
 obj Floats
   x: Float

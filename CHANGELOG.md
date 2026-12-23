@@ -30,6 +30,8 @@ the `rig` to check with).
 - **A `?` on a part of a value a loop's header makes is rejected** (Core §3), also where the value copies: `for x in ?mk().xs` is `for x in mk().xs`, which means the same. The mark did nothing, and read as if it could keep a view past the loop. The error's fix, `loop.made_part`, removes it. A `?` on a place, on a view a call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on a whole value made there that copies (`?[1, 2]`) is accepted as before. Nothing in std, examples, or bench changes ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A method with the very signature `Eq`, `Hash`, `Ord`, or `Print` fixes, declared under a bound, on a type whose header does not name the API, is rejected.** `sub Stack[T: Print].print(?@, out: !Printer)` on an `obj Stack[T]` compiled, and `print(s)` showed the fields as though the method were not there; `==`, hashing, and `<` passed theirs by the same way. The same method with no bound was already an error. The error gives the header to write, `obj Stack[T: Print]: Print`, and the method's own line, `sub Stack[T].print`. Nothing in std, the docs, examples, bench, or Trig declares one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A method named `drop` that takes only self is rejected**, in a type or an API. A cleanup body is written `drop(!@)`; with `sub` in front, `sub drop(!@)` compiled as an ordinary method, which never ran by itself. On an object, write `drop(!@)`; a generic object, an enum, an API, and an addition have no `drop` body, so name the method something else, such as `close`. A `drop` that takes more than self is as it was.
+- **An API's default no longer gives a method that another API requires.** Where `A` requires `area` and `B` gives it a default, `obj X: C` with no `area` of its own was an error under `api C: A + B`, and took `B`'s default under `api C: B + A`. Both are the error now, as `obj X: A + B` was. Write `area` in the type ([docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
+- **An API declares no associated type that one it builds on gives it already.** `api Mb: Mk` with a `type Item` of its own, where `Mk` declares one, compiled until a type provided it, and `api Mb: Iter` with one compiled and left `M.Item` ambiguous. Both are rejected where the second is declared. Drop it, or give it another name.
 
 ### Added
 
@@ -37,6 +39,10 @@ the `rig` to check with).
 
 ### Fixed
 
+- `api Mb: Mk + Mj`, where each declares a `type Item`, means what `M: Mk + Mj` means. A type that provided `Mb` did not build. The same goes for two APIs that each declare a method of one name: an API that builds on both did not build either.
+- `obj X: A + B`, where `B` builds on `A` and `A` declares a `type Item`, builds under every bound. A call of a function bounded by `B + A` that names `M.Item` failed in Zig.
+- A method two APIs declare is checked against both. Under an API that builds on the two, only the first was, and a type that broke the second failed in Zig.
+- The error for an `M.Item` that could be either of two names both APIs, with a note at each declaration, and says how to name one.
 - Calling one default of an API, or one method of an addition, no longer asks of the type what the others make. With a default that makes a `Table[Item, 10]`, `a.ok()`, another default, was refused at an `Item` that no slot of a `Table` can hold.
 - `<b.unbox()` takes the value out of a `b: ^T` in a generic body also where `T` has a bound; it was refused with "gives no method `unbox`".
 - Where a generic body returns a view of what a function value it holds gives, the note that says what to write after `from` names what the signature says already too: `-> T from @, p`, where it said `from @`.

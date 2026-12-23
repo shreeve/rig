@@ -53,6 +53,7 @@ pub fn checkApiDecl(ctx: *SemContext, id: SymbolId) Error!void {
             if (m.is_method and !m.is_default and sema.usesParams(ctx, m.ty, &.{ctx.ref(p)})) break true;
         } else false;
         if (!named) try ctx.err(ctx.symbols.items[p].decl_pos, "`{s}` declares `type {s}`, which none of its required methods names: a provider's `{s}` is what its methods give in their place", .{ sym.name, ctx.symbols.items[p].name, ctx.symbols.items[p].name });
+        try checkAssocOnce(ctx, sym, ctx.symbols.items[p]);
     };
     for (own) |m| {
         // An API takes the methods of those it builds on as they are.
@@ -87,6 +88,20 @@ pub fn checkApiDecl(ctx: *SemContext, id: SymbolId) Error!void {
     }
 }
 
+/// An API takes the associated types of those it builds on as they are,
+/// as it takes their methods: one it declared again would make every
+/// `M.Item` of a type bounded by it two (`sema.reportTwoAssoc`).
+fn checkAssocOnce(ctx: *SemContext, sym: sema.Symbol, own: sema.Symbol) Error!void {
+    const again = "`{s}` builds on `{s}`, which {s}: an API takes the associated types of those it builds on as they are, and declares none of them again";
+    const a = ctx.arena.allocator();
+    for (sym.user_apis) |s| for (try sema.apiClosure(ctx, a, s)) |c| {
+        if (!sema.apiDeclaresAssoc(ctx, c, own.name)) continue;
+        try ctx.err(own.decl_pos, again, .{ sym.name, try sema.apiName(ctx, c), try a.print("declares `type {s}`", .{own.name}) });
+        return sema.noteAssoc(ctx, c, own.name);
+    };
+    if (std.mem.eql(u8, own.name, "Item") and sema.boundApis(ctx, sym).contains(.Iter)) try ctx.err(own.decl_pos, again, .{ sym.name, "Iter", "gives `Item`" });
+}
+
 /// The entries of the table of API `id` (`sema.TableEntry`): each method
 /// a call through an object of it reaches, its type brought into this
 /// module, where emit writes the table (docs/design/apis.md, Stage 4).
@@ -94,6 +109,7 @@ pub fn recordObjectTable(ctx: *SemContext, id: SymbolId) Error!void {
     const a = ctx.arena.allocator();
     const ref: sema.ApiRef = .{ .module_id = ctx.module_id, .sym = id };
     var entries: std.ArrayList(sema.TableEntry) = .empty;
+    var declarers: std.ArrayList(sema.ApiRef) = .empty;
     for (try sema.objectMethods(ctx, a, ref)) |m| {
         const slot = m.slot orelse continue;
         const home = sema.apiContext(ctx, m.api) orelse continue;
@@ -106,7 +122,16 @@ pub fn recordObjectTable(ctx: *SemContext, id: SymbolId) Error!void {
             if (sema.containsTypeVar(ctx, p)) break true;
         } else false;
         if (named_param or sema.containsTypeVar(ctx, f.returns)) continue;
-        try entries.append(a, .{ .name = m.field.name, .slot = slot, .self_mode = m.field.self_mode, .fn_ty = fn_ty, .result_out = try sema.resultOut(ctx, f.returns) });
+        try declarers.append(a, m.api);
+        try entries.append(a, .{ .name = m.field.name, .member = m.field.name, .slot = slot, .self_mode = m.field.self_mode, .fn_ty = fn_ty, .result_out = try sema.resultOut(ctx, f.returns) });
+    }
+    // Two APIs may each declare a method of one name, which a call tells
+    // apart by naming its API: each has a field of its own.
+    for (entries.items, declarers.items, 0..) |*e, api, i| {
+        const shared = for (entries.items, 0..) |o, j| {
+            if (i != j and std.mem.eql(u8, o.name, e.name)) break true;
+        } else false;
+        if (shared) e.member = try sema.apiMember(ctx, a, api, e.name);
     }
     try ctx.object_tables.put(ctx.allocator, id, entries.items);
 }
@@ -167,16 +192,31 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         if (!declared and !try anotherApiDeclares(ctx, conf, m.name)) try ctx.err(m.decl_pos, "`add {s}: {s}` declares `{s}`, which `{s}` does not: an addition's methods are its API's", .{ tname, api_name, m.name, api_name });
         if (declared) try checkPassedBy(ctx, conf, m, m.decl_pos, .declared);
     };
+    // Its witness names each associated type, though another conformance
+    // of the type may answer who asks for one (`obj X: A + B`, `B` over
+    // `A`).
+    try sema.inferAssoc(ctx, @intCast(index));
     var members: std.ArrayList(sema.WitnessMember) = .empty;
     defer ctx.conformances.items[index].members = members.items;
     for (wanted.items, 0..) |w, wi| {
-        // Each name once, by the first API that declares it.
+        // One method meets every API that declares its name, and the
+        // witness names it once.
         const first = for (wanted.items[0..wi]) |e| {
             if (std.mem.eql(u8, e.field.name, w.field.name)) break false;
         } else true;
-        if (!first) continue;
+        if (!first) {
+            if (findMethod(provider, w.field.name)) |have| {
+                if (have.owner_bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, conf, tname, w, have);
+            }
+            continue;
+        }
         const have = findMethod(provider, w.field.name) orelse {
-            if (w.field.is_default) {
+            // What one API requires, another's default does not give,
+            // whichever is named first.
+            const asked = for (wanted.items[wi..]) |e| {
+                if (std.mem.eql(u8, e.field.name, w.field.name) and !e.field.is_default) break e;
+            } else w;
+            if (asked.field.is_default) {
                 var given = w.field;
                 if (w.home != @as(*const SemContext, ctx)) given.ty = try sema.importType(ctx, w.home, given.ty, w.api.module_id);
                 try checkPassedBy(ctx, conf, given, conf.pos, .{ .default = w.api });
@@ -190,7 +230,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
                 if (other) |o| try ctx.err(conf.pos, "`{s}` provides `{s}` and `{s}`, which both give `{s}` a default: declare `{s}` in `{s}` to choose", .{ tname, try sema.apiName(ctx, w.api), try sema.apiName(ctx, o), w.field.name, w.field.name, tname });
                 continue;
             }
-            try ctx.err(conf.pos, "`{s}` provides `{s}` but has no method `{s}`; declare `{s}` in `{s}`", .{ tname, api_name, w.field.name, headerText(w.home.source, w.field.decl_pos), if (conf.kind == .add) try a.print("add {s}: {s}", .{ tname, api_name }) else tname });
+            try ctx.err(conf.pos, "`{s}` provides `{s}` but has no method `{s}`; declare `{s}` in `{s}`", .{ tname, api_name, w.field.name, headerText(asked.home.source, asked.field.decl_pos), if (conf.kind == .add) try a.print("add {s}: {s}", .{ tname, api_name }) else tname });
             continue;
         };
         try members.append(a, .{ .name = w.field.name, .from = if (conf.kind == .add) .added else .own });
