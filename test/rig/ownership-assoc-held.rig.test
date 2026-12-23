@@ -440,6 +440,12 @@ fail "assoc held in a type nested in itself", "28:7: `M.Item` has no bound, so i
     eat(q)
     eat(q)
 
+  obj V: Reads
+    s: ?String
+
+    fun read(?@) -> ?String from @
+      @s
+
   sub main()
     b = Buf(n: 1)
     h = Inner[Hold[Buf]](v: Hold[Buf](it: b.read()))
