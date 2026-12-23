@@ -2604,6 +2604,12 @@ test "method named drop that takes more", '''
     fun drop(?@, by: Int) -> Int
       @fd + by
 
+  obj Seen: Ends
+    text: ?String
+
+    fun drop(?@, by: Int) -> Int
+      @text.len + by
+
   obj Wrap[T]
     value: T
 

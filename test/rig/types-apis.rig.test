@@ -7965,7 +7965,7 @@ test "a default is asked only what it makes", '''
       _ = ?f
 
     sub helper(!@)
-      sized[Item]()
+      Sizes(n: 1).sized[Item]()
 
     sub chain(!@)
       !@table()
@@ -7979,9 +7979,12 @@ test "a default is asked only what it makes", '''
   obj Hold[T]
     x: T
 
-  sub sized[T]()
-    f: Table[T, 9] = Table()
-    print(f.len)
+  obj Sizes
+    n: Int
+
+    sub sized[T](?@)
+      f: Table[T, 9] = Table()
+      print(f.len)
 
   obj G: Gives
     h: *Int
