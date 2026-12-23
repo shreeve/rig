@@ -4835,6 +4835,9 @@ pub const ApiCall = struct {
 // SemContext
 // =============================================================================
 
+/// See `SemContext.older_views`.
+pub const OlderView = struct { older: SymbolId, younger: SymbolId };
+
 pub const SemContext = struct {
     allocator: std.mem.Allocator,
     source: []const u8,
@@ -5096,6 +5099,11 @@ pub const SemContext = struct {
     /// other field out (Core §5, "A field of an owned object moves like
     /// a name").
     field_moves: FastMap(SymbolId, std.ArrayList([]const u8)) = .empty,
+    /// Each pair of names where an older one, whose drop reads what it
+    /// views, views a younger one with nothing to drop (Core §3), as the
+    /// ownership checker accepts it (`exits.checkDropOrder`). Emit
+    /// declares both in one Zig block (`Emitter.checkOlderViews`).
+    older_views: std.AutoArrayHashMapUnmanaged(OlderView, void) = .empty,
     /// The captures of a closure called exactly once that it owns
     /// (`|<x|`, `|+x|`, `|~x|`; `recordOnceClosure`): its one call takes
     /// them, as a function takes a parameter given by value, so its body
@@ -5500,6 +5508,7 @@ pub const SemContext = struct {
             paths.deinit(self.allocator);
         }
         self.field_moves.deinit(self.allocator);
+        self.older_views.deinit(self.allocator);
         self.ct_locals.deinit(self.allocator);
         self.named_nones.deinit(self.allocator);
         self.cell_objects.deinit(self.allocator);
@@ -7065,6 +7074,15 @@ pub const SemContext = struct {
     /// makes a counted handle.
     pub fn upgradeOf(self: *const SemContext, node: Sexp) ?Upgrade {
         return self.facts.upgrades.get(nodeKey(node) orelse return null);
+    }
+
+    /// Record one pair of `older_views`.
+    pub fn noteOlderView(self: *SemContext, older: SymbolId, younger: SymbolId) std.mem.Allocator.Error!void {
+        try self.older_views.put(self.allocator, .{ .older = older, .younger = younger }, {});
+    }
+
+    pub fn olderViews(self: *const SemContext) []const OlderView {
+        return self.older_views.keys();
     }
 
     /// The field paths a use may move out of binding `sym`
@@ -19347,14 +19365,16 @@ pub fn moveSource(ctx: *const SemContext, e: Sexp) MoveSource {
 
 /// Whether the element a `for` binds views a slot of the List it walks
 /// in place, a List of values that move: `for x in ?v`, or a bare
-/// `for x in v`, over a `List[String]`. The List owns what the slot holds,
+/// `for x in v`, over a `List[String]`, or one in a value the loop holds
+/// (`for x in mk().xs`). The List owns what the slot holds,
 /// so the element is never moved, dropped, cloned, or stored. Decided
 /// here, once: the type checker marks the element (`slot_view`), and the
 /// ownership checker walks it as a loop view.
 pub fn forViewsSlot(ctx: *const SemContext, node: Sexp) bool {
-    if (ir.For.mode(node).tag != .read and ctx.headerOf(node) == null) return false;
+    const how = ctx.headerOf(node);
+    if (ir.For.mode(node).tag != .read and how == null) return false;
     const source = ir.For.source(node);
-    if (handsOver(ctx, source).kind != .place) return false;
+    if (how != .held and handsOver(ctx, source).kind != .place) return false;
     const ty = ctx.typeOf(source) orelse return false;
     const elem = listElem(ctx, loopWalks(ctx, ty)) orelse return false;
     return moves(ctx, elem) == .yes;

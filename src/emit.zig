@@ -843,6 +843,10 @@ pub const Emitter = struct {
     /// (`rig.poison`), so a view that outlives it reads garbage: set for
     /// the sanitizer (`RIG_SANITIZE`).
     poison: bool = false,
+    /// A fault for the test of `checkOlderViews` (`RIG_SELF_CHECK_NEST=1`,
+    /// which only a self-checking compiler reads): declare the younger
+    /// name of each pair in a block of its own.
+    nest_younger: bool = false,
     /// The Zig error set of every error of the module's error sets,
     /// which its fallible Zig-backed functions may return.
     module_errors: []const u8 = "error{}",
@@ -886,6 +890,9 @@ pub const Emitter = struct {
     /// In a split build, what the module's emitted file is named, without
     /// `.zig`, which starts the symbol of each function it cuts.
     split_stem: []const u8 = "",
+    /// The Zig name of each local of `SemContext.older_views` declared
+    /// since the last function ended (`checkOlderViews`).
+    older_names: std.AutoHashMapUnmanaged(SymbolId, []const u8) = .empty,
     /// The functions the module cuts, each exported by the unit that owns
     /// it (`emitCut`).
     cut_exports: std.ArrayList([]const u8) = .empty,
@@ -929,6 +936,7 @@ pub const Emitter = struct {
         self.additions.deinit(self.allocator);
         self.targets.deinit(self.allocator);
         self.cut_exports.deinit(self.allocator);
+        self.older_names.deinit(self.allocator);
         self.flag_names.deinit(self.allocator);
         self.line_starts.deinit(self.allocator);
         self.line_marks.deinit(self.allocator);
@@ -2384,6 +2392,30 @@ pub const Emitter = struct {
 
     /// `(fun name params returns body)` / `(sub name params _ body)`.
     fn emitFun(self: *Emitter, node: Sexp) Error!void {
+        const start = self.w.end;
+        try self.emitFunWhole(node);
+        try self.checkOlderViews(node, start);
+    }
+
+    /// In a self-checking compiler, and in a sanitized build, each pair
+    /// of `SemContext.older_views` this text, from `start`, declares: the
+    /// younger name's storage ends with its Zig block, and the older
+    /// one's drop reads it, so both are declared in one block.
+    fn checkOlderViews(self: *Emitter, node: Sexp, start: usize) Error!void {
+        if (self.older_names.count() == 0) return;
+        defer self.older_names.clearRetainingCapacity();
+        // Without its place marks, which no Zig token holds.
+        const text = try self.arena.allocator().dupeSentinel(u8, (try placeSites(self.arena.allocator(), self.w.buffered()[start..])).zig, 0);
+        for (self.facts.layout(.olderViews, .{})) |v| {
+            const older = self.older_names.get(v.older) orelse continue;
+            const younger = self.older_names.get(v.younger) orelse continue;
+            if (!try declaredTogether(self.allocator, text, older, younger)) {
+                return self.unsupported(node, try self.fmt("`{s}`, which views the younger `{s}`: Zig ends the storage of `{s}` before the drop of `{s}`", .{ older, younger, younger, older }));
+            }
+        }
+    }
+
+    fn emitFunWhole(self: *Emitter, node: Sexp) Error!void {
         try self.expectWalked(node);
         const name_node = ir.get(node, .name);
         const name = self.srcText(name_node);
@@ -2757,6 +2789,9 @@ pub const Emitter = struct {
                 l.part_flags = flags;
             }
         }
+        if ((self_check or self.poison) and self.facts.symbols.items[l.sym].kind != .param) for (self.facts.layout(.olderViews, .{})) |v| {
+            if (v.older == l.sym or v.younger == l.sym) try self.older_names.put(self.allocator, l.sym, l.zig_name);
+        };
         const scope: u32 = @intCast(self.scopes.items.len - 1);
         const top = &self.scopes.items[scope];
         const ref: LocalRef = .{ .scope = scope, .index = @intCast(top.locals.items.len) };
@@ -3362,7 +3397,10 @@ pub const Emitter = struct {
         };
         switch (head) {
             .set => {
+                const nest = self_check and self.nest_younger and self.isYounger(ir.Set.target(sexp));
+                if (nest) try self.w.writeAll("{ ");
                 try self.emitSet(sexp);
+                if (nest) try self.w.writeAll(" }");
                 try self.rawAssigned(sexp);
             },
             .destructure => try self.emitDestructure(sexp),
@@ -3445,6 +3483,14 @@ pub const Emitter = struct {
     // -------------------------------------------------------------------------
     // Bindings and assignment
     // -------------------------------------------------------------------------
+
+    /// Whether `target` is a name an older one views (`older_views`).
+    fn isYounger(self: *Emitter, target: Sexp) bool {
+        if (target != .src) return false;
+        const sym = self.facts.node(.symbolOf, target) orelse return false;
+        for (self.facts.layout(.olderViews, .{})) |v| if (v.younger == sym) return true;
+        return false;
+    }
 
     /// `(set kind target type expr)`.
     fn emitSet(self: *Emitter, sexp: Sexp) Error!void {
@@ -13594,6 +13640,54 @@ pub const Emitter = struct {
 // =============================================================================
 // Free helpers
 // =============================================================================
+
+/// Whether some block of the Zig `text` declares both `a` and `b`. Text
+/// that declares a name in two blocks passes where one of them has both.
+fn declaredTogether(gpa: std.mem.Allocator, text: [:0]const u8, a: []const u8, b: []const u8) !bool {
+    var blocks: std.ArrayList(struct { a: bool = false, b: bool = false }) = .empty;
+    defer blocks.deinit(gpa);
+    var open: std.ArrayList(usize) = .empty;
+    defer open.deinit(gpa);
+    try blocks.append(gpa, .{});
+    try open.append(gpa, 0);
+    var tokens = std.zig.Tokenizer.init(text);
+    while (true) {
+        const t = tokens.next();
+        switch (t.tag) {
+            .eof => break,
+            .l_brace => {
+                try open.append(gpa, blocks.items.len);
+                try blocks.append(gpa, .{});
+            },
+            .r_brace => if (open.items.len > 1) {
+                _ = open.pop();
+            },
+            .keyword_var, .keyword_const => {
+                const name = tokens.next();
+                const shown = text[name.loc.start..name.loc.end];
+                const at = &blocks.items[open.items[open.items.len - 1]];
+                if (std.mem.eql(u8, shown, a)) at.a = true;
+                if (std.mem.eql(u8, shown, b)) at.b = true;
+                if (at.a and at.b) return true;
+            },
+            else => {},
+        }
+    }
+    return false;
+}
+
+test "a view of a younger name is emitted in one block with it" {
+    const gpa = std.testing.allocator;
+    const good = "fn go() void {\n var h: H = .{};\n defer drop(&h);\n const x: i64 = 5; // }\n h.v = &x;\n {\n const y = \"}\";\n _ = y;\n }\n}";
+    try std.testing.expect(try declaredTogether(gpa, good, "h", "x"));
+    // The same with `x` moved into a block that ends before `h` is
+    // dropped, and into another function.
+    const short = "fn go() void {\n var h: H = .{};\n defer drop(&h);\n {\n const x: i64 = 5;\n h.v = &x;\n }\n}";
+    try std.testing.expect(!try declaredTogether(gpa, short, "h", "x"));
+    const apart = "fn a() void { var h: H = .{}; }\nfn b() void { const x: i64 = 5; }";
+    try std.testing.expect(!try declaredTogether(gpa, apart, "h", "x"));
+    try std.testing.expect(!try declaredTogether(gpa, good, "h", "z"));
+}
 
 /// Zig spellings of Rig's default numeric types.
 const int_zig = "i64";

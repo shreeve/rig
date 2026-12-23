@@ -3238,8 +3238,8 @@ const HiddenName = enum(u16) {
     /// The binding that holds a loop's source. It has a space, so no
     /// program can write it, and a message that names it says what it is.
     iterator = 1,
-    /// The variable of a bare `for`, which binds nothing: `for xs` is
-    /// `for _ in xs`.
+    /// The variable of a bare `for`, which binds nothing: `for 0..8` is
+    /// `for _ in 0..8`.
     discard = 2,
     /// The type of each byte of a byte string, `[U8(65), U8(66)]`.
     u8 = 3,
@@ -8590,8 +8590,9 @@ pub const Parser = struct {
         return self.base.newNode(.call, &.{ .nil, member }, at);
     }
 
-    /// A bare `for xs` is `for _ in xs`: the variable the grammar left
-    /// out is the discard name, at the `for` keyword.
+    /// A bare `for 0..8` is `for _ in 0..8`: the variable the grammar left
+    /// out is the discard name, at the `for` keyword. Over any other
+    /// source it is an error (`FlowCheck.unnamedLoop`).
     fn bareFor(self: *Parser, loop: Sexp, items: []Sexp) void {
         const slot = ir.slot(.@"for", .@"var");
         if (items[slot] != .nil) return;

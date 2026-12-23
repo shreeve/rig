@@ -14657,7 +14657,7 @@ fail "names h98 g_for_map_use", "106:12: a `for` over a Map walks one a name hol
     smash()
     print(k)
 
-fail "names h98 g_for_of", "106:12: a loop over a List of `P` walks a List that a name holds, or a field or element of one; bind `mkps()` to a name first"
+fail "names h98 g_for_of", "107:16: `p` is dropped here, at the end of its scope, while a read view of `p.name` is still in use", errors: 1
   # bad
   obj P
     name: String
@@ -14768,7 +14768,7 @@ fail "names h98 g_for_of", "106:12: a loop over a List of `P` walks a List that 
     smash()
     print(k)
 
-fail "names h98 g_for_of_bare", "106:12: a loop over a List of `P` walks a List that a name holds, or a field or element of one; bind `mkps()` to a name first"
+fail "names h98 g_for_of_bare", "107:9: a view of `p.name` is kept here, so it is written `?p.name`", errors: 1
   # bad
   obj P
     name: String
@@ -14879,8 +14879,12 @@ fail "names h98 g_for_of_bare", "106:12: a loop over a List of `P` walks a List 
     smash()
     print(k)
 
-# known: 3 hand:h98/g_for_of_use: marked `# ok`, and main rejects it
-fail "names h98 g_for_of_use", "106:12: a loop over a List of `P` walks a List that a name holds, or a field or element of one; bind `mkps()` to a name first"
+test "names h98 g_for_of_use", release: true, '''
+  alpha beta gamma delta epsilon
+  alpha beta gamma delta epsilon
+  94 2
+  q
+'''
   # ok
   obj P
     name: String

@@ -5767,7 +5767,6 @@ test/reject/ownership/a_name_kept_over_a_held_write_view_keeps_its_place_viewed.
 test/reject/ownership/a_name_kept_over_a_call_that_holds_only_views_keeps_what_they_view.rig main
 test/reject/ownership/a_name_bound_over_a_held_write_view_is_viewed_while_the_arm_writes_through_it.rig main
 test/reject/ownership/a_name_bound_over_a_held_write_view_is_viewed_while_the_arm_writes_through_it.rig param
-
 # test/rig/ownership-names.rig.test: the 0.7.2 safety review's hand programs.
 test/reject/ownership/names_h98_a_arr.rig f
 test/reject/ownership/names_h98_a_arr2.rig main
@@ -5844,6 +5843,7 @@ test/reject/ownership/names_h98_g_elemopt_bare.rig main
 test/reject/ownership/names_h98_g_fldopt.rig main
 test/reject/ownership/names_h98_g_fldopt_bare.rig main
 test/reject/ownership/names_h98_g_for_arr.rig main
+test/reject/ownership/names_h98_g_for_of.rig main
 test/reject/ownership/names_h98_g_for_vals.rig main
 test/reject/ownership/names_h98_g_for_vals_bare.rig main
 test/reject/ownership/names_h98_g_for_vals_use.rig main
@@ -6387,7 +6387,6 @@ test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_t
 test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_after
 test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_inner
 test/reject/ownership/loop_view_through_an_inner_loop's_element_rejected_where_the_matrix_changes,_ends,_or_leaves.rig r_write_row
-
 # g25 (docs/history/records/2026-12/g25-generic-view-param.md): a `T` read
 # through any view of a generic parameter carries that parameter's loans,
 # as CORE gives them; these the oracle now rejects with the compiler.
@@ -6828,7 +6827,6 @@ test/reject/ownership/closure_stores_a_view_of_its_capture_in_it_by_a_method.rig
 test/reject/ownership/closure_stores_a_view_of_its_capture_in_it_by_a_method.rig main
 test/reject/ownership/closure_stores_a_view_of_its_capture_in_it,_whatever_it_captures.rig main
 test/reject/ownership/a_place_stores_a_view_of_itself,_with_no_closure.rig main
-
 # 0.7.9: a generic instance is checked with its types written out
 # (test/oracle/instances.zig), and a function whose instance is refused is
 # refused. Each of these the compiler refuses too, on the same line or for
@@ -7114,6 +7112,50 @@ test/reject/ownership/78_holders_of_a_handle_on_an_API_object,_declared_before_w
 test/reject/ownership/78_holders_of_a_handle_on_an_API_object,_declared_before_what_its_value_views.rig v_opt_v
 test/reject/ownership/78_holders_of_a_handle_on_an_API_object,_declared_before_what_its_value_views.rig v_v
 test/reject/ownership/generic_reach_through_a_bound,_and_on.rig main
+test/reject/ownership/a_view_of_an_element_of_a_made_value's_List_is_not_kept_past_its_loop.rig f33
+test/reject/ownership/a_view_of_an_element_of_a_made_value's_List_is_not_kept_past_its_loop.rig f34
+test/reject/ownership/made_list:_a_field_moved_out.rig main
+test/reject/ownership/made_list:_a_field_of_an_element_of_a_part_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_slice_of_an_element_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_source_the_elements_view_dropped_in_the_body.rig main
+test/reject/ownership/made_list:_a_view_of_an_element's_field_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_view_of_an_element_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_view_of_an_element_returned.rig first
+test/reject/ownership/made_list:_an_element_carried_out_by_a_`?loop`.rig main
+test/reject/ownership/made_list:_an_element_deferred_code_reads_after_the_loop.rig main
+test/reject/ownership/made_list:_an_element_given_to_a_task_a_name_keeps_past_the_loop.rig main
+test/reject/ownership/made_list:_an_element_given_to_a_task_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_an_element_in_a_closure_that_outlives_the_loop.rig main
+test/reject/ownership/made_list:_an_element_kept,_then_a_`break`_in_a_branch.rig main
+test/reject/ownership/made_list:_an_element_kept,_then_a_`break`_of_an_outer_loop.rig main
+test/reject/ownership/made_list:_an_element_kept,_then_a_`catch`_in_the_body_leaves_the_loop.rig main
+test/reject/ownership/made_list:_an_element_kept,_then_an_error_leaves_the_body_and_a_`defer`_reads_it.rig f
+test/reject/ownership/made_list:_an_element_kept,_then_an_error_leaves_the_body_and_an_`errdefer`_reads_it.rig f
+test/reject/ownership/made_list:_an_element_kept,_then_returned_after_the_loop.rig f
+test/reject/ownership/made_list:_an_element_kept_by_a_`break`.rig main
+test/reject/ownership/made_list:_an_element_kept_in_a_List_that_outlives_the_loop.rig main
+test/reject/ownership/made_list:_an_element_kept_in_a_generic_body.rig show
+test/reject/ownership/made_list:_an_element_kept_in_a_name_of_its_view_type.rig main
+test/reject/ownership/made_list:_an_element_kept_past_an_inner_loop.rig main
+test/reject/ownership/made_list:_an_element_kept_until_the_next_turn.rig main
+test/reject/ownership/made_list:_an_element_of_a_chain_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_an_element_of_a_part,_given_to_a_task_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_an_element_of_a_part,_kept,_then_a_`break`.rig main
+test/reject/ownership/made_list:_an_element_of_a_part_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_an_element_of_an_inner_loop,_kept_in_an_object_of_the_outer_body.rig main
+test/reject/ownership/made_list:_an_element_of_an_inner_loop,_kept_in_the_outer_body.rig main
+test/reject/ownership/made_list:_an_element_of_the_outer_loop,_kept_past_both.rig main
+test/reject/ownership/made_list:_an_element_returned_as_an_optional.rig f
+test/reject/ownership/made_list:_an_element_returned_from_an_inner_loop.rig f
+test/reject/ownership/made_list:_an_element_returned_in_an_object.rig f
+test/reject/ownership/made_list:_an_element_that_views_a_temporary_of_the_header,_read_in_the_body.rig main
+test/reject/ownership/made_list:_an_element_that_views_a_temporary_of_the_header.rig main
+test/reject/ownership/made_list:_an_element_whose_`drop`_body_reads_a_temporary_of_the_header.rig main
+test/reject/ownership/made_list:_an_element_of_an_array_in_a_made_value_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_an_object_of_an_array_in_a_made_value_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_field_of_an_element_of_an_array_in_a_made_value_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_a_slice_of_an_element_of_an_array_in_a_made_value_kept_past_the_loop.rig main
+test/reject/ownership/made_list:_what_the_made_value_of_an_array_views_is_changed_in_the_loop.rig main
 test/reject/ownership/deferred_code_reads_a_later_name_with_nothing_to_drop.rig element
 test/reject/ownership/deferred_code_reads_a_later_name_with_nothing_to_drop.rig field
 test/reject/ownership/deferred_code_reads_a_later_name_with_nothing_to_drop.rig number

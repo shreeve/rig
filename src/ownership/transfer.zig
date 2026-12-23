@@ -1381,7 +1381,9 @@ pub fn movePart(self: *Checker, ie: lowered.Expr, place: Place, via: ?Sexp, bran
         return .{};
     }
     const root = self.vars.items[place.root].name;
-    if (place.through_view) {
+    if (place.through_view and viewsHidden(self, place.root)) {
+        try notes.err(self, pos, held_part_rule, .{path});
+    } else if (place.through_view) {
         try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, root, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
     } else if (place.through_shared) {
         try notes.err(self, pos, "cannot move out of `{s}`: it is reached through a shared handle and other handles may still use it; clone it with `+{s}`", .{ path, path });
@@ -1389,6 +1391,17 @@ pub fn movePart(self: *Checker, ie: lowered.Expr, place: Place, via: ?Sexp, bran
         try notes.err(self, pos, "cannot move out of `{s}`: elements cannot be moved out of their container", .{path});
     } else return moveField(self, inner, place);
     return .{};
+}
+
+const held_part_rule = "cannot move out of `{s}`: it is part of a value its statement holds and drops; bind that value to a name first";
+
+/// Whether var `id` is a loop's name for an element of a value that only
+/// the loop holds (`holdBase`): nothing can exchange a part of it.
+fn viewsHidden(self: *const Checker, id: VarId) bool {
+    if (!self.vars.items[id].loop_view) return false;
+    return for (self.flows.items[id].loans) |l| {
+        if (self.vars.items[l.root].kind == .hidden) break true;
+    } else false;
 }
 
 /// `<p.f` of a field of an object a local or parameter owns, which
@@ -1408,8 +1421,8 @@ pub fn moveField(self: *Checker, inner: Sexp, place: Place) Error!Value {
     const root = v.name;
     const pos = notes.startOf(self, inner);
     if (v.payload_view) return movePayload(self, id, pos, "move");
-    if (v.kind == .hidden or v.call_held) {
-        try notes.err(self, pos, "cannot move out of `{s}`: it is part of a value its statement holds and drops; bind that value to a name first", .{path});
+    if (v.kind == .hidden or v.call_held or viewsHidden(self, id)) {
+        try notes.err(self, pos, held_part_rule, .{path});
         return .{};
     }
     if (v.loop_view or v.elem_view or v.as_view or v.ref != .none) {

@@ -801,10 +801,10 @@ test "for bare", release: true, '''
   30 2
   40 3
 '''
-  # `for xs` with no variable is `for _ in xs`: it runs the body once per
-  # item and binds nothing, over any source `for x in xs` takes. `it` is
-  # an ordinary name. `break`, `continue` and labels work as they do with
-  # a variable.
+  # `for 0..3` repeats its body, and `for _ in xs` runs it once per item
+  # and binds nothing, over any source `for x in xs` takes. `it` is an
+  # ordinary name. `break`, `continue` and labels work as they do with a
+  # variable.
 
   obj Count
     lo: Int
@@ -825,27 +825,27 @@ test "for bare", release: true, '''
 
   xs = [10, 20, 30, 40]
   hits = 0
-  for xs
+  for _ in xs
     hits += 1
   print("list", hits)
 
   hits = 0
-  for ?xs
+  for _ in ?xs
     hits += 1
   print("read", hits)
 
   hits = 0
-  for upto(5)
+  for _ in upto(5)
     hits += 1
   print("made", hits)
 
   c = upto(6)
-  for !c
+  for _ in !c
     break if hits > 100
     hits += 1
     break if hits > 7
   print("view", hits, (!c).next() ?? -1)
-  for !c
+  for _ in !c
     hits += 1
   print("rest", hits, (!c).next() ?? -1)
 
@@ -873,7 +873,7 @@ test "for bare", release: true, '''
       continue $outer if hits > 6
   print("label", hits)
 
-  for upto(2)
+  for _ in upto(2)
     hits += 1
   print("after", hits)
 
@@ -884,7 +884,7 @@ test "for bare", release: true, '''
 
   e = upto(3)
   hits = 0
-  for <e
+  for _ in <e
     hits += 1
   print("taken", hits)
 
