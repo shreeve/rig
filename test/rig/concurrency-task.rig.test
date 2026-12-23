@@ -1678,6 +1678,126 @@ fail "task fallible lost", "the task `u` can fail, and it is dropped where its s
   u = half(3)&
   print(>t catch -1)
 
+fail "task fallible lost in a generic body", "`eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives", "`eat[Tasks[Int!]]` breaks a rule in the generic body, where `T = Tasks[Int!]` is a set of tasks that can fail", "`two[Task[Int!]]` breaks a rule", "`pick[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped", errors: 4
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  sub eat[T](x: T)
+    print("eaten")
+
+  sub two[U](x: U)
+    y = <x
+    print("two")
+
+  # On one path only.
+  fun pick[T](x: T, c: Bool) -> T?
+    y = <x
+    return <y if c
+    none
+
+  sub main()
+    eat(half(3)&)
+    ts: Tasks[Int!] = Tasks()
+    !ts.add(half(3)&)
+    eat(<ts)
+    two(half(3)&)
+    print((pick(half(3)&, false) == none))
+
+fail "task fallible lost in a generic type's method and an API's default", "`P.eat` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail", "`Q[Task[Int!]].put` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped", errors: 2
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  api Eats
+    sub eat[T](?@, x: T)
+      print("eaten")
+
+  obj P: Eats
+    n: Int
+
+  obj Q[T]
+    n: Int
+
+    sub put(?@, x: T)
+      print(@n)
+
+  sub main()
+    p = P(n: 1)
+    p.eat(half(3)&)
+    q = Q[Task[Int!]](n: 1)
+    q.put(half(3)&)
+
+test "task in a generic body that loses no error", '''
+  eaten
+  thrown away
+  eaten
+  kept 2
+  other
+  popped 2
+'''
+  error Parity
+    odd
+
+  fun half(x: Int) -> Int!
+    return Parity.odd if x % 2 == 1
+    x / 2
+
+  fun inc(x: Int) -> Int
+    x + 1
+
+  sub eat[T](x: T)
+    print("eaten")
+
+  sub discard[T](x: T)
+    _ = <x
+    print("thrown away")
+
+  fun same[T](x: T) -> T
+    <x
+
+  # An instance at a task does not compile the first branch.
+  sub plain[T](x: T)
+    if $plain(T)
+      y = <x
+      print("plain")
+    else
+      _ = <x
+      print("other")
+
+  # Only a call of `skip` loses an error.
+  obj Stack[T]
+    xs: List[T] = List()
+
+    sub push(!@, x: T)
+      !@xs.push(<x)
+
+    fun pop(!@) -> T?
+      !@xs.pop()
+
+    sub skip(!@)
+      if !@xs.pop() as x
+        print("skipped")
+
+  sub main()
+    # A task that cannot fail loses nothing, and `_ =` throws one away.
+    eat(inc(1)&)
+    discard(half(3)&)
+    eat(String("s"))
+    t = same(half(4)&)
+    print("kept", >t catch 0)
+    plain(half(3)&)
+    s: Stack[Task[Int!]] = Stack()
+    !s.push(half(4)&)
+    if !s.pop() as p
+      print("popped", >p catch 0)
+
 fail "task temporary", "a view of the temporary `make(5)` outlives its statement", errors: 1
   obj Counter
     n: Int

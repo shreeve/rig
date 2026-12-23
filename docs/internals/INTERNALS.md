@@ -4387,10 +4387,11 @@ that keeps an argument's view.
 **A second walk, at each instance.** The walks above leave open what
 only an instance can say, and each such question is a `sema.Fact`:
 whether what a type parameter stands for can hold a view (`holds`),
-runs a `drop` body that reads one (`reads`), or is freed when dropped
-(`frees`); whether one type can own what another views (`owns`); which
-side of an `if $plain(T)` is compiled (`compiled`, `other`); and
-whether an iterator's item views the iterator itself (`itself`).
+runs a `drop` body that reads one (`reads`), is a task that can fail
+(`fails`), or is freed when dropped (`frees`); whether one type can own
+what another views (`owns`); which side of an `if $plain(T)` is compiled
+(`compiled`, `other`); and whether an iterator's item views the iterator
+itself (`itself`).
 `ownership/again.zig` asks and answers them. After a body's walk finds
 no error, `record` walks it once more with every fact true. A fact that
 is true only adds loans, reads and code, so a body that walk accepts
@@ -4404,7 +4405,10 @@ that instance's own facts (`failureAt`), once for each set of answers.
 An instance whose walk finds an error is refused, and the error says
 the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
-program reaches them (`checkReaches`). formal/LambdaRig/Generics.lean
+program reaches them (`checkReaches`). An error a task loses
+(`exits.checkLostTasks`) is lost only where the body runs, so in a
+generic type's own method it is told where a call reaches the method
+(`whereReached`), not at the type's instance. formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must
 meet. Until the older checks of instances go, they stand beside this
 one, and once one has refused, the second walks say nothing more

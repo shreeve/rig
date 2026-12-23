@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.11 (unreleased)
+
+### Breaking
+
+- **A task that can fail, given to a generic body as a `T`, no longer loses its error.** `sub eat[T](x: T)` that only lets `x` go out of scope dropped a `Task[Int!]`, and its error with it, with no message; written out for that type, the same body was refused. Now the call is, `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail ``, and so for a set of tasks; a generic type's method that loses one is refused where it is called. Wait for the task before the call and pass what it gives, or throw it away in the body, `_ = <x`.
+
 ## v0.7.10 (unreleased)
 
 ### Breaking
