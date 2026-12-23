@@ -8594,7 +8594,7 @@ fail "owned closure generic view keeps its place", "23:4: cannot drop `t` while 
     fun make(?@, s: ?String) -> T
       @f(s)
 
-    sub fill(?@, out: !T, s: ?String) keeps s
+    sub fill(?@, out: !T, s: ?String) keeps @, s
       out = @f(s)
 
   sub run[T](f: ?*sub(!T, ?String), k: !T, s: ?String) keeps s
@@ -8619,7 +8619,7 @@ fail "owned closure generic view keeps its place", "23:4: cannot drop `t` while 
     h = H[K](f: *|s| K(s: s))
     t = String("abc")
     k = K(s: "x")
-    h.fill(!k, ?t)
+    ?h.fill(!k, ?t)
     <t
     print(k.s)
 

@@ -534,15 +534,17 @@ test "drop of a hash table of views is no use", release: true, '''
     deep(30) + m.len
 
   fun keep[G](gd: G) -> Int
-    m = Map[?String, G]()
     s = String("alpha beta gamma delta epsilon")
+    m = Map[?String, G]()
     !m.put(?s, <gd)
     m.len
 
   fun useit[G](gd: G, u: !String) -> Int
-    m = Map[?String, G]()
-    !m.put(?u, <gd)
-    n = m.len
+    n = 0
+    if true
+      m = Map[?String, G]()
+      !m.put(?u, <gd)
+      n = m.len
     clr(!u)
     n + deep(40) + churn()
 
