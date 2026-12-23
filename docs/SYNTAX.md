@@ -1426,10 +1426,11 @@ names are its two items. `for e in m` binds each entry, `e.key` and
 `e.value`, and `for x in s` each member of a Set. A sigil on the
 source says how the loop holds it.
 
-A `for` with no variable, `for source`, is `for _ in source`: it runs
-the body once per item and binds nothing. Any source works, including
-`for !it`, which advances an existing iterator. There is no implicit
-`it`; `it` is an ordinary name.
+`for 0..8` repeats its body 8 times; any other loop names its variable,
+or writes `_`: `for _ in xs` runs the body once per item and binds
+nothing, and `for _ in !it` advances an existing iterator to its end.
+`for xs` is an error. There is no implicit `it`; `it` is an ordinary
+name.
 
 ```rig
 sub main()

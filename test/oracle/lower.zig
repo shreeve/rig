@@ -2779,6 +2779,12 @@ const Lowerer = struct {
                     // taken alone, as `k = mk().v` takes it, with the loans
                     // of the views it holds and none of the whole's.
                     if (try self.copiesByBounds(source)) break :blk try self.eval(source, .take, null);
+                    // An array of plain data in a value that owns something
+                    // is walked there, and the value held, as a List in one is.
+                    if (self.ctx.types.get(src_ty) == .array and (source.isKind(.member) or source.isKind(.index)) and (try self.kinds.of(src_ty)).kind == .plain and (try self.kinds.of(try self.typeOf(chainRoot(source)))).kind == .owning) {
+                        const hp = try self.heldPart(source, "the `for` source");
+                        break :blk try self.viewPlace(hp.place, .read, source, hp.place.ty);
+                    }
                     if (source.isKind(.member) or source.isKind(.index)) break :blk try self.heldView(source, "the `for` source", .read);
                     break :blk try self.eval(source, .take, null);
                 } else if (try self.place(source)) |p| blk: {
@@ -2815,10 +2821,12 @@ const Lowerer = struct {
         const var_leaf = ir.For.@"var"(s);
         if (var_leaf != .nil and !std.mem.eql(u8, leafText(var_leaf, self.src), "_")) {
             try self.bindHeld(var_leaf, .{ .v = src_var, .pos = pos, .ty = src_ty }, self.elementOf(src_ty));
-            // An element of a source the loop moves is its own.
+            // An element of a source the loop moves is its own, and so is
+            // one of a whole value its header makes, which it takes.
             const walks = self.f.vars.items[src_var].kind;
             const elem: VarId = @intCast(self.f.vars.items.len - 1);
-            if (mode != .move) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
+            const owned = mode == .iter and self.madeSubject(source) and !source.isKind(.@"..") and !source.isKind(.member) and !source.isKind(.index) and walks != .read_view and walks != .write_view;
+            if (mode != .move and !owned) try self.loop_elems.put(self.a, elem, if (walks == .read_view or walks == .write_view) src_var else null);
             // A copy of plain data read over what a read view walks: `?x`
             // views the slot where the loop reads it (`slotElem`).
             if (mode != .move and mode != .write and walks == .read_view and readsWhereItStands(self, mode, source)) if (self.elementOf(src_ty)) |et| {

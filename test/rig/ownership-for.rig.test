@@ -1,8 +1,8 @@
 # ownership: tests whose names start `for`.
 
-fail "for bare iterator not writable", "14:8: cannot make a write view through a read view `?Count`", "18:8: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "22:6: `for ?c` would only read an iterator, which `next` cannot advance; write `for !c` to advance it in place", "24:6: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 4
-  # `for !it` is `for _ in !it`, so the iterator must be writable where the
-  # loop stands, as for `for n in !it`.
+fail "for unnamed iterator not writable", "14:13: cannot make a write view through a read view `?Count`", "18:13: cannot change parameter `it`; parameters are immutable (bind a copy with `new it = it`, or take `it: !Count` to write through to the caller)", "22:11: `for _ in ?c` would only read an iterator, which `next` cannot advance; write `for _ in !c` to advance it in place", "24:11: `!Count(lo: 0, hi: 2)` advances a place, and this is a value made here; write `for _ in Count(lo: 0, hi: 2)`, which holds it for the loop", errors: 4
+  # An iterator must be writable where the loop stands, as for `for n in
+  # !it`.
 
   obj Count
     lo: Int
@@ -14,17 +14,17 @@ fail "for bare iterator not writable", "14:8: cannot make a write view through a
       @lo - 1
 
   sub scan(it: ?Count)
-    for !it
+    for _ in !it
       print(1)
 
   sub peek(it: Count)
-    for !it
+    for _ in !it
       print(1)
 
   c = Count(lo: 0, hi: 2)
-  for ?c
+  for _ in ?c
     print(1)
-  for !Count(lo: 0, hi: 2)
+  for _ in !Count(lo: 0, hi: 2)
     print(1)
 
 test "for consuming iteration", '''
@@ -1780,7 +1780,7 @@ test "for _ drops each element it takes", release: true, '''
   0
   drop 2
   1
-  --- no name at all
+  --- a List once more
   drop 1
   turn
   drop 2
@@ -1840,9 +1840,9 @@ test "for _ drops each element it takes", release: true, '''
   w = list()
   for i, _ in <w
     print(i)
-  print("--- no name at all")
+  print("--- a List once more")
   bare = list()
-  for <bare
+  for _ in <bare
     print("turn")
   print("--- an array made here, and one taken")
   for _ in [D(n: 6), D(n: 7)]
