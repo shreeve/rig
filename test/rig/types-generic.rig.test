@@ -3695,7 +3695,7 @@ test "generic instance without a method whose own bound it does not meet", '''
 
   fun En[M: Mk].q(?@) -> Q[M] from @
     match ?@
-      .one(g) => Q[M](x: g.make())
+      .one(g) => Q[M](x: ?g.make())
 
   api Go
     fun go(?@) -> Int
@@ -3789,7 +3789,7 @@ fail "generic instance without a method whose own bound it does not meet, called
 
   fun En[M: Mk].q(?@) -> Q[M] from @
     match ?@
-      .one(g) => Q[M](x: g.make())
+      .one(g) => Q[M](x: ?g.make())
 
   api Go
     fun go(?@) -> Int

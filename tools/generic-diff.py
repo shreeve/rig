@@ -72,7 +72,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DECL = re.compile(r"^(pub |inline )*(sub|fun|obj) ([A-Za-z_]\w*)\[")
+DECL = re.compile(r"^(pub |inline )*(sub|fun|obj|enum) ([A-Za-z_]\w*)\[")
 ERROR = re.compile(r"^(.*?):(\d+):(\d+): error: (.*)$")
 # The instances each type parameter is written as, in turn, until the
 # copies type-check: by whether its bounds give `Copy` and whether the
@@ -297,7 +297,7 @@ def concrete(lines, start, plan, given={}):
     out = []
     for k, line in enumerate(compiled(body, subst)):
         code, hash_, comment = line.partition("#") if '"' not in line else (line, "", "")
-        if m.group(2) == "obj" and k > 0:
+        if m.group(2) in ("obj", "enum") and k > 0:
             code = refs(code)
             code = re.sub(r"\b%s\b(?!__S)" % re.escape(name), copy_name, code)
         for p, t in items.items():
@@ -306,7 +306,7 @@ def concrete(lines, start, plan, given={}):
             code = re.sub(r"\b%s\b" % re.escape(p), t, code)
         out.append(code + hash_ + comment)
     inst = None if kept else "%s[%s]" % (name, ", ".join(subst.values()))
-    return {"name": copy_name, "generic": name, "obj": m.group(2) == "obj", "body": out, "inst": inst, "range": (start + 1, end)}
+    return {"name": copy_name, "generic": name, "obj": m.group(2) in ("obj", "enum"), "body": out, "inst": inst, "range": (start + 1, end)}
 
 
 HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
