@@ -4949,7 +4949,13 @@ pub const SemContext = struct {
     /// (`typecheck.checkStatedForwards`).
     param_calls: std.ArrayList(struct { params: []const SymbolRef, args: []const TypeId, pos: u32, body: u32 }) = .empty,
     reach_set: std.StringHashMapUnmanaged(void) = .empty,
+    /// What a call through a bound reaches at the program's instances: a
+    /// type parameter, the API, and a method that provides it there -> the
+    /// method's name (`expandInstantiations`; read by `inlining.decide`).
+    bound_methods: std.AutoArrayHashMapUnmanaged(struct { param: SymbolRef, api: ApiRef, to: FnRef }, []const u8) = .empty,
     generic_reaches: std.ArrayList(BodyReach) = .empty,
+    /// `expandInstantiations` is done (`stillExpanding`).
+    expanded: bool = false,
     /// The values erased to API objects, every type known (`BodyReach.erase`).
     erase_reaches: std.ArrayList(BodyReach) = .empty,
     /// Every call in `api_calls` and `generic_api_calls`, each recorded
@@ -5308,6 +5314,7 @@ pub const SemContext = struct {
         self.generic_api_calls.deinit(self.allocator);
         self.api_calls.deinit(self.allocator);
         self.api_call_set.deinit(self.allocator);
+        self.bound_methods.deinit(self.allocator);
         self.body_reaches.deinit(self.allocator);
         self.repeat_reaches.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
@@ -6479,6 +6486,7 @@ pub const SemContext = struct {
     pub fn addInstance(self: *SemContext, ty: TypeId, site: u32) std.mem.Allocator.Error!bool {
         const gop = try self.instantiation_sites.getOrPut(self.allocator, ty);
         if (gop.found_existing) return false;
+        self.stillExpanding();
         gop.value_ptr.* = site;
         try self.logAdd(.instantiation_sites, ty, @as(?u8, null));
         return true;
@@ -7324,6 +7332,7 @@ pub const SemContext = struct {
 
     fn recordInstanceOf(self: *SemContext, inst: FnInstance, site: u32, via: ?InstanceRoot, through_api: bool) !bool {
         if (self.fn_instance_set.contains(inst)) return false;
+        self.stillExpanding();
         const owned = try self.ownFnInstance(inst);
         _ = try self.addNew(.fn_instance_set, owned);
         for (inst.args) |a| if (self.typeInfo(a).has_type_var) {
@@ -7352,10 +7361,17 @@ pub const SemContext = struct {
         try self.add(.api_calls, owned);
     }
 
+    /// What the program makes is recorded before its expansion ends, which
+    /// is where the bodies it reaches are found (`Queued`).
+    fn stillExpanding(self: *const SemContext) void {
+        if (self_check and self.expanded) std.debug.panic("an instance was recorded after `expandInstantiations`, which does not see it", .{});
+    }
+
     /// Record a method the program reaches (`BodyReach`): one over a
     /// body's parameters for each instance of the body, one with every
     /// type known once. Whether it was new and known.
     pub fn recordBodyReach(self: *SemContext, r: BodyReach) !bool {
+        self.stillExpanding();
         const a = self.arena.allocator();
         var owned = r;
         owned.params = try a.dupe(SymbolRef, r.params);
@@ -8040,6 +8056,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try computePlainBits(&ctx);
     try expandInstantiations(&ctx);
     if (try completeInstances(&ctx, tree)) try expandInstantiations(&ctx);
+    ctx.expanded = true;
     try recordInstancePlain(&ctx);
     try typecheck.checkGenericInstantiations(&ctx);
     ctx.seal(.check);
@@ -8297,13 +8314,6 @@ fn expandInstantiations(ctx: *SemContext) std.mem.Allocator.Error!void {
     if (!own_lists and ctx.instantiation_sites.count() == 0 and ctx.fn_instances.items.len == 0 and ctx.body_reaches.items.len == 0) return;
     var work: std.ArrayList(ExpandItem) = .empty;
     defer work.deinit(ctx.allocator);
-    var it = ctx.instantiation_sites.iterator();
-    while (it.next()) |e| {
-        const item = typeItem(ctx, e.key_ptr.*) orelse continue;
-        try work.append(ctx.allocator, .{ .subst = item, .site = e.value_ptr.*, .root = .{ .type = e.key_ptr.* }, .of_type = true });
-    }
-    for (ctx.fn_instances.items) |f| try work.append(ctx.allocator, .{ .subst = f.inst.subst(), .site = f.site, .root = .{ .func = f.inst } });
-    for (ctx.body_reaches.items) |r| try work.append(ctx.allocator, .{ .subst = .{ .params = r.params, .args = r.args }, .site = r.site, .root = r.via orelse .{ .func = try reachInstance(ctx, r) }, .body = r.fun });
     if (try expand(ctx, &work, null)) return;
     if (own_lists) try checkSelfNesting(ctx);
 }
@@ -8328,9 +8338,10 @@ pub const HomeEntry = struct {
 };
 
 /// An instance to expand: its parameters' arguments, where the program
-/// makes it, the instance written there that it is reached from, and
-/// the generics between the two (`Trail`).
-const ExpandItem = struct { subst: TypeSubst, site: u32, root: InstanceRoot, trail: ?*const Trail = null, body: ?FnRef = null, of_type: bool = false };
+/// makes it, the instance written there that it is reached from,
+/// the generics between the two (`Trail`), and how deep the types nest
+/// that it is made at (`Queued`).
+const ExpandItem = struct { subst: TypeSubst, site: u32, root: InstanceRoot, trail: ?*const Trail = null, body: ?FnRef = null, of_type: bool = false, depth: u8 = 0 };
 
 /// The generics an expansion passed through to reach an instance, each
 /// named by its parameters, nearest first: whether one repeats tells a
@@ -8385,31 +8396,70 @@ const Reached = struct {
     }
 };
 
+/// How much of what the program makes is in `work`: the lists that record
+/// it are the queue, so nothing is recorded and not expanded.
+const Queued = struct {
+    types: usize = 0,
+    fns: usize = 0,
+    bodies: usize = 0,
+    /// The first method reached on a type that nests too deep, and deeper
+    /// than what reached it, which is not expanded: an error when `expand`
+    /// ends, unless the type itself was one, which its message says better.
+    /// A type the program spells may nest so deep, and its methods reach
+    /// no deeper one.
+    deep: ?struct { from: ExpandItem, reach: BodyReach } = null,
+
+    fn all(ctx: *const SemContext) Queued {
+        return .{ .types = ctx.instantiation_sites.count(), .fns = ctx.fn_instances.items.len, .bodies = ctx.body_reaches.items.len };
+    }
+
+    /// Add what was recorded since, `from` the item whose expansion made
+    /// it, or the program's own.
+    fn add(q: *Queued, ctx: *SemContext, work: *std.ArrayList(ExpandItem), from: ?ExpandItem) std.mem.Allocator.Error!void {
+        const now: Queued = .all(ctx);
+        defer q.* = .{ .types = now.types, .fns = now.fns, .bodies = now.bodies, .deep = q.deep };
+        if (q.types == now.types and q.fns == now.fns and q.bodies == now.bodies) return;
+        const trail = if (from) |f| try trailFrom(ctx, f) else null;
+        for (ctx.instantiation_sites.keys()[q.types..now.types], ctx.instantiation_sites.values()[q.types..now.types]) |ty, site| {
+            const subst = typeItem(ctx, ty) orelse continue;
+            try work.append(ctx.allocator, .{ .subst = subst, .site = if (from) |f| f.site else site, .root = if (from) |f| f.root else .{ .type = ty }, .trail = trail, .of_type = true, .depth = ctx.typeInfo(ty).depth });
+        }
+        for (ctx.fn_instances.items[q.fns..now.fns]) |n| {
+            var depth: u8 = 0;
+            for (n.inst.args) |t| depth = @max(depth, ctx.typeInfo(t).depth);
+            try work.append(ctx.allocator, .{ .subst = n.inst.subst(), .site = if (from) |f| f.site else n.site, .root = if (from) |f| f.root else .{ .func = n.inst }, .trail = trail, .depth = depth });
+        }
+        for (ctx.body_reaches.items[q.bodies..now.bodies]) |r| {
+            const depth = ctx.typeInfo(r.recv).depth;
+            if (from) |f| if (depth > @max(max_instance_depth, f.depth)) {
+                if (q.deep == null) q.deep = .{ .from = f, .reach = r };
+                continue;
+            };
+            try work.append(ctx.allocator, .{ .subst = .{ .params = r.params, .args = r.args }, .site = if (from) |f| f.site else r.site, .root = if (from) |f| f.root else r.via orelse .{ .func = try reachInstance(ctx, r) }, .trail = trail, .body = r.fun, .depth = depth });
+        }
+    }
+};
+
 /// Expand `work` until nothing new appears: each use a generic body
 /// makes of its parameters, made at the arguments of an instance of that
 /// body, is an instance too. The program's instances are recorded
-/// (`recordFnInstance`, `instantiation_sites`), and those still over
-/// type parameters skipped; with `reached`, those over type parameters
-/// are followed too and kept there. Whether an instance nesting ever
-/// deeper was reported.
+/// (`recordFnInstance`, `instantiation_sites`) and expanded from there
+/// (`Queued`), and those still over type parameters skipped; with
+/// `reached`, those over type parameters are followed too and kept
+/// there. Whether an instance nesting ever deeper was reported.
 fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached) std.mem.Allocator.Error!bool {
     var entries: std.ArrayList(HomeEntry) = .empty;
     defer entries.deinit(ctx.allocator);
+    var queued: Queued = .{};
+    if (reached == null) try queued.add(ctx, work, null);
     while (work.pop()) |item| {
-        // A reached method's own reaches (`BodyReach`); what else its
-        // body makes, its type's instance expands.
-        if (item.body != null) {
-            if (try expandFnUses(ctx, work, item, reached, &entries)) return true;
-            if (try expandUses(ctx, work, item, reached, &entries)) return true;
-            try expandReaches(ctx, work, item, reached, &entries);
-            continue;
-        }
         if (try expandFnUses(ctx, work, item, reached, &entries)) return true;
         if (try expandUses(ctx, work, item, reached, &entries)) return true;
         // A call through an API on the body's parameters reaches, at this
         // instance, the method of the type that provides the API.
         if (reached) |r| {
-            if (try expandApiCallsOver(ctx, work, item, r, &entries)) return true;
+            // A reached method's own (`BodyReach`), its type's instance makes.
+            if (item.body == null and try expandApiCallsOver(ctx, work, item, r, &entries)) return true;
             try expandReaches(ctx, work, item, reached, &entries);
             continue;
         }
@@ -8417,8 +8467,13 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
         for (entries.items) |e| {
             var call = e.home.generic_api_calls.items[e.index];
             call.module_id = e.module(ctx, call.module_id);
+            const over = e.home.types.get(call.recv);
             call.recv = try substituteType(ctx, call.recv, item.subst);
             if (ctx.typeInfo(call.recv).has_type_var) continue;
+            if (over == .type_var) if (try witnessFor(ctx, call.recv, call.api)) |w| if (w == .conformance) {
+                if (conformanceMethod(ctx, w.conformance.module_id, w.conformance.index, call.method)) |to|
+                    try ctx.bound_methods.put(ctx.allocator, .{ .param = declRef(e.home, over.type_var), .api = call.api, .to = to }, call.method);
+            };
             const args = try ctx.arena.allocator().alloc(TypeId, call.args.len);
             for (call.args, args) |a, *out| out.* = try substituteType(ctx, a, item.subst);
             if (argsHaveTypeVar(ctx, args)) continue;
@@ -8434,12 +8489,14 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
                 try deepInstance(ctx, item, concrete.params, "functions", try formatFnInstance(ctx, concrete), why);
                 return true;
             }
-            if (!try ctx.recordImplInstance(concrete, site, item.root)) continue;
-            try work.append(ctx.allocator, .{ .subst = concrete.subst(), .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item) });
+            _ = try ctx.recordImplInstance(concrete, site, item.root);
         }
         try expandReaches(ctx, work, item, reached, &entries);
+        try queued.add(ctx, work, item);
     }
-    return false;
+    const d = queued.deep orelse return false;
+    try deepInstance(ctx, d.from, d.reach.params, "types", try formatType(ctx, d.reach.recv), "a generic type's body cannot nest itself in its own type arguments");
+    return true;
 }
 
 /// Whether the method of `nominal_sym` declared at `pos` is called where
@@ -8499,9 +8556,11 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         if (reached == null and ctx.uses_plain_bits) {
             if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
         }
-        if (reached) |r| {
-            if ((try r.fns.getOrPut(ctx.allocator, concrete)).found_existing) continue;
-        } else if (!try ctx.recordFnInstance(concrete, item.site, item.root)) continue;
+        const r = reached orelse {
+            _ = try ctx.recordFnInstance(concrete, item.site, item.root);
+            continue;
+        };
+        if ((try r.fns.getOrPut(ctx.allocator, concrete)).found_existing) continue;
         try work.append(ctx.allocator, .{ .subst = concrete.subst(), .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item) });
     }
     return false;
@@ -8603,6 +8662,7 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
                 continue;
             }
             try checkInstanceStacked(ctx, concrete, item.site);
+            continue;
         }
         try work.append(ctx.allocator, .{ .subst = typeItem(ctx, concrete).?, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .of_type = true });
     }
@@ -8646,6 +8706,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
         // Over type parameters, a method a body reaches is followed into
         // its own body and kept in `reached`, never recorded.
         if (reached) |rr| {
+            // (The program's own instances report one too deep, `Queued`.)
             if (r.erase != null or ctx.typeInfo(r.recv).depth > max_instance_depth) continue;
             if ((try rr.bodies.getOrPut(ctx.allocator, .{ .fun = r.fun, .recv = r.recv })).found_existing) continue;
             try work.append(ctx.allocator, .{ .subst = .{ .params = r.params, .args = args }, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .body = r.fun });
@@ -8655,15 +8716,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
         r.args = args;
         r.site = item.site;
         r.via = item.root;
-        if (r.erase) |api| {
-            const before = ctx.body_reaches.items.len;
-            try reachMembers(ctx, r.recv, api, r.site, r.via);
-            for (ctx.body_reaches.items[before..]) |n| try work.append(ctx.allocator, .{ .subst = .{ .params = n.params, .args = n.args }, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .body = n.fun });
-            continue;
-        }
-        if (!try ctx.recordBodyReach(r)) continue;
-        if (ctx.typeInfo(r.recv).depth > max_instance_depth) continue;
-        try work.append(ctx.allocator, .{ .subst = .{ .params = r.params, .args = r.args }, .site = item.site, .root = item.root, .trail = try trailFrom(ctx, item), .body = r.fun });
+        if (r.erase) |api| try reachMembers(ctx, r.recv, api, r.site, r.via) else _ = try ctx.recordBodyReach(r);
     }
 }
 
@@ -12190,6 +12243,25 @@ pub fn conformanceOf(ctx: *const SemContext, p: Provision) ?struct { home: *cons
     };
     const home: *const SemContext = if (c.module_id == ctx.module_id) ctx else ctx.foreign_semas.get(c.module_id) orelse return null;
     return .{ .home = home, .conf = home.conformances.items[c.index] };
+}
+
+/// The method conformance `index` of module `module_id` gives as `method`,
+/// by its declaration; null for a built-in type's.
+pub fn conformanceMethod(ctx: *const SemContext, module_id: u32, index: u32, method: []const u8) ?FnRef {
+    const found = conformanceOf(ctx, .{ .conformance = .{ .module_id = module_id, .index = index } }) orelse return null;
+    const member = for (found.conf.members) |m| {
+        if (std.mem.eql(u8, m.name, method)) break m;
+    } else return null;
+    const home, const fields = switch (member.from) {
+        .own => own: {
+            const d = nominalDecl(found.home, found.conf.ty) orelse return null;
+            break :own .{ d.ctx, d.ctx.symbols.items[d.sym].fields orelse return null };
+        },
+        .added => .{ found.home, found.conf.methods },
+        .default => |ref| .{ apiContext(found.home, ref) orelse return null, (apiSymbol(found.home, ref) orelse return null).fields orelse return null },
+    };
+    for (fields) |f| if (f.is_method and std.mem.eql(u8, f.name, method)) return .{ .module = home.module_id, .pos = f.decl_pos };
+    return null;
 }
 
 /// The witness by which `ty`, a type of `ctx`, provides `api`, or null
@@ -20746,6 +20818,8 @@ test "trail: a rollback takes back what each list a check adds to took since the
     );
     defer r.deinit();
     const ctx = &r.ctx;
+    // The test records after the check expanded what the program makes.
+    ctx.expanded = false;
     const pair = for (ctx.instantiation_sites.keys()) |ty| {
         if (ctx.types.get(ty) == .parameterized_nominal and ctx.owns(ctx.types.get(ty).parameterized_nominal.sym)) break ctx.types.get(ty).parameterized_nominal.sym;
     } else unreachable;

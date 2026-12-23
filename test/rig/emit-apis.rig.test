@@ -490,3 +490,107 @@ test "apis a task through a witness", seeds: 20, '''
   print(by_arg(?s))
   print(by_value(Square(side: 4.0)))
   print(by_name(Square(side: 5.0)))
+
+test "apis a call through a bound that leads back is not inlined", "5 4 4 13 3"
+  # Zig refuses to inline a call that leads back to itself, and `x.run(n)`
+  # leads to the method of each type `go` is made at.
+  api Run
+    fun run(?@, n: Int) -> Int
+
+  api Two
+    fun step(?@, n: Int) -> Int
+
+    fun two(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      self_two(@, n - 1) + @step(n)
+
+  # Itself, through one function or two, its type's call, or a part.
+  obj A: Run + Two
+    k: Int = 1
+    name: ?String = "a"
+
+    fun run(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      go(@, n - 1) + @k
+
+    fun step(?@, n: Int) -> Int
+      if n == 1
+        return 1
+      self_two(@, n - 1)
+
+  obj B: Run
+    fun run(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      c = C()
+      go(?c, n - 1) + 1
+
+  obj C: Run
+    fun run(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      d = D(t: "d")
+      Run.run(?d, n - 1) + 1
+
+  obj D[T]
+    t: T
+    k: Int = 1
+
+  add D[T: Print]: Run
+    fun run(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      b = B()
+      see(?b, n - 1) + go2(?b, n - 1) + @k
+
+  obj P[X: Run]: Run
+    x: X
+
+    fun run(?@, n: Int) -> Int
+      if n == 0
+        return 0
+      go(@, n - 1) + @x.run(1)
+
+  fun go[X: Run](x: ?X, n: Int) -> Int
+    x.run(n)
+
+  fun go2[X: Run](x: ?X, n: Int) -> Int
+    go(x, n)
+
+  fun self_two[X: Two](x: ?X, n: Int) -> Int
+    x.two(n)
+
+  fun see(o: ?{Run}, n: Int) -> Int
+    o.run(n)
+
+  sub main()
+    a = A()
+    b = B()
+    p = P(x: A())
+    print(go(?a, 5), go2(?a, 4), a.two(3), go(?b, 7), go(?p, 3))
+
+code "apis a call through a bound that leads nowhere back stays inlined", "pub inline fn go(comptime X: type, ", /inline fn run\([\s\S]*inline fn run\(/
+  api Run
+    fun run(?@, n: Int) -> Int
+
+  obj B: Run
+    k: Int = 1
+    name: ?String = "b"
+
+    fun run(?@, n: Int) -> Int
+      n + @k
+
+  obj A: Run
+    b: B
+
+    fun run(?@, n: Int) -> Int
+      n + 2
+
+  fun go[X: Run](x: ?X, n: Int) -> Int
+    x.run(n)
+
+  sub main()
+    a = A(b: B())
+    print(go(?a, 5), go(?a.b, 6))
