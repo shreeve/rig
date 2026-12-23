@@ -2527,7 +2527,7 @@ test "generic again a default with a parameter of its own, of an API in another 
         z = (!u).next()
         keep(<y)
 
-fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "9:14: `go[Words]` cannot use `I.Item = ?String`: a `?String` may view memory `Words` owns", errors: 2
+fail "generic again a default with a parameter of its own, of an API in another module, at a view", "9:14: `P.go`, which an API gives `P`, breaks a rule in the generic body: cannot change `u` while a read view of it is still in use", "9:14: `go[lib.Words]` cannot use `I.Item = ?String`: a `?String` may view memory `lib.Words` owns", errors: 2
   use lib
 
   obj P: lib.Go

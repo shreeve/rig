@@ -1258,7 +1258,7 @@ fail "apis own compile-time parameters", "`X.conv` bounds `U` by `Ord + Print`, 
   sub main()
     print(1)
 
-fail "apis own bounds on an associated type", "29:7: `More.go` bounds `U.Item` by `Copy + Print`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun go[U: Source](?@, u: !U) -> Int`", "35:7: `More.copies` bounds `W.Item` by nothing, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", "38:7: `More.each` bounds `I.Item` by `Copy`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`", "47:7: `Other.copies` bounds `U.Item` by `Print`, but `Copies` declares", "50:7: `Other.two` bounds `U.Item` by nothing, but `Two` declares `two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int`", "54:7: `List[T].go` bounds `U.Item` by `Iter`, but `Go` declares", "60:13: `Outside.go` bounds `U.Item` by `Clone`, but `Go` declares", errors: 7
+fail "apis own bounds on an associated type", "29:7: `More.go` bounds `U.Item` by `Copy + Print`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun go[U: Source](?@, u: !U) -> Int`", "35:7: `More.copies` bounds `W.Item` by nothing, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", "38:7: `More.each` bounds `I.Item` by `Copy`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`", "47:7: `Other.copies` bounds `U.Item` by `Print`, but `Copies` declares", "50:7: `Other.two` bounds `U.Item` by nothing, but `Two` declares `two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int`", "54:7: `List[T].go` bounds `U.Item` by `Iter`, but `Go` declares", "60:13: `Outside.each` bounds `I.Item` by `Clone`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`; a method meets its API with the same compile-time parameters: write `fun Outside.each[I: Iter](?@, it: !I) -> Int`", "63:13: `Outside.copies` bounds `U.Item` by `Clone`, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun Outside.copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", errors: 8
   # A call through the API passes a `U` with the bounds the API's brackets
   # state, so its associated types are bounded there and in every
   # implementation alike: a body told that a `String` copies would free it
@@ -1315,11 +1315,58 @@ fail "apis own bounds on an associated type", "29:7: `More.go` bounds `U.Item` b
     fun go[U: Source, U.Item: Iter](?@, u: !U) -> Int
       1
 
-  obj Outside: Go
+  obj Outside: Each + Copies
     n: Int
 
-  fun Outside.go[U: Source, U.Item: Clone](?@, u: !U) -> Int
+  fun Outside.each[I: Iter, I.Item: Clone](?@, it: !I) -> Int
     1
+
+  fun Outside.copies[U: Source, U.Item: Clone](?@, u: !U) -> Int
+    1
+
+  sub main()
+    print(1)
+
+fail "apis own method outside its type, another self", "7:13: `Outside.total` takes `self` as `!@`, but `Totals` declares `total(?@)`; a method meets its API with the same self: write `fun Outside.total(?@) -> Int`", errors: 1
+  api Totals
+    fun total(?@) -> Int
+
+  obj Outside: Totals
+    n: Int
+
+  fun Outside.total(!@) -> Int
+    @n
+
+  sub main()
+    print(Outside(n: 1).n)
+
+fail "apis own method outside its type, another number of parameters", "7:19: `Outside[A, B].shows` takes 0 parameters, but `lib.Shows` declares `shows(?@, times: Int)`; a method meets its API with the same parameters: write `sub Outside[A, B].shows(?@, times: Int)`", errors: 1
+  use lib
+
+  obj Outside[A, B]: lib.Shows
+    n: A
+    m: B
+
+  sub Outside[A, B].shows(?@)
+    print(1)
+
+  sub main()
+    print(Outside(n: 1, m: 2).n)
+
+  file "lib.rig"
+    pub api Shows
+      # What it shows, `times` over.
+      sub shows(?@, times: Int)   # as often as it says
+
+fail "apis own method outside its type, a result where there is none", "7:13: `Outside.shows` gives `Int`, but `Shows` declares `shows(?@)`, which gives nothing; a method meets its API with the same result: write `sub Outside.shows(?@)`", errors: 1
+  api Shows
+    sub shows(?@)
+
+  enum Outside: Shows
+    one
+
+  fun Outside.shows(?@) -> Int
+    return 1
 
   sub main()
     print(1)
