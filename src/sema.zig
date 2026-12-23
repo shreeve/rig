@@ -9115,6 +9115,11 @@ pub const Contents = struct {
     plain: bool = false,
     /// A generic type: which of its parameters it holds by value.
     held: []const bool = &.{},
+    /// A generic type: which of its parameters dropping one drops a value
+    /// of (`computeDropped`), by value or in heap memory it owns, and never
+    /// one it only views. Empty for a built-in type, which may drop any
+    /// (`drops`).
+    dropped: []const bool = &.{},
     /// A generic type whose fields hold an associated type of a parameter
     /// (`it: J.Item`), their own or a generic type's they hold: each
     /// instance holds what that stands for there (`assocParts`).
@@ -9129,6 +9134,11 @@ pub const Contents = struct {
     vector: bool = false,
     /// Holds an `error` inline, as `vector` reaches (see `moves`).
     any_error: bool = false,
+
+    /// Whether dropping an instance may drop a value of its argument `i`.
+    fn drops(c: *const Contents, i: usize) bool {
+        return i >= c.dropped.len or c.dropped[i];
+    }
 };
 
 /// Whether values hold a marked view (`?T`, `!T`, a slice), whether they
@@ -9219,6 +9229,7 @@ fn computeContents(ctx: *SemContext) std.mem.Allocator.Error![]const SymbolId {
     var c = try Components.run(ctx, true);
     defer c.deinit();
     for (c.order.items) |id| try symbolContents(ctx, id);
+    try computeDropped(ctx, c.order.items);
     try recordAllAssocParts(ctx);
     try computeReach(ctx);
     ctx.contents_ready = true;
@@ -9307,6 +9318,59 @@ fn symbolContents(ctx: *SemContext, id: SymbolId) std.mem.Allocator.Error!void {
     ctx.symbols.items[id].contents = c;
 }
 
+/// Find which parameters each generic type drops values of
+/// (`Contents.dropped`): the least answer that agrees with every field, so a
+/// type that holds itself in heap memory (`next: (^Node[T])?`) drops what its
+/// other fields do. `order` puts most types after those they hold, so few
+/// rounds are needed.
+fn computeDropped(ctx: *SemContext, order: []const SymbolId) std.mem.Allocator.Error!void {
+    for (order) |id| {
+        const sym = &ctx.symbols.items[id];
+        if (sym.decl_pos == builtin_decl_pos or sym.fields == null) continue;
+        const dropped = try ctx.arena.allocator().alloc(bool, (sym.type_params orelse continue).len);
+        @memset(dropped, false);
+        sym.contents.dropped = dropped;
+    }
+    var changed = true;
+    while (changed) {
+        changed = false;
+        for (order) |id| {
+            const sym = ctx.symbols.items[id];
+            for (sym.type_params orelse continue, 0..) |param, i| {
+                if (sym.contents.drops(i)) continue;
+                const found = fields: for (sym.fields.?) |*f| {
+                    for (dataFields(f)) |d| if (dropsVar(ctx, d.ty, param)) break :fields true;
+                } else false;
+                if (!found) continue;
+                @constCast(sym.contents.dropped)[i] = true;
+                changed = true;
+            }
+        }
+    }
+}
+
+/// Whether dropping a `ty`, in a generic type's field, drops a value of type
+/// parameter `param`, or of an associated type of it.
+fn dropsVar(ctx: *const SemContext, ty: TypeId, param: SymbolId) bool {
+    return switch (ctx.types.get(ty)) {
+        .type_var => |r| ctx.owns(r) and base: {
+            var at = r.sym;
+            while (at != param) at = (ctx.symbols.items[at].assoc_of orelse break :base false).base;
+            break :base true;
+        },
+        .shared, .optional => |inner| dropsVar(ctx, inner, param),
+        .fallible => |f| dropsVar(ctx, f.ok, param),
+        .array => |a| dropsVar(ctx, a.elem, param),
+        .results => |parts| for (parts) |part| {
+            if (dropsVar(ctx, part, param)) break true;
+        } else false,
+        .parameterized_nominal => |pn| for (pn.args, 0..) |arg, i| {
+            if (symbolAt(ctx, pn.sym).contents.drops(i) and dropsVar(ctx, arg, param)) break true;
+        } else false,
+        else => false,
+    };
+}
+
 /// What the values of a declared type hold, once computed. A type not
 /// computed yet holds itself by value (`computeContents` computes each
 /// after those it holds), which `checkInfiniteTypes` reports.
@@ -9317,9 +9381,9 @@ fn contentsOf(ctx: *const SemContext, id: SymbolId) Contents {
 
 /// A type an associated type in a generic type's fields stands for at an
 /// instance, whether the instance holds a value of it by value, as
-/// `Contents.held` says of a parameter, and what of it reaches the instance
-/// (`reachOf`).
-pub const AssocPart = struct { ty: TypeId, by_value: bool, reach: Reach };
+/// `Contents.held` says of a parameter, whether dropping the instance drops
+/// one (`Contents.dropped`), and what of it reaches the instance (`reachOf`).
+pub const AssocPart = struct { ty: TypeId, by_value: bool, drops: bool, reach: Reach };
 pub const AssocParts = FastMap(TypeId, []const AssocPart);
 pub const AssocAt = FastMap(ItemView, TypeId);
 
@@ -9444,7 +9508,7 @@ fn recordAssocParts(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
         w.out.deinit(ctx.allocator);
         w.todo.deinit(ctx.allocator);
     }
-    try w.todo.append(ctx.allocator, .{ .ty = ty, .by_value = true, .reach = .all });
+    try w.todo.append(ctx.allocator, .{ .ty = ty, .by_value = true, .drops = true, .reach = .all });
     var i: usize = 0;
     while (i < w.todo.items.len) : (i += 1) try w.instance(w.todo.items[i]);
     try ctx.program_types.assoc_parts.put(ctx.allocator, ty, try ctx.program_types.keys.allocator().dupe(AssocPart, w.out.items));
@@ -9459,7 +9523,7 @@ const AssocFind = struct {
     todo: std.ArrayList(AssocPart) = .empty,
 
     fn add(w: *AssocFind, list: *std.ArrayList(AssocPart), part: AssocPart) std.mem.Allocator.Error!void {
-        for (list.items) |x| if (x.ty == part.ty and (x.by_value or !part.by_value) and part.reach.within(x.reach) == part.reach) return;
+        for (list.items) |x| if (x.ty == part.ty and (x.by_value or !part.by_value) and (x.drops or !part.drops) and part.reach.within(x.reach) == part.reach) return;
         try list.append(w.ctx.allocator, part);
     }
 
@@ -9476,31 +9540,32 @@ const AssocFind = struct {
             try ctx.program_types.assoc_at.put(ctx.allocator, .{ .assoc = p, .base = base }, arg);
         }
         for (symbolAt(ctx, pn.sym).fields orelse &.{}) |*f| {
-            for (dataFields(f)) |d| try w.field(d.ty, subst, of.by_value, of.reach);
+            for (dataFields(f)) |d| try w.field(d.ty, subst, of.by_value, of.drops, of.reach);
         }
     }
 
-    fn field(w: *AssocFind, ty: TypeId, subst: TypeSubst, by_value: bool, reach: Reach) std.mem.Allocator.Error!void {
+    fn field(w: *AssocFind, ty: TypeId, subst: TypeSubst, by_value: bool, drops: bool, reach: Reach) std.mem.Allocator.Error!void {
         const ctx = w.ctx;
         switch (ctx.types.get(ty)) {
             .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
-                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse ctx.types.invalid_id, .by_value = by_value, .reach = reach });
+                try w.add(&w.out, .{ .ty = subst.lookup(r) orelse ctx.types.invalid_id, .by_value = by_value, .drops = drops, .reach = reach });
             },
-            .optional => |inner| try w.field(inner, subst, by_value, reach),
-            .fallible => |f| try w.field(f.ok, subst, by_value, reach),
-            .array => |a| try w.field(a.elem, subst, by_value, reach),
-            .shared, .weak => |inner| try w.field(inner, subst, false, reach.within(.views_only)),
-            .read_view, .write_view => |inner| try w.field(inner, subst, false, reach.within(.string_only)),
-            .slice => |sl| try w.field(sl.elem, subst, false, reach.within(.string_only)),
-            .results => |parts| for (parts) |part| try w.field(part, subst, by_value, reach),
+            .optional => |inner| try w.field(inner, subst, by_value, drops, reach),
+            .fallible => |f| try w.field(f.ok, subst, by_value, drops, reach),
+            .array => |a| try w.field(a.elem, subst, by_value, drops, reach),
+            .shared => |inner| try w.field(inner, subst, false, drops, reach.within(.views_only)),
+            .weak => |inner| try w.field(inner, subst, false, false, reach.within(.views_only)),
+            .read_view, .write_view => |inner| try w.field(inner, subst, false, false, reach.within(.string_only)),
+            .slice => |sl| try w.field(sl.elem, subst, false, false, reach.within(.string_only)),
+            .results => |parts| for (parts) |part| try w.field(part, subst, by_value, drops, reach),
             .parameterized_nominal => |pn| {
                 const c = symbolAt(ctx, pn.sym).contents;
-                if (c.assoc) try w.add(&w.todo, .{ .ty = try substituteType(ctx, ty, subst), .by_value = by_value, .reach = reach });
+                if (c.assoc) try w.add(&w.todo, .{ .ty = try substituteType(ctx, ty, subst), .by_value = by_value, .drops = drops, .reach = reach });
                 const inl = by_value and !isHeapBuiltin(ctx, pn.sym);
                 const in: Reach = if (isCellBuiltin(ctx, pn.sym)) reach.within(.string_only) else if (isHeapBuiltin(ctx, pn.sym)) reach.within(.views_only) else reach;
                 for (pn.args, 0..) |arg, i| {
                     const held = !c.done or (i < c.held.len and c.held[i]);
-                    try w.field(arg, subst, inl and held, if (held) in else in.within(.no_cell));
+                    try w.field(arg, subst, inl and held, drops and c.drops(i), if (held) in else in.within(.no_cell));
                 }
             },
             else => {},
@@ -16832,10 +16897,11 @@ pub fn droppedTypeVars(ctx: *const SemContext, ty: TypeId, out: *std.ArrayList(S
         .array => |arr| try droppedTypeVars(ctx, arr.elem, out, a),
         .results => |parts| for (parts) |part| try droppedTypeVars(ctx, part, out, a),
         .parameterized_nominal => |pn| {
-            for (pn.args) |arg| try droppedTypeVars(ctx, arg, out, a);
+            const c = symbolAt(ctx, pn.sym).contents;
+            for (pn.args, 0..) |arg, i| if (c.drops(i)) try droppedTypeVars(ctx, arg, out, a);
             var it = try assocParts(ctx, ty);
             defer it.close();
-            while (it.next()) |p| try droppedTypeVars(ctx, p.ty, out, a);
+            while (it.next()) |p| if (p.drops) try droppedTypeVars(ctx, p.ty, out, a);
         },
         else => {},
     }
@@ -16976,7 +17042,8 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
             break :blk out;
         },
         // In a generic type's own fields (`path`), each parameter is the
-        // instance's argument, which is asked beside them.
+        // instance's argument, which is asked beside them where a drop
+        // reaches one (`Contents.dropped`).
         .type_var => if (path == null) .depends else .no,
         .nominal => |r| if (exact or ctx.owns(r)) fieldsRunDropBody(homeOf(ctx, r), r.sym, path, exact) else if (typeHasDropGlue(ctx, ty)) .yes else .no,
         // An API object's value may have a `drop` body, which may read
@@ -16992,10 +17059,15 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
             // hashes and compares nothing, so it runs a body only where
             // a key or value does.
             var out: Answer = .no;
-            for (pn.args) |a| out = eitherRuns(out, runsDropBody(ctx, a, path, exact));
+            const c = symbolAt(ctx, pn.sym).contents;
+            for (pn.args, 0..) |a, i| {
+                if (c.drops(i)) out = eitherRuns(out, runsDropBody(ctx, a, path, exact));
+            }
             var it = assocParts(ctx, ty) catch std.debug.panic("out of memory", .{});
             defer it.close();
-            while (it.next()) |p| out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
+            while (it.next()) |p| {
+                if (p.drops) out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
+            }
             if (out == .yes) break :blk .yes;
             break :blk eitherRuns(out, fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path, exact));
         },
