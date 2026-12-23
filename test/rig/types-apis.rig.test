@@ -7940,3 +7940,172 @@ fail "apis a method under bounds states what its body needs in its own brackets"
 
   p = Pair(a: 1, b: 1)
   print(p.same())
+
+test "a default is asked only what it makes", '''
+  ok
+  ok
+  ok
+'''
+  # `H` fits none of what the other defaults make: no call reaches them.
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub helper(!@)
+      Sizes(n: 1).sized[Item]()
+
+    sub chain(!@)
+      !@table()
+
+    sub ok(?@)
+      print("ok")
+
+    sub on(?@)
+      @ok()
+
+  obj Hold[T]
+    x: T
+
+  obj Sizes
+    n: Int
+
+    sub sized[T](?@)
+      f: Table[T, 9] = Table()
+      print(f.len)
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    a.on()
+    Gives.ok(a)
+
+test "an addition's method is asked only what it makes", "ok"
+  obj H
+    h: *Int
+
+  api Two
+    sub ok(?@)
+    sub table(?@)
+    sub chain(?@)
+
+  add List[T]: Two
+    sub ok(?@)
+      print("ok")
+
+    sub table(?@)
+      f: Table[T, 10] = Table()
+      print(f.len)
+
+    sub chain(?@)
+      @table()
+
+  sub main()
+    a: List[H] = List()
+    a.ok()
+
+fail "a default called after another is asked what it makes", "`G.table` instantiates `Table[H, 10]`", errors: 1
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.table()
+
+fail "a default that another calls is asked what it makes", "`G.chain` instantiates `Table[H, 10]`", errors: 1
+  obj H
+    h: *Int
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub table(!@)
+      f: Table[Item, 10] = Table()
+      print(f.len)
+
+    sub chain(!@)
+      !@table()
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.chain()
+
+fail "a default that freezes is asked where it is called", "`G.frozen` cannot use `Item = H`", errors: 1
+  obj H
+    h: *Int
+
+  obj Hold[T]
+    x: T
+
+  api Gives
+    type Item
+
+    fun give(!@) -> Item? from @
+
+    sub frozen(!@)
+      x = !@give() ?? return
+      f = *Frozen(Hold[Item](x: <x))
+      _ = ?f
+
+    sub ok(?@)
+      print("ok")
+
+  obj G: Gives
+    h: *Int
+
+    fun give(!@) -> H?
+      H(h: *1)
+
+  sub main()
+    a = G(h: *1)
+    a.ok()
+    !a.frozen()
