@@ -3005,6 +3005,14 @@ fn isOwnCall(self: *Checker, call: Sexp) bool {
     return p.marked(.own_call, call);
 }
 
+/// 1 where `args` are those of the call being checked and its self is
+/// written first among them, `P.up(!p, 1)`, so an error that counts
+/// them counts it too; otherwise 0.
+pub fn selfArgument(self: *Checker, args: []const Sexp) usize {
+    const call = self.expect.current_call orelse return 0;
+    return @intFromBool(isOwnCall(self, call) and ir.Call.args(call).ptr == args.ptr);
+}
+
 /// The call being checked, where `callee` is the member it calls.
 pub fn callOf(self: *Checker, callee: Sexp) ?Sexp {
     const call = self.expect.current_call orelse return null;
@@ -3182,6 +3190,9 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const declared = try sema.findMember(self.ctx, fields, method, .any);
     if (declared) |i| if (!fields[i].is_method or fields[i].self_mode == .none) return null;
     if (self.isPoison(exact orelse self.t().void_id)) return null;
+    // `Int.parse(s)`: a function std's prelude declares, with no self.
+    const owner: ?rig.BuiltinOwner = if (exact) |t| (if (t == self.t().bool_id) .bool else sema.builtinOwnerOfType(self.ctx, t)) else if (named.?.ref(self.ctx) == self.ctx.builtins.list) .list else null;
+    if (owner) |o| if (sema.preludeMethod(self.ctx, o, method)) |m| if (m.field.self_mode == .none) return null;
     // Self may be a slice as written, `String.trim(s[1..])`, as the
     // self of `s[1..].trim()` may.
     const view_arg = self.expect.view_arg;

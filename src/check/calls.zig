@@ -523,9 +523,10 @@ pub fn preludeMethod(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, me
         var required: usize = 0;
         for (0..n) |i| required += @intFromBool(info.default(i) == null);
         if (args.len > n or args.len < required) {
+            const first = StdFormCheck.selfArgument(self, args);
             if (required == n) {
-                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ method, n, CompatCheck.plural(n), args.len });
-            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ method, required, n, args.len });
+                try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ method, n + first, CompatCheck.plural(n + first), args.len + first });
+            } else try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ method, required + first, n + first, args.len + first });
         }
     }
     if (self.ctx.diagnostics.items.len > mark) return try skipCall(self, args);
@@ -2663,10 +2664,12 @@ pub fn checkArgs(self: *Checker, args: []const Sexp, f: FunctionType, info_group
     // A group's field left out, given by position, or named but no
     // parameter is said by name, below, as for a spread's call.
     if ((given > f.params.len and (info.groups == null or positional.len > f.params.len)) or (given < required and info.groups == null)) {
+        const first = StdFormCheck.selfArgument(self, args);
+        const most = f.params.len + first;
         if (required == f.params.len) {
-            try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ callee, f.params.len, CompatCheck.plural(f.params.len), given });
+            try self.err(pos, "call to `{s}` expects {d} argument{s}, got {d}", .{ callee, most, CompatCheck.plural(most), given + first });
         } else {
-            try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ callee, required, f.params.len, given });
+            try self.err(pos, "call to `{s}` expects {d} to {d} arguments, got {d}", .{ callee, required + first, most, given + first });
         }
         try synthArgs(self, args);
         return;

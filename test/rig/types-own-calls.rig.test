@@ -2331,3 +2331,365 @@ fail "a call through the type that moves its self in another argument", "12:15: 
     print(q.s)
     P.take(!q, <q)
     !q.take(<q)
+
+test "a function with no self and a method, through the name of each kind of type", '''
+  12 7 5 5 2
+  6 6 6 6 6
+  12.0 1.5 2.5 0.0
+  true false
+  Hi H HI
+  [6, 6] [2, 2] [0, 0]
+  0 0
+  6 6 false true false
+  6 46656 2.0 12 6 true 36 6
+  0 true [1, 2, 3, 6]
+  708 707 14 3 9 7
+  4 6 4 9
+  6 7 12 1 0
+'''
+  type Num = Int
+  type Text = String
+  type Nums = List[Int]
+  type Lane = Simd[Int, 4]
+  type Spot = Slot[8]
+
+  obj P
+    n: Int
+
+    fun make(n: Int) -> P
+      P(n: n)
+
+    fun like(o: ?P) -> P
+      P(n: o.n + 1)
+
+    fun both(a: ?P, b: ?P) -> Int
+      a.n * 100 + b.n
+
+    fun plus(?@, k: Int) -> Int
+      @n + k
+
+    sub up(!@, k: Int)
+      @n += k
+
+    fun give(<@) -> Int
+      @n
+
+  obj Box[T: Copy]
+    v: T
+
+    fun of(v: T) -> Box[T]
+      Box(v: v)
+
+    fun same(o: ?Box[T]) -> Box[T]
+      Box(v: o.v)
+
+    fun or_of(?@, v: T) -> T
+      v
+
+  enum Kind
+    a(n: Int)
+    b
+
+    fun first(n: Int) -> Kind
+      Kind.a(n)
+
+    fun other(k: ?Kind) -> Kind
+      match k
+        .a(n) => Kind.a(n + 1)
+        .b => Kind.b
+
+    fun num(?@, k: Int) -> Int
+      match @
+        .a(n) => n + k
+        .b => k
+
+  fun of_kind(k: Kind) -> Int
+    k.num(0)
+
+  sub main()
+    # Rig's types: functions with no self
+    s = String("12")
+    n = 6
+    x = 2.5
+    bytes: List[U8] = List([72, 105])
+    hi = "101"
+    print(Int.parse(s) catch 0, Int.parse("7") catch 0, Int.parse(hi, base: 2) catch 0, Int.parse(hi, base: n - 4) catch 0, Int.parse(s[1..]) catch 0)
+    print(Int.wrap(n), Int.wrap(U8(n)), U8.wrap(n + 256), U64.wrap(n), I32.wrap(n))
+    print(Float.parse(s) catch 0.0, Float.parse("1.5") catch 0.0, Float.from_bits(x.bits()), F32.from_bits(U32(0)))
+    print(Bool.parse("true") catch false, Bool.parse(s) catch false)
+    print(String.from_utf8(bytes) catch String("bad"), String.from_utf8(bytes[..1]) catch String("bad"), String.from_utf8([U8(72), 73]) catch String("bad"))
+    print(List.filled(2, n), List.filled(bytes.len, s.len), List[Int].filled(n - 4, 0))
+    m: Map[Int, Int] = Map(capacity: n)
+    t: Set[Int] = Set(capacity: m.len + 1)
+    print(m.len, t.len)
+    print(Simd[Int, 4].splat(n)[3], Lane.splat(n)[0], Slot[8].of(n) == none, Slot[8].of(9) == none, Spot.of(n) == none)
+    # and with one
+    xs = List([1, 2, 3])
+    print(Int.abs(n), Int.pow(n, n), Float.floor(x), String.trim(s), List.sum(xs), List.contains(xs, xs.len), Num.pow(n, 2), Nums.sum(xs))
+    Map.put(!m, n, m.len)
+    Set.add(!t, m.len)
+    List.push(!xs, List.sum(xs))
+    print(Map.get(m, n) ?? -1, Set.contains(t, 1), xs)
+    # the program's own
+    p = P.make(3)
+    q = P.like(p)
+    P.up(!p, q.n)
+    P.up(!q, q.n)
+    print(P.both(p, q), P.both(p, p), P.plus(p, p.n), P.plus(P.make(1), 2), P.like(P.like(p)).n, P.give(<p))
+    b = Box.of(4)
+    c = Box[Int].of(n)
+    print(Box.same(b).v, Box[Int].same(c).v, Box.or_of(b, b.v), Box[Int].or_of(c, 9))
+    k = Kind.first(n)
+    print(of_kind(Kind.a(n)), of_kind(Kind.other(k)), Kind.num(k, n), Kind.num(Kind.b, 1), of_kind(Kind.other(Kind.b)))
+
+test "the same, where an API gives every one of those names to Rig's types", '''
+  12 7 5 5 2
+  6 6 6 6 6
+  12.0 1.5 2.5 0.0
+  true false
+  Hi H HI
+  [6, 6] [2, 2] [0, 0]
+  0 0
+  6 6 false true false
+  6 46656 2.0 12 6 true 36 6
+  0 true [1, 2, 3, 6]
+  708 707 14 3 9 7
+  4 6 4 9
+  6 7 12 1 0
+'''
+  api Tk
+    fun parse(?@) -> Int
+      99
+
+    fun wrap(?@) -> Int
+      99
+
+    fun from_bits(?@) -> Int
+      99
+
+    fun from_utf8(?@) -> Int
+      99
+
+    fun filled(?@) -> Int
+      99
+
+    fun splat(?@) -> Int
+      99
+
+    fun of(?@) -> Int
+      99
+
+    fun abs(?@) -> Int
+      99
+
+    fun pow(?@) -> Int
+      99
+
+    fun trim(?@) -> Int
+      99
+
+    fun sum(?@) -> Int
+      99
+
+  add Int: Tk
+
+  add U8: Tk
+
+  add U32: Tk
+
+  add Float: Tk
+
+  add Bool: Tk
+
+  add String: Tk
+
+  add List[T]: Tk
+
+  add Map[K, V]: Tk
+
+  add Slot[n]: Tk
+
+  type Num = Int
+  type Text = String
+  type Nums = List[Int]
+  type Lane = Simd[Int, 4]
+  type Spot = Slot[8]
+
+  obj P
+    n: Int
+
+    fun make(n: Int) -> P
+      P(n: n)
+
+    fun like(o: ?P) -> P
+      P(n: o.n + 1)
+
+    fun both(a: ?P, b: ?P) -> Int
+      a.n * 100 + b.n
+
+    fun plus(?@, k: Int) -> Int
+      @n + k
+
+    sub up(!@, k: Int)
+      @n += k
+
+    fun give(<@) -> Int
+      @n
+
+  obj Box[T: Copy]
+    v: T
+
+    fun of(v: T) -> Box[T]
+      Box(v: v)
+
+    fun same(o: ?Box[T]) -> Box[T]
+      Box(v: o.v)
+
+    fun or_of(?@, v: T) -> T
+      v
+
+  enum Kind
+    a(n: Int)
+    b
+
+    fun first(n: Int) -> Kind
+      Kind.a(n)
+
+    fun other(k: ?Kind) -> Kind
+      match k
+        .a(n) => Kind.a(n + 1)
+        .b => Kind.b
+
+    fun num(?@, k: Int) -> Int
+      match @
+        .a(n) => n + k
+        .b => k
+
+  fun of_kind(k: Kind) -> Int
+    k.num(0)
+
+  sub main()
+    # Rig's types: functions with no self
+    s = String("12")
+    n = 6
+    x = 2.5
+    bytes: List[U8] = List([72, 105])
+    hi = "101"
+    print(Int.parse(s) catch 0, Int.parse("7") catch 0, Int.parse(hi, base: 2) catch 0, Int.parse(hi, base: n - 4) catch 0, Int.parse(s[1..]) catch 0)
+    print(Int.wrap(n), Int.wrap(U8(n)), U8.wrap(n + 256), U64.wrap(n), I32.wrap(n))
+    print(Float.parse(s) catch 0.0, Float.parse("1.5") catch 0.0, Float.from_bits(x.bits()), F32.from_bits(U32(0)))
+    print(Bool.parse("true") catch false, Bool.parse(s) catch false)
+    print(String.from_utf8(bytes) catch String("bad"), String.from_utf8(bytes[..1]) catch String("bad"), String.from_utf8([U8(72), 73]) catch String("bad"))
+    print(List.filled(2, n), List.filled(bytes.len, s.len), List[Int].filled(n - 4, 0))
+    m: Map[Int, Int] = Map(capacity: n)
+    t: Set[Int] = Set(capacity: m.len + 1)
+    print(m.len, t.len)
+    print(Simd[Int, 4].splat(n)[3], Lane.splat(n)[0], Slot[8].of(n) == none, Slot[8].of(9) == none, Spot.of(n) == none)
+    # and with one
+    xs = List([1, 2, 3])
+    print(Int.abs(n), Int.pow(n, n), Float.floor(x), String.trim(s), List.sum(xs), List.contains(xs, xs.len), Num.pow(n, 2), Nums.sum(xs))
+    Map.put(!m, n, m.len)
+    Set.add(!t, m.len)
+    List.push(!xs, List.sum(xs))
+    print(Map.get(m, n) ?? -1, Set.contains(t, 1), xs)
+    # the program's own
+    p = P.make(3)
+    q = P.like(p)
+    P.up(!p, q.n)
+    P.up(!q, q.n)
+    print(P.both(p, q), P.both(p, p), P.plus(p, p.n), P.plus(P.make(1), 2), P.like(P.like(p)).n, P.give(<p))
+    b = Box.of(4)
+    c = Box[Int].of(n)
+    print(Box.same(b).v, Box[Int].same(c).v, Box.or_of(b, b.v), Box[Int].or_of(c, 9))
+    k = Kind.first(n)
+    print(of_kind(Kind.a(n)), of_kind(Kind.other(k)), Kind.num(k, n), Kind.num(Kind.b, 1), of_kind(Kind.other(Kind.b)))
+
+test "the same through another module's types, with an API's method of the name", '''
+  14 4 6 99 198 198
+  14 4 14 15 5
+  30 3 14 7
+'''
+  use lib
+
+  type Q = lib.P
+  type Ints = lib.Box[Int]
+
+  fun g[T: Copy](b: ?lib.Box[T], v: T) -> T
+    c = lib.Box[T].same(b)
+    lib.Box.or_of(c, v)
+
+  fun h[T: lib.Tk](x: ?T) -> Int
+    lib.Tk.make(x) + x.twice()
+
+  sub main()
+    p = lib.P.new_of(3)
+    q = lib.P.like(p)
+    lib.P.up(!p, q.n)
+    lib.P.up(!p, p.n)
+    print(p.n, q.n, lib.P.like(lib.P.like(q)).n, lib.Tk.make(p), h(p), h(3))
+    b = lib.Box.of(p.n)
+    c = lib.Box[Int].of(q.n)
+    print(b.v, lib.Box.same(c).v, lib.Box[Int].same(b).v, lib.Box.or_of(b, b.v + 1), g(b, 5))
+    r = Q.like(p)
+    Q.up(!r, r.n)
+    print(r.n, Ints.of(3).v, Ints.same(b).v, Ints.or_of(b, 7))
+
+  file "lib.rig"
+    pub api Tk
+      fun make(?@) -> Int
+        99
+
+      fun twice(?@) -> Int
+        99
+
+    add Int: Tk
+
+    pub obj P: Tk
+      pub n: Int
+
+      pub fun new_of(n: Int) -> P
+        P(n: n)
+
+      pub fun like(o: ?P) -> P
+        P(n: o.n + 1)
+
+      pub sub up(!@, k: Int)
+        @n += k
+
+    pub obj Box[T: Copy]
+      pub v: T
+
+      pub fun of(v: T) -> Box[T]
+        Box(v: v)
+
+      pub fun same(o: ?Box[T]) -> Box[T]
+        Box(v: o.v)
+
+      pub fun or_of(?@, v: T) -> T
+        v
+
+fail "a call through the type counts its arguments as they are written", errors: 15, "15:5: call to `up` expects 2 arguments, got 1", "16:6: call to `up` expects 1 argument, got 0", "17:5: call to `up` expects 2 arguments, got 3", "18:6: call to `up` expects 1 argument, got 2", "19:11: call to `near` expects 2 to 3 arguments, got 1", "19:22: call to `near` expects 1 to 2 arguments, got 0", "20:11: call to `make` expects 1 argument, got 0", "20:21: call to `make` expects 1 argument, got 2", "20:42: type mismatch: expected `Int`, got `P`", "21:19: type mismatch: expected `?String`, got `Int`", "21:35: call to `parse` expects 1 to 2 arguments, got 0", "21:69: type mismatch: expected `[]U8`, got `Int`", "23:16: call to `starts_with` expects 2 to 3 arguments, got 1", "23:34: call to `starts_with` expects 1 to 2 arguments, got 0", "24:5: method `make` takes no self; call as `P.make(...)`"
+  obj P
+    n: Int
+
+    fun make(n: Int) -> P
+      P(n: n)
+
+    sub up(!@, k: Int)
+      @n += k
+
+    fun near(?@, k: Int, by: Int = 1) -> Bool
+      (@n - k).abs() <= by
+
+  sub main()
+    p = P(n: 1)
+    P.up(!p)
+    !p.up()
+    P.up(!p, 1, 2)
+    !p.up(1, 2)
+    print(P.near(p), p.near())
+    print(P.make(), P.make(1, 2).n, P.make(p).n)
+    print(Int.parse(3) catch 0, Int.parse() catch 0, String.from_utf8(4) catch "")
+    s = String("ab")
+    print(String.starts_with(s), s.starts_with())
+    p.make(1)
