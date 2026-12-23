@@ -29,8 +29,18 @@
 //! accepts and the oracle rejects always fails the run: it may be a
 //! soundness hole. One the compiler rejects and the oracle accepts
 //! fails too unless the allowlist lists it with its class (`STRICTER`).
-//! The run also fails on a stale allowlist entry (`FIXED`), and on fewer decided functions than the
-//! set's floor.
+//! The run also fails on a stale allowlist entry (`FIXED`), and on fewer
+//! decided functions than the set's floor.
+//!
+//! A function that makes instances of generic code is decided with them:
+//! each is written out at its types and checked as an ordinary function
+//! (instances.zig), and a refused one refuses the function that makes it.
+//! An instance that can't be written, or whose written form the oracle
+//! abstains on, is undecided; then the function gets the verdict its own
+//! body gives by the older rules for calls of generic code, or none, and
+//! never one that says its instances were checked. The run prints how many
+//! instances were checked and how many not (`instances SET:`), with
+//! `--stats` by reason, and with `-v` at each program.
 //!
 //! With `--rejects`, the run also fails where the oracle's own rejections
 //! change: a listed function the oracle decides and no longer rejects
@@ -47,7 +57,7 @@
 //!   # oracle: FUNCTION unknown
 //!
 //! (`unknown` pins an abstention the oracle is known to make, such as a
-//! generic instance at an owner or a view, whose check it does not model.)
+//! call through a method of a handle.)
 //!
 //! A verdict that differs, or no verdict, fails the run: these are the
 //! oracle's own tests, one shape each. The oracle reads only the IR,
@@ -60,6 +70,7 @@ const lower = @import("lower.zig");
 const flow = @import("flow.zig");
 const core = @import("core.zig");
 const lambda = @import("lambda.zig");
+const instances = @import("instances.zig");
 
 const modules = lib.modules;
 const sema = lib.sema;
@@ -91,6 +102,18 @@ const Allowed = struct { direction: []const u8, class: []const u8, used: bool = 
 /// The oracle's rejections a run must keep (`--rejects`).
 const Rejects = std.StringHashMapUnmanaged(void);
 
+/// How often each reason was given.
+const Reasons = std.StringHashMapUnmanaged(u32);
+
+fn tally(keep: std.mem.Allocator, reasons: *Reasons, why: []const u8) !void {
+    const gop = try reasons.getOrPut(keep, why);
+    if (!gop.found_existing) {
+        gop.key_ptr.* = try keep.dupe(u8, why);
+        gop.value_ptr.* = 0;
+    }
+    gop.value_ptr.* += 1;
+}
+
 const Options = struct {
     allow: ?[]const u8 = null,
     rejects: ?[]const u8 = null,
@@ -113,6 +136,10 @@ const Totals = struct {
     differences: u32 = 0,
     allowed: u32 = 0,
     failures: u32 = 0,
+    /// Generic instances checked with their types written out, and those
+    /// that can't be written, which decide nothing.
+    instances: u32 = 0,
+    unwritten: u32 = 0,
 };
 
 pub fn main(init: std.process.Init) !u8 {
@@ -161,10 +188,13 @@ pub fn main(init: std.process.Init) !u8 {
 
     var allow: std.StringHashMapUnmanaged(Allowed) = .empty;
     if (opts.allow) |path| try readAllowlist(arena, io, path, &allow);
+    var known: instances.Known = .empty;
+    if (opts.allow) |path| try readKnown(arena, io, try std.fs.path.join(arena, &.{ std.fs.path.dirname(path) orelse ".", "generic-diff" }), &known);
     var rejects: Rejects = .empty;
     if (opts.rejects) |path| try readRejects(arena, io, path, &rejects);
     var seen_programs: std.StringHashMapUnmanaged(void) = .empty;
-    var reasons: std.StringHashMapUnmanaged(u32) = .empty;
+    var reasons: Reasons = .empty;
+    var unwritten: Reasons = .empty;
 
     var buffer: [8192]u8 = undefined;
     var stdout = std.Io.File.stdout().writerStreaming(io, &buffer);
@@ -180,7 +210,7 @@ pub fn main(init: std.process.Init) !u8 {
             try out.flush();
             continue;
         }
-        try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &reasons, arena, out, &totals);
+        try checkProgram(program_arena.allocator(), io, prog[0], prog[1], opts, &allow, &rejects, &known, &reasons, &unwritten, arena, out, &totals);
         try out.flush();
     }
 
@@ -198,22 +228,15 @@ pub fn main(init: std.process.Init) !u8 {
     }
 
     if (opts.stats) {
-        var list: std.ArrayList(struct { []const u8, u32 }) = .empty;
-        var rit = reasons.iterator();
-        while (rit.next()) |e| try list.append(arena, .{ e.key_ptr.*, e.value_ptr.* });
-        std.mem.sort(struct { []const u8, u32 }, list.items, {}, struct {
-            fn lt(_: void, x: struct { []const u8, u32 }, y: struct { []const u8, u32 }) bool {
-                return x[1] > y[1];
-            }
-        }.lt);
-        try out.print("abstentions by reason:\n", .{});
-        for (list.items) |r| try out.print("{d:6}  {s}\n", .{ r[1], r[0] });
+        try printReasons(arena, out, "abstentions", &reasons);
+        try printReasons(arena, out, "instances undecided", &unwritten);
     }
 
     const decided = totals.accepted + totals.rejected;
     try out.print("oracle{s}{s}: {d} programs, {d} functions checked by ownership, {d} decided ({d} accepted, {d} rejected), {d} unknown; {d} differences, {d} allowlisted\n", .{
         if (opts.set.len > 0) " " else "", opts.set, totals.programs, totals.checked, decided, totals.accepted, totals.rejected, totals.unknown, totals.differences, totals.allowed,
     });
+    try out.print("instances{s}{s}: {d} checked with their types written out, {d} undecided\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.instances, totals.unwritten });
     if (opts.coverage) |path| {
         if (try readFloor(arena, io, path, opts.set)) |floor| {
             if (decided < floor) {
@@ -224,6 +247,20 @@ pub fn main(init: std.process.Init) !u8 {
     }
     try out.flush();
     return if (totals.failures > 0) 1 else 0;
+}
+
+fn printReasons(a: std.mem.Allocator, out: *std.Io.Writer, what: []const u8, reasons: *const Reasons) !void {
+    const Row = struct { []const u8, u32 };
+    var list: std.ArrayList(Row) = .empty;
+    var it = reasons.iterator();
+    while (it.next()) |e| try list.append(a, .{ e.key_ptr.*, e.value_ptr.* });
+    std.mem.sort(Row, list.items, {}, struct {
+        fn lt(_: void, x: Row, y: Row) bool {
+            return x[1] > y[1];
+        }
+    }.lt);
+    try out.print("{s} by reason:\n", .{what});
+    for (list.items) |r| try out.print("{d:6}  {s}\n", .{ r[1], r[0] });
 }
 
 fn usage(io: std.Io, why: []const u8) u8 {
@@ -254,6 +291,25 @@ fn readAllowlist(a: std.mem.Allocator, io: std.Io, path: []const u8, allow: *std
         }
         const key = try std.mem.concat(a, u8, &.{ program, "\x00", function });
         try allow.put(a, key, .{ .direction = direction, .class = class });
+    }
+}
+
+/// The copies tools/generic-diff.py knows the ordinary rules to refuse for
+/// more than the instance needs, `PROGRAM NAME__S WHY` a line; none where
+/// there is no such file beside the list of differences.
+fn readKnown(a: std.mem.Allocator, io: std.Io, path: []const u8, known: *instances.Known) !void {
+    const text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20)) catch |e| switch (e) {
+        error.FileNotFound => return,
+        else => return e,
+    };
+    var lines = std.mem.tokenizeScalar(u8, text, '\n');
+    while (lines.next()) |line| {
+        if (line[0] == '#') continue;
+        var words = std.mem.tokenizeScalar(u8, line, ' ');
+        const program = words.next() orelse continue;
+        const copy = words.next() orelse continue;
+        const end = std.mem.find(u8, copy, "__") orelse copy.len;
+        try known.put(a, try std.mem.concat(a, u8, &.{ "test/", program, "\x00", copy[0..end] }), {});
     }
 }
 
@@ -332,7 +388,9 @@ fn checkProgram(
     opts: Options,
     allow: *std.StringHashMapUnmanaged(Allowed),
     rejects: *Rejects,
-    reasons: *std.StringHashMapUnmanaged(u32),
+    known: *const instances.Known,
+    reasons: *Reasons,
+    unwritten: *Reasons,
     keep: std.mem.Allocator,
     out: *std.Io.Writer,
     totals: *Totals,
@@ -345,15 +403,22 @@ fn checkProgram(
         return;
     };
     // The generic bodies a call may run, in any module of the program.
-    lower.program_modules = graph.modules.items;
-    lower.copies_memo = .empty;
-    lower.item_memo = .empty;
-    lower.view_memo = .empty;
+    lower.setProgram(graph.modules.items);
     for (graph.modules.items) |*m| {
         if (m.is_std or m.ir == .nil) continue;
         var units: std.ArrayList(Unit) = .empty;
         try collectUnits(a, m, &units);
-        try checkStated(a, m, units.items, name, out, totals);
+        const written: ?instances.Result = if (m.id == 1) try instances.check(a, io, name, path, known, m) else null;
+        lower.setProgram(graph.modules.items);
+        if (written) |w| {
+            totals.instances += w.written;
+            for (w.undecided.items) |why| {
+                totals.unwritten += 1;
+                if (opts.verbose) try out.print("{s}: an instance is undecided: {s}\n", .{ name, why });
+                if (opts.stats) try tally(keep, unwritten, why);
+            }
+        }
+        try checkStated(a, m, units.items, name, written, out, totals);
         for (units.items) |unit| {
             totals.functions += 1;
             const span = m.parser.span(unit.decl);
@@ -380,7 +445,7 @@ fn checkProgram(
             }
             totals.checked += 1;
             const explain = if (opts.explain) |fname| std.mem.eql(u8, fname, unit.name) else false;
-            const verdict = try decide(a, m, unit, if (explain) out else null);
+            const verdict = answered(written, unit) orelse try decide(a, m, unit, if (explain) out else null);
             const qualified = if (graph.modules.items.len > 1 and m.id != 1)
                 try std.mem.concat(a, u8, &.{ m.name, ".", unit.name })
             else
@@ -403,14 +468,7 @@ fn checkProgram(
                 .reject => totals.rejected += 1,
                 .unknown => |why| {
                     totals.unknown += 1;
-                    if (opts.stats) {
-                        const gop = try reasons.getOrPut(keep, why);
-                        if (!gop.found_existing) {
-                            gop.key_ptr.* = try keep.dupe(u8, why);
-                            gop.value_ptr.* = 0;
-                        }
-                        gop.value_ptr.* += 1;
-                    }
+                    if (opts.stats) try tally(keep, reasons, why);
                 },
             }
             const differs = switch (verdict) {
@@ -435,6 +493,13 @@ fn checkProgram(
             const fails = differs and prod == .accept;
             const unlisted = differs and prod == .reject and !allowed;
             if (fails or unlisted) totals.failures += 1;
+            // A difference listed under one of the stricter rules is one
+            // only while a body the function reaches has a call for it.
+            const stricter: instances.Rules = if (isGeneric(unit)) instances.rulesOf(m, unit.decl) else if (written) |w| (if (w.answers.get(unit.name)) |x| x.stricter else .empty) else .empty;
+            if (allowed) if (std.meta.stringToEnum(instances.Rule, allow.get(key).?.class)) |rule| if (!stricter.contains(rule)) {
+                try out.print("FAIL {s} {s}: listed as stricter by `{s}`, for which no body it reaches has a call\n", .{ name, qualified, @tagName(rule) });
+                totals.failures += 1;
+            };
             const mark = if (!differs) "" else if (fails) "DIFF " else if (allowed) "allowed " else "STRICTER ";
             try out.print("{s}{s} {s} prod={s} ref={s}", .{ mark, name, qualified, @tagName(prod), @tagName(verdict) });
             switch (verdict) {
@@ -446,13 +511,17 @@ fn checkProgram(
                 .accept => {},
             }
             try out.writeAll("\n");
+            if (unlisted) {
+                var rules = stricter.iterator();
+                while (rules.next()) |rule| try out.print("  ^ a body it reaches has a call the text refuses more strictly: `{s}`\n", .{@tagName(rule)});
+            }
             if (unlisted) try out.print("  ^ unlisted: add `{s} {s} prod-rejects CLASS NOTE` to the allowlist, or fix the compiler or the oracle\n", .{ name, qualified });
         }
     }
 }
 
 /// Check the verdicts a module's `# oracle:` lines state.
-fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Unit, name: []const u8, out: *std.Io.Writer, totals: *Totals) !void {
+fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Unit, name: []const u8, written: ?instances.Result, out: *std.Io.Writer, totals: *Totals) !void {
     var lines = std.mem.tokenizeScalar(u8, m.source, '\n');
     while (lines.next()) |line| {
         if (!std.mem.startsWith(u8, line, "# oracle: ")) continue;
@@ -467,7 +536,7 @@ fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Un
             totals.failures += 1;
             continue;
         };
-        const verdict = try decide(a, m, unit, null);
+        const verdict = answered(written, unit) orelse try decide(a, m, unit, null);
         const ok = switch (verdict) {
             .accept => std.mem.eql(u8, want, "accept") and rule == null,
             .reject => |f| std.mem.eql(u8, want, "reject") and (rule == null or std.mem.eql(u8, rule.?, @tagName(f.rule))),
@@ -488,8 +557,25 @@ fn checkStated(a: std.mem.Allocator, m: *const modules.Module, units: []const Un
     }
 }
 
+/// The verdict on function `unit` with the instances its calls reach, each
+/// checked with its types written out; null where the program makes none, or
+/// one of them can't be written and no other is refused.
+fn answered(written: ?instances.Result, unit: Unit) ?Verdict {
+    const w = written orelse return null;
+    const x = w.answers.get(unit.name) orelse return null;
+    return x.verdict;
+}
+
+/// Whether `unit` is a generic body, checked for any type it is given.
+pub fn isGeneric(unit: Unit) bool {
+    if (unit.generic_owner) return true;
+    if (!unit.decl.isKind(.fun) and !unit.decl.isKind(.sub)) return false;
+    const t = ir.get(unit.decl, .tparams);
+    return t != .nil and t.items().len > 0;
+}
+
 /// The function bodies of a module, in declaration order.
-fn collectUnits(a: std.mem.Allocator, m: *const modules.Module, units: *std.ArrayList(Unit)) !void {
+pub fn collectUnits(a: std.mem.Allocator, m: *const modules.Module, units: *std.ArrayList(Unit)) !void {
     var names: std.StringHashMapUnmanaged(u32) = .empty;
     for (ir.Module.decls(m.ir)) |decl| try collectDecl(a, m, decl, .nil, false, units, &names);
 }
@@ -539,7 +625,7 @@ fn collectDecl(a: std.mem.Allocator, m: *const modules.Module, decl: Sexp, owner
 }
 
 /// The reference verdict on one function.
-fn decide(a: std.mem.Allocator, m: *const modules.Module, unit: Unit, explain: ?*std.Io.Writer) !Verdict {
+pub fn decide(a: std.mem.Allocator, m: *const modules.Module, unit: Unit, explain: ?*std.Io.Writer) !Verdict {
     var func = lower.lowerUnit(a, m, unit) catch |err| switch (err) {
         error.Abstain => return .{ .unknown = lower.abstain_reason },
         else => |e| return e,
