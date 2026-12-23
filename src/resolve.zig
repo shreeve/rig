@@ -2551,7 +2551,12 @@ pub const TypeResolver = struct {
             const name = ir.get(m, .name);
             const mname = identAt(self.ctx.source, name) orelse continue;
             if (try self.checkDuplicateMember(&names, mname, name.src.pos, owner)) continue;
+            // Its signature is made where the method is reached, as a
+            // type's method's is (`resolveFunction`).
+            const prev_body = self.body;
+            self.body = .{ .module = self.ctx.module_id, .pos = name.src.pos };
             const fn_ty = try self.resolveFunction(m, sema.symbol_invalid);
+            self.body = prev_body;
             const params = ir.get(m, .params);
             if (of == .api and self.ctx.declaredNever(name.src.pos)) {
                 try self.ctx.errAt(rig.returnType(m), "a call through an API may return, so an API asks for a `sub`: write `sub {s}(...)`, which a type's own method declared `-> Never` gives", .{mname});
@@ -4708,7 +4713,7 @@ pub const TypeResolver = struct {
                         // view of a function value.
                         if (head == .read_view and inner_node.isKind(.fun_type)) return sema.callableOfFn(self.ctx, inner);
                         if (head == .weak and sema.isReadOrWriteView(self.ctx, inner)) return self.handleOfView(sexp, inner);
-                        if (head == .weak) try sema.requireHandleOf(self.ctx, inner, self.ctx.startOf(sexp), "`~`");
+                        if (head == .weak) try sema.requireHandleOf(self.ctx, self.nominal, self.body, inner, self.ctx.startOf(sexp), "`~`");
                         return self.ctx.intern(switch (head) {
                             .optional => .{ .optional = inner },
                             .read_view => .{ .read_view = inner },
@@ -4728,7 +4733,7 @@ pub const TypeResolver = struct {
                         }
                         if (sema.isReadOrWriteView(self.ctx, inner)) return self.handleOfView(sexp, inner);
                         if (self.ctx.types.get(inner) == .function) try self.ownedClosureSignature(inner_node, inner);
-                        try sema.requireHandleOf(self.ctx, inner, self.ctx.startOf(sexp), "`*`");
+                        try sema.requireHandleOf(self.ctx, self.nominal, self.body, inner, self.ctx.startOf(sexp), "`*`");
                         return self.ctx.intern(.{ .shared = inner });
                     },
                     .array_type => {
@@ -5362,7 +5367,7 @@ pub const TypeResolver = struct {
             try self.checkWhenResolved(.{ .builtin = .{ .pos = pos, .sym = self.ctx.localSym(gref), .args = inst.args } });
         }
         // `*Frozen[T]` of a generic parameter: each instance's must freeze.
-        if (gref == self.ctx.builtins.frozen and inst.args.len == 1) try sema.requireFrozen(self.ctx, inst.args[0], pos);
+        if (gref == self.ctx.builtins.frozen and inst.args.len == 1) try sema.requireFrozen(self.ctx, self.nominal, self.body, inst.args[0], pos);
         if (!sema.containsTypeVar(self.ctx, ty)) {
             if (sym.decl_pos != sema.builtin_decl_pos) try self.checkWhenResolved(.{ .instance_stacking = .{ .pos = pos, .ty = ty } });
             _ = try self.ctx.addInstance(ty, pos);

@@ -434,7 +434,7 @@ pub fn functionCall(self: *Checker, callee: Sexp, sym: sema.Symbol, ct: ?Sexp, a
         try self.errAt(callee, "call to extern function `{s}` requires `raw` block; extern functions are the FFI boundary and bypass Rig's ownership and effect checks", .{name});
     }
     const info = CallCheck.paramsOf(sym, self.ctx.source);
-    const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, name, callee.src.pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, name, callee.src.pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
     if (sym.kind == .function) try noteTarget(self, self.ctx.module_id, sym.decl_pos, sym.flags.inline_marked, .empty);
     // A generic function's callee has the instance's signature.
     if (fty.function.ct_params.len > 0) try self.ctx.recordType(callee, try self.ctx.internCopy(.{ .function = f }));
@@ -2846,7 +2846,7 @@ pub fn objectCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, o: se
     const fn_ty = self.ctx.types.get(fn_ty_id).function;
     const info = CallCheck.methodParams(m.field, false, home.source);
     const shown = try a.print("{s}.{s}", .{ declarer, method });
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty, null)) orelse return CallCheck.skipCall(self, args);
     try noteCallee(self, f);
     self.expect.view_call = true;
     try CallCheck.checkArgs(self, args, f, info, shown, pos, .{ .origins = m.field.origins, .declared = fn_ty.params });
@@ -2922,7 +2922,7 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
         try ViewCheck.checkSelfMode(self, obj, self_mode, kind, method, pos, fn_ty.returns);
     }
     const info = CallCheck.methodParams(m.field, true, m.home.source);
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 1, method, pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 1, method, pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
     const own: Checker.OwnArgs = .{ .args = self.inst_own.args, .slots = self.inst_slots };
     if (sema.isGenericFn(self.ctx, fn_ty)) try noteCallee(self, f);
     const rest: FunctionType = .{ .params = f.params[1..], .returns = f.returns, .is_sub = f.is_sub };
@@ -3052,7 +3052,7 @@ pub fn apiNameCall(self: *Checker, ref: sema.ApiRef, api_text: []const u8, metho
     const fn_ty = self.ctx.types.get(fn_ty_id).function;
     const info = CallCheck.methodParams(m.field, false, m.home.source);
     const shown = try self.ctx.arena.allocator().print("{s}.{s}", .{ api_text, method });
-    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty)) orelse return CallCheck.skipCall(self, args);
+    const f = (try CallCheck.instantiateCall(self, fn_ty, ct, args, info, 0, shown, pos, true, .empty, null)) orelse return CallCheck.skipCall(self, args);
     const own: Checker.OwnArgs = .{ .args = self.inst_own.args, .slots = self.inst_slots };
     try noteCallee(self, f);
     self.expect.view_call = true;
@@ -3216,9 +3216,8 @@ pub fn frozenMake(self: *Checker, node: Sexp, callee: Sexp, args: []const Sexp) 
     }
     if (try sema.frozenBlocker(self.ctx, ty)) |blocker| return CallCheck.badCall(self, args, value, "{s}", .{try sema.frozenMessage(self.ctx, ty, blocker)});
     if (sema.heapStacked(self.ctx, ty)) return CallCheck.badCall(self, args, value, "this value is already `{s}`; `*Frozen` would hold it twice; " ++ sema.heap_stacked_rule, .{try self.tyName(ty)});
-    try sema.requireFrozen(self.ctx, ty, self.startOf(value));
+    try sema.requireFrozen(self.ctx, self.nominal, bodyRef(self), ty, self.startOf(value));
     const frozen = try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = self.ctx.builtins.frozen, .args = try self.ctx.dupeIds(&.{ty}) } });
-    if (sema.containsTypeVar(self.ctx, frozen)) _ = try self.ctx.addUse(frozen, bodyRef(self), self.startOf(value));
     const call: FunctionType = .{ .params = try self.ctx.dupeIds(&.{ty}), .returns = frozen, .is_sub = false };
     try noteCallee(self, call);
     try CallCheck.checkArgs(self, args, call, .{ .names = &.{"value"} }, "Frozen", self.startOf(callee), .{ .declared = call.params });
@@ -3425,6 +3424,13 @@ pub fn noteMethodTarget(self: *Checker, field: Field, owner: sema.Symbol, module
     try noteTarget(self, declared, field.decl_pos, field.inline_marked, recv);
     if (recv.params.len == 0 or self.tentative != 0 or field.decl_pos >= sema.imported_decl_pos or self.isPoison(recv_ty)) return;
     _ = try self.ctx.recordBodyReach(.{ .fun = .{ .module = declared, .pos = field.decl_pos }, .in = bodyRef(self), .params = recv.params, .args = recv.args, .recv = recv_ty, .method = field.name, .site = pos, .call = if (self.expect.current_call) |c| self.startOf(c) else pos });
+}
+
+/// The method `field` of `owner`, declared as `noteMethodTarget` takes it;
+/// null for a built-in type's.
+pub fn methodRef(self: *Checker, field: Field, owner: sema.Symbol, module: ?u32) ?sema.FnRef {
+    if (owner.decl_pos == sema.builtin_decl_pos or field.decl_pos >= sema.imported_decl_pos) return null;
+    return .{ .module = module orelse self.ctx.module_id, .pos = field.decl_pos };
 }
 
 /// The method whose body is being checked, when it is one a call
@@ -5800,7 +5806,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             const self_arg = m.self_mode != .none and !builtin_owner;
             const saved_brackets = self.expect.no_brackets;
             if (builtin_owner) self.expect.no_brackets = true;
-            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv);
+            const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, recv, methodRef(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null));
             self.expect.no_brackets = saved_brackets;
             f = (try instance) orelse return CallCheck.skipCall(self, args);
             try noteMethodTarget(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv, if (recv.args.len > 0) try self.ctx.intern(.{ .parameterized_nominal = .{ .sym = nt.ref(self.ctx), .args = try self.ctx.dupeIds(recv.args) } }) else sema.type_invalid, pos);

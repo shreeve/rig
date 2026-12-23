@@ -741,7 +741,7 @@ pub fn synthShare(self: *Checker, e: Sexp) Error!TypeId {
         },
         else => {},
     }
-    try sema.requireHandleOf(self.ctx, inner, self.startOf(e), "`*`");
+    try sema.requireHandleOf(self.ctx, self.nominal, StdFormCheck.bodyRef(self), inner, self.startOf(e), "`*`");
     return self.ctx.intern(.{ .shared = inner });
 }
 
@@ -1972,7 +1972,7 @@ pub fn crossModuleCall(self: *Checker, module_sym: SymbolId, name: []const u8, p
             if (fty != .function) return CallCheck.badCall(self, args, pos, "`{s}` cannot be called", .{qualified});
             var info = CallCheck.paramsOf(found.sym, found.ctx.source);
             info.waits = sema.duration.waits(found.ctx, name);
-            const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, qualified, pos, false, .empty)) orelse return CallCheck.skipCall(self, args);
+            const f = (try CallCheck.instantiateCall(self, fty.function, ct, args, info, 0, qualified, pos, false, .empty, null)) orelse return CallCheck.skipCall(self, args);
             if (found.sym.kind == .function) try StdFormCheck.noteTarget(self, found.module_id, found.sym.decl_pos, found.sym.flags.inline_marked, .empty);
             // A generic function's callee has the instance's signature.
             try StdFormCheck.noteCallee(self, f);
