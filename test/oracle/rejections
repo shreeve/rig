@@ -6984,3 +6984,6 @@ test/reject/probes/review258-p20_generic_opt_readview.rig go
 test/reject/probes/review258-p23_string_generic_body_readview.rig setit
 test/reject/probes/seam3-holder-stack.rig main
 test/reject/std/hint_opaque_takes_an_owned_value_by_move.rig main
+test/reject/ownership/generic_again_place_add_list_K.rig main
+test/reject/ownership/generic_again_place_object_add_K.rig main
+test/reject/ownership/generic_reach_through_a_bound,_and_on.rig main

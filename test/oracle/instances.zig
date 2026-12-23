@@ -112,10 +112,39 @@ const Form = struct {
     no_keeps: bool = false,
     not_from: std.ArrayList([]const u8) = .empty,
     not_kept: std.ArrayList([]const u8) = .empty,
+    /// The form with the `?` of each view it keeps written, once the front
+    /// end has asked for one (`sayViews`).
+    said: ?[]const u8 = null,
+
+    /// Write the `?` the front end's error `d` asks for on the object of a
+    /// method call whose result keeps a view of it (`y = x.dup()`), in the
+    /// form at `start` of the text it read: on a value of a `T`, the call
+    /// views it as it stands. False for any other error: a name returned,
+    /// stored, or passed as it stands may be a view already over a `T`, and
+    /// a copy at a written-out type, whose view is another one.
+    fn sayViews(f: *Form, a: std.mem.Allocator, d: diag.Diagnostic, start: usize) !bool {
+        const fix = d.fix orelse return false;
+        const keeps = "` keeps a view of `";
+        const k = std.mem.find(u8, d.message, keeps) orelse return false;
+        const seen = d.message[k + keeps.len ..];
+        const object = seen[0 .. std.mem.findScalar(u8, seen, '`') orelse return false];
+        if (fix.edits.len != 1 or !std.mem.startsWith(u8, d.message[1..k], object) or d.message[1 + object.len] != '.') return false;
+        const text = f.said orelse (try write(a, f)).?;
+        var out: std.ArrayList(u8) = .empty;
+        const e = fix.edits[0];
+        if (e.start != e.end or !std.mem.eql(u8, e.text, "?") or e.start < start or e.start > start + text.len) return false;
+        try out.appendSlice(a, text[0 .. e.start - start]);
+        try out.append(a, '?');
+        try out.appendSlice(a, text[e.start - start ..]);
+        f.said = out.items;
+        return true;
+    }
 
     /// Leave out what the front end's `message` says a clause names for
     /// nothing at these types. False for any other message.
     fn relax(f: *Form, a: std.mem.Allocator, message: []const u8) !bool {
+        // The clauses are written anew, and the `?`s asked for again.
+        f.said = null;
         if (std.mem.find(u8, message, "which views nothing; `from` names") != null) {
             // One message for each name of the clause, which goes whole.
             f.no_from = true;
@@ -167,11 +196,13 @@ const Program = struct {
             try text.appendSlice(p.a, p.base);
             if (p.base.len > 0 and p.base[p.base.len - 1] != '\n') try text.append(p.a, '\n');
             const starts = try p.a.alloc(u32, p.copies.items.len);
+            const changed = try p.a.alloc(bool, p.copies.items.len);
+            @memset(changed, false);
             for (p.copies.items, starts) |c, *s| {
                 s.* = @intCast(text.items.len);
                 if (c.failed != null) continue;
                 try text.append(p.a, '\n');
-                try text.appendSlice(p.a, (try write(p.a, &c.form)).?);
+                try text.appendSlice(p.a, c.form.said orelse (try write(p.a, &c.form)).?);
                 try text.append(p.a, '\n');
             }
             const graph = try p.a.create(modules.ModuleGraph);
@@ -195,7 +226,12 @@ const Program = struct {
                 while (i > 0) {
                     i -= 1;
                     if (d.pos < starts[i] or p.copies.items[i].failed != null) continue;
-                    if (!try p.copies.items[i].form.relax(p.a, d.message))
+                    // One change of a copy a pass: the other errors' places
+                    // are in the text before it.
+                    if (changed[i]) break;
+                    const form = &p.copies.items[i].form;
+                    changed[i] = try form.sayViews(p.a, d, starts[i] + 1) or try form.relax(p.a, d.message);
+                    if (!changed[i])
                         p.copies.items[i].failed = try p.a.print("its written form does not check: {s}", .{d.message});
                     again = true;
                     break;
@@ -226,12 +262,14 @@ const Program = struct {
         types: std.AutoHashMapUnmanaged(TypeId, void) = .empty,
 
         fn node(w: *Walk, e: Sexp) !void {
+            if (w.ctx.erasureOf(e)) |er| try w.table(e, er);
             if (e != .list) return;
             if (e.isKind(.call)) try w.call(e);
             if (w.ctx.typeOf(e)) |ty| try w.typeSeen(ty, w.at(e));
             if (e.isKind(.@"for")) try w.loop(e);
             for (e.items()) |c| {
                 if (c == .src) {
+                    if (w.ctx.erasureOf(c)) |er| try w.table(c, er);
                     if (w.ctx.bindingTypeOf(c)) |ty| try w.typeSeen(ty, w.at(e));
                 } else try w.node(c);
             }
@@ -347,6 +385,22 @@ const Program = struct {
                     const d = findBody(w.p.m, f.decl_pos) orelse return;
                     return w.reach(pos, d, subst, c.ty, ref);
                 },
+            }
+        }
+
+        /// The value `e`, made an object of an API: the object's table holds
+        /// every method the API and those it builds on name.
+        fn table(w: *Walk, e: Sexp, er: sema.Erasure) !void {
+            const pos = w.at(e);
+            const c = switch (er.witness) {
+                .conformance => |c| c,
+                // A generic body as declared: its instances are walked.
+                .param => return,
+            };
+            const found = sema.conformanceOf(w.ctx, .{ .conformance = .{ .module_id = c.module_id, .index = c.index } }) orelse return w.undecided(pos, "a conformance the oracle does not read");
+            for (found.conf.members) |x| {
+                var none: Subst = .{ .a = w.p.a };
+                try w.provided(pos, er.witness, x.name, &none);
             }
         }
 
