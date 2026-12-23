@@ -887,11 +887,11 @@ setup = ->
       todo("oracle.#{set}", JSON.stringify({ file: 'test/oracle', name: set, verb: 'oracle', line: 1, path: join(work, 'oracle', "#{set}.list"), opts: { timeout: '900' } }))
     todo('oracle.matrix', JSON.stringify({ file: 'test/matrix.py', name: 'matrix', verb: 'matrix', line: 1, opts: { timeout: '900' } })) if oracleSet('matrix')
     # Trig, when TRIG names a checkout or the default one exists
-    # (checkTrig). On macOS only when TRIG is set: it needs 48G, which the
-    # Mac does not have free; burst's gates run it.
+    # (checkTrig). On macOS only when TRIG is set: it needs 8G; burst's
+    # gates run it.
     trig = process.env.TRIG ?? join(process.env.HOME ?? '/', 'Data', 'Code', 'trig')
     if oracleSet('trig') and process.platform is 'darwin' and not process.env.TRIG?
-      process.stdout.write("oracle.trig: not run here (needs 48G; runs on burst, or set TRIG)\n")
+      process.stdout.write("oracle.trig: not run here (needs 8G; runs on burst, or set TRIG)\n")
     else if oracleSet('trig') and (process.env.TRIG? or existsSync(join(trig, 'src')))
       todo('oracle.trig', JSON.stringify({ file: 'test/oracle', name: 'trig', verb: 'oracle-trig', line: 1, path: resolve(trig), opts: { timeout: '300' } }))
     todo('oracle.lint', JSON.stringify({ file: 'test/oracle', name: 'lint', verb: 'lint', line: 1, opts: {} })) if oracleSet('lint')
@@ -1675,13 +1675,12 @@ trigStubs =
   buildinfo: 'pub fun rig_commit() -> Static\n  "oracle"\n\npub fun trig_commit() -> Static\n  "oracle"\n'
   libtrees: 'use ast\n\npub fun sections(name: ?String) -> List[Static]\n  List()\n\npub fun node_records(name: ?String) -> List[ast.NodeRec]\n  List()\n'
 
-# Trig's peak is 12.5 GB on the Mac (`/usr/bin/time -l`) but about 45 GB on
-# Linux (a 45.8 GB peak on burst), a bug to fix; until then its task's
-# Linux cap is 48G. Other oracle tasks keep 8G. Run one Trig oracle at a
-# time under its own label. Each case supplies its own timeout.
+# Trig's peak is 6.5 GB on Linux, two copies of it and its instances read
+# at once; its cap is 16G. Other oracle tasks keep 8G. Run one Trig oracle
+# at a time under its own label. Each case supplies its own timeout.
 trigLauncher = ->
   return launcher unless isRipsaw(launcher)
-  [launcher[0], 'run', '-l', 'rig:oracle-trig', '--max-label', '1', ...memoryArgs('48G', '46G'), '--']
+  [launcher[0], 'run', '-l', 'rig:oracle-trig', '--max-label', '1', ...memoryArgs('16G', '8G'), '--']
 
 checkTrig = (c) ->
   src = join(c.path, 'src')
