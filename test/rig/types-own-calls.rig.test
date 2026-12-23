@@ -2693,3 +2693,28 @@ fail "a call through the type counts its arguments as they are written", errors:
     s = String("ab")
     print(String.starts_with(s), s.starts_with())
     p.make(1)
+
+fail "a call through the type is named by the text written", errors: 4, "17:7: `P.quit` never returns, so it gives no value here; write `P.quit(p)` as a statement, or as a branch's value", "18:10: `P.one` gives one result, of type `Int`; bind it to one name", "21:20: `List.push` keeps a view of `optind`", "22:19: `P.view` gives back a view of `optind`"
+  extern optind: I32
+
+  obj P
+    n: Int
+
+    fun quit(?@) -> Never
+      panic("x")
+
+    fun one(?@) -> Int
+      1
+
+    fun view(?@, v: ?I32) -> ?I32 from v
+      v
+
+  sub main()
+    p = P(n: 1)
+    x = P.quit(p)
+    a, b = P.one(p)
+    raw
+      xs: List[?I32] = List()
+      List.push(!xs, ?optind)
+      v = P.view(p, ?optind)
+      print(x, a, b, v, xs)

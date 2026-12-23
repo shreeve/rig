@@ -251,6 +251,9 @@ pub fn calleeName(self: *Checker, callee: Sexp) Error![]const u8 {
         const owner_leaf = if (obj.isKind(.member)) ir.Member.name(obj) else obj;
         if (owner_leaf == .src) if (rig.BuiltinOwner.ofHidden(self.text(owner_leaf))) |o|
             return sema.memberText(self.ctx.arena.allocator(), o.shown(), name);
+        // A call written through its type, `P.one(p)`, has its self after
+        // its name (`ownCall`).
+        if (self.startOf(obj) > self.startOf(ir.Member.name(callee))) return CallCheck.sourceText(self, callee);
         if (obj == .src) return sema.memberText(self.ctx.arena.allocator(), self.text(obj), name);
         return name;
     }
@@ -3184,6 +3187,7 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
     const of = ir.Member.object(callee);
     const method = self.text(ir.Member.name(callee));
     if (args[0].isKind(.kwarg)) return null;
+    const errors = self.ctx.diagnostics.items.len;
     const exact: ?TypeId = if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |t| t else if (try builtinTypeNamed(self, of, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |t| t else if (symbolNamed(self, of)) self.t().symbol_id else if (try ViewCheck.numberType(self, of)) |t| t else if (of == .src and CallCheck.lookupQuiet(self, of) == null) (if (std.mem.eql(u8, self.text(of), "Bool")) self.t().bool_id else if (std.mem.eql(u8, self.text(of), "String")) self.t().string_id else null) else null;
     const named = if (exact == null) (try CallCheck.namedType(self, of)) orelse return null else null;
     const fields = if (named) |nt| nt.sym.fields orelse &.{} else &.{};
@@ -3242,6 +3246,9 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
         try self.errAt(callee, "`{s}.len` is no method; `len` is a field: write `{s}.len`", .{ shown, try ViewCheck.plainText(self, CompatCheck.stripSigil(args[0])) });
         return try CallCheck.skipCall(self, args);
     }
+    // The call written again names no type, so one the type written has an
+    // error is not: `Signal[String].get(s)` says that error here.
+    if (self.ctx.diagnostics.items.len > errors) return try CallCheck.skipCall(self, args);
     for (self.own_calls.items) |id| if (id == call.list.id) return self.t().unknown_id;
     try self.own_calls.append(self.ctx.allocator, call.list.id);
     return self.t().unknown_id;
