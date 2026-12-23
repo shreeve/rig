@@ -2281,7 +2281,8 @@ pub const Emitter = struct {
         const tvars = self.facts.askedParams(root) orelse return "";
         const pos = self.facts.node(.startOf, root);
         var out: std.Io.Writer.Allocating = .init(self.arena.allocator());
-        try out.writer.print("comptime " ++ rt(.asked) ++ "(\"{f}\", \"{f}\", \"" ++ asked_list ++ "\", .{{", .{ std.zig.fmtString(try self.shownPlace(root)), std.zig.fmtString(name), self.facts.moduleId(), pos });
+        self.uses_module = true;
+        try out.writer.print("comptime " ++ rt(.asked) ++ "(__rig_module, \"{f}\", \"{f}\", \"" ++ asked_list ++ "\", .{{", .{ std.zig.fmtString(try self.shownPlace(root)), std.zig.fmtString(name), self.facts.moduleId(), pos });
         const saved = self.w;
         defer self.w = saved;
         self.w = &out.writer;
