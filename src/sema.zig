@@ -1576,14 +1576,14 @@ pub fn formatBounds(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, m
 /// The error that a body does with type parameter `param` what `api` gives
 /// (`what`), and its bounds do not name it, with the bound to add; an
 /// associated type with no bound of its own is given one, or, where none
-/// can be written, what to do instead, the value being at `at`, or null
-/// where it cannot be moved.
+/// can be written, what to do instead: `at` is where the value the body
+/// copies or clones stands, null where a move is no way out.
 pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, api: Api, what: []const u8, at: ?u32) std.mem.Allocator.Error![]const u8 {
     const sym = ctx.symbols.items[param];
     const written = try formatBounds(ctx, a, sym, null);
     if (written.len == 0) {
         if (try unwritableBound(ctx, a, param, api)) |instead| {
-            const move = if (at) |pos| try moveInstead(ctx, a, pos, api) else "";
+            const move = if (at) |pos| try moveInstead(ctx, a, pos) else "";
             const either = move.len > 0 and std.mem.startsWith(u8, instead, "; bound it");
             return a.print("`{s}` has no bound, so it does not give {s}{s}{s}{s}", .{ sym.name, what, move, if (either) "; or" else "", if (either) instead[1..] else instead });
         }
@@ -1592,18 +1592,16 @@ pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: Sym
     return a.print("`{s}` is bounded by `{s}`, which does not give {s}; add `{s}` to its bounds: `[{s}: {s}]`", .{ sym.name, written, what, @tagName(api), sym.name, try formatBounds(ctx, a, sym, api) });
 }
 
-/// What a body that copies or clones the value at `pos` can do without:
+/// What a body that copies or clones the value at `pos` can do instead:
 /// move it, by name where it is a local.
-fn moveInstead(ctx: *const SemContext, a: std.mem.Allocator, pos: u32, api: Api) std.mem.Allocator.Error![]const u8 {
-    if (api != .Copy and api != .Clone) return "";
+fn moveInstead(ctx: *const SemContext, a: std.mem.Allocator, pos: u32) std.mem.Allocator.Error![]const u8 {
     const src = ctx.source;
     var end = pos;
     while (end < src.len and (std.ascii.isAlphanumeric(src[end]) or src[end] == '_')) end += 1;
     const whole = end == src.len or std.mem.findScalar(u8, ".[(@", src[end]) == null;
-    if (end == pos or !whole) return if (api == .Copy) "; move the value in place of the copy" else "; move the value in place of the clone, where the body owns it";
+    if (end == pos or !whole) return "; where the body owns the value and is done with it, move it";
     const name = src[pos..end];
-    if (api == .Copy) return a.print("; move it in place of the copy: `<{s}`", .{name});
-    return a.print("; where the body owns `{s}`, `<{s}` moves it", .{ name, name });
+    return a.print("; where the body owns `{s}` and is done with it, `<{s}` moves it", .{ name, name });
 }
 
 /// What to do where a body needs `api` of associated type `param`, for the
@@ -1624,7 +1622,7 @@ pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: Symb
                 if (f.is_variant) break true;
             } else false;
             const by = try assocApiName(ctx, of.api);
-            return try a.print("; bound it in its type's header, `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, of.base, of.api), sym.name, @tagName(api), by, base.name });
+            return try a.print("; bound it in its type's header `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, of.base, of.api), sym.name, @tagName(api), by, base.name });
         }
     };
     if (try namesOne(ctx, header, of.api, of.name)) return null;
