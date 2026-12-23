@@ -271,7 +271,7 @@ const Program = struct {
                 c.form.d = d;
             };
             // The walk reads the modules of the program as now read.
-            lower.setProgram(graph.modules.items);
+            lower.setProgram(p.a, graph.modules.items);
             // The errors of the front end's checks, which stop the module's
             // ownership check; the compiler's ownership errors are no part
             // of this.
@@ -1609,7 +1609,7 @@ fn answers(p: *Program, given: ?*const modules.Module, name: []const u8, known: 
     const bodies0 = try Bodies.of(a, m0);
     var res: Result = .{};
 
-    lower.setProgram(p.graph.modules.items);
+    lower.setProgram(p.a, p.graph.modules.items);
     lower.instances_written = true;
     defer lower.instances_written = false;
     const us = try p.units();

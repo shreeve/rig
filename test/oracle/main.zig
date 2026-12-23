@@ -509,7 +509,7 @@ fn checkProgram(
         return;
     }
     // The generic bodies a call may run, in any module of the program.
-    lower.setProgram(graph.modules.items);
+    lower.setProgram(a, graph.modules.items);
     if (opts.inside) |file| for (graph.modules.items) |m| {
         if (std.mem.eql(u8, m.display, file)) break;
     } else {
@@ -529,7 +529,7 @@ fn checkProgram(
         try collectUnits(a, m, &units);
         countUnjudged(m.ir, totals);
         const written: ?instances.Result = if (all) |x| x.get(m.id) else if (if (opts.inside != null) true else m.id == 1 and !opts.std_bodies) try instances.check(a, io, name, path, known, m) else null;
-        lower.setProgram(graph.modules.items);
+        lower.setProgram(a, graph.modules.items);
         if (written) |w| {
             totals.instances += w.written;
             for (w.undecided.items) |why| {
@@ -782,13 +782,19 @@ fn countUnjudged(decls: Sexp, totals: *Totals) void {
     }
 }
 
+var working: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+
 /// The reference verdict on one function.
-pub fn decide(a: std.mem.Allocator, m: *const modules.Module, unit: Unit, explain: ?*std.Io.Writer) !Verdict {
+pub fn decide(kept: std.mem.Allocator, m: *const modules.Module, unit: Unit, explain: ?*std.Io.Writer) !Verdict {
+    // What it takes is given back before the next function's.
+    _ = working.reset(.{ .retain_with_limit = 64 << 20 });
+    const a = working.allocator();
     var func = lower.lowerUnit(a, m, unit) catch |err| switch (err) {
         error.Abstain => return .{ .unknown = lower.abstain_reason },
         else => |e| return e,
     };
     if (explain) |w| try core.dump(&func, w);
-    if (try flow.check(a, &func) orelse func.uncopied) |finding| return .{ .reject = finding };
+    if (try flow.check(a, &func) orelse func.uncopied) |finding|
+        return .{ .reject = .{ .rule = finding.rule, .pos = finding.pos, .reason = try kept.dupe(u8, finding.reason) } };
     return .accept;
 }

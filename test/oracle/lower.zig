@@ -216,16 +216,25 @@ pub const instance_prefix = "inst__";
 /// that is a read view.
 pub const held_prefix = "View_" ++ instance_prefix;
 
-/// Read the bodies of `mods` from here on.
-pub fn setProgram(mods: []const lib.modules.Module) void {
+/// Read the bodies of `mods` from here on, and keep in `a` what is known of
+/// them: a function's own work is given back after it (`main.decide`).
+pub fn setProgram(a: std.mem.Allocator, mods: []const lib.modules.Module) void {
+    memo_a = a;
     program_modules = mods;
     copies_memo = .empty;
     item_memo = .empty;
     view_memo = .empty;
 }
+var memo_a: std.mem.Allocator = undefined;
 /// `itemFinding`'s answers, by the body and the associated type.
 pub var item_memo: std.AutoHashMapUnmanaged(struct { u32, u32, sema.SymbolId }, ItemCheck) = .empty;
 pub const ItemCheck = union(enum) { pending, clean, unknown, found: core.Finding };
+/// `x`, as a memo holds it.
+fn remembered(x: ItemCheck) !ItemCheck {
+    var kept = x;
+    if (kept == .found) kept.found.reason = try memo_a.dupe(u8, kept.found.reason);
+    return kept;
+}
 /// `viewFinding`'s answers, by the body.
 pub var view_memo: std.AutoHashMapUnmanaged(struct { u32, u32 }, ItemCheck) = .empty;
 
@@ -453,7 +462,7 @@ fn apiDefaultAt(m: *const lib.modules.Module, pos: u32) ?Callee {
 fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start };
     if (copies_memo.get(key)) |known| return known != .some;
-    try copies_memo.put(a, key, .pending);
+    try copies_memo.put(memo_a, key, .pending);
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
     var l: Lowerer = .{
@@ -480,7 +489,7 @@ fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
             break;
         }
     };
-    try copies_memo.put(a, key, if (ok) .none else .some);
+    try copies_memo.put(memo_a, key, if (ok) .none else .some);
     return ok;
 }
 
@@ -495,7 +504,7 @@ fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
 fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!ItemCheck {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start, assoc };
     if (item_memo.get(key)) |known| return if (known == .pending) .clean else known;
-    try item_memo.put(a, key, .pending);
+    try item_memo.put(memo_a, key, .pending);
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
     var l: Lowerer = .{
@@ -522,7 +531,7 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
         if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
     }
     if (result == .clean and l.t_calls.items.len > 0) result = .unknown;
-    try item_memo.put(a, key, result);
+    try item_memo.put(memo_a, key, try remembered(result));
     return result;
 }
 
@@ -541,10 +550,10 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
 fn viewFinding(a: std.mem.Allocator, c: Callee) Error!ItemCheck {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start };
     if (view_memo.get(key)) |known| return if (known == .pending) .unknown else known;
-    try view_memo.put(a, key, .pending);
+    try view_memo.put(memo_a, key, .pending);
     const plain = try bodyFinding(a, c, false);
     const result: ItemCheck = if (plain != .clean) .unknown else try bodyFinding(a, c, true);
-    try view_memo.put(a, key, result);
+    try view_memo.put(memo_a, key, try remembered(result));
     return result;
 }
 
