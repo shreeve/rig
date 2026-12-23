@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const lib = @import("rig_lib");
+const core = @import("core.zig");
 const lower = @import("lower.zig");
 const kinds = @import("kinds.zig");
 const main = @import("main.zig");
@@ -45,7 +46,14 @@ const self_name = "self__";
 
 /// What a function's calls reach: a written copy, or an instance that
 /// can't be written, by its reason.
-const Reach = struct { pos: u32, copy: ?usize = null, why: []const u8 = "" };
+const Reach = struct {
+    pos: u32,
+    copy: ?usize = null,
+    why: []const u8 = "",
+    /// Which of the body's calls it is, in the order of the text; null for
+    /// what no call reaches.
+    call: ?u32 = null,
+};
 
 const Copy = struct {
     /// The function's name in the text, `inst__3`.
@@ -260,11 +268,17 @@ const Program = struct {
         ctx: *sema.SemContext,
         out: *std.ArrayList(Reach),
         types: std.AutoHashMapUnmanaged(TypeId, void) = .empty,
+        calls: u32 = 0,
 
         fn node(w: *Walk, e: Sexp) !void {
             if (w.ctx.erasureOf(e)) |er| try w.table(e, er);
             if (e != .list) return;
-            if (e.isKind(.call)) try w.call(e);
+            if (e.isKind(.call)) {
+                const first = w.out.items.len;
+                try w.call(e);
+                for (w.out.items[first..]) |*r| r.call = w.calls;
+                w.calls += 1;
+            }
             if (w.ctx.typeOf(e)) |ty| try w.typeSeen(ty, w.at(e));
             if (e.isKind(.@"for")) try w.loop(e);
             for (e.items()) |c| {
@@ -608,18 +622,36 @@ const Program = struct {
     }
 };
 
+/// The generic body whose own call makes a refused instance, by its name's
+/// position, and why it is refused.
+const Blame = struct { decl_pos: u32, finding: core.Finding };
+
 /// The answer for a function whose own check gives `own` and whose calls
-/// reach `reaches`: refused where any instance on the way is.
-fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []const Reach) !Answer {
+/// reach `reaches`: refused where any instance on the way is. Where every
+/// way to a refused one goes through a generic body whose call writes the
+/// instance's types itself (`Go.run` calling `@go(!q)` with a `Words`), the
+/// body is what is refused, whoever calls it, and goes in `blamed`.
+fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []const Reach, blamed: *std.ArrayList(Blame)) !Answer {
     if (own == .reject) return .{ .verdict = own };
     var seen: std.AutoHashMapUnmanaged(usize, void) = .empty;
     var decided = own == .accept;
     var rules: Rules = .empty;
-    var work: std.ArrayList(struct { reach: Reach, call: u32 }) = .empty;
+    const Step = struct { reach: Reach, call: u32, by: ?u32 = null };
+    var work: std.ArrayList(Step) = .empty;
+    // What only a body's own call makes, once the rest is followed.
+    var made: std.ArrayList(Step) = .empty;
     for (reaches) |r| try work.append(p.a, .{ .reach = r, .call = r.pos });
     var next: usize = 0;
-    while (next < work.items.len) : (next += 1) {
-        const w = work.items[next];
+    var left: usize = 0;
+    var elsewhere = false;
+    while (true) {
+        const w = if (next < work.items.len) blk: {
+            next += 1;
+            break :blk work.items[next - 1];
+        } else if (left < made.items.len) blk: {
+            left += 1;
+            break :blk made.items[left - 1];
+        } else break;
         const i = w.reach.copy orelse {
             decided = false;
             continue;
@@ -634,13 +666,52 @@ fn answerOf(p: *Program, m0: *const modules.Module, own: Verdict, reaches: []con
         if (c.refused_as_declared or c.known) decided = false else switch (c.verdict) {
             .accept => {},
             .unknown => decided = false,
-            .reject => |f| return .{
-                .verdict = .{ .reject = .{ .rule = f.rule, .pos = w.call, .reason = try p.a.print("its instance `{s}` breaks a rule: {s}", .{ c.label, f.reason }) } },
+            .reject => |f| {
+                const finding: core.Finding = .{ .rule = f.rule, .pos = w.call, .reason = try p.a.print("its instance `{s}` breaks a rule: {s}", .{ c.label, f.reason }) };
+                const by = w.by orelse return .{ .verdict = .{ .reject = finding } };
+                try blamed.append(p.a, .{ .decl_pos = by, .finding = finding });
+                elsewhere = true;
             },
         }
-        for (c.reaches.items) |r| try work.append(p.a, .{ .reach = r, .call = w.call });
+        for (c.reaches.items) |r| {
+            if (try writtenBy(m0, c.decl_pos, r)) |pos| {
+                try made.append(p.a, .{ .reach = r, .call = pos, .by = c.decl_pos });
+            } else try (if (w.by == null) &work else &made).append(p.a, .{ .reach = r, .call = w.call, .by = w.by });
+        }
     }
+    if (elsewhere) return .{ .verdict = .{ .unknown = "a generic body it reaches makes a refused instance" }, .stricter = rules };
     return .{ .verdict = if (decided) .accept else null, .stricter = rules };
+}
+
+/// The place of the call `r` in the body at `decl_pos` as declared, where
+/// that call writes every type its instance is made at; null where a type
+/// comes from the body's own instance.
+fn writtenBy(m: *const modules.Module, decl_pos: u32, r: Reach) !?u32 {
+    const d = findBody(m, decl_pos) orelse return null;
+    var left = r.call orelse return null;
+    const e = nthCall(d.decl, &left) orelse return null;
+    const ctx = m.sema;
+    const gc = ctx.genericCallOf(e) orelse return null;
+    if (gc.type_args.len == 0) return null;
+    for (gc.type_args) |t| if (ctx.typeInfo(t).has_type_var) return null;
+    const callee = ctx.calleeOf(e);
+    if (callee.isKind(.member) and overParam(ctx, ir.Member.object(callee))) {
+        const through = if (ctx.dispatchOf(e)) |x| x.viaApi() else false;
+        if (!through) return null;
+    }
+    return m.parser.span(e).start;
+}
+
+/// The call `left` calls after the first in `e`, in the order `Walk.node`
+/// meets them: a body's written form has the calls of the body.
+fn nthCall(e: Sexp, left: *u32) ?Sexp {
+    if (e != .list) return null;
+    if (e.isKind(.call)) {
+        if (left.* == 0) return e;
+        left.* -= 1;
+    }
+    for (e.items()) |c| if (nthCall(c, left)) |found| return found;
+    return null;
 }
 
 /// Those a generic body `decl`, refused as declared, has a call for: a
@@ -1158,12 +1229,22 @@ pub fn check(a: std.mem.Allocator, io: std.Io, name: []const u8, path: []const u
         else if (c.verdict == .unknown) c.verdict.unknown else continue;
         try res.undecided.append(a, why);
     }
+    var blamed: std.ArrayList(Blame) = .empty;
     for (us.items) |u| {
         const reaches = p.own.get(u.name) orelse continue;
         if (reaches.items.len == 0) continue;
         const own = try main.decide(a, p.m, u, null);
         for (reaches.items) |r| if (r.copy == null) try res.undecided.append(a, r.why);
-        try res.answers.put(a, u.name, try answerOf(&p, m0, own, reaches.items));
+        try res.answers.put(a, u.name, try answerOf(&p, m0, own, reaches.items, &blamed));
+    }
+    // Each body blamed is one of the program's functions, so a program with
+    // a refused instance has a refused function.
+    for (blamed.items) |b| {
+        const at_decl = p.m.parser.span(findBody(p.m, b.decl_pos).?.decl).start;
+        const unit = for (us.items) |u| {
+            if (p.copyOf(u.name) == null and p.m.parser.span(u.decl).start == at_decl) break u;
+        } else unreachable;
+        try res.answers.put(a, unit.name, .{ .verdict = .{ .reject = b.finding } });
     }
     return res;
 }
