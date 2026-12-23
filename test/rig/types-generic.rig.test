@@ -2171,6 +2171,7 @@ test "generic literal operands", '''
   8 -7 7
   3.5 -2.5
   14
+  27 29 12.0
 '''
   # Literals combined with a generic `T` take the instance's type: the
   # instances here hold every literal the body uses.
@@ -2183,6 +2184,12 @@ test "generic literal operands", '''
 
     fun negated(?@) -> T
       -@total
+
+    # Operands that branch: each part is read.
+    fun mixed(?@, x: T, o: T?, up: Bool) -> T
+      n = @total
+      n += (x if up else n)
+      (n if up else x) * 2 - (o ?? x) + [(x if up else n), n].sum()
 
     sub add(!@, x: T)
       @total += x
@@ -2201,6 +2208,7 @@ test "generic literal operands", '''
   print(a.bumped(), a.negated(), a.total)
   print(f.bumped(), f.negated())
   print(u.doubled())
+  print(a.mixed(2, none, true), a.mixed(2, 3, false), f.mixed(1.5, none, true))
 
 test "generic literal order", '''
   3.0 3.0 2

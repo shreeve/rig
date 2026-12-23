@@ -33,6 +33,7 @@ the `rig` to check with).
 - A call of another module's compile-time function in this module's own declarations, and the hint for a wrong type argument of another module's generic type, could stop the compiler with an internal error, or not, by how many types were declared before.
 - An object may name as its none a variant of an enum with a variant written `b()`, or of a generic enum, where no variant holds a value. `rig check` accepted it, and Zig then refused the program.
 - The error for a generic call that takes the wrong type argument shows the call to write whole, `lib.Opt[lib.Opt[U8]].some(lib.Opt.some(1))`, where it ended in `some(...)`.
+- **A branching value builds as an operand, an element, and a range's end in a generic body.** Whoever reads a value that branches records whether it is read or taken, since the emitted code for a `T` that may or may not move depends on it. An operator, an array literal whose type nothing states, `[n of x]`, and a range recorded nothing. So with `a, b: T` and `T: Copy`, `(a if c else b) + a`, `z = [(o ?? b), a]`, `z = [2 of (o ?? b)]`, and `0..(a if c else b)` stopped the build with "internal error: cannot emit a value whose use no context recorded". They are safe programs, and each now builds.
 
 ## v0.7.10 (2026-12-23)
 

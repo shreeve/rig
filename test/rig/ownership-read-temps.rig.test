@@ -240,3 +240,21 @@ test "read temporaries, get and is_empty of a branching value in a generic body"
   a = [1, 2]
   b = [3, 4]
   print(first(a, b, true), first(a, b, false), second(none, b), second(a, b), empty(a, b, true))
+
+test "elements that branch, in a generic body", "[1, 4] [4, 4] [3, 3] [[4, 1]]"
+  # An element is taken, as an argument is. An operand that branches is
+  # read: see "generic literal operands" (types-generic).
+
+  fun pair[T: Copy](a: T, b: T, c: Bool) -> [2]T
+    z = [(a if c else b), b]
+    z
+
+  fun fill[T: Copy](o: T?, b: T) -> [2]T
+    z = [2 of (o ?? b)]
+    z
+
+  fun rows[T: Copy](a: T, b: T, c: Bool) -> [1][2]T
+    z = [[(a if c else b), (b if c else a)]]
+    z
+
+  print(pair(1, 4, true), fill(none, 4), fill(3, 4), rows(1, 4, false))

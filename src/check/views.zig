@@ -1328,9 +1328,14 @@ fn ownLeaf(self: *Checker, l: Sexp) bool {
     return l.isKind(.move) or (l == .list and hands(self, l).kind == .made);
 }
 
-/// The value an operator reads from `e` (`operandValue`).
+/// The value an operator reads from `e` (`operandValue`). An operand that
+/// yields one of its parts, `(a if c else b) + 1`, is read, which emit asks
+/// of it (`recordUse`); a name alone is read where it is. A branching
+/// number literal, `x + (1 if c else 2)`, owns nothing, and is checked
+/// again once the operand beside it gives its type, which records its use.
 pub fn synthOperandValue(self: *Checker, e: Sexp) Error!TypeId {
     const ty = try PatternCheck.synthExpr(self, e);
+    if (e == .list and !self.isPoison(ty) and !StdFormCheck.isLiteralType(self, ty)) try recordUse(self, e, .read);
     return readThrough(self, e, ty, CompatCheck.operandValue(self.ctx, ty));
 }
 
