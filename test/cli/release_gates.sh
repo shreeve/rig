@@ -244,3 +244,24 @@ expect_has "$out" "left no Rig" "wait-rig"
 su() { HOME=$W/home D=$W/d SHA=$c bash "$ROOT/tools/release/run/setup-burst"; }
 touch "$W/d/made-rig"; su; [ -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst removed the Rig of a trig-unit that ended"
 rm "$W/d/trig-unit.rc"; su; [ ! -d "$w/rig-${c:0:10}" ] || fail 1 "setup-burst left a half-built Rig"
+
+# ---- same-rigs: the gates that build this commit's self-check Rig hold their files against the first build's.
+mkdir -p "$W/one" "$W/two" "$W/c"; echo r | tee "$W/one/rig" >"$W/two/rig"; echo o | tee "$W/one/rig-oracle" >"$W/two/rig-oracle"
+sr() { bash "$ROOT/tools/release/run/same-rigs" "$W/c" "$W/$1" 2>&1; }
+command -v sha256sum >/dev/null || { mkdir -p "$W/bin"; printf '#!/bin/sh\nexec shasum -a 256 "$@"\n' >"$W/bin/sha256sum"; chmod +x "$W/bin/sha256sum"; PATH=$W/bin:$PATH; }
+out=$(sr one); expect_rc $? 0 "same-rigs, the first build: $out"
+out=$(sr two); expect_rc $? 0 "same-rigs, the same files: $out"
+echo x >"$W/two/rig-oracle"
+out=$(sr two); expect_rc $? 1 "same-rigs, another rig-oracle: $out"
+expect_has "$out" "has other files than the first build" "same-rigs"
+out=$(sr one); expect_rc $? 0 "same-rigs, a refusal keeps the first build's sums: $out"
+rm "$W/two/rig"; out=$(sr two); expect_rc $? 1 "same-rigs, no rig: $out"
+
+# ---- A limit given to start reaches the gates; with none, the gates are given none.
+echo 'echo "max ${RIG_VIEWS_MAX:-none} ${RIG_PROJ_MAX:-none}" >>"$HOME/max"' >burst/alpha.sh
+for want in "none none" "7 9"; do
+    [ "$want" = "7 9" ] && export RIG_VIEWS_MAX=7 RIG_PROJ_MAX=9 || unset RIG_VIEWS_MAX RIG_PROJ_MAX
+    out=$(begin --afresh); expect_rc $? 0 "a start with the limits $want: $out"; out=$(rg wait $SHA); expect_rc $? 0 "the limits $want: $out"
+    expect_eq "$(tail -1 burst/max)" "max $want" "the limits a gate sees"
+    for i in $(seq 50); do [ -e "$B/LOCK" ] || [ -e "$P/LOCK" ] || break; sleep 0.2; done
+done
