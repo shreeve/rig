@@ -18,7 +18,7 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## v0.7.9 ([GAP: date])
+## v0.7.9 (2026-12-23)
 
 > **Safety release.** 0.7.9 closes six kinds of memory-safety hole. In five,
 > a value could keep a view of memory that is no longer valid: in a generic
@@ -27,14 +27,15 @@ the `rig` to check with).
 > enum. In the sixth, code with no
 > `raw` could change C's data. Most are in every release, 0.3.0 through 0.7.8.
 > Four parts are regressions of ours, since 0.7.0, 0.7.2, 0.7.5, and 0.7.8
-> ([advisory](docs/advisories/DATE-generic-and-called.md)).
+> ([advisory](docs/advisories/2026-12-23-generic-and-called.md)).
 
 The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
 
 ### Breaking
 
 - **A value holds what an associated type in its fields stands for.** With `obj Hold[J: Mk]` and a field `it: J.Item`, `Hold[M]` was taken to hold no view and own nothing, whatever `M`'s `Item` is. So a program could return one that views a local, change what it views, or leave it to a `drop` body that reads what is gone, and could copy one that owns, which leaked. `Hold[M]` was also called `Copy`, `Clone`, `Owned`, `Sends` or `Syncs` where its `Item` is not. Such programs are rejected now, as the same type with its fields written out was. In every release with associated types, 0.3.0 through 0.7.8.
-- **A generic body is checked at each instance whose types matter to it.** A body was checked once, with a value of a type parameter's type taken to hold no view, and a few requirements were asked of each instance. A body that kept a view in such a value, and then dropped, changed or returned past what it views, was accepted, and an instance whose type holds views read freed memory. Such a body is now walked with what the instance's types hold, and the error names the instance and the line in the body: `` `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: ... ``. An instance whose types hold no view is accepted as before.
+- **A generic body is checked at each instance whose types matter to it.** A body was checked once, with a value of a type parameter's type taken to hold no view, and a few requirements were asked of each instance. A body that kept a view in such a value, and then dropped, changed or returned past what it views, was accepted, and an instance whose type holds views read freed memory. Such a body is now walked with what the instance's types hold, and the error names the instance and the line in the body: `` `go[K]` breaks a rule in the generic body, where `T = K` can hold a view: ... ``. An instance whose types hold no view is accepted as before. A few safe programs are refused too: a holder declared before what it views, in a body used at a type whose `drop` body may read a view (declare the text first); a value read through a function on a local holder (read it from the parameter or the field); and a method that returns `@f(p)` of a function in a field but says only `from p` (write `from @, p`). Each has its rewrite in [MIGRATING-0.7](docs/MIGRATING-0.7.md#a-view-is-tracked-in-generic-code-calls-and-closures-079).
+- **A built-in type's rule is asked at every instance.** What `Table`, `*Frozen`, `Cell`, `Signal`, `Chan`, `Map`, and `Set` ask of the type they hold was not always asked where that type is an associated type (`M.Item`), nor where an API's default makes the value. A default could freeze a value that holds a plain handle, which many tasks may then count at once. 0.3.0, 0.7.7, and 0.7.8 accept that. A default that no code calls is checked as well, so a type that cannot meet it is refused where another default is called: make the uncalled one a generic function.
 - **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
 - **A view of C data does not leave its call.** A function could return `!name` from a `raw` block, or keep `?name` in a value, a `List`, or a closure, and code with no `raw` then read or changed C's memory through it. A view of C data is now only a call's argument or self, inside `raw`, where the call keeps no view of it and gives none back; anything else is rejected, and so is giving one to a task. Copy the value and use the copy. 0.3.0 and 0.7.8 accept such a view.
 

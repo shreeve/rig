@@ -680,7 +680,7 @@ method a function beside the type, `fun sig[T: Copy](b: ?Bag[T]) ->
 ## A view is tracked in generic code, calls, and closures (0.7.9)
 
 Each kind of program below could read memory that was no longer valid
-([advisory](advisories/DATE-generic-and-called.md)), and is now an error.
+([advisory](advisories/2026-12-23-generic-and-called.md)), and is now an error.
 
 | 0.7.8 | 0.7.9 |
 |---|---|
@@ -704,8 +704,26 @@ view ``. Three more ways out work where the first does not fit:
 
 Having the caller pass the view, `go(<x, ?s)`, does not help.
 
-[GAP: the list of safe programs that 0.7.9 newly refuses, and the rewrite of
-each]
+**Some safe programs are refused too,** where the compiler cannot see that
+they are safe. Each of these ran clean on 0.7.8:
+
+| Refused in 0.7.9 | Write |
+|---|---|
+| `m = Map[?String, G]()`, then `s = text()` and `!m.put(?s, <g)`, used at a `G` with a `drop` body that may read a view: "`s` is dropped before `m`" | `s` before `m` |
+| the same with an object of your own that has a field of type `T` beside a `List[?String]`, and `!h.ss.push(?s)` | `s` before `h` |
+| the same with an object that holds only views of its `T`, `vs: List[?T]`, and `!h.vs.push(?x)` | `x` before `h` |
+| a value read through a function on a local holder: `h = Ref(r: b)`, `w = get(?h)`, `!out.push(+w.v)` | read it from the parameter, `!out.push(+b.v)`, or from the holder's field, `w = h.r` |
+| a method that returns what a function in a field gives, `@f(p)`, and says only `from p` | `from @, p`, and `r = ?h.g(..)` at a call whose result is kept |
+
+The last is refused only at a `T` that can hold a view; with its types
+written out it always was.
+
+**A default that no code calls is checked too,** for each type that takes it.
+Where an API's default makes a `Table[Item, 10]` and the type's `Item` has no
+default value, or a `*Frozen` value that the type may not freeze, a call of
+another default is now an error, "`GivesH.ok` instantiates `Table[H, 10]`".
+Make the uncalled default a generic function, `sub table[G: Gives](g: !G)`,
+which is checked only where it is called.
 
 ## C data needs `raw` (0.7.9)
 
