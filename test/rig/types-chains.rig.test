@@ -827,7 +827,7 @@ test "a method of its own that a bound's API declares wins over a chain's word, 
     fun take(?@, n: Int) -> List[Int]
       List[Int]([n, n, n])
 
-  fun f[T: Tk + Iter](x: ?T) -> Int
+  fun f[T: Tk + Iter, T.Item: Copy](x: ?T) -> Int
     x.take(3).sum()
 
   sub main()
@@ -1007,10 +1007,10 @@ test "each word a type has of its own, against the chain's: a method, a field, a
   fun plain_take[T: Copy](o: !Plain[T]) -> Int
     (!o).take(2).sum()
 
-  fun via_api[S: Src + Iter](s: !S) -> Int
+  fun via_api[S: Src + Iter, S.Item: Copy](s: !S) -> Int
     (!s).skip(1).sum()
 
-  fun via_iter[S: Iter](s: !S) -> Int
+  fun via_iter[S: Iter, S.Item: Copy](s: !S) -> Int
     (!s).skip(2).count()
 
   sub main()
@@ -1159,7 +1159,7 @@ test "longer chains: the own name is called at the start, and each word after it
   fun theirs[I: Iter, I.Item: Copy](i: !I) -> Int
     (!i).skip(1).filter(|x| true).take(1).count()
 
-  fun of_src[S: Src + Iter](s: !S) -> Int
+  fun of_src[S: Src + Iter, S.Item: Copy](s: !S) -> Int
     (!s).skip(0).map(|x| x).filter(|x| x > 10).count()
 
   sub main()
