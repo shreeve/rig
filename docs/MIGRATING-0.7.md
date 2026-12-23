@@ -704,7 +704,6 @@ same value.
 | 0.7.9 | 0.7.10 |
 |---|---|
 | `obj H[M: Mk]` with `x: M.Item`, and `h = H[X](x: !a.make())` | hold what gives the item, `m: M`, and call `!h.m.make()` where the item is used; or use it as a local, `y = !a.make()` |
-| an iterator that keeps its next item, `peek: I.Item?`, over one whose items are `!T` | the same adapter over items that are owners or read views; for `!T`, a loop that takes each item as it needs it |
 | `*(!m.make())` in a generic body | the item itself |
 | `[M: Mk, M.Item: Clone]`, used where the `Item` is a `!T` | pass the item on with `<`; a generic that clones is for owners and read views |
 
