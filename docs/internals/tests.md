@@ -371,6 +371,16 @@ so an edit that only moves it keeps its name in
 `test/oracle/rejections`), its `matrix` set (`test/matrix.py --oracle`),
 and its `lint` check are jobs of the core.
 
+`cli.generic_ways` holds the ways to reach a method (a bound, an API
+object, an operator, `for`, a default, an associated type, a closure,
+...), each inside each other, down to a generic function that breaks an
+ownership rule at the cell's type, asks of the type what it does not
+give, or is safe at it. `rig check` must refuse every unsafe cell by
+name, and the safe ones must build and run sanitizer-clean, so an
+instance no check is asked about fails it. A new way to reach a body is
+a row of `WAYS`, and a new thing a body may ask a row of `KINDS`, in
+`test/cli/_generic_ways.py`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
