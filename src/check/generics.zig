@@ -1103,7 +1103,7 @@ pub fn checkStatedForwards(ctx: *SemContext) Error!void {
         };
         if (sema.boundApis(ctx, sym).contains(api)) continue;
         if ((try reported.getOrPut(ctx.allocator, .{ g.param, api })).found_existing) continue;
-        try reportUnbounded(ctx, g.pos, g.param, api, what);
+        try reportUnbounded(ctx, g.pos, g.param, api, what, false);
     }
 }
 
@@ -1144,7 +1144,7 @@ pub fn checkBoundedBodies(ctx: *SemContext) Error!void {
         // Where `$plain(T)` has held, a `T` copies and holds no loan.
         if (sema.plainApis().contains(api) and sema.narrowedAt(ctx, 0, r.pos, r.param)) continue;
         if (try sema.reportStated(ctx, r.pos, r.param, api, r.op)) continue;
-        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}));
+        try reportUnbounded(ctx, r.pos, r.param, api, try a.print("{s}", .{r.req.describe()}), r.req == .copies or r.req == .clones);
     }
 }
 
@@ -1249,12 +1249,12 @@ fn orderArg(ctx: *SemContext, param: SymbolId, arg: TypeId, seen: *std.AutoHashM
 
 /// A body at `pos` does with a `T` (`param`, which every generic
 /// declaration's is checked by its bounds) what `api` gives (`what`), and its bounds do
-/// not name it.
-pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8) Error!void {
+/// not name it. `moves`: it copies or clones the value there, which a move
+/// may do instead.
+pub fn reportUnbounded(ctx: *SemContext, pos: u32, param: SymbolId, api: sema.Api, what: []const u8, moves: bool) Error!void {
     if (try sema.reportStated(ctx, pos, param, api, "")) return;
     const a = ctx.arena.allocator();
-    const sym = ctx.symbols.items[param];
-    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+    try ctx.err(pos, "{s}", .{try sema.unboundedMessage(ctx, a, param, api, what, if (moves) pos else null)});
 }
 
 /// The APIs this module's types name on their headers. A type that

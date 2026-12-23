@@ -2430,7 +2430,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
             // A bounded `T` copies only where its bounds name `Copy`.
             switch (self.ctx.types.get(inner)) {
                 .type_var => |param| if (sema.checkedByBounds(sema.symbolAt(self.ctx, param).*))
-                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy"),
+                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy", false),
                 else => {},
             }
             const name = try self.tyName(inner);
