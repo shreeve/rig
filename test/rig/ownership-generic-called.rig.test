@@ -1440,6 +1440,13 @@ fail "generic called an associated type of the object, under a bound", "50:6: `P
     w = W(n: 1)
     print(by(!p), by(!w))
 
+  # A type at which `by` may hold a view.
+  obj Seen: Go
+    text: ?String
+
+    fun nx(!@) -> Int?
+      @text.len
+
 test "generic called an associated type of the object, on a type that gives an owned one", '''
   1
   1 1
@@ -1499,3 +1506,10 @@ test "generic called an associated type of the object, on a type that gives an o
     p = P(s: String("a long string that lives in heap memory, not inline"))
     w = W(n: 1)
     print(by(!w), !p.run())
+
+  # A type at which `by` may hold a view.
+  obj Seen: Go
+    text: ?String
+
+    fun nx(!@) -> Int?
+      @text.len
