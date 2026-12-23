@@ -1115,6 +1115,151 @@ fail "method bounds, an item: what the built-in `Iter` gives", "23:3: cannot rea
     s = txt()
     _ = ?g
 
+fail "method bounds, an item: one that holds a view, where another body makes the call", "62:3: cannot reassign `s` while a read view of it is still in use", "70:3: cannot reassign `s` while a read view of it is still in use", "77:3: cannot reassign `s` while a read view of it is still in use", "84:3: cannot reassign `s` while a read view of it is still in use", "93:3: cannot reassign `s` while a read view of it is still in use", "100:3: cannot reassign `s` while a read view of it is still in use", errors: 6
+  api Mk
+    type Item
+
+    fun mk(?@, s: ?String) -> Item from s
+
+    fun kept(?@, s: ?String) -> Item from @, s
+      l: List[Item] = List()
+      !l.push(Bag.of(?@, s))
+      !l.pop() ?? @mk(s)
+
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Vw: Mk
+    p: ?String
+
+    fun mk(?@, s: ?String) -> K from s
+      K(v: s)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].of(m: ?M, s: ?String) -> M.Item from m, s
+    m.mk(s)
+
+  fun Bag[M: Mk].give(?@, s: ?String) -> M.Item from @, s
+    @m.mk(s)
+
+  sub Bag[M: Mk].fill(?@, l: !List[M.Item], s: ?String) keeps @, s
+    f = |!l, ?@, ?s| !l.push(?@give(s))
+    f()
+
+  fun Bag[M: Mk].cross[Q: Mk](?@, q: ?Bag[Q], s: ?String) -> (M.Item, Q.Item) from @, q, s
+    return ?@give(s), q.give(s)
+
+  obj Two[N]
+    b: Bag[N]
+
+  fun Two[N: Mk].get(?@, s: ?String) -> N.Item from @, s
+    ?@b.give(s)
+
+  fun every[N: Mk](b: ?Bag[N], s: ?String) -> List[N.Item] from b, s
+    l: List[N.Item] = List()
+    !l.push(b.give(s))
+    !l.push(Bag.give(b, s))
+    !l.push(Bag[N].give(b, s))
+    <l
+
+  fun call(f: ?fun() -> K) -> K from f
+    f()
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub a_default()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = ?a.m.kept(?s)
+    s = txt()
+    _ = ?g
+
+  sub a_closure_in_it()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g: List[K] = List()
+    ?a.fill(!g, ?s)
+    s = txt()
+    _ = ?g
+
+  sub a_closure()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = call(|?a, ?s| ?a.give(?s))
+    s = txt()
+    _ = ?g
+
+  sub a_second_item()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    _, g = ?a.cross(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub another_type()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    t = Two(b: Bag(m: Vw(p: "q")))
+    g = ?t.get(?s)
+    _ = ?a
+    s = txt()
+    _ = ?g
+
+  sub a_generic_body()
+    s = txt()
+    a = Bag(m: Vw(p: "p"))
+    g = every(?a, ?s)
+    s = txt()
+    _ = ?g
+
+  sub main()
+    a_default()
+    a_closure_in_it()
+    a_closure()
+    a_second_item()
+    another_type()
+    a_generic_body()
+
+fail "method bounds, an item: the item of an item", "31:3: cannot reassign `s` while a read view of it is still in use", errors: 1
+  obj In
+    s: ?String
+
+    fun next(!@) -> (?String)?
+      @s
+
+  obj Ou
+    s: ?String
+
+    fun next(!@) -> In?
+      In(s: @s)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Iter].grab(!@) -> M.Item? from @
+    !@m.next()
+
+  fun Bag[M: Iter].two(!@) -> Bag[M.Item]? from @
+    x = !@m.next() ?? return none
+    Bag(m: <x)
+
+  fun txt() -> String
+    String("a text long enough for the heap")
+
+  sub main()
+    s = txt()
+    a = Bag(m: Ou(s: ?s))
+    b = !a.two() ?? return
+    g = !b.grab()
+    s = txt()
+    _ = ?g
+
 test "method bounds, an item: `$plain` of it is each call's", "2 1 12 11 2 1\n2 1 32 21\n22 21 12 11\n1 2\n12 21\n2 1 42 51\n2 12 2 2 32 21 12\n2 12 42\n2"
   api Mk
     type Item
