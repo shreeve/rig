@@ -800,10 +800,12 @@ fail "apis own unprovided bound", "`fun outer[U: Print]` calls `count[U]`, which
   xs: List[Int] = List()
   print(outer(?xs))
 
-test "apis own call through a bound", "5.0 3.0\n1000 7"
+test "apis own call through a bound", "5.0 3.0\n1000 7\n1000 7"
   # A call through a bound is typed from the API's declaration and
   # reaches each instance's method through its witness, a default named
   # as a method of the compiler's (`hash`) or a chain's word (`sum`) too.
+  # `Tag` holds a view, so test/cli/generic_diff.sh judges `total`; written
+  # out for a type, `both` is the clash a call by either name is.
 
   api Shape
     fun area(?@) -> Float
@@ -826,6 +828,12 @@ test "apis own call through a bound", "5.0 3.0\n1000 7"
     fun area(?@) -> Float
       3.0 * @r * @r
 
+  obj Tag: Shape
+    name: ?String
+
+    fun area(?@) -> Float
+      0.5
+
   fun total[T: Shape](xs: ?List[T]) -> Float
     t = 0.0
     for x in xs
@@ -842,6 +850,7 @@ test "apis own call through a bound", "5.0 3.0\n1000 7"
   !cs.push(Circle(r: 1.0))
   print(total(?xs), total(?cs))
   both(cs[0])
+  both(Tag(name: "t"))
 
 fail "apis own bounded body", "`fun bigger[T: Shape]` orders `T`s: write `[T: Shape + Ord]`", "`T` is bounded by `Shape`, which gives no method `perimeter`; a call on a `T` is checked at each instance only where `T` has no bound"
   # A `T` bounded by an API does what its bounds name, and no more.
