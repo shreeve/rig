@@ -21112,6 +21112,8 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
             .{ "viewReach from", try viewReach(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) == .owned },
             .{ "viewReach into", try viewReach(ctx, ctx.arena.allocator(), ctx.types.string_id, ty) == .owned },
             .{ "ownsViewed", try ownsViewed(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) },
+            // A view of `Q[Int]` points at a `Q`; one of `u`, anywhere.
+            .{ "viewTargets", ty != u or (try viewTargets(ctx, ctx.arena.allocator(), try ctx.intern(.{ .read_view = ty }))).any },
             .{ "storeTargets", (try storeTargets(ctx, ctx.arena.allocator(), &.{try ctx.intern(.{ .write_view = ty })})).any },
         };
         for (asked) |q| if (!q[1]) {
@@ -21120,6 +21122,44 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
         };
     }
     try std.testing.expect(!failed);
+}
+
+test "an associated type not found is an error in every build, in a generic body's types too" {
+    for ([_][]const u8{ "W[M]", "Q[Bool]" }) |shown| {
+        var r = try factsRun(
+            \\api Mk
+            \\  type Item
+            \\
+            \\  sub put(?@, x: Item)
+            \\
+            \\obj Q[M: Mk]
+            \\  x: M.Item
+            \\
+            \\obj W[M: Mk]
+            \\  q: Q[M]
+            \\
+            \\sub body[M: Mk](w: ?W[M])
+            \\  _ = w
+            \\
+        );
+        defer r.deinit();
+        const ctx = &r.ctx;
+        try reportUnresolved(ctx);
+        try std.testing.expect(!ctx.hasErrors());
+        if (std.mem.eql(u8, shown, "Q[Bool]")) {
+            // An instance: `Bool` gives no `Item`.
+            _ = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "Q").?), .args = &.{ctx.types.bool_id} } });
+        } else {
+            // The generic body's own type, what it holds lost.
+            const lost = for (ctx.interned.items) |ty| {
+                if (ctx.types.get(ty) == .parameterized_nominal and std.mem.eql(u8, try formatType(ctx, ty), shown)) break ty;
+            } else return error.TestUnexpectedResult;
+            try std.testing.expect(ctx.program_types.assoc_parts.remove(lost));
+        }
+        try reportUnresolved(ctx);
+        try std.testing.expect(ctx.hasErrors());
+        try std.testing.expect(std.mem.find(u8, ctx.diagnostics.items[0].message, shown) != null);
+    }
 }
 
 test "SemContext: init/deinit" {

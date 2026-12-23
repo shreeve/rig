@@ -671,6 +671,8 @@ const Lowerer = struct {
     /// The type parameters the function declares that nothing says copy
     /// (`uncopiedParams`).
     uncopied: []const sema.SymbolId = &.{},
+    /// The type parameters the function declares.
+    declared: []const sema.SymbolId = &.{},
     /// While a destructure binds a target: the var holding its result,
     /// which the target's `(result_part)` names.
     part: ?VarId = null,
@@ -1627,14 +1629,24 @@ const Lowerer = struct {
     /// parameter the function declares must say it copies (SPEC "Generic
     /// bodies": "a copy of a `T`" is one of what "its bounds must name").
     /// One its type declares is that type's to state, and each instance
-    /// answers for it (`copies_t`).
+    /// answers for it (`copies_t`). So must an associated type of one it
+    /// declares: the body does with an `M.Item` "what those bounds name"
+    /// (SPEC "Generic bodies", `[S: Source, S.Item: Ord]`), whichever of
+    /// `M`'s APIs declares it, and however many of them declare an `Item`.
     fn copiesT(self: *Lowerer, ty: TypeId, pos: u32, what: []const u8) Error!void {
         self.copies_t = true;
-        var held: std.ArrayList(sema.SymbolId) = .empty;
-        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-        for (held.items) |sym| {
-            if (std.mem.findScalar(sema.SymbolId, self.uncopied, sym) == null) continue;
-            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, self.ctx.symbols.items[sym].name }) };
+        var held: kinds.Held = .{ .a = self.a };
+        try held.walk(self.ctx, ty, null);
+        if (held.unread) |why| return abstain(why);
+        for (held.out.items) |v| {
+            if (v.path.len == 0) {
+                if (std.mem.findScalar(sema.SymbolId, self.uncopied, v.root.sym) == null) continue;
+            } else {
+                if (std.mem.findScalar(sema.SymbolId, self.declared, v.root.sym) == null) continue;
+                if (v.bounds(self.ctx).contains(.Copy)) continue;
+            }
+            const name = if (v.path.len > 0) v.path[v.path.len - 1].name else self.ctx.symbols.items[v.root.sym].name;
+            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, name }) };
         }
     }
 
@@ -1644,6 +1656,7 @@ const Lowerer = struct {
     /// Wrap[T: Copy]`).
     fn uncopiedParams(self: *Lowerer, f: sema.FunctionType) Error![]const sema.SymbolId {
         var asked: std.ArrayList(sema.SymbolId) = .empty;
+        var declared: std.ArrayList(sema.SymbolId) = .empty;
         for (f.params) |p| try self.askedToCopy(p, &asked);
         try self.askedToCopy(f.returns, &asked);
         var out: std.ArrayList(sema.SymbolId) = .empty;
@@ -1652,9 +1665,11 @@ const Lowerer = struct {
                 .type_var => |ref| if (self.ctx.owns(ref)) ref.sym else continue,
                 else => continue,
             };
+            try declared.append(self.a, sym);
             if (sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) continue;
             if (std.mem.findScalar(sema.SymbolId, asked.items, sym) == null) try out.append(self.a, sym);
         }
+        self.declared = declared.items;
         return out.items;
     }
 
@@ -1666,7 +1681,12 @@ const Lowerer = struct {
                 const home = sema.homeOf(self.ctx, pn.sym);
                 const tps = home.symbols.items[pn.sym.sym].type_params orelse &.{};
                 for (pn.args, 0..) |arg, i| {
-                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) try sema.heldTypeVars(self.ctx, arg, out, self.a);
+                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) {
+                        var held: kinds.Held = .{ .a = self.a };
+                        try held.walk(self.ctx, arg, null);
+                        // An associated type needs a bound of its own.
+                        for (held.out.items) |v| if (v.path.len == 0) try out.append(self.a, v.root.sym);
+                    }
                     try self.askedToCopy(arg, out);
                 }
             },
@@ -1690,12 +1710,10 @@ const Lowerer = struct {
 
     /// Whether every type parameter `ty` holds is bounded `Copy`.
     fn boundedCopy(self: *Lowerer, ty: TypeId) Error!bool {
-        var held: std.ArrayList(sema.SymbolId) = .empty;
-        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-        for (held.items) |sym| {
-            if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
-        }
-        return true;
+        var held: kinds.Held = .{ .a = self.a };
+        try held.walk(self.ctx, ty, null);
+        for (held.out.items) |v| if (!v.bounds(self.ctx).contains(.Copy)) return false;
+        return held.unread == null;
     }
 
     /// Whether, in a generic body, the made value `source` is, or is a field
@@ -4140,6 +4158,7 @@ const Lowerer = struct {
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
         inner.uncopied = self.uncopied;
+        inner.declared = self.declared;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
