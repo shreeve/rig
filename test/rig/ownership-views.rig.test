@@ -269,6 +269,6 @@ test "for without a binding over a call with a temporary key", "2"
   n = 0
   for _ in find(?lss, ?String("a", "b"))
     n += 1
-  for find(?lss, ?String("a", "b"))
+  for _ in find(?lss, ?String("a", "b"))
     n += 1
   n

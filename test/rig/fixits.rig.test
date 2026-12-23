@@ -1573,3 +1573,11 @@ fix "never.fails", "sub serve()!", prints: "served"
     print("served")
 
   serve() catch print("failed")
+
+fix "loop.unnamed", "for _ in ?xs", resolved: false, prints: "2"
+  # Only a range written there needs no variable: `for 0..8`.
+  xs = [1, 2]
+  n = 0
+  for ?xs
+    n += 1
+  print(n)
