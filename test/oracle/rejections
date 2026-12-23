@@ -7128,3 +7128,7 @@ test/reject/ownership/loop_made_value_viewed_past_its_pass.rig tasked
 test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig elements
 test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig kept
 test/reject/ownership/loop_made_value_whose_elements_hold_the_view.rig named
+test/reject/types/a_call_through_the_type_keeps_the_same_view.rig main
+test/reject/types/a_dotted_call_keeps_the_same_view.rig main
+test/reject/types/a_call_through_the_type_uses_up_the_same_source.rig main
+test/reject/types/a_dotted_call_uses_up_the_same_source.rig main
