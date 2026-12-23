@@ -4376,6 +4376,9 @@ check recorded. And the build stops at a miss: a body that some instance
 may break a rule of names itself in its Zig (`rig.asked`), each module
 lists the instances it asked of it (`SemContext.asked_bodies`), and an
 instance in no list is a compile error that says the compiler has a bug.
+Nor is a body compiled that no walk saw: emit writes only those in
+`SemContext.walked_bodies`, and `rig.declClass` places every kind of
+declaration, so a new one fails to compile until each pass does.
 
 A value of an associated type (`S.Item`) is judged per instance too.
 A module-level function whose calls give one (`noteItems`) is walked
