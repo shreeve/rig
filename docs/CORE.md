@@ -1532,9 +1532,9 @@ guard, and the subject of a `match` or `for`. A header's temporaries
 end with the header; what the header binds lives through the body. A
 value made there that `if … as`, `while … as`, `match`, or `for` binds
 is taken, as `<e` would take it: a call's result, or a join whose every
-leaf is made there (`mk() if c else <a`). A part of a value made there
+leaf is made there (`mk() if c else <a`). A List in a value made there
 (`mk().xs`) is walked in that value, which the loop holds until it ends:
-each name views its element. So
+each name views its element, or copies it where it is plain. So
 `if String(a, b).starts_with("x")` works, but
 `if cut(?String(a, b), "=") as kv` must bind the `String` first, because
 `kv` outlives the header. *(built)*
