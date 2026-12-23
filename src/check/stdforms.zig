@@ -2635,19 +2635,9 @@ pub fn apiMethodAt(self: *Checker, m: ApiCheck.ApiMethod, self_ty: TypeId) Error
 /// `x.area()` where two APIs that apply to `x`'s type declare `area`:
 /// the call names one, `Shape.area(x)`.
 pub fn reportAmbiguous(self: *Checker, obj: Sexp, method: []const u8, found: []const ApiCheck.ApiMethod, ty: TypeId, pos: u32, args: []const Sexp) Error!TypeId {
-    const a = self.ctx.arena.allocator();
     const call = if (self.expect.current_call) |c| CallCheck.sourceText(self, c) else method;
     const first = try sema.apiName(self.ctx, found[0].api);
-    const sigil: []const u8 = switch (found[0].field.self_mode) {
-        .write => "!",
-        .value => "<",
-        .read, .none => "",
-    };
-    var named: std.ArrayList(u8) = .empty;
-    try named.print(a, "{s}.{s}({s}{s}", .{ first, method, sigil, try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) });
-    for (args) |arg| try named.print(a, ", {s}", .{CallCheck.sourceText(self, arg)});
-    try named.append(a, ')');
-    return CallCheck.badCall(self, args, pos, "`{s}` could call `{s}.{s}` or `{s}.{s}`, which both apply to `{s}`; name the API: `{s}`", .{ call, first, method, try sema.apiName(self.ctx, found[1].api), method, try self.tyName(ty), named.items });
+    return CallCheck.badCall(self, args, pos, "`{s}` could call `{s}.{s}` or `{s}.{s}`, which both apply to `{s}`; name the API: `{s}`", .{ call, first, method, try sema.apiName(self.ctx, found[1].api), method, try self.tyName(ty), try throughApi(self, obj, found[0], args) });
 }
 
 /// `x.m(args)` on a value of a type parameter `T` (`tv`), or a view
@@ -2937,6 +2927,134 @@ pub fn apiMethodCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, se
 pub fn recordApiCall(self: *Checker, self_ty: TypeId, m: ApiCheck.ApiMethod, own: Checker.OwnArgs, pos: u32) Error!void {
     if (self.tentative != 0 or self.isPoison(self_ty)) return;
     try self.ctx.recordApiCall(.{ .recv = self_ty, .api = m.api, .method = m.field.name, .args = own.args, .slots = own.slots, .pos = pos });
+}
+
+/// The names of the methods the APIs this module sees declare, those
+/// they build on included: whether a call may reach an API's method at
+/// all, asked of every method call.
+fn apiMethodNames(self: *Checker) Error!std.StringHashMapUnmanaged(void) {
+    if (self.api_method_names) |names| return names;
+    const a = self.ctx.arena.allocator();
+    var names: std.StringHashMapUnmanaged(void) = .empty;
+    for (try visibleApis(self)) |ref| for (try sema.apiClosure(self.ctx, a, ref)) |c| {
+        const sym = sema.apiSymbol(self.ctx, c) orelse continue;
+        for (sym.fields orelse &.{}) |f| if (f.is_method) try names.put(a, f.name, {});
+    };
+    self.api_method_names = names;
+    return names;
+}
+
+/// The API whose method `method` an addition gives `value`, among those
+/// this module sees; the first, of two. A name the compiler writes is
+/// never an addition's.
+fn additionOf(self: *Checker, value: TypeId, name_node: Sexp, method: []const u8) Error!?ApiCheck.ApiMethod {
+    if (name_node == .src and rig.isHiddenLeaf(name_node)) return null;
+    if (!(try apiMethodNames(self)).contains(method)) return null;
+    switch (self.ctx.types.get(value)) {
+        .type_var, .shared, .weak, .optional, .function => return null,
+        else => {},
+    }
+    for (try visibleApis(self)) |ref| for (try apiMethodsIn(self, &.{ref}, method)) |m| {
+        const c = switch ((try sema.provides(self.ctx, value, m.api)) orelse continue) {
+            .conformance => |c| c,
+            .bound => continue,
+        };
+        const home = if (c.module_id == self.ctx.module_id) self.ctx else self.ctx.foreign_semas.get(c.module_id) orelse continue;
+        if (home.conformances.items[c.index].kind == .add) return m;
+    };
+    return null;
+}
+
+/// `xs.sum()` where an addition gives `obj`'s type a method `sum`: the
+/// addition's, or, where the type has the name already, an error that
+/// names both, so that a name std gains never changes what a call means.
+/// Null when no addition gives one.
+pub fn addedCall(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp) Error!?TypeId {
+    const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, obj_ty));
+    const added = (try additionOf(self, value, ir.Member.name(callee), method)) orelse return null;
+    if (!try hasName(self, value, method)) return apiShorthand(self, callee, obj, obj_ty, method, pos, args, ct);
+    return try reportClash(self, self.expect.current_call, obj, value, added, pos, args);
+}
+
+fn reportClash(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, added: ApiCheck.ApiMethod, pos: u32, args: []const Sexp) Error!TypeId {
+    const method = added.field.name;
+    const api = try sema.apiName(self.ctx, added.api);
+    const owner = switch (self.ctx.types.get(value)) {
+        .nominal, .parameterized_nominal => if (sema.nominalDecl(self.ctx, value)) |d| d.symbol().name else try self.tyName(value),
+        else => try self.tyName(value),
+    };
+    var shown = if (call) |c| CallCheck.sourceText(self, c) else method;
+    // A sigil before the call is self's, and stands outside its text.
+    if (ViewCheck.isSelfSigil(self, obj) and std.mem.findScalar(u8, "(?!<", shown[0]) == null) {
+        shown = try self.ctx.arena.allocator().print("{s}{s}", .{ if (obj.isKind(.write)) "!" else if (obj.isKind(.move)) "<" else "?", shown });
+    }
+    return CallCheck.badCall(self, args, pos, "`{s}` could be {s} {s}'s own `{s}` or `{s}.{s}`, which `{s}` adds; write `{s}`", .{ shown, resolve.an(owner), owner, method, api, method, api, try throughApi(self, obj, added, args) });
+}
+
+/// `Shape.area(!x, n)`: a call of `obj`'s method `m`, through its API by
+/// name.
+fn throughApi(self: *Checker, obj: Sexp, m: ApiCheck.ApiMethod, args: []const Sexp) Error![]const u8 {
+    const a = self.ctx.arena.allocator();
+    const sigil: []const u8 = switch (m.field.self_mode) {
+        .write => "!",
+        .value => "<",
+        .read, .none => "",
+    };
+    var named: std.ArrayList(u8) = .empty;
+    try named.print(a, "{s}.{s}({s}{s}", .{ try sema.apiName(self.ctx, m.api), m.field.name, sigil, try ViewCheck.plainText(self, CompatCheck.stripSigil(obj)) });
+    for (args) |arg| try named.print(a, ", {s}", .{CallCheck.sourceText(self, arg)});
+    try named.append(a, ')');
+    return named.items;
+}
+
+/// Whether a call of `method` on a `value` means something with no
+/// addition: a member its type declares that this module may name, a
+/// method the compiler gives, or a chain's word on what a `for` walks.
+fn hasName(self: *Checker, value: TypeId, method: []const u8) Error!bool {
+    const ctx = self.ctx;
+    if (try CallCheck.findMethod(self, value, method)) |m| {
+        if (m.field.is_pub or m.module == null or m.module.? == ctx.module_id) return true;
+    }
+    if (try sema.lookupDataField(ctx, value, method)) |_| return true;
+    if (sema.nominalDecl(ctx, value)) |decl| if (try CompatCheck.findDataField(ctx, decl.symbol().fields orelse &.{}, method)) |f| {
+        if (f.is_pub or decl.module_id == null) return true;
+    };
+    if (ApiCheck.builtinMember(ctx, value, method)) return true;
+    if (std.mem.eql(u8, method, "text") and CallCheck.hasVariantNames(self, value)) return true;
+    if (std.mem.eql(u8, method, "hash")) return try sema.lacks(ctx, value, .Hash) == null;
+    if (std.mem.eql(u8, method, "order")) return try sema.lacks(ctx, value, .Ord) == null;
+    if (std.mem.eql(u8, method, "add") and value == try ctx.intern(.{ .nominal = ctx.builtins.hasher })) return true;
+    if (std.mem.eql(u8, method, "value") and value == try ctx.intern(.{ .nominal = ctx.builtins.printer })) return true;
+    if (std.mem.eql(u8, method, "wait") and (sema.isTask(ctx, value) or sema.isTaskSet(ctx, value))) return true;
+    if (std.mem.eql(u8, method, "wait_first") and sema.isTaskSet(ctx, value)) return true;
+    if (CompatCheck.cellListElement(ctx, value) != null) for ([_][]const u8{ "push", "pop", "truncate", "clear", "get" }) |m| {
+        if (std.mem.eql(u8, m, method)) return true;
+    };
+    if (rig.isChainConsumer(method) or rig.isChainStage(method)) {
+        if (sema.listElem(ctx, value) != null or try CallCheck.hashTable(self, value) != null) return true;
+        switch (try sema.iterItem(ctx, value)) {
+            .item => return true,
+            else => {},
+        }
+    }
+    const op = std.meta.stringToEnum(sema.ElemOp, method) orelse return false;
+    if (op.isTypeFn() or op == .splat or op == .push_bytes) return false;
+    if (sema.simdOf(ctx, value) != null) return op.isSimd() or op.isBits();
+    const elem = switch (ctx.types.get(value)) {
+        .int => |info| return switch (op) {
+            .fraction, .exponent => false,
+            .abs => info.signed,
+            else => op.isBits() or op == .pow,
+        },
+        .float => return (op.isNumber() and op != .pow) or op.isFloat() or op == .fraction or op == .exponent or op == .bits,
+        .string, .string_view, .static => return op == .prefetch or (op == .read and value != self.t().string_id),
+        else => sema.listElem(ctx, value) orelse return false,
+    };
+    return switch (op) {
+        .copy_from, .fill, .swap, .prefetch => true,
+        .read, .write => elem == try ViewCheck.byteType(self),
+        else => false,
+    };
 }
 
 /// `c.area()` on a value of a type that has no method `area` of its
@@ -3591,6 +3709,21 @@ pub fn reduceFunction(self: *Checker, f: Sexp, acc: TypeId, each: TypeId) Error!
     return if (self.ctx.types.get(returns) == .fallible) try self.ctx.intern(.{ .function = .{ .params = try self.ctx.dupeIds(&.{ acc, each }), .returns = try self.ctx.intern(.{ .fallible = .{ .ok = acc } }), .is_sub = false } }) else plain;
 }
 
+/// Whether `word`, the call a chain on `root` starts with, has a name an
+/// addition gives `root`'s type too, reported (`addedCall`).
+fn chainClash(self: *Checker, word: Sexp, root: Sexp, method: []const u8) Error!bool {
+    if (root.isKind(.@"..") or !(try apiMethodNames(self)).contains(method)) return false;
+    if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return false;
+    const ty = try FlowCheck.synthQuiet(self, root);
+    if (self.isPoison(ty)) return false;
+    const value = ExprCheck.canonical(self, sema.unwrapViews(self.ctx, ty));
+    const name = ir.Member.name(ir.Call.callee(word));
+    const added = (try additionOf(self, value, name, method)) orelse return false;
+    if (!try hasName(self, value, method)) return false;
+    _ = try reportClash(self, word, root, value, added, sema.srcPos(name, self.startOf(root)), ir.Call.args(word));
+    return true;
+}
+
 /// A chain, `xs.filter(f).count()`: stages on a `for` source whose type
 /// declares no method of the name, ended by a consumer, or the source
 /// of a `for`. It is found (`chains`) for its statement to be checked
@@ -3603,6 +3736,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var stages: usize = 0;
     var first = method;
     var innermost = callee;
+    var word = call;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
         const stage = self.text(ir.Member.name(ir.Call.callee(root)));
         // An iterator with a `reverse` of its own gives the chain's
@@ -3610,8 +3744,13 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
         if (std.mem.eql(u8, stage, "reverse") and try ownReverse(self, ir.Member.object(ir.Call.callee(root)))) break;
         stages += 1;
         first = stage;
+        word = root;
         innermost = ir.Call.callee(root);
         root = ir.Member.object(innermost);
+    }
+    if (try chainClash(self, word, root, first)) {
+        if (stages > 0) try CallCheck.synthArgs(self, args);
+        return self.t().invalid_id;
     }
     const for_source = self.expect.chain_for != .nil and CompatCheck.sameNode(call, ir.For.source(self.expect.chain_for));
     // `!xs.reverse()` is the List's own method, which writes it.

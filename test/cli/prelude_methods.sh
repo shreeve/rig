@@ -198,8 +198,8 @@ add Static: Loud
     String("mine")
 
 api Firsts
-  fun first_word(?@) -> ?String
-    @
+  fun first_word(?@) -> Int
+    0
 
 add Static: Firsts
 

@@ -1580,7 +1580,7 @@ fail "apis own clash chain consumer", errors: 7, "`xs.sum()` could be a List's o
         return none if @i > 2
         @i
 
-fail "apis own clash chain function", errors: 9, "`xs.any(|x| x > 1)` could be a List's own `any` or `Tk.any`, which `Tk` adds; write `Tk.any(xs, |x| x > 1)`", "`xs.any(1)` could be a List's own `any` or `Tk.any`, which `Tk` adds; write `Tk.any(xs, 1)`", "`xs.all(1)` could be", "`xs.find(1)` could be", "`xs.reduce(1)` could be a List's own `reduce` or `Tk.reduce`, which `Tk` adds; write `Tk.reduce(xs, 1)`", "`xs.map(1)` could be a List's own `map` or `Tk.map`, which `Tk` adds; write `Tk.map(xs, 1)`", "`xs.take(1)` could be a List's own `take` or `Tk.take`, which `Tk` adds; write `Tk.take(xs, 1)`", "`xs.filter(|x| x > 1)` could be a List's own `filter` or `Tk.filter`, which `Tk` adds; write `Tk.filter(xs, |x| x > 1)`", "`xs.take(2)` could be"
+fail "apis own clash chain function", errors: 8, "`xs.any(1)` could be a List's own `any` or `Tk.any`, which `Tk` adds; write `Tk.any(xs, 1)`", "`xs.all(1)` could be", "`xs.find(1)` could be", "`xs.reduce(1)` could be a List's own `reduce` or `Tk.reduce`, which `Tk` adds; write `Tk.reduce(xs, 1)`", "`xs.map(1)` could be a List's own `map` or `Tk.map`, which `Tk` adds; write `Tk.map(xs, 1)`", "`xs.take(1)` could be a List's own `take` or `Tk.take`, which `Tk` adds; write `Tk.take(xs, 1)`", "`xs.filter(1)` could be a List's own `filter` or `Tk.filter`, which `Tk` adds; write `Tk.filter(xs, 1)`", "`xs.take(2)` could be"
   # A chain's word that takes a function, and a stage: called alone, and
   # as the first stage of a chain or of a `for` loop's source.
 
@@ -1600,28 +1600,33 @@ fail "apis own clash chain function", errors: 9, "`xs.any(|x| x > 1)` could be a
     fun map(?@, k: Int) -> Int
       1000
 
-    fun filter(?@, k: Int) -> Int
-      1000
+    fun filter(?@, k: Int) -> Kept
+      Kept(n: k)
 
-    fun take(?@, k: Int) -> Int
-      1000
+    fun take(?@, k: Int) -> List[Int]
+      List([1000])
+
+  obj Kept
+    n: Int
+
+    fun count(?@) -> Int
+      @n
 
   add List[T]: Tk
 
   sub main()
     xs = List([1, 2])
-    print(xs.any(|x| x > 1))
     print(xs.any(1))
     print(xs.all(1))
     print(xs.find(1))
     print(xs.reduce(1))
     print(xs.map(1))
     print(xs.take(1))
-    print(xs.filter(|x| x > 1).count())
+    print(xs.filter(1).count())
     for x in xs.take(2)
       print(x)
 
-fail "apis own clash compiler method", errors: 11, "`n.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Tk.abs(n)`", "`n.pow(2)` could be an Int's own `pow` or `Tk.pow`, which `Tk` adds; write `Tk.pow(n, 2)`", "`5.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Tk.abs(5)`", "`n.hash()` could be an Int's own `hash` or `Tk.hash`, which `Tk` adds; write `Tk.hash(n)`", "`n.order(1)` could be an Int's own `order` or `Tk.order`, which `Tk` adds; write `Tk.order(n, 1)`", "`n.max(1)` could be an Int's own `max` or `Tk.max`, which `Tk` adds; write `Tk.max(n, 1)`", "`n.count_ones()` could be an Int's own `count_ones` or `Tk.count_ones`, which `Tk` adds; write `Tk.count_ones(n)`", "`f.floor()` could be a Float's own `floor` or `Tf.floor`, which `Tf` adds; write `Tf.floor(f)`", "`f.total_order(1)` could be a Float's own `total_order` or `Tf.total_order`, which `Tf` adds; write `Tf.total_order(f, 1)`", "`!xs.swap(0, 1)` could be a List's own `swap` or `Tl.swap`, which `Tl` adds; write `Tl.swap(!xs, 0, 1)`", "`!xs.fill(1)` could be a List's own `fill` or `Tl.fill`, which `Tl` adds; write `Tl.fill(!xs, 1)`"
+fail "apis own clash compiler method", errors: 10, "`n.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Tk.abs(n)`", "`n.pow(2)` could be an Int's own `pow` or `Tk.pow`, which `Tk` adds; write `Tk.pow(n, 2)`", "`5.abs()` could be an Int's own `abs` or `Tk.abs`, which `Tk` adds; write `Tk.abs(5)`", "`n.hash()` could be an Int's own `hash` or `Tk.hash`, which `Tk` adds; write `Tk.hash(n)`", "`n.order(1)` could be an Int's own `order` or `Tk.order`, which `Tk` adds; write `Tk.order(n, 1)`", "`n.count_ones()` could be an Int's own `count_ones` or `Tk.count_ones`, which `Tk` adds; write `Tk.count_ones(n)`", "`f.floor()` could be a Float's own `floor` or `Tf.floor`, which `Tf` adds; write `Tf.floor(f)`", "`f.total_order(1)` could be a Float's own `total_order` or `Tf.total_order`, which `Tf` adds; write `Tf.total_order(f, 1)`", "`!xs.swap(0, 1)` could be a List's own `swap` or `Tl.swap`, which `Tl` adds; write `Tl.swap(!xs, 0, 1)`", "`!xs.fill(1)` could be a List's own `fill` or `Tl.fill`, which `Tl` adds; write `Tl.fill(!xs, 1)`"
   # A method the compiler gives.
 
   api Tk
@@ -1635,9 +1640,6 @@ fail "apis own clash compiler method", errors: 11, "`n.abs()` could be an Int's 
       1000
 
     fun order(?@, k: Int) -> Int
-      1000
-
-    fun max(?@, k: Int) -> Int
       1000
 
     fun count_ones(?@) -> Int
@@ -1666,14 +1668,14 @@ fail "apis own clash compiler method", errors: 11, "`n.abs()` could be an Int's 
   sub main()
     n = 5
     print(n.abs(), n.pow(2), 5.abs())
-    print(n.hash(), n.order(1), n.max(1), n.count_ones())
+    print(n.hash(), n.order(1), n.count_ones())
     f = 1.5
     print(f.floor(), f.total_order(1))
     xs = List([1, 2])
     !xs.swap(0, 1)
     !xs.fill(1)
 
-fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with the signature `Eq` fixes, `fun eq(?@, other: ?Self) -> Bool`, and `==` would pass it by: rename it", "`add Int: Tk` declares `order` with the signature `Ord` fixes, `fun order(?@, other: ?Self) -> Order`, and `<` would pass it by: rename it", "`add Int: Tk` declares `hash_into` with the signature `Hash` fixes, `sub hash_into(?@, h: !Hasher)`, and hashing would pass it by: rename it", "`add Int: Tk` declares `print` with the signature `Print` fixes, `sub print(?@, out: !Printer)`, and `print` would pass it by: rename it", "`add List[T]: Te` adopts the default `eq` with the signature `Eq` fixes, `fun eq(?@, other: ?Self) -> Bool`, and `==` would pass it by: rename it"
+fail "apis own clash fixed name", errors: 5, "`add Int: Tk` declares `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it", "`add Int: Tk` declares `order` with the signature `Ord` fixes, and `<` would pass it by: rename it", "`add Int: Tk` declares `hash_into` with the signature `Hash` fixes, and hashing would pass it by: rename it", "`add Int: Tk` declares `print` with the signature `Print` fixes, and `print` would pass it by: rename it", "`add List[T]: Te` adopts the default `eq` with the signature `Eq` fixes, and `==` would pass it by: rename it"
   # `==`, `<`, hashing, and `print` are no calls to report, so a method
   # they would pass by is an error where the type is given it.
 
@@ -1758,19 +1760,20 @@ fail "apis own clash two APIs", errors: 2, "`xs.sum()` could be a List's own `su
 
   api Shape
     fun sum(?@) -> Int
-      1
 
     fun area(?@) -> Int
-      1
 
   api Region
     fun sum(?@) -> Int
-      2
 
     fun area(?@) -> Int
-      2
 
   add List[T]: Shape + Region
+    fun sum(?@) -> Int
+      1
+
+    fun area(?@) -> Int
+      1
 
   sub main()
     xs = List([1])

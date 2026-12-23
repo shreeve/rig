@@ -5266,6 +5266,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
 /// checked again as its new name (`resolving`), so the call is typed as
 /// the new method's and later errors are real.
 fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []const u8, pos: u32, args: []const Sexp, ct: ?Sexp, resolving: bool) Error!TypeId {
+    if (try StdFormCheck.addedCall(self, callee, obj, obj_ty, method, pos, args, ct)) |ty| return ty;
     if (rig.isWaitMember(callee)) {
         if (try StdFormCheck.waitOperand(self, obj, obj_ty, pos, args)) |ty| return ty;
     } else if (try StdFormCheck.spelledWait(self, obj, obj_ty, method, pos, args)) |ty| return ty;
