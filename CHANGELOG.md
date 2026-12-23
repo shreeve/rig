@@ -27,14 +27,19 @@ the `rig` to check with).
 - **A `?` on a part of a value a loop's header makes is rejected** (Core §3), also where the value copies: `for x in ?mk().xs` is `for x in mk().xs`, which means the same. The mark did nothing, and read as if it could keep a view past the loop. The error's fix, `loop.made_part`, removes it. A `?` on a place, on a view a call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on a whole value made there that copies (`?[1, 2]`) is accepted as before. Nothing in std, examples, or bench changes ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A method with the very signature `Eq`, `Hash`, `Ord`, or `Print` fixes, declared under a bound, on a type whose header does not name the API, is rejected.** `sub Stack[T: Print].print(?@, out: !Printer)` on an `obj Stack[T]` compiled, and `print(s)` showed the fields as though the method were not there; `==`, hashing, and `<` passed theirs by the same way. The same method with no bound was already an error. The error gives the header to write, `obj Stack[T: Print]: Print`, and the method's own line, `sub Stack[T].print`. Nothing in std, the docs, examples, bench, or Trig declares one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 
+### Added
+
+- **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own.
+
 ### Fixed
 
 - A generic type's method that asks `$plain(T)` can be called through an API: under a bound, as `Go.run(x)`, and on an API object. So can an addition's method that asks it, and an API's default that asks it of `Self` or of an associated type. `rig check` accepted such a program, and Zig then stopped the build ("expected 3 argument(s), found 2").
 - A method that asks `$plain` of a type parameter of its own, called through an API whose method does not ask it, stops the build with an error that names the method and says what to write instead; so does an API's default that asks where the type's own method does not. No such call could be built before, and the error was Zig's, about a number of arguments. `rig check` still accepts one, since it does not know which calls a program reaches, and a program that never makes the call builds as before.
 - A generic of another module that gives a type its own type parameter, where that type asks `$plain` of it, can be used at a type that is plain data. `lib.Out[Int]`, whose field is a `Box[V]`, was refused with "`lib.Box[Int]` cannot use `T = Int`: `$plain(V)` depends on more than whether `its type parameters` is plain"; the same code in one file was accepted.
 - The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
+- Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
+- Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
 
-## Unreleased
 ## v0.7.9 (2026-12-23)
 
 > **Safety release.** 0.7.9 closes memory-safety holes. A value could keep a
@@ -65,18 +70,12 @@ The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
 - **A method of an addition or a default is asked what its body needs of its type.** That holds where it is called directly, through a bound, through an API object, and through a function value or a closure. A method of an addition, `add List[T]: Gives`, was not asked what its body needs of `T` in a call through an API object, and an API's default was not asked some of it, for its `Self` or an associated type, in any call. So a frozen value could keep a view of freed memory, and `extend_from_bytes` could make a `Slot[n]` that is not below `n`, an enum with a tag it does not declare, or a `Bool` that holds a byte not one of its two; in a release build, a store at such a slot changed another value, with no message. 0.3.0 through 0.7.8.
 - **A method has the bounds of its API on an associated type too.** For the API's `sub show[U: Source](?@, u: !U)`, a method could declare `[U: Source, U.Item: Copy]`, and a call through the API then copied an item that cannot be copied: a `String` was freed twice. The bounds must now be the same, in any order; more or fewer is an error ([MIGRATING-0.7](docs/MIGRATING-0.7.md#a-method-has-its-apis-bounds-on-an-associated-type-079)). 0.3.0 through 0.7.8.
 
-### Added
-
-- **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own.
-
 ### Fixed
 
 - A method of an addition may be called where another method of that addition cannot work at the type: `a.ok()` of an `add List[T]: Gives` was refused for what `bad` needs of its `T`.
 - A method that calls itself back through a generic function's bound builds, unless both are marked `inline`. 0.7.8 stopped with Zig's "inline call is recursive". The same recursion through an `Iter` bound still does not build.
 - `Cell.get(?c)`, the method called through its type, is accepted. Its `?c` was taken for a view stored in the Cell.
 - `+h` of a `Hold[M]` whose `Item` owns and can be cloned is accepted, and so is one in a `Cell`, as for the type written out.
-- Bounds of the type's parameter in the brackets of a method in its body, `fun out[T: Copy](?@)`, are one error, which shows the method declared outside the body.
-- Where several instances with two type parameters or more break a rule of a generic body, each is reported, not the first alone.
 
 ## v0.7.8 (2026-12-22)
 
