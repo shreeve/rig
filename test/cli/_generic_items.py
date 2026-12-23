@@ -36,6 +36,9 @@ obj K
 obj Held[A]
   h: A
 
+obj Of[N: Mk]
+  h: N.Item
+
 obj ByObj: Mk
   k: Int
 
@@ -68,7 +71,8 @@ fun txt(n: Int) -> String
 ITEMS = {"ByObj": ("K", True), "ByText": ("?String", True), "ByCopy": ("String", False), "ByInt": ("Int", False)}
 # Each shape: the parameters after `s` and what a call passes there; the
 # result, none for a method that stores; the body, `MM` being what makes an
-# item; and what a cell declares first. `II` is the item.
+# item; and what a cell declares first. `II` is the item, and `NN` the type
+# it is of, so `Of[NN]` holds it in a field declared as an item.
 SHAPES = {
     "item": ("", "", "II", ["MM.mk(s)"], []),
     "optional": ("", "", "II?", ["MM.mk(s)"], []),
@@ -84,6 +88,11 @@ SHAPES = {
     "store_map": (", o: !Map[Int, II]", ", !r", None, ["!o.put(1, MM.mk(s))"], ["r: Map[Int, II] = Map()"]),
     "closure": (", o: !List[II], f: ?sub(!List[II], II)", ", !r, |q, z| !q.push(<z)", None, ["f(!o, MM.mk(s))"], ["r: List[II] = List()"]),
     "moved": (", x: II", ", ?a.m.mk(?s)", "II", ["_ = ?s", "<x"], []),
+    "item_field": ("", "", "Of[NN]", ["Of[NN](h: MM.mk(s))"], []),
+    "item_fields": ("", "", "List[Of[NN]]", ["l: List[Of[NN]] = List()", "!l.push(Of[NN](h: MM.mk(s)))", "<l"], []),
+    "store_item_field": (", o: !List[Of[NN]]", ", !r", None, ["!o.push(Of[NN](h: MM.mk(s)))"], ["r: List[Of[NN]] = List()"]),
+    "item_field_moved": (", x: Of[NN]", ", Of[NN](h: ?a.m.mk(?s))", "II", ["_ = ?s", "<x.h"], []),
+    "item_field_viewed": (", x: ?Of[NN]", ", ?w", "?II", ["_ = ?s", "?x.h"], ["w = Of[NN](h: ?a.m.mk(?s))"]),
     "viewed": (", x: ?II", ", ?w", "?II", ["_ = ?s", "x"], ["w = ?a.m.mk(?s)"]),
 }
 BAG = "obj B#[M]\n  m: M\n\n"
@@ -106,18 +115,18 @@ FORMS = {
 
 def fits(form, shape):
     """Whether the language has such a cell: a body that passes another's result on cannot say it views less than the call may."""
-    return form not in ("bounded_chain", "bounded_by_body") or shape not in ("pair", "moved", "viewed")
+    return form not in ("bounded_chain", "bounded_by_body") or shape not in ("pair", "moved", "viewed", "item_field_moved", "item_field_viewed")
 
 def declared(n, form, shape):
     """What cell `n`'s form declares, over the item `M.Item`."""
     params, _, result, body, _ = SHAPES[shape]
     text, _, maker = FORMS[form]
     item = "Q.Item" if form == "bounded_own" else "M.Item"
-    views = lambda m: "x" if shape in ("moved", "viewed") else f"{m[1]}, s"
+    views = lambda m: "x" if shape.endswith(("moved", "viewed")) else f"{m[1]}, s"
     text = re.sub("RR(.)", lambda m: (f" -> {result} from " if result else " keeps ") + views(m), text)
     text = re.sub(r"^( *)BODY\n", lambda m: "".join(f"{m[1]}{l}\n" for l in body), text, flags=re.M)
     passed = "".join({"o": ", !o", "f": ", f"}.get(p, "") for p in re.findall(r", (\w): ", params))
-    for a, b in (("KW", "fun" if result else "sub"), ("PP", params), ("FF", passed), ("TT", "!" if shape == "fallible" else ""), ("MM", maker), ("II", item), ("#", str(n))):
+    for a, b in (("KW", "fun" if result else "sub"), ("PP", params), ("FF", passed), ("TT", "!" if shape == "fallible" else ""), ("MM", maker), ("II", item), ("NN", item[0]), ("#", str(n))):
         text = text.replace(a, b)
     return text
 
@@ -132,7 +141,7 @@ def cell(n, form, shape, by, change):
         lines += [call]
     lines += ["s = txt(2)"] if change else []
     text = f"sub cell#_{by}()\n" + "".join(f"  {l}\n" for l in [*lines, "_ = ?r", 'print("used")']) + "\n"
-    return text.replace("VV", by).replace("II", ITEMS[by][0]).replace("#", str(n))
+    return text.replace("VV", by).replace("NN", by).replace("II", ITEMS[by][0]).replace("#", str(n))
 
 def program(form, change):
     """The program of `form`: what it declares, its cells, and their names."""

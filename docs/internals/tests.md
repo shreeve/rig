@@ -394,7 +394,8 @@ row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
 
 `cli.generic_items` holds the places an associated type (`M.Item`) can
-stand in a signature, each declared every way a bound on `M` can be (a
+stand in a signature, a field declared as one (`h: N.Item`) among
+them, each declared every way a bound on `M` can be (a
 function's, the type's, a method's own, ...), at items that hold a view
 and items that own what they hold. A call must keep what its item views,
 once, and nothing where it views nothing. A new place is a row of

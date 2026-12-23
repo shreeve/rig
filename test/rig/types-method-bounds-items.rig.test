@@ -1542,3 +1542,194 @@ test "method bounds, an item: `$plain` of it is each call's, in another module's
     pub fun Shown[M: Tag].tagged(?@) -> Int
       n = 1 if $plain(M.Item) else 2
       @m.tag() * 10 + n
+
+test "method bounds, an item: `$plain` of a field declared as one", "22 11 22\n22 11 22\n22 11 22\n22 22 22\n2 1 2 2"
+  api Mk
+    type Item
+
+    fun mk(?@) -> Item from @
+
+  obj Vi: Mk
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
+  obj Of[N: Mk]
+    h: N.Item
+
+    fun own(?@) -> Int
+      if $plain(N.Item)
+        a = @h
+        b = a
+        _ = ?a
+        _ = ?b
+        return 1
+      2
+
+  obj Deep[N: Mk]
+    o: Of[N]
+    l: N.Item?
+
+  fun Deep[N].inner(?@) -> Int
+    @o.own() * 10 + (1 if $plain(Deep[N]) else 2)
+
+  obj Bag[M]
+    m: M
+
+  fun Bag[M: Mk].made(?@) -> Int
+    z = Of[M](h: ?@m.mk())
+    if $plain(M.Item)
+      a = z
+      b = a
+      _ = ?a
+      _ = ?b
+      return 10 + z.own()
+    20 + z.own()
+
+  fun Bag[M: Mk].listed(?@) -> Int
+    l: List[Of[M]] = List()
+    !l.push(Of[M](h: ?@m.mk()))
+    plain(?l[0]) * 10 + plain(?l[0].h)
+
+  fun Bag[M: Mk].deep(?@) -> Int
+    z = Deep[M](o: Of[M](h: ?@m.mk()), l: ?@m.mk())
+    z.inner()
+
+  fun plain[T](x: ?T) -> Int
+    _ = x
+    1 if $plain(T) else 2
+
+  obj Os: Mk
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+  obj In: Mk
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+  obj Lo: Mk
+    k: Int
+
+    fun mk(?@) -> List[Int]
+      List([1, 2, 3])
+
+  obj Near[M]
+    m: M
+
+  fun Near[M: Mk].made(?@) -> Int
+    z = Of[M](h: ?@m.mk())
+    1 if $plain(Of[M]) else z.own()
+
+  sub main()
+    s = Bag(m: Os(k: 3))
+    i = Bag(m: In(k: 3))
+    l = Bag(m: Lo(k: 3))
+    print(s.made(), i.made(), l.made())
+    print(s.listed(), i.listed(), l.listed())
+    print(s.deep(), i.deep(), l.deep())
+    t = String("held")
+    v = Bag(m: Vi(s: ?t))
+    print(v.made(), v.listed(), v.deep())
+    print(Near(m: Os(k: 1)).made(), Near(m: In(k: 1)).made(), Near(m: Lo(k: 1)).made(), Near(m: Vi(s: ?t)).made())
+
+test "method bounds, an item: `$plain` of a field declared as one, in another module", "22 11 22\n22 11 22\n22 11 22\n22 22 22\n2 1 2 2"
+  use lib
+
+  obj Os: lib.Mk
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+  obj In: lib.Mk
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+  obj Lo: lib.Mk
+    k: Int
+
+    fun mk(?@) -> List[Int]
+      List([1, 2, 3])
+
+  obj Near[M]
+    m: M
+
+  fun Near[M: lib.Mk].made(?@) -> Int
+    z = lib.Of[M](h: ?@m.mk())
+    1 if $plain(lib.Of[M]) else z.own()
+
+  sub main()
+    s = lib.Bag(m: Os(k: 3))
+    i = lib.Bag(m: In(k: 3))
+    l = lib.Bag(m: Lo(k: 3))
+    print(s.made(), i.made(), l.made())
+    print(s.listed(), i.listed(), l.listed())
+    print(s.deep(), i.deep(), l.deep())
+    t = String("held")
+    v = lib.Bag(m: lib.Vi(s: ?t))
+    print(v.made(), v.listed(), v.deep())
+    print(Near(m: Os(k: 1)).made(), Near(m: In(k: 1)).made(), Near(m: Lo(k: 1)).made(), Near(m: lib.Vi(s: ?t)).made())
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun mk(?@) -> Item from @
+
+    pub obj Vi: Mk
+      pub s: ?String
+
+      pub fun mk(?@) -> ?String from @
+        @s
+
+    pub obj Of[N: Mk]
+      pub h: N.Item
+
+      pub fun own(?@) -> Int
+        if $plain(N.Item)
+          a = @h
+          b = a
+          _ = ?a
+          _ = ?b
+          return 1
+        2
+
+    pub obj Deep[N: Mk]
+      pub o: Of[N]
+      pub l: N.Item?
+
+    pub fun Deep[N].inner(?@) -> Int
+      @o.own() * 10 + (1 if $plain(Deep[N]) else 2)
+
+    pub obj Bag[M]
+      pub m: M
+
+    pub fun Bag[M: Mk].made(?@) -> Int
+      z = Of[M](h: ?@m.mk())
+      if $plain(M.Item)
+        a = z
+        b = a
+        _ = ?a
+        _ = ?b
+        return 10 + z.own()
+      20 + z.own()
+
+    pub fun Bag[M: Mk].listed(?@) -> Int
+      l: List[Of[M]] = List()
+      !l.push(Of[M](h: ?@m.mk()))
+      plain(?l[0]) * 10 + plain(?l[0].h)
+
+    pub fun Bag[M: Mk].deep(?@) -> Int
+      z = Deep[M](o: Of[M](h: ?@m.mk()), l: ?@m.mk())
+      z.inner()
+
+    pub fun plain[T](x: ?T) -> Int
+      _ = x
+      1 if $plain(T) else 2
