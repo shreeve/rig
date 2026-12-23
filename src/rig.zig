@@ -365,6 +365,11 @@ pub fn isMethodCallee(callee: Sexp) bool {
     return isBracketList(callee) and ir.get(callee, .object).isKind(.member);
 }
 
+/// The member a method call's `callee` (`isMethodCallee`) names.
+pub fn calleeMember(callee: Sexp) Sexp {
+    return if (callee.isKind(.member)) callee else ir.get(callee, .object);
+}
+
 /// The member a variant pattern names, `.name(...)` or `E.name(...)`:
 /// its name's leaf.
 pub fn variantPatternName(p: Sexp) Sexp {
@@ -3914,6 +3919,20 @@ fn mayBeChain(source: []const u8, node: Sexp) bool {
     return chain_names.has(leafText(source, name.src));
 }
 
+/// The names of the methods the compiler itself gives a type
+/// (`StdFormCheck.hasName`), which a call through the type's name may
+/// reach (`Parser.mayBeOwnCall`), beside a chain's words and what the
+/// prelude declares.
+pub const compiler_methods = std.StaticStringMap(void).initComptime(.{
+    .{"copy_from"},   .{"fill"},     .{"swap"},          .{"read"},           .{"write"},      .{"prefetch"}, .{"bit_not"},
+    .{"swap_bytes"},  .{"abs"},      .{"leading_zeros"}, .{"trailing_zeros"}, .{"count_ones"}, .{"floor"},    .{"ceil"},
+    .{"trunc"},       .{"pow"},      .{"fraction"},      .{"exponent"},       .{"bits"},       .{"first"},    .{"lanes"},
+    .{"array"},       .{"with"},     .{"select"},        .{"lookup"},         .{"lag"},        .{"hash"},     .{"order"},
+    .{"total_order"}, .{"is_empty"}, .{"text"},          .{"append"},         .{"push"},       .{"reserve"},  .{"truncate"},
+    .{"clear"},       .{"get"},      .{"pop"},           .{"add"},            .{"value"},      .{"wait"},     .{"wait_first"},
+    .{"len"},
+});
+
 /// The built-in types no type call is a maker's call of
 /// (`Parser.mayBeMakerCall`): each constructs or converts.
 const no_maker_types = std.StaticStringMap(void).initComptime(.{
@@ -4066,6 +4085,10 @@ pub const Parser = struct {
         /// there (`Checker.writtenRead`), so a leaf that copies is kept
         /// as a view too.
         leaf_viewed,
+        /// A call written through its self's type, `List.sum(xs)`, and
+        /// rewritten as the method call it means, `xs.sum()`
+        /// (`ownCalls`): it is the type's own, whatever an API adds.
+        own_call,
     };
 
     pub fn mark(self: *Parser, m: Mark, node: Sexp) std.mem.Allocator.Error!void {
@@ -5422,7 +5445,7 @@ pub const Parser = struct {
         // The kind is read once for every flag below.
         if (sexp.kind()) |k| switch (k) {
             // Each asks for a call.
-            .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp)) {
+            .call => if (mayBeChain(self.base.source, sexp) or self.mayBePreludeCall(sexp) or self.mayBeMakerCall(sexp) or self.mayBeOwnCall(sexp)) {
                 self.rewritable += 1;
             },
             // `+` over a join, or over a path from an `if` or a `match`, is
@@ -5701,6 +5724,24 @@ pub const Parser = struct {
 
     /// Whether `name`, a member's name leaf, is the name of a method the
     /// prelude declares on a built-in type (`prelude_methods`).
+    /// Whether `node` is written as a call of a method through its self's
+    /// type, `List.sum(xs)`, `Int.abs(n)`, or `lib.It.count(!it)`, which
+    /// typecheck may find is one Rig gives (`StdFormCheck.ownCall`).
+    pub fn mayBeOwnCall(self: *const Parser, node: Sexp) bool {
+        const callee = ir.Call.callee(node);
+        if (!isMethodCallee(callee) or ir.Call.args(node).len == 0) return false;
+        const member = calleeMember(callee);
+        var owner = ir.Member.object(member);
+        while (owner.isKind(.index) or owner.isKind(.inst)) owner = owner.items()[1];
+        if (owner.isKind(.member)) owner = ir.Member.name(owner);
+        const name = ir.Member.name(member);
+        if (owner != .src or name != .src or isHiddenLeaf(owner) or isHiddenLeaf(name)) return false;
+        const type_name = leafText(self.base.source, owner.src);
+        if (type_name.len == 0 or !std.ascii.isUpper(type_name[0])) return false;
+        const word = leafText(self.base.source, name.src);
+        return compiler_methods.has(word) or chain_names.has(word) or self.isPreludeMethodName(name);
+    }
+
     fn isPreludeMethodName(self: *const Parser, name: Sexp) bool {
         const names = self.prelude_methods orelse return false;
         return name == .src and names.count() > 0 and !isHiddenLeaf(name) and names.contains(leafText(self.base.source, name.src));
@@ -7315,6 +7356,38 @@ pub const Parser = struct {
     pub fn preludeCalls(self: *Parser, slot: *const Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {
         if (calls.len == 0) return;
         try self.preludeCallsAt(@constCast(slot), calls);
+    }
+
+    /// The calls `calls` in `slot`, each written through its self's type,
+    /// `List.push(!xs, 3)`, as the method calls they mean, `!xs.push(3)`:
+    /// self, with the sigil written on it, and the other arguments are the
+    /// same trees, so the call is the dotted one in every way but that it
+    /// is the type's own (`Mark.own_call`).
+    pub fn ownCalls(self: *Parser, slot: *const Sexp, calls: []const parser.NodeId) std.mem.Allocator.Error!void {
+        if (calls.len == 0 or slot.* != .list) return;
+        for (slot.items()) |*child| try self.ownCalls(child, calls);
+        const old = slot.*;
+        const id = old.list.id;
+        if (std.mem.findScalar(parser.NodeId, calls, id) == null) return;
+        const callee = ir.Call.callee(old);
+        const args = ir.Call.args(old);
+        const recv = args[0];
+        const at: @TypeOf(self.span(callee)) = .{ .start = self.span(callee).start, .end = self.span(recv).end };
+        const name = ir.Member.name(calleeMember(callee));
+        var method = try self.base.newNode(.member, &.{ recv, name }, at);
+        // `List.read[U32, .little](b, 0)`.
+        if (isBracketList(callee)) {
+            const list = callee.items();
+            method = .{ .list = parser.List.withId(try std.mem.concat(self.allocator(), Sexp, &.{ list[0..1], &.{method}, list[2..] }), callee.list.id) };
+        }
+        const items = try std.mem.concat(self.allocator(), Sexp, &.{ &.{ .{ .tag = .call }, ir.get(old, .task), method }, args[1..] });
+        const call: Sexp = .{ .list = parser.List.withId(items, id) };
+        // A chain takes its source as `(<xs).filter(f)`; any other sigil
+        // stands before the call.
+        const word = leafText(self.base.source, name.src);
+        if (recv.isKind(.read) or recv.isKind(.write) or (recv.isKind(.move) and !chain_names.has(word))) try self.mark(.self_sigil, recv);
+        try self.mark(.own_call, call);
+        @constCast(slot).* = call;
     }
 
     fn preludeCallsAt(self: *Parser, slot: *Sexp, calls: []const PreludeCall) std.mem.Allocator.Error!void {

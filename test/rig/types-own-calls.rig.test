@@ -1,0 +1,2005 @@
+# Calls through a type's name of the methods Rig gives it, `List.sum(xs)`
+# (SPEC "APIs"): each beside its dotted form, and beside an API's method
+# of the same name.
+
+test "every method Rig gives a type and every word of a chain, through the type and with a dot", '''
+  List.sum 6 6
+  List.sum 11 11
+  List.count 3 3
+  List.reduce 4 4
+  List.collect [3, 1, 2] [3, 1, 2]
+  List.any true true
+  List.all false false
+  List.find 1 1
+  List.min 1 1
+  List.max 3 3
+  List.min_by 3 3
+  List.max_by 1 1
+  List.map [6, 2, 4] [6, 2, 4]
+  List.filter [3, 2] [3, 2]
+  List.take [3, 1] [3, 1]
+  List.skip [2] [2]
+  List.zip [9, 1, 4] [9, 1, 4]
+  List.reverse [2, 1, 3] [2, 1, 3]
+  List.contains true true
+  List.index_of 2 2
+  List.join 3-1-2 3-1-2
+  List.is_empty false false
+  List.get 1 1
+  String.contains true true
+  String.starts_with true true
+  String.ends_with true true
+  String.trim a-ab b a-ab b
+  String.trim_start a-ab b a-ab b
+  String.trim_end  a-ab b  a-ab b
+  String.trim_prefix a-ab b a-ab b
+  String.trim_suffix  a-ab b  a-ab b
+  String.replace  x-xb b  x-xb b
+  String.replace_first  x-ab b  x-ab b
+  String.char_count 7 7
+  String.index_of 4 4
+  String.last_index_of 3 3
+  String.ascii_upper  A-AB B  A-AB B
+  String.ascii_lower  a-ab b  a-ab b
+  String.is_empty false false
+  Simd.lag[1] 3 3
+  List.read[U16, .little] 770 770
+  String.split 2 2
+  String.lines 1 1
+  String.words 2 2
+  String.chars 7 7
+  String.runes 7 7
+  String.hash true true
+  String.order .less .less
+  Int.abs 6 6
+  Int.pow 36 36
+  Int.bit_not 5 5
+  Int.leading_zeros 0 0
+  Int.trailing_zeros 1 1
+  Int.count_ones 62 62
+  Int.swap_bytes -360287970189639681 -360287970189639681
+  Int.hash 14565636810538662589 14565636810538662589
+  Int.order .less .less
+  U8.is_ascii_digit false false
+  U8.is_ascii_alpha true true
+  U8.is_ascii_space false false
+  U8.ascii_upper 65 65
+  U8.ascii_lower 97 97
+  U8.count_ones 2 2
+  Float.abs 2.5 2.5
+  Float.floor -3.0 -3.0
+  Float.ceil -2.0 -2.0
+  Float.trunc -2.0 -2.0
+  Float.fraction -0.625 -0.625
+  Float.exponent 2 2
+  Float.bits 13836183955189006336 13836183955189006336
+  Float.total_order .less .less
+  Symbol.hash true true
+  E.hash true true
+  E.order .less .less
+  P.hash true true
+  Bool.hash true true
+  Map.count 2 2
+  Map.filter 1 1
+  Set.count 1 1
+  Set.sum 4 4
+  Simd.bits 65535 65535
+  Simd.any true true
+  Simd.all true true
+  Simd.lanes 16 16
+  Simd.array [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3] [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+  Simd.with 9 9
+  Simd.first 0 0
+  Simd.select 3 3
+  Simd.lookup 3 3
+  It.sum 6 6
+  It.count 3 3
+  It.filter 5 5
+  It.take [1, 2] [1, 2]
+  It.find 2 2
+  List.swap ! [2, 1, 3] [2, 1, 3]
+  List.fill ! [7, 7, 7] [7, 7, 7]
+  List.push ! [3, 1, 2, 7] [3, 1, 2, 7]
+  List.pop ! [3, 1] [3, 1]
+  List.truncate ! [3] [3]
+  List.clear ! 0 0
+  List.reserve ! [3, 1, 2] [3, 1, 2]
+  List.reverse ! [2, 1, 3] [2, 1, 3]
+  List.sort ! [1, 2, 3] [1, 2, 3]
+  List.sort_by ! [3, 2, 1] [3, 2, 1]
+  List.sort_with ! [3, 2, 1] [3, 2, 1]
+  List.copy_from ! [4, 5, 6] [4, 5, 6]
+  String.append ! aéb1z aéb1z
+  String.reserve ! aéb aéb
+  String.truncate ! a a
+  String.append_rune ! aébé aébé
+  List.prefetch ! [3, 1, 2] [3, 1, 2]
+  String.split_once  a ab b
+  String.split_once  a ab b
+'''
+  enum E: Ord + Hash
+    a
+    b
+
+  obj P: Hash + Eq
+    n: Int
+
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  sub main()
+    xs = List([3, 1, 2])
+    s = String(" a-ab b")
+    n = -6
+    by = U8(65)
+    f = -2.5
+    sy = :word
+    ev = E.a
+    p = P(n: 1)
+    c = true
+    bs = List[U8]([1, 2, 3, 4])
+    v = Simd[U8, 16].splat(3)
+    m = Map[Int, Int]()
+    _ = !m.put_if_absent(1, 2)
+    _ = !m.put_if_absent(2, 3)
+    z = Set[Int]()
+    _ = !z.add(4)
+    print("List.sum", List.sum(xs), xs.sum())
+    print("List.sum", List.sum(xs, start: 5), xs.sum(start: 5))
+    print("List.count", List.count(xs), xs.count())
+    print("List.reduce", List.reduce(xs, 10, |a, x| a - x), xs.reduce(10, |a, x| a - x))
+    print("List.collect", List.collect(xs), xs.collect())
+    print("List.any", List.any(xs, |x| x == 2), xs.any(|x| x == 2))
+    print("List.all", List.all(xs, |x| x < 3), xs.all(|x| x < 3))
+    print("List.find", List.find(xs, |x| x < 3) ?? 0, xs.find(|x| x < 3) ?? 0)
+    print("List.min", List.min(xs) ?? 0, xs.min() ?? 0)
+    print("List.max", List.max(xs) ?? 0, xs.max() ?? 0)
+    print("List.min_by", List.min_by(xs, |x| -x) ?? 0, xs.min_by(|x| -x) ?? 0)
+    print("List.max_by", List.max_by(xs, |x| -x) ?? 0, xs.max_by(|x| -x) ?? 0)
+    print("List.map", List.map(xs, |x| x * 2).collect(), xs.map(|x| x * 2).collect())
+    print("List.filter", List.filter(xs, |x| x > 1).collect(), xs.filter(|x| x > 1).collect())
+    print("List.take", List.take(xs, 2).collect(), xs.take(2).collect())
+    print("List.skip", List.skip(xs, 2).collect(), xs.skip(2).collect())
+    print("List.zip", List.zip(xs, xs).map(|x, y| x * y).collect(), xs.zip(xs).map(|x, y| x * y).collect())
+    print("List.reverse", List.reverse(xs).collect(), xs.reverse().collect())
+    print("List.contains", List.contains(xs, 1), xs.contains(1))
+    print("List.index_of", List.index_of(xs, 2) ?? -1, xs.index_of(2) ?? -1)
+    print("List.join", List.join(xs, "-"), xs.join("-"))
+    print("List.is_empty", List.is_empty(xs), xs.is_empty())
+    print("List.get", List.get(?xs, 1) ?? 0, xs.get(1) ?? 0)
+    print("String.contains", String.contains(s, "b"), s.contains("b"))
+    print("String.starts_with", String.starts_with(s, " a"), s.starts_with(" a"))
+    print("String.ends_with", String.ends_with(s, "b"), s.ends_with("b"))
+    print("String.trim", String.trim(s), s.trim())
+    print("String.trim_start", String.trim_start(s), s.trim_start())
+    print("String.trim_end", String.trim_end(s), s.trim_end())
+    print("String.trim_prefix", String.trim_prefix(s, " "), s.trim_prefix(" "))
+    print("String.trim_suffix", String.trim_suffix(s, " "), s.trim_suffix(" "))
+    print("String.replace", String.replace(s, "a", "x"), s.replace("a", "x"))
+    print("String.replace_first", String.replace_first(s, "a", "x"), s.replace_first("a", "x"))
+    print("String.char_count", String.char_count(s), s.char_count())
+    print("String.index_of", String.index_of(s, "b") ?? 0, s.index_of("b") ?? 0)
+    print("String.last_index_of", String.last_index_of(s, "a") ?? 0, s.last_index_of("a") ?? 0)
+    print("String.ascii_upper", String.ascii_upper(s), s.ascii_upper())
+    print("String.ascii_lower", String.ascii_lower(s), s.ascii_lower())
+    print("String.is_empty", String.is_empty(s), s.is_empty())
+    print("Simd.lag[1]", Simd.lag[1](v, v)[3], v.lag[1](v)[3])
+    print("List.read[U16, .little]", List.read[U16, .little](bs, 1), bs.read[U16, .little](1))
+    print("String.split", String.split(s, "-").count(), s.split("-").count())
+    print("String.lines", String.lines(s).count(), s.lines().count())
+    print("String.words", String.words(s).count(), s.words().count())
+    print("String.chars", String.chars(s).count(), s.chars().count())
+    print("String.runes", String.runes(s).count(), s.runes().count())
+    print("String.hash", String.hash(s) == s.hash(), true)
+    print("String.order", String.order(s, "b"), s.order("b"))
+    print("Int.abs", Int.abs(n), n.abs())
+    print("Int.pow", Int.pow(n, 2), n.pow(2))
+    print("Int.bit_not", Int.bit_not(n), n.bit_not())
+    print("Int.leading_zeros", Int.leading_zeros(n), n.leading_zeros())
+    print("Int.trailing_zeros", Int.trailing_zeros(n), n.trailing_zeros())
+    print("Int.count_ones", Int.count_ones(n), n.count_ones())
+    print("Int.swap_bytes", Int.swap_bytes(n), n.swap_bytes())
+    print("Int.hash", Int.hash(n), n.hash())
+    print("Int.order", Int.order(n, 4), n.order(4))
+    print("U8.is_ascii_digit", U8.is_ascii_digit(by), by.is_ascii_digit())
+    print("U8.is_ascii_alpha", U8.is_ascii_alpha(by), by.is_ascii_alpha())
+    print("U8.is_ascii_space", U8.is_ascii_space(by), by.is_ascii_space())
+    print("U8.ascii_upper", U8.ascii_upper(by), by.ascii_upper())
+    print("U8.ascii_lower", U8.ascii_lower(by), by.ascii_lower())
+    print("U8.count_ones", U8.count_ones(by), by.count_ones())
+    print("Float.abs", Float.abs(f), f.abs())
+    print("Float.floor", Float.floor(f), f.floor())
+    print("Float.ceil", Float.ceil(f), f.ceil())
+    print("Float.trunc", Float.trunc(f), f.trunc())
+    print("Float.fraction", Float.fraction(f), f.fraction())
+    print("Float.exponent", Float.exponent(f), f.exponent())
+    print("Float.bits", Float.bits(f), f.bits())
+    print("Float.total_order", Float.total_order(f, 2.0), f.total_order(2.0))
+    print("Symbol.hash", Symbol.hash(sy) == sy.hash(), true)
+    print("E.hash", E.hash(ev) == ev.hash(), true)
+    print("E.order", E.order(ev, .b), ev.order(.b))
+    print("P.hash", P.hash(p) == p.hash(), true)
+    print("Bool.hash", Bool.hash(c) == c.hash(), true)
+    print("Map.count", Map.count(m), m.count())
+    print("Map.filter", Map.filter(m, |e| e.value > 2).count(), m.filter(|e| e.value > 2).count())
+    print("Set.count", Set.count(z), z.count())
+    print("Set.sum", Set.sum(z), z.sum())
+    print("Simd.bits", Simd.bits(v == v), (v == v).bits())
+    print("Simd.any", Simd.any(v == v), (v == v).any())
+    print("Simd.all", Simd.all(v == v), (v == v).all())
+    print("Simd.lanes", Simd.lanes(v == v).count(), (v == v).lanes().count())
+    print("Simd.array", Simd.array(v), v.array())
+    print("Simd.with", Simd.with(v, 1, 9)[1], v.with(1, 9)[1])
+    print("Simd.first", Simd.first(v == v) ?? 0, (v == v).first() ?? 0)
+    print("Simd.select", Simd.select(v == v, v, v)[2], (v == v).select(v, v)[2])
+    print("Simd.lookup", Simd.lookup(v, v)[2], v.lookup(v)[2])
+    print("It.sum", It.sum(It(i: 0)), It(i: 0).sum())
+    print("It.count", It.count(It(i: 0)), It(i: 0).count())
+    print("It.filter", It.filter(It(i: 0), |x| x > 1).sum(), It(i: 0).filter(|x| x > 1).sum())
+    print("It.take", It.take(It(i: 0), 2).collect(), It(i: 0).take(2).collect())
+    print("It.find", It.find(It(i: 0), |x| x > 1) ?? 0, It(i: 0).find(|x| x > 1) ?? 0)
+    xs0 = List([3, 1, 2])
+    xs0b = List([3, 1, 2])
+    List.swap(!xs0, 0, 2)
+    !xs0b.swap(0, 2)
+    print("List.swap !", xs0, xs0b)
+    xs1 = List([3, 1, 2])
+    xs1b = List([3, 1, 2])
+    List.fill(!xs1, 7)
+    !xs1b.fill(7)
+    print("List.fill !", xs1, xs1b)
+    xs2 = List([3, 1, 2])
+    xs2b = List([3, 1, 2])
+    List.push(!xs2, 7)
+    !xs2b.push(7)
+    print("List.push !", xs2, xs2b)
+    xs3 = List([3, 1, 2])
+    xs3b = List([3, 1, 2])
+    _ = List.pop(!xs3)
+    _ = !xs3b.pop()
+    print("List.pop !", xs3, xs3b)
+    xs4 = List([3, 1, 2])
+    xs4b = List([3, 1, 2])
+    List.truncate(!xs4, 1)
+    !xs4b.truncate(1)
+    print("List.truncate !", xs4, xs4b)
+    xs5 = List([3, 1, 2])
+    xs5b = List([3, 1, 2])
+    List.clear(!xs5)
+    !xs5b.clear()
+    print("List.clear !", xs5.len, xs5b.len)
+    xs6 = List([3, 1, 2])
+    xs6b = List([3, 1, 2])
+    List.reserve(!xs6, 9)
+    !xs6b.reserve(9)
+    print("List.reserve !", xs6, xs6b)
+    xs7 = List([3, 1, 2])
+    xs7b = List([3, 1, 2])
+    List.reverse(!xs7)
+    !xs7b.reverse()
+    print("List.reverse !", xs7, xs7b)
+    xs8 = List([3, 1, 2])
+    xs8b = List([3, 1, 2])
+    List.sort(!xs8)
+    !xs8b.sort()
+    print("List.sort !", xs8, xs8b)
+    xs9 = List([3, 1, 2])
+    xs9b = List([3, 1, 2])
+    List.sort_by(!xs9, |x| -x)
+    !xs9b.sort_by(|x| -x)
+    print("List.sort_by !", xs9, xs9b)
+    xs10 = List([3, 1, 2])
+    xs10b = List([3, 1, 2])
+    List.sort_with(!xs10, |a, b| a > b)
+    !xs10b.sort_with(|a, b| a > b)
+    print("List.sort_with !", xs10, xs10b)
+    xs11 = List([3, 1, 2])
+    xs11b = List([3, 1, 2])
+    List.copy_from(!xs11, [4, 5, 6])
+    !xs11b.copy_from([4, 5, 6])
+    print("List.copy_from !", xs11, xs11b)
+    s12 = String("aéb")
+    s12b = String("aéb")
+    String.append(!s12, 1, "z")
+    !s12b.append(1, "z")
+    print("String.append !", s12, s12b)
+    s13 = String("aéb")
+    s13b = String("aéb")
+    String.reserve(!s13, 9)
+    !s13b.reserve(9)
+    print("String.reserve !", s13, s13b)
+    s14 = String("aéb")
+    s14b = String("aéb")
+    String.truncate(!s14, 1)
+    !s14b.truncate(1)
+    print("String.truncate !", s14, s14b)
+    s15 = String("aéb")
+    s15b = String("aéb")
+    String.append_rune(!s15, 233)
+    !s15b.append_rune(233)
+    print("String.append_rune !", s15, s15b)
+    xs16 = List([3, 1, 2])
+    xs16b = List([3, 1, 2])
+    List.prefetch(xs, 0)
+    xs.prefetch(0)
+    print("List.prefetch !", xs16, xs16b)
+    if String.split_once(s, "-") as l1, r1
+      print("String.split_once", l1, r1)
+    if s.split_once("-") as l2, r2
+      print("String.split_once", l2, r2)
+
+test "the same calls through the type, where an API gives every one of those names too", '''
+  List.sum 6
+  List.sum 11
+  List.count 3
+  List.reduce 4
+  List.collect [3, 1, 2]
+  List.any true
+  List.all false
+  List.find 1
+  List.min 1
+  List.max 3
+  List.min_by 3
+  List.max_by 1
+  List.map [6, 2, 4]
+  List.filter [3, 2]
+  List.take [3, 1]
+  List.skip [2]
+  List.zip [9, 1, 4]
+  List.reverse [2, 1, 3]
+  List.contains true
+  List.index_of 2
+  List.join 3-1-2
+  List.is_empty false
+  List.get 1
+  String.contains true
+  String.starts_with true
+  String.ends_with true
+  String.trim a-ab b
+  String.trim_start a-ab b
+  String.trim_end  a-ab b
+  String.trim_prefix a-ab b
+  String.trim_suffix  a-ab b
+  String.replace  x-xb b
+  String.replace_first  x-ab b
+  String.char_count 7
+  String.index_of 4
+  String.last_index_of 3
+  String.ascii_upper  A-AB B
+  String.ascii_lower  a-ab b
+  String.is_empty false
+  Simd.lag[1] 3
+  List.read[U16, .little] 770
+  String.split 2
+  String.lines 1
+  String.words 2
+  String.chars 7
+  String.runes 7
+  String.hash true
+  String.order .less
+  Int.abs 6
+  Int.pow 36
+  Int.bit_not 5
+  Int.leading_zeros 0
+  Int.trailing_zeros 1
+  Int.count_ones 62
+  Int.swap_bytes -360287970189639681
+  Int.hash 14565636810538662589
+  Int.order .less
+  U8.is_ascii_digit false
+  U8.is_ascii_alpha true
+  U8.is_ascii_space false
+  U8.ascii_upper 65
+  U8.ascii_lower 97
+  U8.count_ones 2
+  Float.abs 2.5
+  Float.floor -3.0
+  Float.ceil -2.0
+  Float.trunc -2.0
+  Float.fraction -0.625
+  Float.exponent 2
+  Float.bits 13836183955189006336
+  Float.total_order .less
+  Symbol.hash true
+  E.hash true
+  E.order .less
+  P.hash true
+  Bool.hash true
+  Map.count 2
+  Map.filter 1
+  Set.count 1
+  Set.sum 4
+  Simd.bits 65535
+  Simd.any true
+  Simd.all true
+  Simd.lanes 16
+  Simd.array [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]
+  Simd.with 9
+  Simd.first 0
+  Simd.select 3
+  Simd.lookup 3
+  It.sum 6
+  It.count 3
+  It.filter 5
+  It.take [1, 2]
+  It.find 2
+  List.swap [2, 1, 3]
+  List.fill [7, 7, 7]
+  List.push [3, 1, 2, 7]
+  List.pop [3, 1]
+  List.truncate [3]
+  List.clear 0
+  List.reserve [3, 1, 2]
+  List.reverse [2, 1, 3]
+  List.sort [1, 2, 3]
+  List.sort_by [3, 2, 1]
+  List.sort_with [3, 2, 1]
+  List.copy_from [4, 5, 6]
+  String.append aéb1z
+  String.reserve aéb
+  String.truncate a
+  String.append_rune aébé
+  List.prefetch [3, 1, 2]
+  String.split_once  a ab b
+'''
+  api TkList
+    fun sum(?@) -> Int
+    fun count(?@) -> Int
+    fun reduce(?@) -> Int
+    fun collect(?@) -> Int
+    fun any(?@) -> Int
+    fun all(?@) -> Int
+    fun find(?@) -> Int
+    fun min(?@) -> Int
+    fun max(?@) -> Int
+    fun min_by(?@) -> Int
+    fun max_by(?@) -> Int
+    fun map(?@) -> Int
+    fun filter(?@) -> Int
+    fun take(?@) -> Int
+    fun skip(?@) -> Int
+    fun zip(?@) -> Int
+    fun reverse(?@) -> Int
+    fun contains(?@) -> Int
+    fun index_of(?@) -> Int
+    fun join(?@) -> Int
+    fun is_empty(?@) -> Int
+    fun get(?@) -> Int
+    fun read(?@) -> Int
+    fun swap(?@) -> Int
+    fun fill(?@) -> Int
+    fun push(?@) -> Int
+    fun pop(?@) -> Int
+    fun truncate(?@) -> Int
+    fun clear(?@) -> Int
+    fun reserve(?@) -> Int
+    fun sort(?@) -> Int
+    fun sort_by(?@) -> Int
+    fun sort_with(?@) -> Int
+    fun copy_from(?@) -> Int
+    fun prefetch(?@) -> Int
+
+  api TkString
+    fun contains(?@) -> Int
+    fun starts_with(?@) -> Int
+    fun ends_with(?@) -> Int
+    fun trim(?@) -> Int
+    fun trim_start(?@) -> Int
+    fun trim_end(?@) -> Int
+    fun trim_prefix(?@) -> Int
+    fun trim_suffix(?@) -> Int
+    fun replace(?@) -> Int
+    fun replace_first(?@) -> Int
+    fun char_count(?@) -> Int
+    fun index_of(?@) -> Int
+    fun last_index_of(?@) -> Int
+    fun ascii_upper(?@) -> Int
+    fun ascii_lower(?@) -> Int
+    fun is_empty(?@) -> Int
+    fun split(?@) -> Int
+    fun lines(?@) -> Int
+    fun words(?@) -> Int
+    fun chars(?@) -> Int
+    fun runes(?@) -> Int
+    fun hash(?@) -> Int
+    fun order(?@) -> Int
+    fun append(?@) -> Int
+    fun reserve(?@) -> Int
+    fun truncate(?@) -> Int
+    fun append_rune(?@) -> Int
+    fun split_once(?@) -> Int
+
+  api TkInt
+    fun abs(?@) -> Int
+    fun pow(?@) -> Int
+    fun bit_not(?@) -> Int
+    fun leading_zeros(?@) -> Int
+    fun trailing_zeros(?@) -> Int
+    fun count_ones(?@) -> Int
+    fun swap_bytes(?@) -> Int
+    fun hash(?@) -> Int
+    fun order(?@) -> Int
+
+  api TkU8
+    fun is_ascii_digit(?@) -> Int
+    fun is_ascii_alpha(?@) -> Int
+    fun is_ascii_space(?@) -> Int
+    fun ascii_upper(?@) -> Int
+    fun ascii_lower(?@) -> Int
+    fun count_ones(?@) -> Int
+
+  api TkFloat
+    fun abs(?@) -> Int
+    fun floor(?@) -> Int
+    fun ceil(?@) -> Int
+    fun trunc(?@) -> Int
+    fun fraction(?@) -> Int
+    fun exponent(?@) -> Int
+    fun bits(?@) -> Int
+    fun total_order(?@) -> Int
+
+  api TkSymbol
+    fun hash(?@) -> Int
+
+  api TkE
+    fun hash(?@) -> Int
+      -1000
+    fun order(?@) -> Int
+      -1000
+
+  api TkP
+    fun hash(?@) -> Int
+      -1000
+
+  api TkBool
+    fun hash(?@) -> Int
+
+  api TkMap
+    fun count(?@) -> Int
+    fun filter(?@) -> Int
+
+  api TkSet
+    fun count(?@) -> Int
+    fun sum(?@) -> Int
+
+  api TkIt
+    fun sum(?@) -> Int
+      -1000
+    fun count(?@) -> Int
+      -1000
+    fun filter(?@) -> Int
+      -1000
+    fun take(?@) -> Int
+      -1000
+    fun find(?@) -> Int
+      -1000
+
+  add List[T]: TkList
+    fun sum(?@) -> Int
+      -1000
+
+    fun count(?@) -> Int
+      -1000
+
+    fun reduce(?@) -> Int
+      -1000
+
+    fun collect(?@) -> Int
+      -1000
+
+    fun any(?@) -> Int
+      -1000
+
+    fun all(?@) -> Int
+      -1000
+
+    fun find(?@) -> Int
+      -1000
+
+    fun min(?@) -> Int
+      -1000
+
+    fun max(?@) -> Int
+      -1000
+
+    fun min_by(?@) -> Int
+      -1000
+
+    fun max_by(?@) -> Int
+      -1000
+
+    fun map(?@) -> Int
+      -1000
+
+    fun filter(?@) -> Int
+      -1000
+
+    fun take(?@) -> Int
+      -1000
+
+    fun skip(?@) -> Int
+      -1000
+
+    fun zip(?@) -> Int
+      -1000
+
+    fun reverse(?@) -> Int
+      -1000
+
+    fun contains(?@) -> Int
+      -1000
+
+    fun index_of(?@) -> Int
+      -1000
+
+    fun join(?@) -> Int
+      -1000
+
+    fun is_empty(?@) -> Int
+      -1000
+
+    fun get(?@) -> Int
+      -1000
+
+    fun read(?@) -> Int
+      -1000
+
+    fun swap(?@) -> Int
+      -1000
+
+    fun fill(?@) -> Int
+      -1000
+
+    fun push(?@) -> Int
+      -1000
+
+    fun pop(?@) -> Int
+      -1000
+
+    fun truncate(?@) -> Int
+      -1000
+
+    fun clear(?@) -> Int
+      -1000
+
+    fun reserve(?@) -> Int
+      -1000
+
+    fun sort(?@) -> Int
+      -1000
+
+    fun sort_by(?@) -> Int
+      -1000
+
+    fun sort_with(?@) -> Int
+      -1000
+
+    fun copy_from(?@) -> Int
+      -1000
+
+    fun prefetch(?@) -> Int
+      -1000
+
+  add String: TkString
+    fun contains(?@) -> Int
+      -1000
+
+    fun starts_with(?@) -> Int
+      -1000
+
+    fun ends_with(?@) -> Int
+      -1000
+
+    fun trim(?@) -> Int
+      -1000
+
+    fun trim_start(?@) -> Int
+      -1000
+
+    fun trim_end(?@) -> Int
+      -1000
+
+    fun trim_prefix(?@) -> Int
+      -1000
+
+    fun trim_suffix(?@) -> Int
+      -1000
+
+    fun replace(?@) -> Int
+      -1000
+
+    fun replace_first(?@) -> Int
+      -1000
+
+    fun char_count(?@) -> Int
+      -1000
+
+    fun index_of(?@) -> Int
+      -1000
+
+    fun last_index_of(?@) -> Int
+      -1000
+
+    fun ascii_upper(?@) -> Int
+      -1000
+
+    fun ascii_lower(?@) -> Int
+      -1000
+
+    fun is_empty(?@) -> Int
+      -1000
+
+    fun split(?@) -> Int
+      -1000
+
+    fun lines(?@) -> Int
+      -1000
+
+    fun words(?@) -> Int
+      -1000
+
+    fun chars(?@) -> Int
+      -1000
+
+    fun runes(?@) -> Int
+      -1000
+
+    fun hash(?@) -> Int
+      -1000
+
+    fun order(?@) -> Int
+      -1000
+
+    fun append(?@) -> Int
+      -1000
+
+    fun reserve(?@) -> Int
+      -1000
+
+    fun truncate(?@) -> Int
+      -1000
+
+    fun append_rune(?@) -> Int
+      -1000
+
+    fun split_once(?@) -> Int
+      -1000
+
+  add Int: TkInt
+    fun abs(?@) -> Int
+      -1000
+
+    fun pow(?@) -> Int
+      -1000
+
+    fun bit_not(?@) -> Int
+      -1000
+
+    fun leading_zeros(?@) -> Int
+      -1000
+
+    fun trailing_zeros(?@) -> Int
+      -1000
+
+    fun count_ones(?@) -> Int
+      -1000
+
+    fun swap_bytes(?@) -> Int
+      -1000
+
+    fun hash(?@) -> Int
+      -1000
+
+    fun order(?@) -> Int
+      -1000
+
+  add U8: TkU8
+    fun is_ascii_digit(?@) -> Int
+      -1000
+
+    fun is_ascii_alpha(?@) -> Int
+      -1000
+
+    fun is_ascii_space(?@) -> Int
+      -1000
+
+    fun ascii_upper(?@) -> Int
+      -1000
+
+    fun ascii_lower(?@) -> Int
+      -1000
+
+    fun count_ones(?@) -> Int
+      -1000
+
+  add Float: TkFloat
+    fun abs(?@) -> Int
+      -1000
+
+    fun floor(?@) -> Int
+      -1000
+
+    fun ceil(?@) -> Int
+      -1000
+
+    fun trunc(?@) -> Int
+      -1000
+
+    fun fraction(?@) -> Int
+      -1000
+
+    fun exponent(?@) -> Int
+      -1000
+
+    fun bits(?@) -> Int
+      -1000
+
+    fun total_order(?@) -> Int
+      -1000
+
+  add Symbol: TkSymbol
+    fun hash(?@) -> Int
+      -1000
+
+  add Bool: TkBool
+    fun hash(?@) -> Int
+      -1000
+
+  add Map[K, V]: TkMap
+    fun count(?@) -> Int
+      -1000
+
+    fun filter(?@) -> Int
+      -1000
+
+  add Set[K]: TkSet
+    fun count(?@) -> Int
+      -1000
+
+    fun sum(?@) -> Int
+      -1000
+
+  enum E: Ord + Hash + TkE
+    a
+    b
+
+  obj P: Hash + Eq + TkP
+    n: Int
+
+  obj It: TkIt
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i > 2
+      @i += 1
+      @i
+
+  sub main()
+    xs = List([3, 1, 2])
+    s = String(" a-ab b")
+    n = -6
+    by = U8(65)
+    f = -2.5
+    sy = :word
+    ev = E.a
+    p = P(n: 1)
+    c = true
+    bs = List[U8]([1, 2, 3, 4])
+    v = Simd[U8, 16].splat(3)
+    m = Map[Int, Int]()
+    _ = !m.put_if_absent(1, 2)
+    _ = !m.put_if_absent(2, 3)
+    z = Set[Int]()
+    _ = !z.add(4)
+    print("List.sum", List.sum(xs))
+    print("List.sum", List.sum(xs, start: 5))
+    print("List.count", List.count(xs))
+    print("List.reduce", List.reduce(xs, 10, |a, x| a - x))
+    print("List.collect", List.collect(xs))
+    print("List.any", List.any(xs, |x| x == 2))
+    print("List.all", List.all(xs, |x| x < 3))
+    print("List.find", List.find(xs, |x| x < 3) ?? 0)
+    print("List.min", List.min(xs) ?? 0)
+    print("List.max", List.max(xs) ?? 0)
+    print("List.min_by", List.min_by(xs, |x| -x) ?? 0)
+    print("List.max_by", List.max_by(xs, |x| -x) ?? 0)
+    print("List.map", List.map(xs, |x| x * 2).collect())
+    print("List.filter", List.filter(xs, |x| x > 1).collect())
+    print("List.take", List.take(xs, 2).collect())
+    print("List.skip", List.skip(xs, 2).collect())
+    print("List.zip", List.zip(xs, xs).map(|x, y| x * y).collect())
+    print("List.reverse", List.reverse(xs).collect())
+    print("List.contains", List.contains(xs, 1))
+    print("List.index_of", List.index_of(xs, 2) ?? -1)
+    print("List.join", List.join(xs, "-"))
+    print("List.is_empty", List.is_empty(xs))
+    print("List.get", List.get(?xs, 1) ?? 0)
+    print("String.contains", String.contains(s, "b"))
+    print("String.starts_with", String.starts_with(s, " a"))
+    print("String.ends_with", String.ends_with(s, "b"))
+    print("String.trim", String.trim(s))
+    print("String.trim_start", String.trim_start(s))
+    print("String.trim_end", String.trim_end(s))
+    print("String.trim_prefix", String.trim_prefix(s, " "))
+    print("String.trim_suffix", String.trim_suffix(s, " "))
+    print("String.replace", String.replace(s, "a", "x"))
+    print("String.replace_first", String.replace_first(s, "a", "x"))
+    print("String.char_count", String.char_count(s))
+    print("String.index_of", String.index_of(s, "b") ?? 0)
+    print("String.last_index_of", String.last_index_of(s, "a") ?? 0)
+    print("String.ascii_upper", String.ascii_upper(s))
+    print("String.ascii_lower", String.ascii_lower(s))
+    print("String.is_empty", String.is_empty(s))
+    print("Simd.lag[1]", Simd.lag[1](v, v)[3])
+    print("List.read[U16, .little]", List.read[U16, .little](bs, 1))
+    print("String.split", String.split(s, "-").count())
+    print("String.lines", String.lines(s).count())
+    print("String.words", String.words(s).count())
+    print("String.chars", String.chars(s).count())
+    print("String.runes", String.runes(s).count())
+    print("String.hash", String.hash(s) == String.hash(s))
+    print("String.order", String.order(s, "b"))
+    print("Int.abs", Int.abs(n))
+    print("Int.pow", Int.pow(n, 2))
+    print("Int.bit_not", Int.bit_not(n))
+    print("Int.leading_zeros", Int.leading_zeros(n))
+    print("Int.trailing_zeros", Int.trailing_zeros(n))
+    print("Int.count_ones", Int.count_ones(n))
+    print("Int.swap_bytes", Int.swap_bytes(n))
+    print("Int.hash", Int.hash(n))
+    print("Int.order", Int.order(n, 4))
+    print("U8.is_ascii_digit", U8.is_ascii_digit(by))
+    print("U8.is_ascii_alpha", U8.is_ascii_alpha(by))
+    print("U8.is_ascii_space", U8.is_ascii_space(by))
+    print("U8.ascii_upper", U8.ascii_upper(by))
+    print("U8.ascii_lower", U8.ascii_lower(by))
+    print("U8.count_ones", U8.count_ones(by))
+    print("Float.abs", Float.abs(f))
+    print("Float.floor", Float.floor(f))
+    print("Float.ceil", Float.ceil(f))
+    print("Float.trunc", Float.trunc(f))
+    print("Float.fraction", Float.fraction(f))
+    print("Float.exponent", Float.exponent(f))
+    print("Float.bits", Float.bits(f))
+    print("Float.total_order", Float.total_order(f, 2.0))
+    print("Symbol.hash", Symbol.hash(sy) == Symbol.hash(sy))
+    print("E.hash", E.hash(ev) == E.hash(ev))
+    print("E.order", E.order(ev, .b))
+    print("P.hash", P.hash(p) == P.hash(p))
+    print("Bool.hash", Bool.hash(c) == Bool.hash(c))
+    print("Map.count", Map.count(m))
+    print("Map.filter", Map.filter(m, |e| e.value > 2).count())
+    print("Set.count", Set.count(z))
+    print("Set.sum", Set.sum(z))
+    print("Simd.bits", Simd.bits(v == v))
+    print("Simd.any", Simd.any(v == v))
+    print("Simd.all", Simd.all(v == v))
+    print("Simd.lanes", Simd.lanes(v == v).count())
+    print("Simd.array", Simd.array(v))
+    print("Simd.with", Simd.with(v, 1, 9)[1])
+    print("Simd.first", Simd.first(v == v) ?? 0)
+    print("Simd.select", Simd.select(v == v, v, v)[2])
+    print("Simd.lookup", Simd.lookup(v, v)[2])
+    print("It.sum", It.sum(It(i: 0)))
+    print("It.count", It.count(It(i: 0)))
+    print("It.filter", It.filter(It(i: 0), |x| x > 1).sum())
+    print("It.take", It.take(It(i: 0), 2).collect())
+    print("It.find", It.find(It(i: 0), |x| x > 1) ?? 0)
+    xs0 = List([3, 1, 2])
+    List.swap(!xs0, 0, 2)
+    print("List.swap", xs0)
+    xs1 = List([3, 1, 2])
+    List.fill(!xs1, 7)
+    print("List.fill", xs1)
+    xs2 = List([3, 1, 2])
+    List.push(!xs2, 7)
+    print("List.push", xs2)
+    xs3 = List([3, 1, 2])
+    _ = List.pop(!xs3)
+    print("List.pop", xs3)
+    xs4 = List([3, 1, 2])
+    List.truncate(!xs4, 1)
+    print("List.truncate", xs4)
+    xs5 = List([3, 1, 2])
+    List.clear(!xs5)
+    print("List.clear", xs5.len)
+    xs6 = List([3, 1, 2])
+    List.reserve(!xs6, 9)
+    print("List.reserve", xs6)
+    xs7 = List([3, 1, 2])
+    List.reverse(!xs7)
+    print("List.reverse", xs7)
+    xs8 = List([3, 1, 2])
+    List.sort(!xs8)
+    print("List.sort", xs8)
+    xs9 = List([3, 1, 2])
+    List.sort_by(!xs9, |x| -x)
+    print("List.sort_by", xs9)
+    xs10 = List([3, 1, 2])
+    List.sort_with(!xs10, |a, b| a > b)
+    print("List.sort_with", xs10)
+    xs11 = List([3, 1, 2])
+    List.copy_from(!xs11, [4, 5, 6])
+    print("List.copy_from", xs11)
+    s12 = String("aéb")
+    String.append(!s12, 1, "z")
+    print("String.append", s12)
+    s13 = String("aéb")
+    String.reserve(!s13, 9)
+    print("String.reserve", s13)
+    s14 = String("aéb")
+    String.truncate(!s14, 1)
+    print("String.truncate", s14)
+    s15 = String("aéb")
+    String.append_rune(!s15, 233)
+    print("String.append_rune", s15)
+    xs16 = List([3, 1, 2])
+    List.prefetch(xs, 0)
+    print("List.prefetch", xs16)
+    if String.split_once(s, "-") as l1, r1
+      print("String.split_once", l1, r1)
+
+test "a call through the type evaluates self and then each argument, once", '''
+  self 4
+  arg 1
+  true
+  self 5
+  arg 2
+  6
+  arg 3
+  arg 2
+  9
+  pick
+  arg 0
+  arg 2
+  pick
+  arg 9
+  [3, 2, 1, 9]
+  made 10
+  drop 11
+  drop 10
+  2
+  made 20
+  drop 21
+  drop 20
+  1
+  end
+'''
+  api Tk
+    fun contains(?@, x: Int) -> Int
+    fun take(?@, n: Int) -> Int
+    sub swap(!@, i: Int, j: Int)
+    sub push(!@, x: Int)
+    fun pow(?@, k: Int) -> Int
+    fun count(?@) -> Int
+
+  add List[T]: Tk
+    fun contains(?@, x: Int) -> Int
+      -1
+    fun take(?@, n: Int) -> Int
+      -1
+    sub swap(!@, i: Int, j: Int)
+      print("Tk's swap")
+    sub push(!@, x: Int)
+      print("Tk's push")
+    fun pow(?@, k: Int) -> Int
+      -1
+    fun count(?@) -> Int
+      -1
+
+  add Int: Tk
+    fun contains(?@, x: Int) -> Int
+      -1
+    fun take(?@, n: Int) -> Int
+      -1
+    sub swap(!@, i: Int, j: Int)
+      print("no")
+    sub push(!@, x: Int)
+      print("no")
+    fun pow(?@, k: Int) -> Int
+      -1
+    fun count(?@) -> Int
+      -1
+
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(n: Int) -> List[Int]
+    print("self", n)
+    List([n, 1, 7])
+
+  fun arg(n: Int) -> Int
+    print("arg", n)
+    n
+
+  fun loud(n: Int) -> List[Loud]
+    print("made", n)
+    xs = List[Loud]()
+    List.push(!xs, Loud(n: n))
+    List.push(!xs, Loud(n: n + 1))
+    xs
+
+  fun pick(xs: !List[Int]) -> !List[Int] from xs
+    print("pick")
+    !xs
+
+  sub main()
+    print(List.contains(mk(4), arg(1)))
+    print(List.take(mk(5), arg(2)).sum())
+    print(Int.pow(arg(3), arg(2)))
+    xs = List([1, 2, 3])
+    List.swap(!pick(!xs), arg(0), arg(2))
+    List.push(!pick(!xs), arg(9))
+    print(xs)
+    print(List.count(loud(10)))
+    print(List.filter(loud(20), |x| x.n > 20).count())
+    print("end")
+
+test "the same calls with a dot", '''
+  self 4
+  arg 1
+  true
+  self 5
+  arg 2
+  6
+  arg 3
+  arg 2
+  9
+  pick
+  arg 0
+  arg 2
+  pick
+  arg 9
+  [3, 2, 1, 9]
+  made 10
+  drop 11
+  drop 10
+  2
+  made 20
+  drop 21
+  drop 20
+  1
+  end
+'''
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun mk(n: Int) -> List[Int]
+    print("self", n)
+    List([n, 1, 7])
+
+  fun arg(n: Int) -> Int
+    print("arg", n)
+    n
+
+  fun loud(n: Int) -> List[Loud]
+    print("made", n)
+    xs = List[Loud]()
+    !xs.push(Loud(n: n))
+    !xs.push(Loud(n: n + 1))
+    xs
+
+  fun pick(xs: !List[Int]) -> !List[Int] from xs
+    print("pick")
+    !xs
+
+  sub main()
+    print(mk(4).contains(arg(1)))
+    print(mk(5).take(arg(2)).sum())
+    print(arg(3).pow(arg(2)))
+    xs = List([1, 2, 3])
+    !pick(!xs).swap(arg(0), arg(2))
+    !pick(!xs).push(arg(9))
+    print(xs)
+    print(loud(10).count())
+    print(loud(20).filter(|x| x.n > 20).count())
+    print("end")
+
+test "a call through the type drops, takes and keeps what the dotted call does", '''
+  body 2
+  drop 2
+  drop 1
+  after
+  popped 1
+  drop 3
+  cleared
+  held 4
+  drop 4
+'''
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun loud(n: Int) -> List[Loud]
+    xs = List[Loud]()
+    List.push(!xs, Loud(n: n))
+    List.push(!xs, Loud(n: n + 1))
+    xs
+
+  sub main()
+    xs = loud(1)
+    for x in List.filter(<xs, |x| x.n > 1)
+      print("body", x.n)
+    print("after")
+    ys = loud(3)
+    t = List.pop(!ys)
+    print("popped", ys.len)
+    List.clear(!ys)
+    print("cleared")
+    if t as v
+      print("held", v.n)
+
+test "the same taken with a dot", '''
+  body 2
+  drop 2
+  drop 1
+  after
+  popped 1
+  drop 3
+  cleared
+  held 4
+  drop 4
+'''
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  fun loud(n: Int) -> List[Loud]
+    xs = List[Loud]()
+    !xs.push(Loud(n: n))
+    !xs.push(Loud(n: n + 1))
+    xs
+
+  sub main()
+    xs = loud(1)
+    for x in (<xs).filter(|x| x.n > 1)
+      print("body", x.n)
+    print("after")
+    ys = loud(3)
+    t = !ys.pop()
+    print("popped", ys.len)
+    !ys.clear()
+    print("cleared")
+    if t as v
+      print("held", v.n)
+
+test "a call through the type infers as the dotted call does", '''
+  true 6 7.0 22
+  3 3 true true 3
+  252 252
+  ["n{x}", "n{x}"] ["n{x}", "n{x}"]
+  6
+  0 2
+  a
+'''
+  fun has[T: Eq + Copy](xs: ?List[T], x: T) -> Bool
+    List.contains(xs, x) and xs.contains(x)
+
+  fun total[T: Num](xs: ?List[T]) -> T
+    List.sum(xs) + xs.sum()
+
+  fun twice[T: Copy](xs: ?List[T]) -> Int
+    List.map(xs, |x| x).count() * 10 + xs.map(|x| x).count()
+
+  sub main()
+    b = List[U8]([1, 2])
+    print(has(b, 2), total(b), total(List([1.5, 2.0])), twice(b))
+    a: U8 = List.sum(b)
+    c: U8 = b.sum()
+    print(a, c, List.contains(b, 2), b.contains(2), List[U8].sum(b))
+    o = List.find(b, |x| x > 1) ?? 0
+    p = b.find(|x| x > 1) ?? 0
+    o += 250
+    p += 250
+    print(o, p)
+    fs = List.map(b, |x| "n{x}").collect()
+    gs = b.map(|x| "n{x}").collect()
+    print(fs, gs)
+    h = |xs: ?List[Int]| List.sum(xs) + xs.sum()
+    print(h(?List([1, 2])))
+    for i, x in List.skip(b, 1)
+      print(i, x)
+    print(String.trim(" a "))
+
+fail "a call through the type needs the same permission", errors: 3, "2:14: cannot make a write view through a read view `?List[Int]`", "5:13: `swap` writes the elements; make a write view of `self` with `!`: `List.swap(!xs, 0, 1)`", "9:13: `swap` writes the elements; make a write view of `self` with `!`: `List.swap(!xs, 0, 1)`"
+  sub zero(xs: ?List[Int])
+    List.fill(!xs, 0)
+
+  sub plain(xs: !List[Int])
+    List.swap(xs, 0, 1)
+
+  sub main()
+    xs = List([1, 2])
+    List.swap(xs, 0, 1)
+    v = ?xs
+    List.fill(!xs, 0)
+    print(v)
+    ys = List([1, 2])
+    List.fill(!ys, 0)
+
+fail "a dotted call needs the same permission", errors: 3, "2:4: cannot make a write view through a read view `?List[Int]`", "5:3: `swap` writes the elements; make a write view of `self` with `!`: `!xs.swap(0, 1)`", "9:3: `swap` writes the elements; make a write view of `self` with `!`: `!xs.swap(0, 1)`"
+  sub zero(xs: ?List[Int])
+    !xs.fill(0)
+
+  sub plain(xs: !List[Int])
+    xs.swap(0, 1)
+
+  sub main()
+    xs = List([1, 2])
+    xs.swap(0, 1)
+    v = ?xs
+    !xs.fill(0)
+    print(v)
+    ys = List([1, 2])
+    !ys.fill(0)
+
+fail "a call through the type keeps the same view", errors: 2, "12:3: cannot change `names` while a read view of it is still in use", "16:13: cannot change `ws` while a read view of it is still in use"
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    names = List[String]()
+    !names.push(String("a"))
+    !names.push(String("bb"))
+    vs = List.filter(?names, |s| s.len > 1).collect()
+    !names.push(String("c"))
+    print(vs.len)
+    ws = List([1, 2])
+    s = ?ws[..]
+    List.sort(!ws)
+    print(s)
+
+fail "a dotted call keeps the same view", errors: 2, "12:3: cannot change `names` while a read view of it is still in use", "16:3: cannot change `ws` while a read view of it is still in use"
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    names = List[String]()
+    !names.push(String("a"))
+    !names.push(String("bb"))
+    vs = ?names.filter(|s| s.len > 1).collect()
+    !names.push(String("c"))
+    print(vs.len)
+    ws = List([1, 2])
+    s = ?ws[..]
+    !ws.sort()
+    print(s)
+
+fail "a call through the type uses up the same source", errors: 1, "10:12: use of `xs` after move"
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    xs = List[Loud]()
+    n = List.count(<xs)
+    print(n, xs.len)
+
+fail "a dotted call uses up the same source", errors: 1, "10:12: use of `xs` after move"
+  obj Loud
+    n: Int
+
+    drop(!@)
+      print("drop", @n)
+
+  sub main()
+    xs = List[Loud]()
+    n = (<xs).count()
+    print(n, xs.len)
+
+test "a method that takes compile-time arguments is called through its type", '''
+  513 513 -1
+  [9, 1, 2, 3] [9, 1, 2, 3]
+  [1, 2, 0, 7]
+'''
+  api Tk
+    fun read(?@, n: Int) -> Int
+    fun lag(?@, n: Int) -> Int
+
+  add List[T]: Tk
+    fun read(?@, n: Int) -> Int
+      -1
+    fun lag(?@, n: Int) -> Int
+      -1
+
+  sub main()
+    b = List[U8]([1, 2, 3, 4])
+    v = Simd[U8, 4]([1, 2, 3, 4])
+    print(List.read[U16, .little](b, 0), ?b[..].read[U16, .little](0), Tk.read(b, 0))
+    print(Simd.lag[1](v, Simd[U8, 4].splat(9)), v.lag[1](Simd[U8, 4].splat(9)))
+    List.write[U16, .big](!b, 2, 7)
+    print(b)
+    List.prefetch(b, 1)
+
+fail "a clash over a method with compile-time arguments offers them", errors: 1, "10:11: `b.read[U16, .little](0)` could be a List's own `read` or `Tk.read`, which `Tk` adds; write `List.read[U16, .little](b, 0)` or `Tk.read(b, 0)`"
+  api Tk
+    fun read(?@, n: Int) -> Int
+
+  add List[T]: Tk
+    fun read(?@, n: Int) -> Int
+      -1
+
+  sub main()
+    b = List[U8]([1, 2, 3, 4])
+    print(b.read[U16, .little](0))
+
+fail "a call through the type with another type first, or of no method", errors: 12, "4:18: `List.sum` takes its self first, a `List`; `m` is a `Map[Int, Int]`", "4:30: `Int.abs` takes its self first, an `Int`; `2.5` is a `Float`", "4:50: `U8.count_ones` takes its self first, a `U8`; `3` is an `Int`", "4:59: no method `foo` on type `List`", "4:76: `Map.sum` takes its self first, a `Map`; `xs` is a `List[Int]`", "5:28: `List[String].count` takes its self first, a `List[String]`; `xs` is a `List[Int]`", "5:70: `String.is_empty` takes its self first, a `String`; `xs[1..]` is a `[]Int`", "5:94: `List.contains` takes its self first, a `List`; `xs[1..]` is a `[]Int`", "6:21: use of unbound name `nope`", "6:52: use of unbound name `nope`", "6:65: no method `len` on type `List[Int]`; `len` is a field: write `xs.len`", "6:81: no method `text` on type `Symbol`; a variant's name is a member, read without a call: `:a.text`"
+  sub main()
+    xs = List([3, 1, 2])
+    m = Map[Int, Int]()
+    print(List.sum(m), Int.abs(2.5), U8.count_ones(3), List.foo(xs), Map.sum(xs))
+    print(List[String].count(xs), List[Int].count(xs), String.is_empty(xs[1..]), List.contains(xs[1..], 3))
+    print(String.trim(nope), String.trim(String.trim(nope)), List.len(xs), Symbol.text(:a))
+
+fail "a chain through the type of an iterator in a place says its own form", errors: 3, "11:18: a chain advances the iterator `it`: make a write view of it, `It.count(!it)`", "11:33: a chain advances the iterator `it`: make a write view of it, `It.filter(!it)`", "11:57: a chain advances the iterator `it`: make a write view of it, `(!it).count(...)`"
+  obj It
+    i: Int
+
+    fun next(!@) -> Int?
+      return none if @i == 3
+      @i += 1
+      @i
+
+  sub main()
+    it = It(i: 0)
+    print(It.count(it), It.filter(it, |x| x > 1).count(), it.count())
+
+test "a Map or Set whose name the module hides, through another module's name for the type", '''
+  1 4 2
+'''
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  obj Map
+    n: Int
+
+  obj Set
+    n: Int
+
+  add tabs.M: Tk
+    fun count(?@) -> Int
+      -7
+
+  sub main()
+    m = tabs.make()
+    z = tabs.some()
+    print(tabs.M.count(m), tabs.Z.sum(z), tabs.M.get(?m, ?1) ?? 0)
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a clash on a Map whose name the module hides says how to name it", errors: 1, "21:11: `m.count()` could be a Map's own `count` or `Tk.count`, which `Tk` adds; write `Tk.count(m)`; for the Map's own, whose name this module's `Map` hides, name the type in another module, `pub type T = Map[Int, Int]`, and write `lib.T.count(m)`"
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  obj Map
+    n: Int
+
+  obj Set
+    n: Int
+
+  add tabs.M: Tk
+    fun count(?@) -> Int
+      -7
+
+  sub main()
+    m = tabs.make()
+    z = tabs.some()
+    print(tabs.M.count(m), tabs.Z.sum(z), tabs.M.get(?m, ?1) ?? 0)
+    print(m.count())
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a call through the module's own Map is not Rig's", errors: 1, "12:13: no method `count` on type `Map`"
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  obj Map
+    n: Int
+
+  sub main()
+    m = tabs.make()
+    print(Map.count(m))
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a clash on a Map and a Set offers the names this module has", errors: 1, "15:22: `z.count()` could be a Set's own `count` or `Tk.count`, which `Tk` adds; write `Set.count(z)` or `Tk.count(z)`"
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  obj Map
+    n: Int
+
+  add Set[K]: Tk
+
+  sub main()
+    m = tabs.make()
+    z = tabs.some()
+    print(m.count(), z.count())
+    print(tabs.M.count(m), Set.count(z), Tk.count(z))
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+test "another module's iterator through its type, an API's, and under a bound", '''
+  3
+  -1 2
+'''
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  add tabs.It: Tk
+
+  fun total[I: Iter](it: !I) -> Int
+    (!it).count()
+
+  sub main()
+    it = tabs.it(0)
+    print(tabs.It.count(!it))
+    it2 = tabs.it(1)
+    print(Tk.count(it2), total(!it2))
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a clash on another module's iterator", errors: 3, "14:13: `it2.count()` could be an It's own `count` or `Tk.count`, which `Tk` adds; write `tabs.It.count(!it2)` or `Tk.count(it2)`", "14:29: `(!it2).count()` could be an It's own `count` or `Tk.count`, which `Tk` adds; write `tabs.It.count(!it2)` or `Tk.count(it2)`", "14:52: a chain advances the iterator `it2`: make a write view of it, `tabs.It.count(!it2)`"
+  use tabs
+
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  add tabs.It: Tk
+
+  fun total[I: Iter](it: !I) -> Int
+    (!it).count()
+
+  sub main()
+    it2 = tabs.it(1)
+    print(it2.count(), (!it2).count(), tabs.It.count(it2))
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a clash on a type another module keeps private offers the API's", errors: 1, "8:14: `(!p).count()` could be a Priv's own `count` or `tabs.Tk.count`, which `tabs.Tk` gives; write `tabs.Tk.count(p)`"
+  use tabs
+
+  fun total[I: Iter](it: !I) -> Int
+    (!it).count()
+
+  sub main()
+    p = tabs.priv()
+    print((!p).count())
+    print(tabs.Tk.count(p), total(!p))
+
+  file "tabs.rig"
+    pub type M = Map[Int, Int]
+    pub type Z = Set[Int]
+
+    pub obj It
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    obj Hid
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun hid() -> Hid
+      Hid(i: 1)
+
+    pub fun make() -> Map[Int, Int]
+      m = Map[Int, Int]()
+      _ = !m.put_if_absent(1, 2)
+      m
+
+    pub fun some() -> Set[Int]
+      z = Set[Int]()
+      _ = !z.add(4)
+      z
+
+    pub fun it(i: Int) -> It
+      It(i: i)
+
+    pub api Tk
+      fun count(?@) -> Int
+        -1
+
+    obj Priv: Tk
+      i: Int
+
+      pub fun next(!@) -> Int?
+        return none if @i == 3
+        @i += 1
+        @i
+
+    pub fun priv() -> Priv
+      Priv(i: 0)
+
+fail "a clash with a field that holds a function", errors: 1, "25:11: `f.count()` could be a F's own `count` or `Tk.count`, which `Tk` gives; write `Tk.count(f)`, or give the field a name and call that: `f = +f.count`, then `f(...)`"
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+  obj F: Tk
+    count: fun() -> Int
+
+  obj P: Tk
+    n: Int
+
+    fun next(!@) -> Int?
+      return none if @n == 3
+      @n += 1
+      @n
+
+  fun three() -> Int
+    3
+
+  sub main()
+    f = F(count: three)
+    g = +f.count
+    print(Tk.count(f), g())
+    p = P(n: 0)
+    print(Tk.count(p), P.count(!p))
+    print(f.count())
+
+test "a word a type lacks is the API's", '''
+  -5 -1
+'''
+  api Tk
+    fun count(?@) -> Int
+      -1
+
+
+  add String: Tk
+    fun count(?@) -> Int
+      -5
+
+  add Int: Tk
+
+  sub main()
+    s = String("ab")
+    print(Tk.count(s), 3.count())
+
+test "a long row of calls through the type", '''
+  ab 3
+'''
+  sub main()
+    s = String(" ab ")
+    n = -3
+    print(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(String.trim(s)))))))))))))))))))))))))))), Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(Int.abs(n)))))))))))))))))))))))))))))
