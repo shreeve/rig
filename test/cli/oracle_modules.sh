@@ -104,6 +104,10 @@ expect_has "$out" "opaque.rig main prod=accept ref=incomplete" "an instance of a
 expect_has "$out" "0 decided (0 accepted, 0 rejected), 1 accepted with an instance undecided" "the count"
 printf 'one 1\n' >floors
 out=$("$ORACLE" --set one --coverage floors opaque.rig 2>&1); rc=$?
+expect_rc $rc 1 "a set with such accepts and no floor of its own for the rest"
+expect_has "$out" "FAIL coverage: no floor for \`one.whole\`" "the missing floor's message"
+printf 'one 1\none.whole 0\n' >floors
+out=$("$ORACLE" --set one --coverage floors opaque.rig 2>&1); rc=$?
 expect_rc $rc 0 "the floor with those accepts"
 printf 'one 1\none.whole 1\n' >floors
 out=$("$ORACLE" --set one --coverage floors opaque.rig 2>&1); rc=$?

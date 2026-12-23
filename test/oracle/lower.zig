@@ -607,6 +607,8 @@ const Lowerer = struct {
     a: std.mem.Allocator,
     /// Whether a value of each type asked about stores a write view.
     stores_write: std.AutoHashMapUnmanaged(TypeId, bool) = .empty,
+    /// The types those answers of "no" went through.
+    stores_none: kinds.Held.Seen = .empty,
     /// In a generic body checked as at an instance: the associated types
     /// that are write views there (`writeFinding`).
     write_items: []const kinds.Held.Var = &.{},
@@ -1012,12 +1014,14 @@ const Lowerer = struct {
         const got = try self.stores_write.getOrPut(self.a, ty);
         if (!got.found_existing) {
             got.value_ptr.* = false;
-            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items };
+            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items, .seen = self.stores_none };
             got.value_ptr.* = try held.storesWrite(self.ctx, ty, null, false);
             if (!got.value_ptr.*) if (held.unread) |why| {
                 _ = self.stores_write.remove(ty);
+                self.stores_none = .empty;
                 return abstain(why);
             };
+            self.stores_none = if (got.value_ptr.*) .empty else held.seen;
         }
         if (got.value_ptr.*) return self.found(.W1, pos, "a value of type `{s}` stores a write view (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
     }

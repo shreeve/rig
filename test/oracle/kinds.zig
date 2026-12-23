@@ -647,6 +647,13 @@ pub const Held = struct {
     open: std.ArrayList(Written) = .empty,
     /// The associated types taken as write views (`storesWrite`).
     writes: []const Var = &.{},
+    /// The types `storesWrite` has been in that no instance gives a
+    /// parameter of: as many as the program has, so no limit is on them.
+    seen: Seen = .empty,
+    /// Whether it met a type that grows as it nests.
+    endless: bool = false,
+
+    pub const Seen = std.AutoHashMapUnmanaged(struct { ctx: *const SemContext, ty: TypeId }, void);
 
     /// `root`, a type parameter of the body, or the associated type
     /// `path` leads to from it: `M.Item` is `Mk`'s `Item` of `M`.
@@ -729,7 +736,9 @@ pub const Held = struct {
     /// when it is itself a part of a stored value. A type parameter of
     /// the body stores none here, but one of `writes`: each instance
     /// answers for its own.
-    pub fn storesWrite(self: *Held, ctx: *const SemContext, ty: TypeId, env: ?*const Env, inside: bool) std.mem.Allocator.Error!bool {
+    pub fn storesWrite(self: *Held, ctx: *const SemContext, ty: TypeId, given_env: ?*const Env, inside: bool) std.mem.Allocator.Error!bool {
+        if (self.endless) return false;
+        const env = if (ctx.typeInfo(ty).has_type_var) given_env else null;
         switch (ctx.types.get(ty)) {
             .write_view => |inner| return inside or try self.storesWrite(ctx, inner, env, false),
             .read_view => |inner| return self.storesWrite(ctx, inner, env, false),
@@ -755,13 +764,22 @@ pub const Held = struct {
                 const generic = tag == .parameterized_nominal;
                 const r = if (generic) n.sym else n;
                 // Each type once: what it stores its first visit finds.
-                const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
-                for (self.open.items) |x| if (try self.same(x, here)) return false;
-                if (self.open.items.len > 256) {
-                    self.mark("a type nested too deep");
-                    return false;
+                if (env == null) {
+                    if ((try self.seen.getOrPut(self.a, .{ .ctx = ctx, .ty = ty })).found_existing) return false;
+                } else {
+                    const here: Written = .{ .ctx = ctx, .ty = ty, .env = env };
+                    for (self.open.items) |x| if (try self.same(x, here)) return false;
+                    // `A[T]` with an `A[List[T]]` in it has no last type.
+                    var depth: u32 = 0;
+                    var e = env;
+                    while (e) |x| : (e = x.outer) depth += 1;
+                    if (depth > 32) {
+                        self.endless = true;
+                        self.mark("a type nested too deep");
+                        return false;
+                    }
+                    try self.open.append(self.a, here);
                 }
-                try self.open.append(self.a, here);
                 if (generic) for (n.args) |arg| if (try self.storesWrite(ctx, arg, env, true)) return true;
                 if (r.module_id == sema.builtin_module) return false;
                 const inner: ?*const Env = if (generic) blk: {

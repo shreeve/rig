@@ -2,5 +2,7 @@
 # The last release against this commit, both with the read-view projection off (self-check builds).
 bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
 d=$HOME/cpuq/worktrees/rg-ruleoff-${SHA:0:10}
-mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$d/bin/" || exit 2
+mkdir -p "$d/bin" && cp "$D"/bin/proj/* "$D/bin/run/same-rigs" "$d/bin/" || exit 2
+export SHARED=$HOME/cpuq/caches/release-${SHA:0:10} # burst-all builds the same self-check rig: run/same-rigs
+mkdir -p "$SHARED/zig" || exit 2
 exec bash "$d/bin/ruleoff.sh" "$BASE" "$SHA"

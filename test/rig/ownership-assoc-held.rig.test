@@ -440,6 +440,12 @@ fail "assoc held in a type nested in itself", "28:7: `M.Item` has no bound, so i
     eat(q)
     eat(q)
 
+  obj V: Reads
+    s: ?String
+
+    fun read(?@) -> ?String from @
+      @s
+
   sub main()
     b = Buf(n: 1)
     h = Inner[Hold[Buf]](v: Hold[Buf](it: b.read()))
@@ -618,3 +624,1530 @@ fail "assoc held two APIs, an item past a change of its base", "44:3: `two[Buf]`
     b = Buf(buf: String(""), n: 0)
     two(!b)
     back(!b)
+
+test "assoc held under a method's own bounds", '''
+  7 an owner in the heap, 7 an owner in the heap, 7
+  another
+'''
+  # `Q[M]` holds an item of the API that asks for it, whichever of its
+  # type's methods' bounds gives `M` that API.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj R[J: Mj]
+    y: J.Item
+
+  obj X: Mk + Mj
+    n: Int
+
+    fun make(?@) -> Int
+      @n
+
+    fun other(?@) -> String
+      String("an owner in the heap, ", @n)
+
+  obj V: Mj + Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].q(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    <a
+
+  fun Bg[M: Mj].r(?@) -> R[M] from @
+    a = R[M](y: ?@g.other())
+    <a
+
+  fun Bg[M: Mk + Mj].both(?@, q: Q[M], r: R[M]) -> List[R[M]]
+    _ = <q
+    l: List[R[M]] = List()
+    !l.push(<r)
+    l
+
+  fun Bg[M: Mj + Mk].swap(?@) -> R[M] from @
+    q = Q[M](x: ?@g.make())
+    _ = <q
+    R[M](y: ?@g.other())
+
+  sub main()
+    b = Bg(g: X(n: 7))
+    q = ?b.q()
+    r = ?b.r()
+    print(q.x, r.y, (?b.swap()).y)
+    l = b.both(Q[X](x: 1), R[X](y: String("another")))
+    print(l[0].y)
+
+fail "assoc held under a method's own bound, a copy", "30:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "31:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "36:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "46:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "47:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "52:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 6
+  # Each body under a bound of its method's own (`Bg`) is refused as under its
+  # type's (`Bh`): the item of `X` would be freed twice.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].two(?@) -> List[Q[M]]
+    a = Q[M](x: ?@g.make())
+    l: List[Q[M]] = List()
+    !l.push(a)
+    !l.push(a)
+    l
+
+  fun Bg[M: Mk].copy(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    b = a
+    _ = ?b
+    a
+
+  obj Bh[M: Mk]
+    g: M
+
+  fun Bh[M].two(?@) -> List[Q[M]]
+    a = Q[M](x: ?@g.make())
+    l: List[Q[M]] = List()
+    !l.push(a)
+    !l.push(a)
+    l
+
+  fun Bh[M].copy(?@) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    b = a
+    _ = ?b
+    a
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    l = x.two()
+    print(l[0].x, l[1].x, (?x.copy()).x)
+    h = Bh(g: X(n: 1))
+    k = h.two()
+    print(k[0].x, k[1].x, (?h.copy()).x)
+
+fail "assoc held under a method's own bound, an element and a clone", "27:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "36:3: type mismatch: expected `Q[M]`, got `?Q[M]`; `l[0]` is reached through a read view, so it is one, and a `Q[M]` has no clone", "30:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", "39:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 4
+  # What a view of a holder shows stays its owner's: as above.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X: Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].at(?@, l: ?List[Q[M]]) -> Q[M]
+    l[0]
+
+  fun Bg[M: Mk].out(?@, q: ?Q[M]) -> Q[M]
+    +q
+
+  obj Bh[M: Mk]
+    g: M
+
+  fun Bh[M].at(?@, l: ?List[Q[M]]) -> Q[M]
+    l[0]
+
+  fun Bh[M].out(?@, q: ?Q[M]) -> Q[M]
+    +q
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    l: List[Q[X]] = List()
+    !l.push(Q[X](x: x.g.make()))
+    print(x.at(?l).x, x.out(?l[0]).x)
+    h = Bh(g: X(n: 1))
+    print(h.at(?l).x, h.out(?l[0]).x)
+
+fail "assoc held under a method's own bound, an item past a change of its base", "63:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "66:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "69:7: `Bi[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 3
+  # The item views the `X` that `swap` replaces, whichever of the method's
+  # bounds gives it.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  api Mj
+    type Item
+
+    fun other(?@) -> Item from @
+
+  obj V: Mj + Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
+
+  obj X: Mj + Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+    fun other(?@) -> Int
+      @s.len
+
+  obj Bg[M]
+    g: M
+
+  obj Bi[M]
+    g: M
+
+  fun Bi[M: Mj + Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  obj Bh[M: Mk]
+    g: M
+
+  fun Bh[M].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    a = (!x).swap(X(s: text(2)))
+    print(a.x)
+    y = Bh(g: X(s: text(1)))
+    b = (!y).swap(X(s: text(2)))
+    print(b.x)
+    z = Bi(g: X(s: text(1)))
+    c = (!z).swap(X(s: text(2)))
+    print(c.x)
+
+test "assoc held by a type of another module", '''
+  an owner that lives in the heap, 1
+  an owner that lives in the heap, 1 an owner that lives in the heap, 2
+  2 an owner that lives in the heap, 3 an owner that lives in the heap, 3
+  an owner that lives in the heap, 3 an owner that lives in the heap, 1
+  an owner that lives in the heap, 4
+'''
+  # What a declaration writes of it is judged as of a type declared here.
+
+  use lib
+
+  obj X: lib.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].hold(?@) -> lib.Q[M] from @
+    lib.Q[M](x: ?@g.make())
+
+  fun Bg[M: lib.Mk].two(?@) -> List[lib.Q[M]] from @
+    l: List[lib.Q[M]] = List()
+    !l.push(?@hold())
+    !l.push(?@hold())
+    l
+
+  fun Bg[M: lib.Mk].item(?@) -> M.Item from @
+    ?@g.make()
+
+  fun Bg[M: lib.Mk].at(?@, l: ?List[lib.Q[M]]) -> ?lib.Q[M] from l
+    ?l[0]
+
+  fun Bg[M: lib.Mk].out(?@, q: lib.Q[M]) -> lib.Q[M]
+    <q
+
+  fun Bg[M: lib.Mk].swap(!@, m: M) -> lib.Q[M] from @, m
+    @g = <m
+    ?@hold()
+
+  obj Bh[M: lib.Mk]
+    g: M
+    q: lib.Q[M]
+
+  fun Bh[M].hold(?@) -> lib.Q[M] from @
+    lib.Q[M](x: ?@g.make())
+
+  fun free[M: lib.Mk](m: ?M) -> lib.Q[M] from m
+    lib.Q[M](x: ?m.make())
+
+  sub main()
+    f = X(n: 1)
+    print(free(?f).x)
+    h = Bh(g: X(n: 2), q: lib.Q[X](x: f.make()))
+    print(h.q.x, h.hold().x)
+    b = Bg(g: X(n: 3))
+    l = b.two()
+    print(l.len, l[1].x, b.item())
+    print(b.at(?l).x, b.out(free(?f)).x)
+    print((!b).swap(X(n: 4)).x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+fail "assoc held by a type of another module, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+  # Its owner keeps the item, as a type's declared here.
+
+  use lib
+
+  obj X: lib.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].at(?@, l: ?List[lib.Q[M]]) -> lib.Q[M]
+    l[0]
+
+  fun Bg[M: lib.Mk].out(?@, q: ?lib.Q[M]) -> lib.Q[M]
+    +q
+
+  obj Bh[M: lib.Mk]
+    g: M
+    q: lib.Q[M]
+
+  fun Bh[M].out(?@) -> lib.Q[M]
+    @q
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    l: List[lib.Q[X]] = List()
+    !l.push(lib.Q[X](x: x.g.make()))
+    print(x.at(?l).x, x.out(?l[0]).x)
+    h = Bh(g: X(n: 1), q: lib.Q[X](x: x.g.make()))
+    print(h.out().x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+fail "assoc held by a type of another module, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+  # As with a type declared here.
+
+  use lib
+
+  obj V: lib.Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj X: lib.Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].swap(!@, m: M) -> lib.Q[M] from @
+    a = lib.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: lib.Mk].two(?@) -> List[lib.Q[M]] from @
+    a = lib.Q[M](x: ?@g.make())
+    l: List[lib.Q[M]] = List()
+    !l.push(a)
+    !l.push(a)
+    l
+
+  obj Bh[M: lib.Mk]
+    g: M
+
+  fun free[M: lib.Mk](m: ?M) -> lib.Q[M] from m
+    a = lib.Q[M](x: ?m.make())
+    b = a
+    _ = ?b
+    a
+
+  fun Bh[M].swap(!@, m: M) -> lib.Q[M] from @
+    a = lib.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    l = ?x.two()
+    print(l[0].x, l[1].x, free(?x.g).x)
+    a = (!x).swap(X(s: text(2)))
+    print(a.x)
+    y = Bh(g: X(s: text(1)))
+    b = (!y).swap(X(s: text(2)))
+    print(b.x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+test "assoc held by a type of a second module, its API of a third", '''
+  an owner that lives in the heap, 1
+  an owner that lives in the heap, 1 an owner that lives in the heap, 2
+  2 an owner that lives in the heap, 3 an owner that lives in the heap, 3
+  an owner that lives in the heap, 3 an owner that lives in the heap, 1
+  an owner that lives in the heap, 4
+'''
+  # What a declaration writes of it is judged as of a type declared here.
+
+  use hold
+  use make
+
+  obj X: make.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: make.Mk].hold(?@) -> hold.Q[M] from @
+    hold.Q[M](x: ?@g.make())
+
+  fun Bg[M: make.Mk].two(?@) -> List[hold.Q[M]] from @
+    l: List[hold.Q[M]] = List()
+    !l.push(?@hold())
+    !l.push(?@hold())
+    l
+
+  fun Bg[M: make.Mk].item(?@) -> M.Item from @
+    ?@g.make()
+
+  fun Bg[M: make.Mk].at(?@, l: ?List[hold.Q[M]]) -> ?hold.Q[M] from l
+    ?l[0]
+
+  fun Bg[M: make.Mk].out(?@, q: hold.Q[M]) -> hold.Q[M]
+    <q
+
+  fun Bg[M: make.Mk].swap(!@, m: M) -> hold.Q[M] from @, m
+    @g = <m
+    ?@hold()
+
+  obj Bh[M: make.Mk]
+    g: M
+    q: hold.Q[M]
+
+  fun Bh[M].hold(?@) -> hold.Q[M] from @
+    hold.Q[M](x: ?@g.make())
+
+  fun free[M: make.Mk](m: ?M) -> hold.Q[M] from m
+    hold.Q[M](x: ?m.make())
+
+  sub main()
+    f = X(n: 1)
+    print(free(?f).x)
+    h = Bh(g: X(n: 2), q: hold.Q[X](x: f.make()))
+    print(h.q.x, h.hold().x)
+    b = Bg(g: X(n: 3))
+    l = b.two()
+    print(l.len, l[1].x, b.item())
+    print(b.at(?l).x, b.out(free(?f)).x)
+    print((!b).swap(X(n: 4)).x)
+
+  file "hold.rig"
+    use make
+
+    pub obj Q[J: make.Mk]
+      pub x: J.Item
+
+  file "make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+fail "assoc held by a type of a second module, its API of a third, read through a view", "16:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "26:3: type mismatch: expected `hold.Q[M]`, got `?hold.Q[M]`; `@q` is reached through a read view, so it is one, and a `hold.Q[M]` has no clone", "19:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+  # Its owner keeps the item, as a type's declared here.
+
+  use hold
+  use make
+
+  obj X: make.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: make.Mk].at(?@, l: ?List[hold.Q[M]]) -> hold.Q[M]
+    l[0]
+
+  fun Bg[M: make.Mk].out(?@, q: ?hold.Q[M]) -> hold.Q[M]
+    +q
+
+  obj Bh[M: make.Mk]
+    g: M
+    q: hold.Q[M]
+
+  fun Bh[M].out(?@) -> hold.Q[M]
+    @q
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    l: List[hold.Q[X]] = List()
+    !l.push(hold.Q[X](x: x.g.make()))
+    print(x.at(?l).x, x.out(?l[0]).x)
+    h = Bh(g: X(n: 1), q: hold.Q[X](x: x.g.make()))
+    print(h.out().x)
+
+  file "hold.rig"
+    use make
+
+    pub obj Q[J: make.Mk]
+      pub x: J.Item
+
+  file "make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+fail "assoc held by a type of a second module, its API of a third, copied and kept past a change", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "30:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "38:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "51:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "56:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+  # As with a type declared here.
+
+  use hold
+  use make
+
+  obj V: make.Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj X: make.Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: make.Mk].swap(!@, m: M) -> hold.Q[M] from @
+    a = hold.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: make.Mk].two(?@) -> List[hold.Q[M]] from @
+    a = hold.Q[M](x: ?@g.make())
+    l: List[hold.Q[M]] = List()
+    !l.push(a)
+    !l.push(a)
+    l
+
+  obj Bh[M: make.Mk]
+    g: M
+
+  fun free[M: make.Mk](m: ?M) -> hold.Q[M] from m
+    a = hold.Q[M](x: ?m.make())
+    b = a
+    _ = ?b
+    a
+
+  fun Bh[M].swap(!@, m: M) -> hold.Q[M] from @
+    a = hold.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    l = ?x.two()
+    print(l[0].x, l[1].x, free(?x.g).x)
+    a = (!x).swap(X(s: text(2)))
+    print(a.x)
+    y = Bh(g: X(s: text(1)))
+    b = (!y).swap(X(s: text(2)))
+    print(b.x)
+
+  file "hold.rig"
+    use make
+
+    pub obj Q[J: make.Mk]
+      pub x: J.Item
+
+  file "make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+test "assoc held by a type of a directory module whose files name each other", '''
+  an owner that lives in the heap, 1
+  an owner that lives in the heap, 1 an owner that lives in the heap, 2
+  2 an owner that lives in the heap, 3 an owner that lives in the heap, 3
+  an owner that lives in the heap, 3 an owner that lives in the heap, 1
+  an owner that lives in the heap, 4
+'''
+  # Files that need each other are one module, a directory; its types are
+  # judged as one file's are.
+
+  use lib
+
+  obj X: lib.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].hold(?@) -> lib.Q[M] from @
+    lib.Q[M](x: ?@g.make())
+
+  fun Bg[M: lib.Mk].two(?@) -> List[lib.Q[M]] from @
+    l: List[lib.Q[M]] = List()
+    !l.push(?@hold())
+    !l.push(?@hold())
+    l
+
+  fun Bg[M: lib.Mk].item(?@) -> M.Item from @
+    ?@g.make()
+
+  fun Bg[M: lib.Mk].at(?@, l: ?List[lib.Q[M]]) -> ?lib.Q[M] from l
+    ?l[0]
+
+  fun Bg[M: lib.Mk].out(?@, q: lib.Q[M]) -> lib.Q[M]
+    <q
+
+  fun Bg[M: lib.Mk].swap(!@, m: M) -> lib.Q[M] from @, m
+    @g = <m
+    ?@hold()
+
+  obj Bh[M: lib.Mk]
+    g: M
+    q: lib.Q[M]
+
+  fun Bh[M].hold(?@) -> lib.Q[M] from @
+    lib.Q[M](x: ?@g.make())
+
+  fun free[M: lib.Mk](m: ?M) -> lib.Q[M] from m
+    lib.Q[M](x: ?m.make())
+
+  sub main()
+    f = X(n: 1)
+    print(free(?f).x)
+    h = Bh(g: X(n: 2), q: lib.Q[X](x: f.make()))
+    print(h.q.x, h.hold().x)
+    b = Bg(g: X(n: 3))
+    l = b.two()
+    print(l.len, l[1].x, b.item())
+    print(b.at(?l).x, b.out(free(?f)).x)
+    print((!b).swap(X(n: 4)).x)
+
+  file "lib/hold.rig"
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+  file "lib/make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub fun held[M: Mk](m: ?M) -> Q[M] from m
+      Q[M](x: ?m.make())
+
+fail "assoc held by a type of a directory module whose files name each other, read through a view", "15:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `l[0]` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "25:3: type mismatch: expected `lib.Q[M]`, got `?lib.Q[M]`; `@q` is reached through a read view, so it is one, and a `lib.Q[M]` has no clone", "18:4: `M.Item` has no bound, so it does not give a value that clones; give it one: `[M.Item: Clone]`", errors: 3
+  # Its owner keeps the item, as a type's declared here.
+
+  use lib
+
+  obj X: lib.Mk
+    n: Int
+
+    fun make(?@) -> String
+      String("an owner that lives in the heap, ", @n)
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].at(?@, l: ?List[lib.Q[M]]) -> lib.Q[M]
+    l[0]
+
+  fun Bg[M: lib.Mk].out(?@, q: ?lib.Q[M]) -> lib.Q[M]
+    +q
+
+  obj Bh[M: lib.Mk]
+    g: M
+    q: lib.Q[M]
+
+  fun Bh[M].out(?@) -> lib.Q[M]
+    @q
+
+  sub main()
+    x = Bg(g: X(n: 1))
+    l: List[lib.Q[X]] = List()
+    !l.push(lib.Q[X](x: x.g.make()))
+    print(x.at(?l).x, x.out(?l[0]).x)
+    h = Bh(g: X(n: 1), q: lib.Q[X](x: x.g.make()))
+    print(h.out().x)
+
+  file "lib/hold.rig"
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+  file "lib/make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub fun held[M: Mk](m: ?M) -> Q[M] from m
+      Q[M](x: ?m.make())
+
+fail "assoc held by a type of a directory module whose files name each other, copied and kept past a change", "28:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "29:11: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "37:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "50:7: `Bg[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", "55:7: `Bh[X]` cannot use `M.Item = ?String`: a `?String` may view memory `X` owns, and the generic body holds an `M.Item` past a change of the `M` it came from; use `X` itself, or give items that own what they hold", errors: 5
+  # As with a type declared here.
+
+  use lib
+
+  obj V: lib.Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj X: lib.Mk
+    s: String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: lib.Mk].swap(!@, m: M) -> lib.Q[M] from @
+    a = lib.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun Bg[M: lib.Mk].two(?@) -> List[lib.Q[M]] from @
+    a = lib.Q[M](x: ?@g.make())
+    l: List[lib.Q[M]] = List()
+    !l.push(a)
+    !l.push(a)
+    l
+
+  obj Bh[M: lib.Mk]
+    g: M
+
+  fun free[M: lib.Mk](m: ?M) -> lib.Q[M] from m
+    a = lib.Q[M](x: ?m.make())
+    b = a
+    _ = ?b
+    a
+
+  fun Bh[M].swap(!@, m: M) -> lib.Q[M] from @
+    a = lib.Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  fun text(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  sub main()
+    x = Bg(g: X(s: text(1)))
+    l = ?x.two()
+    print(l[0].x, l[1].x, free(?x.g).x)
+    a = (!x).swap(X(s: text(2)))
+    print(a.x)
+    y = Bh(g: X(s: text(1)))
+    b = (!y).swap(X(s: text(2)))
+    print(b.x)
+
+  file "lib/hold.rig"
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+  file "lib/make.rig"
+    pub api Mk
+      type Item
+
+      fun make(?@) -> Item from @
+
+    pub obj V: Mk
+      s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
+    pub fun held[M: Mk](m: ?M) -> Q[M] from m
+      Q[M](x: ?m.make())
+
+test "assoc held by a type of another module, an item that is a callable view", '''
+  6
+  6
+  6
+'''
+  # A holder may stand as a parameter, a field, and a result, as one declared
+  # here may.
+
+  use lib
+
+  obj Y: lib.Mk
+    f: *fun(Int) -> Int
+
+    fun make(!@) -> ?fun(Int) -> Int from @
+      ?@f
+
+  fun hold[M: lib.Mk](m: !M) -> lib.Q[M] from m
+    lib.Q[M](x: !m.make())
+
+  obj Hy
+    q: lib.Q[Y]
+
+  fun call(h: ?fun(Int) -> Int) -> Int
+    h(1)
+
+  fun one(q: lib.Q[Y]) -> Int
+    call(q.x)
+
+  fun maybe(m: !Y, n: Int) -> lib.Q[Y]? from m
+    if n > 0
+      return hold(!m)
+    none
+
+  sub main()
+    k = 5
+    y = Y(f: *|+k, n| n + k)
+    print(one(hold(!y)))
+    hy = Hy(q: hold(!y))
+    print(call(hy.q.x))
+    if maybe(!y, 1) as q
+      print(one(<q))
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+fail "assoc held by a type of another module, an item that is a view, misplaced", "23:15: a callable view `lib.Q[Y]` is only a parameter's, a local's, or a result's type; no value can hold one", "28:6: `lib.Q[X]` would store a write view: its field `x` holds `J.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `J` itself, and take the `J.Item` from it where it is used", "31:7: a callable view `lib.Q[Y]` is only a parameter's, a local's, or a result's type; no value can hold one", errors: 3
+  # No element is such a holder, and none stores a write view.
+
+  use lib
+
+  obj X: lib.Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj Y: lib.Mk
+    f: *fun(Int) -> Int
+
+    fun make(!@) -> ?fun(Int) -> Int from @
+      ?@f
+
+  fun hold[M: lib.Mk](m: !M) -> lib.Q[M] from m
+    lib.Q[M](x: !m.make())
+
+  sub all(l: ?List[lib.Q[X]])
+    _ = l
+
+  sub every(l: ?List[lib.Q[Y]])
+    _ = l
+
+  sub main()
+    a = X(s: String("a text"))
+    q: lib.Q[X] = hold(!a)
+    print(q.x)
+    y = Y(f: *|n| n + 1)
+    c = hold(!y)
+    _ = ?c
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+fail "assoc held by a type of another module, an item that is a write view", "15:10: `lib.Q[X]` would store a write view: its field `x` holds `J.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `J` itself, and take the `J.Item` from it where it is used", errors: 1
+  # No holder stores one, wherever the holder stands.
+
+  use lib
+
+  obj X: lib.Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  fun hold[M: lib.Mk](m: !M) -> lib.Q[M] from m
+    lib.Q[M](x: !m.make())
+
+  obj Hx
+    q: lib.Q[X]
+
+  fun two(q: ?lib.Q[X], r: ?lib.Q[X]) -> Int
+    q.x.len + r.x.len
+
+  sub main()
+    a = X(s: String("a text"))
+    q = hold(!a)
+    r = hold(!a)
+    print(two(?q, ?r))
+    h = Hx(q: hold(!a))
+    print(h.q.x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj Q[J: Mk]
+      pub x: J.Item
+
+fail "assoc that is a write view, stored in a type", "85:7: `H[Xv]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "66:9: `H[Xw]` would store a write view: its field `x` holds `M.Item`, which is `(!String)?` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "70:7: `H[X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "77:7: `Sh[X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "80:11: `Opt[X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "83:9: `E[X]` would store a write view: its variant `one` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "83:21: `handle[X]` cannot use `M.Item = !String`: the generic body makes a handle `*` of a value that holds a `M.Item`, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", errors: 7
+  # Two reads of the field would give two write views of one text (Core §5).
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+
+  obj X: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj V: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+  obj H[M: Mk]
+    x: M.Item
+
+  obj Opt[M: Mk]
+    x: M.Item?
+
+  obj O[M: Mk]
+    h: H[M]
+
+  enum E[M: Mk]
+    one(x: M.Item)
+    no
+
+  obj K[M: Mk]
+    m: M
+
+    fun held(!@) -> Opt[M] from @
+      Opt[M](x: !@m.make())
+
+  fun inside[M: Mk](m: !M) -> Int
+    h = E[M].one(!m.make())
+    match ?h
+      .one => 1
+      .no => 0
+
+  obj Sh[M: Mk]
+    x: *M.Item
+
+  fun handle[M: Mk](m: !M) -> *M.Item from m
+    *(!m.make())
+
+  type Hv = H[Xv]
+
+  obj Xv: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj Xw: Mk
+    s: String
+
+    fun make(!@) -> (!String)? from @
+      !@s
+
+  obj Arr
+    q: [1]H[Xw]
+
+  sub main()
+    a = X(s: String("a text, long enough for the heap ", 1))
+    h = H[X](x: !a.make())
+    y = h.x
+    t = ?h.x[2..20]
+    !y.append(", more text that makes the buffer grow and move elsewhere, and more of it")
+    print(t)
+    o = O[X](h: H(x: !a.make()))
+    print(o.h.x)
+    s = Sh[X](x: *(!a.make()))
+    print(s.x)
+    k = K(m: <a)
+    if (!k).held().x as r
+      print(r)
+    b = X(s: String("b", 1))
+    print(inside(!b), handle(!b))
+    v = Xv(s: String("v", 1))
+    hv: Hv = Hv(x: !v.make())
+    print(hv.x)
+
+test "assoc that is a write view, passed along by a generic", '''
+  a text, more
+  a text, more, and more
+  a text, more, and more.
+  a text, more, and more...
+'''
+  # A parameter, a result, a local, and an optional local of one store nothing.
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+
+  obj X: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj V: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+  fun give[M: Mk](m: !M) -> M.Item from m
+    i = !m.make()
+    <i
+
+  fun maybe[M: Mk](m: !M, n: Int) -> M.Item? from m
+    i: M.Item? = none
+    if n > 0
+      i = !m.make()
+    <i
+
+  fun take[M: Mk](m: ?M, i: M.Item) -> M.Item from i
+    _ = m
+    <i
+
+  obj Ad[M: Mk]
+    m: M
+
+    fun next(!@) -> M.Item? from @
+      !@m.make()
+
+  sub main()
+    a = X(s: String("a text"))
+    y = give(!a)
+    !y.append(", more")
+    print(y)
+    if maybe(!a, 1) as z
+      !z.append(", and more")
+      print(z)
+    b = X(s: String("b"))
+    w = take(?b, !a.make())
+    !w.append(".")
+    print(w)
+    d = Ad(m: <a)
+    if !d.next() as i
+      !i.append("..")
+      print(i)
+
+fail "assoc that is a write view, cloned by a generic", "50:3: `dup[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "51:9: `cap[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "52:9: `own[X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
+  # `+` of one gives no second write view, so it meets no `Clone`.
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+
+  obj X: Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj V: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+  obj H[M: Mk]
+    x: M.Item
+
+  sub dup[M: Mk, M.Item: Clone](m: !M, f: ?fun(M.Item, M.Item) -> Int)
+    y = !m.make()
+    z = +y
+    print(f(<y, <z))
+
+  fun view[M: Mk, M.Item: Clone](m: ?M, i: ?M.Item) -> M.Item from i
+    _ = m
+    +i
+
+  fun cap[M: Mk, M.Item: Clone](m: !M) -> Int
+    y = !m.make()
+    g = |+y| 1
+    _ = ?y
+    g()
+
+  fun own[M: Mk, M.Item: Clone](m: !M) -> M.Item
+    y = !m.make()
+    +y
+
+  fun both(a: !String, b: !String) -> Int
+    t = ?a[2..20]
+    !b.append(", more text that makes the buffer grow and move elsewhere, and more of it")
+    print(t)
+    1
+
+  sub main()
+    a = X(s: String("a text, long enough for the heap ", 1))
+    dup(!a, ?both)
+    print(cap(!a))
+    print(own(!a))
+
+test "assoc that is an owner or a read view, cloned by a generic", '''
+  a text
+  a text
+'''
+  # Each gives another of its type.
+
+  api Mk
+    type Item
+
+    fun make(!@) -> Item from @
+
+  obj V: Mk
+    s: ?String
+
+    fun make(!@) -> ?String from @
+      @s
+
+  obj S: Mk
+    s: String
+
+    fun make(!@) -> String
+      +@s
+
+  fun twice[M: Mk, M.Item: Clone](m: !M) -> M.Item from m
+    y = !m.make()
+    z = +y
+    _ = <y
+    <z
+
+  sub main()
+    s = S(s: String("a text"))
+    print(twice(!s))
+    v = V(s: ?s.s)
+    print(twice(!v))
+
+fail "assoc that is a write view, stored in a type of another module", "45:7: `lib.H[Xv]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "26:13: `lib.H[Xw]` would store a write view: its field `x` holds `M.Item`, which is `(!String)?` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "30:7: `lib.H[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "37:7: `Sh[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "40:11: `lib.Opt[lib.X]` would store a write view: its field `x` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "43:13: `lib.E[lib.X]` would store a write view: its variant `one` holds `M.Item`, which is `!String` here, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", "43:25: `handle[lib.X]` cannot use `M.Item = !String`: the generic body makes a handle `*` of a value that holds a `M.Item`, and a write view is never stored inside a value; hold the `M` itself, and take the `M.Item` from it where it is used", errors: 7
+  # Two reads of the field would give two write views of one text (Core §5).
+
+  use lib
+
+  obj Sh[M: lib.Mk]
+    x: *M.Item
+
+  fun handle[M: lib.Mk](m: !M) -> *M.Item from m
+    *(!m.make())
+
+  type Hv = lib.H[Xv]
+
+  obj Xv: lib.Mk
+    s: String
+
+    fun make(!@) -> !String from @
+      !@s
+
+  obj Xw: lib.Mk
+    s: String
+
+    fun make(!@) -> (!String)? from @
+      !@s
+
+  obj Arr
+    q: [1]lib.H[Xw]
+
+  sub main()
+    a = lib.X(s: String("a text, long enough for the heap ", 1))
+    h = lib.H[lib.X](x: !a.make())
+    y = h.x
+    t = ?h.x[2..20]
+    !y.append(", more text that makes the buffer grow and move elsewhere, and more of it")
+    print(t)
+    o = lib.O[lib.X](h: lib.H(x: !a.make()))
+    print(o.h.x)
+    s = Sh[lib.X](x: *(!a.make()))
+    print(s.x)
+    k = lib.K(m: <a)
+    if (!k).held().x as r
+      print(r)
+    b = lib.X(s: String("b", 1))
+    print(lib.inside(!b), handle(!b))
+    v = Xv(s: String("v", 1))
+    hv: Hv = Hv(x: !v.make())
+    print(hv.x)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj X: Mk
+      pub s: String
+
+      pub fun make(!@) -> !String from @
+        !@s
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj H[M: Mk]
+      pub x: M.Item
+
+    pub obj Opt[M: Mk]
+      pub x: M.Item?
+
+    pub obj O[M: Mk]
+      pub h: H[M]
+
+    pub enum E[M: Mk]
+      one(x: M.Item)
+      no
+
+    pub obj K[M: Mk]
+      pub m: M
+
+      pub fun held(!@) -> Opt[M] from @
+        Opt[M](x: !@m.make())
+
+    pub fun inside[M: Mk](m: !M) -> Int
+      h = E[M].one(!m.make())
+      match ?h
+        .one => 1
+        .no => 0
+
+test "assoc that is a write view, passed along by a generic of another module", '''
+  a text, more
+  a text, more, and more
+  a text, more, and more.
+  a text, more, and more...
+'''
+  # A parameter, a result, a local, and an optional local of one store nothing.
+
+  use lib
+
+  sub main()
+    a = lib.X(s: String("a text"))
+    y = lib.give(!a)
+    !y.append(", more")
+    print(y)
+    if lib.maybe(!a, 1) as z
+      !z.append(", and more")
+      print(z)
+    b = lib.X(s: String("b"))
+    w = lib.take(?b, !a.make())
+    !w.append(".")
+    print(w)
+    d = lib.Ad(m: <a)
+    if !d.next() as i
+      !i.append("..")
+      print(i)
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj X: Mk
+      pub s: String
+
+      pub fun make(!@) -> !String from @
+        !@s
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub fun give[M: Mk](m: !M) -> M.Item from m
+      i = !m.make()
+      <i
+
+    pub fun maybe[M: Mk](m: !M, n: Int) -> M.Item? from m
+      i: M.Item? = none
+      if n > 0
+        i = !m.make()
+      <i
+
+    pub fun take[M: Mk](m: ?M, i: M.Item) -> M.Item from i
+      _ = m
+      <i
+
+    pub obj Ad[M: Mk]
+      pub m: M
+
+      pub fun next(!@) -> M.Item? from @
+        !@m.make()
+
+fail "assoc that is a write view, cloned by a generic of another module", "13:7: `lib.dup[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "14:13: `lib.cap[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", "15:13: `lib.own[lib.X]` cannot use `M.Item = !String`: `!String` cannot be cloned; a write view has one holder, and `<` moves it on", errors: 3
+  # `+` of one gives no second write view, so it meets no `Clone`.
+
+  use lib
+
+  fun both(a: !String, b: !String) -> Int
+    t = ?a[2..20]
+    !b.append(", more text that makes the buffer grow and move elsewhere, and more of it")
+    print(t)
+    1
+
+  sub main()
+    a = lib.X(s: String("a text, long enough for the heap ", 1))
+    lib.dup(!a, ?both)
+    print(lib.cap(!a))
+    print(lib.own(!a))
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj X: Mk
+      pub s: String
+
+      pub fun make(!@) -> !String from @
+        !@s
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj H[M: Mk]
+      pub x: M.Item
+
+    pub sub dup[M: Mk, M.Item: Clone](m: !M, f: ?fun(M.Item, M.Item) -> Int)
+      y = !m.make()
+      z = +y
+      print(f(<y, <z))
+
+    pub fun view[M: Mk, M.Item: Clone](m: ?M, i: ?M.Item) -> M.Item from i
+      _ = m
+      +i
+
+    pub fun cap[M: Mk, M.Item: Clone](m: !M) -> Int
+      y = !m.make()
+      g = |+y| 1
+      _ = ?y
+      g()
+
+    pub fun own[M: Mk, M.Item: Clone](m: !M) -> M.Item
+      y = !m.make()
+      +y
+
+test "assoc that is an owner or a read view, cloned by a generic of another module", '''
+  a text
+  a text
+'''
+  # Each gives another of its type.
+
+  use lib
+
+  fun twice[M: lib.Mk, M.Item: Clone](m: !M) -> M.Item from m
+    y = !m.make()
+    z = +y
+    _ = <y
+    <z
+
+  sub main()
+    s = lib.S(s: String("a text"))
+    print(twice(!s))
+    v = lib.V(s: ?s.s)
+    print(twice(!v))
+
+  file "lib.rig"
+    pub api Mk
+      type Item
+
+      fun make(!@) -> Item from @
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(!@) -> ?String from @
+        @s
+
+    pub obj S: Mk
+      pub s: String
+
+      pub fun make(!@) -> String
+        +@s

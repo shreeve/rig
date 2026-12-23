@@ -23,14 +23,15 @@ mkdir -p "$TMPDIR"
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=$(dirname "$HERE"); O=$D/out; mkdir -p "$O"
 CORPUS_GZ=$HOME/rig-cache/projection-corpus-v0.7.4.jsonl.gz
-R="ripsaw run --max-job 48 --memory-max 2G"
+MAX=${RIG_PROJ_MAX:-$(nproc)} # live tasks a run; the CPUs and the memory decide, unless RIG_PROJ_MAX says less
+R="ripsaw run --max-job $MAX --memory-max 2G"
 step() { echo "== $1 $(date +%T)"; }
 
 # A shim so tools/proj-corpus's own `ripsaw run` gets the same caps.
 mkdir -p "$HERE/shim"
 cat > "$HERE/shim/ripsaw" <<EOF
 #!/bin/sh
-if [ "\$1" = run ]; then shift; exec $HOME/.local/bin/ripsaw run --max-job 48 --memory-max 2G "\$@"; fi
+if [ "\$1" = run ]; then shift; exec $HOME/.local/bin/ripsaw run --max-job $MAX --memory-max 2G "\$@"; fi
 exec $HOME/.local/bin/ripsaw "\$@"
 EOF
 chmod +x "$HERE/shim/ripsaw"
@@ -44,12 +45,16 @@ for a in base head; do
   [ "$(git -C "$D/$a" rev-parse HEAD)" = "$s" ] || { echo "proj.sh: $D/$a is not at $s"; exit 2; }
 done
 step build
+# PLAIN, in a release, is a checkout of HEAD_SHA whose plain Rig is built (trig-unit's). With its Zig cache this build
+# compiles nothing: Zig gives back the same file, if its contents, how it is built, and Zig's version are the same.
 for a in base head; do
-  ( [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G --memory-need 4G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
+  ( if [ $a = head ] && [ -n "${PLAIN:-}" ]; then export ZIG_LOCAL_CACHE_DIR=$PLAIN/.zig-cache; fi
+    [ -x "$D/$a/bin/rig" ] || ripsaw run -l rig:build -t 40m --memory-max 8G --memory-need 4G -- bash -c "cd $D/$a && zig build -j8 -Dnexus=$NEXUS > build.log 2>&1" </dev/null || { tail -20 "$D/$a/build.log"; exit 1; } ) &
 done
 wait
 B=$D/base/bin/rig; H=$D/head/bin/rig
-for b in "$B" "$H"; do [ -x "$b" ] || { echo "proj.sh: no $b"; exit 2; }; echo "$b: $($b --version)"; done
+for b in "$B" "$H"; do [ -x "$b" ] || { echo "proj.sh: no $b"; exit 2; }; echo "$b: $($b --version), sha256 $(sha256sum <"$b" | cut -d' ' -f1)"; done
+if [ -n "${PLAIN:-}" ] && [ "$(sha256sum <"$PLAIN/bin/rig")" != "$(sha256sum <"$H")" ]; then echo "proj.sh: $H is not the file $PLAIN/bin/rig is"; exit 2; fi
 T=$D/head/docs/history/records/2026-12/projection/tools
 AL=$O/corpus/corpus/all.jsonl; HR=$O/corpus/head.res
 cd "$D/head"

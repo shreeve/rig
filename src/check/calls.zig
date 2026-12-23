@@ -1961,7 +1961,7 @@ pub fn synthArray(self: *Checker, node: Sexp) Error!TypeId {
     }
     const concrete = ExprCheck.canonical(self, elem);
     if (sema.writeViewMisplaced(self.ctx, concrete, .element)) {
-        try self.errAt(node, sema.write_view_misplaced, .{try self.tyName(concrete)});
+        try sema.reportWriteView(self.ctx, self.ctx.span(node), concrete);
         return self.t().invalid_id;
     }
     if (concrete != elem) {
@@ -5172,6 +5172,12 @@ pub fn memberType(self: *Checker, foreign: ?Checker.ForeignFields, ty: TypeId) E
     return sema.importType(self.ctx, fo.ctx, ty, fo.module_id);
 }
 
+/// Self `obj` of a built-in method that only reads it, typed: a value made
+/// there is a temporary, which its statement drops.
+fn readSelf(self: *Checker, obj: Sexp) Error!void {
+    if (!ViewCheck.hands(self, obj).hasStorage()) try ViewCheck.readLeaf(self, obj);
+}
+
 /// `obj.name(args)`, a call whose callee is `(member obj name)`; the
 /// callee node's type is the resolved method's signature. `ct` is
 /// the bracket list of `obj.name[...](args)`, compile-time arguments
@@ -5347,7 +5353,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
     };
     if (resolved_method == null and std.mem.eql(u8, method, "get")) if (try StdFormCheck.sequenceGet(self, obj_ty, pos, args)) |ty| {
         try self.ctx.record(.builtin_calls, callee, .element_get);
-        _ = try ViewCheck.checkSelfSigil(self, obj, .read, ty, method);
+        if (!try ViewCheck.checkSelfSigil(self, obj, .read, ty, method)) try readSelf(self, obj);
         return StdFormCheck.noteMethod(self, callee, .read, ty);
     };
 
@@ -5360,7 +5366,7 @@ fn methodOn(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, method: []c
         try StdFormCheck.noteCallee(self, f);
         try self.ctx.record(.builtin_calls, callee, .is_empty);
         try checkArgs(self, args, .{ .params = f.params[1..], .returns = f.returns, .is_sub = false }, .{}, "is_empty", pos, .{ .has_self = true });
-        _ = try ViewCheck.checkSelfSigil(self, obj, .read, f.returns, method);
+        if (!try ViewCheck.checkSelfSigil(self, obj, .read, f.returns, method)) try readSelf(self, obj);
         return StdFormCheck.noteMethod(self, callee, .read, f.returns);
     }
 

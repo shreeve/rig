@@ -1,0 +1,11 @@
+#!/bin/bash
+# same-rigs CACHE BIN: burst-all and rule-off each build this commit's self-check rig and rig-oracle, with Zig's local
+# cache in CACHE/zig: Zig compiles them once, and gives the second build the same files, because their contents, how
+# they are built, and Zig's version are the same. This holds BIN's two against the first build's sums, in CACHE/rigs:
+# exit 1 when they differ.
+now=$(cd "$2" && sha256sum rig rig-oracle) || { echo "same-rigs: no rig and rig-oracle in $2"; exit 1; }
+printf '%s\n' "$now" >"$1/rigs.$$" || exit 1
+ln "$1/rigs.$$" "$1/rigs" 2>/dev/null # the first build's; a link never replaces a file
+rm -f "$1/rigs.$$"
+[ "$(cat "$1/rigs")" = "$now" ] && { echo "same-rigs:" $now; exit 0; }
+echo "same-rigs: $2 has other files than the first build of this commit:" $now "and first" $(cat "$1/rigs"); exit 1
