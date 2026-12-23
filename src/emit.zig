@@ -11073,7 +11073,8 @@ pub const Emitter = struct {
     /// A method of a built-in type that typecheck resolved as one emit
     /// lowers on its own (`Facts.builtinCallOf`): `x.is_empty()` of a
     /// built-in length is `x.len == 0`; a Cell holding a List answers the
-    /// List's members; a set's `wait_first` takes the slot
+    /// List's members; a set's `wait_first`, and a
+    /// task's `cancel` through its type, take the slot
     /// (`wait_firstInto`); `get` of an array, a slice, or a `?String` is
     /// `rig.elementAt`; and `set`, `swap`, `compare_swap`, `add`, and
     /// `sub` change a Cell through any path to it, a mutable pointer
@@ -11096,10 +11097,14 @@ pub const Emitter = struct {
                     else => ".listGet(",
                 });
             },
-            .wait_first => {
+            .into_slot => {
                 const out = self.slotOf(sexp);
                 try self.emitExpr(callee);
-                return self.w.print("Into({s})", .{out});
+                try self.w.writeAll("Into(");
+                // Called through its type, it is given the task or the
+                // set first.
+                try self.emitArgs(sexp);
+                return self.w.print("{s}{s})", .{ if (ir.Call.args(sexp).len > 0) ", " else "", out });
             },
             .element_get => {
                 try self.w.writeAll(rt(.elementAt) ++ "(");

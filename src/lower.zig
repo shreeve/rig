@@ -3148,7 +3148,8 @@ pub fn stringCall(ctx: *const SemContext, call: Sexp) ?sema.StringCall {
 }
 
 /// The object of `Type.f(...)`, `module.f(...)`, or
-/// `module.Type.f(...)`: a call passing every parameter.
+/// `module.Type.f(...)`, the type named or through an alias of it: a call
+/// passing every parameter.
 pub fn isTypeCallee(ctx: *const SemContext, obj: Sexp) bool {
     if (ctx.instanceOf(obj)) |inst| return inst == .type;
     if (obj.isKind(.member)) {
@@ -3159,7 +3160,10 @@ pub fn isTypeCallee(ctx: *const SemContext, obj: Sexp) bool {
         };
     }
     const id = ctx.symbolOf(obj) orelse return false;
-    return isTypeSym(ctx, id) or ctx.symbols.items[id].kind == .module;
+    return isTypeSym(ctx, id) or switch (ctx.symbols.items[id].kind) {
+        .type_alias, .module => true,
+        else => false,
+    };
 }
 
 /// The symbol `module.name` names in that module; null when `obj` is

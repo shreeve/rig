@@ -815,7 +815,9 @@ pub fn namedType(self: *Checker, obj: Sexp) Error!?Checker.NamedType {
         const sym = self.ctx.symbols.items[id];
         if (sym.kind == .type_alias) {
             const nt = aliasNamedType(self, sym.ty) orelse return null;
-            if (nt.foreign == null) try self.ctx.recordName(obj, nt.id);
+            // The type this module declares, or, for another module's, the
+            // alias, which has a symbol here.
+            try self.ctx.recordName(obj, if (nt.foreign == null) nt.id else id);
             return nt;
         }
         if (sym.kind != .nominal_type and sym.kind != .generic_type) return null;

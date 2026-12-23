@@ -3014,8 +3014,10 @@ pub const BuiltinCall = enum {
     list_clear,
     list_truncate,
     list_get,
-    /// `ts.wait_first()` of a task set.
-    wait_first,
+    /// `ts.wait_first()` of a task set, and it and a task's `cancel`
+    /// called through the type, `Task[T].cancel(<t)`: the runtime's form
+    /// that takes the slot a failure's fields go in.
+    into_slot,
     /// `xs.get(i)` of an array, a slice, or a `?String`.
     element_get,
     /// `set`, `swap`, `compare_swap`, `add`, and `sub` of a Cell reached

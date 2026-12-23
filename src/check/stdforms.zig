@@ -517,6 +517,14 @@ fn unstoppable(self: *Checker, obj: Sexp, obj_ty: TypeId, method: []const u8, po
     return try CallCheck.badCall(self, args, pos, "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `{s}` cannot fail, so they cannot be canceled: wait for all of them, `>{s}`", .{ try self.tyName(held), shown });
 }
 
+/// Whether method `name`, of signature `f`, is a task's `cancel` or a
+/// set's `wait_first`.
+fn endsTasks(self: *Checker, f: FunctionType, name: []const u8) bool {
+    if (f.params.len == 0) return false;
+    return (sema.isTask(self.ctx, f.params[0]) and std.mem.eql(u8, name, "cancel")) or
+        (sema.isTaskSet(self.ctx, f.params[0]) and std.mem.eql(u8, name, "wait_first"));
+}
+
 /// The type a bare name holds, when it holds a view: what tells a held
 /// `!T` from a value before the name is checked (`checkSwap`).
 pub fn heldViewType(self: *Checker, arg: Sexp) ?TypeId {
@@ -5550,7 +5558,7 @@ pub fn taskSetWait(self: *Checker, callee: Sexp, obj: Sexp, obj_ty: TypeId, meth
     if (!sema.isTaskSet(self.ctx, set)) return null;
     const first = std.mem.eql(u8, method, "wait_first");
     if (!first and !rig.isWaitMember(callee)) return null;
-    if (first) try self.ctx.record(.builtin_calls, callee, .wait_first);
+    if (first) try self.ctx.record(.builtin_calls, callee, .into_slot);
     const each = sema.taskResult(self.ctx, set).?;
     const fails = self.ctx.types.get(each) == .fallible;
     const value = if (fails) self.ctx.types.get(each).fallible.ok else each;
@@ -5814,6 +5822,7 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
                 _ = try CallCheck.skipCall(self, args[0..1]);
                 return ty;
             };
+            if (self.expect.callee_node) |callee| if (endsTasks(self, f, name)) try self.ctx.record(.builtin_calls, callee, .into_slot);
             if (!try ViewCheck.meetsNeeds(self, m, nt.id, recv.args, pos, if (m.self_mode != .none and args.len > 0) args[1..] else args)) return CallCheck.skipCall(self, args);
             if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, if (nt.foreign) |fo| fo.module_id else null, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
             try noteCallee(self, f);

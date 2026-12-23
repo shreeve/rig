@@ -446,6 +446,57 @@ fail "sets wait first infallible", "`wait_first` takes the first task to succeed
   !ts.add(sq(2)&)
   print(<ts.wait_first())
 
+test "sets wait first by type", ''', seeds: 20
+  2 2 2
+  type E.bad(msg: "big")
+  alias E.bad(msg: "big")
+  left out E.bad(msg: "big")
+'''
+  # `Tasks[T].wait_first(<ts)`, through an alias, and with `T` left out,
+  # is `<ts.wait_first()`, and gives a failure's fields as it does.
+  use std.task
+
+  error E
+    bad(msg: String)
+
+  error L = E | task.Error
+
+  type J = Tasks[Int!L]
+
+  fun twice(n: Int) -> Int!L
+    return E.bad(msg: String("big")) if n > 5
+    n * 2
+
+  fun two(n: Int) -> Tasks[Int!L]
+    ts = Tasks[Int!L]()
+    !ts.add(twice(n)&)
+    !ts.add(twice(9)&)
+    ts
+
+  fun by_type(n: Int) -> Int!L
+    ts = two(n)
+    Tasks[Int!L].wait_first(<ts)!
+
+  fun by_alias(n: Int) -> Int!L
+    ts = two(n)
+    J.wait_first(<ts)!
+
+  fun left_out(n: Int) -> Int!L
+    ts = two(n)
+    Tasks.wait_first(<ts)!
+
+  sub main()
+    print(by_type(1) catch -1, by_alias(1) catch -1, left_out(1) catch -1)
+    _ = by_type(9) catch |e|
+      print("type", e)
+      0
+    _ = by_alias(9) catch |e|
+      print("alias", e)
+      0
+    _ = left_out(9) catch |e|
+      print("left out", e)
+      0
+
 fail "sets wait first infallible by type", "`wait_first` takes the first task to succeed and cancels the rest, and the tasks of `Tasks[Int]` cannot fail, so they cannot be canceled: wait for all of them, `>ts`", errors: 1
   fun sq(x: Int) -> Int
     x * x
