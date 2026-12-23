@@ -2831,3 +2831,75 @@ fail "a value whose drop reaches a `drop` body, declared before what it views", 
     own_body(K(v: "a"), K(v: "b"))
     holds_own(String("c"))
     handle(String("d"))
+
+fail "a holder that views and owns, and a view behind a handle to a `drop` body, declared before what they view", "22:17: `x` is dropped before `h`, whose `drop` body could still read it through this view", "27:20: `x` is dropped before `h`, whose `drop` body could still read it through this view", "32:11: `x` is dropped before `h`, whose `drop` body could still read it through this view", "37:21: `x` is dropped before `h`, whose `drop` body could still read it through this view", "42:21: `x` is dropped before `h`, whose `drop` body could still read it through this view", errors: 5
+  # A holder that views a `K` and owns others, and a view behind a handle
+  # that drops a value whose `drop` body reads it.
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("k", @v)
+
+  obj Both
+    seen: List[?K]
+    own: List[K]
+
+  obj Log
+    at: ?K
+
+    drop(!@)
+      print("log", @at.v)
+
+  sub both_views(t: K)
+    h = Both(seen: List(), own: List())
+    x = <t
+    !h.seen.push(?x)
+
+  sub both_owns(s: String)
+    h = Both(seen: List(), own: List())
+    x = +s
+    !h.own.push(K(v: ?x))
+
+  sub box_body(t: K, u: K)
+    h = ^Log(at: ?u)
+    x = <t
+    h.at = ?x
+
+  sub box_list(t: K)
+    h: List[^Log] = List()
+    x = <t
+    !h.push(^Log(at: ?x))
+
+  sub shared_body(t: K)
+    h: List[*Log] = List()
+    x = <t
+    !h.push(*Log(at: ?x))
+
+  sub main()
+    both_views(K(v: "a"))
+    both_owns(String("b"))
+    box_body(K(v: "c"), K(v: "d"))
+    box_list(K(v: "e"))
+    shared_body(K(v: "f"))
+
+test "a box of a List of views declared before a value with a `drop` body", '''
+  k g
+'''
+  # The box drops a List of views, and no `K`.
+  obj K
+    v: ?String
+
+    drop(!@)
+      print("k", @v)
+
+  obj Views
+    seen: List[?K]
+
+  sub box_plain(t: K)
+    h = ^Views(seen: List())
+    x = <t
+    !h.seen.push(?x)
+
+  sub main()
+    box_plain(K(v: "g"))
