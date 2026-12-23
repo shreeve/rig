@@ -532,10 +532,10 @@ packLauncher = -> if ownLauncher or not isRipsaw(launcher) then launcher else [l
 runner = Bun.CryptoHasher.new('sha256').update(readFileSync(join(root, 'test', 'rig.rip'))).digest('hex')
 
 # The tests as their own files (`legacy`), under .zig-cache/rig-tests/tree:
-# a file's are written again only when it changed, and the ones it no
-# longer has go. The scripts of test/cli, the oracle, and tools/equiv.py
-# read them there. Returns
-# each one's `{ name, file, dir }`.
+# a file's are written again only when it changed, and every program that no
+# test file has now goes (`sweep`). The scripts of test/cli, the oracle, and
+# tools/equiv.py read them there. Returns each one's `{ name, file, dir,
+# paths }`, `paths` all it is written to.
 mirror = (parsed) ->
   dir = join(root, 'test', 'rig')
   tree = join(work, 'tree')
@@ -546,10 +546,9 @@ mirror = (parsed) ->
     key = Bun.CryptoHasher.new('sha256').update(runner + '\0').update(readFileSync(file)).digest('hex')
     record = join(work, area, 'tree.json')
     last = if existsSync(record) then JSON.parse(readFileSync(record, 'utf8')) else null
-    if last?.key is key and last.list.every((t) -> existsSync(join(tree, t.file)))
+    if last?.key is key and last.list.every((t) -> t.paths.every((p) -> existsSync(join(tree, p))))
       listed.push(...last.list)
       continue
-    rmSync(join(tree, t.dir ?? t.file), { recursive: true, force: true }) for t in (last?.list ?? [])
     list = []
     for c in parsed(file)
       # A flagged file's cases mean what they do only in its environment,
@@ -557,6 +556,7 @@ mirror = (parsed) ->
       continue if c.env?
       t = legacy(area, c)
       continue unless t?
+      t.paths = [t.file, ...c.files.map((x) -> join(t.dir, x.path))]
       put(join(tree, t.file), c.source)
       put(join(tree, t.dir, x.path), x.text) for x in c.files
       t.accepted = true if c.verb is 'fail' and c.opts.known is 'accepted'
@@ -571,8 +571,26 @@ mirror = (parsed) ->
   # Each `fail` case's name and its program (`CASE<TAB>path` under reject/),
   # for test/hints.py's check that each line of test/hints-allow has its case.
   put(join(tree, 'reject', 'cases.tsv'), listed.filter((t) -> t.case?).map((t) -> "#{t.case}\t#{t.file.slice('reject/'.length)}\n").sort().join(''))
+  sweep(tree, [join('reject', 'known-accepted.txt'), join('reject', 'cases.tsv'), ...listed.flatMap((t) -> t.paths)])
   mirrorDocs()
   listed
+
+# Remove every file under `dir` that `keep` does not list, and each
+# directory that leaves empty: the programs of a changed file, and of one
+# that is gone, as after a change of branch, which a script that reads the
+# directory whole would count.
+sweep = (dir, keep) ->
+  kept = Set.new(keep)
+  clean = (at) ->
+    left = 0
+    for e in readdirSync(join(dir, at), { withFileTypes: true })
+      path = join(at, e.name)
+      if e.isDirectory()
+        if clean(path) is 0 then rmSync(join(dir, path), { recursive: true }) else left += 1
+      else if kept.has(path) then left += 1
+      else rmSync(join(dir, path))
+    left
+  clean('')
 
 # The docs' ```rig reject blocks, each as a program of its own, beside the
 # mirror (not in it, which the scripts read whole): doc-reject/AREA/LINE/
@@ -581,24 +599,29 @@ mirror = (parsed) ->
 mirrorDocs = ->
   out = join(work, 'doc-reject')
   caseRows = []
+  kept = ['cases.tsv']
   for doc in docFiles()
     key = Bun.CryptoHasher.new('sha256').update(runner + '\0').update(readFileSync(doc.file)).digest('hex')
     record = join(work, doc.area, 'doc-tree.json')
     last = if existsSync(record) then JSON.parse(readFileSync(record, 'utf8')) else null
-    if last?.key is key and last.list.every((d) -> existsSync(join(out, d, 'main.rig')))
+    if last?.key is key and last.paths.every((p) -> existsSync(join(out, p)))
       caseRows.push(...last.list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
+      kept.push(...last.paths)
       continue
-    rmSync(join(out, d), { recursive: true, force: true }) for d in (last?.list ?? [])
     list = []
+    paths = []
     for c in docs(doc.file) when c.verb is 'fail'
       d = join(doc.area, c.name)
       put(join(out, d, 'main.rig'), c.source)
       put(join(out, d, f.path), f.text) for f in c.files
       list.push(d)
+      paths.push(join(d, 'main.rig'), ...c.files.map((f) -> join(d, f.path)))
     mkdirSync(join(work, doc.area), { recursive: true })
-    writeFileSync(record, JSON.stringify({ key, list }))
+    writeFileSync(record, JSON.stringify({ key, list, paths }))
+    kept.push(...paths)
     caseRows.push(...list.map((d) -> "#{doc.rel}: #{basename(d)}\t#{d}/main.rig\n"))
   put(join(out, 'cases.tsv'), caseRows.sort().join(''))
+  sweep(out, kept)
 
 # The areas with a case whose source matches `re` (any line of it, `m`),
 # each with the number of cases that match, in the runner's order: test
