@@ -10940,6 +10940,7 @@ view of it is in use, and a marked call through a read view is
 rejected. The view begins before the call's arguments are evaluated
 and lasts as long as it is used: for the call, for the life of a task
 that holds self, or until a select returns; an actor's call keeps none.
+No call gives a write view of the value a cell holds.
 Each kind of handle, accepted and rejected:
 
 **`*Cell[T]`.** Two marked calls of one Cell may nest; a write to the
