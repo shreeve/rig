@@ -172,8 +172,8 @@ HOSTS |= {
 # A method whose own bound gives `M` its `Item`, in what it gives or takes.
 GIVEN = SOURCE + "obj O#[E, M]\n  e: E\n  c: M\n\n"
 HOSTS |= {
-    "bounded_gives_item": (GIVEN + "fun O#[E: Clone, M: Src#].grab#(?@) -> ?M.Item from @\n  @c.give#()\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    x = ?@o.grab#()\n    _ = x\n    BODY(x)\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
-    "bounded_takes_item": (GIVEN + "sub O#[E: Clone, M: Src#].deep#(?@, x: ?M.Item)\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#(@o.c.give#())\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+    "bounded_gives_item": (GIVEN + "fun O#[E: Clone, M: Src#].grab#(?@) -> ?M.Item from @\n  ?@c.give#()\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    x = ?@o.grab#()\n    _ = x\n    BODY(x)\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+    "bounded_takes_item": (GIVEN + "sub O#[E: Clone, M: Src#].deep#(?@, x: ?M.Item)\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#(?@o.c.give#())\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
 }
 
 def fits(rule, host):

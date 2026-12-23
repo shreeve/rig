@@ -431,7 +431,7 @@ def method_copy(lines, i, plan, modules=None, provided={}, value=None):
             mine = next((x for x in names if x in provided), None)
             subst[pname] = "Int" if re.search(r"\bOwned\b", all_bounds) else provided[mine][0] if mine else plan[(copies, held)]
             if mine and subst[pname] == provided[mine][0]:
-                items.update(("%s.%s" % (pname, a), t) for a, t in provided[mine][1].items())
+                items.update(("%s.%s" % (pname, a), t) for x in names if provided.get(x, ("",))[0] == subst[pname] for a, t in provided[x][1].items())
             elif wanted and subst[pname] != "Int":
                 subst[pname] = "GdView__" if copies else "GdHold__"
                 given.setdefault(subst[pname], {}).update(dict.fromkeys(wanted))
@@ -1035,6 +1035,9 @@ JUDGE_TESTS = (
     # copy is refused, and so is its call, which leaves it to each call.
     ("api Mk\n  type Item\n  fun make(?@, s: ?String) -> Item from s\n\nobj Mv: Mk\n  n: Int\n\n  fun make(?@, s: ?String) -> ?String from s\n    s\n\n"
      "obj Box[M: Mk, M.Item: Copy]\n  m: M\n\nfun Box[M: Clone].get(?@) -> M.Item\n  t = String(\"abc\")\n  @m.make(?t)", "accepted", 1),
+    # One whose item only the type's own bound gives.
+    ("api Mk\n  type Item\n  fun make(?@, s: ?String) -> Item from s\n\napi Tag\n  fun tag(?@) -> Int\n\nobj Mv: Mk + Tag\n  n: ?String\n\n  fun make(?@, s: ?String) -> ?String from s\n    s\n\n  fun tag(?@) -> Int\n    1\n\n"
+     "obj Box[M: Mk, M.Item: Print]\n  m: M\n\nfun Box[M: Tag].get(?@, s: ?String) -> M.Item from @, s\n  _ = @m.tag()\n  @m.make(s)", "accepted", 1),
 )
 
 

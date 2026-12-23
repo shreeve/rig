@@ -160,7 +160,7 @@ fail "method bounds, a generic call: a caller with no bound, another, or an argu
   sub main()
     print(via(?Bag(v: String("s"))))
 
-fail "method bounds, a generic call: an API of the program's own", "19:13: `fun none_of[U]` calls `Bag[U].called`, which needs `T: Named`: write `[U: Named]`", "24:19: `Bag[[2]Int].called` needs `T: Named`, and `[2]Int` does not provide `Named`; an array provides no API of a program's own", errors: 2
+fail "method bounds, a generic call: an API of the program's own", "19:13: `fun none_of[U]` calls `Bag[U].called`, which needs `T: Named`: write `[U: Named]`", "24:24: `Bag[[2]Int].called` needs `T: Named`, and `[2]Int` does not provide `Named`; an array provides no API of a program's own", errors: 2
   api Named
     fun name(?@) -> String
 
@@ -198,7 +198,7 @@ fail "method bounds, as a value, or in a closure over an instance that lacks the
     g = |b: ?Bag[String]| b.out()
     print(1)
 
-fail "method bounds, through an API: an addition under the same bound does not take the name", "21:7: `add Bag[T]: Shape` declares `area`, which `Bag[T]` has already: an addition neither adopts nor replaces a method of its type", errors: 1
+test "method bounds, through an API: an addition under the same bound may name it too, and the API calls the addition's", "7 7 7"
   api Shape
     fun area(?@) -> Int
 
@@ -286,7 +286,7 @@ fail "method bounds, through an API: nor does it replace the default a header gi
   sub main()
     print(Bag(v: String("s")).area(), Bag(v: 1).area())
 
-test "method bounds, through an API: the default an addition gives stays the API's, as beside a method with no bound", "2 7 7 7"
+fail "method bounds, through an API: a call that could mean the default an addition gives, as beside a method with no bound", "23:11: `b.area()` could be a Bag's own `area` or `Shape.area`, which `Shape` adds; write `Shape.area(b)`", errors: 1
   api Shape
     fun side(?@) -> Int
 
@@ -310,6 +310,68 @@ test "method bounds, through an API: the default an addition gives stays the API
     b = Bag(v: 1)
     o: ?{Shape} = ?b
     print(b.area(), o.area(), gen(?b), Shape.area(?b))
+
+test "method bounds, through an API: the default an addition gives stays the API's, as beside a method with no bound", "7 7 7"
+  api Shape
+    fun side(?@) -> Int
+
+    fun area(?@) -> Int
+      7
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].area(?@) -> Int
+    2
+
+  add Bag[T: Copy]: Shape
+    fun side(?@) -> Int
+      1
+
+  fun gen[S: Shape](s: ?S) -> Int
+    s.area()
+
+  sub main()
+    b = Bag(v: 1)
+    o: ?{Shape} = ?b
+    print(o.area(), gen(?b), Shape.area(?b))
+
+test "method bounds, through an API: the name is the type's own where the addition's bound is not met", "2"
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Clone].area(?@) -> Int
+    _ = +@v
+    2
+
+  add Bag[T: Copy]: Shape
+    fun area(?@) -> Int
+      7
+
+  sub main()
+    print(Bag(v: String("s")).area())
+
+fail "method bounds, through an API: the call names both where only the addition's bound is met", "17:11: `b.area()` could be a Bag's own `area` or `Shape.area`, which `Shape` adds; write `Shape.area(b)`", errors: 1
+  api Shape
+    fun area(?@) -> Int
+
+  obj Bag[T]
+    v: T
+
+  fun Bag[T: Copy].area(?@) -> Int
+    2
+
+  add Bag[T: Clone]: Shape
+    fun area(?@) -> Int
+      7
+
+  sub main()
+    b = Bag(v: String("s"))
+    print(Shape.area(b))
+    print(b.area())
 
 fail "method bounds, through an API: an addition's method and the API stop at its bound", "27:11: no method `area` on type `Bag`", "28:9: `gen[Bag[String]]` cannot use `S = Bag[String]`: `gen` needs `S: Shape`, and `Bag[String]` does not provide `Shape`; `Bag[T]` provides `Shape` only where `T: Copy`", errors: 2
   api Shape

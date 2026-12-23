@@ -2,7 +2,7 @@
 # it at, whatever holds the body and however the program reaches it: 19
 # rules (a `*Frozen` value holds only data that never changes, a task takes
 # no owned closure, a literal fits, ...), each broken in the body itself, of
-# 27 kinds of body (a type's own method, an addition's, a default's, a
+# 29 kinds of body (a type's own method, an addition's, a default's, a
 # closure in one, `eq`, a method under bounds of its own, ...), each
 # reached in 14 ways. `rig check` must refuse every cell in its rule's own
 # words, and accept each at a type that keeps the rule, as one file and

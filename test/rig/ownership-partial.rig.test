@@ -525,7 +525,7 @@ test "partial owned bindings", '''
     owned_for()
     owned_self()
 
-fail "partial views handles elements reject", "15:6: cannot move out of `@a`: `@` is a view; exchange it instead: `old = swap(!@a, v)`", "22:4: cannot move out of `w.a`: `w` is a view; exchange it instead: `old = swap(!w.a, v)`", "25:4: cannot move out of `r.a`: `r` is a view; exchange it instead: `old = swap(!r.a, v)`", "29:8: cannot move out of `h.a`: it is reached through a shared handle and other handles may still use it; clone it with `+h.a`", "35:10: cannot move out of `p.a`: `p` is a view; exchange it instead: `old = swap(!p.a, v)`", "41:23: cannot move out of `p.a`: `p` is a view; exchange it instead: `old = swap(!p.a, v)`", "47:8: cannot move out of `v[0].a`: elements cannot be moved out of their container", errors: 7
+fail "partial views handles elements reject", "15:6: cannot move out of `@a`: `@` is a view; exchange it instead: `old = swap(!@a, v)`", "22:4: cannot move out of `w.a`: `w` is a view; exchange it instead: `old = swap(!w.a, v)`", "25:4: cannot move out of `r.a`: `r` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", "29:8: cannot move out of `h.a`: it is reached through a shared handle and other handles may still use it; clone it with `+h.a`", "35:10: cannot move out of `p.a`: `p` is a view; exchange it instead: `old = swap(!p.a, v)`", "41:23: cannot move out of `p.a`: `p` is a view; exchange it instead: `old = swap(!p.a, v)`", "47:8: cannot move out of `v[0].a`: elements cannot be moved out of their container", errors: 7
   # 8. Owning rules out views (`!@`, `!T`, `?T`, `if o as p`, a `match`
   # payload), handles, and elements.
   # oracle: P.grab reject C7

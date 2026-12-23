@@ -1906,7 +1906,7 @@ fail "method bounds program: add called from less", "13:4: no method `show` on t
     a = Bag(v: String("s"))
     print(a.via())
 
-fail "method bounds program: add met by method", "11:1: `Bag[T]` provides `Shown` but has no method `show`; declare `fun show(?@) -> Int` in `add Bag[T]: Shown`", errors: 1
+fail "method bounds program: add met by method", "11:1: `Bag[T]` provides `Shown` but has no method `show`; declare `fun show(?@) -> Int` in `add Bag[T]: Shown`", "15:11: `a.show()` could be a Bag's own `show` or `Shown.show`, which `Shown` adds; write `Shown.show(a)`", errors: 2
   api Shown
     fun show(?@) -> Int
 
@@ -1997,7 +1997,7 @@ test "method bounds program: add same bound", "3 3"
     a = Bag(v: 3)
     print(a.show(), a.out())
 
-fail "method bounds program: add same name", "12:7: `add Bag[T]: Shown` declares `show`, which `Bag[T]` has already: an addition neither adopts nor replaces a method of its type", errors: 1
+fail "method bounds program: add same name", "18:11: `a.show()` could be a Bag's own `show` or `Shown.show`, which `Shown` adds; write `Shown.show(a)`", errors: 1
   api Shown
     fun show(?@) -> Int
 
