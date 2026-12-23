@@ -5948,12 +5948,14 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             if (fty != .function) break :found;
             var f = fty.function;
             var recv: TypeSubst = .empty;
+            const from = if (nt.foreign) |fo| fo.module_id else null;
             if (generic) {
                 // The type's arguments are given (`Pair[Int, ?String].make`)
                 // or come from the call's arguments.
+                if (nt.args == null and m.own_params.len > 0) f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, try sema.methodSubst(self.ctx, m, from, try sema.selfSubst(self.ctx, nt.ref(self.ctx))))).function;
                 const subst = if (nt.args) |given| TypeSubst{ .params = CallCheck.namedParams(self, nt), .args = given } else (try inferTypeArgs(self, nt.ref(self.ctx), args, .{ .params = .{ .params = f.params, .names = m.param_names, .defaults = m.param_defaults } }, pos, CallCheck.expectedResult(self, f.returns), name)) orelse return CallCheck.skipCall(self, args);
                 if (nt.args == null) try self.ctx.recordType(obj, try ViewCheck.instantiate(self, nt.ref(self.ctx), subst.args, pos));
-                f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, subst)).function;
+                f = self.ctx.types.get(try sema.substituteType(self.ctx, m.ty, try sema.methodSubst(self.ctx, m, from, subst))).function;
                 recv = subst;
             }
             const after_self = if (m.self_mode != .none and args.len > 0 and !args[0].isKind(.kwarg)) args[1..] else args;
@@ -5972,7 +5974,6 @@ pub fn associatedCall(self: *Checker, obj: Sexp, nt: Checker.NamedType, name: []
             const self_arg = m.self_mode != .none and !builtin_owner;
             const saved_brackets = self.expect.no_brackets;
             if (builtin_owner) self.expect.no_brackets = true;
-            const from = if (nt.foreign) |fo| fo.module_id else null;
             if (!try ViewCheck.meetsOwnerBounds(self, m, nt.sym, from, recv.args, pos, m.self_mode != .none)) return CallCheck.skipCall(self, args);
             const instance = CallCheck.instantiateCall(self, f, ct, args, info, 0, name, pos, self_arg, try sema.methodSubst(self.ctx, m, from, recv), methodRef(self, m, nt.sym, from));
             self.expect.no_brackets = saved_brackets;

@@ -1314,10 +1314,9 @@ pub const Field = struct {
     /// arguments must provide.
     owner_bounds: []const OwnerBound = &.{},
     /// Such a method's own parameters, which stand for its type's in its
-    /// body (`OwnerMethod`), and its signature over them; `ty` is over
-    /// the type's, as every call reads it.
+    /// body (`OwnerMethod`) and in `ty`, its signature: what a use gives
+    /// the type's, it gives them (`methodSubst`).
     own_params: []const SymbolId = &.{},
-    own_ty: TypeId = type_invalid,
 };
 
 /// A bound a method adds to one of its type's parameters (`fun Wrap[T:
@@ -2744,6 +2743,7 @@ const CheckList = enum {
     generic_requirements,
     generic_methods,
     param_calls,
+    stray_calls,
     plain_tests,
     plain_regions,
     text_tables,
@@ -5203,6 +5203,9 @@ pub const SemContext = struct {
     /// stated by its bounds must state of what the callees do
     /// (`typecheck.checkStatedForwards`).
     param_calls: std.ArrayList(struct { params: []const SymbolRef, args: []const TypeId, pos: u32, body: u32 }) = .empty,
+    /// Calls whose signature, at what they give it, still names a parameter
+    /// of the callee's (`reportStrays`).
+    stray_calls: std.ArrayList(struct { callee: []const u8, param: SymbolRef, pos: u32 }) = .empty,
     reach_set: std.StringHashMapUnmanaged(void) = .empty,
     /// What a call through a bound reaches at the program's instances: a
     /// type parameter, the API, and a method that provides it there -> the
@@ -5585,6 +5588,7 @@ pub const SemContext = struct {
         self.repeat_reaches.deinit(self.allocator);
         self.repeat_instances.deinit(self.allocator);
         self.param_calls.deinit(self.allocator);
+        self.stray_calls.deinit(self.allocator);
         self.reach_set.deinit(self.allocator);
         self.generic_reaches.deinit(self.allocator);
         self.erase_reaches.deinit(self.allocator);
@@ -8367,6 +8371,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.expanded = true;
     try recordInstancePlain(&ctx);
     try typecheck.checkGenericInstantiations(&ctx);
+    try reportStrays(&ctx);
     ctx.seal(.check);
     if (self_check) {
         try checkBindingAccess(&ctx);
@@ -8426,6 +8431,18 @@ fn checkBindingAccess(ctx: *SemContext) std.mem.Allocator.Error!void {
         if (agrees) continue;
         const a = ctx.arena.allocator();
         try ctx.err(sym.decl_pos, "internal error: binding `{s}` has type `{s}`, which its access ({s}) does not give", .{ sym.name, try formatTypeIn(ctx, a, sym.ty), if (sym.access) |x| @tagName(x) else "none" });
+    }
+}
+
+/// A call that left a parameter of its callee's open (`M.Item` of a method
+/// whose own `M` is under a bound) has an error, that of the argument that
+/// gives it no type; with none, the compiler lost it, and the rules saw a
+/// type that holds no view. That is an error in every build.
+fn reportStrays(ctx: *SemContext) std.mem.Allocator.Error!void {
+    if (ctx.hasErrors() or ctx.failed_elsewhere) return;
+    for (ctx.stray_calls.items) |c| {
+        try ctx.err(c.pos, "internal error: this call of `{s}` leaves `{s}`, a parameter of its own, without a type", .{ c.callee, symbolAt(ctx, c.param).name });
+        return;
     }
 }
 
@@ -9218,7 +9235,7 @@ fn checkSelfNesting(ctx: *SemContext) std.mem.Allocator.Error!void {
             if (!f.is_method) continue;
             // One under bounds is expanded over its own parameters.
             const at_own = f.own_params.len > 0;
-            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own_params) else outer, if (at_own) f.own_ty else f.ty, f.decl_pos)) |item| {
+            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own_params) else outer, f.ty, f.decl_pos)) |item| {
                 try work.append(ctx.allocator, item);
             } else if (type_item) |of_type| {
                 const subst = if (at_own) try standIns(ctx, f.own_params, f.own_params) else of_type;
@@ -18022,6 +18039,11 @@ pub fn standIns(ctx: *SemContext, from: []const SymbolId, to: []const SymbolId) 
     return .{ .params = try ctx.refs(from), .args = args };
 }
 
+/// The parameters of generic type `gref` at themselves.
+pub fn selfSubst(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!TypeSubst {
+    return .{ .params = paramRefs(ctx, gref), .args = ctx.types.get(try genericSelfType(ctx, gref)).parameterized_nominal.args };
+}
+
 /// What a call of method `f`, declared in module `module` (null for this
 /// one), binds: its type's arguments `recv`, for its own parameters where
 /// it is under bounds (`OwnerMethod`).
@@ -18162,10 +18184,10 @@ fn methodIn(ctx: *SemContext, peeled: TypeId, name: []const u8) std.mem.Allocato
     for (m.fields[first..]) |f| {
         if (!f.is_method or f.is_drop_method) continue;
         if (!std.mem.eql(u8, f.name, name)) continue;
-        const sub_id = try substituteType(ctx, f.ty, m.subst);
-        const sub = ctx.types.get(sub_id);
+        const subst = try methodSubst(ctx, f, m.module, m.subst);
+        const sub = ctx.types.get(try substituteType(ctx, f.ty, subst));
         if (sub != .function) continue;
-        return .{ .field = f, .self_mode = f.self_mode, .fn_ty = sub.function, .nominal_sym = m.sym, .module = m.module, .subst = try methodSubst(ctx, f, m.module, m.subst) };
+        return .{ .field = f, .self_mode = f.self_mode, .fn_ty = sub.function, .nominal_sym = m.sym, .module = m.module, .subst = subst };
     }
     return null;
 }

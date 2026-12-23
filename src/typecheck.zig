@@ -1643,7 +1643,7 @@ pub const Checker = struct {
                     const of_type = self.nominal;
                     defer self.nominal = of_type;
                     self.nominal = try sema.methodContext(self.ctx, sym_id, pos);
-                    try self.checkFunction(m, f.own_ty);
+                    try self.checkFunction(m, f.ty);
                 },
                 .default => for (fields) |f| {
                     if (f.default != null and f.decl_pos == ir.Default.name(m).src.pos) try self.checkDefaultValue(f.default.?, f.ty, "field", self.text(ir.Default.name(m)));

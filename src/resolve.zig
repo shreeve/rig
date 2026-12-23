@@ -108,16 +108,6 @@ pub fn resolveIterWhile(ctx: *SemContext, loop: Sexp, w: rig.Parser.IterWhile) E
     try ctx.recordWrite(view, h, .write_viewed);
 }
 
-/// `fn_ty` as the signature of method `f` of `nominal_sym`: over the
-/// method's own parameters where it is under bounds (`Field.own_ty`),
-/// and over its type's for its calls.
-fn setMethodType(ctx: *SemContext, f: *Field, nominal_sym: SymbolId, fn_ty: TypeId) Error!void {
-    f.ty = fn_ty;
-    if (f.own_params.len == 0) return;
-    f.own_ty = fn_ty;
-    f.ty = try sema.substituteType(ctx, fn_ty, try sema.standIns(ctx, f.own_params, ctx.symbols.items[nominal_sym].type_params.?));
-}
-
 /// Function `def`, a method of `nominal_sym` or a function of the
 /// module, once its groups `flats` are its parameters
 /// (`rig.Parser.flattenGroups`): each field's parameter declared where
@@ -141,7 +131,7 @@ pub fn resolveFlattened(ctx: *SemContext, def: Sexp, nominal_sym: SymbolId, flat
     const params = ir.get(def, .params);
     for (@constCast(ctx.symbols.items[nominal_sym].fields orelse &.{})) |*f| {
         if (!f.is_method or f.decl_pos != mpos) continue;
-        try setMethodType(ctx, f, nominal_sym, fn_ty);
+        f.ty = fn_ty;
         try tr.methodParams(f, params);
     }
 }
@@ -1979,6 +1969,25 @@ fn checkUseNames(ctx: *SemContext) Error!void {
     }
 }
 
+/// The entry of parameter `name` in the brackets that open at `open`, as
+/// written (`T: Copy`); null where they have none, or are not brackets.
+fn bracketEntry(src: []const u8, open: usize, name: []const u8) ?[]const u8 {
+    if (open >= src.len or src[open] != '[') return null;
+    var i = open + 1;
+    while (i < src.len) {
+        while (i < src.len and src[i] == ' ') i += 1;
+        const word = for (src[i..], i..) |c, j| {
+            if (!std.ascii.isAlphanumeric(c) and c != '_') break src[i..j];
+        } else return null;
+        const end = sema.boundsEntryEnd(src, @intCast(i), word) orelse return null;
+        if (std.mem.eql(u8, word, name)) return src[i..end];
+        i = std.mem.findScalarPos(u8, src, end, ',') orelse return null;
+        if (std.mem.trim(u8, src[end..i], " \t").len > 0) return null;
+        i += 1;
+    }
+    return null;
+}
+
 /// Why each method declared outside a body names no type it can join
 /// (`Parser.attachMethods` attached every one that does): a method is a
 /// member of an `obj` or `enum` of its own module, named with the
@@ -2029,12 +2038,16 @@ fn checkDetachedMethods(ctx: *SemContext, tree: Sexp) Error!void {
             continue;
         }
         var names: std.ArrayList(u8) = .empty;
+        // As written, each with the bounds the method gives it.
+        var given: std.ArrayList(u8) = .empty;
         for (tparams.items(), 0..) |tp, i| {
-            if (i > 0) try names.appendSlice(ctx.arena.allocator(), ", ");
-            try names.appendSlice(ctx.arena.allocator(), sema.paramName(src, tp) orelse "_");
+            const pname = sema.paramName(src, tp) orelse "_";
+            for ([_]*std.ArrayList(u8){ &names, &given }) |out| if (i > 0) try out.appendSlice(ctx.arena.allocator(), ", ");
+            try names.appendSlice(ctx.arena.allocator(), pname);
+            try given.appendSlice(ctx.arena.allocator(), bracketEntry(src, sema.srcPos(owner, 0) + tname.len, pname) orelse pname);
         }
         const params = names.items;
-        try ctx.errAt(owner, "write `{s} {s}[{s}].{s}`: a method names its type's parameters as `{s} {s}[{s}]` declares them", .{ kw, tname, params, name, keyword, tname, params });
+        try ctx.errAt(owner, "write `{s} {s}[{s}].{s}`: a method names its type's parameters as `{s} {s}[{s}]` declares them", .{ kw, tname, given.items, name, keyword, tname, params });
     }
 }
 
@@ -4509,7 +4522,7 @@ pub const TypeResolver = struct {
             .self_mode = self_mode,
         });
         const f = &fields.items[fields.items.len - 1];
-        try setMethodType(self.ctx, f, nominal_sym, fn_ty);
+        f.ty = fn_ty;
         try self.methodParams(f, params);
     }
 
