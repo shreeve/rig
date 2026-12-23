@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.11 (unreleased)
+
+### Fixed
+
+- **A branching value builds as an operand, an element, and a range's end in a generic body.** Whoever reads a value that branches records whether it is read or taken, since the emitted code for a `T` that may or may not move depends on it. An operator, an array literal whose type nothing states, `[n of x]`, and a range recorded nothing. So with `a, b: T` and `T: Copy`, `(a if c else b) + a`, `z = [(o ?? b), a]`, `z = [2 of (o ?? b)]`, and `0..(a if c else b)` stopped the build with "internal error: cannot emit a value whose use no context recorded". They are safe programs, and each now builds.
+
 ## v0.7.10 (unreleased)
 
 ### Breaking

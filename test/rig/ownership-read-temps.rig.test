@@ -240,3 +240,43 @@ test "read temporaries, get and is_empty of a branching value in a generic body"
   a = [1, 2]
   b = [3, 4]
   print(first(a, b, true), first(a, b, false), second(none, b), second(a, b), empty(a, b, true))
+
+test "operands and elements that branch, in a generic body", "5 12 1 5\n[1, 4] [4, 4] [3, 3] [[4, 1]] 8\n2 5 2 10"
+  # Each reader says what it does with the value, as a call does of an
+  # argument: an operand is read, an element is taken.
+
+  fun plus[T: Copy + Num](a: T, b: T, o: T?, c: Bool) -> T
+    (a if c else b) + b * (o ?? a)
+
+  fun grown[T: Copy + Num](a: T, b: T, c: Bool) -> T
+    x = a
+    x += (a if c else b)
+    x * (1 if c else 2)
+
+  fun masked[T: Copy + Integer](a: T, b: T, c: Bool) -> T
+    (a if c else b) & b
+
+  fun pair[T: Copy](a: T, b: T, c: Bool) -> [2]T
+    z = [(a if c else b), b]
+    z
+
+  fun fill[T: Copy](o: T?, b: T) -> [2]T
+    z = [2 of (o ?? b)]
+    z
+
+  fun rows[T: Copy](a: T, b: T, c: Bool) -> [1][2]T
+    z = [[(a if c else b), (b if c else a)]]
+    z
+
+  fun total[T: Copy + Num](a: T, b: T, c: Bool) -> T
+    [(a if c else b), b].sum()
+
+  fun steps[T: Copy + Integer](a: T, b: T, c: Bool) -> Int
+    n = 0
+    for _ in 0..(a if c else b)
+      n += 1
+    n
+
+  print(plus(1, 4, none, true), plus(1, 4, 2, false), masked(1, 5, true), masked(1, 5, false))
+  print(pair(1, 4, true), fill(none, 4), fill(3, 4), rows(1, 4, false), total(1, 4, false))
+  print(steps(2, 5, true), steps(2, 5, false), grown(1, 4, true), grown(1, 4, false))

@@ -720,8 +720,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     self.expect.local_value = if (target == .src) rhs else .nil;
     self.expect.local_target = target;
     if (kind == .default) try StdFormCheck.checkTemplateGrows(self, rhs, target);
-    // A binding, an assignment, and `_ = e` take the value.
-    try ViewCheck.recordUse(self, rhs, .take);
+    // A binding, an assignment, and `_ = e` take the value; `x += e` reads
+    // it, as an operator reads an operand (`checkCompound`).
+    if (kind.operator() == null) try ViewCheck.recordUse(self, rhs, .take);
 
     // `(q, r) = f()`: several results are bound by the bare list.
     if (target.isKind(.tuple)) {
