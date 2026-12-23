@@ -1340,14 +1340,14 @@ fail "apis own method outside its type, another self", "7:13: `Outside.total` ta
   sub main()
     print(Outside(n: 1).n)
 
-fail "apis own method outside its type, another number of parameters", "7:19: `Outside[A, B].shows` takes 0 parameters, but `lib.Shows` declares `shows(?@, times: Int)`; a method meets its API with the same parameters: write `sub Outside[A, B].shows(?@, times: Int)`", errors: 1
+fail "apis own method outside its type, another number of parameters", "7:26: `Outside.shows` takes 0 parameters, but `lib.Shows` declares `shows(?@, times: Int)`; a method meets its API with the same parameters: write `sub Outside[Left, Right].shows(?@, times: Int)`", errors: 1
   use lib
 
-  obj Outside[A, B]: lib.Shows
-    n: A
-    m: B
+  obj Outside[Left, Right]: lib.Shows
+    n: Left
+    m: Right
 
-  sub Outside[A, B].shows(?@)
+  sub Outside[Left, Right].shows(?@)
     print(1)
 
   sub main()
