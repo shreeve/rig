@@ -8391,9 +8391,9 @@ fn checkBindingAccess(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// A type whose fields hold an associated type its argument gives nothing
 /// (`StandIn.unresolved`) has an error, that of the argument under the
 /// bound; with none, the compiler lost what the type holds. That is an
-/// error in every build. A type that still names a type parameter holds
-/// anything until its instance is checked, and only a self-checking build
-/// reports it.
+/// error in every build, of a type that names a type parameter too: a
+/// body's requirements are on the parameters its types reach
+/// (`reachedTypeVars`), and a part not found names none.
 fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
     if (!ctx.program_types.any_assoc or ctx.hasErrors() or ctx.failed_elsewhere) return;
     for (ctx.interned.items) |ty| {
@@ -8401,7 +8401,7 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
             .parameterized_nominal => |pn| pn,
             else => continue,
         };
-        if (!symbolAt(ctx, pn.sym).contents.assoc or (!self_check and containsTypeVar(ctx, ty))) continue;
+        if (!symbolAt(ctx, pn.sym).contents.assoc) continue;
         for (heldAssocParts(ctx, ty)) |p| if (p.ty == type_unresolved) {
             try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "internal error: what an associated type in the fields of `{s}` stands for was not found", .{try formatType(ctx, ty)});
             return;
