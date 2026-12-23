@@ -98,6 +98,8 @@ pub fn checkInstantiations(self: *Checker) Error!void {
     defer key.deinit(ctx.allocator);
     for (ctx.fn_instances.items) |f| {
         if (try sema.checkedBefore(ctx, try key.ofFn(ctx, f.inst)) != null) continue;
+        // A method under bounds, refused where it is reached (`checkReaches`).
+        if (f.inst.of != null and self.reach_said.contains(f.inst)) continue;
         const shown = try sema.formatFnInstanceIn(ctx, self.arena(), f.inst);
         var found = self.errors_found;
         for (f.inst.ownParams(), f.inst.ownArgs()) |param, arg| {
@@ -529,7 +531,11 @@ pub fn checkReaches(self: *Checker) Error!void {
                 if (reported.contains(at)) continue;
                 if (try callableRefuses(self, r, subst)) |inst_ty| {
                     try reported.put(self.gpa, at, {});
-                    try reportCallable(self, home, at, try sema.formatTypeIn(ctx, self.arena(), reach.recv), r, arg, inst_ty);
+                    // A method under bounds is refused, never its type.
+                    const tname = try sema.formatTypeIn(ctx, self.arena(), reach.recv);
+                    const shown = if (home.owner_methods.contains(reach.fun.pos)) try std.fmt.allocPrint(self.arena(), "{s}.{s}", .{ tname, reach.method }) else tname;
+                    try self.reach_said.put(self.gpa, .{ .name = reach.method, .params = reach.params, .args = reach.args, .own = 0 }, {});
+                    try reportCallable(self, home, at, shown, r, arg, inst_ty);
                 }
             }
         };
