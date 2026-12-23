@@ -922,5 +922,5 @@ sub main()
 ```
 
 ```error
-`P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: name `Eq` on the header, `obj P: Named + Eq`, and declare `eq` in `P`
+`P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```

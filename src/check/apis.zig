@@ -243,13 +243,10 @@ fn checkPassedBy(ctx: *SemContext, conf: sema.Conformance, m: Field, pos: u32, h
         };
         if (conf.kind == .add) return ctx.err(pos, "`add {s}: {s}` {s} `{s}` with the signature `{s}` fixes, and {s} would pass it by: rename it", .{ try sema.formatType(ctx, conf.ty), try sema.apiName(ctx, conf.api), if (how == .declared) "declares" else "adopts the default", m.name, @tagName(api), by });
         const sym = ctx.symbols.items[sema.nominalDecl(ctx, conf.ty).?.sym];
-        const a = ctx.arena.allocator();
-        const params: []const u8 = if (sym.kind == .generic_type) try a.print("[{s}]", .{tparamNames(ctx, sym)}) else "";
-        const is_enum = for (sym.fields orelse &.{}) |f| {
-            if (f.is_variant) break true;
-        } else false;
-        const fix = if (sym.apis.contains(api)) try a.print("declare `{s}` in `{s}`", .{ m.name, sym.name }) else try a.print("name `{s}` on the header, `{s} {s}{s}: {s}`, and declare `{s}` in `{s}`", .{ @tagName(api), if (is_enum) "enum" else "obj", sym.name, params, try sema.formatBounds(ctx, a, sym, api), m.name, sym.name });
-        return ctx.err(pos, "`{s}` takes `{s}`'s default `{s}`, with the signature `{s}` fixes, and {s} would pass it by: {s}", .{ sym.name, try sema.apiName(ctx, how.default), m.name, @tagName(api), by, fix });
+        // Two edits where the header does not name the API: said, not
+        // written out as a header that alone changes nothing.
+        const named = if (sym.apis.contains(api)) "" else try ctx.arena.allocator().print(", and name `{s}` on its header", .{@tagName(api)});
+        return ctx.err(pos, "`{s}` takes `{s}`'s default `{s}`, with the signature `{s}` fixes, and {s} would pass it by: declare `{s}` in `{s}`{s}", .{ sym.name, try sema.apiName(ctx, how.default), m.name, @tagName(api), by, m.name, sym.name, named });
     }
 }
 
