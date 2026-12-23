@@ -1667,7 +1667,7 @@ checkOracle = (c) ->
 # checker: its modules, linked into a folder of the run's own, with
 # tools/trig/main.rig as the program and two stubs in place of the
 # modules a Trig build generates (`buildinfo`, `libtrees`), held to the
-# same lists and to its floor of decided functions. Every function the
+# same lists and to its ceiling of undecided functions. Every function the
 # compiler accepts and the oracle rejects fails the job, and so does a
 # Trig the compiler stops before its ownership checks, which the oracle
 # would then decide nothing of.

@@ -6,8 +6,11 @@
 //!   --list FILE       read more programs from FILE, one `name<TAB>path` a line
 //!   --allow FILE      the classified differences (test/oracle/differences)
 //!   --rejects FILE    the oracle's own rejections (test/oracle/rejections)
-//!   --coverage FILE   the decided-function floors, one `set count` a line,
-//!                     with --stats
+//!   --coverage FILE   what each set must decide, a line each, with --stats:
+//!                     `set count`, the fewest functions, or, for a set
+//!                     whose programs change on their own, `set unknown
+//!                     count of total`, the most it leaves undecided of
+//!                     about that many
 //!   --set NAME        the set these programs are, for --coverage
 //!   --explain FN      print the lowered core of every function named FN
 //!   --stats           count the reasons the oracle abstains
@@ -31,8 +34,9 @@
 //! soundness hole. One the compiler rejects and the oracle accepts
 //! fails too unless the allowlist lists it with its class (`STRICTER`).
 //! The run also fails on a stale allowlist entry (`FIXED`), and on fewer
-//! decided functions than the set's floor, or on a set that has none: a
-//! reference checker that stops deciding would find no difference.
+//! decided functions than the set's floor, on more undecided ones than its
+//! ceiling, or on a set that has neither: a reference checker that stops
+//! deciding would find no difference.
 //!
 //! A function that makes instances of generic code is decided with them:
 //! each is written out at its types and checked as an ordinary function
@@ -242,13 +246,26 @@ pub fn main(init: std.process.Init) !u8 {
     });
     try out.print("instances{s}{s}: {d} checked with their types written out, {d} undecided\n", .{ if (opts.set.len > 0) " " else "", opts.set, totals.instances, totals.unwritten });
     if (opts.coverage) |path| {
-        if (try readFloor(arena, io, path, opts.set)) |floor| {
-            if (decided < floor) {
-                try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}; {d} unknown, most for: {s}\n", .{ decided, floor, opts.set, path, totals.unknown, try commonest(arena, &reasons) });
+        const most = try commonest(arena, &reasons);
+        if (try readCoverage(arena, io, path, opts.set)) |bound| switch (bound) {
+            .floor => |floor| if (decided < floor) {
+                try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}; {d} unknown, most for: {s}\n", .{ decided, floor, opts.set, path, totals.unknown, most });
                 totals.failures += 1;
             } else if (decided > floor) {
                 try out.print("RAISE coverage: {d} decided functions, above the floor of {d} for `{s}`: raise it in {s}\n", .{ decided, floor, opts.set, path });
-            }
+            },
+            .ceiling => |c| {
+                if (totals.unknown > c.unknown) {
+                    try out.print("FAIL coverage: {d} undecided functions, above the ceiling of {d} for `{s}` in {s}, most for: {s}\n", .{ totals.unknown, c.unknown, opts.set, path, most });
+                    totals.failures += 1;
+                } else if (totals.unknown < c.unknown) {
+                    try out.print("LOWER coverage: {d} undecided functions, below the ceiling of {d} for `{s}`: lower it in {s}\n", .{ totals.unknown, c.unknown, opts.set, path });
+                }
+                if (@as(u64, totals.checked) * 10 < @as(u64, c.total) * 9) {
+                    try out.print("FAIL coverage: {d} functions seen, under 90% of the {d} recorded for `{s}` in {s}\n", .{ totals.checked, c.total, opts.set, path });
+                    totals.failures += 1;
+                }
+            },
         } else {
             try out.print("FAIL coverage: no floor for `{s}` in {s}\n", .{ opts.set, path });
             totals.failures += 1;
@@ -348,15 +365,22 @@ fn readRejects(a: std.mem.Allocator, io: std.Io, path: []const u8, rejects: *Rej
     }
 }
 
-fn readFloor(a: std.mem.Allocator, io: std.Io, path: []const u8, set: []const u8) !?u32 {
+/// What a set must decide (`--coverage`).
+const Coverage = union(enum) { floor: u32, ceiling: struct { unknown: u32, total: u32 } };
+
+fn readCoverage(a: std.mem.Allocator, io: std.Io, path: []const u8, set: []const u8) !?Coverage {
     const text = try std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20));
     var lines = std.mem.tokenizeScalar(u8, text, '\n');
     while (lines.next()) |line| {
         if (line.len == 0 or line[0] == '#') continue;
         var words = std.mem.tokenizeAny(u8, line, " \t");
         const name = words.next() orelse continue;
-        const count = words.next() orelse continue;
-        if (std.mem.eql(u8, name, set)) return try std.fmt.parseInt(u32, count, 10);
+        if (!std.mem.eql(u8, name, set)) continue;
+        const first = words.next() orelse return null;
+        if (!std.mem.eql(u8, first, "unknown")) return .{ .floor = try std.fmt.parseInt(u32, first, 10) };
+        const unknown = try std.fmt.parseInt(u32, words.next() orelse return null, 10);
+        if (!std.mem.eql(u8, words.next() orelse return null, "of")) return null;
+        return .{ .ceiling = .{ .unknown = unknown, .total = try std.fmt.parseInt(u32, words.next() orelse return null, 10) } };
     }
     return null;
 }

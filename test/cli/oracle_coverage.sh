@@ -2,7 +2,8 @@
 # `rig-oracle --coverage`: a set that decides fewer functions than its
 # floor fails the run and says what it is undecided for, one that decides
 # more says to raise the floor, and one with no floor fails: a reference
-# checker that stops deciding finds no difference, and so would pass.
+# checker that stops deciding finds no difference, and so would pass. A set
+# may have a ceiling of undecided functions instead, and the number seen.
 # Then what once made it stop, on Trig: a type that leads to more than 256
 # others is decided, by all of them.
 source "$ROOT/test/cli/_lib.sh"
@@ -31,6 +32,30 @@ expect_has "$out" "RAISE coverage: 2 decided functions, above the floor of 1 for
 out=$("$ORACLE" --coverage floors --set none p.rig 2>&1); rc=$?
 expect_rc $rc 1 "a set with no floor"
 expect_has "$out" "FAIL coverage: no floor for \`none\`" "a set with no floor"
+
+# A ceiling of undecided functions. The oracle does not model `<<%`, so
+# `unsure` is one.
+cat >u.rig <<'RIG'
+sub unsure()
+  a = 5
+  print(a <<% 2)
+
+sub main()
+  unsure()
+RIG
+printf 'even unknown 1 of 2\nhigh unknown 0 of 2\nlow unknown 2 of 2\nfew unknown 1 of 3\n' >ceilings
+out=$("$ORACLE" --coverage ceilings --set even u.rig 2>&1); rc=$?
+expect_rc $rc 0 "a set at its ceiling"
+[[ $out != *" coverage:"* ]] || fail 1 "a set at its ceiling: $out"
+out=$("$ORACLE" --coverage ceilings --set high u.rig 2>&1); rc=$?
+expect_rc $rc 1 "a set above its ceiling"
+expect_has "$out" "FAIL coverage: 1 undecided functions, above the ceiling of 0 for \`high\`" "a set above its ceiling"
+out=$("$ORACLE" --coverage ceilings --set low u.rig 2>&1); rc=$?
+expect_rc $rc 0 "a set below its ceiling"
+expect_has "$out" "LOWER coverage: 1 undecided functions, below the ceiling of 2 for \`low\`" "a set below its ceiling"
+out=$("$ORACLE" --coverage ceilings --set few u.rig 2>&1); rc=$?
+expect_rc $rc 1 "a set that sees too few functions"
+expect_has "$out" "FAIL coverage: 2 functions seen, under 90% of the 3 recorded for \`few\`" "a set that sees too few functions"
 
 # 300 types, each a field of the one before. `clean` ends in a String; the
 # last of `stores` holds a write view through an associated type, which the
