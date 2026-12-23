@@ -242,14 +242,15 @@ pub fn checkNoImplicitCopy(self: *Checker, expr: Sexp, sink: Sink, top_return: b
             // a tail it returns moves out, like a bare return; an
             // operand it passes through does not. `m?` copies out
             // the value inside `m`, which only matters when that
-            // value owns or holds a write view.
+            // value owns or holds a write view; the tails of a
+            // branching `m` it returns move out as without the `?`.
             .made, .branches => {
                 const ty = types.exprType(self, expr);
                 var parts = sema.valueParts(expr);
                 while (parts.next()) |p| switch (p.via) {
                     .tail => try checkNoImplicitCopy(self, p.node, sink, top_return),
                     .operand, .result => try checkNoImplicitCopy(self, p.node, sink, false),
-                    .unwrapped => if (types.owningKind(self, ty) != null or types.carriesWriteView(self, ty)) try checkNoImplicitCopy(self, p.node, sink, false),
+                    .unwrapped => if (types.owningKind(self, ty) != null or types.carriesWriteView(self, ty)) try checkNoImplicitCopy(self, p.node, sink, top_return and sema.yieldsThroughParts(p.node)),
                 };
             },
             .view, .jump, .none => {},
