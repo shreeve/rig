@@ -234,7 +234,8 @@ for r in "refs/remotes/pr/$PIN" "origin/$PIN_BRANCH"; do [ "$(git -C "$d/t" rev-
 echo "pinned $(git -C "$d/t" show "$PIN_SHA:tools/rig-pin")"
 S
 cp gh.log gh.before
-for odd in "--pin $PINC" "--pin ${PINC:0:9}" "--private --pin ${PINC:0:9}" "--private --pin 5"; do
+# Ten characters: nine of a commit may all be digits, which is a PR's number.
+for odd in "--pin $PINC" "--pin ${PINC:0:10}" "--private --pin ${PINC:0:10}" "--private --pin 5"; do
     out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 $odd --afresh); expect_rc $? 2 "$odd: $out"
     expect_has "$out" "--pin is" "$odd"
 done
