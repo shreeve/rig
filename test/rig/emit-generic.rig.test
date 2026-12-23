@@ -665,6 +665,7 @@ test "generic plain asked by a method an API reaches", '''
   1 2 1 2
   1 2 2 2
   1 2
+  3 2
 '''
   # The witness of a generic type's conformance, an addition's, and the
   # default one takes each get the bits their bodies test.
@@ -684,6 +685,12 @@ test "generic plain asked by a method an API reaches", '''
       if $plain(T)
         return 1
       2
+
+  obj Seen: Go + Df
+    text: ?String
+
+    fun run(?@) -> Int
+      @text.len
 
   add List[T]: Go + Df
     fun run(?@) -> Int
@@ -714,10 +721,13 @@ test "generic plain asked by a method an API reaches", '''
     print(go(?xs), go(?ys), Go.run(xs), Go.run(ys))
     print(df(?n), df(?s), df(?xs), df(?ys))
     print(far(1), far(String("a string long enough to live on the heap")))
+    v = Seen(text: "abc")
+    print(go(?v), df(?v))
 
 test "generic plain asked by two APIs of one addition, and of an associated type", '''
   1 2 1 2
   1 2
+  3 4 2
 '''
   # The second API's witness names the first's methods, with its bits.
   api Go
@@ -729,11 +739,23 @@ test "generic plain asked by two APIs of one addition, and of an associated type
   api Src
     type Item
 
-    fun one(!@) -> Self.Item from @
+    fun one(!@) -> Item from @
     fun kind(?@) -> Int
       if $plain(Self.Item)
         return 1
       2
+
+  obj Seen: Hi + Go + Src
+    text: ?String
+
+    fun hi(?@) -> Int
+      @text.len
+
+    fun run(?@) -> Int
+      @text.len + 1
+
+    fun one(!@) -> ?String from @
+      @text
 
   add List[T]: Hi + Go
     fun hi(?@) -> Int
@@ -766,6 +788,8 @@ test "generic plain asked by two APIs of one addition, and of an associated type
     p = Rep(v: 1)
     q = Rep(v: String("a string long enough to live on the heap"))
     print(kind(?p), kind(?q))
+    v = Seen(text: "abc")
+    print(hi(?v), go(?v), kind(?v))
 
 fail "generic plain a default cannot be told of a type's owner", "`Tag[String]` cannot take the default `both`: `$plain` there depends on more than whether `T` is plain, so the type cannot pass the answer on", errors: 1
   api Df

@@ -78,6 +78,7 @@ pub const CtHidden = sema.cteval.Hidden;
 pub const GenericCall = sema.GenericCall;
 pub const PlainBit = sema.PlainBit;
 pub const PlainArg = sema.PlainArg;
+pub const Unanswered = sema.Unanswered;
 pub const Use = sema.Use;
 pub const Header = sema.Header;
 /// A module's bodies lowered (`src/lower.zig`), whose vars are the
@@ -434,6 +435,12 @@ pub const Facts = struct {
     /// of `api` (`sema.recordPlainFacts`).
     pub fn defaultBits(f: Facts, index: u32, api: ApiRef) []const PlainArg {
         return f.c().default_bits.get(.{ .index = index, .api = api }) orelse &.{};
+    }
+    /// Why a call through the API cannot reach member `member` of
+    /// conformance `index` of this module (`sema.Unanswered`); null for one
+    /// it can.
+    pub fn unanswered(f: Facts, index: usize, member: usize) ?Unanswered {
+        return f.c().unanswered.get(.{ .index = @intCast(index), .member = @intCast(member) });
     }
     /// The type parameters of generic body `root`, where some instance may
     /// break a rule (`SemContext.asked_bodies`); null for any other body.

@@ -1929,11 +1929,11 @@ pub const Emitter = struct {
         }
         // The first conformance an addition writes holds its methods, those
         // only the addition's other APIs declare included; the others name
-        // them there.
+        // them there (`addedHome`).
         const first: u32 = for (self.facts.conformances(), 0..) |c, i| {
             if (c.kind == .add and c.pos == conf.pos) break @intCast(i);
         } else index;
-        if (conf.kind == .add and first == index) {
+        if (conf.kind == .add) {
             var written: std.ArrayList([]const u8) = .empty;
             for (self.facts.conformances()) |c| {
                 if (c.kind != .add or c.pos != conf.pos) continue;
@@ -1944,21 +1944,22 @@ pub const Emitter = struct {
                     } else false;
                     if (seen) continue;
                     try written.append(a, m.name);
+                    if (self.addedHome(conf.pos, first, m.name) != index) continue;
                     const node = self.additionMethod(conf.pos, m.name) orelse return self.unsupported(.nil, "an addition's method without its declaration");
                     try self.emitAddedMethod(conf, node, depth);
                 }
             }
         }
-        for (conf.members) |m| switch (m.from) {
-            .own => {
+        for (conf.members, 0..) |m, k| switch (m.from) {
+            .own => if (self.facts.unanswered(index, k)) |u| try self.writeUnanswered(m.name, u, false, depth) else {
                 try self.writeIndent(depth);
                 try self.w.print("pub const {f} = ", .{ident(m.name)});
                 try self.emitTypeTy(conf.ty);
                 try self.w.print(".{f};\n", .{ident(m.name)});
             },
-            .added => if (first != index) {
+            .added => if (self.facts.unanswered(index, k)) |u| try self.writeUnanswered(m.name, u, true, depth) else if (self.addedHome(conf.pos, first, m.name) != index) {
                 try self.writeIndent(depth);
-                try self.w.print("pub const {f} = {s}", .{ ident(m.name), try self.facts.layout(.witnessName, .{ a, self.facts.moduleId(), first }) });
+                try self.w.print("pub const {f} = {s}", .{ ident(m.name), try self.facts.layout(.witnessName, .{ a, self.facts.moduleId(), self.addedHome(conf.pos, first, m.name).? }) });
                 if (params.len > 0) {
                     try self.w.writeAll("(");
                     for (params, 0..) |p, i| {
@@ -1990,6 +1991,34 @@ pub const Emitter = struct {
             },
         };
         try self.w.writeAll(if (params.len > 0) "    };\n}\n" else "};\n");
+    }
+
+    /// The conformance that holds method `name` of the addition at `pos`:
+    /// its first, `first`, or the first a call can reach the method
+    /// through where that one cannot (`facts.unanswered`); null for none.
+    fn addedHome(self: *Emitter, pos: u32, first: u32, name: []const u8) ?u32 {
+        for (self.facts.conformances()[first..], first..) |c, i| {
+            if (c.kind != .add or c.pos != pos) continue;
+            const reached = for (c.members, 0..) |m, k| {
+                if (std.mem.eql(u8, m.name, name)) break self.facts.unanswered(i, k) == null;
+            } else i == first;
+            if (reached) return @intCast(i);
+        }
+        return null;
+    }
+
+    /// Method `name` of a witness, where a call through the API passes
+    /// other bits than it takes (`sema.Unanswered`): an error of the
+    /// build, which Zig gives only where it compiles such a call.
+    fn writeUnanswered(self: *Emitter, name: []const u8, u: facts.Unanswered, added: bool, depth: u32) Error!void {
+        const api = (self.facts.layout(.apiSymbol, u.api) orelse return self.unsupported(.nil, "a method of an unknown API")).name;
+        const place = try self.shownPos(u.pos);
+        const why = if (!u.asks)
+            try self.fmt("{s}: `{s}.{s}` asks `$plain({s})`, and this `{s}` does not, so a call through `{s}` passes an answer it does not take; ask it here too, `_ = $plain({s})`", .{ place, api, name, u.param, name, api, u.param })
+        else
+            try self.fmt("{s}: `{s}` asks `$plain({s})`, itself or in what it calls, and a call through `{s}` does not pass the answer, since `{s}.{s}` does not ask; {s}", .{ place, name, u.param, api, api, name, if (added) "ask it in a generic function of its own, not in this method" else try self.fmt("call it by name, `x.{s}(...)`, or ask it in a generic function of its own", .{name}) });
+        try self.writeIndent(depth);
+        try self.w.print("pub const {f} = @compileError(\"{f}\");\n", .{ ident(name), std.zig.fmtString(why) });
     }
 
     /// The type parameters a witness takes: a generic type's, for a
@@ -4280,7 +4309,11 @@ pub const Emitter = struct {
 
     /// Where `node` starts, as `file.rig:L:C`.
     fn shownPlace(self: *Emitter, node: Sexp) Error![]const u8 {
-        const pos = self.facts.node(.startOf, node);
+        return self.shownPos(self.facts.node(.startOf, node));
+    }
+
+    /// Position `pos` of this module, as `file.rig:L:C`.
+    fn shownPos(self: *Emitter, pos: u32) Error![]const u8 {
         const at = self.file.locate(pos);
         const lc = diag.lineCol(at.text, pos - at.start);
         return self.fmt("{s}:{d}:{d}", .{ at.path, lc.line, lc.col });

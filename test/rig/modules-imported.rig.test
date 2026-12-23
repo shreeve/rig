@@ -976,31 +976,31 @@ test "imported plain passed on by another module's own generics", "1 2 1 2 1"
       z = Box(b: Tag[V](n: 1))
       z.run()
 
-fail "imported plain beside a parameter that holds a view", "13:7: `lib.deep[K]` breaks a rule in the generic body, where `U = K` can hold a view: cannot move `x` while a read view of it is still in use", errors: 1
+fail "imported plain beside a parameter that holds a view", "6:7: `lib.deep[lib.K]` breaks a rule in the generic body, where `U = lib.K` can hold a view: cannot move `x` while a read view of it is still in use", errors: 1
   # The plain `A = Int` was refused here, wrongly, and hid this.
   use lib
 
-  pub obj K: lib.Kp
-    own: String = ""
-    v: ?String = ""
-
-    pub fun dup(?@) -> K from @
-      K(v: ?@own)
-
   sub main()
-    k = K(own: String("a string long enough to live on the heap"))
+    k = lib.K(own: String("a string long enough to live on the heap"))
     lib.far(1, <k)
 
   file "lib.rig"
     pub api Kp
       fun dup(?@) -> Self from @
 
+    pub obj K: Kp
+      pub own: String = ""
+      pub v: ?String = ""
+
+      pub fun dup(?@) -> K from @
+        K(v: ?@own)
+
     pub sub sink[U](u: U)
       _ = <u
 
     pub sub deep[U: Kp](u: U)
       x = <u
-      y = x.dup()
+      y = ?x.dup()
       sink(<x)
       print($size(U))
       _ = <y

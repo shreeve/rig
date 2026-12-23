@@ -29,6 +29,7 @@ the `rig` to check with).
 ### Fixed
 
 - A generic type's method that asks `$plain(T)` can be called through an API: under a bound, as `Go.run(x)`, and on an API object. So can an addition's method that asks it, and an API's default that asks it of `Self` or of an associated type. `rig check` accepted such a program, and Zig then stopped the build ("expected 3 argument(s), found 2").
+- A method that asks `$plain` of a type parameter of its own, called through an API whose method does not ask it, stops the build with an error that names the method and says what to write instead; so does an API's default that asks where the type's own method does not. No such call could be built before, and the error was Zig's, about a number of arguments. `rig check` still accepts one, since it does not know which calls a program reaches, and a program that never makes the call builds as before.
 - A generic of another module that gives a type its own type parameter, where that type asks `$plain` of it, can be used at a type that is plain data. `lib.Out[Int]`, whose field is a `Box[V]`, was refused with "`lib.Box[Int]` cannot use `T = Int`: `$plain(V)` depends on more than whether `its type parameters` is plain"; the same code in one file was accepted.
 - The reference ownership checker rejects the same loops, and no longer rejects one over a `?` of a branch whose every value is made there (`?([1, 2] if c else [4, 5])`), which the compiler accepts.
 

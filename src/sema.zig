@@ -4193,13 +4193,58 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
         const bits = try plainArgs(ctx, params, try conformanceArgs(ctx, ctx.arena.allocator(), w.ty));
         ctx.witness_bits.values()[i] = bits;
     }
-    for (ctx.conformances.items, 0..) |conf, c| for (conf.members) |m| switch (m.from) {
+    for (ctx.conformances.items, 0..) |conf, c| for (conf.members, 0..) |m, k| switch (m.from) {
         .default => |api| {
             const bits = try defaultBits(ctx, conf, api);
             if (bits.len > 0) try ctx.default_bits.put(ctx.allocator, .{ .index = @intCast(c), .api = api }, bits);
         },
-        .own, .added => {},
+        .own, .added => if (try unanswered(ctx, conf, m)) |u| try ctx.unanswered.put(ctx.allocator, .{ .index = @intCast(c), .member = @intCast(k) }, u),
     };
+}
+
+/// A method of a conformance whose own type parameter `param` asks
+/// `$plain` where the API's method does not (`asks`), or the other way
+/// round: a call through the API passes the bits the API's method takes,
+/// which are not this one's. `pos` is the method's, `api` the API that
+/// declares it.
+pub const Unanswered = struct { pos: u32, param: []const u8, api: ApiRef, asks: bool };
+
+/// Member `member` of conformance `index` of this module.
+pub const MemberKey = struct { index: u32, member: u32 };
+
+/// Whether a call through the API cannot tell method `m` of `conf`, the
+/// type's own or an addition's, what it asks (`Unanswered`).
+fn unanswered(ctx: *SemContext, conf: Conformance, m: WitnessMember) std.mem.Allocator.Error!?Unanswered {
+    const fields = if (m.from == .added) conf.methods else (nominalDecl(ctx, conf.ty) orelse return null).symbol().fields orelse return null;
+    const field = methodNamed(fields, m.name) orelse return null;
+    if (ctx.types.get(field.ty) != .function) return null;
+    const own = ctx.types.get(field.ty).function;
+    for (try apiClosure(ctx, ctx.arena.allocator(), conf.api)) |api| {
+        const home = apiContext(ctx, api) orelse continue;
+        const declared = methodNamed((apiSymbol(ctx, api) orelse continue).fields orelse continue, m.name) orelse continue;
+        if (home.types.get(declared.ty) != .function) continue;
+        const theirs = home.types.get(declared.ty).function;
+        if (own.ct_params.len != theirs.ct_params.len) return null;
+        for (own.ct_params, theirs.ct_params) |mine, other| {
+            const p = typeParamOf(ctx, mine) orelse continue;
+            const q = typeParamOf(home, other) orelse continue;
+            if (needsPlainBitAt(ctx, p) != needsPlainBitAt(home, q)) return .{ .pos = field.decl_pos, .param = symbolAt(ctx, p).name, .api = api, .asks = needsPlainBitAt(ctx, p) };
+            for (symbolAt(ctx, p).assoc, 0..) |assoc, i| {
+                const given = symbolAt(home, q).assoc;
+                const theirs_asks = i < given.len and needsPlainBit(homeOf(home, q), given[i]);
+                const asks = needsPlainBit(homeOf(ctx, p), assoc);
+                if (asks == theirs_asks) continue;
+                return .{ .pos = field.decl_pos, .param = homeOf(ctx, p).symbols.items[assoc].name, .api = api, .asks = asks };
+            }
+        }
+        return null;
+    }
+    return null;
+}
+
+fn methodNamed(fields: []const Field, name: []const u8) ?Field {
+    for (fields) |f| if (f.is_method and std.mem.eql(u8, f.name, name)) return f;
+    return null;
 }
 
 /// A conformance's witness as a body names it: conformance `index` of
@@ -5157,6 +5202,9 @@ pub const SemContext = struct {
     /// The bits each of this module's conformances passes to the defaults
     /// it takes (`recordPlainFacts`), for emit.
     default_bits: FastMap(DefaultsKey, []const PlainArg) = .empty,
+    /// The methods of this module's conformances that a call through the
+    /// API cannot tell what they ask (`recordPlainFacts`), for emit.
+    unanswered: FastMap(MemberKey, Unanswered) = .empty,
     /// What `$plain` of each tested type gives (`recordPlainFacts`).
     plain_test_bits: FastMap(TypeId, PlainBit) = .empty,
     /// For each entry of `generic_uses`, the parameters narrowed where it
@@ -5476,6 +5524,7 @@ pub const SemContext = struct {
         self.type_plain_bits.deinit(self.allocator);
         self.witness_bits.deinit(self.allocator);
         self.default_bits.deinit(self.allocator);
+        self.unanswered.deinit(self.allocator);
         self.plain_test_bits.deinit(self.allocator);
         self.generic_uses_guard.deinit(self.allocator);
         self.generic_fn_uses_guard.deinit(self.allocator);
