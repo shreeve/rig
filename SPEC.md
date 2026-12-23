@@ -2430,11 +2430,10 @@ A function type takes several results as a function does: `?fun(Int) ->
 (Int, Int)`. Named results, a `for` that binds several results a step,
 and several results nested in a type argument are not Rig's.
 
-At most one result is a write view in this first version, a limit of
-its own rather than a rule of the ownership model: two write views of
-different arguments are disjoint, and will be allowed.
+A call may return at most one write view, even when the views would
+refer to different arguments.
 
-```rig pending
+```rig reject
 fun both(a: !Int, b: !Int) -> (!Int, !Int)
   return a, b
 
@@ -2447,8 +2446,8 @@ sub main()
   print(x, y)
 ```
 
-```output
-11 22
+```error
+at most one of a function's results is a write view
 ```
 
 ### Function markers
