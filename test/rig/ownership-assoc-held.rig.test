@@ -342,3 +342,203 @@ fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hol
     n = N(s: text())
     clones(Hold[N](it: ?n.make()))
     copies(Hold[N](it: ?n.make()))
+
+# Two of a parameter's bounds may each declare an `Item`: a type it names
+# holds the one of the API its own bound names (test/cli/_two_items.py asks
+# the same of each thing a body can do).
+
+fail "assoc held two APIs, a copy", "34:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "35:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "40:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "41:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    sub take(?@, x: Item)
+
+  obj D
+    s: String
+
+    drop(!@)
+      print("drop", @s)
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  obj M: Mk + Mj
+    s: String
+
+    fun make(?@) -> D
+      D(s: +@s)
+
+    sub take(?@, x: Int)
+      _ = x
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub two[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(q)
+    eat(q)
+
+  sub back[M: Mj + Mk](m: ?M, q: Q[M])
+    _ = m
+
+    eat(q)
+    eat(q)
+
+  sub main()
+    m = M(s: String("a text long enough for the heap"))
+    two(?m, Q(x: ?m.make()))
+    back(?m, Q(x: ?m.make()))
+
+test "assoc held two APIs, moved and viewed", '''
+  drop a text long enough for the heap
+  a text long enough for the heap
+  drop a text long enough for the heap
+'''
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    sub take(?@, x: Item)
+
+  obj D
+    s: String
+
+    drop(!@)
+      print("drop", @s)
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  obj M: Mk + Mj
+    s: String
+
+    fun make(?@) -> D
+      D(s: +@s)
+
+    sub take(?@, x: Int)
+      _ = x
+
+  sub eat[T](x: T)
+    _ = <x
+
+  sub two[M: Mk + Mj](m: ?M, q: Q[M])
+    _ = m
+    eat(<q)
+
+  fun back[M: Mj + Mk](m: ?M, q: Q[M]) -> Q[M]
+    _ = m
+    <q
+
+  sub main()
+    m = M(s: String("a text long enough for the heap"))
+    two(?m, Q(x: ?m.make()))
+    q = back(?m, Q(x: ?m.make()))
+    print(q.x.s)
+
+test "assoc held two APIs, `$plain`", '''
+  5 6 55 66
+'''
+  # Each `Item` has its own answer, in a type that holds it and in a body
+  # that passes both on.
+
+  api Mk
+    type Item
+
+    fun some(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    sub other(?@, x: Item)
+
+  obj Q[M: Mk]
+    x: M.Item
+
+  obj P[M: Mj]
+    y: M.Item
+
+  obj Ms: Mk + Mj
+    k: Int
+
+    fun some(?@) -> Int
+      @k
+
+    sub other(?@, x: String)
+      _ = <x
+
+  obj Mt: Mk + Mj
+    k: Int
+
+    fun some(?@) -> String
+      String("text")
+
+    sub other(?@, x: Int)
+      _ = x
+
+  fun both[M: Mk + Mj](m: ?M) -> Int
+    _ = m
+    n = 0
+    if $plain(Q[M])
+      n += 1
+    if $plain(P[M])
+      n += 2
+    if $plain(M)
+      n += 4
+    n
+
+  fun over[M: Mj + Mk](m: ?M) -> Int
+    both(m) * 10 + both(m)
+
+  sub main()
+    s = Ms(k: 1)
+    t = Mt(k: 1)
+    print(both(?s), both(?t), over(?s), over(?t))
+
+fail "assoc held two APIs, an item past a change of its base", "36:3: `two[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", "37:3: `back[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", errors: 2
+  api Other
+    type Item
+
+    sub other(!@, x: Item)
+
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  obj Buf: Source + Other
+    buf: String
+    n: Int
+
+    fun take(!@) -> (?String)? from @
+      return none if @n >= 3
+      @n += 1
+      @buf = String("an item long enough for the heap", @n)
+      ?@buf
+
+    sub other(!@, x: Int)
+      @n += x
+
+  sub two[S: Other + Source](s: !S)
+    a = (!s).take() ?? return
+    _ = (!s).take()
+    _ = ?a
+
+  sub back[S: Source + Other](s: !S)
+    a = (!s).take() ?? return
+    _ = (!s).take()
+    _ = ?a
+
+  sub main()
+    b = Buf(buf: String(""), n: 0)
+    two(!b)
+    back(!b)

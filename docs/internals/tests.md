@@ -393,6 +393,13 @@ sanitized. A new requirement is a row of `RULES`, a new kind of body a
 row of `HOSTS`, and a new way to reach one a row of `ROUTES`, in
 `test/cli/_generic_rules.py`.
 
+`cli.two_items` holds what a body can do with a type whose field is an
+associated type (`Q[M]` with `x: M.Item`) where `M`'s bounds reach two
+APIs that each declare an `Item`: every answer must be the one under the
+single bound that `Q` names. A new body is a row of `REFUSED`, `KEEPS`, or
+`PLAIN`, and a new way to reach both APIs a row of `BOUNDS`, in
+`test/cli/_two_items.py`.
+
 The rule for hints: a hint never suggests code that is rejected or that
 behaves differently. A `fail` case whose errors offer a fix (code after `write`, `use`, `declare the place`, a
 temporary to bind, a join's leaves, ...) has each fix applied alone and
