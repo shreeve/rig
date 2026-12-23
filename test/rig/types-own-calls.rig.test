@@ -3082,3 +3082,121 @@ fail "the `!` before a dotted call is still told from `not`", errors: 4, "10:7: 
     print(not !p.hit(2))
     b = P.hit(p, 2)
     _ = b
+
+test "a type's own `len`, through the type", '''
+  3 3 3 9 3
+  4 4 0 5 5 5 10 5
+  6 6 8 8 57 57 2
+'''
+  use lib
+
+  api Tk
+    fun len(?@) -> Int
+      99
+
+  add lib.R: Tk
+    fun len(?@) -> Int
+      @n + 50
+
+  obj P
+    n: Int
+
+    fun len(?@) -> Int
+      @n
+
+  obj W: Tk
+    n: Int
+
+    fun len(?@) -> Int
+      @n
+
+  obj D: Tk
+    n: Int
+
+  enum E
+    a
+    b(k: Int)
+
+    fun len(?@) -> Int
+      match @
+        .a => 0
+        .b(k) => k
+
+  obj Box[T: Copy]
+    v: T
+    n: Int
+
+    fun len(?@) -> Int
+      @n
+
+    fun twice(?@) -> Int
+      Box.len(?@) + Box[T].len(@)
+
+  obj Up
+    n: Int
+
+    sub len(!@, k: Int)
+      @n += k
+
+  fun of[T: Copy](b: ?Box[T]) -> Int
+    Box[T].len(b)
+
+  type Alias = P
+
+  sub main()
+    p = P(n: 3)
+    e = E.b(k: 4)
+    b = Box(v: true, n: 5)
+    q = lib.Q(n: 6)
+    r = lib.R(n: 7)
+    w = W(n: 8)
+    u = Up(n: 1)
+    Up.len(!u, 1)
+    print(P.len(p), P.len(?p), Alias.len(p), P.len(P(n: 9)), p.len())
+    print(E.len(e), E.len(?e), E.len(E.a), Box.len(b), Box.len(?b), Box[Bool].len(b), b.twice(), of(?b))
+    print(lib.Q.len(q), lib.Q.len(?q), W.len(w), Tk.len(w), Tk.len(r), r.len(), u.n)
+
+  file "lib.rig"
+    pub obj Q
+      pub n: Int
+
+      pub fun len(?@) -> Int
+        @n
+
+    pub obj R
+      pub n: Int
+
+fail "`len` of a type whose length is a field, or that only an API gives", errors: 7, "19:9: `List.len` is no method; `len` is a field: write `xs.len`", "19:23: `String.len` is no method; `len` is a field: write `s.len`", "19:38: `String.len` is no method; `len` is a field: write", "19:60: no method `len` on type `Map`", "23:11: no method `len` on type `D`", "23:25: no method `len` on type `lib.R`", "23:35: no method `len` on type `F`"
+  use lib
+
+  api Tk
+    fun len(?@) -> Int
+      99
+
+  add lib.R: Tk
+
+  obj D: Tk
+    n: Int
+
+  obj F
+    len: Int
+
+  sub main()
+    xs = List([1])
+    s = String("a")
+    m = Map[Int, Int]()
+    print(List.len(xs), String.len(s), String.len("ab"), Map.len(m))
+    d = D(n: 1)
+    r = lib.R(n: 2)
+    f = F(len: 3)
+    print(D.len(d), lib.R.len(r), F.len(f))
+
+  file "lib.rig"
+    pub obj Q
+      pub n: Int
+
+      pub fun len(?@) -> Int
+        @n
+
+    pub obj R
+      pub n: Int

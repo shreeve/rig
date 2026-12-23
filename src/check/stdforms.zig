@@ -3265,7 +3265,7 @@ pub fn ownCall(self: *Checker, call: Sexp) Error!?TypeId {
         return try CallCheck.skipCall(self, args);
     }
     if (!try hasName(self, value, method)) return null;
-    if (std.mem.eql(u8, method, "len")) {
+    if (declared == null and std.mem.eql(u8, method, "len")) {
         try self.errAt(callee, "`{s}.len` is no method; `len` is a field: write `{s}.len`", .{ shown, try ViewCheck.plainText(self, CompatCheck.stripSigil(args[0])) });
         return try CallCheck.skipCall(self, args);
     }
