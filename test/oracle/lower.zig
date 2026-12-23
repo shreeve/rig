@@ -621,6 +621,8 @@ const Lowerer = struct {
     in_defer: bool = false,
     /// While a deferred body is lowered: the first var it declares.
     defer_vars: VarId = 0,
+    /// In deferred code: `Op.later`.
+    defer_later: []const VarId = &.{},
     /// The payloads a pattern binds of a place the function owns.
     owned_payloads: std.AutoHashMapUnmanaged(VarId, void) = .empty,
     /// The elements a `for` binds, each with the var that views what the
@@ -932,7 +934,9 @@ const Lowerer = struct {
 
     fn emit(self: *Lowerer, op: core.Op) Error!void {
         const b = try self.block();
-        try b.ops.append(self.a, op);
+        var put = op;
+        put.later = self.defer_later;
+        try b.ops.append(self.a, put);
     }
 
     fn goto(self: *Lowerer, target: BlockId) Error!void {
@@ -1044,7 +1048,8 @@ const Lowerer = struct {
         for (self.regions.items[self.regions.items.len - n ..]) |*r| r.names_only = true;
     }
 
-    /// Leave a region at `pos`: drop its vars, last first, running each
+    /// Leave a region at `pos`: drop its vars, last first, the ones with
+    /// nothing to drop after all others (`keepsValue`), running each
     /// `defer` it reached where it was written among them, and each
     /// `errdefer` too on an exit that fails (Core §7: they run where
     /// their scope ends; the code there is inlined at every exit, so the
@@ -1056,12 +1061,31 @@ const Lowerer = struct {
             while (di > 0 and r.defers.items[di - 1].at >= i) {
                 di -= 1;
                 const d = r.defers.items[di];
-                if (!d.err or fails) try self.runDeferred(d.body);
+                if (d.err and !fails) continue;
+                const outer = self.defer_later;
+                defer self.defer_later = outer;
+                var later: std.ArrayList(VarId) = .empty;
+                try later.appendSlice(self.a, outer);
+                for (r.vars.items[d.at..]) |v| if (self.keepsValue(v)) try later.append(self.a, v);
+                self.defer_later = later.items;
+                try self.runDeferred(d.body);
             }
             if (i == 0) break;
             i -= 1;
-            try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
+            if (!self.keepsValue(r.vars.items[i])) try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
         }
+        i = r.vars.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (self.keepsValue(r.vars.items[i])) try self.emit(.{ .pos = pos, .what = .kill, .kill = r.vars.items[i], .scope_end = true });
+        }
+    }
+
+    /// A name with nothing to drop keeps its value until every drop in
+    /// its block has run (Core §2, "Drop points").
+    fn keepsValue(self: *const Lowerer, v: VarId) bool {
+        const x = self.f.vars.items[v];
+        return !x.hidden and x.kind.copies();
     }
 
     /// A deferred body at one exit: its own statements, which may not
