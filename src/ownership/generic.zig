@@ -631,7 +631,10 @@ pub fn dropReads(self: *const Checker, id: ?VarId, ty: TypeId, by_value: bool) E
         .depends => {},
     }
     const info = ctx.typeInfo(ty);
-    if (self.asks == null) return by_value and (info.holds_type_var or info.poison);
+    if (self.asks == null) {
+        if (!info.poison or !by_value) again.differs(self);
+        return by_value and (info.holds_type_var or info.poison);
+    }
     if (info.poison) return true;
     // It reads no view the caller gave the body, which ends none.
     if (id) |v| for (self.flows.items[v].loans) |l| {
@@ -648,7 +651,11 @@ pub fn dropReads(self: *const Checker, id: ?VarId, ty: TypeId, by_value: bool) E
 /// instance says so (`sema.maybeDropGlue`): as `dropReads`.
 pub fn dropFrees(self: *const Checker, ty: TypeId) Error!bool {
     const ctx = self.sema;
-    if (self.asks == null or !sema.maybeDropGlue(ctx, ty)) return false;
+    if (!sema.maybeDropGlue(ctx, ty)) return false;
+    if (self.asks == null) {
+        again.differs(self);
+        return false;
+    }
     var held: std.ArrayList(SymbolId) = .empty;
     defer held.deinit(self.gpa);
     try sema.heldTypeVars(ctx, ty, &held, self.gpa);
@@ -747,8 +754,13 @@ pub fn walkItemInstances(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, 
 /// through locals, containers, loops, and calls, so a closure keeps no
 /// view of an enclosing value where its caller cannot see it
 /// (`origins.enclosingLoan`).
-pub fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
+pub inline fn holdsItem(self: *const Checker, ty: ?TypeId) bool {
     const t = ty orelse return false;
+    return self.sema.typeInfo(t).has_type_var and holdsParam(self, t);
+}
+
+/// `holdsItem` of a type that names a type parameter.
+fn holdsParam(self: *const Checker, t: TypeId) bool {
     if (self.func.in_closure and sema.holdsUnownedParam(self.sema, t)) return true;
     if (self.item) |it| return sema.reachesTypeVar(self.sema, t, it);
     return (again.holder(self, t) catch return true) != null;

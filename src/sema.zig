@@ -4684,6 +4684,9 @@ pub const SemContext = struct {
     /// module's types" walks, whatever other modules interned.
     interned: std.ArrayList(TypeId) = .empty,
     interned_set: std.DynamicBitSetUnmanaged = .{},
+    /// The instances of generic types an expression was recorded with
+    /// (`recordType`), which `completeInstances` looks through.
+    typed_instances: FastMap(TypeId, void) = .empty,
     /// Where among `diagnostics` a form holding an API object was
     /// reported as not built yet (`objectUnbuiltError`); a report a quiet
     /// check took back no longer counts (`objectRejected`).
@@ -5236,6 +5239,7 @@ pub const SemContext = struct {
         }
         self.interned.deinit(self.allocator);
         self.interned_set.deinit(self.allocator);
+        self.typed_instances.deinit(self.allocator);
         self.deferred_checks.deinit(self.allocator);
         self.conformances.deinit(self.allocator);
         self.type_witnesses.deinit(self.allocator);
@@ -6558,7 +6562,9 @@ pub const SemContext = struct {
         try self.putIn(.check, .types, recordExprKey(node) orelse return, ty);
         // A Cell of an API object is Stage 5's: a program that makes one
         // without declaring its type is rejected here, once.
-        if (self.typeInfo(ty).object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
+        const info = self.typeInfo(ty);
+        if (info.instance) try self.typed_instances.put(self.allocator, ty, {});
+        if (info.object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
         // An element read copies its value, or is reached where it is,
         // as its type says (`copiesElem`), decided with the type.
         if (node.isKind(.index)) {
@@ -8232,23 +8238,22 @@ fn namedInTree(ctx: *const SemContext, node: Sexp, read: *const std.bit_set.Dyna
 }
 
 /// Add each instance of a generic type a program declares that the module's
-/// expressions have and neither a check nor an expansion recorded. `intern`
-/// is the one place every type passes, so the instances each generic body is
-/// checked at (`instantiation_sites`) are complete whatever way a type was
-/// inferred. Whether any was missing.
+/// expressions have and neither a check nor an expansion recorded.
+/// `recordType` is the one place every expression's type passes, so the
+/// instances each generic body is checked at (`instantiation_sites`) are
+/// complete whatever way a type was inferred. Whether any was missing.
 fn completeInstances(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!bool {
     var missing: FastMap(TypeId, void) = .empty;
     defer missing.deinit(ctx.allocator);
-    for (ctx.interned.items) |ty| {
-        const pn = switch (ctx.types.get(ty)) {
-            .parameterized_nominal => |pn| pn,
-            else => continue,
-        };
+    var typed = ctx.typed_instances.iterator();
+    while (typed.next()) |e| {
+        const ty = e.key_ptr.*;
         if (ctx.typeInfo(ty).has_type_var or ctx.instantiation_sites.contains(ty)) continue;
-        const sym = symbolAt(ctx, pn.sym);
+        const sym = symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym);
         if (sym.decl_pos == builtin_decl_pos or sym.type_params == null or containsPoison(ctx, ty)) continue;
         try missing.put(ctx.allocator, ty, {});
     }
+    // An expression checked again may have another type now: the tree says.
     const known = ctx.instantiation_sites.count();
     if (missing.count() > 0) try instancesIn(ctx, tree, &missing);
     return ctx.instantiation_sites.count() > known;
@@ -9033,7 +9038,9 @@ pub const Views = packed struct(u4) {
 /// Facts about an interned type, recorded when it is interned
 /// (`SemContext.intern`). The structural facts are always known; the
 /// rest once declarations are resolved (`SemContext.contents_ready`).
-pub const TypeInfo = packed struct(u30) {
+pub const TypeInfo = packed struct(u31) {
+    /// Is an instance of a generic type (`parameterized_nominal`).
+    instance: bool = false,
     /// Mentions a generic parameter anywhere.
     has_type_var: bool = false,
     /// Is or mentions an API object anywhere, `{Shape}` (`mentionsObject`).
@@ -9634,7 +9641,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
 /// from, which were interned before it.
 fn typeStructure(ctx: *const SemContext, id: TypeId) TypeInfo {
     const ty = ctx.types.get(id);
-    var info: TypeInfo = .{ .has_type_var = ty == .type_var or ty == .ct_param, .object = ty == .api_object, .poison = ty == .invalid or ty == .unknown };
+    var info: TypeInfo = .{ .instance = ty == .parameterized_nominal, .has_type_var = ty == .type_var or ty == .ct_param, .object = ty == .api_object, .poison = ty == .invalid or ty == .unknown };
     var deepest: ?u8 = null;
     var highest: ?u8 = null;
     var it: TypeChildren = .{ .ty = ty };

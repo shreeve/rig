@@ -163,10 +163,16 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
     const found = self.errors_found;
     const reqs = self.plain_reqs.items.len;
     if (top) self.items_seen.clearRetainingCapacity();
-    try walkFunOnce(self, root, name, tparams, params, returns, body);
+    const again_body: sema.BodyAgain = .{ .root = root, .name = name, .tparams = tparams, .params = params, .returns = returns, .body = body, .owner = self.decl_owner, .method = self.method_pos };
+    const tvars = if (top) try again.typeParams(self, again_body) else null;
+    var open = false;
+    if (tvars != null) self.open = &open;
+    const walked = walkFunOnce(self, root, name, tparams, params, returns, body);
+    if (tvars != null) self.open = null;
+    try walked;
     if (top) try noteWalked(self, root, name);
     if (top and self.items_seen.items.len > 0) try generic.walkItemInstances(self, root, name, tparams, params, returns, body);
-    if (top and self.errors_found == found) try again.record(self, .{ .root = root, .name = name, .tparams = tparams, .params = params, .returns = returns, .body = body, .owner = self.decl_owner, .method = self.method_pos }, self.plain_reqs.items.len > reqs);
+    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs, open);
 }
 
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
@@ -2827,9 +2833,10 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     }
     // What a function value's result, a type parameter's value, keeps of the
     // views the call is passed, each instance answers (`requireResult`, below).
-    const by_value = self.asks != null and value_ty != null and !self.api_call and callsValue(self, callee, field_call);
-    if (by_value) try self.asks.?.value_calls.append(self.gpa, notes.startOf(self, node));
-    const unasked = by_value and if (types.exprType(self, node)) |t| generic.genericOnly(self, t) and generic.holdsGeneric(self, t) else false;
+    const by_value = (self.asks != null or again.unmet(self)) and value_ty != null and !self.api_call and callsValue(self, callee, field_call);
+    if (by_value and self.asks == null) again.differs(self);
+    if (self.asks) |asks| if (by_value) try asks.value_calls.append(self.gpa, notes.startOf(self, node));
+    const unasked = self.asks != null and by_value and if (types.exprType(self, node)) |t| generic.genericOnly(self, t) and generic.holdsGeneric(self, t) else false;
     result = try self.valueUnion(result, if (unasked) called else try self.valueUnion(carried, called));
     from_args = try self.valueUnion(from_args, try self.valueUnion(carried, called));
     // A table's `update` and `retain` give views of their own entries
@@ -3398,7 +3405,9 @@ pub fn newHandle(self: *Checker, pos: u32, what: []const u8, ty: ?TypeId, id: ?V
     }
     // A clone of a type parameter's value carries what a store put in the
     // value cloned.
-    return if (self.asks != null) origins.carry(self, ty, out) else out;
+    if (self.asks != null) return origins.carry(self, ty, out);
+    if (out.loans.len > 0) again.differs(self);
+    return out;
 }
 
 /// What a shared value of handle type `ty` holds: nothing when its

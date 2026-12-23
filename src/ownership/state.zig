@@ -829,6 +829,9 @@ pub const Checker = struct {
     /// The facts a generic body's second walk asks (`again.zig`); null in a
     /// first.
     asks: ?*again.Asks = null,
+    /// In a generic body's first walk: whether it met a question the second
+    /// answers another way (`again.differs`).
+    open: ?*bool = null,
     /// A requirement an instance does not meet has been reported: the second
     /// walks, which mostly find the same mistake again, report nothing more.
     instance_said: bool = false,

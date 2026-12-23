@@ -82,6 +82,7 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value 
     if (!viewsOnlyRead(self, t)) return v;
     const reads = result or sema.holdsViewOnly(ctx, t);
     var out: std.ArrayList(Loan) = .empty;
+    if (ctx.typeInfo(t).has_type_var) again.differs(self);
     if (self.asks != null and ctx.typeInfo(t).has_type_var) {
         try carryAsked(self, &out, t, reads, v.loans);
         return .{ .loans = out.items };
@@ -102,7 +103,10 @@ pub fn viewsOnlyRead(self: *const Checker, ty: TypeId) bool {
     const info = ctx.typeInfo(ty);
     if (info.poison or info.views.write) return false;
     if (generic.holdsItem(self, ty)) return true;
-    if (info.holds_type_var) return self.asks != null;
+    if (info.holds_type_var) {
+        if (self.asks == null) again.differs(self);
+        return self.asks != null;
+    }
     return info.views.marked or info.views.string_view;
 }
 
@@ -169,7 +173,11 @@ pub fn mayOwnView(self: *Checker, id: VarId, view: TypeId) Error!bool {
     // In a second walk a closure owns what its captures do: what one views is
     // no closure's.
     if (v.closure) {
-        if (self.asks == null or v.lambda == .nil) return true;
+        if (v.lambda == .nil) return true;
+        if (self.asks == null) {
+            again.differs(self);
+            return true;
+        }
         for (sema.captureList(ir.Lambda.captures(v.lambda))) |cap| {
             const t = types.symType(self, sema.captureNameNode(cap) orelse return true) orelse return true;
             if (sema.calledFn(ctx, t) != null or try mayOwnAs(self, t, view)) return true;

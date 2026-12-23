@@ -4351,32 +4351,37 @@ that keeps an argument's view.
 only an instance can say, and each such question is a `sema.Fact`:
 whether what a type parameter stands for can hold a view (`holds`),
 runs a `drop` body that reads one (`reads`), or is freed when dropped
-(`frees`); whether one type can own what another views (`owns`);
-which side of an `if $plain(T)` is compiled (`compiled`, `other`); and
+(`frees`); whether one type can own what another views (`owns`); which
+side of an `if $plain(T)` is compiled (`compiled`, `other`); and
 whether an iterator's item views the iterator itself (`itself`).
 `ownership/again.zig` asks and answers them. After a body's walk finds
 no error, `record` walks it once more with every fact true. A fact that
 is true only adds loans, reads and code, so a body that walk accepts
-keeps its rules at every instance, and nothing is recorded. One it
-rejects is recorded (`PlainRequirement.again`), and each concrete
-instance walks it with that instance's own facts (`failureAt`), once
-for each set of answers. An instance whose walk finds an error is
-refused, and the error says the line in the body. The instances of
-types and functions are asked in `checkInstance`, an API's defaults and
-an addition's methods where the program reaches them (`checkReaches`).
-formal/LambdaRig/Generics.lean proves the rule for a small language and
-lists what the compiler must meet. Until the older checks of instances
-go, they stand beside this one, and once one has refused, the second
-walks say nothing more (`Checker.instance_said`).
+keeps its rules at every instance, and nothing is recorded. The walk is
+left out where the first one met no question it answers another way
+(`again.unmet`): each place that reads `Checker.asks` says so when it
+does, and a self-check build takes the walk all the same and stops if
+it finds anything. One it rejects is recorded
+(`PlainRequirement.again`), and each concrete instance walks it with
+that instance's own facts (`failureAt`), once for each set of answers.
+An instance whose walk finds an error is refused, and the error says
+the line in the body. The instances of types and functions are asked in
+`checkInstance`, an API's defaults and an addition's methods where the
+program reaches them (`checkReaches`). formal/LambdaRig/Generics.lean
+proves the rule for a small language and lists what the compiler must
+meet. Until the older checks of instances go, they stand beside this
+one, and once one has refused, the second walks say nothing more
+(`Checker.instance_said`).
 
-No body may be compiled at an instance that was not asked. `intern` is
-the one place every type passes, and `completeInstances` adds to
-`instantiation_sites` any instance the module's expressions have that no
-check recorded. And the build stops at a miss: a body that some instance
-may break a rule of names itself in its Zig (`rig.asked`), each module
-lists the instances it asked of it (`SemContext.asked_bodies`), and an
-instance in no list is a compile error that says the compiler has a bug.
-Nor is a body compiled that no walk saw: emit writes only those in
+No body may be compiled at an instance that was not asked. `recordType`
+is the one place every expression's type passes, and
+`completeInstances` adds to `instantiation_sites` any instance among
+them (`typed_instances`) that no check recorded. And the build stops at
+a miss: a body that some instance may break a rule of names itself in
+its Zig (`rig.asked`), each module lists the instances it asked of it
+(`SemContext.asked_bodies`), and an instance in no list of the program
+the body is part of is a compile error that says the compiler has a
+bug. Nor is a body compiled that no walk saw: emit writes only those in
 `SemContext.walked_bodies`, and `rig.declClass` places every kind of
 declaration, so a new one fails to compile until each pass does.
 
