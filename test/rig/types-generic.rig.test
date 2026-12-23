@@ -3747,6 +3747,12 @@ test "generic instance without a method whose own bound it does not meet", '''
       pub fun make(?@) -> Int
         @n
 
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
+
     pub obj Bg[M]
       pub g: M
 
@@ -3825,6 +3831,12 @@ fail "generic instance without a method whose own bound it does not meet, called
 
       pub fun make(?@) -> Int
         @n
+
+    pub obj V: Mk
+      pub s: ?String
+
+      pub fun make(?@) -> ?String from @
+        @s
 
     pub obj Bg[M]
       pub g: M

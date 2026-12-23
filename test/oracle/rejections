@@ -1993,6 +1993,11 @@ test/reject/ownership/a_written_`?`_over_`??`_of_a_chain's_Int_result_and_a_jump
 test/reject/ownership/assoc_held_two_APIs,_a_copy.rig back
 test/reject/ownership/assoc_held_two_APIs,_a_copy.rig two
 test/reject/ownership/assoc_held_two_APIs,_an_item_past_a_change_of_its_base.rig main
+test/reject/ownership/assoc_held_under_a_method's_own_bound,_a_copy.rig Bg.copy
+test/reject/ownership/assoc_held_under_a_method's_own_bound,_a_copy.rig Bg.two
+test/reject/ownership/assoc_held_under_a_method's_own_bound,_a_copy.rig Bh.copy
+test/reject/ownership/assoc_held_under_a_method's_own_bound,_a_copy.rig Bh.two
+test/reject/ownership/assoc_held_under_a_method's_own_bound,_an_item_past_a_change_of_its_base.rig main
 test/reject/ownership/b11_bare:_a_`defer`_in_the_arm_writes_the_leaf,_only_the_clone_offered.rig main
 test/reject/ownership/b11_written:_a_`defer`_in_the_arm_writes_the_leaf_kept.rig main
 test/reject/ownership/b1_bare:_a_branch-local_leaf_kept,_only_the_clone_offered.rig main
