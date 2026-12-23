@@ -908,7 +908,10 @@ pub fn checkOrigins(self: *Checker, name: Sexp, params: Sexp) Error!void {
                     try notes.err(self, at, "{s} returns a view of `{s}`, but its signature says it views only what lives for the whole program", .{ what, pname });
                 } else try notes.err(self, at, "{s} returns a view of `{s}`, but its signature says it views only {s}", .{ what, pname, only });
                 if (declaredFrom(self, name)) |d| {
-                    const all = try paramList(self, items, self.func.returned, false, name);
+                    // A second walk leaves out what a function value it calls
+                    // may give views of, which the clause names already.
+                    const calls_value = if (self.asks) |asks| asks.value_calls.items.len > 0 else false;
+                    const all = try paramList(self, items, if (calls_value) self.func.returned | o.result else self.func.returned, false, name);
                     if (namesStatic(self, items, self.func.returned)) {
                         try notes.note(self, notes.startOf(self, d.returns), "`from static` means what lives for the whole program, not the parameter `static`; rename the parameter to name it in `from`", .{});
                     } else {

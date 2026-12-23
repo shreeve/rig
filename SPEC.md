@@ -10805,6 +10805,25 @@ because the fields are released after the body returns.
 `drop` bodies are only for non-generic objects; enums and generic
 objects get structural glue only.
 
+A method named `drop` that takes only self, in a type or an API, is an
+error: a `drop` body is written `drop(!@)`, with no `sub` or `fun`.
+
+```rig reject
+obj File
+  fd: Int
+
+  sub drop(!@)
+    print("closing", @fd)
+
+sub main()
+  f = File(fd: 3)
+  print("using", f.fd)
+```
+
+```error
+a method named `drop` that takes only self never runs by itself
+```
+
 ---
 
 ## 9. Shared and weak handles

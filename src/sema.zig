@@ -4662,6 +4662,10 @@ pub const ApiCall = struct {
     /// Where the call is, in module `module_id` (0 for this one).
     pos: u32,
     module_id: u32 = 0,
+    /// The method whose body makes a call over its parameters, which a
+    /// call of another method with the same parameters does not make
+    /// (`ExpandItem.body`, `impl`); null for any other call.
+    in: ?FnRef = null,
 
     /// The same call: its position aside, what it reaches is the same.
     const Context = struct {
@@ -4672,10 +4676,14 @@ pub const ApiCall = struct {
             h.update(std.mem.asBytes(&k.api.sym));
             h.update(k.method);
             h.update(std.mem.sliceAsBytes(k.args));
+            if (k.in) |in| {
+                h.update(std.mem.asBytes(&in.module));
+                h.update(std.mem.asBytes(&in.pos));
+            }
             return h.final();
         }
         pub fn eql(_: Context, a: ApiCall, b: ApiCall) bool {
-            return a.recv == b.recv and a.api.eql(b.api) and std.mem.eql(u8, a.method, b.method) and
+            return a.recv == b.recv and std.meta.eql(a.in, b.in) and a.api.eql(b.api) and std.mem.eql(u8, a.method, b.method) and
                 std.mem.eql(TypeId, a.args, b.args) and std.mem.eql(u32, a.slots, b.slots);
         }
     };
@@ -7394,14 +7402,15 @@ pub const SemContext = struct {
     /// whose types are known, or one over the parameters of the generic
     /// body it is in.
     pub fn recordApiCall(self: *SemContext, call: ApiCall) !void {
-        if (self.api_call_set.contains(call)) return;
-        var owned = call;
-        owned.args = try self.arena.allocator().dupe(TypeId, call.args);
-        owned.slots = try self.arena.allocator().dupe(u32, call.slots);
-        _ = try self.addNew(.api_call_set, owned);
         const generic = for (call.args) |a| {
             if (self.typeInfo(a).has_type_var) break true;
         } else self.typeInfo(call.recv).has_type_var;
+        var owned = call;
+        if (!generic) owned.in = null;
+        if (self.api_call_set.contains(owned)) return;
+        owned.args = try self.arena.allocator().dupe(TypeId, call.args);
+        owned.slots = try self.arena.allocator().dupe(u32, call.slots);
+        _ = try self.addNew(.api_call_set, owned);
         if (generic) return self.addGeneric(.api_calls, owned);
         try self.add(.api_calls, owned);
     }
@@ -8385,8 +8394,10 @@ pub const HomeEntry = struct {
 /// An instance to expand: its parameters' arguments, where the program
 /// makes it, the instance written there that it is reached from,
 /// the generics between the two (`Trail`), and how deep the types nest
-/// that it is made at (`Queued`).
-const ExpandItem = struct { subst: TypeSubst, site: u32, root: InstanceRoot, trail: ?*const Trail = null, body: ?FnRef = null, of_type: bool = false, depth: u8 = 0 };
+/// that it is made at (`Queued`). `body` is the method a `BodyReach`
+/// reaches at its type's arguments alone, and `impl` the one the item is an
+/// instance of (`FnInstance.body`).
+const ExpandItem = struct { subst: TypeSubst, site: u32, root: InstanceRoot, trail: ?*const Trail = null, body: ?FnRef = null, impl: ?FnRef = null, of_type: bool = false, depth: u8 = 0 };
 
 /// The generics an expansion passed through to reach an instance, each
 /// named by its parameters, nearest first: whether one repeats tells a
@@ -8472,7 +8483,7 @@ const Queued = struct {
         for (ctx.fn_instances.items[q.fns..now.fns]) |n| {
             var depth: u8 = 0;
             for (n.inst.args) |t| depth = @max(depth, ctx.typeInfo(t).depth);
-            try work.append(ctx.allocator, .{ .subst = n.inst.subst(), .site = if (from) |f| f.site else n.site, .root = if (from) |f| f.root else .{ .func = n.inst }, .trail = trail, .depth = depth });
+            try work.append(ctx.allocator, .{ .subst = n.inst.subst(), .site = if (from) |f| f.site else n.site, .root = if (from) |f| f.root else .{ .func = n.inst }, .trail = trail, .impl = n.inst.body, .depth = depth });
         }
         for (ctx.body_reaches.items[q.bodies..now.bodies]) |r| {
             const depth = ctx.typeInfo(r.recv).depth;
@@ -8519,6 +8530,7 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
                 if (conformanceMethod(ctx, w.conformance.module_id, w.conformance.index, call.method)) |to|
                     try ctx.bound_methods.put(ctx.allocator, .{ .param = declRef(e.home, over.type_var), .api = call.api, .to = to }, call.method);
             };
+            if (item.impl orelse item.body) |m| if (call.in) |in| if (in.module != m.module or in.pos != m.pos) continue;
             const args = try ctx.arena.allocator().alloc(TypeId, call.args.len);
             for (call.args, args) |a, *out| out.* = try substituteType(ctx, a, item.subst);
             if (argsHaveTypeVar(ctx, args)) continue;
@@ -8641,10 +8653,13 @@ fn expandApiCallsOver(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: 
 }
 
 /// Whether `item` makes a use spelled in the body of method `in` (null
-/// for one spelled elsewhere): a reached method's body makes its own,
-/// and a type's instance those outside its methods; a function's
-/// instance makes all of them.
+/// for one spelled elsewhere, as in a signature): a reached method's body
+/// makes its own, and a type's instance those outside its methods; an
+/// instance of a function makes all of them, and one of a method only its
+/// own. (Methods with no parameters of their own that share an instance,
+/// `FnInstance.body`, are each reached, too: `implReach`.)
 fn madeBy(item: ExpandItem, in: ?FnRef) bool {
+    if (item.impl) |m| if (in) |at| return at.module == m.module and at.pos == m.pos;
     if (item.body) |b| {
         const at = in orelse return false;
         return at.module == b.module and at.pos == b.pos;
@@ -8723,7 +8738,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
         if (r.in) |in| {
             if (item.body) |b| {
                 if (b.module != in.module or b.pos != in.pos) continue;
-            } else if (item.of_type) continue;
+            } else if (!madeBy(item, in)) continue;
         }
         r.recv = try substituteType(ctx, r.recv, item.subst);
         if (r.own) {
