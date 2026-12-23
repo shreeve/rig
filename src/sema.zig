@@ -20789,6 +20789,8 @@ test "trail: a rollback takes back what each list a check adds to took since the
     );
     defer r.deinit();
     const ctx = &r.ctx;
+    // The test records after the check expanded what the program makes.
+    ctx.expanded = false;
     const pair = for (ctx.instantiation_sites.keys()) |ty| {
         if (ctx.types.get(ty) == .parameterized_nominal and ctx.owns(ctx.types.get(ty).parameterized_nominal.sym)) break ctx.types.get(ty).parameterized_nominal.sym;
     } else unreachable;

@@ -31327,7 +31327,7 @@ fail "generic held r1 an API default called statically", "17:10: `Dv.dflt` is an
     print(r, x.len)
 
 # Box[M].get calls @m.dflt()
-fail "generic held r1 an API default reached from a generic type's method", "22:7: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
+fail "generic held r1 an API default reached from a generic type's method", "23:10: `Dv.dflt` is an API's default here, which holds what a call gives when passed a view of memory it owns", errors: 1, release: true, whole: true
   api Dm
     type Item
     fun make(?@, s: ?String) -> Item from s
