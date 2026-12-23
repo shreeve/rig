@@ -1602,7 +1602,8 @@ checkScript = (c) ->
 # The reference ownership checker (test/oracle) over one set: every function it
 # decides gets the compiler's verdict, or is listed in test/oracle/differences;
 # its rejections are test/oracle/rejections; and the set keeps its floor of
-# decided functions (test/oracle/coverage).
+# decided functions (test/oracle/coverage). What it printed, with its count
+# of functions undecided by reason, is left in .zig-cache/rig-tests/oracle/SET.out.
 #
 # A set whose inputs are all as they were when it last passed is not
 # checked again: the oracle and the compiler (their binaries), the
@@ -1654,6 +1655,7 @@ checkOracle = (c) ->
   r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', '--list', c.path], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G', need: oracleNeed[c.name] ?? '1536M!' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
+  writeFileSync(join(work, 'oracle', "#{c.name}.out"), r.out + r.err)
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))
@@ -1665,9 +1667,10 @@ checkOracle = (c) ->
 # checker: its modules, linked into a folder of the run's own, with
 # tools/trig/main.rig as the program and two stubs in place of the
 # modules a Trig build generates (`buildinfo`, `libtrees`), held to the
-# same lists. Every function the compiler accepts and the oracle rejects
-# fails the job, and so does a Trig the compiler stops before its
-# ownership checks, which the oracle would then decide nothing of.
+# same lists and to its floor of decided functions. Every function the
+# compiler accepts and the oracle rejects fails the job, and so does a
+# Trig the compiler stops before its ownership checks, which the oracle
+# would then decide nothing of.
 trigStubs =
   buildinfo: 'pub fun rig_commit() -> Static\n  "oracle"\n\npub fun trig_commit() -> Static\n  "oracle"\n'
   libtrees: 'use ast\n\npub fun sections(name: ?String) -> List[Static]\n  List()\n\npub fun node_records(name: ?String) -> List[ast.NodeRec]\n  List()\n'
@@ -1701,17 +1704,18 @@ checkTrig = (c) ->
   for name, text of trigStubs
     mkdirSync(join(dir, name))
     writeFileSync(join(dir, name, "#{name}.rig"), text)
-  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, trigLauncher())
+  r = run([join(root, 'bin', 'rig-oracle'), '--set', c.name, '--allow', 'test/oracle/differences', '--rejects', 'test/oracle/rejections', '--coverage', 'test/oracle/coverage', "trig=#{join(dir, 'main.rig')}"], {}, Number(c.opts.timeout), root, true, trigLauncher())
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
   all = (r.out + r.err).split('\n')
+  writeFileSync(join(work, 'oracle', 'trig.out'), r.out + r.err)
+  decided = Number(all.find((l) -> l.startsWith('oracle'))?.match(/(\d+) decided/)?[1] ?? 0)
+  if decided is 0 and all.some((l) -> l.startsWith('oracle'))
+    k = run([rig, 'check', join(dir, 'main.rig')], {}, Number(c.opts.timeout))
+    throw Error.new("the compiler stops Trig before its ownership checks: #{firstLine(k.out + k.err)}")
   unless r.code is 0
     # A function the compiler accepts and the oracle rejects comes first.
     throw Error.new(all.find((l) -> l.startsWith('DIFF')) ?? all.find((l) -> /^(STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l)) ?? all.filter((l) -> l.trim() isnt '').pop() ?? "exit #{r.code}")
-  decided = Number(all.find((l) -> l.startsWith('oracle'))?.match(/(\d+) decided/)?[1] ?? 0)
-  if decided is 0
-    k = run([rig, 'check', join(dir, 'main.rig')], {}, Number(c.opts.timeout))
-    throw Error.new("the compiler stops Trig before its ownership checks: #{firstLine(k.out + k.err)}")
   passedNow(c, key)
 
 # The matrix's programs (test/matrix.py) under the reference checker,
@@ -1722,6 +1726,7 @@ checkMatrix = (c) ->
   r = run(['python3', join(root, 'test', 'matrix.py'), '--oracle'], {}, Number(c.opts.timeout), root, true, launcher, { memory: '8G', need: '512M!' })
   throw Error.new(r.ended) unless r.code?
   throw Error.new(endedBy(r)) if r.code is 137 or r.scheduler isnt ''
+  writeFileSync(join(work, 'oracle', "#{c.name}.out"), r.out + r.err)
   unless r.code is 0
     all = (r.out + r.err).split('\n')
     bad = all.filter((l) -> /^(DIFF|STRICTER|FIXED|FAIL|LOST|UNLISTED)/.test(l))

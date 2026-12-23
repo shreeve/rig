@@ -6,7 +6,8 @@
 //!   --list FILE       read more programs from FILE, one `name<TAB>path` a line
 //!   --allow FILE      the classified differences (test/oracle/differences)
 //!   --rejects FILE    the oracle's own rejections (test/oracle/rejections)
-//!   --coverage FILE   the decided-function floors, one `set count` a line
+//!   --coverage FILE   the decided-function floors, one `set count` a line,
+//!                     with --stats
 //!   --set NAME        the set these programs are, for --coverage
 //!   --explain FN      print the lowered core of every function named FN
 //!   --stats           count the reasons the oracle abstains
@@ -30,7 +31,8 @@
 //! soundness hole. One the compiler rejects and the oracle accepts
 //! fails too unless the allowlist lists it with its class (`STRICTER`).
 //! The run also fails on a stale allowlist entry (`FIXED`), and on fewer
-//! decided functions than the set's floor.
+//! decided functions than the set's floor, or on a set that has none: a
+//! reference checker that stops deciding would find no difference.
 //!
 //! A function that makes instances of generic code is decided with them:
 //! each is written out at its types and checked as an ordinary function
@@ -186,6 +188,8 @@ pub fn main(init: std.process.Init) !u8 {
         }
     }
 
+    if (opts.coverage != null) opts.stats = true;
+
     var allow: std.StringHashMapUnmanaged(Allowed) = .empty;
     if (opts.allow) |path| try readAllowlist(arena, io, path, &allow);
     var known: instances.Known = .empty;
@@ -240,17 +244,30 @@ pub fn main(init: std.process.Init) !u8 {
     if (opts.coverage) |path| {
         if (try readFloor(arena, io, path, opts.set)) |floor| {
             if (decided < floor) {
-                try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}\n", .{ decided, floor, opts.set, path });
+                try out.print("FAIL coverage: {d} decided functions, below the floor of {d} for `{s}` in {s}; {d} unknown, most for: {s}\n", .{ decided, floor, opts.set, path, totals.unknown, try commonest(arena, &reasons) });
                 totals.failures += 1;
+            } else if (decided > floor) {
+                try out.print("RAISE coverage: {d} decided functions, above the floor of {d} for `{s}`: raise it in {s}\n", .{ decided, floor, opts.set, path });
             }
+        } else {
+            try out.print("FAIL coverage: no floor for `{s}` in {s}\n", .{ opts.set, path });
+            totals.failures += 1;
         }
     }
     try out.flush();
     return if (totals.failures > 0) 1 else 0;
 }
 
-fn printReasons(a: std.mem.Allocator, out: *std.Io.Writer, what: []const u8, reasons: *const Reasons) !void {
-    const Row = struct { []const u8, u32 };
+/// The three commonest of `reasons`, each with its count.
+fn commonest(a: std.mem.Allocator, reasons: *const Reasons) ![]const u8 {
+    var text: std.ArrayList(u8) = .empty;
+    for ((try byCount(a, reasons))[0..@min(3, reasons.count())], 0..) |r, i| try text.print(a, "{s}{s} ({d})", .{ if (i > 0) ", " else "", r[0], r[1] });
+    return text.items;
+}
+
+const Row = struct { []const u8, u32 };
+
+fn byCount(a: std.mem.Allocator, reasons: *const Reasons) ![]const Row {
     var list: std.ArrayList(Row) = .empty;
     var it = reasons.iterator();
     while (it.next()) |e| try list.append(a, .{ e.key_ptr.*, e.value_ptr.* });
@@ -259,8 +276,12 @@ fn printReasons(a: std.mem.Allocator, out: *std.Io.Writer, what: []const u8, rea
             return x[1] > y[1];
         }
     }.lt);
+    return list.items;
+}
+
+fn printReasons(a: std.mem.Allocator, out: *std.Io.Writer, what: []const u8, reasons: *const Reasons) !void {
     try out.print("{s} by reason:\n", .{what});
-    for (list.items) |r| try out.print("{d:6}  {s}\n", .{ r[1], r[0] });
+    for (try byCount(a, reasons)) |r| try out.print("{d:6}  {s}\n", .{ r[1], r[0] });
 }
 
 fn usage(io: std.Io, why: []const u8) u8 {

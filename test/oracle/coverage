@@ -30,6 +30,9 @@
 # Each instance of a generic body is also written out at its types and
 # checked as an ordinary function (instances.zig); one that can't be is
 # undecided, and counted on the run's `instances` line, not here.
-tests 41755
-docs 1664
+# `trig` is of Trig's main at 9b26351a (`TRIG` names the one read): a Trig
+# with fewer functions lowers it, a checker that decides fewer of them never.
+tests 43538
+docs 1672
 matrix 72570
+trig 10496
