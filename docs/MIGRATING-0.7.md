@@ -692,6 +692,22 @@ call returns (`?first(?ls)`), on a method's self (`?t.rows().xs`), or on
 a whole value made there that copies (`?[1, 2]`) needs no change. Nothing
 in std, examples, or bench wrote the form.
 
+## A write view an associated type gives is not stored (0.7.10)
+
+A write view (`!T`) is a parameter, a result, or a local, and never part of a
+value. That now holds for a field whose type is an associated type too, at a
+type that gives write views:
+`` `H[X]` would store a write view: its field `x` holds `M.Item`, which is
+`!String` here ``. Every read of such a field gave one more write view of the
+same value.
+
+| 0.7.9 | 0.7.10 |
+|---|---|
+| `obj H[M: Mk]` with `x: M.Item`, and `h = H[X](x: !a.make())` | hold what gives the item, `m: M`, and call `!h.m.make()` where the item is used; or use it as a local, `y = !a.make()` |
+| an iterator that keeps its next item, `peek: I.Item?`, over one whose items are `!T` | the same adapter over items that are owners or read views; for `!T`, a loop that takes each item as it needs it |
+| `*(!m.make())` in a generic body | the item itself |
+| `[M: Mk, M.Item: Clone]`, used where the `Item` is a `!T` | pass the item on with `<`; a generic that clones is for owners and read views |
+
 ## A generic that names or makes a `Signal[T]` states `T: Copy` (0.7.8)
 
 A Signal's value copies, so a generic with a `Signal` of its type

@@ -3903,7 +3903,7 @@ pub const TypeResolver = struct {
             return true;
         }
         if (sema.writeViewMisplaced(self.ctx, ty, home)) {
-            try self.ctx.errAt(node, sema.write_view_misplaced, .{try sema.formatType(self.ctx, ty)});
+            try sema.reportWriteView(self.ctx, self.ctx.span(node), ty);
             return true;
         }
         // A frozen value lives only behind `*`, whose allocation holds it.
