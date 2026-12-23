@@ -263,10 +263,10 @@ sub main()
 
 In 0.7.9 this prints `closing` twice, the second time from freed memory. With
 the one bound `M: Reads`, 0.7.9 rejects the same body. 0.7.10 rejects this one
-too: "`M.Item` has no bound, so it does not give a copy; move it in place of the
-copy: `<e`; no bound can be written on it where two bounds of `M` name an
-associated type `Item`; a body that needs no `Writes` can say `[M: Reads,
-M.Item: Copy]`".
+too: "`M.Item` has no bound, so it does not give a copy; where the body owns `e`
+and is done with it, `<e` moves it; no bound can be written on it where two
+bounds of `M` name an associated type `Item`; a body that needs no `Writes` can
+say `[M: Reads, M.Item: Copy]`".
 
 The same mistake could leave a value unfreed, and `$plain` could answer `true`
 for a type that owns or views memory.
@@ -318,9 +318,9 @@ free"; a release build ends normally. A body could also keep a view past a
 change of what it views. With the bound in the header, `obj Bg[M: Mk]`, the same
 body is accepted from 0.3.0 through 0.7.8 and is as unsafe; 0.7.9 rejects that
 one, and missed this one. 0.7.10 rejects this one too: "`M.Item` has no bound,
-so it does not give a copy; move it in place of the copy: `<a`; or bound it in
-its type's header, `obj Bg[M: Mk, M.Item: Copy]`, and take `Mk` off `M` in its
-methods".
+so it does not give a copy; where the body owns `a` and is done with it, `<a`
+moves it; or bound it in its type's header `obj Bg[M: Mk, M.Item: Copy]`, and
+take `Mk` off `M` in its methods".
 
 ### 6. A value that stores a write view
 
