@@ -4283,6 +4283,37 @@ const Lowerer = struct {
         };
     }
 
+    /// Whether `e`, a method's self, makes its value: a call, a copy, or a
+    /// count, or what gives the value of one (a join whose every leaf
+    /// makes it, `e!`, `e ?? d`).
+    fn madeSelf(self: *Lowerer, e: Sexp) bool {
+        return switch (e.kind() orelse return false) {
+            .call, .clone, .share => true,
+            .@"if", .match, .@"??", .@"catch", .propagate, .propagate_none => self.madeEverywhere(e),
+            else => false,
+        };
+    }
+
+    /// A read view of the value made in hidden var `v`, for the method
+    /// called on it (Core §3). One that only holds a view, a struct with a
+    /// `?T` field, is a value of the statement as any other, which a view
+    /// the method returns may point at; one that is a view goes on as it
+    /// is (`viewPlace`).
+    fn viewMade(self: *Lowerer, v: VarId, e: Sexp) Error!VarId {
+        const ty = self.f.vars.items[v].ty;
+        const at: Place = .{ .root = v, .path = &.{}, .ty = ty };
+        if (self.ctx.types.get(ty) != .nominal and self.ctx.types.get(ty) != .parameterized_nominal) return self.viewPlace(at, .read, e, ty);
+        if ((try self.kinds.of(ty)).kind != .read_view) return self.viewPlace(at, .read, e, ty);
+        // The view's own type decides what loans it keeps (`core.Func.keeps`).
+        const view = self.ctx.types.find(.{ .read_view = ty }) orelse return abstain("a method's made self whose view type the program never names");
+        const pos = self.posOf(e);
+        const loan = try self.viewLoan(at, .read, false, pos);
+        self.f.loans.items[loan].pointer = true;
+        const t = try self.viewTemp(view, .read_view, pos);
+        try self.emit(.{ .pos = pos, .what = .view, .reads = try self.one(v), .def = t, .loan = loan, .access = .{ .root = v, .kind = .read } });
+        return t;
+    }
+
     /// `?p` or `!p` (Core s4, §4): a new loan on the place, carrying what
     /// the root views; through a read view, a copy of that view.
     fn viewPlace(self: *Lowerer, at: Place, mode: core.Mode, e: Sexp, ty: TypeId) Error!VarId {
@@ -4989,9 +5020,8 @@ const Lowerer = struct {
                             // A value made there is a temporary of the
                             // statement, which the method sees where it is
                             // (Core §3): what it returns may view it.
-                            if (r) |rv| if (self.f.vars.items[rv].hidden and !elem_method and (recv_obj.isKind(.call) or recv_obj.isKind(.clone) or recv_obj.isKind(.share))) {
-                                const vv = self.f.vars.items[rv];
-                                r = try self.viewPlace(.{ .root = rv, .path = &.{}, .ty = vv.ty }, .read, recv_obj, vv.ty);
+                            if (r) |rv| if (self.f.vars.items[rv].hidden and !elem_method and self.madeSelf(recv_obj)) {
+                                r = try self.viewMade(rv, recv_obj);
                             };
                             if (elem_method) elem_from = r;
                         }
