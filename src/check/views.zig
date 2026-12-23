@@ -2075,7 +2075,7 @@ pub fn checkSelfSigil(self: *Checker, recv: Sexp, mode: SelfMode, returns: TypeI
                 try self.errAt(recv, "`(!{s})` already makes a write view of `{s}`: remove the outer `!` and write `{s}`", .{ viewed, viewed, call });
                 return true;
             }
-            if (!FlowCheck.isBoolResult(self, returns)) return false;
+            if (!FlowCheck.parenthesized(self, recv, returns)) return false;
             const long = try self.ctx.arena.allocator().print("({s})", .{CallCheck.sourceText(self, recv)});
             const call = if (self.expect.current_call) |c| try spliced(self, c, &.{recv}, &.{long}) else try self.ctx.arena.allocator().print("{s}.{s}(...)", .{ long, method });
             // Under `not` the negation is meant: only its long form.
@@ -2430,7 +2430,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
             // A bounded `T` copies only where its bounds name `Copy`.
             switch (self.ctx.types.get(inner)) {
                 .type_var => |param| if (sema.checkedByBounds(sema.symbolAt(self.ctx, param).*))
-                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy"),
+                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy", false),
                 else => {},
             }
             const name = try self.tyName(inner);

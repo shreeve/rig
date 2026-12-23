@@ -45,7 +45,7 @@ expect_has "$out" "waits for disk space" "the disk notice is shown"
 touch r/late
 out=$(FAKE_LATE="$PWD/r/late" notice); [[ $? != 0 ]] || fail $? "a case Ripsaw ended at its time limit passed: $out"
 expect_has "$out" "1 died" "the late case has no verdict"
-skip="oracle.trig: not run here (needs 48G; runs on burst, or set TRIG)"
+skip="oracle.trig: not run here (needs 8G; runs on burst, or set TRIG)"
 out=$(cd r && env -u TRIG HOME="$PWD" PATH="$PWD/fake:$PATH" RIPSAW_ACTIVE= RIG_UNIT_LAUNCHER="$PWD/fake/ripsaw run -l rig:t --" swarm test/rig.rip oracle -q 2>&1)
 n=$(grep -cxF "$skip" <<<"$out")
 if [[ $(uname) == Darwin ]]; then

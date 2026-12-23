@@ -1045,7 +1045,7 @@ pub fn decidedByOwnerBounds(self: *Checker, param: SymbolId, req: Requirement, p
     const api = GenericCheck.apiOf(req) orelse return false;
     if (GenericCheck.ownershipApi(api)) return false;
     if (!GenericCheck.boundsGive(self.ctx, self.ctx.symbols.items[param], req, api)) {
-        try GenericCheck.reportUnbounded(self.ctx, pos, param, api, try self.ctx.arena.allocator().print("{s}", .{req.describe()}));
+        try GenericCheck.reportUnbounded(self.ctx, pos, param, api, try self.ctx.arena.allocator().print("{s}", .{req.describe()}), req == .copies or req == .clones);
     }
     return true;
 }

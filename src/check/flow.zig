@@ -308,8 +308,10 @@ pub fn isBoolResult(self: *Checker, ty: TypeId) bool {
 
 /// Whether a write call on `recv`, returning `returns`, is written
 /// `(!s).m(...)`: its value is used (`usesValue`) and is a `Bool`
-/// (`isBoolResult`), so its `!` never reads as `not`.
+/// (`isBoolResult`), so its `!` never reads as `not`. The `!` of a self
+/// that is an argument, `P.hit(!p, 2)`, stands before no call.
 pub fn parenthesized(self: *Checker, recv: Sexp, returns: TypeId) bool {
+    if (self.expect.current_call) |c| if (StdFormCheck.isOwnCall(self, c)) return false;
     return isBoolResult(self, returns) and usesValue(self, recv, returns);
 }
 
@@ -1095,10 +1097,10 @@ fn tableFor(self: *Checker, node: Sexp, source: Sexp, mode: Tag, source_ty: Type
 /// m`, exactly, as is a Set's with two names, which count either way; a
 /// Map's with two names would take them as each key and value, so its
 /// fix is a suggestion. A loop the checker wrote so (`tableLoop`) is
-/// none of these. True when reported.
+/// none of these, nor is `Map.items(m)`. True when reported.
 fn itemsLoop(self: *Checker, node: Sexp, source: Sexp) Error!bool {
     if (self.ctx.parser) |p| if (p.marked(.table_loop, node)) return false;
-    if (!source.isKind(.call) or ir.Call.args(source).len != 0) return false;
+    if (!source.isKind(.call) or ir.Call.args(source).len != 0 or StdFormCheck.isOwnCall(self, source)) return false;
     const callee = ir.Call.callee(source);
     if (!callee.isKind(.member) or !std.mem.eql(u8, self.text(ir.Member.name(callee)), "items")) return false;
     const object = ir.Member.object(callee);

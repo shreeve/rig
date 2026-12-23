@@ -6,6 +6,7 @@
 # nexus, bin/rig, and test/views/views.py are stand-ins, and HOME is a
 # folder of the test's own.
 source "$ROOT/test/cli/_lib.sh"
+no_release
 
 H=$PWD/home; bin=$H/.local/bin; F=$PWD/fixture
 mkdir -p "$bin" "$H/.bun/bin" "$H/src/nexus/bin" "$H/cpuq/worktrees" "$F/rig/"{test/rig,test/cli,docs,examples,bin,tools} "$F/trig/tools"
@@ -52,7 +53,7 @@ printf 'echo small >>"%s"\n' "$PWD/ran" >"$F/rig/test/cli/small.sh"
 : >"$F/rig/test/rig/none.rig.test"
 echo 0123456789 >"$F/trig/tools/rig-pin"
 
-gate() { rm -f ran; HOME=$H DIES=$1 RIG_SUITE_W=1 RIG_GATE_CACHE= RIPSAW_ACTIVE= bash -s 0123456789012345678901234567890123456789 views cli.small <"$ROOT/tools/burst-core" 2>&1; }
+gate() { rm -f ran; HOME=$H DIES=$1 RIG_SUITE_W=1 RIG_GATE_CACHE= RIG_GATE_BUILT=${BUILT:-} RIPSAW_ACTIVE= bash -s 0123456789012345678901234567890123456789 views cli.small <"$ROOT/tools/burst-core" 2>&1; }
 
 out=$(gate 0); expect_rc $? 0 "a gate whose shards pass: $out"
 expect_has "$out" "burst-core: GREEN" "a gate whose shards pass"
@@ -69,4 +70,10 @@ out=$(gate 2); expect_rc $? 1 "a shard that dies twice: $out"
 expect_has "$out" "died twice, or not rerun:" "the gate says so"
 expect_has "$out" "check-views.1" "the shard is named"
 grep -q "burst-core: GREEN" <<<"$out" && fail "a gate with a dead shard was GREEN: $out"
+
+# A release's RIG_GATE_BUILT looks at the rigs that were tested, and the gate is red when it says no.
+printf '#!/bin/bash\necho "$1" >>"%s"\n[ ! -e "%s" ]\n' "$PWD/looked" "$PWD/other-rig" | stub "$PWD/look"
+out=$(BUILT="bash $PWD/look" gate 0); expect_rc $? 0 "a release's gate: $out"
+expect_eq "$(grep -c '/rig/bin$' looked)" 1 "the rigs are looked at once"
+touch other-rig; out=$(BUILT="bash $PWD/look" gate 0); expect_rc $? 1 "a release's gate on another rig: $out"
 exit 0
