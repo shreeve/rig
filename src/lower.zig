@@ -3505,7 +3505,9 @@ pub fn copiedBase(ctx: *const SemContext, index: Sexp) ?Sexp {
 
 /// Whether running `e` may change a place: it runs code (a call, a
 /// `catch`, a statement), moves, or makes a write view. By a positive
-/// list of what does not.
+/// list of what does not. An operator that runs a type's own `eq` or
+/// `order` is on it: such a method has read views, behind which only a Cell
+/// changes, and what is read from a Cell is always a copy.
 fn mayChange(e: Sexp) bool {
     if (e != .list) return false;
     switch (e.kind() orelse return true) {
