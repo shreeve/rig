@@ -3472,6 +3472,69 @@ fail "an older holder takes a view of an owner, or of an inner block's value, tw
   sub main()
     print(1)
 
+fail "an older holder views a younger name with nothing to drop, and what that views", "20:13: `s` is dropped before `h`, whose `drop` body could still read it through this view", "36:13: `x` is dropped here, at the end of its scope, while a read view of it is still in use", "43:11: deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", errors: 3
+  # `x` keeps its value until its block's drops have run, but the
+  # String it views does not (`bad`), nor does `x` outlast an inner
+  # block (`inner`), and deferred code reads no name declared after it
+  # (`later`); one it does not read is fine (`unread`).
+
+  obj P2
+    t: ?String
+
+  obj H
+    v: ?P2
+
+    drop(!@)
+      print("drop reads", @v.t)
+
+  sub bad()
+    s0 = String("one text")
+    x0 = P2(t: ?s0)
+    h = H(v: ?x0)
+    s = String("a younger text")
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub fine()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub inner(k: Int)
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    if k > 0
+      x = P2(t: ?s)
+      h.v = ?x
+
+  sub later()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = ?x0
+    defer
+      print(h.t)
+    x = P2(t: ?s)
+    h = ?x
+
+  sub unread()
+    s = String("one text")
+    x0 = P2(t: ?s)
+    h = H(v: ?x0)
+    defer
+      print("nothing of h")
+    x = P2(t: ?s)
+    h.v = ?x
+
+  sub main()
+    bad()
+    fine()
+    inner(1)
+    later()
+    unread()
+
 test "a big plain value viewed by an older holder outlasts an early return", release: true, '''
   drop reads 704
   7031
