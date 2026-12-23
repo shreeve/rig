@@ -16628,14 +16628,27 @@ const TargetWalk = struct {
         }
     }
 
-    /// What a `?T` of a `T` that is `ty` views through the copy it holds
-    /// (`copiedByReadView`): a `?[]Int` is the slice, and views its
-    /// elements.
+    /// What a `?T` views through the copy of the `T` it holds: a value
+    /// `copiedByReadView` names is not viewed where it stands, so the
+    /// view holds each view that value holds. A `?[]Int` is the slice,
+    /// and views its elements; a `?(?String)?` views the text. A type
+    /// parameter stands for each argument of the instance, or, with no
+    /// instance, for anything.
     fn copied(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
-        switch (node.ctx.types.get(node.ty)) {
-            .slice, .function, .callable => try self.visit(node),
-            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .inst = node.inst }),
-            else => {},
+        const ctx = node.ctx;
+        switch (ctx.types.get(node.ty)) {
+            .optional => |inner| try self.copied(.{ .ctx = ctx, .ty = inner, .inst = node.inst }),
+            .type_var => if (node.inst != null) {
+                var i: usize = 0;
+                while (node.argAt(i)) |arg| : (i += 1) try self.copied(.{ .ctx = ctx, .ty = arg });
+            } else if (!self.by_name) {
+                self.out.any = true;
+            },
+            // An object, enum, or error a read view copies is plain data,
+            // which holds no view; asking which are would nest as deep as
+            // the objects do.
+            .nominal => {},
+            else => if (copiedByReadView(ctx, node.ty)) try self.visit(node),
         }
     }
 
@@ -16656,10 +16669,6 @@ const TargetWalk = struct {
             .read_view => |inner| {
                 try self.target(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
                 try self.copied(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
-                if (ctx.types.get(inner) == .type_var) if (node.inst != null) {
-                    var i: usize = 0;
-                    while (node.argAt(i)) |arg| : (i += 1) try self.copied(.{ .ctx = ctx, .ty = arg });
-                };
             },
             .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true }),
             .string_view => self.out.bytes = true,
@@ -22092,6 +22101,14 @@ test "origins: a view reached through a read view is that view's" {
         \\  one(item: ?Item)
         \\  two(item: Item)
         \\
+        \\obj Word
+        \\  a: U32
+        \\  b: U32
+        \\
+        \\enum Plain
+        \\  on
+        \\  off
+        \\
     );
     defer r.deinit();
     const a = std.testing.allocator;
@@ -22122,6 +22139,22 @@ test "origins: a view reached through a read view is that view's" {
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Shared"), view));
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Boxed"), view));
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Maybe"), view));
+    // A read view of an optional view is a copy of it, and views what it does.
+    const slice = try r.ctx.intern(.{ .slice = .{ .elem = item } });
+    const items = try r.ctx.intern(.{ .array = .{ .elem = item, .len = try ctInt(&r.ctx, 3) } });
+    for ([_]TypeId{ string, view, slice }, [_]TypeId{ r.ctx.types.string_id, item, items }) |held, owner| {
+        const of_view = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = held }) });
+        try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, owner, of_view));
+        try std.testing.expectEqual(ViewReach.none, try reach(&r, al, r.ctx.types.int_id, of_view));
+    }
+    // One of an optional of plain data copied whole holds no view of any owner.
+    for ([_]TypeId{ ty(&r, "Word"), ty(&r, "Plain") }) |plain| {
+        try std.testing.expect(copiedByReadView(&r.ctx, plain));
+        const of_plain = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = plain }) });
+        for ([_]TypeId{ item, ty(&r, "Owner"), ty(&r, "Boxed"), ty(&r, "Maybe"), r.ctx.types.string_id, r.ctx.types.int_id }) |owner| {
+            try std.testing.expectEqual(ViewReach.none, try reach(&r, al, owner, of_plain));
+        }
+    }
     try std.testing.expectEqual(ViewReach.none, try reach(&r, al, ty(&r, "Cut"), view));
 }
 
