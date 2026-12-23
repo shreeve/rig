@@ -50,7 +50,7 @@ The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
 
 ### Fixed
 
-- A method of an addition may be called where another method of that addition cannot work at the type: `a.ok()` of an `add List[T]: Gives` was refused for what `bad` needs of its `T`. [RECHECK: B, final SHA]
+- A method of an addition may be called where another method of that addition cannot work at the type: `a.ok()` of an `add List[T]: Gives` was refused for what `bad` needs of its `T`.
 - A method that calls itself back through a generic function's bound builds, unless both are marked `inline`. 0.7.8 stopped with Zig's "inline call is recursive". The same recursion through an `Iter` bound still does not build.
 - `Cell.get(?c)`, the method called through its type, is accepted. Its `?c` was taken for a view stored in the Cell.
 - `+h` of a `Hold[M]` whose `Item` owns and can be cloned is accepted, and so is one in a `Cell`, as for the type written out.

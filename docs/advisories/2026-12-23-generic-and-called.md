@@ -500,7 +500,6 @@ show that they were safe before, only that 0.7.9 accepts them as they are.
 
 Upgrade to 0.7.9. The compiler then rejects every program shown here. For a
 generic body, the error names the type argument and the line in the body.
-[RECHECK: B, final SHA]
 
 Until then:
 
@@ -574,7 +573,7 @@ and by reading how the compiler checks a call. Parts 7 and 8 came last, from
 asking of each rule in which ways of reaching a body the compiler asks it.
 0.7.9 refuses every program above, and all 3,170 unsafe programs of a set of
 3,748, most of them generated. That is evidence for those programs, and no
-proof that no other is accepted. [RECHECK: B, final SHA]
+proof that no other is accepted.
 
 The rule 0.7.9 uses for generic bodies is proved in Lean, for a small model of
 the language. The proof says that the rule is right in that model. It does not
