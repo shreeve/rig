@@ -573,6 +573,93 @@ fail "generic reach through `Iter`", "73:6: `H[S, [2]Int]` cannot use `T = S`", 
     new d = H(f: make, m: [1, 2])
     !d.walk()
 
+fail "generic reach through a method with type parameters of its own", "82:5: `H[S, Bool]` cannot use `T = S`", "85:3: `H[S, [2]Int]` cannot use `T = S`", "84:3: `H[S, Static]` cannot use `T = S`", "83:5: `H[S, Float]` cannot use `T = S`", "81:5: `H[S, Int]` cannot use `T = S`", errors: 5
+  # The instance of such a method makes every reach its body records: its
+  # own, one an API gives, one a type writes for an API, and one that
+  # erases its argument.
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      S(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  api Hn
+    sub hn(?@)
+
+  api Go
+    sub wrote[I: Iter](?@, it: I)
+
+    sub given[I: Iter](?@, it: I)
+      i = <it
+      while <!i.next() as _
+        print("given")
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way, M]: Hn
+    f: fun() -> T
+    m: M
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+      @n += 1
+      return none if @n > 1
+      @n
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  obj G: Go
+    n: Int = 0
+
+    sub wrote[I: Iter](?@, it: I)
+      for _ in <it
+        print("wrote")
+
+    sub own[I: Iter](?@, it: I)
+      for _ in <it
+        print("own")
+
+    sub erases[A: Hn](?@, x: A)
+      o: ^{Hn} = ^<x
+      o.hn()
+
+  sub us[A: Go, I: Iter](g: ?A, a: I)
+    g.given(<a)
+
+  sub to[A: Go, I: Iter](g: ?A, a: I)
+    g.wrote(<a)
+
+  sub main()
+    g = G()
+    g.own(H(f: make, m: 1))
+    g.given(H(f: make, m: true))
+    g.erases(H(f: make, m: 1.5))
+    us(?g, H(f: make, m: "m"))
+    to(?g, H(f: make, m: [1, 2]))
+
 fail "generic reach through a table's type", "16:3: `Map[String, W]` cannot use `V = W`", "19:3: `Map[String, W]` cannot use `V = W`", "20:7: `Map[String, W]` cannot use `V = W`", "26:3: `HashMap[String, W]` cannot use `V = W`", "27:3: `HashMap[String, W]` cannot use `V = W`", "28:7: `HashMap[String, W]` cannot use `V = W`", "17:3: `Map[String, W]` cannot use `V = W`", "18:3: `Map[String, W]` cannot use `V = W`", errors: 8
   # `Map[K, V].update(!m, f)` is `!m.update(f)`: `f` is given a view of a key
   # the table holds beside a write view of its value.
@@ -1401,6 +1488,122 @@ test "generic reach through `Iter`, owned", '''
     !w.go()
     new d = H(f: make, m: [1, 2])
     !d.walk()
+
+test "generic reach through a method with type parameters of its own, owned", '''
+  20
+  a text long enough 1
+  own
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  given
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  given
+  20
+  a text long enough 1
+  20
+  a text long enough 1
+  wrote
+  20
+  a text long enough 1
+'''
+  api Way
+    fun withv(<@, v: ?String) -> Self from @, v
+
+    sub show(?@)
+
+  obj S: Way
+    own: String = "own"
+
+    fun withv(<@, v: ?String) -> Self
+      S(own: String(v))
+
+    sub show(?@)
+      print(@own)
+
+  obj V: Way
+    v: ?String = "own"
+
+    fun withv(<@, v: ?String) -> Self from @, v
+      V(v: v)
+
+    sub show(?@)
+      print(@v)
+
+  fun text() -> String
+    String("a text long enough ", 1)
+
+  api Hn
+    sub hn(?@)
+
+  api Go
+    sub wrote[I: Iter](?@, it: I)
+
+    sub given[I: Iter](?@, it: I)
+      i = <it
+      while <!i.next() as _
+        print("given")
+
+  sub done(s: String)
+    print(s.len)
+
+  fun make() -> S
+    S()
+
+  obj H[T: Way, M]: Hn
+    f: fun() -> T
+    m: M
+    n: Int = 0
+
+    fun next(!@) -> Int?
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+      @n += 1
+      return none if @n > 1
+      @n
+
+    sub hn(?@)
+      s = text()
+      y = (@f()).withv(?s)
+      done(<s)
+      y.show()
+
+  obj G: Go
+    n: Int = 0
+
+    sub wrote[I: Iter](?@, it: I)
+      for _ in <it
+        print("wrote")
+
+    sub own[I: Iter](?@, it: I)
+      for _ in <it
+        print("own")
+
+    sub erases[A: Hn](?@, x: A)
+      o: ^{Hn} = ^<x
+      o.hn()
+
+  sub us[A: Go, I: Iter](g: ?A, a: I)
+    g.given(<a)
+
+  sub to[A: Go, I: Iter](g: ?A, a: I)
+    g.wrote(<a)
+
+  sub main()
+    g = G()
+    g.own(H(f: make, m: 1))
+    g.given(H(f: make, m: true))
+    g.erases(H(f: make, m: 1.5))
+    us(?g, H(f: make, m: "m"))
+    to(?g, H(f: make, m: [1, 2]))
 
 test "generic reach through a table's type, owned", '''
   a text long enough 1

@@ -8462,8 +8462,9 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
     for (entries.items) |e| {
         var r = e.home.generic_reaches.items[e.index];
         if (r.in) |in| {
-            const b = item.body orelse continue;
-            if (b.module != in.module or b.pos != in.pos) continue;
+            if (item.body) |b| {
+                if (b.module != in.module or b.pos != in.pos) continue;
+            } else if (item.of_type) continue;
         }
         r.recv = try substituteType(ctx, r.recv, item.subst);
         if (r.own) {

@@ -50,8 +50,9 @@ refused there: the default is left to each call. Errors no view decides are left
 test/oracle/generic-diff lists the flags the concrete check alone
 gives, a line each, `<program> <copy> <why>`; a listed one no longer
 flagged fails too. It prints each flag, and the tally, and exits 1 on a
-flag, a stale line, fewer programs judged than --floor, or more with
-no instance that type-checks than --most-untyped. --self-test checks
+flag, a stale line, fewer programs judged than --floor, or more
+declarations with no instance that type-checks than --most-untyped; -v
+names each declaration left out. --self-test checks
 when a wrapper's errors excuse a copy's (SELF_TESTS) and exits.
 """
 import concurrent.futures as cf
@@ -422,12 +423,13 @@ SKIPS = (
 )
 
 
-def judge(rig, path, case, base):
+def judge(rig, path, case, base, tried):
     """(verdict, details) of the file `path`, of the program whose
     directory is `case` (or the file alone): flag, accepted (as its
     copies), deferred (a copy's error said at each call), refused (as
     written), or a skip (SKIPS) with why. It is judged in a copy of the
-    program under `base`."""
+    program under `base`. `tried` gets each declaration with type
+    parameters: its name, and "judged" or the skip that left it out."""
     text = open(path).read()
     w = os.path.join(base, "w")
     if case:
@@ -454,12 +456,16 @@ def judge(rig, path, case, base):
     owned = False
     plans = [(p, {}) for p in INSTANCES] + ([(INSTANCES[0], given)] if given else [])
     decls = [i for i, line in enumerate(lines) if DECL.match(line)]
+    names = {i: "%s:%d" % (DECL.match(lines[i]).group(3), i + 1) for i in decls}
+    tried.update((n, "instance") for n in names.values())
     # Where no plan types every copy, each declaration is judged alone.
     found = []
     for at in [decls] + ([[i] for i in decls] if len(decls) > 1 else []):
         for k, (plan, own) in enumerate(plans):
-            copies = [c for c in (concrete(lines, i, plan, own) for i in at) if c]
+            read = [(i, concrete(lines, i, plan, own)) for i in at]
+            copies = [c for _, c in read if c]
             if not copies:
+                tried.update((names[i], "params") for i in at)
                 if at is decls:
                     return "params", []
                 break
@@ -475,6 +481,7 @@ def judge(rig, path, case, base):
                     owned = bool(all_errs) and "may hold a view" in all_errs[0][1]
                 continue
             found.append(verdict(rig, ws, lines, errs, refused, copies, ranges, cerrs, TAIL))
+            tried.update((names[i], "judged" if c else "params") for i, c in read)
             break
         if at is decls and found:
             break
@@ -711,7 +718,17 @@ def main():
     seen = set()
     with tempfile.TemporaryDirectory(prefix="generic-diff-") as tmp:
         with cf.ThreadPoolExecutor(jobs) as pool:
-            results = list(pool.map(lambda k: (progs[k][0], judge(rig, progs[k][1], progs[k][2], os.path.join(tmp, str(k)))), range(len(progs))))
+            tried = [{} for _ in progs]
+            results = list(pool.map(lambda k: (progs[k][0], judge(rig, progs[k][1], progs[k][2], os.path.join(tmp, str(k)), tried[k])), range(len(progs))))
+    # Each declaration counts by itself: a file is judged where one is.
+    decls = {"judged": 0, "params": 0, "instance": 0}
+    for (label, _), t in zip(results, tried):
+        for why in t.values():
+            decls[why] += 1
+        if verbose:
+            for name, why in t.items():
+                if why != "judged":
+                    print("left out %s %s: %s" % (label, name, dict(SKIPS)[why]))
     for label, (verdict, flagged) in results:
         if verdict != "flag":
             tally[verdict] += 1
@@ -738,12 +755,13 @@ def main():
     print("generic-diff: %d programs: %d judged (%d flagged, %d known, %d accepted, %d left to each call, %d refused as written); skipped: %s" % (
         len(progs), judged, tally["flag"], tally["known"], tally["accepted"], tally["deferred"], tally["refused"],
         ", ".join("%d %s" % (tally[k], why) for k, why in SKIPS)))
+    print("generic-diff: %d declarations: %d judged; left out: %d no parameter the copy can write, %d no instance type-checks" % (sum(decls.values()), decls["judged"], decls["params"], decls["instance"]))
     low = judged < floor
     if low:
         print("generic-diff: %d programs judged, fewer than the floor, %d" % (judged, floor))
-    untyped = most_instance is not None and tally["instance"] > most_instance
+    untyped = most_instance is not None and decls["instance"] > most_instance
     if untyped:
-        print("generic-diff: %d programs with no instance that type-checks, more than %d" % (tally["instance"], most_instance))
+        print("generic-diff: %d declarations with no instance that type-checks, more than %d" % (decls["instance"], most_instance))
     sys.exit(1 if unexplained or stale or low or untyped else 0)
 
 
