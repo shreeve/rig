@@ -107,7 +107,14 @@ pub fn checkDeferredReach(self: *Checker, id: VarId, pos: u32) Error!void {
         for (self.flows.items[reach.items[k]].loans) |l| {
             if (l.ext or std.mem.findScalar(VarId, reach.items, l.root) != null) continue;
             if (dropped.has(l.root)) {
-                try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer` and dropped before it runs", .{ self.vars.items[l.root].name, self.vars.items[id].name, self.vars.items[l.root].name });
+                const x = self.vars.items[l.root];
+                // A name with nothing to drop still has its value, but
+                // deferred code reads no name declared after it. A
+                // temporary has no declaration to move.
+                const plain = x.kind != .hidden and x.ty != null and !sema.typeHasDropGlue(self.sema, x.ty.?) and !try generic.dropFrees(self, x.ty.?);
+                if (plain) {
+                    try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer`: declare `{s}` before it", .{ x.name, self.vars.items[id].name, x.name, x.name });
+                } else try notes.err(self, pos, "deferred code reads `{s}` through `{s}`, but `{s}` is declared after the `defer` and dropped before it runs", .{ x.name, self.vars.items[id].name, x.name });
                 try notes.noteLoan(self, l);
                 return;
             }
