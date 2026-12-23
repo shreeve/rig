@@ -1780,6 +1780,7 @@ pub const Emitter = struct {
     fn writePlainBit(self: *Emitter, bit: facts.PlainBit) Error!void {
         switch (bit) {
             .known => |k| try self.w.writeAll(if (k) "true" else "false"),
+            .unknown => try self.w.writeAll("@compileError(\"internal error: a `$plain` that is not known\")"),
             .leaves => |ls| {
                 try self.w.writeAll(if (ls.len > 1) "(" else "@as(bool, ");
                 for (ls, 0..) |l, i| {

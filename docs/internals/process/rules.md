@@ -337,6 +337,9 @@ answer routine questions as he would; the language's own maxims are in
 - **"Preserve the distinction between passing existing tests and
   demonstrating that these specific defects have been corrected"**
   (2026-12-23).
+- **"Never guess when correctness depends on knowing"** (2026-12-23).
+- **"The compiler may become smarter without requiring the programmer to
+  learn new rules"** (2026-12-23).
 - **"A shared name does not establish a shared identity"** (2026-12-23).
 - **"Combining abstractions should preserve their individual contracts"**
   (2026-12-23).

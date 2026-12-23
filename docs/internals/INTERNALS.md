@@ -3011,12 +3011,19 @@ new appears. Emit writes the bit after the parameter and its witnesses
 (`__rig_plain_K`), and at each instance passes what `recordPlainFacts`
 recorded (`type_plain_bits`, `GenericCall.plain`, `plain_test_bits`):
 `true`, `false`, or the caller's own bits joined by `and`
-(`plainLeaves`), never computed from the Zig type. Zig compiles the
+(`plainLeafRefs`), never computed from the Zig type. Zig compiles the
 guarded code only where the bit holds, since `x and false`, with
-`false` known when it compiles, is itself known then. Where a
-bit passed on through a type that holds a parameter in no field would
-differ from the instance's own answer (`Tag[T]` at an owning `T`), the
-instance is rejected (`plainBitsAgree`). A program that tests no
+`false` known when it compiles, is itself known then. `plainLeafRefs`
+only proposes that answer: it puts an `Int` for each parameter the type
+reaches, which says nothing of a parameter the type holds in no field
+(`Tag[T]` at an owning `T`), nor of what an `M.Item` is. So `expand` asks at
+every instance whether the bits give what `isPlain` says of the type
+there (`plainDiffers`), and rejects the instance where they do not: of
+each test in a body, this module's or another's (`plain_tests`,
+`plainTestsAgree`), of what a body passes to a generic
+(`plainBitsAgree`), to a witness (`witnessBitsAgree`), and to a default
+(`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
+written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)

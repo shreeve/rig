@@ -4146,6 +4146,34 @@ sub main()
 `dup[String]` cannot use `T = String`: `String` cannot be copied
 ```
 
+A generic body works out `$plain` of a type it makes from whether its
+own parameters are plain. Where that does not settle the answer, the
+program is rejected at the call that needs it, never answered with a
+guess. So it is with a type that has a parameter and no field that
+holds it: `Tag[String]` below is plain data, though a `String` is not.
+
+```rig reject
+obj Tag[T]
+  n: Int
+
+fun ask[T](x: T) -> Bool
+  _ = <x
+  $plain(Tag[T])
+
+sub main()
+  print($plain(Tag[String]), ask(3))
+  print(ask(String("s")))
+```
+
+```error
+`$plain(Tag[T])` depends on more than whether `T` is plain, so the generic body that asks it has no answer for `Tag[String]`: ask it where the type is known
+```
+
+A body that gives such a type to a generic that asks is rejected the
+same way. Ask `$plain(T)` where that is what the code needs, or ask
+where the type is written out, as `main` does with
+`$plain(Tag[String])`, and pass the answer on as a `Bool`.
+
 A declaration that makes a shared or weak
 handle of a parameter (`*T`, `~T`) cannot be instantiated with a
 function type, since `*fun(Int) -> Int` is an owned closure, not a
