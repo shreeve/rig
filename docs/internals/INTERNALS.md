@@ -1388,7 +1388,11 @@ ownership:
   `$align`, `$type`, `$name`, `$plain`, `$variants`, `$embed`), calls
   to `extern` functions, and uses of C data (`expr.checkRawName`) must
   be inside a `raw` block. An `extern` function can only be called, so
-  it cannot leave `raw` as a value.
+  it cannot leave `raw` as a value. No loan is kept on C data, so
+  nothing would end a view of it that lasted: once the bodies are typed,
+  `ViewCheck.checkCViews` refuses each one that is no call's argument or
+  self, or that its call keeps or gives back (`sema.CallParams`). It
+  walks only a module that names C data (`Checker.names_c_data`).
 
 Temporaries (SPEC §7) desugar into a hidden binding per statement. A
 value made where it is only read (`readLeaf`: a `print` or `String`

@@ -12,7 +12,7 @@ SPEC.md: L11272	+h	tool: the place is `h`, and `!(+h).set(5)` compiles: the appl
 SPEC.md: L11569	*w	tool: the code after `with` is the form, and the fix is the example after the colon (`if *w as s`); family "a weak handle `…` reaches its value only once upgraded with `…`"
 SPEC.md: L12027	*Cell[Int]	tool: the fix is the element type (`List[*Counter]`), and the applier replaces the whole type at the error's column; placed by hand it compiles; family "a value of `…` holds a Cell, so it lives only behind a shared handle"
 SPEC.md: L13877	none	hint: the `none` fix needs a declared optional type the hint does not give; family "a `…` never holds `…` 0, which is what a `…` holds for `…`"
-SPEC.md: L17359	+h	hint: `+h` is a literal in the compiler (src/check/views.zig:141, src/check/stmt.zig:1382): it names `h` whatever the place is called (`ch`, `c`, `w`); family "cannot make a write view through a read view `…`"
+SPEC.md: L17360	+h	hint: `+h` is a literal in the compiler (src/check/views.zig:141, src/check/stmt.zig:1382): it names `h` whatever the place is called (`ch`, `c`, `w`); family "cannot make a write view through a read view `…`"
 SPEC.md: L2188	a, b = divmod(17, 5)	tool: the fix is a pattern of placeholder names (`a if c else b`), no rewrite of the line; family "`…` gives 2 results"
 SPEC.md: L2274	swap(!a, !b)	tool: the fix replaces the whole statement (`a, b = b, a`), and the applier rewrites part of it; family "Rig has no parallel assignment"
 SPEC.md: L4550	sub hash_into(?@, h: !Hasher)	hint: the method alone is incomplete: the object must also name `Hash` (`obj Name: Eq + Hash`); family "`…` does not take a `…`"

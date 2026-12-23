@@ -101,6 +101,7 @@ pub fn checkModule(ctx: *SemContext, tree: Sexp, module_scope: ScopeId) Error!vo
     // it (`resolve.ensureCtFun`, `checkCtFun`).
     for (ir.Module.decls(tree)) |*decl| if (!rig.isModuleConst(decl.*) and !rig.isCtFun(decl.*)) try c.checkRewritten(decl, Checker.checkDecl, .{});
     for (ir.Module.decls(tree)) |decl| if (!rig.isCtFun(decl)) try ViewCheck.checkViewBases(&c, decl, decl, false, true);
+    if (c.names_c_data) try ViewCheck.checkCViews(&c, tree);
 }
 
 /// Check the body of compile-time function `decl` as any function body
@@ -534,6 +535,12 @@ pub const Checker = struct {
     projections: std.ArrayList(Projection.Found) = .empty,
     /// Enclosing `raw` blocks.
     raw_depth: u32 = 0,
+    /// Whether the code checked names C data, whose views are then
+    /// checked (`ViewCheck.checkCViews`).
+    names_c_data: bool = false,
+    /// Where C data was named outside `raw`, by position in the source:
+    /// reported there, and not again for a view of it.
+    c_outside: std.ArrayList(u32) = .empty,
     /// The index names `utf8.loop`'s exact fixes gave, each with its
     /// loop's span: a loop inside one picks another (`flow.freshIndex`).
     byte_loops: std.ArrayList(ByteLoop) = .empty,
@@ -1037,6 +1044,7 @@ pub const Checker = struct {
         self.block_views.deinit(a);
         self.clone_whole.deinit(a);
         self.projections.deinit(a);
+        self.c_outside.deinit(a);
         self.projected.deinit(a);
         self.bare_parts.deinit(a);
         self.viewed_unwraps.deinit(a);
