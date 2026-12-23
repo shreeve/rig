@@ -5713,15 +5713,33 @@ pub const Parser = struct {
     /// typecheck may find it is (`StdFormCheck.ownCall`).
     pub fn mayBeOwnCall(self: *const Parser, node: Sexp) bool {
         const callee = ir.Call.callee(node);
-        if (!isMethodCallee(callee) or ir.Call.args(node).len == 0) return false;
+        if (!isMethodCallee(callee)) return false;
         const member = calleeMember(callee);
-        var owner = ir.Member.object(member);
-        while (owner.isKind(.index) or owner.isKind(.inst)) owner = owner.items()[1];
-        if (owner.isKind(.member)) owner = ir.Member.name(owner);
+        if (!self.mayNameType(ir.Member.object(member)) or ir.Call.args(node).len == 0) return false;
         const name = ir.Member.name(member);
-        if (owner != .src or name != .src or isHiddenLeaf(owner) or isHiddenLeaf(name)) return false;
+        return name == .src and !isHiddenLeaf(name);
+    }
+
+    /// Whether `node`, a method call's object, may name a type:
+    /// `List`, `Map[K, V]`, `lib.It`. Asked of every method call, and
+    /// most are a value's, `xs.len()`: a source leaf that starts with no
+    /// capital is told by its first byte.
+    pub fn mayNameType(self: *const Parser, node: Sexp) bool {
+        var owner = node;
+        if (owner != .src) {
+            while (owner.isKind(.index) or owner.isKind(.inst)) owner = owner.items()[1];
+            if (owner.isKind(.member)) owner = ir.Member.name(owner);
+            if (owner != .src) return false;
+        }
+        if (self.startsLower(owner.src) or isHiddenLeaf(owner)) return false;
         const type_name = leafText(self.base.source, owner.src);
         return type_name.len > 0 and std.ascii.isUpper(type_name[0]);
+    }
+
+    /// Whether `leaf` is a source leaf that starts with no capital, and so
+    /// names no type.
+    fn startsLower(self: *const Parser, leaf: parser.Src) bool {
+        return leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos]);
     }
 
     /// Whether `name`, a member's name leaf, is the name of a method the
@@ -5759,10 +5777,9 @@ pub const Parser = struct {
         const qualified = callee.isKind(.member);
         if (qualified) callee = ir.Member.name(callee);
         if (callee != .src or isHiddenLeaf(callee)) return false;
-        // Most calls are a method's or a function's, lower case: a
-        // source leaf that starts with no capital names no type.
+        // Most calls are a method's or a function's, lower case.
         const leaf = callee.src;
-        if (leaf.id < named_id_base and leaf.pos < self.base.source.len and !std.ascii.isUpper(self.base.source[leaf.pos])) return false;
+        if (self.startsLower(leaf)) return false;
         const name = leafText(self.base.source, leaf);
         if (name.len == 0 or !std.ascii.isUpper(name[0])) return false;
         const args = ir.Call.args(node);

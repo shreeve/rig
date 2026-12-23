@@ -5229,7 +5229,7 @@ pub fn synthMemberCall(self: *Checker, callee: Sexp, args: []const Sexp, ct: ?Se
         return StdFormCheck.misreachedWrite(self, misreached, obj, method, try ViewCheck.crossModuleCall(self, id, method, pos, args, ct));
     }
     // `List.sum(xs)`: a method Rig gives the type, self first.
-    if (misreached == null) if (StdFormCheck.callOf(self, callee)) |call| if (try StdFormCheck.ownCall(self, call)) |ty| return ty;
+    if (misreached == null) if (try StdFormCheck.ownCallOf(self, callee)) |ty| return ty;
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.simd), .simd)) |vt| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.simdTypeCall(self, callee, vt, method, pos, args, ct));
     if (try StdFormCheck.builtinTypeNamed(self, obj, self.ctx.localSym(self.ctx.builtins.slot), .slot)) |st| return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.slotTypeCall(self, callee, st, method, pos, args, ct));
     if (StdFormCheck.symbolNamed(self, obj)) return StdFormCheck.misreachedWrite(self, misreached, obj, method, try StdFormCheck.symbolTypeCall(self, callee, method, pos, args, ct));
