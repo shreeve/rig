@@ -2718,3 +2718,129 @@ fail "a call through the type is named by the text written", errors: 4, "17:9: `
       List.push(!xs, ?optind)
       v = P.view(p, ?optind)
       print(a, b, v, xs)
+
+# A type that breaks a rule is refused also where only a call through it
+# names it. Each program pins the rule's own error, at the type written in
+# the call; in the last, a value made before has that type already, and the
+# rule is told there alone. Any other error is of the value, or of the call.
+
+fail "a refused type written only in a call through it: Signal, another instance", errors: 2, "3:9: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or", "3:28: type mismatch: expected `?Signal[String]`, got `*Signal[Int]`"
+  sub main()
+    s = *Signal(1)
+    print(Signal[String].get(s))
+
+fail "a refused type written only in a call through it: Signal, inferred the same", errors: 2, "2:8: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or", "3:9: `Signal[T]` requires `T` to be a value that copies (Int, Bool, Float, `?String`) or"
+  sub main()
+    s = *Signal(String("a"))
+    print(Signal[String].get(?s))
+
+fail "a refused type written only in a call through it: Cell, another instance", errors: 3, "6:9: a Cell holds no task, and `Task[Int]` is one: a cycle through a Cell could keep the", "6:29: type mismatch: expected `?Cell[Task[Int]]`, got `*Cell[Int]`", "6:9: `Cell[Task[Int]].get(c)` is a task, which `print` cannot show: wait for what it"
+  fun f(n: Int) -> Int
+    n
+
+  sub main()
+    c = *Cell(1)
+    print(Cell[Task[Int]].get(c))
+
+fail "a refused type written only in a call through it: Cell, inferred the same", errors: 2, "5:8: a Cell holds no task, and `Task[Int]` is one: a cycle through a Cell could keep the", "6:3: a Cell holds no task, and `Task[Int]` is one: a cycle through a Cell could keep the"
+  fun f(n: Int) -> Int
+    n
+
+  sub main()
+    c = *Cell(f(1)&)
+    Cell[Task[Int]].set(!c, f(2)&)
+
+fail "a refused type written only in a call through it: Frozen", errors: 2, "3:9: a frozen value holds only data that never changes, and `*Cell[Int]` is a handle that", "3:28: opaque type `Frozen` has no members"
+  sub main()
+    f = *Frozen(1)
+    print(Frozen[*Cell[Int]].get(f))
+
+fail "a refused type written only in a call through it: Table, no slots", errors: 2, "3:9: a `Table` has `n` slots; `n` is at least 1 and at most 9223372036854775807; got 0", "3:23: no method `get` on type `Table`"
+  sub main()
+    t = Table[Int, 4]()
+    print(Table[Int, 0].get(t, 0))
+
+fail "a refused type written only in a call through it: Table, views", errors: 2, "3:9: a `Table` holds values; a view cannot be one, since every slot holds a value before", "3:27: no method `get` on type `Table`"
+  sub main()
+    t = Table[Int, 4]()
+    print(Table[?String, 4].get(t, 0))
+
+fail "a refused type written only in a call through it: List, inline none", errors: 2, "3:21: a List's inline length is from 1 to 1024; got 0", "3:29: type mismatch: expected `!List[invalid]`, got `!List[Int]`"
+  sub main()
+    xs = List([1])
+    List[Int, inline: 0].push(!xs, 1)
+    print(xs)
+
+fail "a refused type written only in a call through it: List, functions", errors: 2, "8:3: a callable view `?fun(Int) -> Int` is only a parameter's, a local's, or a result's", "8:17: type mismatch: expected `!List[?fun(Int) -> Int]`, got `!List[Int]`"
+  type Fn = ?fun(Int) -> Int
+
+  fun f(n: Int) -> Int
+    n
+
+  sub main()
+    xs = List([1])
+    List[Fn].push(!xs, f)
+    print(xs)
+
+fail "a refused type written only in a call through it: List, functions, inferred the same", errors: 2, "7:13: `List(...)` copies plain data, and `?fun(Int) -> Int` holds a view: make the List", "8:3: a callable view `?fun(Int) -> Int` is only a parameter's, a local's, or a result's"
+  type Fn = ?fun(Int) -> Int
+
+  fun f(n: Int) -> Int
+    n
+
+  sub main()
+    xs = List([?f])
+    List[Fn].push(!xs, ?f)
+    print(xs.len)
+
+fail "a refused type written only in a call through it: Map key", errors: 2, "3:34: type mismatch: expected `?Map[Float, Int]`, got `Map[Int, Int]`", "3:9: `Map[Float, Int]` cannot use `K = Float`: `Float` cannot be hashed"
+  sub main()
+    m = Map[Int, Int]()
+    print(Map[Float, Int].contains(m, 1.0))
+
+fail "a refused type written only in a call through it: Set key", errors: 2, "3:29: type mismatch: expected `?Set[Float]`, got `Set[Int]`", "3:9: `Set[Float]` cannot use `K = Float`: `Float` cannot be hashed"
+  sub main()
+    m = Set[Int]()
+    print(Set[Float].contains(m, 1.0))
+
+fail "a refused type written only in a call through it: HashMap key", errors: 2, "3:38: type mismatch: expected `?HashMap[Float, Int]`, got `HashMap[Int, Int]`", "3:9: `HashMap[Float, Int]` cannot use `K = Float`: `Float` cannot be hashed"
+  sub main()
+    m = HashMap[Int, Int]()
+    print(HashMap[Float, Int].contains(m, 1.0))
+
+fail "a refused type written only in a call through it: Simd element", errors: 1, "3:9: a lane of a `Simd` is a number or `Bool`; got `String`"
+  sub main()
+    v = Simd[I32, 4].splat(1)
+    print(Simd[String, 4].sum(v))
+
+fail "a refused type written only in a call through it: Simd length", errors: 1, "3:9: a lane count is a power of two from 2 to 64; got 0"
+  sub main()
+    v = Simd[I32, 4].splat(1)
+    print(Simd[I32, 0].sum(v))
+
+fail "a refused type written only in a call through it: Slot", errors: 1, "3:9: a `Slot` names one of `n` slots; `n` is at least 1 and at most 9223372036854775807;"
+  sub main()
+    s = Slot[4].of(1)
+    print(Slot[0].index(s))
+
+fail "a refused type written only in a call through it: bound, another instance", errors: 2, "9:24: type mismatch: expected `?Box[String]`, got `Box[Int]`", "9:9: `Box[String]` cannot use `T = String`: `String` cannot be copied"
+  obj Box[T: Copy]
+    v: T
+
+    fun it(?@) -> Int
+      1
+
+  sub main()
+    b = Box(v: 1)
+    print(Box[String].it(b))
+
+fail "a refused type written only in a call through it: bound, inferred the same", errors: 1, "8:7: `Box[String]` cannot use `T = String`: `String` cannot be copied"
+  obj Box[T: Copy]
+    v: T
+
+    fun it(?@) -> Int
+      1
+
+  sub main()
+    b = Box(v: String("a"))
+    print(Box[String].it(b))
