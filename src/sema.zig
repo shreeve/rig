@@ -9085,9 +9085,17 @@ pub const AssocAt = FastMap(ItemView, TypeId);
 /// goes through these beside its type arguments. None for an instance the
 /// walk is inside already, which a value of an associated type may hold
 /// again (`Item = List[Ho[M]]` for an `Ho[M]`). `close` it once walked.
-pub fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
+pub inline fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
+    // Few types have any, and most walks ask of one that has none.
+    if (!ctx.program_types.any_assoc) return .{};
+    return switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| if (symbolAt(ctx, pn.sym).contents.assoc) try openAssocParts(ctx, ty) else .{},
+        else => .{},
+    };
+}
+
+fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
     const t = ctx.program_types;
-    if (!t.any_assoc) return .{};
     const parts = t.assoc_parts.get(ty) orelse return .{};
     if (std.mem.findScalar(TypeId, t.assoc_open.items, ty) != null) return .{};
     try t.assoc_open.append(ctx.allocator, ty);
