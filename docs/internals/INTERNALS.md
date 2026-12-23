@@ -1302,7 +1302,10 @@ later pass reads. It runs these steps in order:
    (`resolve.registerBuiltins`), and every module's table starts with
    its symbols, at the same ids, and its scope with their names, so a
    built-in is `ctx.builtins.list`, a ref in module 0, in every module
-   (`program.Types.builtins`). `Cell[T]`, `List[T]`,
+   (`program.Types.builtins`). A symbol's number (`SymbolId`) is its place in
+   its module's table and names nothing outside it: what goes from
+   module to module (a type, a walk's path or `seen` set) holds a
+   `SymbolRef`, or the module's context beside the number. `Cell[T]`, `List[T]`,
    `^T`, and `Signal[T]` are registered as generic types whose methods are
    ordinary method fields, so calls to them go through the same lookup
    and substitution as user generics, and `Endian`, `Arch`, `Os`, and
