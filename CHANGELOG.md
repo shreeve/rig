@@ -18,6 +18,16 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## Unreleased
+
+### Breaking
+
+- **A value holds what an associated type in its fields stands for.** With `obj Hold[J: Mk]` and a field `it: J.Item`, `Hold[M]` was taken to hold no view and own nothing, whatever `M`'s `Item` is. So a program could return one that views a local, change what it views, or leave it to a `drop` body that reads what is gone, and could copy one that owns, which leaked. `Hold[M]` was also called `Copy`, `Clone`, `Owned`, `Sends` or `Syncs` where its `Item` is not. Such programs are rejected now, as the same type with its fields written out was. In every release with associated types, 0.3.0 through 0.7.8.
+
+### Fixed
+
+- `+h` of a `Hold[M]` whose `Item` owns and can be cloned is accepted, and so is one in a `Cell`, as for the type written out.
+
 ## v0.7.8 (2026-12-22)
 
 > **Safety release.** 0.7.8 closes four memory-safety holes, in every release

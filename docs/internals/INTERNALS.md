@@ -1337,6 +1337,14 @@ later pass reads. It runs these steps in order:
    components of the by-value graph (`Components`, Tarjan's algorithm
    with an explicit stack), so no walk nests once per link of a long
    chain of types. Then a type that holds itself by value is rejected.
+   A field may hold an associated type (`it: J.Item`), which is none of
+   the instance's type arguments: `Contents.assoc` marks such a type, and
+   `recordAssocParts` finds, once for each instance, the types its fields'
+   associated types stand for there. Every walk of what a type holds
+   (`holdsIn`, `reachOf`, `ownedParts`, `runsDropBody`, `blockerIn`,
+   `frozenIn`, `unprintedIn`, `deepCloneable`) goes through them
+   (`assocParts`) beside the type arguments, so a value holds what its
+   fields hold at its instance.
 5. **validation** (`checkTypeSizes`, then `resolve.checkDeclarations`):
    every object and enum fits `max_value_bytes`, each sized after the
    types it holds (a generic instance too, by `minBytes`, which sizes
