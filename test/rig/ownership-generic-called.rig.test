@@ -1383,7 +1383,7 @@ fail "generic called an associated type of the object, called by a default", "33
     w = W(n: 1)
     print(!p.run(), w.n)
 
-fail "generic called an associated type of the object, under a bound", "50:6: `P.go` breaks a rule in the generic body, where `Item = ?String` can hold a view: cannot change `@` while a read view of it is still in use", errors: 1
+fail "generic called an associated type of the object, under a bound", "57:6: `P.go` breaks a rule in the generic body, where `Item = ?String` can hold a view: cannot change `@` while a read view of it is still in use", errors: 1
   fun keep[K](k: K) -> Int
     1
 
@@ -1409,6 +1409,7 @@ fail "generic called an associated type of the object, under a bound", "50:6: `P
     type Item
 
     fun nx(!@) -> Item? from @
+    fun it(?@) -> Item from @
     fun go[I: Print](!@, i: I) -> Int
       y = !@nx() ?? return 0
       z = !@nx()
@@ -1425,11 +1426,17 @@ fail "generic called an associated type of the object, under a bound", "50:6: `P
       @s = String("another long string that lives in heap memory, not inline")
       ?@s
 
+    fun it(?@) -> ?String from @
+      ?@s
+
   obj W: Go
     n: Int
 
     fun nx(!@) -> Int?
       @n += 1
+      @n
+
+    fun it(?@) -> Int
       @n
 
   fun by[G: Go](g: !G) -> Int
@@ -1439,13 +1446,6 @@ fail "generic called an associated type of the object, under a bound", "50:6: `P
     p = P(s: String("a long string that lives in heap memory, not inline"))
     w = W(n: 1)
     print(by(!p), by(!w))
-
-  # A type at which `by` may hold a view.
-  obj Seen: Go
-    text: ?String
-
-    fun nx(!@) -> Int?
-      @text.len
 
 test "generic called an associated type of the object, on a type that gives an owned one", '''
   1
@@ -1476,6 +1476,7 @@ test "generic called an associated type of the object, on a type that gives an o
     type Item
 
     fun nx(!@) -> Item? from @
+    fun it(?@) -> Item from @
     fun go[I: Print](!@, i: I) -> Int
       y = !@nx() ?? return 0
       z = !@nx()
@@ -1485,11 +1486,24 @@ test "generic called an associated type of the object, on a type that gives an o
     fun run(!@) -> Int
       1
 
+  # A type at which `by` may hold a view.
+  obj Seen: Go
+    text: ?String
+
+    fun nx(!@) -> Int?
+      @text.len
+
+    fun it(?@) -> Int
+      @text.len
+
   obj P: Go
     s: String
 
     fun nx(!@) -> (?String)? from @
       @s = String("another long string that lives in heap memory, not inline")
+      ?@s
+
+    fun it(?@) -> ?String from @
       ?@s
 
   obj W: Go
@@ -1499,6 +1513,9 @@ test "generic called an associated type of the object, on a type that gives an o
       @n += 1
       @n
 
+    fun it(?@) -> Int
+      @n
+
   fun by[G: Go](g: !G) -> Int
     !g.go(1)
 
@@ -1506,10 +1523,3 @@ test "generic called an associated type of the object, on a type that gives an o
     p = P(s: String("a long string that lives in heap memory, not inline"))
     w = W(n: 1)
     print(by(!w), !p.run())
-
-  # A type at which `by` may hold a view.
-  obj Seen: Go
-    text: ?String
-
-    fun nx(!@) -> Int?
-      @text.len
