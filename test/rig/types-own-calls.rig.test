@@ -2616,7 +2616,7 @@ test "the same through another module's types, with an API's method of the name"
 
   fun g[T: Copy](b: ?lib.Box[T], v: T) -> T
     c = lib.Box[T].same(b)
-    lib.Box.or_of(c, v)
+    lib.Box.or_of(?c, v)
 
   fun h[T: lib.Tk](x: ?T) -> Int
     lib.Tk.make(x) + x.twice()
