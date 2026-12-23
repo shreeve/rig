@@ -21,7 +21,8 @@ in copies that differ only there:
 
 --grid adds programs made for it (`grid`): the hole 0.7.9 had, a holder's
 `drop` body missed because its generic type had the number of another, was
-in none of the suite's programs, nor in their cuts, and is in the grid.
+in none of the suite's programs, nor in their cuts, and is in the grid,
+whose programs that ask for it (`drop_reads`) no sample leaves out.
 
 Few programs have several modules, and a number one module takes for its
 own when it is another's shows only between two, so with --split a share
@@ -337,6 +338,10 @@ def self_test():
             rig = os.path.join(tmp, 'rig'); open(rig, 'w').write('#!/bin/bash\n' + script + '\n'); os.chmod(rig, 0o755)
             a = argparse.Namespace(rig=rig, kinds=['T', 'R', 'U'], most=12, seeds=2, seed=0, split='0/1', run='0/1', timeout=30, tmp=tmp)
             found = any(one((n, p, a))[4] for n, p in programs(tree))
+            if script.startswith('[ -f lib'):  # the same compiler, by the grid's own files
+                open(rig, 'w').write('#!/bin/bash\n' + script.replace('lib.rig', 'other.rig') + '\n')
+                for n, fs in grid():
+                    if n.startswith('grid/drop_reads.') and not one((n, fs, a))[4]: sys.exit(f'order-diff: self-test: {n} should be flagged')
             if found != want: sys.exit(f'order-diff: self-test: {script!r} should {"" if want else "not "}be flagged')
         print('order-diff: self-test ok')
     finally: shutil.rmtree(tmp, ignore_errors=True)
@@ -356,7 +361,7 @@ def main():
             if l.strip() and not l.startswith('#'):
                 p, k, why = l.rstrip('\n').split('\t'); known[p] = set(k.split(','))
     jobs = [(n, p, a) for n, p in programs(os.path.abspath(a.tree)) if re.search(a.only, n) and (pick(n, a.modules if os.path.isdir(p) else a.sample) or n in known)]
-    if a.grid: jobs += [(n, fs, a) for n, fs in grid() if re.search(a.only, n) and pick(n, a.grid)]
+    if a.grid: jobs += [(n, fs, a) for n, fs in grid() if re.search(a.only, n) and (pick(n, a.grid) or n.startswith('grid/drop_reads.'))]
     kinds = collections.Counter(); copies = ran = bad = halves = 0; seen = collections.defaultdict(set); out = open(a.out, 'w') if a.out else None
     verdicts = {}
     with mp.Pool(a.j) as pool:

@@ -20,4 +20,5 @@ rule-off | burst | - | ^rule-off GREEN$ | ^  corpus: ([0-9]+) rows | 100000 | Th
 pup-suites | pup | - | ^pup-suites GREEN$ | secs for ([0-9]+) jobs | 1000 | Trig full gate
 guards | dude | - | ^guards GREEN$ | ^guards run: ([0-9]+)$ | 4 | Bench guards
 dude-all | dude | guards | ^swarm exit 0$ | secs for ([0-9]+) jobs | 16000 | Core suite, all
+order | dude | dude-all | ^order-diff: .*; 0 not listed or stale$ | ^order-diff: ([0-9]+) programs | 14000 | Order
 loco | dude | guards | ^light gate: GREEN | ([0-9]+) runs, 0 differ | 122 | loco light gate
