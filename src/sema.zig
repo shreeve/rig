@@ -17309,8 +17309,10 @@ fn dropBodyOf(ctx: *const SemContext, ty: TypeId) Answer {
     return b;
 }
 
-/// The declared types a walk is inside, nearest first.
-const SymPath = struct { sym: SymbolId, up: ?*const SymPath };
+/// The declared types a walk is inside, nearest first, each by its module
+/// and its number there: a walk that goes from module to module meets two
+/// types of one number.
+const SymPath = struct { decl: SymbolRef, up: ?*const SymPath };
 
 /// The answer for a value holding both: one that surely runs a body does.
 fn eitherRuns(a: Answer, b: Answer) Answer {
@@ -17334,7 +17336,7 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
         // instance's argument, which is asked beside them where a drop
         // reaches one (`Contents.dropped`).
         .type_var => if (path == null) .depends else .no,
-        .nominal => |r| if (exact or ctx.owns(r)) fieldsRunDropBody(homeOf(ctx, r), r.sym, path, exact) else if (typeHasDropGlue(ctx, ty)) .yes else .no,
+        .nominal => |r| if (exact or ctx.owns(r)) fieldsRunDropBody(ctx, r, path, exact) else if (typeHasDropGlue(ctx, ty)) .yes else .no,
         // An API object's value may have a `drop` body, which may read
         // its loans (docs/design/apis.md, Stage 4).
         .api_object => .yes,
@@ -17359,22 +17361,24 @@ fn runsDropBody(ctx: *const SemContext, ty: TypeId, path: ?*const SymPath, exact
                 if (p.drops) out = eitherRuns(out, runsDropBody(ctx, p.ty, path, exact));
             }
             if (out == .yes) break :blk .yes;
-            break :blk eitherRuns(out, fieldsRunDropBody(homeOf(ctx, pn.sym), pn.sym.sym, path, exact));
+            break :blk eitherRuns(out, fieldsRunDropBody(ctx, pn.sym, path, exact));
         },
         else => .no,
     };
 }
 
-fn fieldsRunDropBody(ctx: *const SemContext, sid: SymbolId, path: ?*const SymPath, exact: bool) Answer {
+/// `runsDropBody` of the fields of declared type `decl`, which `ctx` names.
+fn fieldsRunDropBody(ctx: *const SemContext, decl: SymbolRef, path: ?*const SymPath, exact: bool) Answer {
     var at = path;
-    while (at) |p| : (at = p.up) if (p.sym == sid) return .no;
-    const node: SymPath = .{ .sym = sid, .up = path };
+    while (at) |p| : (at = p.up) if (p.decl == decl) return .no;
+    const node: SymPath = .{ .decl = decl, .up = path };
     const inner = &node;
-    const fields = ctx.symbols.items[sid].fields orelse return .no;
+    const home = homeOf(ctx, decl);
+    const fields = home.symbols.items[decl.sym].fields orelse return .no;
     for (fields) |f| if (f.is_drop_method) return .yes;
     var out: Answer = .no;
     for (fields) |f| {
-        for (dataFields(&f)) |d| out = eitherRuns(out, runsDropBody(ctx, d.ty, inner, exact));
+        for (dataFields(&f)) |d| out = eitherRuns(out, runsDropBody(home, d.ty, inner, exact));
         if (out == .yes) break;
     }
     return out;
