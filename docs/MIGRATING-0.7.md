@@ -725,6 +725,33 @@ another default is now an error, "`GivesH.ok` instantiates `Table[H, 10]`".
 Make the uncalled default a generic function, `sub table[G: Gives](g: !G)`,
 which is checked only where it is called.
 
+**What a generic body needs of its type is asked in every way to reach it.**
+A call through an API object, `g: !{Gives} = !xs`, of a method that
+`add List[T]: Gives` adds is an error now where the call on the value itself,
+`!xs.give()`, always was. A default of an API is asked the same of its `Self`
+and its associated types. The error names the type and the line in the body.
+Use the generic at a type that fits, or state the need as a bound, `T: Num` or
+`T: Owned`, so that the error comes where the type is given.
+
+## A method has its API's bounds on an associated type (0.7.9)
+
+A method that meets an API has the API's compile-time parameters, with the
+same bounds. The compiler now asks that of an associated type's bounds too:
+`` `P.go` bounds `U.Item` by `Copy`, but `Go` declares
+`go[U: Source](?@, u: !U) -> Int` ``. Without it, a call through the API could
+copy a value that cannot be copied
+([advisory](advisories/2026-12-23-generic-and-called.md)).
+
+| 0.7.8 | 0.7.9 |
+|---|---|
+| the API has `go[U: Source]`, the method `go[U: Source, U.Item: Copy]`, and the body copies an item | `U.Item: Copy` in the API, in every method that meets it, and in each generic function that calls it: `fun run[X: Go, U: Source, U.Item: Copy](x: ?X, u: !U) -> Int` |
+| the same, and the body copies none | `go[U: Source]` in the method |
+| the API has `go[U: Source, U.Item: Copy]`, the method `go[U: Source]` | the API's brackets in the method |
+
+Such a program is refused also where it is safe, because each type it is used
+with meets the bound. The order of the bounds does not matter, nor does the
+parameter's name.
+
 ## C data needs `raw` (0.7.9)
 
 A name `extern name: T` declares is C's variable, which Rig cannot check.

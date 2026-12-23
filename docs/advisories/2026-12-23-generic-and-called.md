@@ -2,22 +2,24 @@
 
 **Published:** 2026-12-23. **Affects:** every release tested, Rig 0.3.0
 through 0.7.8. **Fixed in:** 0.7.9. **Severity:** memory safety. An accepted
-program can read memory that is no longer valid, and code with no `raw` can
-change a C program's data.
+program can read memory that is no longer valid, or free it twice. In a release
+build it can also write outside a `Table`, into another value, with no message.
+And code with no `raw` can change a C program's data.
 
 Tested: every tagged release, 0.3.0, 0.4.0, 0.4.1, 0.5.0, 0.5.1, 0.6.0, and
 0.7.0 through 0.7.8, each built from its tag. Not every form is in every
 release: [Which releases](#which-releases) lists them.
 
-**Some of these are regressions of ours.** 0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8 each
-began to accept unsafe programs that the release before rejected. The one in
-0.7.8 came with our own fix for deferred code.
+**Some of these are regressions of ours.** 0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8
+each began to accept unsafe programs that the release before rejected. The one
+in 0.7.8 came with our own fix for deferred code.
 
 ## What is wrong
 
 A value may hold a view, and what it views must last as long as the value is
-used. In five places the compiler lost track of a view, or did not ask. In a
-sixth, it let any code use C's data.
+used. In parts 1 to 5 below the compiler lost track of a view, or did not ask
+about one. In part 6 it let any code use C's data. In parts 7 and 8 it did not
+ask whether a generic body can work with the type it is used at.
 
 The first and the fourth use this code. `S` keeps the view it is given:
 
@@ -288,6 +290,131 @@ sub main()
 In 0.7.9 any use of C data needs `raw`, and a view of it is only a call's
 argument or self, where the call keeps no view of it and gives none back.
 
+### 7. A generic body used at a type it cannot work with
+
+A generic body can need something of its type argument. To freeze a value, the
+value may hold no view. To make values from bytes, every bit pattern must be
+one. The compiler asks for that where the body is used. It did not ask where
+the body is a method that an addition such as `add List[T]: Gives` adds, and the
+call goes through an API object:
+
+```
+api Show
+  sub show(?@)
+
+api Gives
+  fun give(!@) -> *{Show + Syncs}?
+
+obj K: Show
+  v: ?String
+
+  sub show(?@)
+    print(@v)
+
+add List[T: Show + Syncs]: Gives
+  fun give(!@) -> *{Show + Syncs}?
+    x = !@pop() ?? return none
+    *Frozen(<x)              # a `Frozen` value may hold no view
+
+fun get() -> *{Show + Syncs}?
+  s = String("a text long enough for the heap, ", 1)
+  xs: List[K] = List()
+  !xs.push(K(v: ?s))
+  g: !{Gives} = !xs          # `!xs.give()` is rejected
+  !g.give()
+
+sub main()
+  k = get() ?? return
+  k.show()                   # reads freed memory: `s` ended with `get`
+```
+
+`extend_from_bytes` makes values from bytes, and not every number is a slot of
+a table. Here it makes one that is not:
+
+```
+api Fill
+  sub load(!@, bytes: ?String)
+
+add List[T]: Fill
+  sub load(!@, bytes: ?String)
+    !@extend_from_bytes(bytes)
+
+sub main()
+  slots: List[Slot[100_000]] = List()
+  bytes = String("\x00\x00\x04\x00")   # 262,144, where a slot is below 100,000
+  if true
+    f: !{Fill} = !slots                # `!slots.load(?bytes)` is rejected
+    !f.load(?bytes)
+  a: Table[Int, 100_000] = Table()
+  b: Table[Int, 100_000] = Table()
+  _ = !a.push(1)
+  _ = !b.push(2)
+  for s in slots
+    a[s] = 777
+    b[s] = 777
+  print(a[0], b[0])
+```
+
+In a release build this prints `1 777`: the store meant for `a` changed `b`. No
+message says so, because a `Slot[n]` is always below `n`, and so the store is
+not checked. Any other build stops with "a proven check failed (compiler bug)".
+An enum made in this way can have a tag that it does not declare.
+
+**In an API's default a plain call is enough.** For some of these needs, the
+compiler did not ask them of the default's `Self`, or of an associated type:
+
+```
+api Fill
+  sub use(?@)
+
+  sub load(?@, bytes: ?String)
+    l: List[Self] = List()
+    !l.extend_from_bytes(bytes)   # not asked: is every bit pattern a `Self`?
+    l[0].use()
+```
+
+Take an object with the field `s: Slot[100_000]`, whose `use` stores at `a[@s]`
+and `b[@s]` as above. `At(s: 2).load(?bytes)` does the same harm.
+
+### 8. A method that asks more of an associated type than its API
+
+A method must have the bounds that its API declares. The compiler compared
+those of the type parameters, and not those of their associated types. A call
+through the API is checked against the API, so nothing asked for the rest:
+
+```
+api Source
+  type Item
+
+  fun take(!@) -> Item? from @
+
+api Show
+  sub show[U: Source](?@, u: !U)
+
+obj Texts: Source
+  n: Int = 0
+
+  fun take(!@) -> String?
+    String("a text long enough for the heap, ", 1)
+
+obj Twice: Show
+  sub show[U: Source, U.Item: Copy + Print](?@, u: !U)   # `Show` asks no `Copy`
+    x = (!u).take() ?? return
+    y = x                    # a copy, as `Copy` allows
+    print(x, y)
+
+sub run[S: Show, U: Source](s: ?S, u: !U)
+  s.show(!u)
+
+sub main()
+  t = Texts()
+  w = Twice()
+  run(?w, !t)                # `w.show(!t)` is rejected
+```
+
+`y = x` copies a `String` as if it were plain data, and both are dropped: the
+text is freed twice.
+
 ## Which releases
 
 | Form | Accepted by |
@@ -306,27 +433,39 @@ argument or self, where the call keeps no view of it and gives none back.
 | 5. A method of a generic enum | 0.3.0 through 0.7.8 |
 | 6. C data without `raw` | 0.3.0 through 0.7.8 |
 | 6. A view of C data that leaves its `raw` block | 0.3.0 and 0.7.8, the two releases tested; assume that every release between them does too |
+| 7. A method of an addition, called through an API object: a frozen value that holds a view | [RECHECK: tags] 0.3.0 through 0.7.8 |
+| 7. The same: values made from bytes | [RECHECK: tags] 0.3.0 through 0.7.8 |
+| 7. An API's default that makes values from bytes, called in any way | [RECHECK: tags] 0.3.0 through 0.7.8 |
+| 8. A method that asks more of an associated type than its API | [RECHECK: tags] 0.3.0 through 0.7.8 |
 
 Some of the programs did not compile on an early release for another reason,
 such as a method it did not have yet. Those were written again in that
 release's spelling before we counted it.
 
-- **What happens:** the code reads memory that was freed. With the sanitizer
-  on, a read of freed memory stops the program.
+- **What happens:** in parts 1 to 5, and in the first program of part 7, the
+  code reads memory that was freed. With the sanitizer on, that stops the
+  program, and so does the second free in part 8.
 - **Where the sanitizer does not help:** where the memory is not freed, or is
   not read on that run, it reports nothing. Of 162 generated programs that are
   regressions of parts 1 and 4, 0.7.8 accepts all, and 116 stopped at a read of
-  freed memory when run. The sanitizer does not report a change to C's data.
+  freed memory when run. The sanitizer does not report a change to C's data. A
+  release build does not report a write outside a `Table` (part 7).
 
 ## Not affected
 
 - A generic body used only at types that hold no view: numbers, a `String`, a
-  `List[String]`, or an object of such fields.
+  `List[String]`, or an object of such fields, as far as parts 1 to 5 go.
 - A program that spells its calls as `!c.set(?s)`, declares no field of an
-  associated type, and stores no view in a closure, outside generic code.
+  associated type, and stores no view in a closure, outside generic code, as
+  far as parts 1 to 5 go.
 - A method of an object, or of an enum with no type parameter, as far as part 5
   goes.
-- A program with no `extern name: T`. An `extern` function was always checked.
+- A program with no `extern name: T`, as far as part 6 goes. An `extern`
+  function was always checked.
+- A program that adds no API to a generic type (`add List[T]: Gives`) and
+  declares no API with a default, as far as part 7 goes.
+- A program in which no method bounds an associated type (`U.Item: Copy`), as
+  far as part 8 goes.
 
 std, the examples, bench, and Trig needed no change for 0.7.9. That does not
 show that they were safe before, only that 0.7.9 accepts them as they are.
@@ -348,11 +487,19 @@ show that they were safe before, only that 0.7.9 accepts them as they are.
 5. Look for an enum with a type parameter, `enum E[X]`, and in its methods for
    a view that is stored or returned.
 6. Look for `extern` with a `:` after the name.
+7. Look for `add` of an API to a type with a parameter, `add List[T]: Gives`,
+   and for an API whose method has a body. In those bodies, look for
+   `extend_from_bytes` and `*Frozen(`, also in the generic functions they call.
+   Then look at each type that provides the API: can it hold a view, a `Slot`,
+   or an enum?
+8. Look for a method with a bound on an associated type, `U.Item: Copy`, and
+   compare it with the method that its API declares.
 
 ## What to do
 
-Upgrade to 0.7.9. The compiler then rejects every program shown here. For a generic body,
-the error names the type argument and the line in the body.
+Upgrade to 0.7.9. The compiler then rejects every program shown here
+[RECHECK: B, parts 7 and 8]. For a generic body, the error names the type
+argument and the line in the body.
 
 Until then:
 
@@ -360,9 +507,9 @@ Until then:
   `fun go(x: S) -> S`, with `h.a` as its last line, and the second with
   `it: ?String`. They reject the generic closure of part 4 so too, also in
   deferred code.
-- **For a `Table` or a `*Frozen` value in a generic body,** name the type in the function that calls
-  through the API, `sub go(w: ?B[K])` in part 2. Affected compilers then refuse
-  both programs.
+- **For a `Table` or a `*Frozen` value in a generic body,** name the type in the
+  function that calls through the API, `sub go(w: ?B[K])` in part 2. Affected
+  compilers then refuse both programs.
 - **Let the type own its text.** Then there is no view to lose:
 
 ```
@@ -406,11 +553,25 @@ fun next_index() -> I32
     optind
 ```
 
+- **State what the body of an addition needs, as a bound:** in part 7,
+  `add List[T: Show + Syncs + Owned]` for the first program, since an `Owned`
+  type holds no view, and `add List[T: Num]` for the second. Affected compilers
+  then refuse both programs, and still accept the types that fit. Or call the
+  method on the value itself, `!xs.give()`, which they check too.
+- **Write a default that calls `extend_from_bytes` in the object itself,** not in
+  the API. Affected compilers do check it there.
+- **Give a method the bounds that its API declares, and no more.** If the body
+  of `show` in part 8 needs `U.Item: Copy + Print`, write that in the API, in
+  each method that meets it, and in each generic function that calls it, such as
+  `run`. If it does not, leave it out. Affected compilers refuse the program both
+  ways, and accept a safe one.
+
 ## How it was found
 
 By checking each generic body against the same body with its types written out,
-and by reading how the compiler checks a call. 0.7.9 refuses every program
-above, and all 3,170 unsafe programs of a set of 3,748, most of them generated.
+and by reading how the compiler checks a call. Parts 7 and 8 came last, from
+asking of each rule in which ways of reaching a body the compiler asks it. 0.7.9 refuses every program
+above [RECHECK: B], and all 3,170 unsafe programs of a set of 3,748, most of them generated.
 That is evidence for those programs, and no proof that no other is accepted.
 
 The rule 0.7.9 uses for generic bodies is proved in Lean, for a small model of

@@ -20,13 +20,14 @@ the `rig` to check with).
 
 ## v0.7.9 (2026-12-23)
 
-> **Safety release.** 0.7.9 closes six kinds of memory-safety hole. In five,
-> a value could keep a view of memory that is no longer valid: in a generic
-> body, in a field of an associated type, through a call by a type, a handle,
-> an API, an operator, or `Iter`, in a closure, and in a method of a generic
-> enum. In the sixth, code with no
-> `raw` could change C's data. Most are in every release, 0.3.0 through 0.7.8.
-> Five parts are regressions of ours, since 0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8
+> **Safety release.** 0.7.9 closes memory-safety holes. A value could keep a
+> view of memory that is no longer valid: in a generic body, in a field of an
+> associated type, through a call by a type, a handle, an API, an operator, or
+> `Iter`, in a closure, and in a method of a generic enum. Code with no `raw`
+> could change C's data. A generic body could be used at a type it cannot work
+> with, and then, in a release build, write outside a `Table` with no message.
+> Most are in every release, 0.3.0 through 0.7.8. Five parts are regressions of
+> ours, since 0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8
 > ([advisory](docs/advisories/2026-12-23-generic-and-called.md)).
 
 The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
@@ -38,15 +39,18 @@ The summary is in [docs/releases/v0.7.9.md](docs/releases/v0.7.9.md).
 - **A built-in type's rule is asked at every instance.** What `Table`, `*Frozen`, `Cell`, `Signal`, `Chan`, `Map`, and `Set` ask of the type they hold, and what a task may be given, was not always asked: not where that type is an associated type (`M.Item`), not where an API's default makes the value, and not in a body reached from another generic body through a method of an API (a call through a bound, `Run.run(?w)`, a default, an item of a `Set` or a key of a `Map` or `HashMap`, which are hashed, or `for`, directly or further down). So a `Table` or a `*Frozen` value could keep a view of freed memory. We know of no unsafe effect of the missed rule for tasks alone. 0.3.0 through 0.7.8 accept programs of the last two kinds, a default's and a body reached so; for the hashed items it is a regression, 0.7.1 (a513a11d0) through 0.7.8. A default that no code calls is checked as well, so a type that cannot meet it is refused where another default is called: make the uncalled one a generic function.
 - **C data needs a `raw` block.** `extern name: T` declares a C variable, and code with no `raw` could read it, write it, and view it: `n += 1` through a `!name` changed C's memory, which only `raw` code may do. Any use of the name outside `raw` is now rejected, as a call to a C function always was. Every release so far accepted it. Put the statement in a `raw` block, or read the value in a function whose body is one ([MIGRATING-0.7](docs/MIGRATING-0.7.md)). Nothing in std, the docs, examples, bench, or Trig declares C data.
 - **A view of C data does not leave its call.** A function could return `!name` from a `raw` block, or keep `?name` in a value, a `List`, or a closure, and code with no `raw` then read or changed C's memory through it. A view of C data is now only a call's argument or self, inside `raw`, where the call keeps no view of it and gives none back; anything else is rejected, and so is giving one to a task. Copy the value and use the copy. 0.3.0 and 0.7.8 accept such a view.
-
 - **A call is checked the same however it is written.** `Cell[?String].set(!c, ?s)` and `Signal[T].set` stored a view that `!c.set(?s)` is refused for, and `Map[K, V].update`, `HashMap[K, V].update`, and `G[S].go(x)` of any generic type were not asked what the method's body needs of the type's arguments. Nor was a call through a handle or through an API, a type's own `print`, `==`, hash, or order, a type's own `next` run through `Iter`, or a method with type parameters of its own. All of them now are. 0.3.0 through 0.7.8 accepted each ([MIGRATING-0.7](docs/MIGRATING-0.7.md)).
 - **A method of a generic enum is checked against its signature.** In an `enum E[X]`, a method could store a view with no `keeps`, or return one that its `from` does not name, and was not asked anything at an instance whose type holds a view. A method of an object or of an enum with no type parameter always was. 0.3.0 through 0.7.8.
 - **A closure stores no view of a captured value in that value.** `f = |!p| !p.slot.put(?p.text)` was accepted, where `!p.slot.put(?p.text)` was refused. A regression: 0.7.0 (e3b2f1913) through 0.7.8.
 - **A closure in a generic body stores no view the body does not track.** With `h` a `T`, `f = |!h, ?s| !h.keep(?s)` let `h` outlive `s`. A regression: 0.7.0 and 0.7.1 refuse it, and 0.7.2 (548470abf) through 0.7.8 accept it. 0.3.0 through 0.6.0 accept it too, but not where the `T` is a field of a holder. In deferred code only 0.7.8 accepts it, since its own fix for deferred code (0efcc4937).
 - **A value in a hash table whose `drop` body reads a view keeps that view, in a generic body too.** A regression: 0.7.5 (ed968b66a) through 0.7.8 let what it views go before the `Map` or `HashMap`.
 
+- **What a generic body needs of its type is asked in every way to reach it.** A method of an addition, `add List[T]: Gives`, was not asked what its body needs of `T` in a call through an API object, and an API's default was not asked some of it, for its `Self` or an associated type, in any call. So a frozen value could keep a view of freed memory, and `extend_from_bytes` could make a `Slot[n]` that is not below `n`, or an enum with a tag it does not declare; in a release build, a store at such a slot changed another value, with no message. [RECHECK: tags] 0.3.0 through 0.7.8.
+- **A method has the bounds of its API on an associated type too.** For the API's `sub show[U: Source](?@, u: !U)`, a method could declare `[U: Source, U.Item: Copy]`, and a call through the API then copied an item that cannot be copied: a `String` was freed twice. The bounds must now be the same, in any order; more or fewer is an error ([MIGRATING-0.7](docs/MIGRATING-0.7.md#a-method-has-its-apis-bounds-on-an-associated-type-079)). [RECHECK: tags] 0.3.0 through 0.7.8.
+
 ### Fixed
 
+- A method of an addition may be called where another method of that addition cannot work at the type: `a.ok()` of an `add List[T]: Gives` was refused for what `bad` needs of its `T`. [RECHECK: B, C's fix]
 - A method that calls itself back through a generic function's bound builds, unless both are marked `inline`. 0.7.8 stopped with Zig's "inline call is recursive". The same recursion through an `Iter` bound still does not build.
 - `Cell.get(?c)`, the method called through its type, is accepted. Its `?c` was taken for a view stored in the Cell.
 - `+h` of a `Hold[M]` whose `Item` owns and can be cloned is accepted, and so is one in a `Cell`, as for the type written out.

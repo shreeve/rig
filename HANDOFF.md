@@ -40,7 +40,9 @@ previous agents' private notes: what was decided is in this repository.
 - **0.7.9 holds** ([CHANGELOG](CHANGELOG.md)) memory-safety fixes only: a
   generic body is checked again at each instance whose types matter to it,
   a call is checked the same however it is written, a closure stores no
-  view of what it captures in it, and C data needs `raw`
+  view of what it captures in it, C data needs `raw`, what a generic body
+  needs of its type is asked in every way to reach it, and a method has its
+  API's bounds on an associated type
   ([advisory](docs/advisories/2026-12-23-generic-and-called.md)). Most of the
   holes are in every release from 0.3.0 on; five parts are regressions of
   0.7.0, 0.7.1, 0.7.2, 0.7.5, and 0.7.8.

@@ -34,8 +34,8 @@ change, so that a program migrates once for each:
   [deferred code and moved values](advisories/2026-12-22-deferred-and-moved.md)); `?if`/`?match`/`?loop` and `+if`/`+match`/`+loop`; clearer
   error messages; a generic that names a `Signal[T]` states `T: Copy`;
   and debt item 1 ([release notes](releases/v0.7.8.md)).
-- **0.7.9, safety only: done** (owner, 2026-12-22). Six kinds of
-  memory-safety hole closed, in generic code, calls, closures, and C data
+- **0.7.9, safety only: done** (owner, 2026-12-22). The
+  memory-safety holes found in generic code, calls, closures, and C data closed
   ([advisory](advisories/2026-12-23-generic-and-called.md),
   [release notes](releases/v0.7.9.md)).
 - **0.7.10, the last of the language work** (owner, 2026-12-22: all of
