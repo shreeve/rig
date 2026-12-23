@@ -1,0 +1,7125 @@
+# ownership: a name that is older than what it views. Its drop reads the
+# younger name, which lives as long only when it has nothing to drop, and
+# is declared in the same block (CORE §3): eleven ways out of a scope, by
+# six holders, each with a younger name with nothing to drop (`ok`), one
+# that drops or ends before the holder (`own`), and one in a shorter
+# block, or changed (`blk`).
+
+test "older holder, early obj ok", '''
+  drop reads 7
+  7031
+  late
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    h.v = ?x
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early obj blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      h.v = ?x
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, early list ok", '''
+  drop reads 7
+  7031
+  late
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early list blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    if k > 0
+      x = mkP()
+      !h.push(HP(v: ?x))
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, early closure ok", '''
+  drop reads 7
+  7031
+  late
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early closure blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, early task ok", '''
+  7031
+  late
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    h = wS(?x)&
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early task blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    if k > 0
+      x = mkP()
+      h = wP(?x)&
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, early generic ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  late
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early generic blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h.v = HP(v: ?x)
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, early enum ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  late
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return if k > 0
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, early enum blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      return
+    print("late")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch obj ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h.v = ?x
+    else
+      h.v = ?y
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h.v = ?x
+    else
+      h.v = ?y
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch obj blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      h.v = ?x
+    else
+      y = mkP()
+      h.v = ?y
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch list ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    y = mkP()
+    if k > 0
+      !h.push(HP(v: ?x))
+    else
+      !h.push(HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    y = mkS()
+    if k > 0
+      !h.push(HS(v: ?x))
+    else
+      !h.push(HS(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch list blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    if k > 0
+      x = mkP()
+      !h.push(HP(v: ?x))
+    else
+      y = mkP()
+      !h.push(HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch closure ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    if k > 0
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    if k > 0
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch closure blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    if k > 0
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    else
+      y = mkP()
+      k_y = |!h, ?y|
+        h.v = y
+      k_y()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch task ok", '''
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h = wP(?x)&
+    else
+      h = wP(?y)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h = wS(?x)&
+    else
+      h = wS(?y)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch task blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    if k > 0
+      x = mkP()
+      h = wP(?x)&
+    else
+      y = mkP()
+      h = wP(?y)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch generic ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h.v = HP(v: ?x)
+    else
+      h.v = HP(v: ?y)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h.v = HS(v: ?x)
+    else
+      h.v = HS(v: ?y)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch generic blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h.v = HP(v: ?x)
+    else
+      y = mkP()
+      h.v = HP(v: ?y)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, branch enum ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    if k > 0
+      h = EP.one(h: HP(v: ?x))
+    else
+      h = EP.one(h: HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    if k > 0
+      h = ES.one(h: HS(v: ?x))
+    else
+      h = ES.one(h: HS(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, branch enum blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use", "`y` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    if k > 0
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    else
+      y = mkP()
+      h = EP.one(h: HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin obj ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      x = mkP()
+      h.v = ?x
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = HS(v: ?f0)
+      x = mkS()
+      h.v = ?x
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin obj blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      if i > 0
+        x = mkP()
+        h.v = ?x
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin list ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    for i in 0..3
+      h: List[HP] = List()
+      x = mkP()
+      !h.push(HP(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    for i in 0..3
+      h: List[HS] = List()
+      x = mkS()
+      !h.push(HS(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin list blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    for i in 0..3
+      h: List[HP] = List()
+      if i > 0
+        x = mkP()
+        !h.push(HP(v: ?x))
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin closure ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = HS(v: ?f0)
+      x = mkS()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin closure blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = HP(v: ?f0)
+      if i > 0
+        x = mkP()
+        k_x = |!h, ?x|
+          h.v = x
+        k_x()
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin task ok", '''
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = wP(?f0)&
+      x = mkP()
+      h = wP(?x)&
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = wS(?f0)&
+      x = mkS()
+      h = wS(?x)&
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin task blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = wP(?f0)&
+      if i > 0
+        x = mkP()
+        h = wP(?x)&
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin generic ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = Bx[HP](v: HP(v: ?f0))
+      x = mkP()
+      h.v = HP(v: ?x)
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = Bx[HS](v: HS(v: ?f0))
+      x = mkS()
+      h.v = HS(v: ?x)
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin generic blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = Bx[HP](v: HP(v: ?f0))
+      if i > 0
+        x = mkP()
+        h.v = HP(v: ?x)
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopin enum ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?f0))
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    for i in 0..3
+      h = ES.one(h: HS(v: ?f0))
+      x = mkS()
+      h = ES.one(h: HS(v: ?x))
+      continue if i == 0
+      break if i == 1
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopin enum blk", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?f0))
+      if i > 0
+        x = mkP()
+        h = EP.one(h: HP(v: ?x))
+        continue
+      print("late", i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout obj ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    for i in 0..3
+      h.v = ?x
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    for i in 0..3
+      h.v = ?x
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout obj blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    for i in 0..3
+      x = mkP()
+      h.v = ?x
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout list ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    for i in 0..3
+      !h.push(HP(v: ?x))
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    for i in 0..3
+      !h.push(HS(v: ?x))
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout list blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    for i in 0..3
+      x = mkP()
+      !h.push(HP(v: ?x))
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout closure ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    for i in 0..3
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    for i in 0..3
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout closure blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    for i in 0..3
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout task ok", '''
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    for i in 0..3
+      h = wP(?x)&
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    for i in 0..3
+      h = wS(?x)&
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout task blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    for i in 0..3
+      x = mkP()
+      h = wP(?x)&
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout generic ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    for i in 0..3
+      h.v = HP(v: ?x)
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    for i in 0..3
+      h.v = HS(v: ?x)
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout generic blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    for i in 0..3
+      x = mkP()
+      h.v = HP(v: ?x)
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, loopout enum ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    for i in 0..3
+      h = EP.one(h: HP(v: ?x))
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    for i in 0..3
+      h = ES.one(h: HS(v: ?x))
+      break if i == 1
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, loopout enum blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    for i in 0..3
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+      print(i)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign obj ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    h.v = ?x
+    h.v = ?y
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    h.v = ?x
+    h.v = ?y
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign obj blk", "cannot reassign `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign list ok", '''
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    y = mkP()
+    !h.push(HP(v: ?x))
+    !h.push(HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    y = mkS()
+    !h.push(HS(v: ?x))
+    !h.push(HS(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign list blk", "cannot reassign `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign closure ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    y = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    k_y = |!h, ?y|
+      h.v = y
+    k_y()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    y = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    k_y = |!h, ?y|
+      h.v = y
+    k_y()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign closure blk", "cannot reassign `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign task ok", '''
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    y = mkP()
+    h = wP(?x)&
+    h = wP(?y)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign task own", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    y = mkS()
+    h = wS(?x)&
+    h = wS(?y)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign task blk", "cannot reassign `x` while a read view of it is still in use"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign generic ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    h.v = HP(v: ?x)
+    h.v = HP(v: ?y)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    h.v = HS(v: ?x)
+    h.v = HS(v: ?y)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign generic blk", "cannot reassign `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, reassign enum ok", '''
+  drop reads 7
+  drop reads 7
+  drop reads 7
+  7031
+  drop reads 7
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    y = mkP()
+    h = EP.one(h: HP(v: ?x))
+    h = EP.one(h: HP(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign enum own", "`y` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    y = mkS()
+    h = ES.one(h: HS(v: ?x))
+    h = ES.one(h: HS(v: ?y))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, reassign enum blk", "cannot reassign `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    x = P(n: 8, m: 8)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy obj ok", '''
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy obj own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    h.v = ?x
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy obj blk", "cannot move `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy list ok", '''
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy list own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy list blk", "cannot move `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy closure ok", '''
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  after 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy closure own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy closure blk", "cannot move `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy task ok", '''
+  after 7
+  7031
+  after 7
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy task own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    h = wS(?x)&
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy task blk", "cannot move `x` while a read view of it is still in use"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    h = wP(?x)&
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy generic ok", '''
+  drop reads 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  drop reads 7
+  after 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy generic own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy generic blk", "cannot move `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, destroy enum ok", '''
+  drop reads 7
+  drop reads 7
+  after 7
+  7031
+  drop reads 7
+  drop reads 7
+  after 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    <h
+    print("after", x.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy enum own", "cannot drop `x` while a read view of it is still in use", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    <x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, destroy enum blk", "cannot move `x` while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    z = <x
+    print(z.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defread obj ok", '''
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    defer
+      print("read", h.v.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread obj own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    defer
+      print("read", h.v)
+    x = mkS()
+    h.v = ?x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread obj blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      print("read", h.v.n)
+    x = mkP()
+    h.v = ?x
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defread list ok", '''
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    defer
+      for e in ?h
+        print("read", e.v.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread list own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    defer
+      for e in ?h
+        print("read", e.v)
+    x = mkS()
+    !h.push(HS(v: ?x))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread list blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    defer
+      for e in ?h
+        print("read", e.v.n)
+    x = mkP()
+    !h.push(HP(v: ?x))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defread closure ok", '''
+  read 7
+  drop reads 7
+  7031
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    defer
+      print("read", h.v.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread closure own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    defer
+      print("read", h.v)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread closure blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      print("read", h.v.n)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread task own", "a `defer` body cannot move or drop `h`; it runs when the scope exits", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    defer
+      print("read", >h)
+    x = mkS()
+    h = wS(?x)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread task blk", "a `defer` body cannot move or drop `h`; it runs when the scope exits", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    defer
+      print("read", >h)
+    x = mkP()
+    h = wP(?x)&
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defread generic ok", '''
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  drop reads 7
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    defer
+      print("read", h.v.v.n)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread generic own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    defer
+      print("read", h.v.v)
+    x = mkS()
+    h.v = HS(v: ?x)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread generic blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    defer
+      print("read", h.v.v.n)
+    x = mkP()
+    h.v = HP(v: ?x)
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defread enum ok", '''
+  drop reads 7
+  read 7
+  drop reads 7
+  7031
+  drop reads 7
+  read 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    defer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread enum own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "deferred code reads `x` through `g`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    defer
+      match ?h
+        .one(g) => print("read", g.v)
+        .none_ => print("none")
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defread enum blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "deferred code reads `x` through `g`, but `x` is declared after the `defer`: declare `x` before it"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    defer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput obj ok", '''
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    defer
+      h.v = ?x
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    defer
+      h.v = ?x
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput obj blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      x = mkP()
+      h.v = ?x
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput list ok", '''
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    x = mkP()
+    defer
+      !h.push(HP(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HS] = List()
+    x = mkS()
+    defer
+      !h.push(HS(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput list blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    h: List[HP] = List()
+    defer
+      x = mkP()
+      !h.push(HP(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput closure ok", '''
+  body
+  drop reads 7
+  7031
+  body
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    defer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    defer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput closure blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = HP(v: ?f0)
+    defer
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput task ok", '''
+  body
+  7031
+  body
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    defer
+      h = wP(?x)&
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    defer
+      h = wS(?x)&
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput task blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = wP(?f0)&
+    defer
+      x = mkP()
+      h = wP(?x)&
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput generic ok", '''
+  body
+  drop reads 7
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    defer
+      h.v = HP(v: ?x)
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    defer
+      h.v = HS(v: ?x)
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput generic blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    defer
+      x = mkP()
+      h.v = HP(v: ?x)
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, defput enum ok", '''
+  body
+  drop reads 7
+  drop reads 7
+  7031
+  body
+  drop reads 7
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    defer
+      h = EP.one(h: HP(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    defer
+      h = ES.one(h: HS(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+fail "older holder, defput enum blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    defer
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    print("body")
+
+  sub main()
+    go(1)
+    print(deep(5, 1, 2))
+    go(0)
+
+test "older holder, errread obj ok", '''
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    h.v = ?x
+    errdefer
+      print("read", h.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread obj own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    errdefer
+      print("read", h.v)
+    x = mkS()
+    h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread obj blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      print("read", h.v.n)
+    x = mkP()
+    h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errread list ok", '''
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    errdefer
+      for e in ?h
+        print("read", e.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread list own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HS] = List()
+    errdefer
+      for e in ?h
+        print("read", e.v)
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread list blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HP] = List()
+    errdefer
+      for e in ?h
+        print("read", e.v.n)
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errread closure ok", '''
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    errdefer
+      print("read", h.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread closure own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    errdefer
+      print("read", h.v)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread closure blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      print("read", h.v.n)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread task own", "a `defer` body cannot move or drop `h`; it runs when the scope exits", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  error E
+    bad
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = wS(?f0)&
+    errdefer
+      print("read", >h)
+    x = mkS()
+    h = wS(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread task blk", "a `defer` body cannot move or drop `h`; it runs when the scope exits", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    errdefer
+      print("read", >h)
+    x = mkP()
+    h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errread generic ok", '''
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  drop reads 7
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    errdefer
+      print("read", h.v.v.n)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread generic own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    errdefer
+      print("read", h.v.v)
+    x = mkS()
+    h.v = HS(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread generic blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    errdefer
+      print("read", h.v.v.n)
+    x = mkP()
+    h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errread enum ok", '''
+  drop reads 7
+  read 7
+  drop reads 7
+  E.bad
+  7031
+  drop reads 7
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread enum own", "deferred code reads `x` through `h`, but `x` is declared after the `defer` and dropped before it runs", "deferred code reads `x` through `g`, but `x` is declared after the `defer` and dropped before it runs", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v)
+        .none_ => print("none")
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errread enum blk", "deferred code reads `x` through `h`, but `x` is declared after the `defer`: declare `x` before it", "deferred code reads `x` through `g`, but `x` is declared after the `defer`: declare `x` before it"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    errdefer
+      match ?h
+        .one(g) => print("read", g.v.n)
+        .none_ => print("none")
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput obj ok", '''
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    errdefer
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput obj own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    errdefer
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput obj blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      x = mkP()
+      h.v = ?x
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput list ok", '''
+  drop reads 7
+  E.bad
+  7031
+  late
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HP] = List()
+    x = mkP()
+    errdefer
+      !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput list own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HS] = List()
+    x = mkS()
+    errdefer
+      !h.push(HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput list blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    h: List[HP] = List()
+    errdefer
+      x = mkP()
+      !h.push(HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput closure ok", '''
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    x = mkP()
+    errdefer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput closure own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = HS(v: ?f0)
+    x = mkS()
+    errdefer
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput closure blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = HP(v: ?f0)
+    errdefer
+      x = mkP()
+      k_x = |!h, ?x|
+        h.v = x
+      k_x()
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput task ok", '''
+  E.bad
+  7031
+  late
+'''
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    x = mkP()
+    errdefer
+      h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput task own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  use std.time
+
+  error E
+    bad
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = wS(?f0)&
+    x = mkS()
+    errdefer
+      h = wS(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput task blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  use std.time
+
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = wP(?f0)&
+    errdefer
+      x = mkP()
+      h = wP(?x)&
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput generic ok", '''
+  drop reads 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    x = mkP()
+    errdefer
+      h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput generic own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = Bx[HS](v: HS(v: ?f0))
+    x = mkS()
+    errdefer
+      h.v = HS(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput generic blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = Bx[HP](v: HP(v: ?f0))
+    errdefer
+      x = mkP()
+      h.v = HP(v: ?x)
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, errput enum ok", '''
+  drop reads 7
+  drop reads 7
+  E.bad
+  7031
+  late
+  drop reads 7
+'''
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    x = mkP()
+    errdefer
+      h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput enum own", "`x` is dropped before `h`, whose `drop` body could still read it through this view"
+  error E
+    bad
+
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkS()
+    h = ES.one(h: HS(v: ?f0))
+    x = mkS()
+    errdefer
+      h = ES.one(h: HS(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+fail "older holder, errput enum blk", "`x` is dropped here, at the end of its scope, while a read view of it is still in use"
+  error E
+    bad
+
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  sub go(k: Int)!
+    f0 = mkP()
+    h = EP.one(h: HP(v: ?f0))
+    errdefer
+      x = mkP()
+      h = EP.one(h: HP(v: ?x))
+    return E.bad if k > 0
+    print("late")
+
+  sub main()
+    go(1) catch |e|
+      print(e)
+    print(deep(5, 1, 2))
+    go(0) catch |e|
+      print(e)
+
+test "older holder, escape obj ok", '''
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    h.v = p
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape obj own", "cannot return a view of `x`, which belongs to this function"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?String, p: ?String) -> HS
+    h = HS(v: f0)
+    x = mkS()
+    h.v = ?x
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape obj blk", "cannot return a view of `x`, which belongs to this function"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    x = mkP()
+    h.v = ?x
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+test "older holder, escape list ok", '''
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(p: ?P) -> List[HP]
+    h: List[HP] = List()
+    !h.push(HP(v: p))
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    _ = a.n
+    h = go(?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape list own", "cannot return a view of `x`, which belongs to this function"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(p: ?String) -> List[HS]
+    h: List[HS] = List()
+    x = mkS()
+    !h.push(HS(v: ?x))
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    _ = a.len
+    h = go(?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape list blk", "cannot return a view of `x`, which belongs to this function"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(p: ?P) -> List[HP]
+    h: List[HP] = List()
+    x = mkP()
+    !h.push(HP(v: ?x))
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    _ = a.n
+    h = go(?b)
+    print(deep(5, 1, 2))
+    <h
+
+test "older holder, escape closure ok", '''
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    k_p = |!h, ?p|
+      h.v = ?p
+    k_p()
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape closure own", "cannot return a view of `x`, which belongs to this function"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?String, p: ?String) -> HS
+    h = HS(v: f0)
+    x = mkS()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape closure blk", "cannot return a view of `x`, which belongs to this function"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> HP
+    h = HP(v: f0)
+    x = mkP()
+    k_x = |!h, ?x|
+      h.v = x
+    k_x()
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+test "older holder, escape task ok", '''
+  7031
+'''
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> Task[Int]
+    h = wP(f0)&
+    h = wP(p)&
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape task own", "cannot return a view of `x`, which belongs to this function"
+  use std.time
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun wS(p: ?String) -> Int
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.len
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?String, p: ?String) -> Task[Int]
+    h = wS(f0)&
+    x = mkS()
+    h = wS(?x)&
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape task blk", "cannot return a view of `x`, which belongs to this function"
+  use std.time
+
+  obj P
+    n: Int
+    m: Int
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun wP(p: ?P) -> Int
+    defer print("DEAD") if p.n != 7 or p.m != 3
+    time.sleep(ms: 1) catch |_|
+      return 0
+    p.n
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> Task[Int]
+    h = wP(f0)&
+    x = mkP()
+    h = wP(?x)&
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+test "older holder, escape generic ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> Bx[HP]
+    h = Bx[HP](v: HP(v: f0))
+    h.v = HP(v: p)
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape generic own", "cannot return a view of `x`, which belongs to this function"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  obj Bx[T]
+    v: T
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?String, p: ?String) -> Bx[HS]
+    h = Bx[HS](v: HS(v: f0))
+    x = mkS()
+    h.v = HS(v: ?x)
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape generic blk", "cannot return a view of `x`, which belongs to this function"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  obj Bx[T]
+    v: T
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> Bx[HP]
+    h = Bx[HP](v: HP(v: f0))
+    x = mkP()
+    h.v = HP(v: ?x)
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+test "older holder, escape enum ok", '''
+  drop reads 7
+  7031
+  drop reads 7
+'''
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> EP
+    h = EP.one(h: HP(v: f0))
+    h = EP.one(h: HP(v: p))
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape enum own", "cannot return a view of `x`, which belongs to this function"
+  obj HS
+    v: ?String
+
+    drop(!@)
+      print("drop reads", @v)
+
+  enum ES
+    none_
+    one(h: HS)
+
+  fun mkS() -> String
+    String("a text long enough for the heap, ", 7)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?String, p: ?String) -> ES
+    h = ES.one(h: HS(v: f0))
+    x = mkS()
+    h = ES.one(h: HS(v: ?x))
+    return <h
+
+  sub main()
+    a = mkS()
+    b = mkS()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
+
+fail "older holder, escape enum blk", "cannot return a view of `x`, which belongs to this function"
+  obj P
+    n: Int
+    m: Int
+
+  obj HP
+    v: ?P
+
+    drop(!@)
+      print("drop reads", @v.n)
+      panic("DEAD") if @v.n != 7 or @v.m != 3
+
+  enum EP
+    none_
+    one(h: HP)
+
+  fun mkP() -> P
+    P(n: 7, m: 3)
+
+  fun deep(n: Int, a: Int, b: Int) -> Int
+    xs = [n + 1000, a + 2000, b + 3000, 5, 6, 7, 8, 9, 10, 11, 12]
+    return xs[0] + xs[n % 11] if n <= 0
+    xs[n % 11] + deep(n - 1, a + 1, b + 2)
+
+  fun go(f0: ?P, p: ?P) -> EP
+    h = EP.one(h: HP(v: f0))
+    x = mkP()
+    h = EP.one(h: HP(v: ?x))
+    return <h
+
+  sub main()
+    a = mkP()
+    b = mkP()
+    h = go(?a, ?b)
+    print(deep(5, 1, 2))
+    <h
