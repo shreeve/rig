@@ -22,7 +22,6 @@
 # too, trig.git beside rig.git, with that commit as the branch
 # private-pin-SHA9 and as PR 0, which GitHub never has. Push the same commit
 # as the pin PR once the release is out: it is what the gates ran.
-# A PR's number works too, where Trig may name SHA already.
 #
 # `start` refuses when a Rig or Trig suite or gate driver is live or waiting
 # on a host, when a release holds one, or when a host does not answer.
@@ -143,7 +142,9 @@ start() {
     shift 2
   done
   [ -n "$BASE" ] || die "give the last release, --base vX.Y.Z (the projection gates compare with it)"
-  [ -n "$private" ] || [ ${#PIN} -lt 40 ] || die "--pin takes a commit with --private alone: give the PR" # before GitHub is asked for SHA
+  # Before GitHub is asked for anything: a private pin never goes to it, shortened or without --private either.
+  if [ -n "$private" ]; then [[ -z $PIN || $PIN =~ ^[0-9a-f]{40}$ ]] || die "with --private, --pin is a whole commit of $trig"
+  else [[ -z $PIN || $PIN =~ ^[0-9]{1,9}$ ]] || die "--pin is the number of Trig's PR (a commit goes with --private)"; fi
   if [ -n "$private" ]; then
     git -C "$here" cat-file -e "$SHA^{commit}" 2>/dev/null || die "$SHA is not in this clone"
   else
@@ -151,7 +152,7 @@ start() {
   fi
   BASE_SHA=$(gh api "repos/shreeve/rig/commits/$BASE" -q .sha 2>/dev/null) || die "no $BASE on GitHub"
   TRIG_SHA=$(gh api "repos/shreeve/trig/commits/${TRIG_SHA:-main}" -q .sha) || die "cannot read Trig's commit"
-  if [[ $PIN =~ ^[0-9a-f]{40}$ ]]; then
+  if [ -n "$PIN" ] && [ -n "$private" ]; then
     PIN_SHA=$PIN PIN=0 PIN_BRANCH=private-pin-${SHA:0:9} copies="rig trig"
     pin=$(git -C "$trig" show "$PIN_SHA:tools/rig-pin" 2>/dev/null | tr -d '[:space:]')
     [ "$pin" = "$SHA" ] || die "$PIN_SHA in $trig pins ${pin:-nothing}, not $SHA"

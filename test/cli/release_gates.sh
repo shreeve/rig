@@ -233,8 +233,12 @@ for r in "refs/remotes/pr/$PIN" "origin/$PIN_BRANCH"; do [ "$(git -C "$d/t" rev-
 [ "$(git -C "$d/t" ls-remote origin "refs/pull/$PIN/head" | cut -f1)" = "$PIN_SHA" ] && git -C "$d/b" fetch -q https://github.com/shreeve/trig.git "$PIN_SHA" || exit 1
 echo "pinned $(git -C "$d/t" show "$PIN_SHA:tools/rig-pin")"
 S
-out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 --pin $PINC --afresh); expect_rc $? 2 "a pin commit without --private: $out"
-expect_has "$out" "with --private alone" "a pin commit without --private"
+cp gh.log gh.before
+for odd in "--pin $PINC" "--pin ${PINC:0:9}" "--private --pin ${PINC:0:9}" "--private --pin 5"; do
+    out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 $odd --afresh); expect_rc $? 2 "$odd: $out"
+    expect_has "$out" "--pin is" "$odd"
+done
+cmp gh.log gh.before || fail "a refused pin was asked of GitHub: $(cat gh.log)"
 out=$(TRIG_CLONE=$T/trigc prg start $SHA rel --base v0.0.1 --private --pin "$(git -C trigc rev-parse HEAD~)" --afresh); expect_rc $? 2 "a pin commit of another Rig: $out"
 expect_has "$out" "pins $BASE_PIN, not $SHA" "a pin commit of another Rig"
 for i in $(seq 50); do [ -e "$B/LOCK" ] || [ -e "$P/LOCK" ] || break; sleep 0.2; done
