@@ -430,6 +430,10 @@ pub const Facts = struct {
     pub fn askedParams(f: Facts, root: Sexp) ?[]const SymbolId {
         return f.c().askedParams(root);
     }
+    /// Whether the ownership checker walked the body `root` declares.
+    pub fn walkedBody(f: Facts, root: Sexp) bool {
+        return f.c().walkedBody(root);
+    }
     /// The instances the module asked of such bodies.
     pub fn askedBodies(f: Facts) *const @FieldType(SemContext, "asked_bodies") {
         return &f.c().asked_bodies;

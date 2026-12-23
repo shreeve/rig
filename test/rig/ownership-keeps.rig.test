@@ -1326,3 +1326,209 @@ fail "keeps a Map's and a Set's views past their keys", "cannot drop `s` while a
     print(v)
 
   print(1)
+
+fail "every kind of body is checked against its signature", "19:3: `f` stores a view of `v` in `k`", "26:5: `m` stores a view of `v` in `k`", "32:5: `m` stores a view of `v` in `k`", "40:5: `m` stores a view of `v` in `k`", "47:5: `m` stores a view of `v` in `k`", "53:5: `m` stores a view of `v` in `k`", "59:5: `m` stores a view of `v` in `k`", "63:5: `m` stores a view of `v` in `k`", "67:3: `out` stores a view of `v` in `k`", "69:3: `out` stores a view of `v` in `k`", "78:5: cannot reassign `s` while a read view of it is still in use", "85:3: cannot reassign `s` while a read view of it is still in use", "93:3: cannot reassign `s` while a read view of it is still in use"
+  # Each kind of declaration that holds a body (`rig.declClass`), with one
+  # unsafe store. A generic enum's methods once went unchecked: the walk
+  # took a kind of declaration it did not know for a constant.
+
+  obj K
+    v: ?String = ""
+
+    sub keep(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  fun mks() -> String
+    String("a text long enough for the heap, ", 1)
+
+  # A function.
+  sub f(k: !K, v: ?String)
+    !k.keep(v)
+
+  # A method, and a generic object's.
+  obj O
+    n: Int
+
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  obj G[X]
+    x: X
+
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  # An enum's, and a generic enum's.
+  enum E
+    a
+    b
+
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  enum H[X]
+    has(x: X)
+    no
+
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  # An API's default, and an addition's, to a type and to a generic one.
+  api A
+    fun n(?@) -> Int
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  api B
+    sub m(?@, k: !K, v: ?String)
+  add Int: B
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  add List[X]: B
+    sub m(?@, k: !K, v: ?String)
+      !k.keep(v)
+
+  # Methods written outside their types.
+  sub O.out(?@, k: !K, v: ?String)
+    !k.keep(v)
+  sub H[X].out(?@, k: !K, v: ?String)
+    !k.keep(v)
+
+  # A `drop` body, a test, and a closure.
+  obj D
+    n: Int
+    drop(!@)
+      s = mks()
+      k = K()
+      !k.keep(?s)
+      s = mks()
+      print(k.v)
+
+  test "t"
+    s = mks()
+    k = K()
+    !k.keep(?s)
+    s = mks()
+    print(k.v)
+
+  sub main()
+    s = mks()
+    k = K()
+    g = |!k, ?s| !k.keep(?s)
+    g()
+    s = mks()
+    print(k.v)
+
+fail "a generic enum's method is checked at each instance", "35:9: `E[K]` breaks a rule in the generic body, where `X = K` can hold a view: `t` is dropped before `l`, whose `drop` body could still read it through this view"
+  api Kp
+    sub keep(!@, v: ?String) keeps v
+
+  obj K: Kp
+    v: ?String
+
+    sub keep(!@, v: ?String) keeps v
+      @v = v
+
+    drop(!@)
+      print("drop", @v)
+
+  obj Pair[X: Kp]
+    a: X
+    v: ?String
+
+    sub shift(!@)
+      !@a.keep(@v)
+
+  enum E[X: Kp]
+    has(x: X)
+    no
+
+    sub m(?@, x: X)
+      s = String("a text long enough for the heap, ", 1)
+      q = Pair(a: <x, v: ?s)
+      !q.shift()
+      l: List[X] = List()
+      t = String("a text long enough for the heap, ", 2)
+      r = Pair(a: <q.a, v: ?t)
+      !r.shift()
+      !l.push(<r.a)
+
+  sub main()
+    e = E.has(K(v: "a"))
+    e.m(K(v: "b"))
+
+fail "an enum's method returns only what its `from` names, a generic enum's too", "9:5: `m` returns a view of `v`, but its signature says it views only `@`", "16:5: `m` returns a view of `v`, but its signature says it views only `@`"
+  fun mks(n: Int) -> String
+    String("a text long enough for the heap, ", n)
+
+  enum E
+    has(x: ?String)
+    no
+
+    fun m(?@, v: ?String) -> ?String from @
+      v
+
+  enum H[X]
+    has(x: X)
+    no
+
+    fun m(?@, v: ?String) -> ?String from @
+      v
+
+  sub main()
+    e = E.has("a")
+    h = H.has("a")
+    s = mks(1)
+    print(?e.m(?s), ?h.m(?s))
+
+fail "a generic enum's method stores no view of a value in itself", "29:9: `E[K]` breaks a rule in the generic body, where `X = K` can hold a view: cannot let this call store a view of `o.s` in `o.a`: a value never holds a view of itself"
+  api Kp
+    sub keep(!@, v: ?String) keeps v
+    sub show(?@)
+
+  obj K: Kp
+    v: ?String = ""
+
+    sub keep(!@, v: ?String) keeps v
+      @v = v
+
+    sub show(?@)
+      print(@v)
+
+  obj Own[X: Kp]
+    a: X
+    s: String
+
+  enum E[X: Kp]
+    has(x: X)
+    no
+
+    sub m(?@, x: X)
+      o = Own(a: <x, s: String("a text long enough for the heap, ", 1))
+      !o.a.keep(?o.s)
+      o.s = String("b", 1)
+      o.a.show()
+
+  sub main()
+    e = E.has(K())
+    e.m(K())
+
+fail "a module constant holds no closure", "1:5: a module-level constant needs a value known at compile time"
+  F = |x: Int| x + 1
+
+  sub main()
+    print(F(1))
+
+fail "an error set declares no method", "an error set cannot declare methods; write a function that takes the error"
+  error E
+    bad
+
+    sub m(?@)
+      print(1)
+
+  sub main()
+    print(1)

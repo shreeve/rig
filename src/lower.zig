@@ -752,15 +752,16 @@ const Lowerer = struct {
     /// declare by value, as the ownership checker walks them
     /// (`walkDecl`).
     fn constants(l: *Lowerer, decl: Sexp, r: RegionId) Error!void {
-        switch (decl.kind() orelse return) {
+        switch (rig.declClass(decl.kind() orelse return)) {
             .module => {
                 for (ir.Module.decls(decl)) |d| if (rig.isModuleConst(d)) try l.constants(d, r);
                 for (ir.Module.decls(decl)) |d| if (!rig.isModuleConst(d)) try l.constants(d, r);
             },
-            .@"struct", .@"enum", .errors, .generic_struct => for (ir.rest(decl, .members)) |c| try l.constants(c, r),
-            .@"pub" => try l.constants(ir.Pub.decl(decl), r),
-            .fun, .sub, .drop_decl, .@"test", .api, .api_add, .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .variant, .@":" => {},
-            else => try l.stmt(decl, r),
+            .type => for (ir.rest(decl, .members)) |c| try l.constants(c, r),
+            .public => try l.constants(ir.Pub.decl(decl), r),
+            .code, .api, .bodiless => {},
+            .value => try l.stmt(decl, r),
+            .none => rig.notDeclared(decl),
         }
     }
 

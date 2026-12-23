@@ -1244,6 +1244,7 @@ pub const Emitter = struct {
     /// checked and left out.
     fn emitTest(self: *Emitter, node: Sexp) Error!void {
         if (!self.facts.is_root) return;
+        try self.expectWalked(node);
         const func = try self.fmt("__rig_test_{d}", .{self.tests.items.len});
         try self.tests.append(self.allocator, .{ .name = self.srcText(ir.Test.name(node)), .func = func });
         // A test that may fail with fields is given the slot they go in,
@@ -2264,6 +2265,15 @@ pub const Emitter = struct {
         }
     }
 
+    /// Every body emit writes, `root`'s, the ownership checker walked
+    /// (`SemContext.walked_bodies`): one it missed would run unchecked.
+    fn expectWalked(self: *Emitter, root: Sexp) Error!void {
+        if (self.facts.walkedBody(root)) return;
+        const at = diag.lineCol(self.source, self.facts.node(.startOf, root));
+        std.debug.print("{d}:{d}: internal error: the ownership checker never walked this body; please report it\n", .{ at.line, at.col });
+        return error.Unsupported;
+    }
+
     /// What stops the build where the body `root` declares, named `name`, is
     /// compiled at an instance the ownership checker did not ask
     /// (`ownership/again.zig`); empty for a body it need not ask.
@@ -2305,6 +2315,7 @@ pub const Emitter = struct {
     /// `(drop_decl params block)`: the body becomes `__rig_user_drop`, and
     /// `__rig_drop` runs it and then drops every field.
     fn emitDropDecl(self: *Emitter, node: Sexp) Error!void {
+        try self.expectWalked(node);
         const nom = self.nominal.?.name;
         // A large frame is never inlined into `__rig_drop`'s.
         try self.w.print("{s}fn __rig_user_drop(self: *{s}) void ", .{ if (self.facts.isLargeOwner(node)) "noinline " else "", nom });
@@ -2342,6 +2353,7 @@ pub const Emitter = struct {
 
     /// `(fun name params returns body)` / `(sub name params _ body)`.
     fn emitFun(self: *Emitter, node: Sexp) Error!void {
+        try self.expectWalked(node);
         const name_node = ir.get(node, .name);
         const name = self.srcText(name_node);
         const params = ir.get(node, .params);
@@ -12467,6 +12479,7 @@ pub const Emitter = struct {
     ///
     ///     struct { cap_x: T, pub fn __rig_invoke(__rig_self: *@This(), a: A) R { ... } }
     fn emitClosureStruct(self: *Emitter, lambda: Sexp, caps: []const Capture) Error!void {
+        try self.expectWalked(lambda);
         const params = ir.Lambda.params(lambda);
         const ret = self.lambdaReturn(lambda);
 
