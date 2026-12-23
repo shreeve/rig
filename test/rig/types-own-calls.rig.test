@@ -2317,7 +2317,7 @@ test "a call through the type may read its self in its other arguments, as the d
     List.push(!ys, ys[0] - b.v)
     print(ys)
 
-fail "a call through the type that moves its self in another argument", "13:15: cannot move `q` while a write view of it is still in use", "14:12: cannot move `q` while a write view of it is still in use", errors: 2
+fail "a call through the type that moves its self in another argument", "12:15: cannot move `q` while a write view of it is still in use", "13:12: cannot move `q` while a write view of it is still in use", errors: 2
   obj P
     s: String
 
