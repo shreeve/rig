@@ -1258,6 +1258,144 @@ fail "apis own compile-time parameters", "`X.conv` bounds `U` by `Ord + Print`, 
   sub main()
     print(1)
 
+fail "apis own bounds on an associated type", "29:7: `More.go` bounds `U.Item` by `Copy + Print`, but `Go` declares `go[U: Source](?@, u: !U) -> Int`; a method meets its API with the same compile-time parameters: write `fun go[U: Source](?@, u: !U) -> Int`", "35:7: `More.copies` bounds `W.Item` by nothing, but `Copies` declares `copies[U: Source, U.Item: Copy](?@, u: !U) -> Int`", "38:7: `More.each` bounds `I.Item` by `Copy`, but `Each` declares `each[I: Iter](?@, it: !I) -> Int`", "47:7: `Other.copies` bounds `U.Item` by `Print`, but `Copies` declares", "50:7: `Other.two` bounds `U.Item` by nothing, but `Two` declares `two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int`", "54:7: `List[T].go` bounds `U.Item` by `Iter`, but `Go` declares", "60:13: `Outside.go` bounds `U.Item` by `Clone`, but `Go` declares", errors: 7
+  # A call through the API passes a `U` with the bounds the API's brackets
+  # state, so its associated types are bounded there and in every
+  # implementation alike: a body told that a `String` copies would free it
+  # twice.
+
+  api Source
+    type Item
+
+    fun take(!@) -> Item? from @
+
+  api Built: Source
+    sub more(?@)
+
+  api Go
+    fun go[U: Source](?@, u: !U) -> Int
+
+  api Copies
+    fun copies[U: Source, U.Item: Copy](?@, u: !U) -> Int
+
+  api Each
+    fun each[I: Iter](?@, it: !I) -> Int
+
+  api Two
+    fun two[U: Built, V: Built, U.Item: Copy](?@, u: !U, v: !V) -> Int
+
+  obj More: Go + Copies + Each
+    n: Int
+
+    fun go[U: Source, U.Item: Copy + Print](?@, u: !U) -> Int
+      y = (!u).take() ?? return 0
+      a = y
+      print(a, y)
+      1
+
+    fun copies[W: Source](?@, u: !W) -> Int
+      1
+
+    fun each[I: Iter, I.Item: Copy](?@, it: !I) -> Int
+      y = !it.next() ?? return 0
+      a = y
+      _ = a
+      1
+
+  enum Other: Copies + Two
+    one
+
+    fun copies[U: Source, U.Item: Print](?@, u: !U) -> Int
+      1
+
+    fun two[U: Built, V: Built, V.Item: Copy](?@, u: !U, v: !V) -> Int
+      1
+
+  add List[T]: Go
+    fun go[U: Source, U.Item: Iter](?@, u: !U) -> Int
+      1
+
+  obj Outside: Go
+    n: Int
+
+  fun Outside.go[U: Source, U.Item: Clone](?@, u: !U) -> Int
+    1
+
+  sub main()
+    print(1)
+
+test "apis own bounds on an associated type, written another way", '''
+  7
+  1 2 3
+'''
+  # The same bounds in another order, with what one implies, under other
+  # names, and through an API built on the one that declares the type; a
+  # body that names the associated type gives it no bound.
+
+  use lib
+
+  obj Sevens: lib.Built
+    n: Int
+
+    fun take(!@) -> Int?
+      7
+
+    sub more(?@)
+      print("more")
+
+  obj P: lib.Go + lib.Each
+    n: Int
+
+    fun go[W: lib.Source, W.Item: Print + Eq + Hash](?@, u: !W) -> Int
+      seen: Map[W.Item, Int] = Map()
+      y = (!u).take() ?? return 0
+      print(y)
+      seen.len + 1
+
+    fun built[V: lib.Built + lib.Source, V.Item: Copy](?@, u: !V) -> Int
+      held: List[V.Item] = List()
+      y = (!u).take() ?? return 0
+      !held.push(y)
+      held.len + 1
+
+    fun each[J: Iter, J.Item: Copy + Owned](?@, it: !J) -> Int
+      held: List[J.Item] = List()
+      y = !it.next() ?? return 0
+      !held.push(y)
+      held.len + 2
+
+  fun run[G: lib.Go](g: ?G, u: !Sevens) -> Int
+    g.go(!u)
+
+  sub main()
+    p = P(n: 1)
+    s = Sevens(n: 1)
+    c = lib.Count(n: 0)
+    print(run(?p, !s), p.built(!s), p.each(!c))
+
+  file "lib.rig"
+    pub api Source
+      type Item
+
+      fun take(!@) -> Item? from @
+
+    pub api Built: Source
+      sub more(?@)
+
+    pub api Go
+      fun go[U: Source, U.Item: Hash + Print](?@, u: !U) -> Int
+
+      fun built[U: Built, U.Item: Copy](?@, u: !U) -> Int
+
+    pub api Each
+      fun each[I: Iter, I.Item: Owned + Copy](?@, it: !I) -> Int
+
+    pub obj Count
+      pub n: Int
+
+      pub fun next(!@) -> Int?
+        @n
+
 test "apis own compile-time bounds", "1"
   # Bounds that say the same thing meet: `Hash` gives `Eq`, and `Named`
   # gives `Shape`.
