@@ -30,6 +30,6 @@
 # Each instance of a generic body is also written out at its types and
 # checked as an ordinary function (instances.zig); one that can't be is
 # undecided, and counted on the run's `instances` line, not here.
-tests 41722
+tests 41755
 docs 1664
 matrix 72570
