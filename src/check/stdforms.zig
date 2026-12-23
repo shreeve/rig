@@ -3785,8 +3785,8 @@ fn chainClash(self: *Checker, word: Sexp, root: Sexp, method: []const u8) Error!
 }
 
 /// A chain, `xs.filter(f).count()`: stages on a `for` source whose type
-/// declares no method of the name, ended by a consumer, or the source
-/// of a `for`. It is found (`chains`) for its statement to be checked
+/// has no method, and no field that holds a function, of the first one's
+/// name, ended by a consumer, or the source of a `for`. It is found (`chains`) for its statement to be checked
 /// again with the chain rewritten into the loop it means
 /// (`checkRewritten`); this check gives it no type. Null when the call
 /// is no chain: self's own method, or a self no `for` walks.
@@ -3798,16 +3798,26 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var innermost = callee;
     var word = call;
     while (root.isKind(.call) and ir.Call.callee(root).isKind(.member) and rig.isChainStage(self.text(ir.Member.name(ir.Call.callee(root))))) {
-        const stage = self.text(ir.Member.name(ir.Call.callee(root)));
-        // An iterator with a `reverse` of its own gives the chain's
-        // source by it.
-        if (std.mem.eql(u8, stage, "reverse") and try ownReverse(self, ir.Member.object(ir.Call.callee(root)))) break;
         stages += 1;
-        first = stage;
         word = root;
         innermost = ir.Call.callee(root);
+        first = self.text(ir.Member.name(innermost));
         root = ir.Member.object(innermost);
     }
+    // A name of the source's own is no word of the chain: what its call
+    // gives is the source (`it.take(1).sum()`, `take` the type's own).
+    while (stages > 0 and try ownsWord(self, root, word, first)) {
+        root = word;
+        stages -= 1;
+        word = call;
+        for (0..stages) |_| word = ir.Member.object(ir.Call.callee(word));
+        innermost = ir.Call.callee(word);
+        first = self.text(ir.Member.name(innermost));
+    }
+    // The call itself may be the type's own too, which its method's call
+    // checks (`addedCall`, for a clash). Asked before anything else types
+    // the source, so that a row of them costs what its length does.
+    if (stages == 0 and try ownsWord(self, root, call, method)) return null;
     if (try chainClash(self, word, root, first)) {
         if (stages > 0) try CallCheck.synthArgs(self, args);
         return self.t().invalid_id;
@@ -3819,7 +3829,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     // `for` over it does: its root is written again as `?m.items()`
     // (`rig.Parser.itemsOf`), where it stands.
     switch (try tableRoot(self, root, method, stages)) {
-        .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call)) return self.t().invalid_id,
+        .no => if (try entriesRoot(self, root) and try twoNamesOverEntries(self, call, root)) return self.t().invalid_id,
         .rejected => return self.t().invalid_id,
         .map, .set => |table| {
             // `!s.take(k)`, a call no chain could be (it ends in no
@@ -3839,7 +3849,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
                 try self.errAt(ir.Member.name(innermost), "`{s}` is a {s}'s own method, which {s}; for the chain's stage over its {s}, write `?{s}.items().{s}(...)`", .{ first, what, does, items, try ViewCheck.plainText(self, root), first });
                 return self.t().invalid_id;
             }
-            if (table == .map and try twoNamesOverEntries(self, call)) return self.t().invalid_id;
+            if (table == .map and try twoNamesOverEntries(self, call, root)) return self.t().invalid_id;
             const p = self.ctx.parser.?;
             root = try p.itemsOf(root, self.startOf(ir.Member.name(innermost)));
             @constCast(innermost.items())[ir.slot(.member, .object)] = root;
@@ -3848,7 +3858,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     const found = (try chainSource(self, root, method, stages)) orelse return null;
     const kind = found.kind;
     const consumer = rig.isChainConsumer(method);
-    if (try noEnumerate(self, call, for_source)) return self.t().invalid_id;
+    if (try noEnumerate(self, call, root, for_source)) return self.t().invalid_id;
     if (!try reverseStage(self, call, root, kind, for_source)) return self.t().invalid_id;
     if (!for_source and !self.expect.discard_named and CompatCheck.sameNode(call, self.expect.discarded)) {
         try unusedChain(self, call, root, kind, consumer);
@@ -3895,7 +3905,7 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var zip_copies = true;
     var zips: usize = 0;
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         const c = ir.Call.callee(at);
         if (!std.mem.eql(u8, self.text(ir.Member.name(c)), "zip")) continue;
         zips += 1;
@@ -3923,14 +3933,14 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     var views = false;
     if (!try chainTypes(self, call, root, kind, zip, &views)) return self.t().invalid_id;
     if (views and !for_source and !std.mem.eql(u8, method, "reduce")) {
-        const second: Sexp = if (zips > 0) zipSource(self, call) else .nil;
+        const second: Sexp = if (zips > 0) zipSource(self, call, root) else .nil;
         try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = root, .ty = found.ty, .others = .{ second, .nil } });
     } else if (!for_source and std.mem.eql(u8, method, "reduce")) {
         // What a `reduce` gives may view its source's items, its `zip`'s,
         // or what its start views.
         const start = args[0];
         const ty = try FlowCheck.synthQuiet(self, start);
-        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call) else .nil, start } });
+        if (!self.isPoison(ty) and sema.mayHoldView(self.ctx, ty)) try self.chain_views.put(self.ctx.allocator, CompatCheck.nodeId(call), .{ .root = if (views or madeHere(root)) root else .nil, .ty = found.ty, .others = .{ if (zips > 0) zipSource(self, call, root) else .nil, start } });
     }
     const node = if (for_source) self.expect.chain_for else call;
     const id = node.list.id;
@@ -3949,15 +3959,47 @@ pub fn chainCall(self: *Checker, callee: Sexp, method: []const u8, args: []const
     return self.t().unknown_id;
 }
 
-/// Whether `e.reverse()` is a method `e`'s own type gives, not the
-/// chain's stage: an iterator's. (A List's writes it in place, and is
-/// called with `!`.)
-fn ownReverse(self: *Checker, e: Sexp) Error!bool {
-    const ty = try FlowCheck.synthQuiet(self, e);
-    if (self.isPoison(ty)) return false;
-    const peeled = sema.unwrapViews(self.ctx, ty);
-    if (sema.listElem(self.ctx, peeled) != null) return false;
-    return (try sema.methodOfType(self.ctx, peeled, "reverse")) != null;
+/// Whether `word`, a call of `name` on `root`, is no stage of a chain but
+/// what `root`'s type has of its own (`ownsName`). One found so is kept:
+/// each call of a row of them asks about those before it.
+fn ownsWord(self: *Checker, root: Sexp, word: Sexp, name: []const u8) Error!bool {
+    if (root.isKind(.@"..")) return false;
+    const id = CompatCheck.nodeId(word);
+    if (id != 0 and self.own_words.contains(id)) return true;
+    // A module's or a type's function (`par.map(xs, f)`) is no stage.
+    if ((try CallCheck.moduleNamed(self, root)) != null or (try CallCheck.namedType(self, root)) != null) return true;
+    const ty = try synthSource(self, root);
+    if (self.isPoison(ty) or !try ownsName(self, sema.unwrapViews(self.ctx, ty), name)) return false;
+    if (id != 0) try self.own_words.put(self.ctx.allocator, id, {});
+    return true;
+}
+
+/// Whether `x.name(...)` on a `value` is its type's own, whatever a chain's
+/// words are: a method it declares or a bound's API gives, or a field that
+/// holds a function, as this module may name it. A List's `reverse` writes
+/// it in place, and is called with `!`; a Map's or a Set's own `take` is
+/// reported (`chainCall`).
+fn ownsName(self: *Checker, value: TypeId, name: []const u8) Error!bool {
+    if (sema.listElem(self.ctx, value) != null or try CallCheck.hashTable(self, value) != null) return false;
+    if (try boundGives(self, value, name)) return true;
+    if (try CallCheck.findMethod(self, value, name)) |m| return m.field.is_pub or m.module == null or m.module.? == self.ctx.module_id;
+    return ownsFunctionField(self, value, name);
+}
+
+/// Whether `value`'s type has a data field `name` that holds a function
+/// or a closure, which `x.name(...)` calls.
+fn ownsFunctionField(self: *Checker, value: TypeId, name: []const u8) Error!bool {
+    if (!try hasDataField(self, value, name)) return false;
+    const m = FlowCheck.beginQuiet(self);
+    const ty = try CallCheck.dataField(self, value, name, 0, .nil);
+    if (try FlowCheck.endQuiet(self, m) != 0) return false;
+    return sema.ownedClosureFn(self.ctx, ty orelse return false) != null or self.ctx.types.get(ty.?) == .function;
+}
+
+/// Whether `at` is a call of the chain whose source is `root`: a stage,
+/// or its consumer.
+fn inChain(at: Sexp, root: Sexp) bool {
+    return !CompatCheck.sameSite(at, root) and at.isKind(.call) and ir.Call.callee(at).isKind(.member);
 }
 
 /// Whether a chain's `root` is a Map or a Set, which has no method
@@ -3978,9 +4020,9 @@ fn tableRoot(self: *Checker, root: Sexp, method: []const u8, stages: usize) Erro
 /// `?m.items().take(2)`) would be a count and an entry where `for k, v
 /// in m` is a key and a value: reported, for the `for` whose source the
 /// chain `call` is. True when reported.
-fn twoNamesOverEntries(self: *Checker, call: Sexp) Error!bool {
+fn twoNamesOverEntries(self: *Checker, call: Sexp, root: Sexp) Error!bool {
     const loop = self.expect.chain_for;
-    if (loop == .nil or ir.For.index(loop) == .nil or !CompatCheck.sameNode(call, CompatCheck.stripSigil(ir.For.source(loop))) or makesItems(self, call)) return false;
+    if (loop == .nil or ir.For.index(loop) == .nil or !CompatCheck.sameNode(call, CompatCheck.stripSigil(ir.For.source(loop))) or makesItems(self, call, root)) return false;
     const v = self.text(ir.For.@"var"(loop));
     try self.errAt(ir.For.index(loop), "over a chain of entries write one name, `for {s} in {s}`, and use `{s}.key` and `{s}.value`", .{ v, try FlowCheck.headerSource(self, loop), v, v });
     return true;
@@ -4000,9 +4042,9 @@ fn entriesRoot(self: *Checker, root: Sexp) Error!bool {
 
 /// Whether a chain gives other items than its source's: a `map` stage
 /// or a `zip` makes new ones.
-fn makesItems(self: *Checker, call: Sexp) bool {
+fn makesItems(self: *Checker, call: Sexp, root: Sexp) bool {
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         const n = self.text(ir.Member.name(ir.Call.callee(at)));
         if (std.mem.eql(u8, n, "map") or std.mem.eql(u8, n, "zip")) return true;
     }
@@ -4013,10 +4055,10 @@ fn makesItems(self: *Checker, call: Sexp) bool {
 /// any source's items. One that ends a `for`'s source is dropped
 /// exactly (`for i, x in xs.enumerate()` is `for i, x in xs`); one
 /// elsewhere in a chain gets a suggestion. True when reported.
-fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
+fn noEnumerate(self: *Checker, call: Sexp, root: Sexp, for_source: bool) Error!bool {
     var at = call;
     var last = true;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (last = false) {
+    while (inChain(at, root)) : (last = false) {
         const callee = ir.Call.callee(at);
         const name = ir.Member.name(callee);
         const text = self.text(name);
@@ -4026,7 +4068,7 @@ fn noEnumerate(self: *Checker, call: Sexp, for_source: bool) Error!bool {
             // After a `zip`, a `for`'s two names are the pair, so a count
             // has no spelling: dropping the stage would bind the pair's
             // second item where the count was.
-            if (zipBelow(self, ir.Member.object(callee))) {
+            if (zipBelow(self, ir.Member.object(callee), root)) {
                 try self.ctx.errAtEdits(name, row, &.{}, "`enumerate` is no stage; after `zip` a `for`'s two names are the pair: keep a count in the loop", .{});
                 return true;
             }
@@ -4119,18 +4161,18 @@ fn unusedChain(self: *Checker, call: Sexp, root: Sexp, kind: rig.ChainSource, co
 }
 
 /// The second source of the `zip` in the chain `call`.
-fn zipSource(self: *Checker, call: Sexp) Sexp {
+fn zipSource(self: *Checker, call: Sexp, root: Sexp) Sexp {
     var at = call;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return ir.Call.args(at)[0];
     }
     return .nil;
 }
 
-/// Whether a stage of the chain that ends at `e` is a `zip`.
-fn zipBelow(self: *Checker, e: Sexp) bool {
+/// Whether a stage of the chain over `root` that ends at `e` is a `zip`.
+fn zipBelow(self: *Checker, e: Sexp, root: Sexp) bool {
     var at = e;
-    while (at.isKind(.call) and ir.Call.callee(at).isKind(.member)) : (at = ir.Member.object(ir.Call.callee(at))) {
+    while (inChain(at, root)) : (at = ir.Member.object(ir.Call.callee(at))) {
         if (std.mem.eql(u8, self.text(ir.Member.name(ir.Call.callee(at))), "zip")) return true;
     }
     return false;
@@ -4142,8 +4184,8 @@ pub fn madeHere(e: Sexp) bool {
 }
 
 /// What a chain whose stages end at `root` walks, or null when `root`
-/// is no `for` source, or its type declares `method` itself, or, with
-/// no stage, a List's own `sum` or `reduce` takes the call.
+/// is no `for` source, or, with no stage, `method` is a List's own `sum`
+/// or `reduce`. (`chainCall` asks first whether it is another type's own.)
 pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize) Error!?struct { kind: rig.ChainSource, copies: bool = true, ty: TypeId = sema.type_invalid } {
     if (root.isKind(.@"..")) return .{ .kind = .range };
     // A module's or a type's function (`par.map`, `task.all`) is no chain.
@@ -4165,7 +4207,6 @@ pub fn chainSource(self: *Checker, root: Sexp, method: []const u8, stages: usize
         .item => {},
         else => return null,
     }
-    if ((try sema.methodOfType(self.ctx, peeled, method)) != null) return null;
     if (sema.projection()) try Projection.chainRoot(self, root);
     return .{ .kind = .iterator, .ty = ty };
 }

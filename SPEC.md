@@ -7761,9 +7761,15 @@ its entries or members, or an iterator), ended by a
 consumer, or used as a `for` loop's source. It is the loop it means,
 checked and emitted as that loop, so it costs what the loop costs: no
 allocation but `collect`'s, and each function a stage takes is called
-directly. A type's own method of the same name is called instead; where
-an addition or an API's default gives the name, the call is an error
-([APIs](#apis)).
+directly. A type's own method of the same name, or its own field that
+holds a function, is called instead, also where more of a chain follows:
+`(!it).take(1).sum()` calls the `take` that `it`'s type declares, and sums
+what it gives. A field that holds anything else leaves the chain's word.
+In a function over `[I: Iter]`, only what `Iter` says of `I` is known, so
+`(!it).take(1)` there is the chain's word for every `I`, one with a
+`take` of its own too.
+Where an addition or an API's default gives the name, the call is an
+error ([APIs](#apis)).
 
 | Stage | Gives each item |
 |---|---|

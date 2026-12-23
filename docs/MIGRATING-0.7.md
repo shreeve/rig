@@ -1025,3 +1025,50 @@ sub main()
 ```error
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```
+
+## An iterator's own method is called wherever it stands (0.7.10)
+
+A type with a `next` may declare a method under a chain's word. A call of
+it alone was the type's own, and the same call with more of a chain after
+it was the chain's. Both are the type's own now:
+
+```rig
+obj Deck
+  at: Int
+
+  fun next(!@) -> Int?
+    return none if @at == 5
+    @at += 1
+    @at
+
+  fun take(!@, n: Int) -> List[Int]
+    @at += n
+    List([100, 100])
+
+sub main()
+  deck = Deck(at: 0)
+  print((!deck).take(2).sum())
+```
+
+```output
+200
+```
+
+It printed 3, the sum of the first two items `next` gives. A field that
+holds a function (`map: *fun(Int) -> List[Int]`) is called the same way.
+
+**No error marks this change: such a program compiles as before and gives
+another result.** Only a type that has a `next` and a stage's name of its
+own is concerned. These two searches list every declaration of such a
+name, a method and then a field:
+
+```sh
+grep -rnE --include='*.rig' '(fun|sub) ([A-Za-z.]+(\[[^]]*\])?\.)?(map|filter|take|skip|zip|reverse)[[(]' .
+grep -rnE --include='*.rig' '^ +(pub )?(map|filter|take|skip|zip|reverse): .*(fun|sub)\(' .
+```
+
+Of those, take the ones in a type with a `next`, and look at each call of
+the name on a value of that type with more of a chain after it. To walk
+the items by the chain's word there, rename the method, or write the
+loop. In a function over `[I: Iter]` nothing changes: the name is the
+chain's word, as before.
