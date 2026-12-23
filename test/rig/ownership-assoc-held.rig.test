@@ -345,9 +345,10 @@ fail "assoc held bounds", "57:3: `sends[Hold[M]]` cannot use `T = Hold[M]`: `Hol
 
 # Two of a parameter's bounds may each declare an `Item`: a type it names
 # holds the one of the API its own bound names (test/cli/_two_items.py asks
-# the same of each thing a body can do).
+# the same of each thing a body can do). `Views` is there for
+# tools/generic-diff.py, which needs an object whose items are views.
 
-fail "assoc held two APIs, a copy", "34:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "35:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "40:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "41:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+fail "assoc held two APIs, a copy", "43:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "44:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "48:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "49:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
   api Mk
     type Item
 
@@ -356,7 +357,7 @@ fail "assoc held two APIs, a copy", "34:9: `M.Item` has no bound, so it does not
   api Mj
     type Item
 
-    sub take(?@, x: Item)
+    fun other(?@) -> Item from @
 
   obj D
     s: String
@@ -367,14 +368,23 @@ fail "assoc held two APIs, a copy", "34:9: `M.Item` has no bound, so it does not
   obj Q[M: Mk]
     x: M.Item
 
-  obj M: Mk + Mj
+  obj Gives: Mk + Mj
     s: String
 
     fun make(?@) -> D
       D(s: +@s)
 
-    sub take(?@, x: Int)
-      _ = x
+    fun other(?@) -> Int
+      1
+
+  obj Views: Mk + Mj
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
+    fun other(?@) -> ?String from @
+      ?@s
 
   sub eat[T](x: T)
     _ = <x
@@ -386,12 +396,11 @@ fail "assoc held two APIs, a copy", "34:9: `M.Item` has no bound, so it does not
 
   sub back[M: Mj + Mk](m: ?M, q: Q[M])
     _ = m
-
     eat(q)
     eat(q)
 
   sub main()
-    m = M(s: String("a text long enough for the heap"))
+    m = Gives(s: String("a text long enough for the heap"))
     two(?m, Q(x: ?m.make()))
     back(?m, Q(x: ?m.make()))
 
@@ -408,7 +417,7 @@ test "assoc held two APIs, moved and viewed", '''
   api Mj
     type Item
 
-    sub take(?@, x: Item)
+    fun other(?@) -> Item from @
 
   obj D
     s: String
@@ -419,14 +428,23 @@ test "assoc held two APIs, moved and viewed", '''
   obj Q[M: Mk]
     x: M.Item
 
-  obj M: Mk + Mj
+  obj Gives: Mk + Mj
     s: String
 
     fun make(?@) -> D
       D(s: +@s)
 
-    sub take(?@, x: Int)
-      _ = x
+    fun other(?@) -> Int
+      1
+
+  obj Views: Mk + Mj
+    s: String
+
+    fun make(?@) -> ?String from @
+      ?@s
+
+    fun other(?@) -> ?String from @
+      ?@s
 
   sub eat[T](x: T)
     _ = <x
@@ -440,7 +458,7 @@ test "assoc held two APIs, moved and viewed", '''
     <q
 
   sub main()
-    m = M(s: String("a text long enough for the heap"))
+    m = Gives(s: String("a text long enough for the heap"))
     two(?m, Q(x: ?m.make()))
     q = back(?m, Q(x: ?m.make()))
     print(q.x.s)
@@ -459,7 +477,7 @@ test "assoc held two APIs, `$plain`", '''
   api Mj
     type Item
 
-    sub other(?@, x: Item)
+    fun other(?@) -> Item from @
 
   obj Q[M: Mk]
     x: M.Item
@@ -473,8 +491,8 @@ test "assoc held two APIs, `$plain`", '''
     fun some(?@) -> Int
       @k
 
-    sub other(?@, x: String)
-      _ = <x
+    fun other(?@) -> String
+      String("text")
 
   obj Mt: Mk + Mj
     k: Int
@@ -482,8 +500,17 @@ test "assoc held two APIs, `$plain`", '''
     fun some(?@) -> String
       String("text")
 
-    sub other(?@, x: Int)
-      _ = x
+    fun other(?@) -> Int
+      @k
+
+  obj Views: Mk + Mj
+    s: String
+
+    fun some(?@) -> ?String from @
+      ?@s
+
+    fun other(?@) -> ?String from @
+      ?@s
 
   fun both[M: Mk + Mj](m: ?M) -> Int
     _ = m
@@ -504,37 +531,45 @@ test "assoc held two APIs, `$plain`", '''
     t = Mt(k: 1)
     print(both(?s), both(?t), over(?s), over(?t))
 
-fail "assoc held two APIs, an item past a change of its base", "36:3: `two[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", "37:3: `back[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", errors: 2
+fail "assoc held two APIs, an item past a change of its base", "44:3: `two[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", "45:3: `back[Buf]` cannot use `S.Item = ?String`: a `?String` may view memory `Buf` owns, and the generic body holds an `S.Item` past a change of the `S` it came from; use `Buf` itself, or give items that own what they hold", errors: 2
   api Other
     type Item
 
-    sub other(!@, x: Item)
+    fun other(?@) -> Item from @
 
   api Source
     type Item
 
-    fun take(!@) -> Item? from @
+    fun take(!@) -> Item from @
 
   obj Buf: Source + Other
     buf: String
     n: Int
 
-    fun take(!@) -> (?String)? from @
-      return none if @n >= 3
+    fun take(!@) -> ?String from @
       @n += 1
       @buf = String("an item long enough for the heap", @n)
       ?@buf
 
-    sub other(!@, x: Int)
-      @n += x
+    fun other(?@) -> Int
+      @n
+
+  obj Views: Source + Other
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+    fun other(?@) -> ?String from @
+      @s
 
   sub two[S: Other + Source](s: !S)
-    a = (!s).take() ?? return
+    a = (!s).take()
     _ = (!s).take()
     _ = ?a
 
   sub back[S: Source + Other](s: !S)
-    a = (!s).take() ?? return
+    a = (!s).take()
     _ = (!s).take()
     _ = ?a
 

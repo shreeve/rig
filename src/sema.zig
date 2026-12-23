@@ -10652,7 +10652,8 @@ pub const TypeChildren = struct {
 /// value (`Simd[U8, n]`).
 pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
     if (ty == type_unresolved) return true;
-    if (!ctx.typeInfo(ty).has_type_var) return false;
+    const info = ctx.typeInfo(ty);
+    if (!info.has_type_var and !info.poison) return false;
     const t = ctx.types.get(ty);
     switch (t) {
         // A set parameter's value is an error, whatever set binds it.
@@ -10678,7 +10679,8 @@ pub fn holdsUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
 /// whose `K` is what it views).
 pub fn carriesUnownedParam(ctx: *const SemContext, ty: TypeId) bool {
     if (ty == type_unresolved) return true;
-    if (!ctx.typeInfo(ty).has_type_var) return false;
+    const info = ctx.typeInfo(ty);
+    if (!info.has_type_var and !info.poison) return false;
     const t = ctx.types.get(ty);
     switch (t) {
         .type_var => return holdsUnownedParam(ctx, ty),
@@ -17261,9 +17263,10 @@ fn unprintedIn(ctx: *const SemContext, ty: TypeId, a: std.mem.Allocator, find: e
                 for (pn.args) |arg| try todo.append(a, .{ .ctx = c, .ty = arg, .top = item.top });
                 // What an associated type stands for may hold this instance
                 // again.
-                if (c.program_types.assoc_parts.get(item.ty)) |parts| if (!(try assoc_seen.getOrPut(a, item.ty)).found_existing) {
+                const parts = heldAssocParts(c, item.ty);
+                if (parts.len > 0 and !(try assoc_seen.getOrPut(a, item.ty)).found_existing) {
                     for (parts) |p| try todo.append(a, .{ .ctx = c, .ty = p.ty, .top = item.top });
-                };
+                }
             },
             else => {},
         }
@@ -21022,41 +21025,63 @@ test "TypeStore: many distinct types stay distinct" {
 }
 
 test "StandIn.unresolved: each question about what a type holds is answered the safe way" {
-    const a = std.testing.allocator;
-    var ctx = try check(a, "", .{ .nil = {} }, .{});
-    defer ctx.deinit();
+    var r = try factsRun(
+        \\api Mk
+        \\  type Item
+        \\
+        \\  fun make(?@) -> Item from @
+        \\
+        \\obj Q[M: Mk]
+        \\  x: M.Item
+        \\
+        \\obj W[M: Mk]
+        \\  q: Q[M]
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
     const u = type_unresolved;
-    try std.testing.expect(ctx.types.get(u).stand_in == .unresolved);
-    for ([_]TypeId{ u, try ctx.intern(.{ .optional = u }), try ctx.intern(.{ .array = .{ .elem = u, .len = try ctx.intern(.{ .ct_value = .{ .int = 2 } }) } }) }) |ty| {
-        try std.testing.expectEqual(Answer.yes, moves(&ctx, ty));
-        try std.testing.expectEqual(Answer.no, copies(&ctx, ty));
-        try std.testing.expect(cloneable(&ctx, ty) == .no);
-        try std.testing.expect(!try isPlain(&ctx, ty));
-        try std.testing.expect(!try printable(&ctx, ty));
-        try std.testing.expectEqual(Answer.yes, dropRunsBody(&ctx, ty));
-        try std.testing.expect(argDropRunsBody(&ctx, ty));
-        try std.testing.expect(typeHasDropGlue(&ctx, ty));
-        try std.testing.expect(isUnique(&ctx, ty));
-        try std.testing.expect(holdsAnyError(&ctx, ty));
-        try std.testing.expect(holdsCellByValue(&ctx, ty));
-        try std.testing.expect(mayHoldView(&ctx, ty));
-        try std.testing.expect(holdsMarkedView(&ctx, ty));
-        try std.testing.expect(holdsWriteView(&ctx, ty));
-        try std.testing.expect(nestsWriteView(&ctx, ty));
-        try std.testing.expect(!holdsNoLoanButText(&ctx, ty));
-        try std.testing.expect(holdsUnownedParam(&ctx, ty));
-        try std.testing.expect(carriesUnownedParam(&ctx, ty));
-        try std.testing.expect(holdsCallable(&ctx, ty));
-        try std.testing.expect(holdsHandle(&ctx, ty));
-        try std.testing.expect(holdsTask(&ctx, ty));
-        try std.testing.expect(try objectUnowned(&ctx, ty) != null);
-        try std.testing.expect(try frozenBlocker(&ctx, ty) != null);
-        for ([_]Crossing{ .moves, .shares }) |how| for ([_]bool{ false, true }) |local| {
-            var walk: Walk = .{};
-            defer walk.deinit(ctx.allocator);
-            try std.testing.expect(walk.run(&ctx, ty, how, local) != null);
+    // `Int` gives no `Item`, and what `Q[Bool]` holds is lost.
+    const gives_none = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "Q").?), .args = &.{ctx.types.int_id} } });
+    const lost = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "W").?), .args = &.{ctx.types.bool_id} } });
+    try std.testing.expect(ctx.program_types.assoc_parts.remove(lost));
+    const two = try ctx.intern(.{ .ct_value = .{ .int = 2 } });
+    var failed = false;
+    for ([_]TypeId{ u, try ctx.intern(.{ .optional = u }), try ctx.intern(.{ .array = .{ .elem = u, .len = two } }), gives_none, lost }) |ty| {
+        const asked = [_]struct { []const u8, bool }{
+            .{ "moves", moves(ctx, ty) == .yes },
+            .{ "copies", copies(ctx, ty) == .no },
+            .{ "cloneable", cloneable(ctx, ty) == .no },
+            .{ "isPlain", !try isPlain(ctx, ty) },
+            .{ "printable", !try printable(ctx, ty) },
+            .{ "dropRunsBody", dropRunsBody(ctx, ty) == .yes },
+            .{ "argDropRunsBody", argDropRunsBody(ctx, ty) },
+            .{ "typeHasDropGlue", typeHasDropGlue(ctx, ty) },
+            .{ "isUnique", isUnique(ctx, ty) },
+            .{ "holdsAnyError", holdsAnyError(ctx, ty) },
+            .{ "holdsCellByValue", holdsCellByValue(ctx, ty) },
+            .{ "mayHoldView", mayHoldView(ctx, ty) },
+            .{ "holdsMarkedView", holdsMarkedView(ctx, ty) },
+            .{ "holdsWriteView", holdsWriteView(ctx, ty) },
+            .{ "nestsWriteView", nestsWriteView(ctx, ty) },
+            .{ "holdsNoLoanButText", !holdsNoLoanButText(ctx, ty) },
+            // `gives_none` and `lost` name no parameter: `reportUnresolved`.
+            .{ "holdsUnownedParam", holdsUnownedParam(ctx, ty) or ty == gives_none or ty == lost },
+            .{ "carriesUnownedParam", carriesUnownedParam(ctx, ty) or ty == gives_none or ty == lost },
+            .{ "holdsCallable", holdsCallable(ctx, ty) },
+            .{ "holdsHandle", holdsHandle(ctx, ty) },
+            .{ "holdsTask", holdsTask(ctx, ty) },
+            .{ "objectUnowned", try objectUnowned(ctx, ty) != null },
+            .{ "frozenBlocker", try frozenBlocker(ctx, ty) != null },
+            .{ "blockerOf moves", blockerOf(ctx, ty, .moves) != null },
+            .{ "blockerOf shares", blockerOf(ctx, ty, .shares) != null },
+        };
+        for (asked) |q| if (!q[1]) {
+            std.debug.print("{s} of {s}\n", .{ q[0], try formatType(ctx, ty) });
+            failed = true;
         };
     }
+    try std.testing.expect(!failed);
 }
 
 test "SemContext: init/deinit" {
