@@ -522,8 +522,9 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
             return;
         }
         if (ctx.types.get(gc) != .type_var or i >= api_ct_syms.len or api_ct_syms[i].sym == sema.symbol_invalid) continue;
-        const g = gsym orelse continue;
-        if (try sameBounds(w.home, sema.symbolAt(w.home, api_ct_syms[i]).*, ctx, g)) continue;
+        if (gsym == null) continue;
+        const api_param = api_ct_syms[i];
+        const unlike = (try unlikeBounds(a, sema.homeOf(w.home, api_param), api_param.sym, sema.homeOf(ctx, got.ct_syms[i]), got.ct_syms[i].sym)) orelse continue;
         // The body needs a bound its API's method does not state, which
         // its error asks for (`sema.reportStatedBound`): the API's
         // declaration and every implementation state it, which that
@@ -537,9 +538,8 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
             }
             return;
         };
-        const written = try sema.formatBounds(ctx, a, g, null);
-        const by: []const u8 = if (written.len == 0) "nothing" else try a.print("`{s}`", .{written});
-        try ctx.err(have.decl_pos, "`{s}` bounds `{s}` by {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, gname, by, aname, signatureText(src, pos, true), header });
+        const by: []const u8 = if (unlike.written.len == 0) "nothing" else try a.print("`{s}`", .{unlike.written});
+        try ctx.err(have.decl_pos, "`{s}` bounds `{s}` by {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, unlike.name, by, aname, signatureText(src, pos, true), header });
         return;
     }
     if (want.params.len != got.params.len) {
@@ -628,6 +628,49 @@ pub fn sameBounds(xc: *const SemContext, x: sema.Symbol, yc: *const SemContext, 
         }
     }
     return true;
+}
+
+/// A type parameter, or an associated type of one, by its name and its
+/// bounds as written.
+const Unlike = struct { name: []const u8, written: []const u8 };
+
+/// Type parameter `y` of module `yc`, or the associated type of it, at
+/// any depth (`U.Item`), that is not bounded as `x` of module `xc` is
+/// (`sameBounds`); null when all are. An associated type that only one of
+/// them names has no bound of its own in the other, only what its API
+/// gives it.
+fn unlikeBounds(a: std.mem.Allocator, xc: *const SemContext, x: SymbolId, yc: *const SemContext, y: SymbolId) Error!?Unlike {
+    const xs = xc.symbols.items[x];
+    const ys = yc.symbols.items[y];
+    if (!try sameBounds(xc, xs, yc, ys)) return .{ .name = ys.name, .written = try sema.formatBounds(yc, a, ys, null) };
+    for (ys.assoc) |ya| {
+        if (assocLike(xc, xs, yc.symbols.items[ya].assoc_of.?)) |xa| {
+            if (try unlikeBounds(a, xc, xa, yc, ya)) |u| return u;
+        } else if (boundedWithin(yc, ya)) |b| return .{ .name = b.name, .written = try sema.formatBounds(yc, a, b, null) };
+    }
+    for (xs.assoc) |xa| {
+        if (assocLike(yc, ys, xc.symbols.items[xa].assoc_of.?) != null) continue;
+        if (boundedWithin(xc, xa)) |b| return .{ .name = try a.print("{s}{s}", .{ ys.name, b.name[xs.name.len..] }), .written = "" };
+    }
+    return null;
+}
+
+/// The associated type of `base`, of module `c`, that is what `of` is of
+/// another parameter.
+fn assocLike(c: *const SemContext, base: sema.Symbol, of: sema.AssocOf) ?SymbolId {
+    for (base.assoc) |s| {
+        const o = c.symbols.items[s].assoc_of.?;
+        if (std.mem.eql(u8, o.name, of.name) and o.api.sameApi(of.api)) return s;
+    }
+    return null;
+}
+
+/// Associated type `s` of module `c`, or one of its own, that has a bound.
+fn boundedWithin(c: *const SemContext, s: SymbolId) ?sema.Symbol {
+    const sym = c.symbols.items[s];
+    if (sema.boundApis(c, sym).count() > 0 or sym.user_apis.len > 0) return sym;
+    for (sym.assoc) |inner| if (boundedWithin(c, inner)) |b| return b;
+    return null;
 }
 
 pub fn selfSigil(r: sema.SelfMode) []const u8 {
