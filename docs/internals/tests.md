@@ -628,7 +628,10 @@ For a generic instance the oracle takes the simplest reference there is
 type made of a generic one, it writes the body again with its types
 written out, has the front end read the program with these copies, and
 checks each as an ordinary function, and the calls it makes in turn. A
-function whose instance is refused is refused. An instance it can't
+function whose instance is refused is refused; where the call of a
+generic body it runs writes that instance's types itself (a default's
+`!@go(!q)` with a `Words`), that body is refused in its place, as the
+compiler refuses it there. An instance it can't
 write (a generic of another module, a type with no name in the source),
 or whose written form the front end stops at, is undecided, never agreed
 on: the run prints how many were checked and how many not, `--stats` by

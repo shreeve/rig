@@ -95,11 +95,10 @@ true true
 ```
 
 The Float constants NaN and infinity, and `frexp` (`fraction` and `exponent`), are methods of the number types, not of this module: `Float.nan`, `Float.inf`, `x.fraction()`, `x.exponent()` ([SPEC](../SPEC.md#numeric-conversions)).
-A float's comparisons are its own methods too, since a float provides
-no `Ord`: `x.min(y)` and `x.max(y)`, where a NaN loses to a number, as
-it does in the built-ins `min(a, b)` and `max(a, b)`, `x.clamp(lo,
-hi)`, and `x.total_order(?y)`, IEEE 754's total order, which places
-every float, NaN too ([SPEC](../SPEC.md#floats-in-order)). A number's
+A float provides no `Ord`, but the built-in functions `min(a, b)`,
+`max(a, b)`, and `clamp(x, lo, hi)` take floats, and a NaN loses to a
+number; `x.total_order(?y)` is a float's own method, IEEE 754's total
+order, which places every float, NaN too ([SPEC](../SPEC.md#floats-in-order)). A number's
 magnitude, an integer's exact power, a float's whole parts, and its bits are its own methods:
 
 | Method | Result |
