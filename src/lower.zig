@@ -2233,8 +2233,9 @@ const Lowerer = struct {
     }
 
     /// The self of call `c` that `selfTemps` reaches the leaves of: one
-    /// the method views, that is no place, a type, or a built-in's, and
-    /// that no storage of the call holds; null for any other call.
+    /// the method views, that is no place or type, of a method that may
+    /// give a view of it (`sema.givesValues`), and that no storage of the
+    /// call holds; null for any other call.
     fn selfViewed(l: *Lowerer, c: Sexp) ?Sexp {
         const ctx = l.ctx;
         const callee = ctx.calleeOf(c);
@@ -2247,7 +2248,7 @@ const Lowerer = struct {
         const obj = if (written.isKind(.write) or written.isKind(.read)) ir.get(written, .operand) else written;
         const mode: sema.SelfMode = if (written.isKind(.write)) .write else selfMode(ctx, obj, callee);
         if (mode == .value or l.isPlace(obj)) return null;
-        if (namesType(ctx, callee) or builtinName(ctx, typeOf(ctx, obj))) return null;
+        if (namesType(ctx, callee) or sema.givesValues(ctx, c, typeOf(ctx, obj))) return null;
         // A self the call holds in storage of its own that lives while it
         // runs is viewed there.
         if (ctx.elemCallOf(callee) == null and !ctx.isSelect(c) and hoistsArgs(ctx, c)) if (selfHeld(ctx, c)) |first| {
@@ -2887,18 +2888,6 @@ fn namesType(ctx: *const SemContext, e: Sexp) bool {
     return switch (ctx.symbols.items[id].kind) {
         .nominal_type, .generic_type, .type_alias => true,
         else => false,
-    };
-}
-
-/// Whether `ty`, through views and shared handles, is a Cell, a Signal,
-/// a List, or a channel: a built-in whose methods hand out values,
-/// never views of self.
-fn builtinName(ctx: *const SemContext, ty: ?TypeId) bool {
-    var t = ty orelse return false;
-    while (true) switch (ctx.types.get(t)) {
-        .read_view, .write_view, .shared => |i| t = i,
-        .parameterized_nominal => |pn| return pn.sym == ctx.builtins.cell or pn.sym == ctx.builtins.signal or pn.sym == ctx.builtins.list or pn.sym == ctx.builtins.chan,
-        else => return false,
     };
 }
 

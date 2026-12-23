@@ -293,6 +293,9 @@ pub const FnRef = struct { module: u32, pos: u32 };
 /// function, a constructor, a closure or function value).
 pub const CallTarget = union(enum) { function: FnRef, none };
 
+/// Whose method a call runs (`SemContext.methodOf`).
+pub const MethodOf = enum { compiler, declared };
+
 /// A call in a frame owner's body: the owner (null for one outside every
 /// owner), and how many times Zig writes it, which a `defer` or `errdefer`
 /// body multiplies by the exits it covers (`check/generics.zig`, `countExits`).
@@ -7602,6 +7605,18 @@ pub const SemContext = struct {
 
     pub fn dispatchOf(self: *const SemContext, call: Sexp) ?Dispatch {
         return self.facts.dispatch.get(nodeKey(call) orelse return null);
+    }
+
+    /// Whose method `call`, a method call, runs, by what it resolved to:
+    /// one the compiler gives a built-in type (`List.push`), or one
+    /// declared in Rig, an addition's and an API's included; null for a
+    /// call typecheck resolved to neither. Neither the type of self nor
+    /// the method's name says it: `add List[T]: Head` gives a List a
+    /// method that is not the compiler's.
+    pub fn methodOf(self: *const SemContext, call: Sexp) ?MethodOf {
+        if (self.dispatchOf(call)) |d| if (d.viaApi()) return .declared;
+        if ((self.callTargetOf(call) orelse return null) == .function) return .declared;
+        return if (self.dispatchOf(call) != null) .compiler else null;
     }
 
     pub fn erasureOf(self: *const SemContext, node: Sexp) ?Erasure {
@@ -18180,6 +18195,25 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
         .float => ctx.types.float_id,
         .bool => ctx.types.bool_id,
         .list => null,
+    };
+}
+
+/// Whether method call `call` on a value of type `ty` gives values
+/// alone, never a view of self: the compiler's own methods of a Cell, a
+/// Signal, a List, and a channel do, through any view or shared handle,
+/// but for a List's `reduce`, which gives what its function makes of the
+/// elements it is passed views of. What an element itself views
+/// (`List[?String].pop`), the value still carries. A method declared in
+/// Rig gives what its signature says, and so does a call that is not
+/// known (`methodOf`).
+pub fn givesValues(ctx: *const SemContext, call: Sexp, ty: ?TypeId) bool {
+    if (ctx.methodOf(call) != .compiler or ctx.isReduceCall(call)) return false;
+    var t = ty orelse return false;
+    const b = ctx.builtins;
+    while (true) switch (ctx.types.get(t)) {
+        .read_view, .write_view, .shared => |i| t = i,
+        .parameterized_nominal => |pn| return pn.sym == b.cell or pn.sym == b.signal or pn.sym == b.list or pn.sym == b.chan,
+        else => return false,
     };
 }
 

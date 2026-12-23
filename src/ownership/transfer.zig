@@ -2673,8 +2673,11 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
             const id = p.root;
             // A self already reported (used while a write loan is live)
-            // is not reported again as a conflicting write view.
-            if (self.flowLive(id) and !types.isScalar(self, self.vars.items[id].ty) and self.errors_found == found) {
+            // is not reported again as a conflicting write view. A scalar
+            // that is only read is passed by value, so the call views
+            // nothing of it; one written, `!n.edge()`, is viewed as any
+            // other is.
+            if (self.flowLive(id) and (recv_loan == .write or !types.isScalar(self, self.vars.items[id].ty)) and self.errors_found == found) {
                 const pos = notes.startOf(self, obj);
                 reservation = self.temps.items.len;
                 try live.addTemp(self, .{ .root = id, .path = p.path, .kind = .read, .pos = pos, .reserved = recv_loan == .write });
@@ -2738,7 +2741,9 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
     const arm = if (actor_call) self.sema.selectArmOf(node) else null;
     // `Cell[T].set(!c, v)`: self is the first argument, and `v` the next.
     const first_value: usize = @intFromBool(callee.isKind(.member) and generic.builtinThroughType(self, node, callee));
-    const into = if (arm != null and arm.? != .send)
+    // Only the compiler's own methods put it there unseen: one declared
+    // in Rig, an addition's, stores what its signature says it keeps.
+    const into = if ((arm != null and arm.? != .send) or self.sema.methodOf(node) == .declared)
         null
     else if (callee.isKind(.member) and !rules.namesType(self, callee))
         types.builtinName(self, generic.selfType(self, node, callee))
@@ -3316,10 +3321,9 @@ fn walkNotingStarts(self: *Checker, e: lowered.Expr, steps: []const u64) Error!s
 }
 
 /// Whether the method `call` runs on `obj` gives values alone, never a
-/// view of self, as a built-in's methods do. A List's `reduce` gives what
-/// its function makes of the elements it is passed views of.
+/// view of self (`sema.givesValues`).
 fn handsOutValues(self: *const Checker, call: Sexp, obj: Sexp) bool {
-    return types.builtinName(self, types.exprType(self, obj)) != null and !self.sema.isReduceCall(call);
+    return sema.givesValues(self.sema, call, types.exprType(self, obj));
 }
 
 /// Whether `e` is a field or element of a value that is no place.

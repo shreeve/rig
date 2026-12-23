@@ -4947,8 +4947,9 @@ const Lowerer = struct {
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
                     // its first argument (`Cell[T].set(!c, v)`), stores
-                    // where `!c.set(v)` does.
-                    const own = if (self.ctx.callTargetOf(e)) |t| t == .function else false;
+                    // where `!c.set(v)` does. One declared in Rig, an
+                    // API's among them, stores what its body does.
+                    const own = self.apiMethodOf(e) != null or if (self.ctx.callTargetOf(e)) |t| t == .function else false;
                     const ps = ft.?.function.params;
                     if (!own and ps.len > 0 and self.sharedHome(ps[0])) {
                         cell_store = true;
@@ -4962,7 +4963,10 @@ const Lowerer = struct {
                     if (ft.?.function.ct_params.len == 0) sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = self.staticFrom(callee), .keeps = self.staticKeeps(callee) };
                     // `Shape.area(c)`: the API's declaration says what it
                     // keeps and views, read from the call's dispatch.
-                    if (self.apiMethodOf(e)) |am| sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0 };
+                    if (self.apiMethodOf(e)) |am| {
+                        const said = am.ctx.types.get(am.field.ty);
+                        sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0, .declared = if (said == .function) .{ .ctx = am.ctx, .params = said.function.params } else null };
+                    }
                 } else is_ctor = true;
             } else {
                 // A method: the receiver first, then the arguments.
@@ -4971,7 +4975,7 @@ const Lowerer = struct {
                 const recv_ty = try self.typeOf(recv_obj);
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
-                cell_store = self.sharedHome(recv_ty);
+                cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
                 // A method called through an actor's handle is a message
                 // (SPEC "Actors"): its `!` puts a read loan on the actor, as
                 // any value that changes by a marked call (`putsReadLoan`),
@@ -6470,11 +6474,17 @@ const Lowerer = struct {
         /// The paths of self its `from` names (`declaredPaths`).
         paths: []const FromPath = &.{},
 
+        /// Its parameters as an API declares them, for a call through the
+        /// API, whose `f` has the instance's types: an `x: Item` is no
+        /// view parameter where `Item` is a `?String`.
+        declared: ?struct { ctx: *const sema.SemContext, params: []const TypeId } = null,
+
         /// Whether a call may keep parameter `i` where its type fits: a
         /// view one only where `keeps` names it.
         fn kept(self: Sig, i: usize) bool {
             const k = self.keeps orelse return true;
-            if (!viewParamType(self.ctx, self.f.params[i])) return true;
+            const is_view = if (self.declared) |d| i < d.params.len and viewParamType(d.ctx, d.params[i]) else viewParamType(self.ctx, self.f.params[i]);
+            if (!is_view) return true;
             return i < 64 and k & (@as(u64, 1) << @intCast(i)) != 0;
         }
     };
