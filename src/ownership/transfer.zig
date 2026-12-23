@@ -72,7 +72,7 @@ pub fn hasLoanOn(loans: []const Loan, root: VarId) bool {
 // -----------------------------------------------------------------------------
 
 pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
-    switch (sexp.kind() orelse return) {
+    switch (rig.declClass(sexp.kind() orelse return)) {
         .module => {
             // What no function holds (the module's constants, and what
             // its types declare by value) is one compile-time body,
@@ -95,16 +95,17 @@ pub fn walkDecl(self: *Checker, sexp: Sexp) Error!void {
             // A body with an error in it may be walked in part.
             if (self_check and self.errors_found == 0) expectViewsWalked(self, sexp);
         },
-        .fun, .sub, .drop_decl, .@"test", .api, .api_add => if (self.decl_phase != .values) try walkCode(self, sexp),
-        .@"struct", .@"enum", .errors, .generic_struct => {
+        .code, .api => if (self.decl_phase != .values) try walkCode(self, sexp),
+        .type => {
             const saved = self.decl_owner;
             defer self.decl_owner = saved;
             self.decl_owner = self.sema.symbolOf(ir.get(sexp, .name));
             for (ir.rest(sexp, .members)) |c| try walkDecl(self, c);
         },
-        .@"pub" => try walkDecl(self, ir.Pub.decl(sexp)),
-        .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .variant, .@":" => {},
-        else => if (self.decl_phase == .values) try walkConstant(self, sexp),
+        .public => try walkDecl(self, ir.Pub.decl(sexp)),
+        .bodiless => {},
+        .value => if (self.decl_phase == .values) try walkConstant(self, sexp),
+        .none => rig.notDeclared(sexp),
     }
 }
 
@@ -142,8 +143,16 @@ fn walkCode(self: *Checker, sexp: Sexp) Error!void {
                 if ((c.isKind(.fun) or c.isKind(.sub)) and ir.get(c, .body) != .nil) try walkDecl(self, c);
             }
         },
-        else => unreachable,
+        else => rig.notDeclared(sexp),
     }
+}
+
+/// That the body `root` declares was walked, and a named one against the
+/// signature its symbol holds: emit writes no other
+/// (`SemContext.walked_bodies`).
+fn noteWalked(self: *Checker, root: Sexp, name: Sexp) Error!void {
+    if (name == .src and origins.originsOf(self, name) == null) return;
+    if (sema.decisionKeyOf(root)) |k| try self.interner.walked_bodies.put(self.interner.allocator, k, {});
 }
 
 /// Walk a function, method, drop body or test body, declared by `root`.
@@ -155,6 +164,7 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
     const reqs = self.plain_reqs.items.len;
     if (top) self.items_seen.clearRetainingCapacity();
     try walkFunOnce(self, root, name, tparams, params, returns, body);
+    if (top) try noteWalked(self, root, name);
     if (top and self.items_seen.items.len > 0) try generic.walkItemInstances(self, root, name, tparams, params, returns, body);
     if (top and self.errors_found == found) try again.record(self, .{ .root = root, .name = name, .tparams = tparams, .params = params, .returns = returns, .body = body, .owner = self.decl_owner, .method = self.method_pos }, self.plain_reqs.items.len > reqs);
 }
@@ -476,13 +486,8 @@ pub fn walkPayloadHolder(self: *Checker, node: Sexp, he: lowered.Expr, t: ?Tail)
 pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
     const sexp = ex.node;
     switch (kind) {
-        .fun, .sub, .drop_decl, .@"struct", .@"enum", .errors => {
-            // A declaration in a body is walked whole.
-            const saved = self.decl_phase;
-            defer self.decl_phase = saved;
-            self.decl_phase = .all;
-            try walkDecl(self, sexp);
-        },
+        // The type checker allows no declaration in a body.
+        .fun, .sub, .drop_decl, .@"test", .@"struct", .@"enum", .errors, .generic_struct, .generic_enum, .api, .api_add, .module, .@"pub", .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .error_join, .api_type => std.debug.panic("internal error: a `{s}` in a body", .{@tagName(kind)}),
         .set => try walkSet(self, sexp, lowered.stepsIn(self, ex)),
         .destructure => try walkDestructure(self, ex),
         .drop => try walkDrop(self, ex),
@@ -555,7 +560,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
             },
             // A block is walked by its region.
             .raw_block => walkTailPartE(self, .{ .node = ir.RawBlock.body(sexp), .id = ex.id, .r = ex.r }, takeTail(self, sexp)),
-            .enum_lit, .symbol, .use, .type, .generic_struct, .generic_inst => .{},
+            .enum_lit, .symbol, .generic_inst => .{},
             // Operators on values produce fresh Copy results. A binary
             // operator reads its left operand where it runs, and uses
             // it after the right one runs.
@@ -3443,6 +3448,7 @@ pub fn walkLambda(self: *Checker, le: lowered.Expr, owned: bool) Error!Value {
         try notes.errAt(self, node, "closures cannot escape their defining scope; bind the closure to a local (`f = |...| ...`) and call `f()`, or make it owned (`*|...| body`) to pass, store, or return it", .{});
     }
     self.lambda_ok = false;
+    if (sema.decisionKeyOf(node)) |k| try self.interner.walked_bodies.put(self.interner.allocator, k, {});
 
     // Captures take effect on the enclosing scope, at construction.
     var value: Value = .{};

@@ -144,9 +144,9 @@ pub fn flattenGroups(ctx: *SemContext, tree: Sexp) Error!void {
     defer flat.deinit(ctx.allocator);
     for (ir.Module.decls(tree)) |decl| {
         const d = rig.unpub(decl);
-        switch (d.kind() orelse continue) {
-            .fun, .sub => if (hasGroup(d)) try c.flattenIn(p, d, sema.symbol_invalid, &sites, &flat),
-            .@"struct", .@"enum", .generic_struct, .generic_enum => {
+        switch (rig.declClass(d.kind() orelse continue)) {
+            .code => if ((d.isKind(.fun) or d.isKind(.sub)) and hasGroup(d)) try c.flattenIn(p, d, sema.symbol_invalid, &sites, &flat),
+            .type => {
                 const any = for (ir.rest(d, .members)) |m| {
                     if ((m.isKind(.fun) or m.isKind(.sub)) and hasGroup(m)) break true;
                 } else false;
@@ -157,7 +157,9 @@ pub fn flattenGroups(ctx: *SemContext, tree: Sexp) Error!void {
                 defer c.nominal = prev;
                 for (ir.rest(d, .members)) |m| if (m.isKind(.fun) or m.isKind(.sub)) try c.flattenIn(p, m, sym, &sites, &flat);
             },
-            else => {},
+            // An API's methods take no group, nor an addition's. A form that
+            // is no declaration is reported by `checkDecl`.
+            .api, .value, .bodiless, .module, .public, .none => {},
         }
     }
     if (flat.items.len > 0) try resolve.fillGroupDefaults(ctx);

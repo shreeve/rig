@@ -75,15 +75,17 @@ fn collect(allocator: std.mem.Allocator, funs: *std.ArrayList(Fun), s: *sema.Sem
         if (rig.isCtFun(d0)) continue;
         const d = rig.unpub(d0);
         const kind = d.kind() orelse continue;
-        switch (kind) {
-            .fun, .sub => if (cuttable(s, d, root and top)) try funs.append(allocator, .{
+        switch (rig.declClass(kind)) {
+            .code => if ((kind == .fun or kind == .sub) and cuttable(s, d, root and top)) try funs.append(allocator, .{
                 .sema = s,
                 .pos = s.startOf(ir.get(d, .name)),
                 .size = @intCast(s.span(d).end - s.span(d).start),
             }),
-            .@"struct" => try collect(allocator, funs, s, ir.Struct.members(d), root, false),
-            .@"enum" => try collect(allocator, funs, s, ir.Enum.members(d), root, false),
-            else => {},
+            // A generic type's methods are made at each instance, so none
+            // is cut.
+            .type => if (kind == .@"struct" or kind == .@"enum") try collect(allocator, funs, s, ir.rest(d, .members), root, false),
+            .api, .value, .bodiless => {},
+            .module, .public, .none => rig.notDeclared(d),
         }
     }
 }

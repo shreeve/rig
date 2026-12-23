@@ -5028,6 +5028,10 @@ pub const SemContext = struct {
     /// This module's such bodies (`decisionKeyOf` of each), and their type
     /// parameters.
     asking: FastMap(u64, []const SymbolId) = .empty,
+    /// The bodies the ownership checker walked (`decisionKeyOf` of each
+    /// function, method, `drop`, test, and closure), a named one against
+    /// its declared signature: emit writes no other.
+    walked_bodies: FastMap(u64, void) = .empty,
     /// The method calls generic bodies make on type parameters.
     generic_methods: std.ArrayList(GenericMethodCall) = .empty,
     /// The module's bodies lowered (`src/lower.zig`), after the
@@ -5321,6 +5325,7 @@ pub const SemContext = struct {
         self.item_views.deinit(self.allocator);
         self.asked_bodies.deinit(self.allocator);
         self.asking.deinit(self.allocator);
+        self.walked_bodies.deinit(self.allocator);
         self.generic_methods.deinit(self.allocator);
         if (self.lowered) |*m| m.deinit();
         self.used.deinit(self.allocator);
@@ -6892,6 +6897,12 @@ pub const SemContext = struct {
     /// break a rule (`asking`); null for any other body.
     pub fn askedParams(self: *const SemContext, root: Sexp) ?[]const SymbolId {
         return self.asking.get(decisionKeyOf(root) orelse return null);
+    }
+
+    /// Whether the ownership checker walked the body `root` declares
+    /// (`walked_bodies`).
+    pub fn walkedBody(self: *const SemContext, root: Sexp) bool {
+        return self.walked_bodies.contains(decisionKeyOf(root) orelse return false);
     }
 
     /// The built-in element method a call's callee (`member`) names.
@@ -21840,14 +21851,15 @@ const Coverage = struct {
     }
 
     fn decl(self: *Coverage, d: Sexp) void {
-        const h = d.kind() orelse return;
-        switch (h) {
-            .fun, .sub => {
-                for (ir.get(d, .params).items()) |p| self.expectName(paramNameNode(p).?);
+        switch (rig.declClass(d.kind() orelse return)) {
+            .code => {
+                if (ir.has(d.kind().?, .params)) for (ir.get(d, .params).items()) |p| self.expectName(paramNameNode(p).?);
                 self.expr(ir.get(d, .body));
             },
-            .@"struct", .@"enum", .generic_struct => for (ir.rest(d, .members)) |m| self.decl(m),
-            else => {},
+            .type, .api => for (ir.rest(d, .members)) |m| self.decl(m),
+            .public => self.decl(ir.Pub.decl(d)),
+            .value, .bodiless => {},
+            .module, .none => rig.notDeclared(d),
         }
     }
 };

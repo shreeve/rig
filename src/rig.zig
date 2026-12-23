@@ -257,12 +257,57 @@ pub fn eachBody(root: Sexp, ctx: anytype, comptime f: anytype) !void {
 }
 
 fn bodiesOfDecl(decl: Sexp, ctx: anytype, comptime f: anytype) !void {
-    switch (decl.kind() orelse return) {
-        .@"pub" => try bodiesOfDecl(ir.Pub.decl(decl), ctx, f),
-        .fun, .sub, .drop_decl, .@"test" => if (ir.get(decl, .body) != .nil) try f(ctx, decl, ir.get(decl, .body)),
-        .@"struct", .@"enum", .generic_struct, .generic_enum => for (ir.rest(decl, .members)) |m| try bodiesOfDecl(m, ctx, f),
-        else => {},
+    switch (declClass(decl.kind() orelse return)) {
+        .public => try bodiesOfDecl(ir.Pub.decl(decl), ctx, f),
+        .code => if (ir.get(decl, .body) != .nil) try f(ctx, decl, ir.get(decl, .body)),
+        .type, .api => for (ir.rest(decl, .members)) |m| try bodiesOfDecl(m, ctx, f),
+        .value, .bodiless => {},
+        .module, .none => notDeclared(decl),
     }
+}
+
+/// What a module's declaration, or a member of one, holds that a pass
+/// looking for the module's code must see. Every IR tag is listed, and
+/// each pass that walks declarations switches on this with no `else`, so
+/// a new kind of declaration fails to compile until every pass places it.
+/// (`walkDecl` once left out a generic enum, whose methods then went
+/// unchecked.)
+pub const DeclClass = enum {
+    module,
+    /// `pub` of a declaration, which is what it holds.
+    public,
+    /// A body: a function's, a method's, a `drop`'s, or a test's.
+    code,
+    /// A type, whose members may be bodies and values.
+    type,
+    /// An API or an addition, whose methods may have bodies.
+    api,
+    /// A value made where it is declared: a constant's, a field's
+    /// default, an enum's number.
+    value,
+    /// No code: a name, a type, or what Zig or C gives.
+    bodiless,
+    /// Never a declaration, nor a member of one.
+    none,
+};
+
+pub fn declClass(tag: Tag) DeclClass {
+    return switch (tag) {
+        .module => .module,
+        .@"pub" => .public,
+        .fun, .sub, .drop_decl, .@"test" => .code,
+        .@"struct", .@"enum", .errors, .generic_struct, .generic_enum => .type,
+        .api, .api_add => .api,
+        .set, .default, .valued, .none_value => .value,
+        .use, .type, .@"extern", .extern_fun, .extern_sub, .zig_extern, .zig_const, .error_join, .api_type, .variant, .@":" => .bodiless,
+        .lambda, .@"inline", .called, .rarely, .labeled, .bound, .assoc_bound, .once, .group_param, .field_of, .drop, .destructure, .result_part, .item_type, .item_value, .results, .pass, .@"if", .as, .as_results, .as_pattern, .matches, .as_match, .@"while", .@"for", .loop, .match, .arm, .alt_pattern, .paren_alts, .range_pattern, .set_pattern, .variant_pattern, .some_pattern, .none_pattern, .value_pattern, .slice_pattern, .rest_pattern, .enum_lit, .symbol, .@"return", .@"break", .@"continue", .panic, .template, .show, .spec, .@"defer", .@"errdefer", .raw_block, .propagate, .propagate_none, .@"catch", .block, .captures, .cap_clone, .cap_move, .cap_weak, .cap_read, .cap_write, .call, .dot_type, .builtin, .member, .paren, .wait, .index, .inst, .ct_call, .array, .array_fill, .tuple, .kwarg, .spread, .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@"??", .@"and", .@"or", .@"..", .neg, .not, .move, .read, .write, .clone, .share, .weak, .box, .optional, .read_view, .write_view, .shared, .boxed, .slice, .error_union, .generic_inst, .array_type, .fun_type, .results_type, .api_object, .outside, .unique, .exact, .open, .fixed, .shadow, .@"+=", .@"-=", .@"*=", .@"/=", .@"%=", .@"+%=", .@"-%=", .@"*%=", .@"+|=", .@"-|=", .@"&=", .@"|=", .@"^=", .@"<<=", .@"<<%=", .@">>=", .iter, .inclusive, .task, .fails => .none,
+    };
+}
+
+/// Stop the compiler at `node`, which a pass met among a module's
+/// declarations and is none (`DeclClass.none`).
+pub fn notDeclared(node: Sexp) noreturn {
+    std.debug.panic("internal error: a `{s}` among a module's declarations", .{@tagName(node.kind().?)});
 }
 
 /// What a statement of a block is to the units of a body (the proof

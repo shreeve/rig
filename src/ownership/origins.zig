@@ -714,8 +714,14 @@ pub fn selfViewIn(self: *Checker, id: VarId, loans: []const Loan, views: []const
 /// The origins of the function or method declared with name `name`:
 /// which arguments its callers pass loans on from.
 pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
-    const ctx = self.sema;
     if (name != .src) return .{};
+    return originsOf(self, name) orelse .{};
+}
+
+/// `declOrigins`, or null where no symbol holds `name`: a body that
+/// would be walked against no signature.
+pub fn originsOf(self: *const Checker, name: Sexp) ?sema.Origins {
+    const ctx = self.sema;
     // An addition's method, which no symbol's fields hold.
     for (ctx.conformances.items) |c| for (c.methods) |f| {
         if (f.decl_pos == name.src.pos) return f.origins;
@@ -729,11 +735,11 @@ pub fn declOrigins(self: *const Checker, name: Sexp) sema.Origins {
         for (fields) |f| {
             if (f.is_method and f.decl_pos == name.src.pos) return f.origins;
         }
-        return .{};
+        return null;
     }
-    const sym = ctx.symbolOf(name) orelse return .{};
+    const sym = ctx.symbolOf(name) orelse return null;
     const s = ctx.symbols.items[sym];
-    return if (s.kind == .function) s.origins else .{};
+    return if (s.kind == .function) s.origins else null;
 }
 
 /// The origins a call of a value of function type `fn_ty` has: those
