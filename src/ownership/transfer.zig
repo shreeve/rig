@@ -2673,8 +2673,11 @@ pub fn walkCallBody(self: *Checker, call: lowered.Expr) Error!Value {
             if (mark < self.temps.items.len and self.temps.items[mark].place_hold) _ = self.temps.orderedRemove(mark);
             const id = p.root;
             // A self already reported (used while a write loan is live)
-            // is not reported again as a conflicting write view.
-            if (self.flowLive(id) and !types.isScalar(self, self.vars.items[id].ty) and self.errors_found == found) {
+            // is not reported again as a conflicting write view. A scalar
+            // that is only read is passed by value, so the call views
+            // nothing of it; one written, `!n.edge()`, is viewed as any
+            // other is.
+            if (self.flowLive(id) and (recv_loan == .write or !types.isScalar(self, self.vars.items[id].ty)) and self.errors_found == found) {
                 const pos = notes.startOf(self, obj);
                 reservation = self.temps.items.len;
                 try live.addTemp(self, .{ .root = id, .path = p.path, .kind = .read, .pos = pos, .reserved = recv_loan == .write });

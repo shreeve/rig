@@ -3,6 +3,8 @@
 # Cell's own methods give values alone and store what they are given; an
 # addition's may give a view of self (`from @`), so self stays viewed
 # while the result lives, and it keeps what its `keeps` says.
+# A number or a Slot is viewed like any other self by a method that
+# writes it, and read by value by one that only reads.
 
 fail "added view: a List changed while a view of its element lives", "24:3: cannot reassign `c` while a read view of it is still in use", "32:3: cannot change `c` while a read view of it is still in use", "38:8: cannot move `c` while a read view of it is still in use", "45:3: cannot change `c` while a read view of it is still in use", "51:3: cannot change `c` while a read view of it is still in use", "57:3: cannot change `c` while a read view of it is still in use", "65:5: cannot change `c` while a read view of it is still in use", "71:3: cannot change `c` while a read view of it is still in use", "78:3: cannot change `c` while a read view of it is still in use", "84:3: cannot change `c` while a read view of it is still in use", errors: 10
   # `head` is not the List's own: its `from @` says what it views. The last
@@ -717,3 +719,603 @@ fail "added view: a value an addition's method takes, named in its message", "12
   c = List[Int]()
   s = String("a")
   !c.eat(s)
+
+fail "added view: a number written through a view that is returned", "35:4: cannot return a view of `c`, which belongs to this function", "39:4: cannot return a view of `c`, which belongs to this function", "43:14: cannot return a view of `c`, which belongs to this function", "47:13: cannot return a view of `c`, which belongs to this function", "51:4: cannot return a view of `c`, which belongs to this function", "55:4: cannot return a view of `c`, which belongs to this function", "59:14: cannot return a view of `c`, which belongs to this function", "63:13: cannot return a view of `c`, which belongs to this function", "67:4: cannot return a view of `c`, which belongs to this function", "71:4: cannot return a view of `c`, which belongs to this function", "75:14: cannot return a view of `c`, which belongs to this function", "79:13: cannot return a view of `c`, which belongs to this function", "83:4: cannot return a view of `d`, which belongs to this function", errors: 13
+  # The method writes self, so the view it gives is one of `c`, which ends
+  # with its function: called with a dot as through the API.
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    fun opt(!@) -> (!Self)? from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    fun opt(!@) -> (!Int)? from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    fun opt(!@) -> (!Float)? from @
+      @
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+    fun opt(!@) -> (!Slot[n])? from @
+      @
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  fun ret_int_dotted() -> !Int
+    c = 7
+    !c.edge()
+
+  fun opt_int_dotted() -> (!Int)?
+    c = 7
+    !c.opt()
+
+  fun ret_int_named() -> !Int
+    c = 7
+    Edge.edge(!c)
+
+  fun opt_int_named() -> (!Int)?
+    c = 7
+    Edge.opt(!c)
+
+  fun ret_float_dotted() -> !Float
+    c = 7.5
+    !c.edge()
+
+  fun opt_float_dotted() -> (!Float)?
+    c = 7.5
+    !c.opt()
+
+  fun ret_float_named() -> !Float
+    c = 7.5
+    Edge.edge(!c)
+
+  fun opt_float_named() -> (!Float)?
+    c = 7.5
+    Edge.opt(!c)
+
+  fun ret_slot_dotted() -> !Slot[4]
+    c = slot()
+    !c.edge()
+
+  fun opt_slot_dotted() -> (!Slot[4])?
+    c = slot()
+    !c.opt()
+
+  fun ret_slot_named() -> !Slot[4]
+    c = slot()
+    Edge.edge(!c)
+
+  fun opt_slot_named() -> (!Slot[4])?
+    c = slot()
+    Edge.opt(!c)
+
+  fun param(c: Int) -> !Int from static
+    new d = c
+    !d.edge()
+
+  sub main()
+    _ = 1
+
+fail "added view: two write views of one number", "43:8: cannot use `c` while a write view of it is still in use", "48:20: cannot use `c` while a write view of it is still in use", "52:12: cannot change `c` while a write view of it is still in use", "57:18: cannot change `c` while a write view of it is still in use", "62:34: cannot change `c` while a write view of it is still in use", "66:18: cannot change `c` while a write view of it is still in use", "71:8: cannot use `c` while a write view of it is still in use", "76:22: cannot use `c` while a write view of it is still in use", "80:12: cannot change `c` while a write view of it is still in use", "85:18: cannot change `c` while a write view of it is still in use", "90:36: cannot change `c` while a write view of it is still in use", "94:18: cannot change `c` while a write view of it is still in use", "99:8: cannot use `c` while a write view of it is still in use", "104:21: cannot use `c` while a write view of it is still in use", "108:12: cannot change `c` while a write view of it is still in use", "113:18: cannot change `c` while a write view of it is still in use", "118:35: cannot change `c` while a write view of it is still in use", "122:18: cannot change `c` while a write view of it is still in use", errors: 18
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    sub with(!@, o: !Self)
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    sub with(!@, o: !Int)
+      print(1)
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    sub with(!@, o: !Float)
+      print(1)
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+    sub with(!@, o: !Slot[n])
+      print(1)
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub ints(a: !Int, b: !Int)
+    a = b
+
+  sub floats(a: !Float, b: !Float)
+    a = b
+
+  sub slots(a: !Slot[4], b: !Slot[4])
+    a = b
+
+  sub two_int_dotted()
+    c = 7
+    a = !c.edge()
+    b = !c.edge()
+    ints(!a, !b)
+
+  sub args_int_dotted()
+    c = 7
+    ints(!c.edge(), !c.edge())
+
+  sub self_int_dotted()
+    c = 7
+    !c.with(!c)
+
+  sub two_int_named()
+    c = 7
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    ints(!a, !b)
+
+  sub args_int_named()
+    c = 7
+    ints(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_int_named()
+    c = 7
+    Edge.with(!c, !c)
+
+  sub two_float_dotted()
+    c = 7.5
+    a = !c.edge()
+    b = !c.edge()
+    floats(!a, !b)
+
+  sub args_float_dotted()
+    c = 7.5
+    floats(!c.edge(), !c.edge())
+
+  sub self_float_dotted()
+    c = 7.5
+    !c.with(!c)
+
+  sub two_float_named()
+    c = 7.5
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    floats(!a, !b)
+
+  sub args_float_named()
+    c = 7.5
+    floats(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_float_named()
+    c = 7.5
+    Edge.with(!c, !c)
+
+  sub two_slot_dotted()
+    c = slot()
+    a = !c.edge()
+    b = !c.edge()
+    slots(!a, !b)
+
+  sub args_slot_dotted()
+    c = slot()
+    slots(!c.edge(), !c.edge())
+
+  sub self_slot_dotted()
+    c = slot()
+    !c.with(!c)
+
+  sub two_slot_named()
+    c = slot()
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    slots(!a, !b)
+
+  sub args_slot_named()
+    c = slot()
+    slots(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_slot_named()
+    c = slot()
+    Edge.with(!c, !c)
+
+  sub main()
+    _ = 1
+
+fail "added view: a number changed, or gone, while a write view of it lives", "23:3: cannot reassign `c` while a write view of it is still in use", "31:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "39:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "45:3: cannot reassign `c` while a write view of it is still in use", "53:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "61:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "67:3: cannot reassign `c` while a write view of it is still in use", "75:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "83:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "89:3: cannot reassign `c` while a write view of it is still in use", "97:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "105:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "111:3: cannot reassign `c` while a write view of it is still in use", "119:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "127:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "133:3: cannot reassign `c` while a write view of it is still in use", "141:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "149:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "156:3: cannot reassign `c` while a write view of it is still in use", errors: 19
+  api Edge
+    fun edge(!@) -> !Self from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub set_int_dotted()
+    c = 7
+    r = !c.edge()
+    c = 7
+    r = 7
+
+  sub inner_int_dotted()
+    d = 7
+    r = !d
+    if true
+      c = 7
+      r = !c.edge()
+    r = 7
+
+  sub loop_int_dotted()
+    d = 7
+    r = !d
+    for _ in 0..2
+      c = 7
+      r = !c.edge()
+    r = 7
+
+  sub set_int_named()
+    c = 7
+    r = Edge.edge(!c)
+    c = 7
+    r = 7
+
+  sub inner_int_named()
+    d = 7
+    r = !d
+    if true
+      c = 7
+      r = Edge.edge(!c)
+    r = 7
+
+  sub loop_int_named()
+    d = 7
+    r = !d
+    for _ in 0..2
+      c = 7
+      r = Edge.edge(!c)
+    r = 7
+
+  sub set_float_dotted()
+    c = 7.5
+    r = !c.edge()
+    c = 7.5
+    r = 7.5
+
+  sub inner_float_dotted()
+    d = 7.5
+    r = !d
+    if true
+      c = 7.5
+      r = !c.edge()
+    r = 7.5
+
+  sub loop_float_dotted()
+    d = 7.5
+    r = !d
+    for _ in 0..2
+      c = 7.5
+      r = !c.edge()
+    r = 7.5
+
+  sub set_float_named()
+    c = 7.5
+    r = Edge.edge(!c)
+    c = 7.5
+    r = 7.5
+
+  sub inner_float_named()
+    d = 7.5
+    r = !d
+    if true
+      c = 7.5
+      r = Edge.edge(!c)
+    r = 7.5
+
+  sub loop_float_named()
+    d = 7.5
+    r = !d
+    for _ in 0..2
+      c = 7.5
+      r = Edge.edge(!c)
+    r = 7.5
+
+  sub set_slot_dotted()
+    c = slot()
+    r = !c.edge()
+    c = slot()
+    r = slot()
+
+  sub inner_slot_dotted()
+    d = slot()
+    r = !d
+    if true
+      c = slot()
+      r = !c.edge()
+    r = slot()
+
+  sub loop_slot_dotted()
+    d = slot()
+    r = !d
+    for _ in 0..2
+      c = slot()
+      r = !c.edge()
+    r = slot()
+
+  sub set_slot_named()
+    c = slot()
+    r = Edge.edge(!c)
+    c = slot()
+    r = slot()
+
+  sub inner_slot_named()
+    d = slot()
+    r = !d
+    if true
+      c = slot()
+      r = Edge.edge(!c)
+    r = slot()
+
+  sub loop_slot_named()
+    d = slot()
+    r = !d
+    for _ in 0..2
+      c = slot()
+      r = Edge.edge(!c)
+    r = slot()
+
+  sub late()
+    c = 7
+    r = !c.edge()
+    defer print(r)
+    c = 8
+
+  sub main()
+    _ = 1
+
+fail "added view: a view of a number that a method keeps", "23:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "27:17: cannot let this call store a view of `c` in `out`: `out` outlives it", "31:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "35:17: cannot let this call store a view of `c` in `out`: `out` outlives it", "39:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "43:17: cannot let this call store a view of `c` in `out`: `out` outlives it", errors: 6
+  # `keeps @` puts a view of `c` in `out`, which outlives it.
+  api Edge
+    sub keep(!@, out: !List[?Self]) keeps @
+
+  add Int: Edge
+    sub keep(!@, out: !List[?Int]) keeps @
+      !out.push(?@)
+
+  add Float: Edge
+    sub keep(!@, out: !List[?Float]) keeps @
+      !out.push(?@)
+
+  add Slot[n]: Edge
+    sub keep(!@, out: !List[?Slot[n]]) keeps @
+      !out.push(?@)
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub keep_int_dotted(out: !List[?Int])
+    c = 7
+    !c.keep(!out)
+
+  sub keep_int_named(out: !List[?Int])
+    c = 7
+    Edge.keep(!c, !out)
+
+  sub keep_float_dotted(out: !List[?Float])
+    c = 7.5
+    !c.keep(!out)
+
+  sub keep_float_named(out: !List[?Float])
+    c = 7.5
+    Edge.keep(!c, !out)
+
+  sub keep_slot_dotted(out: !List[?Slot[4]])
+    c = slot()
+    !c.keep(!out)
+
+  sub keep_slot_named(out: !List[?Slot[4]])
+    c = slot()
+    Edge.keep(!c, !out)
+
+  sub main()
+    _ = 1
+
+fail "added view: a task that writes a number", "24:3: cannot reassign `c` while a write view of it is still in use", "30:9: cannot use `c` while a write view of it is still in use", "36:3: cannot reassign `c` while a write view of it is still in use", "42:18: cannot change `c` while a write view of it is still in use", "48:3: cannot reassign `c` while a write view of it is still in use", "54:9: cannot use `c` while a write view of it is still in use", "60:3: cannot reassign `c` while a write view of it is still in use", "66:18: cannot change `c` while a write view of it is still in use", "72:3: cannot reassign `c` while a write view of it is still in use", "78:9: cannot use `c` while a write view of it is still in use", "84:3: cannot reassign `c` while a write view of it is still in use", "90:18: cannot change `c` while a write view of it is still in use", errors: 12
+  # The task writes `c` while it runs.
+  api Edge
+    fun spin(!@) -> Int
+
+  add Int: Edge
+    fun spin(!@) -> Int
+      1
+
+  add Float: Edge
+    fun spin(!@) -> Int
+      1
+
+  add Slot[n]: Edge
+    fun spin(!@) -> Int
+      1
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub task_int_dotted()
+    c = 7
+    t = (!c).spin()&
+    c = 7
+    print(>t)
+
+  sub tasks_int_dotted()
+    c = 7
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_int_named()
+    c = 7
+    t = Edge.spin(!c)&
+    c = 7
+    print(>t)
+
+  sub tasks_int_named()
+    c = 7
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub task_float_dotted()
+    c = 7.5
+    t = (!c).spin()&
+    c = 7.5
+    print(>t)
+
+  sub tasks_float_dotted()
+    c = 7.5
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_float_named()
+    c = 7.5
+    t = Edge.spin(!c)&
+    c = 7.5
+    print(>t)
+
+  sub tasks_float_named()
+    c = 7.5
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub task_slot_dotted()
+    c = slot()
+    t = (!c).spin()&
+    c = slot()
+    print(>t)
+
+  sub tasks_slot_dotted()
+    c = slot()
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_slot_named()
+    c = slot()
+    t = Edge.spin(!c)&
+    c = slot()
+    print(>t)
+
+  sub tasks_slot_named()
+    c = slot()
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub main()
+    _ = 1
+
+test "added view: a number whose write view is over", '''
+  8
+  2
+  7 17
+  12 12
+  13 14
+  14 0
+  5.0 6.0 6.0
+'''
+  # A view ends at its last use; an argument reads `c` before the method
+  # writes it; and a method that reads self takes a number by value.
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    sub plus(!@, x: Self)
+
+    fun next(!@) -> Self from @
+
+    fun look(?@) -> ?Self from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    sub plus(!@, x: Int)
+      @ += x
+
+    fun next(!@) -> Int
+      @ += 1
+      @
+
+    fun look(?@) -> ?Int from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    sub plus(!@, x: Float)
+      @ += x
+
+    fun next(!@) -> Float
+      @ += 1.0
+      @
+
+    fun look(?@) -> ?Float from @
+      @
+
+  fun through(c: !Int) -> !Int
+    !c.edge()
+
+  sub main()
+    c = 7
+    r = !c.edge()
+    r += 1
+    print(c)
+    c = 1
+    s = through(!c)
+    s += 1
+    print(c)
+    !c.plus(c)
+    Edge.plus(!c, 1)
+    !c.edge().plus(2)
+    print(c, !c.next() + !c.next())
+    for _ in 0..2
+      w = !c.edge()
+      w += 1
+    t = (!c).next()&
+    print(>t, c)
+    f = |!c| !c.next()
+    print(f(), f())
+    v = ?c.look()
+    c = 0
+    print(v, c)
+    x = 1.5
+    y = !x.edge()
+    y += 1.0
+    !x.plus(x)
+    print(x, !x.next(), x.look())
