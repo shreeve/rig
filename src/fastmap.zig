@@ -53,7 +53,7 @@ fn fold(h: u64, k: anytype) u64 {
         .bool => fold(h, @intFromBool(k)),
         .@"enum" => fold(h, @intFromEnum(k)),
         .pointer => |p| if (p.size == .slice) fold(fold(h, @intFromPtr(k.ptr)), k.len) else fold(h, @intFromPtr(k)),
-        .optional => if (k) |v| fold(fold(h, 1), v) else fold(h, 0),
+        .optional => if (k) |v| fold(fold(h, true), v) else fold(h, false),
         .@"struct" => |s| blk: {
             if (s.layout == .@"packed") break :blk fold(h, @as(s.backing_integer.?, @bitCast(k)));
             var r = h;
