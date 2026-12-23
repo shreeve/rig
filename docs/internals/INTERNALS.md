@@ -4303,6 +4303,14 @@ containers, loops, and calls, so the store is found where that value
 is stored, and nowhere else; and a value whose drop runs a user `drop` body may not
 view, directly or through what it views, a value dropped before it
 (declared later in the same scope), since the body could read it.
+A later value with nothing to drop may be viewed, since its storage
+lasts to its block's end: each such pair goes in
+`SemContext.older_views`, and a self-checking compiler, or any under
+`RIG_SANITIZE`, reads the Zig it wrote for the function and stops where
+the two are declared in different blocks (`Emitter.checkOlderViews`).
+The check goes by Zig names, so a function that declares both names again
+in one block of its own passes; `RIG_SELF_CHECK_NEST=1` shows that it
+catches a younger name moved to a block of its own.
 
 Types come from the facts table; an unknown type is assumed to be able
 to hold a view, which keeps the checker sound after errors.

@@ -4921,6 +4921,9 @@ pub const ApiCall = struct {
 // SemContext
 // =============================================================================
 
+/// See `SemContext.older_views`.
+pub const OlderView = struct { older: SymbolId, younger: SymbolId };
+
 pub const SemContext = struct {
     allocator: std.mem.Allocator,
     source: []const u8,
@@ -5182,6 +5185,11 @@ pub const SemContext = struct {
     /// other field out (Core §5, "A field of an owned object moves like
     /// a name").
     field_moves: FastMap(SymbolId, std.ArrayList([]const u8)) = .empty,
+    /// Each pair of names where an older one, whose drop reads what it
+    /// views, views a younger one with nothing to drop (Core §3), as the
+    /// ownership checker accepts it (`exits.checkDropOrder`). Emit
+    /// declares both in one Zig block (`Emitter.checkOlderViews`).
+    older_views: std.AutoArrayHashMapUnmanaged(OlderView, void) = .empty,
     /// The captures of a closure called exactly once that it owns
     /// (`|<x|`, `|+x|`, `|~x|`; `recordOnceClosure`): its one call takes
     /// them, as a function takes a parameter given by value, so its body
@@ -5586,6 +5594,7 @@ pub const SemContext = struct {
             paths.deinit(self.allocator);
         }
         self.field_moves.deinit(self.allocator);
+        self.older_views.deinit(self.allocator);
         self.ct_locals.deinit(self.allocator);
         self.named_nones.deinit(self.allocator);
         self.cell_objects.deinit(self.allocator);
@@ -7151,6 +7160,15 @@ pub const SemContext = struct {
     /// makes a counted handle.
     pub fn upgradeOf(self: *const SemContext, node: Sexp) ?Upgrade {
         return self.facts.upgrades.get(nodeKey(node) orelse return null);
+    }
+
+    /// Record one pair of `older_views`.
+    pub fn noteOlderView(self: *SemContext, older: SymbolId, younger: SymbolId) std.mem.Allocator.Error!void {
+        try self.older_views.put(self.allocator, .{ .older = older, .younger = younger }, {});
+    }
+
+    pub fn olderViews(self: *const SemContext) []const OlderView {
+        return self.older_views.keys();
     }
 
     /// The field paths a use may move out of binding `sym`
