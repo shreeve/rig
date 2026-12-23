@@ -20,6 +20,10 @@ the `rig` to check with).
 
 ## v0.7.11 (unreleased)
 
+### Breaking
+
+- **`compare_swap`, `add`, and `sub` on a `Cell[T]` are asked of what `T` is.** In a generic body `(!c).compare_swap(<a, <b)` was accepted for every `T`, though it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum), and `add` and `sub`, a `Cell[Int]`'s. At a handle such as `*Int`, `compare_swap` leaked the value it stored over; at a `String` or an object, Zig stopped the build. The call that makes such an instance is now an error, `` `put[*Int]` cannot use `T = *Int` ``, and so is one at a type where it happened to work, as `compare_swap` at a `U8` or `add` at a `Float`, which the same code without a type parameter was refused already: use `set` or `swap`. Where tasks share a `Cell[Float]`, add to it with `compare_swap` in a loop, since a `get` and then a `set` can lose a change. A method no code calls is not asked, nor is what `$plain(T)` keeps out of an instance.
+
 ### Fixed
 
 - **`rig check` no longer crashes on a hint about another module's type parameter.** Where a call through a type of another module gives another type than the place it goes to expects, the hint names the type parameter an argument filled. Its name was looked up among this module's names: `if Map.remove(<m, 2)` with a `Map[Int, Int]` stopped `rig check` with an internal panic, and `w: lib.Wrap[U8] = lib.Wrap.make(n)` could say that `lib.Wrap.make` takes `main = Int`. It now says `Elem = Int`, the name `lib` gives it.

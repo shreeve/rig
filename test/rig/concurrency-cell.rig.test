@@ -143,6 +143,126 @@ fail "cell compare text by type", "`compare_swap` compares and stores at once, s
   b = *Cell(1.5)
   print(Cell.add(!b, 1.0))
 
+fail "cell compare in a generic body", "`put[*Int]` cannot use `T = *Int`: the generic body calls `compare_swap` on a `Cell[T]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`", "`compare_swap` called here", "`put[String]` cannot use `T = String`", "`put[P]` cannot use `T = P`", "`put[U8]` cannot use `T = U8`", errors: 4
+  # At a handle it leaked the value it stored over; at a `String` or an
+  # object Zig stopped the build.
+  fun put[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(<a, <b)
+
+  fun two[U: Owned](c: !Cell[U], a: U, b: U) -> Bool
+    put(!c, <a, <b)
+
+  obj P
+    x: Int
+
+  sub main()
+    a = *Cell(*3)
+    print(two(!a, *3, *4))
+    b = *Cell(String("a"))
+    print(put(!b, String("a"), String("b")))
+    c = *Cell(P(x: 1))
+    print(put(!c, P(x: 1), P(x: 2)))
+    d: *Cell[U8] = *Cell(1)
+    print(put(!d, 1, 2))
+
+fail "cell compare in a generic type's method", "`compare_swap` on a `Cell[T]`", errors: 1
+  # Asked where the method is reached, so the first `Slot[String]` stands.
+  obj Slot[T: Owned]
+    c: Cell[T]
+
+    fun put(!@, a: T, b: T) -> Bool
+      (!@c).compare_swap(<a, <b)
+
+  sub main()
+    s = *Slot(c: Cell(String("a")))
+    _ = ?s
+    t = *Slot(c: Cell(*3))
+    print((!t).put(*3, *4))
+
+fail "cell compare in a generic type's `next`", "`compare_swap` on a `Cell[T]`", errors: 1
+  # A `for` calls it without a call written.
+  obj Steps[T: Copy + Owned]
+    c: *Cell[T]
+    v: T
+
+    fun next(!@) -> T?
+      return none if (!@c).compare_swap(@v, @v)
+      @v
+
+  sub main()
+    s: Steps[U8] = Steps(c: *Cell(1), v: 1)
+    for x in <s
+      print(x)
+
+fail "cell compare in a generic body, of a type that holds the parameter", "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[T?]`: change it with `set` or `swap`", errors: 1
+  fun put[T: Owned](c: !Cell[T?], a: T) -> Bool
+    (!c).compare_swap(none, <a)
+
+  sub main()
+    c: *Cell[Int?] = *Cell(none)
+    print(put(!c, 4))
+
+fail "cell counts in a generic body", "`inc[String]` cannot use `T = String`: the generic body calls `add` on a `Cell[T]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", "`inc[Float]` cannot use `T = Float`", "`dec[U8]` cannot use `T = U8`: the generic body calls `sub`", errors: 3
+  fun inc[T: Owned](c: !Cell[T], a: T) -> T
+    !c.add(<a)
+
+  fun dec[T: Owned](c: !Cell[T], a: T) -> T
+    !c.sub(<a)
+
+  sub main()
+    a = *Cell(String("x"))
+    print(inc(!a, String("y")))
+    b = *Cell(1.5)
+    print(inc(!b, 1.0))
+    c: *Cell[U8] = *Cell(1)
+    print(dec(!c, 1))
+
+test "cell compare and count in a generic body", '''
+  true true true true false 2
+  3 2
+  true false
+  1
+'''
+  enum Col
+    red
+    blue
+
+  fun put[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(<a, <b)
+
+  fun inc[T: Owned](c: !Cell[T], a: T) -> T
+    !c.add(<a)
+
+  fun dec[T: Owned](c: !Cell[T], a: T) -> T
+    !c.sub(<a)
+
+  # What a `$plain` keeps out of an instance is not asked of it.
+  fun plain[T: Owned](c: !Cell[T], a: T, b: T) -> Bool
+    if $plain(T)
+      (!c).compare_swap(a, b)
+    else
+      false
+
+  # Nor is a method no code calls.
+  obj Slot[T: Owned]
+    c: Cell[T]
+
+    fun put(!@, a: T, b: T) -> Bool
+      (!@c).compare_swap(<a, <b)
+
+  sub main()
+    c = *Cell(1)
+    d = *Cell(true)
+    e = *Cell(1.5)
+    f = *Cell(Col.red)
+    print(put(!c, 1, 2), put(!d, true, false), put(!e, 1.5, 2.5), put(!f, Col.red, Col.blue), put(!c, 1, 3), c.get())
+    print(inc(!c, 1), dec(!c, 1))
+    g = *Cell(String("a"))
+    print(plain(!c, 2, 3), plain(!g, String("a"), String("b")))
+    s = *Slot(c: Cell(String("a")))
+    _ = ?s
+    print(1)
+
 fail "cell read view counts", "cannot make a write view through a read view `?*Cell[Int]`", errors: 1
   # A read view only reads, a Cell's too.
   a = *Cell(0)

@@ -860,6 +860,8 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
+        .word => sema.isWordValue(ctx, ty),
+        .counted => ty == ctx.types.int_id,
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,
         .meets => |api| (try sema.lacks(ctx, ty, api)) == null,
         .order => (try sema.lacks(ctx, ty, .Ord)) == null,

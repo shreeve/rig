@@ -479,12 +479,16 @@ pub fn discardedSwap(self: *Checker, stmt: Sexp) Error!bool {
 /// `compare_swap` compares, so it is a Cell of one word's
 /// (`sema.isWordValue`); `add` and `sub` count, so they are a
 /// `Cell[Int]`'s. Any other method fits every Cell. Reports a call
-/// that does not fit.
+/// that does not fit; on a `Cell[T]` of a type parameter each instance
+/// is asked (`Requirement.word`, `.counted`).
 fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) Error!bool {
     const counts = std.mem.eql(u8, method, "add") or std.mem.eql(u8, method, "sub");
     if (!counts and !std.mem.eql(u8, method, "compare_swap")) return true;
     const elem = CompatCheck.cellElementType(self.ctx, obj_ty) orelse return true;
-    if (sema.containsTypeVar(self.ctx, elem)) return true;
+    if (self.t().get(elem) == .type_var) {
+        try ExprCheck.require(self, self.ctx.localSym(self.t().get(elem).type_var), if (counts) .counted else .word, pos, method);
+        return true;
+    }
     if (counts and elem != self.t().int_id) {
         try self.err(pos, "`{s}` counts, so it is a `Cell[Int]`'s; this is a `Cell[{s}]`: change it with `set`, `swap`, or `compare_swap`", .{ method, try self.tyName(elem) });
         return false;
