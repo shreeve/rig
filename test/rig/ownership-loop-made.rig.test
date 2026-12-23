@@ -1,0 +1,153 @@
+# ownership: tests whose names start `loop made`: a `for` over a part of a
+# value its header makes, `for x in mk().xs`, where that value copies: a view
+# kept past its pass, and what the value views while the loop runs. Each
+# function's `# oracle:` line is the reference checker's own verdict.
+fail "loop made value viewed past its pass", "21:12: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = trio(a, b)`, then `for x in ?t1.xs`", "27:12: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = trio(a, b)`, then `for x in ?t1.xs`", "33:12: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = trio(a, b)`, then `for x in ?t1.xs`", "40:14: a view of the temporary `trio(b, a)` outlives the loop, which drops it at its end; bind it to a name first: `t1 = trio(b, a)`, then `for y in ?t1.xs`", "46:12: a view of the temporary `trio(a, b)` outlives the loop, which drops it at its end; bind it to a name first", errors: 5, whole: true
+  # What stays rejected: a view of `x` kept past its pass: after the
+  # loop, across passes, in a List, or out of an inner loop. The value
+  # the header makes is dropped when the loop ends.
+  # oracle: after reject C5
+  # oracle: across reject C5
+  # oracle: listed reject C5
+  # oracle: inner reject C5
+  # oracle: tasked reject C5
+  obj Trio[T: Copy]
+    xs: [3]T
+
+  fun trio[T: Copy](a: ?T, b: ?T) -> Trio[T]
+    Trio[T](xs: [a, b, a])
+
+  fun size[T: Copy + Print](v: ?T) -> Int
+    print(v)
+    1
+
+  sub after[T: Copy + Print](a: ?T, b: ?T)
+    k = a
+    for x in trio(a, b).xs
+      k = ?x
+    print(k)
+
+  sub across[T: Copy + Print](a: ?T, b: ?T)
+    k = a
+    for x in trio(a, b).xs
+      print(k)
+      k = ?x
+
+  sub listed[T: Copy + Print](a: ?T, b: ?T)
+    l = List[?T]()
+    for x in trio(a, b).xs
+      !l.push(?x)
+    print(l[0])
+
+  sub inner[T: Copy + Print](a: ?T, b: ?T)
+    for x in trio(a, b).xs
+      k = ?x
+      for y in trio(b, a).xs
+        k = ?y
+      print(k)
+
+  sub tasked[T: Copy + Print](a: ?T, b: ?T)
+    t = size(a)&
+    for x in trio(a, b).xs
+      >t
+      t = size(?x)&
+    >t
+
+  sub main()
+    after(?1, ?2)
+    across(?1, ?2)
+    listed(?1, ?2)
+    inner(?1, ?2)
+    tasked(?1, ?2)
+
+test "loop made value beside a view its elements do not hold", "1\n1\n2\n2\n3\n4\n4\n5 5 4 5", release: true
+  # `mk(a, ?s)` holds a view of `s`, and its `xs` holds `T`s, which view
+  # nothing the body made: the loop takes a copy of `xs` alone, so `s` may
+  # change in the loop, as after `k = mk(a, ?s).v`.
+  # oracle: bare accept
+  # oracle: marked accept
+  # oracle: field accept
+  # oracle: concrete accept
+  obj Mk[T: Copy]
+    xs: [2]T
+    v: T
+    s: ?String
+
+  fun mk[T: Copy](a: ?T, s: ?String) -> Mk[T]
+    Mk[T](xs: [+a, +a], v: +a, s: s)
+
+  fun bare[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in mk(a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  fun marked[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in mk(a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  fun field[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    k = mk(a, ?s).v
+    !s.append("d")
+    print(k)
+    s.len
+
+  fun concrete(a: Int) -> Int
+    s = String("abc")
+    for x in mk(?a, ?s).xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  sub main()
+    print(bare(?1), marked(?2), field(?3), concrete(4))
+
+fail "loop made value whose elements hold the view", "23:5: cannot change `s` while a read view of it is still in use", "30:5: cannot change `s` while a read view of it is still in use", "38:5: cannot change `s` while a read view of it is still in use", errors: 3
+  # Here the elements are the views of `s`, or `s` changes while what the
+  # loop walks is a view of the whole value.
+  # oracle: elements reject C4
+  # oracle: kept reject C4
+  # oracle: named reject C4
+  obj Two
+    xs: [2]?String
+
+  obj Mk[T: Copy]
+    xs: [2]T
+    s: ?String
+
+  fun two(a: ?String) -> Two
+    Two(xs: [a, a])
+
+  fun mk[T: Copy](a: ?T, s: ?String) -> Mk[T]
+    Mk[T](xs: [+a, +a], s: s)
+
+  fun elements() -> Int
+    s = String("abc")
+    n = 0
+    for x in two(?s).xs
+      !s.append("d")
+      n += x.len
+    n
+
+  fun kept[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    for x in [mk(a, ?s), mk(a, ?s)]
+      !s.append("d")
+      print(x.s)
+    s.len
+
+  fun named[T: Copy + Print](a: ?T) -> Int
+    s = String("abc")
+    h = mk(a, ?s)
+    for x in ?h.xs
+      !s.append("d")
+      print(x)
+    s.len
+
+  sub main()
+    print(elements(), kept(?1), named(?1))

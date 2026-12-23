@@ -5434,7 +5434,10 @@ pub const Emitter = struct {
         } else if (sym != null and self.facts.layout(.isUsed, sym.?)) {
             const local = try self.declare(.{ .sym = sym.?, .ty = ty }, self.srcText(binding));
             try self.line("const {s} = {s};", .{ local.zig_name, tmp });
-        } else try self.line("_ = {s};", .{tmp});
+        } else {
+            // No name owns the element (`for _ in <v`): it is dropped here.
+            try self.line(rt(.discard) ++ "({s});", .{tmp});
+        }
         try self.bindLoopIndex(sexp, counter);
         try self.closeLoopBody(lp, body, ir.For.body(sexp));
         try self.closeLabeled(l);
