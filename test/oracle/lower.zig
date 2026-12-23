@@ -6822,6 +6822,9 @@ const Lowerer = struct {
                 .read, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => .read,
             }, null };
         }
+        // `x.is_empty()` of a text, a List, an array, or a slice is
+        // `x.len == 0`: it reads its receiver, and gives a `Bool`.
+        if (self.ctx.builtinCallOf(callee)) |b| if (b == .is_empty) return .{ .read, null };
         if (self.ctx.stringCallOf(callee)) |tc| {
             _ = tc;
             return .{ .write, null };

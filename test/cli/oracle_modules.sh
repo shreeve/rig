@@ -173,6 +173,7 @@ expect_has "$out" " 0 accepted with an instance undecided" "none is left open"
 
 # An index into a constant, or into a text written there, is run as any
 # other is: what it takes is gone, and what it writes no view may see.
+# `is_empty` reads what it is asked of.
 cat >constants.rig <<'RIG'
 K: [3]Int = [1, 2, 3]
 
@@ -195,6 +196,16 @@ sub gone_text()
   l = List([1])
   print("abc"[eat(<l)], l.len)
 
+fun empty(s: String, l: !List[Int]) -> Bool
+  n = l.is_empty() or s.is_empty()
+  !l.push(1)
+  t = <s
+  n or t.is_empty()
+
+sub gone_empty(s: String)
+  t = <s
+  print(s.is_empty(), t.is_empty())
+
 sub viewed()
   l = List([1])
   v = ?l[0]
@@ -208,6 +219,8 @@ out=$("$ORACLE" -v constants.rig 2>&1)
 expect_has "$out" "constants.rig right prod=accept ref=accept" "indexes that only read"
 expect_has "$out" "constants.rig gone prod=reject ref=reject C1" "an index that takes a name, into a constant"
 expect_has "$out" "constants.rig gone_text prod=reject ref=reject C1" "one into a text"
+expect_has "$out" "constants.rig empty prod=accept ref=accept" "\`is_empty\`, which only reads"
+expect_has "$out" "constants.rig gone_empty prod=reject ref=reject C1" "\`is_empty\` of a name that is gone"
 expect_has "$out" "constants.rig viewed prod=reject ref=reject C4" "one that writes what a view sees"
 
 # A generic of a std module is not written out: the function that calls it
