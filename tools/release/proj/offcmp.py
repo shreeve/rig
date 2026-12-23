@@ -33,16 +33,18 @@ def reviewed(changed, half):
         if not l or l.startswith('#') or mine != half: continue
         why, _, answer = l.removeprefix('views ').partition(' => '); w = why.split(None, 3)
         if half == 'views': form = 'views ID OLD NEW REASON => ANSWER`, each a class only a rejected program has, or `-'; ok = lambda c: c == '-' or set(c.split(',')) <= REJECTS
-        else: form = 'ID OWN|MARK OWN|MARK REASON => ANSWER'; ok = lambda c: c in ('OWN', 'MARK')
-        if len(w) != 4 or not answer or not (ok(w[1]) and ok(w[2])): print(f'  BAD LINE, not `{form}`: {l}'); bad = 1; continue
+        else: form = 'ID OWN|MARK OWN|MARK REASON => ANSWER` or `ID MARK OK REASON => accepted'; ok = lambda c: c in ('OWN', 'MARK')
+        taken = half == 'corpus' and w[1:3] == ['MARK', 'OK'] and answer == 'accepted'
+        if len(w) != 4 or not answer or not (taken or ok(w[1]) and ok(w[2])): print(f'  BAD LINE, not `{form}`: {l}'); bad = 1; continue
         if w[0] in out: print(f'  BAD LINE, listed twice: {w[0]}'); bad = 1
         out[w[0]] = w[1:3] + [answer]
     return out, bad
 
 
 def corpus(corpus, base, head, changed):
-    """A row whose class (cmp.py's kind) differs is red, unless both compilers reject it and CHANGED lists it, with head's
-    whole answer: ID BASE HEAD REASON => ANSWER."""
+    """A row whose class (cmp.py's kind) differs is red, unless CHANGED lists it: a row both compilers reject, with head's whole
+    answer (ID BASE HEAD REASON => ANSWER), or one the base refused for a MARK and head accepts (ID MARK OK REASON => accepted).
+    No line can list a row the base accepts and head refuses."""
     from cmp import kind, load
     ids = [json.loads(l)['id'] for l in open(corpus)]; B, H = load(base), load(head)
     n = sum(i in B and i in H for i in ids)

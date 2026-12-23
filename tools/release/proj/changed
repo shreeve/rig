@@ -1,13 +1,18 @@
-# tools/release/proj/changed: the programs that both the last release and this one reject, with another class of error, a line each.
-# rule-off (ruleoff.sh) is RED for one not listed, and for a line that no longer applies, so the list empties at each release. A
-# program that either release accepts can't be listed. A line needs a reviewer, who reads both messages in the report.
+# tools/release/proj/changed: the programs that the last release and this one judge differently, a line each: those both reject, with
+# another class of error, and those of the corpus that the last release refused and this one accepts. rule-off (ruleoff.sh) is RED for
+# one not listed, and for a line that no longer applies, so the list empties at each release. A program that the last release accepts
+# and this one refuses can't be listed. A line needs a reviewer, who reads both messages in the report.
 #
 # A row of the corpus: `ID OLD NEW REASON => ANSWER`. A class is what cmp.py's kind gives: OWN (every error is one of what it views going too
 # soon) or MARK (any other error: a missing mark, but a parse, type or internal error too). So ANSWER is this release's whole
 # answer, each error's line and message, as the report prints it after "head: rejected: ", and a row that answers anything else is RED.
 #
+# A row of the corpus that the last release refused and this one accepts: `ID MARK OK REASON => accepted`, in those words. OLD is MARK
+# alone: a program refused because what it views goes too soon (OWN) can't be listed when it is accepted. The reviewer also runs the
+# program, with the sanitizer, and compares its output with what it should print.
+#
 # A program of views-full: `views ID OLD NEW REASON => ANSWER`. OLD and NEW are the classes of its findings (test/views/views.py),
 # joined by commas, or `-` for none: the program is judged as wanted. ANSWER is all of this release's findings, each one's class
 # and text (the text has the first error alone), as the report prints them after "head: ". Only a class that a rejected program
-# alone has can be listed: 3 to 9 and ostrict, so never a safety class (0, 1, 1b, run, out). Nor can a family, or a program only
-# this release generates.
+# alone has can be listed: 3 to 9 and ostrict, so never a safety class (0, 1, 1b, run, out). Nor can a family, a program only
+# this release generates, or one that either release accepts.

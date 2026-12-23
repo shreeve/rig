@@ -118,11 +118,16 @@ host.
   changed (`OWN`, what it views goes too soon, or `MARK`, any other
   error), unless `tools/release/proj/changed` lists it with both classes,
   a reason, and this release's whole answer (each error's line and
-  message). A views-full program whose findings changed is red too,
+  message). A row that the last release refused with `MARK` and this one
+  accepts is red too, unless a line `ID MARK OK REASON => accepted` there
+  lists it, after a reviewer has run the program with the sanitizer and
+  compared its output with what it should print (approved by the owner,
+  2026-12-23). A views-full program whose findings changed is red too,
   unless a `views` line there lists it with both sides' classes, a
-  reason, and this release's findings. A program that either release
-  accepts can't be listed, nor can a safety finding, a family, or a
-  program that is new.
+  reason, and this release's findings; one that either release accepts
+  can't be listed, nor can a safety finding, a family, or a program that
+  is new. No line can list a program that the last release accepts and
+  this one refuses, nor a row refused with `OWN` that is now accepted.
 
 ## 3. Merge and tag
 
