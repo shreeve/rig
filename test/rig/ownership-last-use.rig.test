@@ -1191,3 +1191,155 @@ fail "a read through a view holds what it views until its reader has run", "43:2
     u17()
     u18()
     u19()
+
+fail "a view of a handle, a box, an optional, and a type parameter's value holds what it views as any does", "39:21: cannot change `h` while a read view of it is still in use", "44:21: cannot change `h` while a read view of it is still in use", "49:28: cannot change `b` while a read view of it is still in use", "54:21: cannot change `o` while the left operand's read of it is still in use", "60:22: cannot change `z` while a read view of it is still in use", "66:24: cannot change `z` while a read view of it is still in use", errors: 6
+  obj Name: Eq
+    s: String
+
+    fun eq(?@, other: ?Self) -> Bool
+      @s == other.s
+
+  obj Hold[T]
+    v: T
+
+  fun mk(n: Int) -> Name
+    Name(s: String("name ", n))
+
+  fun nexth(h: !*Name) -> Int
+    h = *mk(2)
+    0
+
+  fun nextb(b: !^Name) -> Int
+    b = ^mk(2)
+    0
+
+  fun nexto(o: !Name?) -> Name?
+    o = mk(2)
+    mk(1)
+
+  fun num(z: !Name) -> Int
+    z = mk(2)
+    0
+
+  fun first(x: ?String, n: Int) -> Bool
+    x == "name 1" and n == 0
+
+  fun clear[T](h: !Hold[T], v: T) -> Int
+    h.v = <v
+    0
+
+  sub same[T: Print](v: T, w: T)
+    h = Hold[T](v: <v)
+    y = ?h
+    print(y.v, clear(!h, <w))
+
+  sub handle()
+    h = *mk(1)
+    y = ?h
+    print(y.s, nexth(!h))
+
+  sub box()
+    b = ^mk(1)
+    y = ?b
+    print(first(?y.s, nextb(!b)))
+
+  sub optional()
+    o: Name? = mk(1)
+    y = ?o
+    print(y == nexto(!o))
+
+  sub pushed()
+    z = mk(1)
+    y = ?z
+    xs = List[?String]()
+    !xs.push(?y.s[num(!z)..])
+    print(xs[0])
+
+  sub task()
+    z = mk(1)
+    y = ?z
+    t = first(?y.s, num(!z))&
+    print(>t)
+
+  sub main()
+    same(1, 2)
+    handle()
+    box()
+    optional()
+    pushed()
+    task()
+
+fail "an index changes nothing the indexed value is reached in through a view", "29:19: cannot change `v` in an index of a view being made of it", "34:18: cannot change `z` in an index of a view being made of it", "39:21: cannot change `z` in an index of a view being made of it", "44:18: cannot change `z` in an index of a view being made of it", "49:18: cannot change `z` while a read view of it is still in use", "54:12: cannot change `z` while a write view of it is still in use", "58:25: cannot change `z` while the indexed value's read of it is still in use", "63:32: cannot change `v` while the indexed value's read of it is still in use", errors: 8
+  obj Row
+    k: [4]Int
+    m: [2][4]Int
+    o: ([4]Int)?
+    n: Int
+
+  fun row(n: Int) -> Row
+    Row(k: [4 of n], m: [2 of [4 of n]], o: [4 of n], n: n)
+
+  fun num(z: !Row) -> Int
+    z = row(9)
+    1
+
+  fun grow(v: !List[Row]) -> Int
+    for _ in 0..50
+      !v.push(row(9))
+    1
+
+  fun view(z: ?Row) -> ?Row from z
+    z
+
+  fun flag() -> Bool
+    true
+
+  sub element()
+    v = List[Row]()
+    !v.push(row(1))
+    y = ?v[0]
+    print(y.k[grow(!v)])
+
+  sub local()
+    z = row(1)
+    y = ?z
+    print(y.k[num(!z)])
+
+  sub nested()
+    z = row(1)
+    y = ?z
+    print(y.m[0][num(!z)])
+
+  sub inner()
+    z = row(1)
+    y = ?z
+    print(y.m[num(!z)][0])
+
+  sub bound()
+    z = row(1)
+    y = ?z
+    print(y.k[num(!z)..])
+
+  sub written()
+    z = row(1)
+    y = !z
+    y.k[num(!z)] = 1
+
+  sub called()
+    z = row(1)
+    print(view(?z).k[num(!z)])
+
+  sub deep()
+    v = List[Row]()
+    !v.push(row(1))
+    print(view(?v[0]).m[0][grow(!v)])
+
+  sub main()
+    element()
+    local()
+    nested()
+    inner()
+    bound()
+    written()
+    called()
+    deep()

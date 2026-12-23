@@ -972,7 +972,15 @@ pub fn walkIndicesHeld(self: *Checker, e: lowered.Expr, root: VarId, path: PathI
 fn holdFound(self: *Checker, e: Sexp, root: VarId, path: PathId) Error!void {
     const pos = notes.startOf(self, e);
     try live.addTemp(self, .{ .root = root, .path = path, .kind = .read, .pos = pos, .place_hold = true });
-    if (throughView(self, e, root)) for (live.varValue(self, root).loans) |l| if (!l.ext) try live.addTemp(self, .{ .root = l.root, .path = l.path, .kind = .read, .pos = pos, .place_hold = true });
+    try holdReached(self, e, root);
+}
+
+/// `holdFound`'s hold of what the view views that place `e` of `root` is
+/// reached through; of nothing where none is.
+fn holdReached(self: *Checker, e: Sexp, root: VarId) Error!void {
+    if (!throughView(self, e, root)) return;
+    const pos = notes.startOf(self, e);
+    for (live.varValue(self, root).loans) |l| if (!l.ext) try live.addTemp(self, .{ .root = l.root, .path = l.path, .kind = .read, .pos = pos, .place_hold = true });
 }
 
 /// The indices of place `e`, read or taken, each walked as
@@ -999,18 +1007,17 @@ pub fn walkFoundIndices(self: *Checker, e: lowered.Expr) Error!void {
 /// List past another List's buffer or a box, a handle, a String) the
 /// root is held read while the index runs: `v[0][grow(!v)]` would read
 /// the buffer `grow` freed, and `h[reh(!h)]` the List a re-pointed
-/// handle let go.
+/// handle let go. A root that is a view stays where it is, but what it
+/// views need not (`y = ?ds[0]`, `y.k[grow(!ds)]`): that is held always.
 pub fn walkIndexOf(self: *Checker, object: Sexp, index: lowered.Expr) Error!void {
     const place = resolvePlace(self, object) orelse {
         _ = try walkE(self, index);
         return;
     };
-    if (readsAfterIndex(self, object) and staysInRoot(self, object)) {
-        _ = try walkE(self, index);
-        return;
-    }
     const mark = self.temps.items.len;
-    try holdFound(self, object, place.root, place.path);
+    if (readsAfterIndex(self, object) and staysInRoot(self, object)) {
+        try holdReached(self, object, place.root);
+    } else try holdFound(self, object, place.root, place.path);
     var held = self.temps.items.len - mark;
     _ = try walkE(self, index);
     while (held > 0 and mark < self.temps.items.len and self.temps.items[mark].place_hold) : (held -= 1) _ = self.temps.orderedRemove(mark);
@@ -3240,7 +3247,7 @@ fn holdPlace(self: *Checker, e: Sexp, place: Place, reader: Reader) Error!void {
     };
     if (!elems and !sema.readByAddress(ctx, ty)) return;
     if (v.ref != .read) try live.addTemp(self, .{ .root = place.root, .path = place.path, .kind = .read, .pos = notes.startOf(self, e), .held_read = reader });
-    if (throughView(self, e, place.root)) try holdLoans(self, live.varValue(self, place.root).loans, e, reader);
+    if ((elems or usedInPlace(self, ty, reader)) and throughView(self, e, place.root)) try holdLoans(self, live.varValue(self, place.root).loans, e, reader);
 }
 
 /// Whether place `e` of `root` is reached through a view or a handle: `root`
@@ -3360,7 +3367,7 @@ pub fn walkRead(self: *Checker, e: lowered.Expr, reader: Reader) Error!struct { 
     const mark = self.temps.items.len;
     if (self.errors_found == found) {
         try holdRead(self, e.node, reader);
-        if (if (types.exprType(self, node)) |ty| usedInPlace(self, ty, reader) else true) try holdLoans(self, w.starts, node, reader);
+        if (if (types.exprType(self, node)) |ty| usedInPlace(self, ty, reader) or (reader == .base and basedInPlace(self, node, ty)) else true) try holdLoans(self, w.starts, node, reader);
     }
     return .{ .value = w.value, .held = self.temps.items.len - mark };
 }
@@ -3373,6 +3380,14 @@ fn usedInPlace(self: *const Checker, ty: TypeId, reader: Reader) bool {
     const value = sema.unwrapViews(self.sema, ty);
     if (reader == .operand and sema.copies(self.sema, value) == .yes) return false;
     return sema.readByAddress(self.sema, value);
+}
+
+/// Whether an element is read from `node`, of type `ty`, where a view
+/// reaches it: `node` is a view, or a path through one
+/// (`view(?z).k[i]`). A value that branches and is plain data is copied
+/// before the index runs (`lower.copiedBase`).
+fn basedInPlace(self: *const Checker, node: Sexp, ty: TypeId) bool {
+    return types.pointee(self, ty) != null or !sema.isBranchingForm(node);
 }
 
 /// What `loans` view is read in place at `e` by `reader`: each place is

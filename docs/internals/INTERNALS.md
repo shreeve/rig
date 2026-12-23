@@ -3953,7 +3953,10 @@ of the same form runs, marked with what reads it: a method's self
 that is no place (`(a if c else b).peek(!a)`), the value a call calls
 (`h.f(reset(!h))`), a binary operator's left operand until its right
 one has run (`a == grow(!a)`, `walkThenHeld`), and an indexed value
-that is no place until its index has run. A value that is no place
+that is no place until its index has run. Whoever walks a value and uses
+it only after a later operand has run walks it with `walkRead`, never
+with `walkE` alone, which holds nothing (a place found before its index
+is held with `holdFound`). A value that is no place
 holds what it may be and what its owning fields and elements are read
 from (`holdBranchReads`). Desugared, each is the read held as a view:
 `a == grow(!a)` is `r = ?a` then `r == grow(!a)`, which sentence 5
