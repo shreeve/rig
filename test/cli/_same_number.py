@@ -68,6 +68,9 @@ pub obj Once[T] unique
 
 pub obj Far[T]
   pub h: deep.Hands[T]
+
+pub obj Sized[T: Copy, n: Int]
+  pub xs: [n]T
 '''
 
 DROP = '''
@@ -198,6 +201,14 @@ def twice():
 def cells():
     return KINDS + "sub held()\n  x = Cells(c: lib.Counts(t: 1, c: Cell(1)))\n  _ = ?x\n"
 
+# The message names what each parameter of another module's type takes.
+WRONG = '''sub types(x: lib.G[Int, Int])
+  _ = x
+
+sub values(x: lib.Sized[Int])
+  _ = x
+'''
+
 def pads(n):
     return "".join(f"obj Pad{i}\n  x: Int\n\n" for i in range(n))
 
@@ -234,6 +245,7 @@ SETS = {
     "kinds": (kinds() + quiet, True),
     "twice": (twice() + quiet, True),
     "cells": (cells() + quiet, True),
+    "wrong": (WRONG + quiet, True),
     "kept": (TYPES + body + main + "\n  ".join(calls) + "\n", False),
 }
 # The numberings: up to `N` types more in `deep`, in `lib`, or in the program,
@@ -287,7 +299,7 @@ for name, step, got, ran in results:
             failures.append(f"{at}: {e[0]}: {e[1]}")
     if ran and ran != (0, "set\n" * len(calls), ""):
         failures.append(f"{at}: ran to {ran}")
-for name, least in (("kinds", 9), ("twice", 8), ("cells", 1)):
+for name, least in (("kinds", 9), ("twice", 8), ("cells", 1), ("wrong", 2)):
     if len(base[name]) != least:
         failures.append(f"{name}: {len(base[name])} errors with no types before, not {least}")
 for f in failures[:200]:

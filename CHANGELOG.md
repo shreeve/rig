@@ -37,6 +37,7 @@ the `rig` to check with).
 
 ### Fixed
 
+- Too many or too few arguments for a generic type of an imported module, `lib.G[Int, Int]`, always give the error that says how many it takes; the compiler could stop with an internal error instead, or call a type argument a compile-time one, as the number of types before it had it.
 - Calling one default of an API, or one method of an addition, no longer asks of the type what the others make. With a default that makes a `Table[Item, 10]`, `a.ok()`, another default, was refused at an `Item` that no slot of a `Table` can hold.
 - `<b.unbox()` takes the value out of a `b: ^T` in a generic body also where `T` has a bound; it was refused with "gives no method `unbox`".
 - Where a generic body returns a view of what a function value it holds gives, the note that says what to write after `from` names what the signature says already too: `-> T from @, p`, where it said `from @`.
