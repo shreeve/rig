@@ -1340,10 +1340,15 @@ pub const OwnerMethod = struct { bounds: []const OwnerBound, params: []const Sym
 
 /// The witnesses a call passes a method under bounds (`OwnerBound`), one
 /// per API of a program's own in the order written, after self, which is
-/// the call's first argument when `self_arg` (`Wrap.show(w)`).
+/// the call's first argument when `self_arg` (`Wrap.show(w)`); and then a
+/// bit for each of `ownerBitParams`, the method's parameters being `params`
+/// at `args`.
 pub const OwnerWitnesses = struct {
     witnesses: []const Witness,
     self_arg: bool = false,
+    params: []const SymbolRef,
+    args: []const TypeId,
+    bits: []const PlainBit = &.{},
 };
 
 pub const Symbol = struct {
@@ -3710,7 +3715,11 @@ fn writeWitness(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer,
 /// `api`, one of its bounds. Two bounds by APIs of one name (`[T: Shape
 /// + geo.Shape]`) are told apart by their place among the bounds,
 /// `W_T_Shape_1`, so no two parameters share a name.
+/// A method's own parameter has its type's by the names the type gives them.
 pub fn witnessParamName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
+    if (ctx.stands_for.get(sym)) |of| for (ctx.symbols.items[of].user_apis) |b| {
+        if (b.eql(api)) return witnessParamName(ctx, a, of, api);
+    };
     const p = ctx.symbols.items[sym];
     const name = (apiSymbol(ctx, api) orelse return "W_unknown").name;
     var at: ?usize = null;
@@ -4201,6 +4210,51 @@ pub const PlainBit = union(enum) {
 /// (`needsPlainBit`).
 pub const PlainArg = struct { arg: u32, bit: PlainBit };
 
+/// The associated types of `params`, a method's own parameters in `home`,
+/// that take a bit (`needsPlainBit`) and that its type does not have: the
+/// method takes theirs after its witnesses, in this order. The type takes
+/// the others, as it takes those of its parameters.
+pub fn ownerBitParams(home: *const SemContext, a: std.mem.Allocator, params: []const SymbolId) std.mem.Allocator.Error![]const SymbolId {
+    var out: std.ArrayList(SymbolId) = .empty;
+    for (params) |p| for (home.symbols.items[p].assoc) |assoc| {
+        if (needsPlainBit(home, assoc) and typeAssoc(home, assoc) == null) try out.append(a, assoc);
+    };
+    return out.items;
+}
+
+/// The associated type of the type's parameter that `assoc`, of a method's
+/// own that stands for it (`stands_for`), is; null where the type has none.
+fn typeAssoc(home: *const SemContext, assoc: SymbolId) ?SymbolId {
+    const mine = home.symbols.items[assoc].assoc_of orelse return null;
+    const of = home.stands_for.get(mine.base) orelse return null;
+    for (home.symbols.items[of].assoc) |x| {
+        const theirs = home.symbols.items[x].assoc_of.?;
+        if (theirs.api.sameApi(mine.api) and std.mem.eql(u8, theirs.name, mine.name)) return x;
+    }
+    return null;
+}
+
+/// The bits each call of a method under bounds passes (`ownerBitParams`),
+/// once `computePlainBits` has decided which are taken.
+fn recordOwnerBits(ctx: *SemContext) std.mem.Allocator.Error!void {
+    if (!ctx.uses_plain_bits) return;
+    const a = ctx.arena.allocator();
+    var it = ctx.facts.owner_witnesses.valueIterator();
+    while (it.next()) |call| {
+        if (call.params.len == 0) continue;
+        const home = homeOf(ctx, call.params[0]);
+        const own = try a.alloc(SymbolId, call.params.len);
+        for (call.params, own) |r, *p| p.* = r.sym;
+        const subst: TypeSubst = .{ .params = call.params, .args = call.args };
+        var bits: std.ArrayList(PlainBit) = .empty;
+        for (try ownerBitParams(home, a, own)) |assoc| {
+            const ty = try assocSubst(ctx, home.ref(assoc), subst);
+            try bits.append(a, if (ty) |t| try plainBitOf(ctx, t) else .{ .known = false });
+        }
+        call.bits = bits.items;
+    }
+}
+
 /// `plainLeaves` of `ty` as the bit a generic passes on.
 pub fn plainBitOf(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!PlainBit {
     var leaves: std.ArrayList(SymbolId) = .empty;
@@ -4589,6 +4643,11 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
         while (own.next()) |e| {
             if (needsPlainBit(ctx, e.key_ptr.*)) changed = (try markPlainBit(ctx, e.value_ptr.*)) or changed;
             if (needsPlainBit(ctx, e.value_ptr.*)) changed = (try markPlainBit(ctx, e.key_ptr.*)) or changed;
+            // And so is an associated type of it, where its type has that.
+            for (ctx.symbols.items[e.key_ptr.*].assoc) |assoc| if (typeAssoc(ctx, assoc)) |theirs| {
+                if (needsPlainBit(ctx, assoc)) changed = (try markPlainBit(ctx, theirs)) or changed;
+                if (needsPlainBit(ctx, theirs)) changed = (try markPlainBit(ctx, assoc)) or changed;
+            };
         }
         if (!changed) break;
     }
@@ -8366,6 +8425,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try checkUnreadLocals(&ctx, tree);
     try typecheck.checkDeclaredApis(&ctx);
     try computePlainBits(&ctx);
+    try recordOwnerBits(&ctx);
     try expandInstantiations(&ctx);
     if (try completeInstances(&ctx, tree)) try expandInstantiations(&ctx);
     ctx.expanded = true;

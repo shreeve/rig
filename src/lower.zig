@@ -2370,7 +2370,10 @@ const Lowerer = struct {
         const owner_ws = ctx.ownerWitnessesOf(c);
         var out: std.ArrayList(lir.Args.Slot) = .empty;
         for (0..n + 1) |i| {
-            if (owner_ws) |ow| if (i == @min(@intFromBool(ow.self_arg), n)) for (ow.witnesses) |w| try out.append(l.ma, .{ .witness = w });
+            if (owner_ws) |ow| if (i == @min(@intFromBool(ow.self_arg), n)) {
+                for (ow.witnesses) |w| try out.append(l.ma, .{ .witness = w });
+                for (ow.bits) |b| try out.append(l.ma, .{ .bit = b });
+            };
             if (i == @min(ct_at, n) and ct_count > 0) try out.append(l.ma, .ct);
             if (i == n) break;
             if (i < from) continue;

@@ -169,18 +169,25 @@ HOSTS |= {
     "bounded_own": ("obj O#[E]\n  e: E\n\nsub O#[E: Clone].deep#[U](?@, u: ?U)\n  BODY(u)\n\n" + CALLS + "o = O#(e: 1)\n    o.deep#(?@c)\n\n", *OWN[1:]),
     "bounded_item": (SOURCE + "obj O#[E, M: Src#]\n  e: E\n  c: M\n\nsub O#[E: Clone, M].deep#(?@)\n  x = ?@c.give#()\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#()\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
 }
+# A method whose own bound gives `M` its `Item`, in what it gives or takes.
+GIVEN = SOURCE + "obj O#[E, M]\n  e: E\n  c: M\n\n"
+HOSTS |= {
+    "bounded_gives_item": (GIVEN + "fun O#[E: Clone, M: Src#].grab#(?@) -> ?M.Item from @\n  @c.give#()\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    x = ?@o.grab#()\n    _ = x\n    BODY(x)\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+    "bounded_takes_item": (GIVEN + "sub O#[E: Clone, M: Src#].deep#(?@, x: ?M.Item)\n  _ = x\n  BODY(x)\n\nobj B#[M: Src#]: R#ON\n  o: O#[Int, M]\n\n  sub run#(?@)\n    @o.deep#(@o.c.give#())\n\n", "B#[Q#]", ["h: B#[Q#] = B#(o: O#(e: 1, c: Q#(q: V)))"]),
+}
+
 def fits(rule, host):
     """Whether the language has such a cell."""
     if rule in VALUES:
         # A value is no `Self`, element, or item, and a table has a slot.
-        return host in ("own", "enum", "private", "static", "closure", "function", "eq", "print", "next") or host.startswith("bounded") and host not in ("bounded_own", "bounded_item") or host == "added_table" and rule in ("lane_count", "matched_len")
+        return host in ("own", "enum", "private", "static", "closure", "function", "eq", "print", "next") or host.startswith("bounded") and not host.endswith(("_own", "_item")) or host == "added_table" and rule in ("lane_count", "matched_len")
     if host == "added_table":
         return False
     if rule == "not_function" and host == "default":
         return False  # a function type provides no API of a program's own
-    if rule == "view" and host in ("item", "method_default", "bounded_item"):
+    if rule == "view" and host in ("item", "method_default", "bounded_item", "bounded_gives_item"):
         return False  # an API of the program's own bounds no associated type; such a default is refused at every type
-    return not (host == "added_item" and RULES[rule][0])  # an addition's header bounds no associated type
+    return not (host in ("added_item", "bounded_takes_item") and RULES[rule][0])  # the brackets of an addition or a method bound no associated type
 
 SEE = "sub see#(o: ?{API})\n  o.METHOD#()\n\n"
 SUPER = "api Z#: R#\n  sub also#(?@)\n    "
@@ -233,7 +240,7 @@ def cell(n, rule, host, route, breaks):
         name = "p" if rule in VALUES else "P"
         text = re.sub(rf"^((?:obj|enum|add|sub) (?:\w|#)+\[{name})\]", rf"\1: {bound}]", text, flags=re.M)
         text = re.sub(r"^((?: *)sub (?:go|pass|O#\[E: Clone\]\.deep)#\[(?:W: G#, )?U)\]", rf"\1: {bound}]", text, flags=re.M)
-        text = re.sub(r"\[M: Src#\](: R#.*\n  c: M)", rf"[M: Src#, M.Item: {bound}]\1", text)
+        text = re.sub(r"\[M: Src#\](: R#.*\n  (?:c: M|o: O))", rf"[M: Src#, M.Item: {bound}]\1", text)
         if host == "bounded_item":
             text = text.replace("M: Src#]", f"M: Src#, M.Item: {bound}]")
     own = ty.split("[")[0]

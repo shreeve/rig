@@ -235,6 +235,28 @@ sub P%i[V: Run].on%i(?@)
   P%i[V].go%i(@c, @c)
 
 """, ["P%i[T].on%i(?P%i(c: ?@b))"]),
+    # One whose own bound gives the item its result names.
+    "bounded_item": ("""api Source%i
+  type Item
+
+  fun give(?@) -> Item from @
+
+obj Q%i[V: Run]
+  c: ?V
+
+  sub look%i(?@)
+    @c.run()
+
+""" + holder("Source%i", """  fun give(?@) -> Q%i[V] from @
+    Q%i(c: @c)
+
+""") + """obj G%i[M]
+  m: ?M
+
+fun G%i[M: Source%i].got%i(?@) -> M.Item from @
+  @m.give()
+
+""", ["p = P%i(c: ?@b)", "g = G%i(m: ?p)", "q = ?g.got%i()", "q.look%i()"]),
     "closure": ("", ["f = |?@| @b.run()", "f()"]),
     "task": ("""fun work%i[V: Run](w: ?V) -> Int
   w.run()

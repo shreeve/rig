@@ -1380,15 +1380,22 @@ pub fn movePart(self: *Checker, ie: lowered.Expr, place: Place, via: ?Sexp, bran
         } else try notes.err(self, pos, "cannot move out of `{s}`: it is reached through `{s}`, a view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", .{ shown, notes.spanText(self, l) });
         return .{};
     }
-    const root = self.vars.items[place.root].name;
     if (place.through_view) {
-        try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, root, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
+        try movedFromView(self, inner, place.root, path, pos);
     } else if (place.through_shared) {
         try notes.err(self, pos, "cannot move out of `{s}`: it is reached through a shared handle and other handles may still use it; clone it with `+{s}`", .{ path, path });
     } else if (place.indexed) {
         try notes.err(self, pos, "cannot move out of `{s}`: elements cannot be moved out of their container", .{path});
     } else return moveField(self, inner, place);
     return .{};
+}
+
+/// Report the move of `inner`, the place `path` reached through the view
+/// `id`. Only a write view lets its part be exchanged.
+fn movedFromView(self: *Checker, inner: Sexp, id: VarId, path: []const u8, pos: u32) Error!void {
+    const v = self.vars.items[id];
+    if (v.ref == .read) return notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", .{ path, v.name });
+    try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, v.name, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
 }
 
 /// `<p.f` of a field of an object a local or parameter owns, which
@@ -1413,10 +1420,7 @@ pub fn moveField(self: *Checker, inner: Sexp, place: Place) Error!Value {
         return .{};
     }
     if (v.loop_view or v.elem_view or v.as_view or v.ref != .none) {
-        // Nothing is exchanged through a read view.
-        if (v.ref == .read) {
-            try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a read view, which gives up nothing of what it views; exchange the part where it is owned, with `swap`", .{ path, root });
-        } else try notes.err(self, pos, "cannot move out of `{s}`: `{s}` is a view; {s}", .{ path, root, try notes.exchangeHint(self, types.exprType(self, inner), path, "exchange it instead") });
+        try movedFromView(self, inner, id, path, pos);
         return .{};
     }
     if (try rules.rejectConsumedView(self, id, pos, "move a field out of")) return .{};

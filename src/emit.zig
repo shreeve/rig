@@ -626,6 +626,10 @@ const Scope = struct {
     flags: std.ArrayList(facts.NodeKey) = .empty,
 };
 
+/// A compile-time parameter a method under bounds on its type's
+/// parameters takes: its name, and its type in Zig, `type` or `bool`.
+const OwnerParam = struct { name: []const u8, of: []const u8 };
+
 /// State for the function whose body is being emitted.
 const FunState = struct {
     /// What a failure's trace names the function by (`markSite`): its
@@ -665,8 +669,9 @@ const FunState = struct {
     /// A closure's environment parameter, when no capture is used.
     unused_env: []const u8 = "",
     /// The witness parameters of a method under bounds on its type's
-    /// parameters (`W_T_Shape`), read by type at the top of its body.
-    owner_witnesses: []const []const u8 = &.{},
+    /// parameters (`W_T_Shape`), and its bits (`__rig_plain_T_Item`), read
+    /// by type at the top of its body.
+    owner_witnesses: []const OwnerParam = &.{},
     /// The captures a closure called exactly once takes from its
     /// environment, bound at the top of its body as parameters are
     /// (`SemContext.recordOnceClosure`).
@@ -1750,9 +1755,13 @@ pub const Emitter = struct {
     /// `__rig_plain_T`, or `__rig_plain_I_Item` for an associated type:
     /// the bit a generic takes of its parameter's `$plain`.
     fn writePlainBitName(self: *Emitter, sym: SymbolId) Error!void {
+        try self.w.writeAll(try self.plainBitName(sym));
+    }
+
+    fn plainBitName(self: *Emitter, sym: SymbolId) Error![]const u8 {
         const s = self.facts.symbols.items[sym];
-        if (s.assoc_of) |of| return self.w.print("__rig_plain_{s}_{s}", .{ self.facts.symbols.items[of.base].name, of.name });
-        try self.w.print("__rig_plain_{s}", .{s.name});
+        if (s.assoc_of) |of| return self.fmt("__rig_plain_{s}_{s}", .{ self.facts.symbols.items[of.base].name, of.name });
+        return self.fmt("__rig_plain_{s}", .{s.name});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -1808,20 +1817,21 @@ pub const Emitter = struct {
     /// The witness parameters of the method named at `name_node` when it
     /// is declared under bounds on its type's parameters
     /// (`Field.owner_bounds`): `W_T_Shape` for each API of a program's own
-    /// they name, in order.
-    fn ownerWitnessParams(self: *Emitter, name_node: Sexp) Error![]const []const u8 {
+    /// they name, in order; then its bits (`facts.ownerBitParams`).
+    fn ownerWitnessParams(self: *Emitter, name_node: Sexp) Error![]const OwnerParam {
         const nom = self.nominal orelse return &.{};
         if (name_node != .src or nom.sym == facts.symbol_invalid) return &.{};
         const sym = self.facts.symbols.items[nom.sym];
-        const tparams = sym.type_params orelse return &.{};
         const field = for (sym.fields orelse return &.{}) |f| {
             if (f.is_method and f.decl_pos == name_node.src.pos) break f;
         } else return &.{};
-        var out: std.ArrayList([]const u8) = .empty;
+        const own = field.own_params;
+        var out: std.ArrayList(OwnerParam) = .empty;
         for (field.owner_bounds) |b| {
-            if (b.param >= tparams.len) return self.unsupported(name_node, "a bound on a parameter its type does not have");
-            for (b.user_apis) |api| try out.append(self.arena.allocator(), try self.witnessParamName(tparams[b.param], api));
+            if (b.param >= own.len) return self.unsupported(name_node, "a bound on a parameter its type does not have");
+            for (b.user_apis) |api| try out.append(self.arena.allocator(), .{ .name = try self.witnessParamName(own[b.param], api), .of = "type" });
         }
+        for (try self.facts.layout(.ownerBitParams, .{ self.arena.allocator(), own })) |b| try out.append(self.arena.allocator(), .{ .name = try self.plainBitName(b), .of = "bool" });
         return out.items;
     }
 
@@ -2480,7 +2490,7 @@ pub const Emitter = struct {
             if (g == 1) for (self.fun.owner_witnesses) |w| {
                 if (n > 0) try self.w.writeAll(", ");
                 n += 1;
-                try self.w.print("comptime {s}: type", .{w});
+                try self.w.print("comptime {s}: {s}", .{ w.name, w.of });
             };
             for (group) |p| {
                 if (n > 0) try self.w.writeAll(", ");
@@ -2655,7 +2665,7 @@ pub const Emitter = struct {
         }
         const owner_ws = self.fun.owner_witnesses;
         self.fun.owner_witnesses = &.{};
-        for (owner_ws) |w| try self.line("_ = @TypeOf({s});", .{w});
+        for (owner_ws) |w| try self.line("_ = @TypeOf({s});", .{w.name});
         // A closure its callee calls at most once marks its environment
         // called: the call owns what the environment held, which the
         // environment drops only when it was never called.
@@ -11340,6 +11350,7 @@ pub const Emitter = struct {
             sep = true;
             switch (slot) {
                 .witness => |w| try self.writeWitness(w),
+                .bit => |b| try self.writePlainBit(b),
                 .ct => try self.emitCtArgs(self.facts.node(.genericCallOf, call), self.facts.node(.ctArgsOf, call)),
                 .arg => |ai| try self.emitArg(args[ai], rec.params[ai]),
                 .default => |d| try self.emitDefault(self.facts.moduleWithSource(d.value.source) orelse return self.unsupported(call, "this default argument"), d.value.expr, d.param, false),
