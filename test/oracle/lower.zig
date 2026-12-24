@@ -1016,6 +1016,7 @@ const Lowerer = struct {
             .holds_views = info.holds_views,
             .holds_pointers = info.holds_pointers,
             .holds_writes = info.holds_writes,
+            .marked = (info.kind == .write_view or info.holds_writes) and self.viewsMarked(ty),
             .drop_reads = info.drop_reads,
             .hidden = hidden,
             .task = sema.isTask(self.ctx, ty),
@@ -4413,6 +4414,17 @@ const Lowerer = struct {
         return switch (sg.ctx.types.get(sema.unwrapViews(sg.ctx, sg.f.params[i]))) {
             .shared, .weak, .type_var => false,
             else => self.putsReadLoan(place_ty, null),
+        };
+    }
+
+    /// Whether `ty` is a write view, or an optional or fallible one, that
+    /// `!` makes with only a read loan (`putsReadLoan`).
+    fn viewsMarked(self: *Lowerer, ty: TypeId) bool {
+        return switch (self.ctx.types.get(ty)) {
+            .optional => |inner| self.viewsMarked(inner),
+            .fallible => |f| self.viewsMarked(f.ok),
+            .write_view => |inner| self.putsReadLoan(inner, inner),
+            else => false,
         };
     }
 
