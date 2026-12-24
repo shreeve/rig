@@ -4441,7 +4441,8 @@ that keeps an argument's view.
 only an instance can say, and each such question is a `sema.Fact`:
 whether what a type parameter stands for can hold a view (`holds`),
 runs a `drop` body that reads one (`reads`), is a task that can fail
-(`fails`), or is freed when dropped (`frees`); whether one type can own
+(`fails`), is what a call that can fail gives, so that a `Task[T]` can
+fail (`fallible`), or is freed when dropped (`frees`); whether one type can own
 what another views (`owns`); which side of an `if $plain(T)` is compiled
 (`compiled`, `other`); and whether an iterator's item views the iterator
 itself (`itself`).
@@ -4460,8 +4461,12 @@ the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
 program reaches them (`checkReaches`). An error a task loses
 (`exits.checkLostTasks`: some path that reaches the end of its scope
-still holds it, `mayDrop`; `exits.checkOverwritten`: some path does
-where a new value is written over it) is lost only where the body runs,
+still holds it, `mayDrop`; `exits.checkLeft`: some path does at a
+`return`, `break`, `continue`, or `e?`; `exits.checkUnbound`: where a
+later part of a binding condition fails; `exits.checkMadeBefore`: a
+later argument leaves; `exits.checkOverwritten`: a new value is written
+over it; `exits.checkUnnamed`: no name holds it) is lost only where the
+body runs,
 so in a generic type's own method it is told where a call reaches the
 method (`whereReached`), not at the type's instance.
 formal/LambdaRig/Generics.lean

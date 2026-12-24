@@ -4,7 +4,8 @@
 //! carrying a loan (`generic.zig`). What that walk leaves open only an
 //! instance can say, and each such question is a `sema.Fact`: whether what a
 //! parameter stands for can hold a view, runs a `drop` body that reads one, is
-//! freed when dropped, or is a task that can fail; whether one type can own
+//! freed when dropped, is a task that can fail, or is what a call that can fail
+//! gives, so that a `Task[T]` can fail; whether one type can own
 //! what another views; whether a `$plain` branch is compiled.
 //!
 //!  1. `record` walks the body again with every fact true. That walk carries
@@ -145,18 +146,20 @@ pub fn viewsItself(self: *const Checker, node: Sexp, callee: Sexp) Error!bool {
     return assoc.base != base or assoc.api != .iter or try yes(self, .{ .itself = item });
 }
 
-/// Whether a value of `ty`, a type parameter's or an associated type's, may be
-/// a task or a set of tasks that can fail here; false in a first walk, and for
-/// a type that copies, which no task does.
+/// Whether a value of `ty` may be a task or a set of tasks that can fail here,
+/// by what a type parameter or an associated type stands for: its own type, or
+/// what a task of type `ty` gives. False in a first walk, and for a type that
+/// copies, which no task does.
 pub fn mayFail(self: *const Checker, ty: sema.TypeId) Error!bool {
     const ctx = self.sema;
-    const s = switch (ctx.types.get(ty)) {
+    const given = sema.taskResult(ctx, ty);
+    const s = switch (ctx.types.get(given orelse ty)) {
         .type_var => |r| if (ctx.owns(r)) r.sym else return false,
         else => return false,
     };
-    if (sema.boundApis(ctx, ctx.symbols.items[s]).contains(.Copy)) return false;
+    if (given == null and sema.boundApis(ctx, ctx.symbols.items[s]).contains(.Copy)) return false;
     if (self.asks == null) differs(self);
-    return yes(self, .{ .fails = s });
+    return yes(self, if (given == null) .{ .fails = s } else .{ .fallible = s });
 }
 
 /// The first type parameter or associated type a value of `ty` reaches that
@@ -215,6 +218,7 @@ fn factAt(by: *Checker, home: *const sema.SemContext, fact: Fact, subst: sema.Ty
             return sema.argDropRunsBody(ctx, t) and types.mayCarryLoan(by, t);
         },
         .fails => |s| return sema.losesError(ctx, try generic.standsFor(by, home, s, subst) orelse return true),
+        .fallible => |s| return ctx.types.get(try generic.standsFor(by, home, s, subst) orelse return true) == .fallible,
         .frees => |s| return sema.typeHasDropGlue(ctx, try generic.standsFor(by, home, s, subst) orelse return true),
         .compiled => |s| return sema.plainKnown(ctx, home.ref(s), subst.params, subst.args),
         .other => |s| return !(ctx.plain_answers.get(try generic.standsFor(by, home, s, subst) orelse return true) orelse false),
@@ -289,24 +293,21 @@ pub fn record(self: *Checker, body: sema.BodyAgain, tvars: []const SymbolId, req
 
 /// The type parameters an instance binds, its own before its type's (for an
 /// API's default, `Self`): the first is bound with the last, so the body is
-/// recorded on it. Null where no fact of any is open.
+/// recorded on it. Null where it has none.
 pub fn typeParams(self: *Checker, body: sema.BodyAgain) Error!?[]const SymbolId {
     const ctx = self.sema;
     var out: std.ArrayList(SymbolId) = .empty;
     const a = self.interner.arena.allocator();
-    var open = false;
     for (body.tparams.items()) |n| {
         const s = ctx.symbolOf(if (n.isKind(.@":")) ir.get(n, .name) else n) orelse continue;
         if (ctx.symbols.items[s].kind != .generic_param) continue;
-        open = open or isOpen(ctx, s);
         try out.append(a, s);
     }
     const outer = if (addedBy(ctx, body)) |c| c.params else if (body.owner) |o| ctx.symbols.items[o].type_params orelse &.{} else &.{};
     for (outer) |s| if (ctx.symbols.items[s].kind != .param) {
-        open = open or isOpen(ctx, s);
         try out.append(a, s);
     };
-    return if (open) out.items else null;
+    return if (out.items.len > 0) out.items else null;
 }
 
 /// The addition whose method `body` is (`add Wrap[T]: Shape`); null for any
@@ -317,8 +318,16 @@ fn addedBy(ctx: *const sema.SemContext, body: sema.BodyAgain) ?sema.Conformance 
     return null;
 }
 
+/// Whether an instance decides a fact of one of `tvars` (`isOpen`): where it
+/// decides none, all it answers is what the first walk left it to meet.
+pub fn anyOpen(ctx: *const sema.SemContext, tvars: []const SymbolId) bool {
+    for (tvars) |s| if (isOpen(ctx, s)) return true;
+    return false;
+}
+
 /// Whether an instance decides a fact of `s`: not for one that copies and owns
-/// what it holds, unless an associated type's.
+/// what it holds, unless an associated type's, but for whether it is what a
+/// call that can fail gives (`Fact.fallible`).
 fn isOpen(ctx: *const sema.SemContext, s: SymbolId) bool {
     const sym = ctx.symbols.items[s];
     if (sym.assoc.len > 0) return true;
@@ -459,7 +468,7 @@ fn unwritten(self: *Checker, home: *const sema.SemContext, body: *const sema.Bod
     const discard: []const u8 = if (!lost.discard) "" else switch (lost.where) {
         .end => try a.print("throw it away with `<{s}` where that scope ends, or ", .{lost.name}),
         .some_paths => try a.print("throw it away on each path that still holds it, `<{s}`, or ", .{lost.name}),
-        .over => try a.print("throw it away before that, `<{s}`, or ", .{lost.name}),
+        .earlier => try a.print("throw it away before that, `<{s}`, or ", .{lost.name}),
     };
     return .{ .method = method, .message = try a.print("{s}. Rig calls `{s}` by itself, so it is checked where the type is made, used or not: {s}wait for the task first, and make the type of what it gives", .{ f.message[0..std.mem.findScalarLast(u8, f.message, ':').?], method, discard }) };
 }
@@ -477,11 +486,11 @@ fn whereReached(home: *const sema.SemContext, body: *const sema.BodyAgain) bool 
 /// rule, as `, where ...`: what holds a view, is a task that can fail, or is
 /// freed; empty for none.
 pub fn where(self: *Checker, home: *const sema.SemContext, f: Refusal, subst: sema.TypeSubst) Error![]const u8 {
-    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{.fails} else &.{ .holds, .frees };
+    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{ .fails, .fallible } else &.{ .holds, .frees };
     for (kinds) |kind| for (f.asked) |q| {
         if (!q.yes or q.fact != kind) continue;
         const s = switch (q.fact) {
-            .holds, .fails, .frees => |s| s,
+            .holds, .fails, .fallible, .frees => |s| s,
             else => unreachable,
         };
         const t = try generic.standsFor(self, home, s, subst) orelse continue;
@@ -489,6 +498,7 @@ pub fn where(self: *Checker, home: *const sema.SemContext, f: Refusal, subst: se
         return std.fmt.allocPrint(self.arena(), ", where `{s} = {s}` {s}", .{ sym.name, try sema.formatTypeIn(self.sema, self.arena(), t), switch (kind) {
             .holds => "can hold a view",
             .fails => if (sema.isTaskSet(self.sema, t)) "is a set of tasks that can fail" else "is a task that can fail",
+            .fallible => "is what a call that can fail gives",
             else => "owns what it frees",
         } });
     };

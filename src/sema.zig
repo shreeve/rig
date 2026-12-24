@@ -5262,6 +5262,9 @@ pub const Fact = union(enum) {
     frees: SymbolId,
     /// It is a task or a set of tasks that can fail (`losesError`).
     fails: SymbolId,
+    /// It is what a call that can fail gives (`Int!`), so a task that gives it
+    /// can fail.
+    fallible: SymbolId,
     /// It is plain data, so code only a `$plain` of it guards is compiled.
     compiled: SymbolId,
     /// It is not plain data, so the `else` of a `$plain` of it is compiled.
@@ -5286,11 +5289,11 @@ pub const BodyFailure = struct {
     pub const Note = struct { pos: u32, message: []const u8 };
 
     /// The name that holds the task, where it loses it, at the end of its
-    /// scope, there on some paths only, or at a value written over it, and
-    /// whether `<name` there would throw it away.
+    /// scope, there on some paths only, or before that, at a value written over
+    /// it or an early way out, and whether `<name` there would throw it away.
     pub const Lost = struct {
         name: []const u8,
-        where: enum { end, some_paths, over },
+        where: enum { end, some_paths, earlier },
         discard: bool,
     };
 };

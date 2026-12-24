@@ -172,7 +172,7 @@ pub fn walkFun(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Se
     try walked;
     if (top) try noteWalked(self, root, name);
     if (top and self.items_seen.items.len > 0) try generic.walkItemInstances(self, root, name, tparams, params, returns, body);
-    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs, open);
+    if (tvars) |tv| if (self.errors_found == found) try again.record(self, again_body, tv, self.plain_reqs.items.len > reqs and again.anyOpen(self.sema, tv), open);
 }
 
 pub fn walkFunOnce(self: *Checker, root: Sexp, name: Sexp, tparams: Sexp, params: Sexp, returns: Sexp, body: Sexp) Error!void {
@@ -537,7 +537,10 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
             .@"catch" => walkCatch(self, ex),
             .@"??" => walkNullish(self, ex),
             .propagate, .propagate_none => walkPropagate(self, ex),
-            .call => walkCall(self, ex),
+            .call => blk: {
+                try exits.checkMadeBefore(self, ir.Call.args(sexp));
+                break :blk walkCall(self, ex);
+            },
             // A destructure's target takes its result's loans.
             .result_part => self.part_value,
             .member, .index, .inst => if (self.sema.instanceOf(sexp) != null) .{} else walkMember(self, ex),
@@ -546,6 +549,7 @@ pub fn walkList(self: *Checker, ex: lowered.Expr, kind: Tag) Error!Value {
                 break :blk walkConsumedE(self, lowered.operand(self, ex, 1), .argument);
             },
             .array => blk: {
+                try exits.checkMadeBefore(self, ir.Array.elems(sexp));
                 var v: Value = .{};
                 for (0..ir.Array.elems(sexp).len) |i| {
                     if (self_check) expectRole(self, lowered.operand(self, ex, i), .{ .sink = .element });
@@ -1979,6 +1983,7 @@ pub fn keepViewTemps(self: *Checker, temps_start: usize, v: Value) Error!Value {
 /// it before that part (`beforeParts`).
 pub fn holdTemp(self: *Checker, node: Sexp, v: Value) Error!Value {
     const pos = notes.startOf(self, node);
+    if (types.exprType(self, node)) |ty| try exits.checkUnnamed(self, node, ty, .statement);
     const lv = tempOf(self, node);
     const id = if (liveTemp(self, node, lv)) |id| blk: {
         self.valueMade(&self.vars.items[id]);
@@ -2184,7 +2189,11 @@ pub fn walkSet(self: *Checker, node: Sexp, set_steps: []const lir.Step) Error!vo
     // The target takes the value where the store runs.
     if (set_steps.len > 0) live.atStep(self, &set_steps[set_steps.len - 1]);
 
-    if (std.mem.eql(u8, name, "_")) return;
+    if (std.mem.eql(u8, name, "_")) {
+        // `_ = <t` throws `t` away, as `<t` does.
+        if (!expr.isKind(.move)) if (types.exprType(self, expr)) |ty| try exits.checkUnnamed(self, expr, ty, .discarded);
+        return;
+    }
 
     switch (kind) {
         .shadow => try bindNew(self, target, false, if (is_lambda) expr else .nil, value),
@@ -3163,6 +3172,7 @@ pub fn walkDestructure(self: *Checker, e: lowered.Expr) Error!void {
     for (targets, held, parts, 0..) |t, *h, part, k| {
         h.* = t.isKind(.set) or k >= tys.len or try generic.dropReads(self, null, tys[k], true);
         if (h.*) kept = try self.valueUnion(kept, part);
+        if (!t.isKind(.set) and k < tys.len) try exits.checkUnnamed(self, t, tys[k], .result);
     }
     const pos = notes.startOf(self, node);
     const id = try self.addVar(.{ .name = "the call's results", .decl = pos, .ty = types.exprType(self, value), .kind = .hidden }, .{ .loans = kept.loans });
@@ -3787,6 +3797,8 @@ pub fn walkPropagate(self: *Checker, ex: lowered.Expr) Error!Value {
         const at = self.point;
         defer self.point = at;
         live.atFailure(self, ex);
+        // What `e?` passes on is no error, so one it drops is lost unseen.
+        if (node.isKind(.propagate_none)) try exits.checkGivenUp(self, node, "?");
         _ = try exits.exitTo(self, .{ .exit = .{ .propagate = node.isKind(.propagate) } });
     }
     return v;
@@ -3882,6 +3894,7 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
     // `return a, b`: each part leaves the function as `return x`
     // does, left to right.
     if (value.isKind(.results)) {
+        try exits.checkMadeBefore(self, ir.Results.values(value));
         const tys: []const TypeId = if (self.func.ret_ty) |r| sema.resultsOf(self.sema, r) orelse &.{} else &.{};
         for (0..lowered.operandCount(value_e)) |i| {
             const ty: ?TypeId = if (i < tys.len) tys[i] else null;
@@ -3889,6 +3902,7 @@ pub fn walkReturn(self: *Checker, e: lowered.Expr) Error!void {
         }
     } else if (value != .nil) result = try walkReturnValueE(self, value_e, null);
     live.atJump(self, lowered.stepsIn(self, e));
+    try exits.checkGivenUp(self, node, "return");
     _ = try exits.exitTo(self, .{ .exit = .{ .@"return" = value != .nil and mayFail(self, value) }, .result = result.loans });
     self.reachable = false;
 }
@@ -4071,7 +4085,9 @@ pub fn walkConditionParts(self: *Checker, cond: lowered.Expr, body: Sexp, fail: 
                 try v.each(lowered.operand(v.c, e, 1));
                 return;
             }
+            const before: u32 = @intCast(v.c.vars.items.len);
             try walkConditionPart(v.c, e, v.body);
+            if (v.fail.to) |to| try exits.checkUnbound(v.c, to.vars, before, e.node);
             const saved = v.c.loop;
             defer v.c.loop = saved;
             v.c.loop = v.loop;

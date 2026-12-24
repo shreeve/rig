@@ -18,6 +18,7 @@ const generic = @import("generic.zig");
 const again = @import("again.zig");
 const transfer = @import("transfer.zig");
 const lowered = @import("lowered.zig");
+const lowering = @import("../lower.zig");
 const lir = @import("../lir.zig");
 const rules = @import("rules.zig");
 const notes = @import("notes.zig");
@@ -338,17 +339,18 @@ const lost_over = " is written over without being waited for, so its error would
 pub const lost_call = "wait for it before the call, and pass what it gives";
 
 /// A task or a set of tasks that can fail, which some path still holds where
-/// its scope ends normally, would be dropped there without being waited for,
-/// and its error lost (docs/design/concurrency.md, "Tasks"). On an early exit
-/// (`return`, `!`, a `break`, a `continue`) the drop is what cancels it, and
-/// is not reported.
+/// its scope ends, would be dropped there without being waited for, and its
+/// error lost (docs/design/concurrency.md, "Tasks"). So too at a `return`, a
+/// `break`, a `continue`, or an `e?` that gives `none` (`checkLeft`). Where an
+/// error passes on (`e!`) the drop is what cancels it, and is not reported.
 pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
     const ctx = self.sema;
     for (start..self.vars.items.len) |i| {
         const id: VarId = @intCast(i);
         const h = self.vars.items[i];
         const ty = h.ty orelse continue;
-        if (!self.mayDrop(id)) continue;
+        // A temporary is reported where it is made (`checkUnnamed`).
+        if (!self.mayDrop(id) or h.temp_value) continue;
         const partly = !self.flowLive(id);
         // What another place owns is not dropped here.
         if (!h.standsInPlace() and try again.mayFail(self, ty)) {
@@ -372,6 +374,144 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
     }
 }
 
+/// `checkLeft` for the `return` or `e?` (`way`) `node`, which leaves the
+/// function or closure the walk is in.
+pub fn checkGivenUp(self: *Checker, node: Sexp, way: []const u8) Error!void {
+    var si = self.scopes.items.len - 1;
+    while (si > 0 and self.scopes.items[si].kind == .block) si -= 1;
+    try checkLeft(self, self.scopes.items[si].start, node, way);
+}
+
+/// The `return`, `break`, `continue`, or `e?` (`way`) `node` leaves the scopes of the
+/// vars `>= start`, and drops each task or set of tasks that can fail and some
+/// path there still holds, as its scope's end does (`checkLostTasks`).
+fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void {
+    if (!self.reachable) return;
+    const ctx = self.sema;
+    const at = stmtSpan(self, node);
+    for (start..self.vars.items.len) |i| {
+        const id: VarId = @intCast(i);
+        const v = self.vars.items[i];
+        const ty = v.ty orelse continue;
+        if (!self.mayDrop(id) or v.temp_value or v.standsInPlace()) continue;
+        const partly = !self.flowLive(id);
+        if (try again.mayFail(self, ty)) {
+            const held = if (partly) ", which some path there still holds," else "";
+            try notes.errSpan(self, at, "a `{s}` drops `{s}`{s} without waiting for it, so its error would be lost: throw it away before the `{s}`, `<{s}`, or " ++ lost_call, .{ way, v.name, held, way, v.name });
+            if (self.quiet == 0) if (self.asks) |a| {
+                const gop = try a.lost.getOrPut(self.gpa, at.start);
+                if (!gop.found_existing) gop.value_ptr.* = .{ .name = v.name, .where = .earlier, .discard = true };
+            };
+        } else {
+            if (!sema.losesError(ctx, ty)) continue;
+            const set = sema.isTaskSet(ctx, ty);
+            if (partly) {
+                if (set) {
+                    try notes.errSpan(self, at, "the tasks of `{s}` can fail, and some path still holds them where this `{s}` drops them, so their errors would be lost there: before the `{s}`, wait for them there too, `>{s}!`, or throw them away there, `<{s}`", .{ v.name, way, way, v.name, v.name });
+                } else try notes.errSpan(self, at, "the task `{s}` can fail, and some path still holds it where this `{s}` drops it, so its error would be lost there: before the `{s}`, wait for it there too, `>{s}!`, or throw it away there, `<{s}`", .{ v.name, way, way, v.name, v.name });
+            } else if (set) {
+                try notes.errSpan(self, at, "the tasks of `{s}` can fail, and this `{s}` drops them without waiting for them, so their errors would be lost: before the `{s}`, wait for them, `>{s}!`, or throw them away, `<{s}`", .{ v.name, way, way, v.name, v.name });
+            } else try notes.errSpan(self, at, "the task `{s}` can fail, and this `{s}` drops it without waiting for it, so its error would be lost: before the `{s}`, wait for it, `>{s}!`, or throw it away, `<{s}`", .{ v.name, way, way, v.name, v.name });
+        }
+        if (partly) try notes.notePartly(self, id);
+    }
+}
+
+/// A later part `node` of a binding condition fails, which drops what the parts
+/// before it bound, the vars from `start` to `end`: a task that can fail would
+/// lose its error there (`if <o as t and n > 0`).
+pub fn checkUnbound(self: *Checker, start: u32, end: u32, node: Sexp) Error!void {
+    if (!self.reachable) return;
+    const pos = notes.startOf(self, node);
+    for (start..end) |i| {
+        const id: VarId = @intCast(i);
+        const v = self.vars.items[i];
+        const ty = v.ty orelse continue;
+        if (!self.mayDrop(id) or v.temp_value or v.standsInPlace()) continue;
+        if (try again.mayFail(self, ty)) {
+            try notes.err(self, pos, "`{s}` is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `<{s}` throws it away, or " ++ lost_call, .{ v.name, v.name });
+            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = v.name, .where = .earlier, .discard = false });
+        } else if (sema.losesError(self.sema, ty)) try notes.err(self, pos, "the task `{s}` can fail, and it is dropped where this condition fails, without being waited for, so its error would be lost: ask it inside, where `{s}` can be waited for, `>{s}!`, or thrown away, `<{s}`", .{ v.name, v.name, v.name, v.name });
+    }
+}
+
+/// Each of `parts`, a call's arguments, an array's elements, or a `return`'s
+/// results, is made before the next: a task that can fail, made or moved
+/// there, would be dropped, and its error lost, where a later one leaves by a
+/// `return`, a `break`, a `continue`, or an `e?`.
+pub fn checkMadeBefore(self: *Checker, parts: []const Sexp) Error!void {
+    if (parts.len < 2) return;
+    for (parts[0 .. parts.len - 1], 1..) |part, next| {
+        const node = lowering.argValue(part);
+        const ty = types.exprType(self, node) orelse continue;
+        switch (self.sema.types.get(sema.taskResult(self.sema, ty) orelse ty)) {
+            .type_var, .fallible => {},
+            else => continue,
+        }
+        const way = for (parts[next..]) |p| {
+            if (givesUp(self, p, p)) break lowering.argValue(p);
+        } else continue;
+        const moved = node.isKind(.move);
+        const text = notes.spanText(self, if (moved) ir.Move.operand(node) else node);
+        const made = if (moved) "moved" else "made";
+        const pos = notes.startOf(self, way);
+        const after = notes.spanText(self, way);
+        if (try again.mayFail(self, ty)) {
+            try notes.err(self, pos, "`{s}` is {s} before `{s}` leaves, which drops it without waiting for it, so its error would be lost: bind `{s}` to a name first, or " ++ lost_call, .{ text, made, after, after });
+            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = text, .where = .earlier, .discard = false });
+        } else if (sema.losesError(self.sema, ty)) try notes.err(self, pos, "the task `{s}` can fail, and it is {s} before `{s}` leaves, which drops it without waiting for it, so its error would be lost: bind `{s}` to a name first", .{ text, made, after, after });
+    }
+}
+
+/// Whether `node`, in `part`, may leave `part` other than with a value or an
+/// error that passes on.
+fn givesUp(self: *const Checker, node: Sexp, part: Sexp) bool {
+    switch (node.kind() orelse return false) {
+        .lambda => return false,
+        .@"return", .propagate_none => return true,
+        .@"break", .@"continue" => return if (self.sema.jumpDestOf(node)) |d| !holds(part, d.target) else true,
+        else => {},
+    }
+    for (rig.children(node)) |c| if (givesUp(self, c, part)) return true;
+    return false;
+}
+
+/// Whether `node` is `target` or holds it.
+fn holds(node: Sexp, target: Sexp) bool {
+    if (node != .list) return false;
+    if (sameNode(node, target)) return true;
+    for (rig.children(node)) |c| if (holds(c, target)) return true;
+    return false;
+}
+
+/// How the value `checkUnnamed` asks about is dropped: with the temporaries of
+/// its statement, by `_ = e`, or by a `_` among the names several results get.
+const Unnamed = enum { statement, discarded, result };
+
+/// The value of `node`, of type `ty`, which no name holds, is dropped as `how`
+/// says: a task or a set of tasks that can fail would lose its error.
+pub fn checkUnnamed(self: *Checker, node: Sexp, ty: sema.TypeId, comptime how: Unnamed) Error!void {
+    const ctx = self.sema;
+    const pos = notes.startOf(self, node);
+    const text = notes.spanText(self, node);
+    const task = if (how == .result) "the task `{s}` takes can fail" else "the task `{s}` can fail";
+    const tasks = if (how == .result) "the tasks `{s}` takes can fail" else "the tasks of `{s}` can fail";
+    const drop = switch (how) {
+        .statement => "dropped where its statement ends",
+        .discarded => "dropped by `_ =`",
+        .result => "dropped at once",
+    };
+    if (try again.mayFail(self, ty)) {
+        try notes.err(self, pos, "`{s}` is " ++ drop ++ " without being waited for, so its error would be lost: name it and throw it away, `<t`, or " ++ lost_call, .{text});
+        if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = text, .where = .earlier, .discard = false });
+        return;
+    }
+    if (!sema.losesError(ctx, ty)) return;
+    if (sema.isTaskSet(ctx, ty)) {
+        try notes.err(self, pos, tasks ++ ", and the set is " ++ drop ++ " without being waited for, so their errors would be lost: name the set, `ts = ...`, and wait for them, `>ts!`, or throw them away, `<ts`", .{text});
+    } else try notes.err(self, pos, task ++ ", and it is " ++ drop ++ " without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t`", .{text});
+}
+
 /// A new value written over var `id` at `pos` drops the old one: a task or a
 /// set of tasks that can fail, which some path there still holds, would lose
 /// its error as at its scope's end (`checkLostTasks`). Through a write view
@@ -386,7 +526,7 @@ pub fn checkOverwritten(self: *Checker, id: VarId, pos: u32, viewed: bool) Error
         if (viewed) {
             try notes.err(self, pos, "what `{s}` views" ++ lost_over ++ ": " ++ lost_call, .{v.name});
         } else try notes.err(self, pos, "`{s}`" ++ lost_over ++ ": throw it away first, `<{s}`, or " ++ lost_call, .{ v.name, v.name });
-        if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = v.name, .where = .over, .discard = !viewed });
+        if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = v.name, .where = .earlier, .discard = !viewed });
     } else {
         if (!sema.losesError(ctx, ty)) return;
         const set = sema.isTaskSet(ctx, ty);
@@ -492,7 +632,9 @@ pub fn walkJump(self: *Checker, e: lowered.Expr, jump: Jump) Error!void {
     // scope goes to that point; any other goes back to the loop's
     // head, through a step that is the loop's continue expression.
     const to_step = if (dest.?.to == .step) t.step_point else null;
-    const s = try exitTo(self, .{ .to = to_step orelse t.point, .exit = .{ .jump = if (to_step != null) t.step_depth else t.scope_depth }, .result = try self.withDerefs(left_with, v) });
+    const depth = if (to_step != null) t.step_depth else t.scope_depth;
+    if (depth < self.scopes.items.len) try checkLeft(self, self.scopes.items[depth].start, node, if (jump == .brk) "break" else "continue");
+    const s = try exitTo(self, .{ .to = to_step orelse t.point, .exit = .{ .jump = depth }, .result = try self.withDerefs(left_with, v) });
     switch (dest.?.to) {
         .exit => try t.breaks.append(self.arena(), s),
         .step, .head => try (if (to_step != null) &t.step_conts else &t.conts).append(self.arena(), s),

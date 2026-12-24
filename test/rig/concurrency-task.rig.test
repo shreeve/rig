@@ -1912,7 +1912,7 @@ test "task in a generic body that loses no error", '''
     if !s.pop() as p
       print("popped", >p catch 0)
 
-fail "task fallible lost on some paths", "12:3: the task `y1` can fail, and some path drops it where its scope ends without waiting", "14:12: `y1` is waited for here, but not on every path", "18:3: the task `y2` can fail, and some path drops it where its scope ends without waiting", "21:17: `y2` is waited for here, but not on every path", "24:3: the task `y3` can fail, and some path drops it where its scope ends without waiting", "26:6: `y3` is waited for here, but not on every path", "33:3: the task `y4` can fail, and some path drops it where its scope ends without waiting", "36:14: `y4` is waited for here, but not on every path", "41:3: the task `y5` can fail, and some path drops it where its scope ends without waiting", "46:14: `y5` is waited for here, but not on every path", "53:5: the task `y6` can fail, and some path drops it where its scope ends without waiting", "55:14: `y6` is waited for here, but not on every path", "60:7: the task `y7` can fail, and some path drops it where its scope ends without waiting", "62:14: `y7` is waited for here, but not on every path", "65:3: the task `y8` can fail, and some path drops it where its scope ends without waiting", "66:21: `y8` is waited for here, but not on every path", "69:3: the task `y9` can fail, and some path drops it where its scope ends without waiting", "70:20: `y9` is waited for here, but not on every path", "73:3: the task `y10` can fail, and some path drops it where its scope ends without waiting", "74:16: `y10` is waited for here, but not on every path", "77:3: the task `y11` can fail, and some path drops it where its scope ends without waiting", "79:12: `y11` is waited for here, but not on every path", "85:3: the task `y12` can fail, and some path drops it where its scope ends without waiting", "87:12: `y12` is waited for here, but not on every path", "92:3: the task `y13` can fail, and some path drops it where its scope ends without waiting", "95:14: `y13` is moved here, but not on every path", "99:3: the task `y14` can fail, and some path drops it where its scope ends without waiting", "101:6: `y14` is dropped here, but not on every path", "104:17: the task `y15` can fail, and some path drops it where its scope ends without waiting", "106:12: `y15` is waited for here, but not on every path", "109:3: the tasks of `y16` can fail, and some path drops them where its scope ends without waiting", "112:13: `y16` is waited for here, but not on every path", "116:5: the task `y17` can fail, and some path drops it where its scope ends without waiting", "118:14: `y17` is waited for here, but not on every path", "123:3: the task `y18` can fail, and some path drops it where its scope ends without waiting", "125:21: `y18` is waited for here, but not on every path", "the task `y1` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y1!`, or throw it away there, `<y1`", "the tasks of `y16` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>y16!`, or throw them away there, `<y16`", errors: 18
+fail "task fallible lost on some paths", "12:3: the task `y1` can fail, and some path drops it where its scope ends without waiting", "14:12: `y1` is waited for here, but not on every path", "18:3: the task `y2` can fail, and some path drops it where its scope ends without waiting", "21:17: `y2` is waited for here, but not on every path", "24:3: the task `y3` can fail, and some path drops it where its scope ends without waiting", "26:6: `y3` is waited for here, but not on every path", "33:3: the task `y4` can fail, and some path drops it where its scope ends without waiting", "36:14: `y4` is waited for here, but not on every path", "41:3: the task `y5` can fail, and some path drops it where its scope ends without waiting", "46:14: `y5` is waited for here, but not on every path", "53:5: the task `y6` can fail, and some path drops it where its scope ends without waiting", "55:14: `y6` is waited for here, but not on every path", "60:7: the task `y7` can fail, and some path drops it where its scope ends without waiting", "62:14: `y7` is waited for here, but not on every path", "65:3: the task `y8` can fail, and some path drops it where its scope ends without waiting", "66:21: `y8` is waited for here, but not on every path", "69:3: the task `y9` can fail, and some path drops it where its scope ends without waiting", "70:20: `y9` is waited for here, but not on every path", "73:3: the task `y10` can fail, and some path drops it where its scope ends without waiting", "74:16: `y10` is waited for here, but not on every path", "77:3: the task `y11` can fail, and some path drops it where its scope ends without waiting", "79:12: `y11` is waited for here, but not on every path", "85:3: the task `y12` can fail, and some path drops it where its scope ends without waiting", "87:12: `y12` is waited for here, but not on every path", "92:3: the task `y13` can fail, and some path drops it where its scope ends without waiting", "95:14: `y13` is moved here, but not on every path", "99:3: the task `y14` can fail, and some path drops it where its scope ends without waiting", "101:6: `y14` is dropped here, but not on every path", "104:17: the task `y15` can fail, and some path drops it where its scope ends without waiting", "106:12: `y15` is waited for here, but not on every path", "109:3: the tasks of `y16` can fail, and some path drops them where its scope ends without waiting", "112:13: `y16` is waited for here, but not on every path", "116:5: the task `y17` can fail, and some path drops it where its scope ends without waiting", "118:14: `y17` is waited for here, but not on every path", "123:3: the task `y18` can fail, and some path drops it where its scope ends without waiting", "125:21: `y18` is waited for here, but not on every path", "the task `y1` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>y1!`, or throw it away there, `<y1`", "the tasks of `y16` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>y16!`, or throw them away there, `<y16`", "124:70: the task `y18` can fail, and this `return` drops it without waiting for it", errors: 19
   use std.task
   use std.time
 
@@ -2127,15 +2127,20 @@ test "task fallible handled on every path", seeds: 20, '''
       <y
       print("no hit")
 
-  # A path that leaves early drops the task by rule.
+  # Before each way out of its scope but an error's.
   sub leaves_early(n: Int)
     y = f(1)&
     if n > 5
+      <y
       return
     for i in 0..n
       z = f(i)&
-      continue if i == 1
-      break if i == 2
+      if i == 1
+        <z
+        continue
+      if i == 2
+        <z
+        break
       print("round", >z catch -1)
     print("end", >y catch -1)
 
@@ -2270,7 +2275,7 @@ test "task fallible handled on every path of a generic body", seeds: 20, '''
     eat(3, 0)
     eat(String("text"), 0)
 
-fail "task fallible only viewed", "34:3: the task `y1` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "38:3: the task `y2` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "42:3: the task `y3` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:3: the task `y4` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "52:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "57:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "61:3: the task `y7` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "66:3: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "71:3: the tasks of `y9` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost", "75:3: the task `y10` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "77:12: `y10` is waited for here, but not on every path", errors: 10
+fail "task fallible only viewed", "34:3: the task `y1` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "38:3: the task `y2` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "42:3: the task `y3` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:3: the task `y4` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "52:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "57:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "61:3: the task `y7` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "66:3: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "71:3: the tasks of `y9` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost", "75:3: the task `y10` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "77:12: `y10` is waited for here, but not on every path", "67:47: the task `y8` can fail, and this `return` drops it without waiting for it", errors: 11
   use std.task
 
   error E
@@ -2446,7 +2451,7 @@ test "task fallible viewed, whose viewer owes nothing", seeds: 20, '''
     more(!ts)
     print((>ts catch List[Int]()).len)
 
-fail "task fallible in a `defer`", "13:9: a `defer` body cannot move or drop `y1`; it runs when the scope exits", "18:9: a `defer` body cannot move or drop `y2`; it runs when the scope exits", "24:10: a `defer` body cannot move or drop `y3`; it runs when the scope exits", "30:11: a `defer` body cannot move or drop `y4`; it runs when the scope exits", "28:3: the task `y4` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "30:12: `y4` is dropped here, but not on every path", "35:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "40:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:12: a `defer` body cannot move or drop `y7`; it runs when the scope exits", "47:13: cannot drop `y7` after it was moved", "49:8: `y7` was waited for here; a wait takes what it waits for, so it waits once", "53:5: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "59:5: the task `y9` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "61:14: `y9` is waited for here, but not on every path", errors: 11
+fail "task fallible in a `defer`", "13:9: a `defer` body cannot move or drop `y1`; it runs when the scope exits", "18:9: a `defer` body cannot move or drop `y2`; it runs when the scope exits", "24:10: a `defer` body cannot move or drop `y3`; it runs when the scope exits", "30:11: a `defer` body cannot move or drop `y4`; it runs when the scope exits", "28:3: the task `y4` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "30:12: `y4` is dropped here, but not on every path", "35:3: the task `y5` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "40:3: the task `y6` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "47:12: a `defer` body cannot move or drop `y7`; it runs when the scope exits", "47:13: cannot drop `y7` after it was moved", "49:8: `y7` was waited for here; a wait takes what it waits for, so it waits once", "53:5: the task `y8` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost", "59:5: the task `y9` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost", "61:14: `y9` is waited for here, but not on every path", "41:3: the task `y6` can fail, and this `return` drops it without waiting for it", errors: 12
   error E
     bad
 
@@ -2766,7 +2771,8 @@ test "task fallible written over in a generic body once it is handled", seeds: 2
     print("last")
 
   sub put[T](x: !T, y: T)
-    _ = swap(!x, <y)
+    old = swap(!x, <y)
+    <old
 
   sub over[T](a: T, b: T)
     x = <a
@@ -2783,6 +2789,525 @@ test "task fallible written over in a generic body once it is handled", seeds: 2
     over(?a, ?b)
     over(1, 2)
     print(>a catch -1, >b catch -1)
+
+fail "task fallible still held at a way out", "13:3: the task `y1` can fail, and this `return` drops it without waiting for it", "18:7: the task `y18` can fail, and this `?` drops it without waiting for it", "24:3: the task `y2` can fail, and this `return` drops it without waiting for it", "29:5: the task `y3` can fail, and this `return` drops it without waiting for it", "35:5: the task `y4` can fail, and this `break` drops it without waiting for it", "41:5: the task `y5` can fail, and this `continue` drops it without waiting for it", "48:5: the task `y6` can fail, and this `continue` drops it without waiting for it", "55:7: the task `y7` can fail, and this `break` drops it without waiting for it", "62:3: the task `y8` can fail, and some path still holds it where this `return` drops it", "61:12: `y8` is waited for here, but not on every path", "67:3: the tasks of `y9` can fail, and this `return` drops them without waiting for them", "73:3: the task `y10` can fail, and this `return` drops it without waiting for it", "73:3: the task `y11` can fail, and this `return` drops it without waiting for it", "77:3: the task `y12` can fail, and this `return` drops it without waiting for it", "83:5: the task `y13` can fail, and this `return` drops it without waiting for it", "91:7: the task `y14` can fail, and this `break` drops it without waiting for it", "98:70: the task `y15` can fail, and this `return` drops it without waiting for it", "105:10: the task `y16` can fail, and this `return` drops it without waiting for it", "111:20: the task `y19` can fail, and it is dropped where this condition fails, without being waited for", "119:15: the task `f(1)&` can fail, and it is made before `n?` leaves, which drops it without waiting for it", "126:5: the task `y17` can fail, and this `return` drops it without waiting for it", errors: 20
+  use std.task
+  use std.time
+
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub at_a_return(n: Int)
+    y1 = f(1)&
+    return if n > 5
+    print(>y1 catch -1)
+
+  fun at_a_none(n: Int?) -> Int?
+    y18 = f(1)&
+    k = n?
+    k + (>y18 catch 0)
+
+  # The last statement is a way out as any other.
+  fun at_the_last_return(n: Int) -> Int
+    y2 = f(n)&
+    return 3
+
+  fun at_an_error(n: Int) -> Int!
+    y3 = f(1)&
+    if n > 5
+      return E.bad
+    >y3!
+
+  sub at_a_break(n: Int)
+    for i in 0..n
+      y4 = f(i)&
+      break if i == 2
+      print(>y4 catch -1)
+
+  sub at_a_continue(n: Int)
+    for i in 0..n
+      y5 = f(i)&
+      continue if i == 1
+      print(>y5 catch -1)
+
+  sub at_a_step(n: Int)
+    i = 0
+    while i < n : i += 1
+      y6 = f(i)&
+      continue if i == 1
+      print(>y6 catch -1)
+
+  sub out_of_two_loops(n: Int)
+    $outer: for i in 0..n
+      y7 = f(i)&
+      for j in 0..n
+        break $outer if j == 1
+      print(>y7 catch -1)
+
+  sub on_one_path(n: Int)
+    y8 = f(1)&
+    if n > 0
+      print(>y8 catch -1)
+    return
+
+  sub a_set(n: Int)
+    y9: Tasks[Int!] = Tasks()
+    !y9.add(f(0)&)
+    return if n > 5
+    print((>y9 catch List[Int]()).len)
+
+  sub two_of_them(n: Int)
+    y10 = f(1)&
+    y11 = f(0)&
+    return if n > 5
+    print(>y10 catch -1, >y11 catch -1)
+
+  sub a_parameter(y12: Task[Int!], n: Int)
+    return if n > 5
+    print(>y12 catch -1)
+
+  sub in_a_closure(n: Int)
+    g = |k: Int|
+      y13 = f(1)&
+      return 0 if k > 5
+      >y13 catch -1
+    print(g(n))
+
+  sub in_a_defer(n: Int)
+    defer
+      for i in 0..n
+        y14 = f(i)&
+        break if i == 1
+        print(>y14 catch -1)
+    return if n > 5
+    print("left")
+
+  sub selected()
+    y15 = f(1)&
+    match task.select(done: ?y15.on_end(), late: time.after(10)) catch return
+      .done => print(>y15 catch -1)
+      .late => <y15
+
+  sub in_an_arm(n: Int)
+    y16 = f(1)&
+    match n
+      0 => return
+      _ => print(>y16 catch -1)
+
+  # The next part of the condition fails, with `y19` taken out.
+  sub at_a_condition(n: Int)
+    o: Task[Int!]? = f(1)&
+    if <o as y19 and n > 5
+      print(>y19 catch -1)
+
+  fun adds(t: Task[Int!], n: Int) -> Int
+    n + (>t catch 0)
+
+  # The first argument is made, and the second leaves.
+  fun beside_an_argument(n: Int?) -> Int?
+    adds(f(1)&, n?)
+
+  obj D
+    n: Int
+
+    drop(!@)
+      y17 = f(@n)&
+      return if @n > 5
+      <y17
+
+  sub main()
+    at_a_return(0)
+    print(at_a_none(0) ?? -1, at_the_last_return(0), at_an_error(0) catch -1)
+    at_a_break(0)
+    at_a_continue(0)
+    at_a_step(0)
+    out_of_two_loops(0)
+    on_one_path(0)
+    a_set(0)
+    two_of_them(0)
+    a_parameter(f(1)&, 0)
+    in_a_closure(0)
+    in_a_defer(0)
+    selected()
+    in_an_arm(0)
+    at_a_condition(0)
+    print(beside_an_argument(0) ?? -1)
+    d = D(n: 0)
+    print(d.n)
+
+test "task fallible handled before a way out", seeds: 20, '''
+  result 0 -1
+  itself -1
+  outside -1
+  closure 0 -1
+  then -1
+  first -1
+  passed 0 -1
+  none 2 -1
+  body -1
+  sure 1
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  # The wait is what the `return` gives, or the task is.
+  fun its_result(n: Int) -> Int!
+    y = f(n)&
+    return >y!
+
+  fun itself(n: Int) -> Task[Int!]
+    y = f(n)&
+    return y if n > 0
+    <y
+    f(0)&
+
+  # The loop is left, and not the task's scope.
+  sub outside_the_loop(n: Int)
+    y = f(1)&
+    for i in 0..n
+      continue if i == 0
+      break if i == 1
+    print("outside", >y catch -1)
+
+  sub outside_the_closure(n: Int)
+    y = f(1)&
+    g = |k: Int|
+      return 0 if k > 0
+      1
+    print("closure", g(n), >y catch -1)
+
+  sub waited_first(n: Int)
+    y = f(1)&
+    if n > 0
+      print("first", >y catch -1)
+      return
+    print("then", >y catch -1)
+
+  # An error that passes on drops the task, which cancels it.
+  fun passes_on(n: Int) -> Int!
+    y = f(0)&
+    k = f(n)!
+    k + >y!
+
+  fun gives_none(o: Int?) -> Int?
+    y = f(1)&
+    k = o ?? 0
+    if o == none
+      <y
+      return none
+    k + (>y catch 0)
+
+  sub in_the_body(n: Int)
+    o: Task[Int!]? = f(1)&
+    if <o as y
+      if n > 0
+        print("body", >y catch -1)
+      else
+        <y
+
+  # It has no error to lose.
+  sub cannot_fail(n: Int)
+    y = sure(1)&
+    return if n > 0
+    print("sure", >y)
+
+  sub main()
+    print("result", its_result(0) catch -1, its_result(1) catch -1)
+    y = itself(1)
+    print("itself", >y catch -1)
+    outside_the_loop(3)
+    outside_the_closure(1)
+    waited_first(0)
+    waited_first(1)
+    print("passed", passes_on(0) catch -1, passes_on(1) catch -1)
+    print("none", gives_none(2) ?? -1, gives_none(none) ?? -1)
+    in_the_body(0)
+    in_the_body(1)
+    cannot_fail(0)
+    cannot_fail(1)
+
+fail "task fallible of a type parameter's result", "103:5: `B[Int!].put` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for", "84:3: `at_the_end[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for", "85:3: `on_one_path[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped on some paths where its scope ends without being waited for", "13:6: `t` is dropped here, but not on every path", "87:3: `a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for", "88:3: `put_in_a_set[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `ts` is dropped where its scope ends without being waited for", "89:3: `over[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `x` is written over without being waited for", "91:3: `over_a_view[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: what `a` views is written over without being waited for", "93:3: `at_a_return[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `return` drops `t` without waiting for it", "95:3: `at_a_break[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: a `break` drops `t` without waiting for it", "96:3: `taken[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for", "97:3: `of_a_copy[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for", "98:3: `of_plain[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for", "101:3: `unnamed[Int!]` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `back(<t)` is dropped by `_ =` without being waited for", "104:5: `put_any[Int!]` breaks a rule in the generic body, where `U = Int!` is what a call that can fail gives: `u` is dropped where its scope ends without being waited for", "105:11: `Q.given` breaks a rule in the generic body, where `T = Int!` is what a call that can fail gives: `t` is dropped where its scope ends without being waited for", "100:3: `to_any[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `x` is dropped where its scope ends without being waited for", "100:3: `to_any[Task[Int!]]` is made by `to_a_bare_one[Int!]`", errors: 16
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  sub at_the_end[T](t: Task[T])
+    print("held")
+
+  sub on_one_path[T](t: Task[T], n: Int)
+    if n > 0
+      <t
+    print("held")
+
+  sub a_set[T](ts: Tasks[T])
+    print("held")
+
+  sub put_in_a_set[T](t: Task[T])
+    ts: Tasks[T] = Tasks()
+    !ts.add(<t)
+
+  sub over[T](a: Task[T], b: Task[T])
+    x = <a
+    x = <b
+    <x
+
+  sub over_a_view[T](a: !Task[T], b: Task[T])
+    a = <b
+
+  sub at_a_return[T](t: Task[T], n: Int)
+    return if n > 5
+    <t
+
+  sub at_a_break[T](l: List[Task[T]], n: Int)
+    for t in <l
+      break if n > 5
+      <t
+
+  sub taken[T](o: Task[T]?)
+    if <o as t
+      print("held")
+
+  # What copies may be given with an error too.
+  sub of_a_copy[T: Copy](t: Task[T])
+    print("held")
+
+  sub of_plain[T: Copy + Owned](t: Task[T])
+    print("held")
+
+  # The other passes it on, and the body it goes to drops it.
+  sub passed_on[T](t: Task[T])
+    at_the_end(<t)
+
+  sub to_any[T](x: T)
+    print("held")
+
+  sub to_a_bare_one[T](t: Task[T])
+    to_any(<t)
+
+  sub unnamed[T](t: Task[T])
+    _ = back(<t)
+
+  fun back[T](t: Task[T]) -> Task[T]
+    <t
+
+  obj B[T]
+    t: Task[T]
+
+    sub put(?@, u: Task[T])
+      print("held")
+
+    sub put_any[U](?@, u: Task[U])
+      print("held")
+
+  api P
+    sub given[T](?@, t: Task[T])
+      print("held")
+
+  obj Q: P
+    n: Int
+
+  sub main()
+    at_the_end(f(0)&)
+    on_one_path(f(0)&, 1)
+    ts: Tasks[Int!] = Tasks()
+    a_set(<ts)
+    put_in_a_set(f(0)&)
+    over(f(0)&, f(1)&)
+    t = f(0)&
+    over_a_view(!t, f(1)&)
+    <t
+    at_a_return(f(0)&, 0)
+    l = List[Task[Int!]]()
+    at_a_break(<l, 0)
+    taken(f(0)&)
+    of_a_copy(f(0)&)
+    of_plain(f(0)&)
+    passed_on(f(0)&)
+    to_a_bare_one(f(0)&)
+    unnamed(f(0)&)
+    b = B(t: f(0)&)
+    b.put(f(0)&)
+    b.put_any(f(0)&)
+    Q(n: 1).given(f(0)&)
+
+test "task fallible of a type parameter's result, handled", seeds: 20, '''
+  thrown away
+  thrown away
+  0
+  viewed
+  0
+  held
+  all
+  1
+  viewed
+  -1
+  all
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  sub thrown_away[T](t: Task[T], n: Int)
+    if n > 0
+      <t
+      return
+    <t
+    print("thrown away")
+
+  fun its_result[T](t: Task[T]) -> T
+    >t
+
+  fun itself[T](t: Task[T]) -> Task[T]
+    <t
+
+  sub viewed[T](t: ?Task[T])
+    _ = t
+    print("viewed")
+
+  # Dropped where its scope ends, with no error to lose.
+  sub held[T](t: Task[T], n: Int)
+    return if n > 0
+    print("held")
+
+  sub all_of[T](l: List[Task[T]], n: Int)
+    for t in <l
+      <t
+      break if n > 0
+    print("all")
+
+  sub main()
+    for n in 0..2
+      thrown_away(f(n)&, n)
+      thrown_away(sure(n)&, n)
+      print(its_result(sure(n)&))
+      y = itself(f(n)&)
+      viewed(?y)
+      print(>y catch -1)
+      held(sure(n)&, n)
+      l = List[Task[Int!]]()
+      !l.push(f(n)&)
+      !l.push(f(0)&)
+      all_of(<l, n)
+
+fail "task fallible with no name", "33:7: the task `f(1)&` can fail, and it is dropped by `_ =` without being waited for", "34:7: the task `make()` can fail, and it is dropped by `_ =` without being waited for", "35:7: the tasks of `many()` can fail, and the set is dropped by `_ =` without being waited for", "36:3: the task `_` takes can fail, and it is dropped at once without being waited for", "38:15: the task `f(1)&` can fail, and it is dropped where its statement ends without being waited for", "39:12: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "41:23: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "43:16: the task `make()` can fail, and it is dropped where its statement ends without being waited for", "46:9: the task `make()` can fail, and it is dropped by `_ =` without being waited for", "47:3: `viewed_there[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `g()` is dropped where its statement ends without being waited for", "48:3: `discarded[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `g()` is dropped by `_ =` without being waited for", errors: 11
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun make() -> Task[Int!]
+    f(1)&
+
+  fun many() -> Tasks[Int!]
+    ts: Tasks[Int!] = Tasks()
+    !ts.add(f(1)&)
+    ts
+
+  fun two() -> (Task[Int!], Int)
+    return f(1)&, 2
+
+  fun look(t: ?Task[Int!]) -> Bool
+    _ = t
+    true
+
+  sub look_any[T](t: ?T)
+    _ = t
+
+  sub viewed_there[T](g: ?fun() -> T)
+    look_any(?g())
+
+  sub discarded[T](g: ?fun() -> T)
+    _ = g()
+
+  sub main()
+    _ = f(1)&
+    _ = make()
+    _ = many()
+    _, n = two()
+    print(n)
+    print(look(?f(1)&))
+    if look(?make())
+      print("looked")
+    k = n > 5 and look(?make())
+    print(k)
+    g = || look(?make())
+    print(g())
+    defer
+      _ = make()
+    viewed_there(?make)
+    discarded(?make)
+
+test "task fallible with no name, thrown away or waited for", seeds: 20, '''
+  -1
+  2 -1
+  true
+'''
+  error E
+    bad
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun sure(n: Int) -> Int
+    n
+
+  fun make() -> Task[Int!]
+    f(1)&
+
+  fun two() -> (Task[Int!], Int)
+    return f(1)&, 2
+
+  fun look(t: ?Task[Int]) -> Bool
+    _ = t
+    true
+
+  sub main()
+    # `<` throws a task away, with a name or without.
+    <make()
+    y = make()
+    _ = <y
+    print(make().cancel() catch -1)
+    y2, n = two()
+    print(n, >y2 catch -1)
+    # These have no error to lose.
+    _ = sure(1)&
+    print(look(?sure(1)&))
+
+fail "task fallible with no name as a statement", "11:3: this statement makes a `Task[Int!]`, whose error would be lost, and does not use it; name it (`t = ...`), and wait for it, `>t!`, or move it into a place that keeps it", errors: 1
+  error E
+    bad
+
+  fun make() -> Task[Int!]
+    f()&
+
+  fun f() -> Int!
+    return E.bad
+
+  sub main()
+    make()
 
 fail "task fallible lost in a method Rig calls by itself", "`Ea[Task[Int!]].eq` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `eq` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Oa[Task[Int!]].order` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `order` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Ha[Task[Int!]].hash_into` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `hash_into` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", "`Pa[Task[Int!]].print` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `y` is dropped where its scope ends without being waited for, so its error would be lost. Rig calls `print` by itself, so it is checked where the type is made, used or not: throw it away with `<y` where that scope ends, or wait for the task first, and make the type of what it gives", errors: 4
   # Each is checked where its type is made, though nothing here compares,
