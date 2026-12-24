@@ -44,6 +44,7 @@ release commit itself:
 - Trig's unit gate and release-check;
 - Trig's full gate, and **Trig's sign-off** before the tag;
 - loco's light gate and the bench guards;
+- the proven checks' runs, `proofs`, which `all` leaves out;
 - the projection gates, with the last release as the base.
 
 One command runs them all, on burst, pup, and dude:
@@ -80,9 +81,9 @@ host.
 - **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
   (empty), so no release rests on a build a merge gate kept. This
   commit's Rig is built once a kind: `proj` builds with the Zig cache of
-  `trig-unit`'s checkout (the plain Rig), `rule-off` and `all` with one
+  `trig-unit`'s checkout (the plain Rig), `rule-off`, `proofs`, and `all` with one
   made new for the release (the self-check Rig and `rig-oracle`), and
-  each compares the files' sha256 with the other gate's. By hand,
+  each compares the files' sha256 with the other gates'. By hand,
   give it too: `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA all < tools/burst-core`.
 - **A dropped link to the Mac stops nothing.** Each host runs its own
   gates; the Mac only asks.

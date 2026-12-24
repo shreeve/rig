@@ -10,8 +10,8 @@
 #   swarm test/rig.rip all         the core, the matrix, and every generated
 #                                  ownership test (`views-full`)
 #   swarm test/rig.rip views       the sample of the generated ownership tests alone
-#   swarm test/rig.rip proofs      by hand: the proven checks' differential runs
-#                                  (`proofs-all`: of every program)
+#   swarm test/rig.rip proofs      by hand, and a release's gate: the proven checks'
+#                                  differential runs (`proofs-all`: of every program)
 #   swarm test/rig.rip std-text    test/rig/std-text.rig.test alone
 #   swarm test/rig.rip doc-SPEC    SPEC.md's examples alone (`doc`: every doc's)
 #   swarm test/rig.rip cli.lsp     test/cli/lsp.sh alone (any script by its name)
@@ -53,6 +53,8 @@ import { isMainThread } from 'worker_threads'
 root = resolve(import.meta.dir, '..')
 rig  = join(root, 'bin', 'rig')
 work = join(root, '.zig-cache', 'rig-tests')
+# A file for each program the area `proofs` compared in this run.
+proofsRan = join(work, 'proofs-ran')
 
 # The git directory of this Rig checkout, which its worktrees share,
 # from tools/gitdir: from a plain copy of Rig, with no repository of its
@@ -928,6 +930,7 @@ setup = ->
   # --release and RIG_NO_PROOFS=1.
   if names.includes('proofs') or names.includes('proofs-all')
     every = names.includes('proofs-all')
+    rmSync(proofsRan, { recursive: true, force: true })
     progs = []
     for f in readdirSync(dir).filter((f) -> f.endsWith('.rig.test')).sort()
       area = f.slice(0, -'.rig.test'.length)
@@ -1579,6 +1582,10 @@ checkProofs = (c) ->
     throw Error.new("#{how} exits #{now.code}, #{first.how} #{first.code}") unless now.code is first.code
     throw Error.new("#{how} prints other than #{first.how}") unless now.out is first.out
     throw Error.new("#{how}: #{now.panic}; #{first.how}: #{first.panic}") unless now.panic is first.panic
+  # One that was compared leaves a mark: a job whose program has no proven
+  # check passes too (tools/release/run/proofs-ran counts the marks).
+  mkdirSync(proofsRan, { recursive: true })
+  writeFileSync(join(proofsRan, basename(out)), c.path + '\n')
 
 # Bad input: `rig run` rejects it with a position, and never crashes.
 checkTorture = (c) ->

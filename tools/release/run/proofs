@@ -1,0 +1,8 @@
+#!/bin/bash
+# Proven checks (gates.md): test/rig.rip's area `proofs`, which neither the core nor `all` runs, by burst-core as the
+# release commit has it. Its rig is of this release, from Zig's cache that burst-all and rule-off share too.
+bash "$D/bin/run/wait-rig" # gate-merge's one-unit Trig build, one CPU and the longest job, starts first
+c=$HOME/cpuq/caches/release-${SHA:0:10}
+mkdir -p "$c/zig" || exit 2
+export ZIG_LOCAL_CACHE_DIR=$c/zig RIG_GATE_BUILT="bash $D/bin/run/proofs-ran $c"
+RIG_RELEASE=$SHA RIG_GATE_CACHE= exec bash "$D/bin/burst-core" "$SHA" proofs
