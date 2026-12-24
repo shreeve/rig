@@ -8742,7 +8742,7 @@ pub fn reportLost(ctx: *SemContext) std.mem.Allocator.Error!void {
             const home = homeOf(ctx, assoc);
             const item = home.symbols.items[assoc.sym].name;
             const by = home.symbols.items[assoc.sym].assoc_of.?;
-            try ctx.err(boundAt(ctx, home.ref(by.base), lost.ty) orelse 0, "cannot decide what `{s}` is where `{s}` is `{s}`, so the program is not built: write the type itself in place of `{s}`, or make it a type parameter of its own; if `{s}` gives its `{s}`, please report this", .{ item, home.symbols.items[by.base].name, shown, item, shown, by.name });
+            try ctx.err(boundAt(ctx, home.ref(by.base), lost.ty) orelse declaredPos(ctx, home.ref(by.base)), "cannot decide what `{s}` is where `{s}` is `{s}`, so the program is not built: write the type itself in place of `{s}`, or make it a type parameter of its own; if `{s}` gives its `{s}`, please report this", .{ item, home.symbols.items[by.base].name, shown, item, shown, by.name });
         },
     }
 }
@@ -8772,11 +8772,19 @@ fn boundAt(ctx: *const SemContext, param: SymbolRef, arg: TypeId) ?u32 {
     return null;
 }
 
+/// Where this module declares `r`; its start for what another declares.
+fn declaredPos(ctx: *const SemContext, r: SymbolRef) u32 {
+    if (!ctx.owns(r)) return 0;
+    const pos = ctx.symbols.items[r.sym].decl_pos;
+    return if (pos < imported_decl_pos) pos else 0;
+}
+
 /// Report instance `ty`, of which an associated type its fields hold is not
 /// known.
 fn reportParts(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
     const shown = try formatType(ctx, ty);
-    try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "cannot decide what `{s}` holds, so the program is not built: a field's type is an associated type (`M.Item`) that no argument here is known to give; make that type a type parameter of its own, or, if the argument gives it, please report this", .{shown});
+    const pos = ctx.instantiation_sites.get(ty) orelse declaredPos(ctx, ctx.types.get(ty).parameterized_nominal.sym);
+    try ctx.err(pos, "cannot decide what `{s}` holds, so the program is not built: a field's type is an associated type (`M.Item`) that no argument here is known to give; make that type a type parameter of its own, or, if the argument gives it, please report this", .{shown});
 }
 
 /// A type whose fields hold an associated type its argument gives nothing
