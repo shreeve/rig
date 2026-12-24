@@ -25,6 +25,11 @@ change.
 
 ## 2. The gates, on that commit
 
+First, before any gate starts, the whole `cli` area on the Mac, on the
+release commit: `TRIG=~/Data/Code/trig swarm test/rig.rip cli -q`, with
+`RIG_UNIT_LAUNCHER` unset. It takes minutes, and a test that fails there
+alone would cost a new commit and every gate again.
+
 The gates of a release ([gates.md](gates.md)), every one on the
 release commit itself:
 
