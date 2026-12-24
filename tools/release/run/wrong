@@ -1,5 +1,6 @@
 #!/bin/bash
-# Wrong programs (gates.md): every program of this commit broken three ways, and `rig check` of each by its self-check
+# Wrong programs (gates.md): every program of this commit broken three ways, one with an
+# associated type in every place in turn too, and `rig check` of each by its self-check
 # build, held against the last release's. Both builds are rule-off's, so this waits for them; it adds none.
 export PATH=$HOME/.local/bin:$PATH
 d=$HOME/cpuq/worktrees/rg-ruleoff-${SHA:0:10}
@@ -18,4 +19,4 @@ rm -rf -- "${o:?}"
 $t seeds "$o" || exit 1
 ripsaw run -l rig:wrong -n "$(nproc)" -t 20m --memory-max 8G --memory-need 512M -- \
   $t check "$o" --rig "$d/head" --base "$d/base" </dev/null >"$D/wrong.parts" 2>&1 || tail -20 "$D/wrong.parts"
-exec $t join "$o" --rig "$d/head" --base "$d/base" --floor 50000
+exec $t join "$o" --rig "$d/head" --base "$d/base" --floor 68000
