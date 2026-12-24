@@ -3044,3 +3044,247 @@ test "assoc that is an owner or a read view, cloned by a generic of another modu
 
       pub fun make(!@) -> String
         +@s
+
+# The argument has an error of its own, so what it gives the associated type
+# is not known: that error is said, wherever a type holds such a one.
+
+fail "assoc that is given by a method whose result type is not declared", "21:19: use of unbound type `Viewsq`; did you mean `Views`?"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Viewsq from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as a list of a type that is not declared", "21:24: use of unbound type `Viewsq`; did you mean `Views`?"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> List[Viewsq]
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as a list of two types", "21:19: generic type `List` expects 1 type argument, got 2"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> List[Int, Int]
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given as an alias of itself", "18:6: type alias `Loop` refers to itself"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  type Loop = List[Loop]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Loop
+      []
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is given by a method that is missing", "18:5: `Text` provides `Src` but has no method `make`; declare `fun make(?@) -> Item from @` in `Text`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is of an argument that does not provide its API", "24:14: `Deep[Text]` cannot use `S = Text`: `Deep` needs `S: Src`, and `Text` does not provide `Src`; declare `obj Text: Src`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text
+    s: String
+
+    fun make(?@) -> Views from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is of an API whose own body has an error", "5:5: use of unbound name `nosuch`"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+      nosuch
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Views from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
+
+fail "assoc that is not known, held by a type that contains itself", "22:19: use of unbound type `Viewsq`; did you mean `Views`?", "17:3: `Deep[...]` contains itself by value through `me`, so it would have no finite size; own it through a box (`me: ^Deep[S]`), or share it through a handle (`*Deep[S]`)"
+  api Src
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Views
+    s: ?String
+
+    fun next(!@) -> (?String)? from @s
+      @s
+
+  obj One[I: Iter]
+    p: I.Item?
+
+  obj Deep[S: Src, S.Item: Iter]
+    it: One[S.Item]
+    me: Deep[S]
+
+  obj Text: Src
+    s: String
+
+    fun make(?@) -> Viewsq from @
+      Views(s: ?@s)
+
+  sub show(d: ?Deep[Text])
+    print("x")
+
+  sub main()
+    print("a")
