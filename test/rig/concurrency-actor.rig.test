@@ -630,6 +630,85 @@ fail "actor write view argument", "a method an actor runs takes no write view: `
   zs = List[Int]()
   c.fill(!zs)
 
+fail "actor optional write view argument", "a method an actor runs takes no write view: `some(!xs)` is a `(!List[Int])?`, which holds one", errors: 1
+  # At any depth.
+  obj Log
+    n: Int
+
+    sub add(!@, v: (!List[Int])?)
+      if <v as w
+        !w.push(@n)
+      @n += 1
+
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  xs: List[Int] = List()
+  c = *Actor(Log(n: 0))
+  !c.add(some(!xs))
+
+fail "actor optional write view argument of a task returned", "a method an actor runs takes no write view: `some(!v)` is a `(!List[Int])?`, which holds one", errors: 1
+  error Bad
+    bad
+
+  obj Log
+    n: Int
+
+    sub add(!@, v: (!List[Int])?)!
+      if <v as w
+        !w.push(@n)
+      @n += 1
+      return Bad.bad if @n < 0
+
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun start(c: *Actor[Log], v: !List[Int]) -> Task[Void!] from v
+    !c.add(some(!v))&
+
+  xs: List[Int] = List()
+  c = *Actor(Log(n: 0))
+  t = start(<c, !xs)
+  print(xs.len)
+  >t catch return
+
+fail "actor argument that is an item, a write view", "`send[Lines]` cannot use `S.Item = !List[Int]`: the generic body gives a `S.Item` to a method an actor runs, which takes no write view", errors: 1
+  # Each instance is asked.
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  obj Log[S: Source, S.Item: Sends]
+    n: Int
+
+    sub add(!@, v: S.Item, f: fun(S.Item) -> Int)
+      @n += f(<v)
+
+  sub send[S: Source, S.Item: Sends](s: !S, c: *Actor[Log[S]], f: fun(S.Item) -> Int)
+    !c.add(!s.take(), f)
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  c = *Actor(Log[Lines](n: 0))
+  send(!s, <c, fill)
+  print(s.xs.len)
+
 test "actor marked call while a task reads the handle", seeds: 20, "true 1"
   # A method called through a handle is a message: its `!` makes no
   # view, so a task may read the handle meanwhile (SPEC "Actors").

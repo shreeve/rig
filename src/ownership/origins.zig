@@ -67,17 +67,18 @@ pub fn carryResult(self: *Checker, ty: ?TypeId, v: Value) Error!Value {
     return carryAs(self, ty, v, true);
 }
 
-pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value {
+pub fn carryAs(self: *Checker, ty: ?TypeId, given: Value, result: bool) Error!Value {
     const ctx = self.sema;
-    const t = ty orelse return v;
-    if (v.loans.len == 0) return v;
+    const t = ty orelse return given;
+    if (given.loans.len == 0) return given;
+    const v = try stillRunning(self, t, given);
     // A task is its call, still running: it keeps every loan of its
     // arguments as made, a write loan to write, whatever its result's
     // type could view (docs/design/concurrency.md, "Where a task may
     // go"). A set of tasks keeps those of each. A call that gives a
     // task (`-> Task[T]`) gives a result like any other: no task given
-    // a write view leaves where it is bound, so what it keeps are read
-    // loans.
+    // a write view leaves the function that made it (`checkRunning`), so
+    // what it keeps are read loans, but for those of a task it was passed.
     if (!result and sema.holdsCallLoans(ctx, t)) return v;
     if (!viewsOnlyRead(self, t)) return v;
     const reads = result or sema.holdsViewOnly(ctx, t);
@@ -89,6 +90,65 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, v: Value, result: bool) Error!Value 
     }
     for (v.loans) |l| try carryLoan(self, &out, t, reads, l, 0);
     return .{ .loans = out.items };
+}
+
+/// `v` with its running tasks' loans as a value of `ty` holds them: marked
+/// (`Loan.running`) where it may hold a task, and those of a call that has
+/// ended where it holds none (`y = >t`).
+fn stillRunning(self: *Checker, ty: TypeId, v: Value) Error!Value {
+    for (v.loans) |l| {
+        if (l.running) break;
+    } else return v;
+    if (self.sema.typeInfo(ty).has_type_var or sema.holdsTask(self.sema, ty)) return v;
+    const out = try self.arena().dupe(Loan, v.loans);
+    for (out) |*l| l.running = false;
+    return .{ .loans = out };
+}
+
+/// What the call `node`, made a task `f(x)&` of type `ty`, holds, `v`: what
+/// it writes through, of its self's value `recv` and its arguments' `args`,
+/// it writes until it ends, wherever the task goes (`Loan.running`).
+pub fn running(self: *Checker, node: Sexp, ty: TypeId, v: Value, recv: Value, args: []const Value) Error!Value {
+    const out = try self.arena().dupe(Loan, v.loans);
+    const callee = ir.Call.callee(node);
+    if (callee.isKind(.member) and !self.sema.isActorCall(node)) try markRunning(self, ty, ir.Member.object(callee), recv, out);
+    for (ir.Call.args(node), args) |a, given| try markRunning(self, ty, lowering.argValue(a), given, out);
+    return .{ .loans = out };
+}
+
+/// Mark those of a task's `loans` that its part `part`, whose value is
+/// `given`, writes through: a `!x` that makes a write loan, or a value whose
+/// type holds a write view, an associated type's in this instance too.
+fn markRunning(self: *Checker, ty: TypeId, part: Sexp, given: Value, loans: []Loan) Error!void {
+    if (given.loans.len == 0) return;
+    var item = false;
+    if (part.isKind(.write)) {
+        if (self.sema.loanOf(part) != .write) return;
+    } else {
+        // A held write view passed to read is only read (`View.implicit`).
+        if (self.sema.viewOf(part)) |view| if (view.implicit) return;
+        if (types.exprType(self, part)) |t| if (!sema.holdsWriteView(self.sema, t)) {
+            item = try again.writes(self, t);
+            if (!item) return;
+        };
+    }
+    // An item's loans are kept as read ones (`viewsOnlyRead`).
+    const held = try carry(self, ty, given);
+    for (loans) |*l| if (!l.running and (item or l.kind == .write) and state.containsLoan(held.loans, l.*)) {
+        l.running = true;
+    };
+}
+
+/// A value that leaves the function or the closure at `pos`, returned or
+/// stored in what a caller or a capture holds, holds no task that may still
+/// write (docs/CORE.md §5, SPEC §18 "Views"): the caller keeps what the task
+/// holds as read loans (`carryAs`). True where none was reported.
+pub fn checkRunning(self: *Checker, v: Value, pos: u32) Error!bool {
+    for (v.loans) |l| if (l.running) {
+        try notes.err(self, pos, "this gives away a task that holds a write view of `{s}` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", .{self.vars.items[l.root].name});
+        return false;
+    };
+    return true;
 }
 
 /// Whether values of `ty` hold views, and none that can write: no
@@ -115,9 +175,9 @@ pub fn carryLoan(self: *Checker, out: *std.ArrayList(Loan), ty: TypeId, reads: b
     // (`releaseVarsFrom`); one that survives is a lost track of the
     // walk, which no program is accepted with.
     if (l.root >= self.vars.items.len) return notes.err(self, l.pos, "internal error: a loan outlives the var it is on", .{});
-    if (l.ext or depth >= 16 or try mayOwnView(self, l.root, ty)) {
+    if (l.ext or depth >= 16 or l.running or try mayOwnView(self, l.root, ty)) {
         var kept = l;
-        if (reads and !l.ext and l.kind == .write) {
+        if (reads and !l.ext and l.kind == .write and !l.running) {
             kept.kind = .read;
             kept.read_of_write = true;
         }
@@ -145,9 +205,9 @@ fn carryAsked(self: *Checker, out: *std.ArrayList(Loan), ty: TypeId, reads: bool
         if (containsLoan(seen.items, l)) continue;
         try seen.append(self.arena(), l);
         if (l.root >= self.vars.items.len) return notes.err(self, l.pos, "internal error: a loan outlives the var it is on", .{});
-        if (l.ext or try mayOwnView(self, l.root, ty)) {
+        if (l.ext or l.running or try mayOwnView(self, l.root, ty)) {
             var kept = l;
-            if (reads and !l.ext and l.kind == .write) {
+            if (reads and !l.ext and l.kind == .write and !l.running) {
                 kept.kind = .read;
                 kept.read_of_write = true;
             }
@@ -524,6 +584,7 @@ pub fn absorbLoans(self: *Checker, id: VarId, v_in: Value, pos: u32, through: []
             } else try notes.err(self, pos, "cannot let this call store a view of `{s}` in `{s}`: `{s}` outlives it", .{ name, c.name, c.name });
             return;
         };
+        if (!try checkRunning(self, .{ .loans = out.items }, pos)) return;
         // The parameter holds what is stored in the value the caller
         // gave it a view of. It is live at every exit (`holderLive`),
         // since the caller reads that value after the return, so each

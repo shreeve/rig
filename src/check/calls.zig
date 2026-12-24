@@ -2232,21 +2232,31 @@ pub fn taskOf(self: *Checker, node: Sexp, ty: TypeId) Error!TypeId {
         } else if (self.ctx.typeOf(obj)) |obj_ty| self_mode = sema.methodSelfMode(self.ctx, obj_ty, self.text(ir.Member.name(callee))) orelse .none;
     }
     for (ir.Call.args(node)) |arg| try parts.append(self.ctx.arena.allocator(), if (arg.isKind(.kwarg)) ir.get(arg, .value) else arg);
-    // A task given a write view keeps its write loan while it runs, and
-    // no value holds a write view: it stays where it is bound, and is
-    // only waited for there. A `!x` that puts only a read loan on `x`
-    // (`recordLoan`) gives the task nothing to write, as `?x` does not.
+    // A task given a write view, or a value that holds one (`(!T)?`),
+    // keeps its write loan while it runs, and its type shows none: it
+    // stays where it is bound, and is only waited for there. A `!x` that
+    // puts only a read loan on `x` (`recordLoan`) gives the task nothing
+    // to write, as `?x` does not.
+    // Ownership follows the loan itself, and what an associated type is in
+    // each instance (`origins.running`).
     const views_write = for (parts.items) |part| {
         if (part.isKind(.write)) {
             if (self.ctx.loanOf(part) == .write) break true;
             continue;
         }
+        if (sema.isNoneLeaf(self.ctx, part)) continue;
         // A held write view passed to read is only read (`View.implicit`).
         if (self.ctx.viewOf(part)) |v| if (v.implicit) continue;
-        if (self.ctx.typeOf(part)) |pt| if (self.ctx.types.get(pt) == .write_view) break true;
+        if (self.ctx.typeOf(part)) |pt| if (sema.holdsWriteView(self.ctx, pt)) break true;
     } else false;
     if (views_write) {
-        if (!CompatCheck.sameNode(node, self.expect.local_value)) {
+        // Bound to a local of its own: a view's target (`l: !Task[T]`) or a
+        // capture is a place that outlives the task's views.
+        const bound = CompatCheck.sameNode(node, self.expect.local_value) and if (self.ctx.symbolOf(self.expect.local_target)) |id| blk: {
+            const to = self.ctx.symbols.items[id];
+            break :blk to.kind != .capture and !sema.isViewType(self.ctx, to.ty);
+        } else true;
+        if (!bound) {
             // A method's self given a write view shows its `!`, which
             // the call's own text, from its self on, leaves out.
             const shown = sourceText(self, node);

@@ -1035,6 +1035,7 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
+        .actor_takes => !sema.holdsWriteView(ctx, ty),
         .word => sema.isWordValue(ctx, ty),
         .counted => ty == ctx.types.int_id,
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,

@@ -555,8 +555,9 @@ pub const Checker = struct {
     /// The index names `utf8.loop`'s exact fixes gave, each with its
     /// loop's span: a loop inside one picks another (`flow.freshIndex`).
     byte_loops: std.ArrayList(ByteLoop) = .empty,
-    /// The locals that hold a task given a write view, each moved only
-    /// into its own wait, `>t`, or `<t.cancel()`.
+    /// The locals that hold a task given a write view, or a value that
+    /// holds one, each moved only into its own wait, `>t`, or
+    /// `<t.cancel()`.
     write_tasks: std.AutoHashMapUnmanaged(SymbolId, void) = .empty,
     /// A binding that never changes whose value is a plain enum's
     /// variant the checker knows, by name (`constVariant`).

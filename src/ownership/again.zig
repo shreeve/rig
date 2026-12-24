@@ -162,6 +162,26 @@ pub fn mayFail(self: *const Checker, ty: sema.TypeId) Error!bool {
     return yes(self, if (given == null) .{ .fails = s } else .{ .fallible = s });
 }
 
+/// Whether a value of `ty` holds an associated type's that is a write view
+/// here, or holds one, which no type parameter's own is.
+pub fn writes(self: *const Checker, ty: sema.TypeId) Error!bool {
+    const ctx = self.sema;
+    if (self.asks == null and !unmet(self)) return false;
+    if (!ctx.typeInfo(ty).has_type_var) return false;
+    var held: std.ArrayList(SymbolId) = .empty;
+    defer held.deinit(self.gpa);
+    try reached(self, ty, &held);
+    for (held.items) |s| {
+        if (ctx.symbols.items[s].assoc_of == null or !mayHold(ctx, s) or sema.boundApis(ctx, ctx.symbols.items[s]).contains(.Copy)) continue;
+        if (self.asks == null) {
+            differs(self);
+            return false;
+        }
+        if (try yes(self, .{ .writes = s })) return true;
+    }
+    return false;
+}
+
 /// The first type parameter or associated type a value of `ty` reaches that
 /// may hold a view here; null for none, and in a first walk.
 pub fn holder(self: *const Checker, ty: sema.TypeId) Error!?SymbolId {
@@ -222,6 +242,7 @@ fn factAt(by: *Checker, home: *const sema.SemContext, fact: Fact, subst: sema.Ty
         .frees => |s| return sema.typeHasDropGlue(ctx, try generic.standsFor(by, home, s, subst) orelse return true),
         .compiled => |s| return sema.plainKnown(ctx, home.ref(s), subst.params, subst.args),
         .other => |s| return !(ctx.plain_answers.get(try generic.standsFor(by, home, s, subst) orelse return true) orelse false),
+        .writes => |s| return types.carriesWriteView(by, try generic.standsFor(by, home, s, subst) orelse return true),
         .itself => |s| {
             const assoc = home.symbols.items[s].assoc_of.?;
             const item = try generic.standsFor(by, home, s, subst) orelse return true;
@@ -483,19 +504,20 @@ fn whereReached(home: *const sema.SemContext, body: *const sema.BodyAgain) bool 
 }
 
 /// What of the instance `subst` makes the generic body of `home` break the
-/// rule, as `, where ...`: what holds a view, is a task that can fail, or is
-/// freed; empty for none.
+/// rule, as `, where ...`: what is a write view, holds a view, is a task that
+/// can fail, or is freed; empty for none.
 pub fn where(self: *Checker, home: *const sema.SemContext, f: Refusal, subst: sema.TypeSubst) Error![]const u8 {
-    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{ .fails, .fallible } else &.{ .holds, .frees };
+    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{ .fails, .fallible } else &.{ .writes, .holds, .frees };
     for (kinds) |kind| for (f.asked) |q| {
         if (!q.yes or q.fact != kind) continue;
         const s = switch (q.fact) {
-            .holds, .fails, .fallible, .frees => |s| s,
+            .writes, .holds, .fails, .fallible, .frees => |s| s,
             else => unreachable,
         };
         const t = try generic.standsFor(self, home, s, subst) orelse continue;
         const sym = home.symbols.items[s];
         return std.fmt.allocPrint(self.arena(), ", where `{s} = {s}` {s}", .{ sym.name, try sema.formatTypeIn(self.sema, self.arena(), t), switch (kind) {
+            .writes => "is a write view, or holds one",
             .holds => "can hold a view",
             .fails => if (sema.isTaskSet(self.sema, t)) "is a set of tasks that can fail" else "is a task that can fail",
             .fallible => "is what a call that can fail gives",

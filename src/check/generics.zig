@@ -750,6 +750,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 },
                 .frozen => try ctx.err(at, cannot ++ "freezes a value that holds a `{s}`, and {s}", .{ inst, pname, aname, pname, try sema.frozenReason(ctx, arg, (try sema.frozenBlocker(ctx, arg)).?) }),
                 .no_task, .task => try reportTaskReq(ctx, req, at, inst, pname, arg),
+                .actor_takes => try ctx.err(at, cannot ++ "gives a `{s}` to a method an actor runs, which takes no write view", .{ inst, pname, aname, pname }),
                 .word => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`{s}", .{ inst, pname, aname, req.op, pname, try sema.noWordWhy(ctx, ctx.arena.allocator(), arg) }),
                 .counted => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", .{ inst, pname, aname, req.op, pname }),
                 .meets => |api| try ctx.err(at, cannot ++ "{s}, and `{s}` is not `{s}`", .{ inst, pname, aname, req.op, aname, @tagName(api) }),
@@ -780,6 +781,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .printable => try ctx.noteIn(req.module_id, req.pos, "written here", .{}),
                 .frozen => try ctx.noteIn(req.module_id, req.pos, "frozen here", .{}),
                 .no_task, .task => {},
+                .actor_takes => try ctx.noteIn(req.module_id, req.pos, "given to the actor here", .{}),
                 .meets => try ctx.noteIn(req.module_id, req.pos, "erased here", .{}),
                 .extreme, .word, .counted => try ctx.noteIn(req.module_id, req.pos, "`{s}` called here", .{req.op}),
                 .matched_len => try ctx.noteIn(req.module_id, req.pos, "the match on `[{s}]T` here", .{pname}),
@@ -1032,7 +1034,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .constant, .divisor, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .word, .counted, .task, .extreme => null,
+        .float, .fits, .constant, .divisor, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .actor_takes, .word, .counted, .task, .extreme => null,
     };
 }
 
