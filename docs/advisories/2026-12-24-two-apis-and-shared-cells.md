@@ -66,7 +66,9 @@ method, and some of those are unsafe too: what the method keeps, whether it
 takes its value or only reads it, and whether it runs a function once.
 
 We found it in methods with a type parameter of their own, `pick[T]`, in both APIs,
-and in methods that take a `Self`. Most other programs of this shape did not build.
+and in methods that take a `Self`, `fun pick(?@, a: ?Self, b: ?Self)`; both are in
+every release from 0.3.0 through 0.7.10. Most other programs of this shape did not
+build.
 
 0.7.11 rejects it: "`X.pick` may give a view of `a`, but `Last.pick` does not: a
 call through `Last` would leave `a` free while the result still views it; add
@@ -195,9 +197,10 @@ Parts 1 and 2 were found in a review of the change that lets APIs share a name.
 Part 3 was found when a reviewer saw that the build refuses `compare_swap` on such
 an enum: the check and the code that runs disagreed on which types are one word.
 The compiler now holds a type's method against every API that declares it, and one
-question decides which types are one word. Of 671 generated unsafe programs of the
-first two kinds, and 168 over two modules, 0.7.11 rejects every one, and their safe
-counterparts run. That is evidence, not proof.
+question decides which types are one word. We generated unsafe programs of the
+first two kinds: 671, and 168 over two modules, and then a second set for methods
+that take a `Self`. 0.7.11 rejects every unsafe one, in every form we tried. That is
+evidence, not proof.
 
 ## Which releases
 
