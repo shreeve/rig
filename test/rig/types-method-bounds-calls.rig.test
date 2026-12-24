@@ -286,7 +286,7 @@ fail "method bounds, through an API: nor does it replace the default a header gi
   sub main()
     print(Bag(v: String("s")).area(), Bag(v: 1).area())
 
-fail "method bounds, through an API: a call that could mean the default an addition gives, as beside a method with no bound", "23:11: `b.area()` could be a Bag's own `area` or `Shape.area`, which `Shape` adds; write `Shape.area(b)`", errors: 1
+fail "method bounds, through an API: a call that could mean the default an addition gives, as beside a method with no bound", "23:11: `b.area()` could be a Bag's own `area` or `Shape.area`, which `Shape` adds; write `Bag.area(b)` or `Shape.area(b)`", errors: 1
   api Shape
     fun side(?@) -> Int
 

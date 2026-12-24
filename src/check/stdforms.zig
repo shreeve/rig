@@ -3090,6 +3090,11 @@ fn bothForms(self: *Checker, call: ?Sexp, obj: Sexp, value: TypeId, method: []co
     const plain = try ViewCheck.plainText(self, CompatCheck.stripSigil(obj));
     // A String has no `push` but an error that says to `append`.
     if (value == self.t().string_id and std.mem.eql(u8, method, "push")) return a.print("`{s}`", .{through});
+    // Its own, under a bound that this instance does not meet, is no call.
+    if (try CallCheck.findMethod(self, value, method)) |m| switch (self.ctx.types.get(value)) {
+        .parameterized_nominal => |pn| if (!try sema.meetsBounds(self.ctx, m.field.owner_bounds, pn.args)) return a.print("`{s}`", .{through}),
+        else => {},
+    };
     // A length and a variant's name are read, not called.
     if ((std.mem.eql(u8, method, "len") and ApiCheck.builtinMember(self.ctx, value, method)) or
         (std.mem.eql(u8, method, "text") and (value == self.t().symbol_id or (try CallCheck.findMethod(self, value, method) == null and CallCheck.hasVariantNames(self, value)))))
