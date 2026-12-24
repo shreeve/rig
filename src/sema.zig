@@ -2846,8 +2846,9 @@ pub const Facts = struct {
     /// field order (`PayloadTest`).
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
     /// The type of each payload field a variant pattern gives no name, left
-    /// out or written `_`, in field order, with `type_invalid` for one it
-    /// names or tests holds `none`. Absent where it names each.
+    /// out or written `_`, in field order: for `_?` what the optional field
+    /// holds, and `type_invalid` for one it names or tests holds `none`.
+    /// Absent where it names each.
     payload_unnamed: FastMap(NodeKey, []const TypeId) = .empty,
     /// Variant pattern node -> the value each payload field is tested
     /// against, in field order, `.nil` for a field it does not test

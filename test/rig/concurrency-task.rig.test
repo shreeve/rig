@@ -3259,13 +3259,16 @@ fail "task fallible with no name", "33:7: the task `f(1)&` can fail, and it is d
     viewed_there(?make)
     discarded(?make)
 
-fail "task fallible that a pattern gives no name", "49:13: the task `_` takes can fail, and it is dropped at once without being waited for", "54:7: the task `_` takes can fail, and it is dropped at once without being waited for", "56:10: the task `_` takes can fail, and it is dropped at once without being waited for", "58:7: the task `_` takes can fail, and it is dropped at once without being waited for", "60:7: the task `_` takes can fail, and it is dropped at once without being waited for", "64:15: the task `_` takes can fail, and it is dropped at once without being waited for", "67:12: the task `_` takes can fail, and it is dropped at once without being waited for", "70:21: the task `_` takes can fail, and it is dropped at once without being waited for", "76:5: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "79:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "82:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "85:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "87:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "90:8: the task `_` takes can fail, and it is dropped at once without being waited for", "94:3: `each[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "95:3: `inside[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "96:3: `part[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for", errors: 17
+fail "task fallible that a pattern gives no name", "52:13: the task `_` takes can fail, and it is dropped at once without being waited for", "57:7: the task `_` takes can fail, and it is dropped at once without being waited for", "59:10: the task `_` takes can fail, and it is dropped at once without being waited for", "61:7: the task `_` takes can fail, and it is dropped at once without being waited for", "63:7: the task `_` takes can fail, and it is dropped at once without being waited for", "67:15: the task `_` takes can fail, and it is dropped at once without being waited for", "70:12: the task `_` takes can fail, and it is dropped at once without being waited for", "73:21: the task `_` takes can fail, and it is dropped at once without being waited for", "79:5: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "82:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "85:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "88:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "90:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "92:5: a task `.some(_?)` gives no name can fail, and it is dropped at once without being waited for", "96:8: the task `_` takes can fail, and it is dropped at once without being waited for", "100:3: `each[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "101:3: `inside[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "102:3: `part[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for", errors: 18
   error E
     bad
 
   enum Held
     one(n: Int, t: Task[Int!])
     two(k: Int)
+
+  enum Maybe
+    some(o: Task[Int!]?)
 
   enum Any[T]
     one(n: Int, x: T)
@@ -3347,6 +3350,9 @@ fail "task fallible that a pattern gives no name", "49:13: the task `_` takes ca
       .one, .two => print("either")
     match held()
       .two(k: n), .one(:n) => print(n)
+    match Maybe.some(o: may())
+      .some(_?) => print("some")
+      .some(none) => print("none")
 
   sub closed()
     g = |_: Task[Int!]| print("closed")
@@ -3376,6 +3382,8 @@ test "task fallible in a pattern, viewed or named", seeds: 20, '''
   each
   inside
   5
+  a view of some
+  -3
   7
 '''
   error E
@@ -3384,6 +3392,9 @@ test "task fallible in a pattern, viewed or named", seeds: 20, '''
   enum Held
     one(n: Int, t: Task[Int!])
     two(k: Int)
+
+  enum Maybe
+    some(o: Task[Int!]?)
 
   enum Any[T]
     one(n: Int, x: T)
@@ -3455,6 +3466,16 @@ test "task fallible in a pattern, viewed or named", seeds: 20, '''
     each(<ns)
     inside(4)
     part(Any[Int].one(n: 5, x: 6))
+    match Maybe.some(o: may())
+      .some(r?) => <r
+      .some(none) => print("none")
+    m = Maybe.some(o: may())
+    match m
+      .some(_?) => print("a view of some")
+      .some(none) => print("none")
+    match <m
+      .some(r?) => print(>r catch -3)
+      .some(none) => print("none")
     b = both()
     part(Any[?Task[Int!]].one(n: 7, x: ?b[0]))
     <b

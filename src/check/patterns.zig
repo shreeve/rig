@@ -1566,7 +1566,9 @@ fn recordUnnamed(self: *Checker, pattern: Sexp, binds: ?[]const Sexp, tests: ?[]
         const b: Sexp = if (binds) |bs| bs[i] else .nil;
         const named = b == .src and !std.mem.eql(u8, self.text(b), "_");
         const none = tests != null and tests.?[i] == .none;
-        ty.* = if (named or none or self.isPoison(f.ty)) sema.type_invalid else f.ty;
+        // `_?` takes the value inside the optional field, as `r?` does.
+        const taken = if (tests != null and tests.?[i] == .some and self.ctx.types.get(f.ty) == .optional) self.ctx.types.get(f.ty).optional else f.ty;
+        ty.* = if (named or none or self.isPoison(taken)) sema.type_invalid else taken;
         if (ty.* != sema.type_invalid) any = true;
     }
     if (any) try self.ctx.record(.payload_unnamed, pattern, tys);

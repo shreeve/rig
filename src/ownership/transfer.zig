@@ -4406,7 +4406,9 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
         };
         info.shown = notes.spanText(self, node);
     }
-    info.takes = !viewed and info.root == null and !types.isView(self, types.exprType(self, scrut));
+    // A branch of two places, whose value the match reads there, has an
+    // error before this: it would be no value the match drops.
+    info.takes = !viewed and info.root == null and info.via != .shared and !types.isView(self, types.exprType(self, scrut));
     const scrut_temps = self.temps.items.len;
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
