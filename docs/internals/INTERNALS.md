@@ -1353,7 +1353,9 @@ later pass reads. It runs these steps in order:
    Q[M: Mk]` holds the one of `Mk` (`assocApiBy`). One that can't be found
    is `StandIn.unresolved`, a type that holds everything: each walk
    answers for it the safe way. It follows an error, or `reportUnresolved`
-   makes it one, in every build.
+   makes it one, in every build. An instance a field holds whose own
+   argument is not known (`One[S.Item]`) is such a part too, for
+   `substituteType` gives `invalid` there, not an instance.
    A question about a type that finds no answer is never answered "no".
    Where the careful answer is safe by itself (the type moves, prints
    nothing, holds a task, its code is live), the caller gives that one,

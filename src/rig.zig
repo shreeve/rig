@@ -5065,6 +5065,10 @@ pub const Parser = struct {
         const src = self.base.source;
         // How many of the open brackets the rest of the source closes.
         const at = self.base.lastError().?.span.start;
+        // An error in a template stands at its slot, whose own brackets the
+        // lexer has opened after it: those open before the error count.
+        var opened: u32 = lexer.nesting;
+        while (opened > 0 and lexer.brackets[opened - 1] > at) opened -= 1;
         var probe = BaseLexer.init(src);
         probe.pos = at;
         // The rest of the file `at` is in.
@@ -5073,7 +5077,7 @@ pub const Parser = struct {
         } else src.len;
         var depth: u32 = 0;
         var closed: u32 = 0;
-        while (closed < lexer.nesting) {
+        while (closed < opened) {
             const tok = probe.next();
             if (tok.pos >= end) break;
             switch (tok.cat) {
@@ -5087,7 +5091,7 @@ pub const Parser = struct {
                 else => {},
             }
         } else return null;
-        const open = lexer.brackets[lexer.nesting - 1 - closed];
+        const open = lexer.brackets[opened - 1 - closed];
         if (std.mem.findScalar(u8, src[open..at], '\n') == null) return null;
         return .{ .severity = .note, .pos = open, .end = open + 1, .message = self.format("the `{c}` opened here is not closed", .{src[open]}) };
     }
