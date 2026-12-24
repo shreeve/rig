@@ -61,7 +61,7 @@ under how much it ran. The release has passed only when the verdict is
 list, from its own host. The line before it names the inputs: the branch,
 the base, the pin PR and its head, and Trig's commit. The line after it
 says what a person still does before the tag: Trig's sign-off, and reading
-the judge diffs. A gate that did not run, or died with its host, keeps
+the judge diffs and the wrong programs newly accepted. A gate that did not run, or died with its host, keeps
 the verdict at `NOT A RELEASE PASS`, with its name. The logs are in `~/gate-logs/release/SHA10/` on each
 host.
 
@@ -103,6 +103,16 @@ host.
   Any difference from the last release in the verdict or the emitted Zig
   of a program under `examples/` or `bench/` turns `proj` red, an intended
   one too: there is no list of expected differences.
+- **`wrong`** (`tools/wrong-programs.py`) breaks each program of the
+  commit three ways and holds `rig check` against the last release's (the
+  tag `--base` names), with `rule-off`'s two self-check builds. A crash,
+  an internal error, a refusal without an error, or a check that does not
+  end is red where the last release does better on the same program;
+  `tools/wrong-programs.py show OUT ID` prints a program again, with OUT
+  `~/cpuq/worktrees/rg-ruleoff-SHA10/wrong`. A wrong program that the last
+  release refused and this one accepts is never red. The log lists them,
+  one whole program for each error the last release gave, and a person
+  reads each: a hole in a rule shows there first.
 - **`rule-off`** (`tools/release/proj/ruleoff.sh`) holds the last
   release's rig against this one, both self-check builds
   (`-Dself-check=true`) with the projection off: the corpus verdicts, and

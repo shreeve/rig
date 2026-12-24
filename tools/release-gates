@@ -264,7 +264,7 @@ verdict() {
   echo "on: ${INPUT:-no recorded inputs}"
   if [ -n "$NOT" ]; then echo "NOT A RELEASE PASS $SHA:$NOT"; return 1; fi
   echo "RELEASE GATES PASS $SHA"
-  echo "still for a person, before the tag: Trig's sign-off, and reading the judge diffs (burst: ~/cpuq/worktrees/rg-proj-$S10/out/)"
+  echo "still for a person, before the tag: Trig's sign-off, and reading the judge diffs (burst: ~/cpuq/worktrees/rg-proj-$S10/out/) and the wrong programs newly accepted (burst: ~/$ROOT/$S10/wrong.log)"
 }
 
 CLEAN_burst='

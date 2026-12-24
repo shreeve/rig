@@ -1,0 +1,21 @@
+#!/bin/bash
+# Wrong programs (gates.md): every program of this commit broken three ways, and `rig check` of each by its self-check
+# build, held against the last release's. Both builds are rule-off's, so this waits for them; it adds none.
+export PATH=$HOME/.local/bin:$PATH
+d=$HOME/cpuq/worktrees/rg-ruleoff-${SHA:0:10}
+ready() { # TREE COMMIT: it is that commit's, and zig build has put both files there, whole, last
+  [ -x "$d/$1/bin/rig" ] && [ -x "$d/$1/bin/rig-oracle" ] && [ "$(git -C "$d/$1" rev-parse HEAD 2>/dev/null)" = "$2" ]
+}
+for ((i = 0; ; i++)); do
+  ready base "$BASE" && ready head "$SHA" && break
+  [ ! -f "$D/rule-off.rc" ] || { echo "rule-off ended and left no builds of $BASE and $SHA in $d"; exit 1; }
+  [ $i -lt 3600 ] || { echo "no builds of $BASE and $SHA in $d after an hour"; exit 1; }
+  sleep 1
+done
+echo "base $BASE ($("$d/base/bin/rig" --version)), head $SHA ($("$d/head/bin/rig" --version))"
+t="python3 $d/head/tools/wrong-programs.py" o=$d/wrong
+rm -rf -- "${o:?}"
+$t seeds "$o" || exit 1
+ripsaw run -l rig:wrong -n "$(nproc)" -t 20m --memory-max 8G --memory-need 512M -- \
+  $t check "$o" --rig "$d/head" --base "$d/base" </dev/null >"$D/wrong.parts" 2>&1 || tail -20 "$D/wrong.parts"
+exec $t join "$o" --rig "$d/head" --base "$d/base" --floor 50000
