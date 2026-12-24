@@ -1209,6 +1209,7 @@ panic: integer overflow
 | `a + ((4 -\| 9) + 6)`, `a` is 1 | `U64` | `2` | `7` |
 | `a + (9223372036854775807 +% 1)`, `a` is 1 | `I128` | `-9223372036854775807` | `9223372036854775809` |
 | `a + ((5 -% 7) + 10)`, `a` is 1 | `U64` | `9` | refused: no `U64` is the constant |
+| `a / ((255 +% 1) / 64)`, `a` is 200 | `U8` | `50` | refused: the divisor is 0 in `U8` |
 | `a * (1 << 9 >> 8)`, `a` is 4 | `U8` | `8` | refused: `U8` is too narrow for the shift |
 | `a + (3 if c else 300)` | `U8` | a number, or a stop | refused: `U8` cannot hold `300` |
 | `a + (-1 if c else 2)`, `a + -(1 if c else 2)` | `U8` | a number, or a stop | refused: `U8` cannot hold `-1` |
