@@ -6,7 +6,7 @@ source "$ROOT/test/cli/_lib.sh"
 ORACLE="$ROOT/bin/rig-oracle"
 [[ -x $ORACLE ]] || fail $? "bin/rig-oracle is not built"
 
-cat >tasks.rig <<'RIG'
+cat >head.rig <<'RIG'
 obj X
   s: String
   n: Int
@@ -54,35 +54,9 @@ fun some(a: !X) -> (!X)? from a
 
 fun ro(a: ?X) -> (?X)? from a
   a
+RIG
 
-# The caller's loan, to write, given whole to the task.
-fun no_moved(p: (!X)?) -> Task[Int] from p
-  opt(<p)&
-
-fun no_bound(p: (!X)?) -> Task[Int] from p
-  t = opt(<p)&
-  <t
-
-fun no_held(p: (!X)?) -> Held from p
-  Held(t: opt(<p)&)
-
-# A new view of what the caller's is of.
-fun no_made(p: !X) -> Task[Int] from p
-  opt(some(!p))&
-
-# A place reached through a write view is no name of this function.
-sub no_through(l: !Task[Int], p: !X) keeps p
-  l = wr(!p)&
-
-sub no_through_optional(l: !(Task[Int]?), p: !X) keeps p
-  l = wr(!p)&
-
-fun no_local_view(p: !X) -> Int
-  t = num()&
-  l = !t
-  l = wr(!p)&
-  >t
-
+cat >body.rig <<'RIG'
 # What a call may have stored in a task's place writes from there on.
 sub put(l: !Task[Int], p: !X) keeps p
   l = rd(?p)&
@@ -276,6 +250,7 @@ sub main()
   a = X(s: String("text"), n: 1)
   print(yes_bound(!a))
 RIG
+{ cat head.rig; echo; cat body.rig; } >tasks.rig
 out=$("$ORACLE" -v tasks.rig 2>&1)
 no=0 yes=0
 while read -r fn; do
@@ -286,5 +261,52 @@ while read -r fn; do
     *) expect_has "$line" 'ref=accept' "$fn"; yes=$((yes + 1)) ;;
     esac
 done < <(sed -nE 's/^(fun|sub) ([a-z_]+)\(.*/\2/p' tasks.rig)
-expect_eq "$no $yes" "17 35" "functions refused and accepted"
+expect_eq "$no $yes" "10 35" "functions refused and accepted"
+
+# A task that writes and leaves its name. The compiler's types refuse each of
+# these, and the reference judges no module with an error of types. So each
+# stands alone here: one that the compiler lets by is refused by T2.
+cat >gone.rig <<'RIG'
+# The caller's loan, to write, given whole to the task.
+fun no_moved(p: (!X)?) -> Task[Int] from p
+  opt(<p)&
+
+fun no_bound(p: (!X)?) -> Task[Int] from p
+  t = opt(<p)&
+  <t
+
+fun no_held(p: (!X)?) -> Held from p
+  Held(t: opt(<p)&)
+
+# A new view of what the caller's is of.
+fun no_made(p: !X) -> Task[Int] from p
+  opt(some(!p))&
+
+# A place reached through a write view is no name of this function.
+sub no_through(l: !Task[Int], p: !X) keeps p
+  l = wr(!p)&
+
+sub no_through_optional(l: !(Task[Int]?), p: !X) keeps p
+  l = wr(!p)&
+
+fun no_local_view(p: !X) -> Int
+  t = num()&
+  l = !t
+  l = wr(!p)&
+  >t
+RIG
+gone=0
+while read -r fn; do
+    { cat head.rig; echo; awk -v fn="$fn" -v RS= '$0 ~ "(fun|sub) " fn "\\("' gone.rig; printf '\nsub main()\n  print(num())\n'; } >"$fn.rig"
+    out=$("$ORACLE" -v "$fn.rig" 2>&1)
+    line=$(grep -E "^([A-Z]+ )?$fn\.rig $fn prod=" <<<"$out")
+    if [[ -n $line ]]; then
+        expect_has "$line" 'ref=reject T2' "$fn"
+    else
+        expect_has "$out" 'functions of modules with type errors' "$fn"
+        expect_has "$("$RIG" check "$fn.rig" 2>&1)" 'holds a write view while it runs' "$fn"
+    fi
+    gone=$((gone + 1))
+done < <(sed -nE 's/^(fun|sub) (no_[a-z_]+)\(.*/\2/p' gone.rig)
+expect_eq "$gone" 7 "tasks that write and leave their name"
 exit 0
