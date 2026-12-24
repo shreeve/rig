@@ -598,7 +598,7 @@ checks it with a lint:
 | `oracle.tests` | the behavior and rejection tests, as `test/rig.rip` writes them out, and `examples` |
 | `oracle.docs` | every doc example but fragments |
 | `oracle.matrix` | the matrix programs (`test/matrix.py --oracle`) |
-| `oracle.trig` | Trig, when `TRIG` names a checkout or `~/Data/Code/trig` exists (about 30 s); on macOS only when `TRIG` is set (it needs 48G), else the run prints `oracle.trig: not run here` and burst's runs check it |
+| `oracle.trig` | Trig, when `TRIG` names a checkout or `~/Data/Code/trig` exists (about 30 s); on macOS only when `TRIG` is set (it needs 8G), else the run prints `oracle.trig: not run here` and burst's runs check it |
 
 `oracle.trig` reads Trig and never changes it: the run links Trig's
 `src/` modules into a folder of its own, takes `tools/trig/main.rig` as
@@ -652,6 +652,14 @@ or whose written form the front end stops at, is undecided, never agreed
 on: the run prints how many were checked and how many not, `--stats` by
 reason, and `-v` at each program. So is a copy `test/oracle/generic-diff`
 lists as refused for more than the instance needs.
+
+What a value in a generic body holds, its type parameters and their
+associated types, the oracle reads from the declared fields itself
+(`kinds.Held`), each associated type by the API that declares it. So it
+decides by itself whether a bare use copies a `T` or an `M.Item` that no
+bound says copies (`Lowerer.copiesT`), and whether `+` clones an
+`M.Item` that no bound says clones (`Lowerer.unboundedItem`), whatever
+the compiler finds in that type.
 
 A test may state the oracle's own verdict on one of its functions, in
 a comment line the oracle checks on every run, whatever the compiler

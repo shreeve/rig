@@ -183,12 +183,13 @@ pub fn lowerUnit(a: std.mem.Allocator, m: *const lib.modules.Module, unit: Unit)
         .module = m,
         .may_defer = true,
         .of_instance = std.mem.startsWith(u8, unit.name, instance_prefix),
+        .tags_out = unit.tags_out,
     };
     l.run(unit) catch |err| switch (err) {
         error.Found => {},
         else => |e| return e,
     };
-    if (l.deferred) |why| if (!l.view_found) return abstain(why);
+    if (l.deferred) |why| if (!l.view_found) return abstain(l.f.unsure orelse why);
     try l.finish();
     return l.f;
 }
@@ -210,19 +211,34 @@ pub const Copies = enum { pending, none, some };
 /// their own (instances.zig), so a call of one that is in no generic body
 /// is checked by its signature alone.
 pub var instances_written = false;
+/// Why a function checked without its tag tests (`Unit.tags_out`) is no
+/// accept.
+pub const gone_tag = "match on the tag of a gone view";
 /// What the name of an instance's written form starts with.
 pub const instance_prefix = "inst__";
+/// How the names begin of the objects that stand in such a form for a type
+/// that is a read view.
+pub const held_prefix = "View_" ++ instance_prefix;
 
-/// Read the bodies of `mods` from here on.
-pub fn setProgram(mods: []const lib.modules.Module) void {
+/// Read the bodies of `mods` from here on, and keep in `a` what is known of
+/// them: a function's own work is given back after it (`main.decide`).
+pub fn setProgram(a: std.mem.Allocator, mods: []const lib.modules.Module) void {
+    memo_a = a;
     program_modules = mods;
     copies_memo = .empty;
     item_memo = .empty;
     view_memo = .empty;
 }
+var memo_a: std.mem.Allocator = undefined;
 /// `itemFinding`'s answers, by the body and the associated type.
 pub var item_memo: std.AutoHashMapUnmanaged(struct { u32, u32, sema.SymbolId }, ItemCheck) = .empty;
 pub const ItemCheck = union(enum) { pending, clean, unknown, found: core.Finding };
+/// `x`, as a memo holds it.
+fn remembered(x: ItemCheck) !ItemCheck {
+    var kept = x;
+    if (kept == .found) kept.found.reason = try memo_a.dupe(u8, kept.found.reason);
+    return kept;
+}
 /// `viewFinding`'s answers, by the body.
 pub var view_memo: std.AutoHashMapUnmanaged(struct { u32, u32 }, ItemCheck) = .empty;
 
@@ -450,7 +466,7 @@ fn apiDefaultAt(m: *const lib.modules.Module, pos: u32) ?Callee {
 fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start };
     if (copies_memo.get(key)) |known| return known != .some;
-    try copies_memo.put(a, key, .pending);
+    try copies_memo.put(memo_a, key, .pending);
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
     var l: Lowerer = .{
@@ -470,14 +486,14 @@ fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
     if (ok and l.f.early != null) ok = false;
     if (ok) try l.finish();
     if (ok and try flow.check(a, &l.f) != null) ok = false;
-    if (ok and l.copies_t) ok = false;
+    if (ok and (l.copies_t or l.f.unsure != null)) ok = false;
     if (ok) for (l.t_calls.items) |dep| {
         if (!try copiesNoT(a, dep)) {
             ok = false;
             break;
         }
     };
-    try copies_memo.put(a, key, if (ok) .none else .some);
+    try copies_memo.put(memo_a, key, if (ok) .none else .some);
     return ok;
 }
 
@@ -492,7 +508,7 @@ fn copiesNoT(a: std.mem.Allocator, c: Callee) Error!bool {
 fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!ItemCheck {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start, assoc };
     if (item_memo.get(key)) |known| return if (known == .pending) .clean else known;
-    try item_memo.put(a, key, .pending);
+    try item_memo.put(memo_a, key, .pending);
     const saved_reason = abstain_reason;
     defer abstain_reason = saved_reason;
     var l: Lowerer = .{
@@ -516,10 +532,10 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
     };
     if (result == .clean) {
         try l.finish();
-        if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
+        if (try flow.check(a, &l.f)) |f| result = .{ .found = f } else if (l.f.unsure != null) result = .unknown;
     }
     if (result == .clean and l.t_calls.items.len > 0) result = .unknown;
-    try item_memo.put(a, key, result);
+    try item_memo.put(memo_a, key, try remembered(result));
     return result;
 }
 
@@ -538,10 +554,10 @@ fn itemFinding(a: std.mem.Allocator, c: Callee, assoc: sema.SymbolId) Error!Item
 fn viewFinding(a: std.mem.Allocator, c: Callee) Error!ItemCheck {
     const key = .{ @as(u32, @intCast(c.module.id)), c.module.parser.span(c.decl).start };
     if (view_memo.get(key)) |known| return if (known == .pending) .unknown else known;
-    try view_memo.put(a, key, .pending);
+    try view_memo.put(memo_a, key, .pending);
     const plain = try bodyFinding(a, c, false);
     const result: ItemCheck = if (plain != .clean) .unknown else try bodyFinding(a, c, true);
-    try view_memo.put(a, key, result);
+    try view_memo.put(memo_a, key, try remembered(result));
     return result;
 }
 
@@ -572,13 +588,46 @@ fn bodyFinding(a: std.mem.Allocator, c: Callee, strict: bool) Error!ItemCheck {
     };
     if (result == .clean) {
         try l.finish();
-        if (try flow.check(a, &l.f)) |f| result = .{ .found = f };
+        if (try flow.check(a, &l.f)) |f| result = .{ .found = f } else if (l.f.unsure != null) result = .unknown;
     }
     return result;
 }
 
+/// Whether generic body `c` stores a value of one of `writes`, associated
+/// types that are write views at an instance (Core §5, "Write views are
+/// not stored": a `List[M.Item]`). `unknown` when the body abstains, or
+/// passes its parameters to other generic bodies.
+fn writeFinding(a: std.mem.Allocator, c: Callee, writes: []const kinds.Held.Var) Error!ItemCheck {
+    const saved_reason = abstain_reason;
+    defer abstain_reason = saved_reason;
+    var l: Lowerer = .{
+        .a = a,
+        .ctx = c.module.sema,
+        .parser = c.module.parser,
+        .src = c.module.source,
+        .kinds = kinds.Kinds.init(a, c.module.sema, true),
+        .planned = true,
+        .module = c.module,
+        .write_items = writes,
+    };
+    l.run(.{ .name = "", .decl = c.decl, .owner = c.owner, .generic_owner = c.owner != .nil }) catch |err| switch (err) {
+        error.Found => {},
+        error.Abstain => return .unknown,
+        else => |x| return x,
+    };
+    if (l.f.early) |f| if (f.rule == .W1) return .{ .found = f };
+    return if (l.t_calls.items.len > 0 or l.f.unsure != null) .unknown else .clean;
+}
+
 const Lowerer = struct {
     a: std.mem.Allocator,
+    /// Whether a value of each type asked about stores a write view.
+    stores_write: std.AutoHashMapUnmanaged(TypeId, bool) = .empty,
+    /// The types those answers of "no" went through.
+    stores_none: kinds.Held.Seen = .empty,
+    /// In a generic body checked as at an instance: the associated types
+    /// that are write views there (`writeFinding`).
+    write_items: []const kinds.Held.Var = &.{},
     ctx: *const sema.SemContext,
     parser: *const parser.Parser,
     src: []const u8,
@@ -651,6 +700,8 @@ const Lowerer = struct {
     /// unless the body's check as that instance found a broken rule
     /// (`view_found`, `viewInstance`).
     may_defer: bool = false,
+    /// `Unit.tags_out`.
+    tags_out: bool = false,
     deferred: ?[]const u8 = null,
     view_found: bool = false,
     /// In a generic body: the generic functions it calls at its own type
@@ -691,6 +742,10 @@ const Lowerer = struct {
         }
         if (kind == .fun) if (ir.get(decl, .name) == .src) {
             self.f.from = declaredFrom(self.ctx, ir.get(decl, .name).src.pos);
+            // The body is held to the clause as declared.
+            if (self.f.from) |*from| for (unit.from_too) |n| {
+                from.* |= namedParams(ir.get(decl, .params), n, self.src);
+            };
             self.ret_ty = self.declaredReturn(ir.get(decl, .name));
         };
         if ((kind == .fun or kind == .sub) and ir.get(decl, .name) == .src) {
@@ -953,6 +1008,7 @@ const Lowerer = struct {
     }
 
     fn newVar(self: *Lowerer, name: []const u8, ty: TypeId, hidden: bool, pos: u32) Error!VarId {
+        try self.storesNoWrite(ty, pos);
         const info = try self.kinds.of(ty);
         if (info.unsupported) |why| return abstain(why);
         try self.f.vars.append(self.a, .{
@@ -969,6 +1025,23 @@ const Lowerer = struct {
             .pos = pos,
         });
         return @intCast(self.f.vars.items.len - 1);
+    }
+
+    /// Core §5, "Write views are not stored".
+    fn storesNoWrite(self: *Lowerer, ty: TypeId, pos: u32) Error!void {
+        const got = try self.stores_write.getOrPut(self.a, ty);
+        if (!got.found_existing) {
+            got.value_ptr.* = false;
+            var held: kinds.Held = .{ .a = self.a, .writes = self.write_items, .seen = self.stores_none };
+            got.value_ptr.* = try held.storesWrite(self.ctx, ty, null, false);
+            if (!got.value_ptr.*) if (held.unread) |why| {
+                _ = self.stores_write.remove(ty);
+                self.stores_none = .empty;
+                return abstain(why);
+            };
+            self.stores_none = if (got.value_ptr.*) .empty else held.seen;
+        }
+        if (got.value_ptr.*) return self.found(.W1, pos, "a value of type `{s}` stores a write view (Core §5)", .{try sema.formatTypeIn(self.ctx, self.a, ty)});
     }
 
     /// A statement temporary, dropped where its statement ends.
@@ -1627,14 +1700,29 @@ const Lowerer = struct {
     /// parameter the function declares must say it copies (SPEC "Generic
     /// bodies": "a copy of a `T`" is one of what "its bounds must name").
     /// One its type declares is that type's to state, and each instance
-    /// answers for it (`copies_t`).
+    /// answers for it (`copies_t`). An associated type is never left to an
+    /// instance (`unboundedItem`).
     fn copiesT(self: *Lowerer, ty: TypeId, pos: u32, what: []const u8) Error!void {
         self.copies_t = true;
-        var held: std.ArrayList(sema.SymbolId) = .empty;
-        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-        for (held.items) |sym| {
-            if (std.mem.findScalar(sema.SymbolId, self.uncopied, sym) == null) continue;
-            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, self.ctx.symbols.items[sym].name }) };
+        var held: kinds.Held = .{ .a = self.a };
+        try held.walk(self.ctx, ty, null);
+        if (held.unread) |why| return abstain(why);
+        for (held.out.items) |v| {
+            if (v.path.len > 0 or std.mem.findScalar(sema.SymbolId, self.uncopied, v.root.sym) == null) continue;
+            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("a bare `{s}` copies a `{s}` no bound says copies (SPEC \"Generic bodies\")", .{ what, self.ctx.symbols.items[v.root.sym].name }) };
+        }
+        try self.unboundedItem(held, .Copy, pos, what);
+    }
+
+    /// A generic body copies or clones a value holding what `held` found:
+    /// it does with an `M.Item` "what those bounds name" (SPEC "Generic
+    /// bodies", `[S: Source, S.Item: Ord]`), whichever of `M`'s APIs
+    /// declares it, however many of them declare an `Item`, and whether
+    /// the function, its type, or a method's own bound names that API.
+    fn unboundedItem(self: *Lowerer, held: kinds.Held, api: sema.Api, pos: u32, what: []const u8) Error!void {
+        for (held.out.items) |v| {
+            if (v.path.len == 0 or v.bounds(self.ctx).contains(api)) continue;
+            if (self.f.uncopied == null) self.f.uncopied = .{ .rule = .C2, .pos = pos, .reason = try self.a.print("`{s}` needs an `{s}` that is `{s}`, and no bound says so (SPEC \"Generic bodies\")", .{ what, v.path[v.path.len - 1].name, @tagName(api) }) };
         }
     }
 
@@ -1666,7 +1754,12 @@ const Lowerer = struct {
                 const home = sema.homeOf(self.ctx, pn.sym);
                 const tps = home.symbols.items[pn.sym.sym].type_params orelse &.{};
                 for (pn.args, 0..) |arg, i| {
-                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) try sema.heldTypeVars(self.ctx, arg, out, self.a);
+                    if (i < tps.len and sema.implied(home.symbols.items[tps[i]].apis).contains(.Copy)) {
+                        var held: kinds.Held = .{ .a = self.a };
+                        try held.walk(self.ctx, arg, null);
+                        // An associated type needs a bound of its own.
+                        for (held.out.items) |v| if (v.path.len == 0) try out.append(self.a, v.root.sym);
+                    }
                     try self.askedToCopy(arg, out);
                 }
             },
@@ -1690,12 +1783,10 @@ const Lowerer = struct {
 
     /// Whether every type parameter `ty` holds is bounded `Copy`.
     fn boundedCopy(self: *Lowerer, ty: TypeId) Error!bool {
-        var held: std.ArrayList(sema.SymbolId) = .empty;
-        try sema.heldTypeVars(self.ctx, ty, &held, self.a);
-        for (held.items) |sym| {
-            if (!sema.implied(self.ctx.symbols.items[sym].apis).contains(.Copy)) return false;
-        }
-        return true;
+        var held: kinds.Held = .{ .a = self.a };
+        try held.walk(self.ctx, ty, null);
+        for (held.out.items) |v| if (!v.bounds(self.ctx).contains(.Copy)) return false;
+        return held.unread == null;
     }
 
     /// Whether, in a generic body, the made value `source` is, or is a field
@@ -1767,6 +1858,15 @@ const Lowerer = struct {
         try self.emit(.{ .pos = pos, .what = .move, .moves = try self.list(v), .def = x });
     }
 
+    /// Whether `ty` is the object an instance's written form has in place of
+    /// a `?String` (`instances.write`): what holds of the one holds of it.
+    fn standsForText(self: *Lowerer, ty: TypeId) bool {
+        if (!self.of_instance or self.ctx.types.get(ty) != .nominal) return false;
+        const sym = (sema.nominalDecl(self.ctx, ty) orelse return false).symbol();
+        const fields = sym.fields orelse return false;
+        return std.mem.startsWith(u8, sym.name, held_prefix) and self.ctx.types.get(fields[0].ty) == .string_view;
+    }
+
     /// A statement `<x` drops `x` now (Core s2); `<e` of anything but a
     /// name drops what it takes, as `_ = <e` does.
     fn dropStmt(self: *Lowerer, s: Sexp) Error!void {
@@ -1778,7 +1878,7 @@ const Lowerer = struct {
         const x = self.varOf(name) orelse return abstain("a drop of something not a local");
         const xv = self.f.vars.items[x];
         // What a parameter views, the caller owns (SPEC §7 "Drop").
-        if (xv.param and self.ctx.types.get(xv.ty) != .string_view and xv.kind != .owning and xv.kind != .plain) {
+        if (xv.param and self.ctx.types.get(xv.ty) != .string_view and !self.standsForText(xv.ty) and xv.kind != .owning and xv.kind != .plain) {
             return self.found(.C5, self.posOf(s), "a parameter's view is the caller's; it is not dropped here", .{});
         }
         try self.keptByDefer(x, self.posOf(s));
@@ -2279,6 +2379,11 @@ const Lowerer = struct {
         // stored in: a view of the holder, as a `?T` of a stored `T` is.
         const slot = stored orelse self.ctx.payloadFieldOf(leaf);
         const views_string = slot != null and sema.viewsStringBytes(self.ctx, slot.?, xv.ty);
+        // `match !w` of a `w: G[?T]` binds the field, a place in `w`, not a
+        // copy of the view there (Core s2), which the binding here is.
+        if (!self.kinds.generic and hv.kind == .write_view and slot != null and self.ctx.types.get(slot.?) == .read_view and
+            self.ctx.types.get(sema.unwrapViews(self.ctx, h.ty)) == .parameterized_nominal)
+            self.unsure("a write match of a generic type's field that is a view");
         // Its bytes are in the String's storage: a pointer into it, as a
         // `?T` of a stored `T` is.
         if (views_string) xv.holds_pointers = true;
@@ -2362,6 +2467,71 @@ const Lowerer = struct {
         return null;
     }
 
+    /// Whether match `e` tests only the tag, or plain fields, of a value at
+    /// a view its header makes over a temporary. INTERNALS ("Header
+    /// subjects") allows that test once the temporary is dropped; Core s5,
+    /// which the oracle keeps to, does not say so (C5).
+    fn testsGoneView(self: *Lowerer, e: Sexp) Error!bool {
+        const subject_ = ir.Match.subject(e);
+        if (!subject_.isKind(.call) or !callsWithin(subject_)) return false;
+        const ty = try self.typeOf(subject_);
+        switch (self.ctx.types.get(ty)) {
+            .nominal, .parameterized_nominal => {},
+            else => return false,
+        }
+        if (!(try self.kinds.of(ty)).holds_views) return false;
+        for (ir.Match.arms(e)) |arm| if (!self.patternOwn(ir.Arm.pattern(arm), ty)) return false;
+        return true;
+    }
+
+    /// Whether a part of call `e`, which may be a temporary its statement
+    /// drops, is a call itself.
+    fn callsWithin(e: Sexp) bool {
+        for (if (e == .list) e.items() else &.{}) |part| if (part.isKind(.call) or callsWithin(part)) return true;
+        return false;
+    }
+
+    fn patternOwn(self: *Lowerer, pattern: Sexp, ty: TypeId) bool {
+        if (pattern == .src) return std.mem.eql(u8, leafText(pattern, self.src), "_");
+        switch (pattern.kind() orelse return false) {
+            .enum_lit => return true,
+            .alt_pattern => {
+                for (ir.AltPattern.alts(pattern)) |alt| if (!self.patternOwn(alt, ty)) return false;
+                return true;
+            },
+            .variant_pattern => {
+                for (self.ctx.payloadBindings(pattern) orelse &.{}) |b| if (b == .src and self.bindsName(b)) return false;
+                for (self.ctx.payloadValues(pattern) orelse &.{}, 0..) |v, i| {
+                    if (v == .nil or (v == .src and std.mem.eql(u8, leafText(v, self.src), "none"))) continue;
+                    const field = self.payloadOf(ty, pattern, i) orelse return false;
+                    if (!self.heldAsValue(field)) return false;
+                }
+                return true;
+            },
+            else => return false,
+        }
+    }
+
+    /// Whether comparing a field of `ty` reads the field alone: a number,
+    /// `Bool`, or an enum without payloads, or a read view of one, which
+    /// holds its value.
+    fn heldAsValue(self: *Lowerer, ty: TypeId) bool {
+        var t = ty;
+        while (true) switch (self.ctx.types.get(t)) {
+            .optional, .read_view => |inner| t = inner,
+            .int, .float, .bool => return true,
+            .nominal => {
+                const d = sema.nominalDecl(self.ctx, t) orelse return false;
+                for (d.symbol().fields orelse return false) |*f| {
+                    if (f.is_method) continue;
+                    if (!f.is_variant or sema.dataFields(f).len > 0) return false;
+                }
+                return true;
+            },
+            else => return false,
+        };
+    }
+
     /// A `match`, as a statement (`j` null) or a value stored in `j`.
     /// The subject is a header held in a hidden var; each arm tests it,
     /// binds its payloads (owned when the subject is, views of it
@@ -2375,6 +2545,8 @@ const Lowerer = struct {
         self.tail_floor = null;
         defer self.tail_floor = floor;
         try self.pushRegion();
+        const gone = self.tags_out and try self.testsGoneView(e);
+        if (gone) self.unsure(gone_tag);
         const h = try self.guardedPlain(e) orelse try self.asHeader(ir.Match.subject(e), .read);
         const x = try self.newBlock();
         try self.loops.append(self.a, .{ .label = label, .brk = x, .cont = null, .depth = self.regions.items.len, .value = j });
@@ -2384,7 +2556,7 @@ const Lowerer = struct {
             const pattern = ir.Arm.pattern(arm);
             const guard = ir.Arm.guard(arm);
             // The test reads the subject.
-            try self.emit(.{ .pos = self.posOf(arm), .what = .use, .uses = try self.one(h.v) });
+            if (!gone) try self.emit(.{ .pos = self.posOf(arm), .what = .use, .uses = try self.one(h.v) });
             const body = try self.newBlock();
             const next = try self.newBlock();
             const sure = guard == .nil and self.irrefutable(pattern);
@@ -2392,7 +2564,7 @@ const Lowerer = struct {
             if (sure or !falls) try self.goto(body) else try self.branch(body, next);
             self.cur = body;
             try self.pushRegion();
-            try self.bindPattern(pattern, h);
+            if (!gone) try self.bindPattern(pattern, h);
             const mark = try self.kinds.narrow(if (guard != .nil) try self.plainTests(guard) else &.{});
             defer self.kinds.widen(mark);
             if (guard != .nil) {
@@ -3389,7 +3561,10 @@ const Lowerer = struct {
         switch (k) {
             .member, .index => {
                 if (k == .member and try self.constant(e)) return null;
-                if (self.constRooted(e)) return null;
+                if (self.constRooted(e)) {
+                    try self.constIndexes(e);
+                    return null;
+                }
                 const p = try self.place(e) orelse return abstain("an unusual access");
                 return try self.placeValue(p, how, want, e);
             },
@@ -3428,6 +3603,11 @@ const Lowerer = struct {
                 const operand = ir.Clone.operand(e);
                 const t = try self.temp(try self.typeOf(e), pos);
                 self.f.vars.items[t].made_t = true;
+                if (self.kinds.generic) {
+                    var held: kinds.Held = .{ .a = self.a };
+                    try held.walk(self.ctx, self.f.vars.items[t].ty, null);
+                    try self.unboundedItem(held, .Clone, pos, self.textOf(e));
+                }
                 const p = try self.place(operand) orelse {
                     // `+mk()`: a new owner of what the temporary holds.
                     const m = try self.eval(operand, .read, null) orelse return abstain("a clone of a constant");
@@ -3519,7 +3699,7 @@ const Lowerer = struct {
                 try self.emit(.{ .pos = pos, .what = .make, .reads = try self.pair(n, v), .def = t });
                 return t;
             },
-            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@">>", .@".." => {
+            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"==", .@"!=", .@"<", .@">", .@"<=", .@">=", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>", .@".." => {
                 // An operand is read as its value (SPEC §7).
                 const l = try self.readOpt(ir.get(e, .left));
                 const r = try self.readOpt(ir.get(e, .right));
@@ -3665,12 +3845,29 @@ const Lowerer = struct {
         };
     }
 
+    /// Run the indexes of `e`, a part of a constant: they are any code.
+    fn constIndexes(self: *Lowerer, e: Sexp) Error!void {
+        if (!e.isKind(.member) and !e.isKind(.index)) return;
+        try self.constIndexes(ir.get(e, .object));
+        if (!e.isKind(.index)) return;
+        const idx = ir.Index.index(e);
+        if (idx.isKind(.@"..")) {
+            _ = try self.valueOpt(ir.get(idx, .left), .read);
+            _ = try self.valueOpt(ir.get(idx, .right), .read);
+        } else _ = try self.eval(idx, .read, null);
+    }
+
     fn constRooted(self: *Lowerer, e: Sexp) bool {
         switch (e) {
             .src => {
-                const sym_id = self.ctx.symbolOf(e) orelse return false;
+                // A text literal is a constant of its own.
+                const sym_id = self.ctx.symbolOf(e) orelse return switch (leafText(e, self.src)[0]) {
+                    '"', '\'' => true,
+                    else => false,
+                };
                 const sym = self.ctx.symbols.items[sym_id];
-                return sym.kind == .local and sym.scope == sema.module_scope and !self.vars.contains(sym_id);
+                if (self.vars.contains(sym_id)) return false;
+                return sym.kind == .local and sym.scope == sema.module_scope or ctParam(sym);
             },
             .list => {
                 const k = e.kind() orelse return false;
@@ -3695,6 +3892,9 @@ const Lowerer = struct {
         // A module's constant lives for the whole program (Core s7).
         const v = self.vars.get(sym_id) orelse {
             if (sym.scope == sema.module_scope) return null;
+            // A compile-time parameter (`set: ?String` in brackets) is what
+            // each instance writes there, a constant.
+            if (ctParam(sym)) return null;
             return abstain("a name the lowering did not bind");
         };
         const p = self.rootPlace(v);
@@ -4140,6 +4340,7 @@ const Lowerer = struct {
         inner.kinds.strict_default = self.kinds.strict_default;
         inner.strict = self.strict;
         inner.uncopied = self.uncopied;
+        inner.tags_out = self.tags_out;
         // A closure made where `$plain` narrowed runs only there.
         try inner.kinds.narrowed.appendSlice(self.a, self.kinds.narrowed.items);
         inner.module = self.module;
@@ -4149,6 +4350,7 @@ const Lowerer = struct {
         };
         if (inner.copies_t) self.copies_t = true;
         if (self.f.uncopied == null) self.f.uncopied = inner.f.uncopied;
+        if (inner.f.unsure) |why| self.unsure(why);
         try self.t_calls.appendSlice(self.a, inner.t_calls.items);
         if (inner.f.early == null) try inner.finish();
         const finding = inner.f.early orelse try flow.check(self.a, &inner.f);
@@ -4702,7 +4904,8 @@ const Lowerer = struct {
             .src => {
                 const sym_id = self.ctx.symbolOf(e) orelse return false;
                 const sym = self.ctx.symbols.items[sym_id];
-                return sym.kind == .local and sym.scope == sema.module_scope and !self.vars.contains(sym_id);
+                if (self.vars.contains(sym_id)) return false;
+                return sym.kind == .local and sym.scope == sema.module_scope or ctParam(sym);
             },
             .list => {
                 const k = e.kind() orelse return false;
@@ -4857,7 +5060,9 @@ const Lowerer = struct {
                 // A conversion, `Int(x)`, reads its argument.
                 all_read = true;
             } else if (sym) |s| switch (s.kind) {
-                .function => {
+                // One written in Zig has no body to check: its signature
+                // is its contract, clauses and all.
+                .function, .@"extern" => {
                     const ft = self.ctx.types.get(s.ty);
                     if (ft != .function) return abstain("an unusual callee");
                     shapes = try self.shapesOf(self.ctx, ft.function.params);
@@ -4866,10 +5071,6 @@ const Lowerer = struct {
                     const at = if (home != self.ctx) home.symbols.items[s.from.sym].decl_pos else s.decl_pos;
                     sig = .{ .ctx = self.ctx, .f = ft.function, .from = declaredFrom(home, at), .keeps = declaredKeeps(home, at) orelse 0 };
                 },
-                // Only integers, floats and `Bool` cross the C boundary
-                // (SPEC §15): its arguments are read, and its result is
-                // plain.
-                .@"extern" => all_read = true,
                 .nominal_type, .generic_type, .type_alias => {
                     is_ctor = true;
                     // An actor's value is a shared home too (SPEC "Actors").
@@ -4913,8 +5114,15 @@ const Lowerer = struct {
             const obj = ir.Member.object(callee);
             const obj_sym: ?sema.Symbol = if (obj == .src) if (self.ctx.symbolOf(obj)) |id| self.ctx.symbols.items[id] else null else null;
             // `Simd[T, n].splat(x)` is a function of a vector type.
-            const splat = if (self.ctx.elemCallOf(callee)) |ec| ec.op == .splat else false;
-            const static = splat or if (obj_sym) |os| switch (os.kind) {
+            // So is `U64.wrap(x)` of an integer's, named by no symbol.
+            const splat = if (self.ctx.elemCallOf(callee)) |ec| ec.op == .splat or (ec.op.isTypeFn() and self.ctx.typeOf(obj) == null) else false;
+            // `Bag[String].first(?b)`: a function of a generic type's
+            // instance.
+            const inst: ?TypeId = if (self.ctx.instanceOf(obj)) |x| switch (x) {
+                .type => |t| t,
+                .function => null,
+            } else null;
+            const static = splat or inst != null or if (obj_sym) |os| switch (os.kind) {
                 .module, .nominal_type, .type_alias, .generic_type, .api => true,
                 else => false,
             } else obj.isKind(.member) and self.ctx.typeOf(obj) == null;
@@ -4924,8 +5132,9 @@ const Lowerer = struct {
                 if (ft != null and ft.? == .function) {
                     // A built-in's method called through its type, self
                     // its first argument (`Cell[T].set(!c, v)`), stores
-                    // where `!c.set(v)` does.
-                    const own = if (self.ctx.callTargetOf(e)) |t| t == .function else false;
+                    // where `!c.set(v)` does. One declared in Rig, an
+                    // API's among them, stores what its body does.
+                    const own = self.apiMethodOf(e) != null or if (self.ctx.callTargetOf(e)) |t| t == .function else false;
                     const ps = ft.?.function.params;
                     if (!own and ps.len > 0 and self.sharedHome(ps[0])) {
                         cell_store = true;
@@ -4937,9 +5146,19 @@ const Lowerer = struct {
                     // A generic function's callee has its instance's
                     // signature; only a plain one says what it was declared.
                     if (ft.?.function.ct_params.len == 0) sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = self.staticFrom(callee), .keeps = self.staticKeeps(callee) };
+                    if (inst) |t| if (try self.instanceFn(e, callee, t)) |fp| {
+                        if (fp.builtin) {
+                            const st = try self.a.alloc(bool, ps.len);
+                            for (st, 0..) |*x, i| x.* = i < fp.full.params.len and fp.ctx.types.get(fp.full.params[i]) == .type_var;
+                            if (!cell_store) stored = st;
+                        } else sig = .{ .ctx = fp.ctx, .f = fp.full, .from = declaredFrom(fp.home orelse fp.ctx, fp.decl_pos), .keeps = declaredKeeps(fp.home orelse fp.ctx, fp.decl_pos) orelse 0 };
+                    };
                     // `Shape.area(c)`: the API's declaration says what it
                     // keeps and views, read from the call's dispatch.
-                    if (self.apiMethodOf(e)) |am| sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0 };
+                    if (self.apiMethodOf(e)) |am| {
+                        const said = am.ctx.types.get(am.field.ty);
+                        sig = .{ .ctx = self.ctx, .f = ft.?.function, .from = declaredFrom(am.ctx, am.field.decl_pos), .keeps = declaredKeeps(am.ctx, am.field.decl_pos) orelse 0, .declared = if (said == .function) .{ .ctx = am.ctx, .params = said.function.params } else null };
+                    }
                 } else is_ctor = true;
             } else {
                 // A method: the receiver first, then the arguments.
@@ -4948,7 +5167,7 @@ const Lowerer = struct {
                 const recv_ty = try self.typeOf(recv_obj);
                 // What a channel is sent, it holds until a task takes it:
                 // a channel is a shared home (SPEC "Channels").
-                cell_store = self.sharedHome(recv_ty);
+                cell_store = self.sharedHome(recv_ty) and if (fn_params) |fp| fp.builtin or fp.arm else true;
                 // A method called through an actor's handle is a message
                 // (SPEC "Actors"): its `!` puts a read loan on the actor, as
                 // any value that changes by a marked call (`putsReadLoan`),
@@ -4963,6 +5182,8 @@ const Lowerer = struct {
                     // keep (Core s7).
                     if (fp.type_param) {
                         sig = .{ .ctx = fp.ctx, .f = fp.full, .receiver = true };
+                    } else if (self.tableSig(recv_ty, fp, leafText(ir.Member.name(callee), self.src))) |ts| {
+                        sig = ts;
                     } else if (!fp.builtin) sig = .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = declaredFrom(fp.home orelse fp.ctx, fp.decl_pos), .keeps = declaredKeeps(fp.home orelse fp.ctx, fp.decl_pos) orelse 0, .paths = try declaredPaths(self.a, fp.home orelse fp.ctx, fp.decl_pos) };
                     // A built-in generic's `T` parameter stores what it is
                     // given (`push`, `insert`, a Cell's `set`), and a send
@@ -6066,6 +6287,13 @@ const Lowerer = struct {
         }
     }
 
+    /// Give no accept, for `why`, and go on: a fault in the rest of the
+    /// function still rejects it (`core.Func.unsure`). A form the core
+    /// can't say is noted so wherever it can be read as a near one.
+    fn unsure(self: *Lowerer, why: []const u8) void {
+        if (self.f.unsure == null) self.f.unsure = why;
+    }
+
     /// Abstain for `why`, or, in a function's own check, at its end
     /// (`may_defer`).
     fn deferAbstain(self: *Lowerer, why: []const u8) Error!void {
@@ -6082,6 +6310,7 @@ const Lowerer = struct {
     /// to answer for its instances (`t_calls`).
     fn genericCall(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
         try self.boundFacts(e, type_args);
+        try self.writeItems(e, type_args);
         if (self.instanceWritten()) return;
         // An owner whose associated type may hold a view (`M = Mv` with
         // `Item = ?String`) is a view instance for what the body holds of
@@ -6116,7 +6345,10 @@ const Lowerer = struct {
             owners = true;
         }
         if (!owners and !own_params) return;
-        const callee = self.calleeDecl(e) orelse return abstain("a generic instance at an owner of an unusual callee");
+        const callee = self.calleeDecl(e) orelse {
+            if (self.externCallee(e)) return;
+            return abstain("a generic instance at an owner of an unusual callee");
+        };
         // A call in code `$plain` narrowed, at narrowed parameters, runs
         // only in instances where they are plain data.
         if (own_params and !try self.argsNarrowed(type_args)) try self.t_calls.append(self.a, callee);
@@ -6258,6 +6490,15 @@ const Lowerer = struct {
         }
     }
 
+    /// What associated type `x` of module `home` is where its base is
+    /// `base`: as an instance recorded it, or by the conformance; null
+    /// where neither says.
+    fn itemAt(self: *Lowerer, home: *const sema.SemContext, x: sema.SymbolId, base: TypeId) Error!?TypeId {
+        if (self.ctx.program_types.assoc_at.get(.{ .assoc = home.ref(x), .base = base })) |t| return t;
+        const item = try self.itemOf(base, home.symbols.items[x].assoc_of orelse return null);
+        return if (item) |i| i.ty else null;
+    }
+
     /// The marker facts a call's bounds name, computed here from each
     /// concrete type argument (docs/design/apis.md, Stage 2): `Copy`
     /// copies, and `Owned` carries no loan.
@@ -6271,6 +6512,7 @@ const Lowerer = struct {
         for (type_args, 0..) |t, i| {
             if (i >= f.ct_syms.len or f.ct_syms[i].sym == sema.symbol_invalid) continue;
             if (t == sema.type_invalid or self.ctx.typeInfo(t).has_type_var) continue;
+            try self.itemFacts(e, f.ct_syms[i], t);
             const bounds = sema.implied(sema.symbolAt(self.ctx, f.ct_syms[i]).apis);
             if (bounds.count() == 0) continue;
             const info = try self.kinds.of(t);
@@ -6280,6 +6522,123 @@ const Lowerer = struct {
             if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "a type argument that does not copy, for a parameter bounded `Copy`", .{});
             if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "a type argument that may carry a loan, for a parameter bounded `Owned`", .{});
         }
+    }
+
+    /// A call at a type whose associated type is a write view (`M = X`
+    /// with `Item = !String`): its body stores no value of that type.
+    fn writeItems(self: *Lowerer, e: Sexp, type_args: []const TypeId) Error!void {
+        const gc = self.ctx.genericCallOf(e) orelse return;
+        var writes: std.ArrayList(kinds.Held.Var) = .empty;
+        for (gc.params, 0..) |p, i| {
+            if (i < type_args.len and type_args[i] != sema.type_invalid) try self.addWriteItems(.{ .root = p }, p, type_args[i], &writes);
+        }
+        if (writes.items.len == 0) return;
+        const c = self.calleeDecl(e) orelse return self.deferAbstain("a generic instance whose associated type is a write view");
+        switch (try writeFinding(self.a, c, writes.items)) {
+            .clean, .pending => {},
+            .found => |x| return self.found(.W1, self.posOf(e), "at this instance, whose associated type is a write view, the body breaks a rule ({s})", .{x.reason}),
+            .unknown => try self.deferAbstain("a generic instance whose associated type is a write view"),
+        }
+    }
+
+    /// Add to `out` each associated type `at`, the symbol `v` names, leads
+    /// to that is a write view where `at` is `base`.
+    fn addWriteItems(self: *Lowerer, v: kinds.Held.Var, at: sema.SymbolRef, base: TypeId, out: *std.ArrayList(kinds.Held.Var)) Error!void {
+        const home = sema.homeOf(self.ctx, at);
+        for (home.symbols.items[at.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            const of = home.symbols.items[x].assoc_of orelse continue;
+            const item: kinds.Held.Var = .{ .root = v.root, .path = try std.mem.concat(self.a, kinds.Held.Step, &.{ v.path, &.{.{ .api = of.api, .name = of.name }} }) };
+            if (self.wantsWriteView(t)) try out.append(self.a, item);
+            try self.addWriteItems(item, home.ref(x), t, out);
+        }
+    }
+
+    /// The marker facts a call's bounds name of the associated types of
+    /// parameter `p`, `base` here (`M.Item: Clone`), and of those of each.
+    fn itemFacts(self: *Lowerer, e: Sexp, p: sema.SymbolRef, base: TypeId) Error!void {
+        const home = sema.homeOf(self.ctx, p);
+        for (home.symbols.items[p.sym].assoc) |x| {
+            const t = try self.itemAt(home, x, base) orelse continue;
+            const bounds = sema.implied(home.symbols.items[x].apis);
+            const info = try self.kinds.of(t);
+            const name = home.symbols.items[x].name;
+            if (self.ctx.types.get(t) != .function) {
+                if (bounds.contains(.Copy) and !info.kind.copies()) return self.found(.C2, self.posOf(e), "an associated type `{s}` that does not copy, bounded `Copy`", .{name});
+                if (bounds.contains(.Clone) and (info.kind == .write_view or info.holds_writes)) return self.found(.C2, self.posOf(e), "an associated type `{s}` that is a write view, which has one holder (Core s2), bounded `Clone`", .{name});
+                if (bounds.contains(.Owned) and info.holds_views) return self.found(.C8, self.posOf(e), "an associated type `{s}` that may carry a loan, bounded `Owned`", .{name});
+            }
+            try self.itemFacts(e, home.ref(x), t);
+        }
+    }
+
+    /// Whether a call's callee is a function written in Zig (`extern
+    /// zig`), which has no body here: its signature is its contract.
+    fn externCallee(self: *Lowerer, e: Sexp) bool {
+        const callee = self.ctx.calleeOf(e);
+        const m, const pos = if (callee == .src) blk: {
+            const sym = self.ctx.symbols.items[self.ctx.symbolOf(callee) orelse return false];
+            if (!sema.isAlias(sym)) break :blk .{ self.module orelse return false, sym.decl_pos };
+            const fm = moduleById(sym.from.module_id) orelse return false;
+            break :blk .{ fm, fm.sema.symbols.items[sym.from.sym].decl_pos };
+        } else blk: {
+            if (!callee.isKind(.member) or ir.Member.object(callee) != .src) return false;
+            const mid = self.ctx.module_refs.get(self.ctx.symbolOf(ir.Member.object(callee)) orelse return false) orelse return false;
+            const fm = moduleById(mid) orelse return false;
+            const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(ir.Member.name(callee), self.src)) orelse return false;
+            break :blk .{ fm, fm.sema.symbols.items[id].decl_pos };
+        };
+        const d = findFun(m.ir, pos) orelse return false;
+        return d.isKind(.extern_fun) or d.isKind(.extern_sub);
+    }
+
+    /// The body of the method a call's callee names: of a value, or of a
+    /// type by its name (`Bag.first(?b)`, a prelude method's hidden owner);
+    /// null for the compiler's own, and for one an API's name reaches.
+    fn methodDecl(self: *Lowerer, e: Sexp, callee: Sexp) ?Callee {
+        if (self.ctx.dispatchOf(e)) |d| if (d.viaApi()) return null;
+        const obj = ir.Member.object(callee);
+        const name = leafText(ir.Member.name(callee), self.src);
+        const ctx, const fields = if (obj.isKind(.member) and self.ctx.typeOf(obj) == null) blk: {
+            if (ir.Member.object(obj) != .src) return null;
+            const mid = self.ctx.module_refs.get(self.ctx.symbolOf(ir.Member.object(obj)) orelse return null) orelse return null;
+            const fm = moduleById(mid) orelse return null;
+            const id = fm.sema.lookupInScopeOnly(sema.module_scope, leafText(ir.Member.name(obj), self.src)) orelse return null;
+            break :blk .{ @as(*const sema.SemContext, fm.sema), fm.sema.symbols.items[id].fields orelse return null };
+        } else blk: {
+            if (self.ctx.typeOf(obj) == null and self.ctx.instanceOf(obj) == null) {
+                const id = self.ctx.symbolOf(obj) orelse return null;
+                break :blk .{ self.ctx, self.ctx.symbols.items[id].fields orelse return null };
+            }
+            const ty = if (self.ctx.instanceOf(obj)) |x| switch (x) {
+                .type => |t| t,
+                .function => return null,
+            } else sema.unwrapViews(self.ctx, self.ctx.typeOf(obj).?);
+            const d = sema.nominalDecl(self.ctx, ty) orelse return null;
+            break :blk .{ homeOf(d.ctx, d.symbol()), d.symbol().fields orelse return null };
+        };
+        const pos = for (fields) |f| {
+            if (f.is_method and !f.is_drop_method and std.mem.eql(u8, f.name, name)) break f.decl_pos;
+        } else return null;
+        const m = for (program_modules) |*m| {
+            if (m.sema == ctx) break m;
+        } else return null;
+        if (m.ir == .nil or pos == sema.builtin_decl_pos) return null;
+        for (ir.Module.decls(m.ir)) |d0| {
+            const d = if (d0.isKind(.@"pub")) ir.Pub.decl(d0) else d0;
+            switch (d.kind() orelse continue) {
+                .@"struct", .@"enum", .generic_struct, .generic_enum => {},
+                else => continue,
+            }
+            for (ir.rest(d, .members)) |c0| {
+                const c = if (c0.isKind(.@"pub")) ir.Pub.decl(c0) else c0;
+                if (!c.isKind(.fun) and !c.isKind(.sub)) continue;
+                const n = ir.get(c, .name);
+                if (n != .src or n.src.pos != pos or ir.get(c, .body) == .nil) continue;
+                return .{ .module = m, .decl = c, .owner = if (d.isKind(.generic_struct) or d.isKind(.generic_enum)) d else .nil };
+            }
+        }
+        return null;
     }
 
     /// The declaration a call's callee names: a function of this module,
@@ -6300,9 +6659,8 @@ const Lowerer = struct {
         }
         if (!callee.isKind(.member)) return null;
         const obj = ir.Member.object(callee);
-        if (obj != .src) return null;
-        const obj_sym = self.ctx.symbolOf(obj) orelse return null;
-        const mid = self.ctx.module_refs.get(obj_sym) orelse return null;
+        const obj_sym = if (obj == .src) self.ctx.symbolOf(obj) else null;
+        const mid = self.ctx.module_refs.get(obj_sym orelse return self.methodDecl(e, callee)) orelse return self.methodDecl(e, callee);
         const fm = moduleById(mid) orelse return null;
         return findDecl(fm, leafText(ir.Member.name(callee), self.src), null);
     }
@@ -6447,11 +6805,17 @@ const Lowerer = struct {
         /// The paths of self its `from` names (`declaredPaths`).
         paths: []const FromPath = &.{},
 
+        /// Its parameters as an API declares them, for a call through the
+        /// API, whose `f` has the instance's types: an `x: Item` is no
+        /// view parameter where `Item` is a `?String`.
+        declared: ?struct { ctx: *const sema.SemContext, params: []const TypeId } = null,
+
         /// Whether a call may keep parameter `i` where its type fits: a
         /// view one only where `keeps` names it.
         fn kept(self: Sig, i: usize) bool {
             const k = self.keeps orelse return true;
-            if (!viewParamType(self.ctx, self.f.params[i])) return true;
+            const is_view = if (self.declared) |d| i < d.params.len and viewParamType(d.ctx, d.params[i]) else viewParamType(self.ctx, self.f.params[i]);
+            if (!is_view) return true;
             return i < 64 and k & (@as(u64, 1) << @intCast(i)) != 0;
         }
     };
@@ -6477,6 +6841,9 @@ const Lowerer = struct {
                 .read, .bit_not, .leading_zeros, .trailing_zeros, .count_ones, .swap_bytes, .abs, .floor, .ceil, .trunc, .pow, .from_bits, .wrap, .from_int, .from_text, .nan, .inf, .fraction, .exponent, .splat, .bits, .first, .lanes, .any, .all, .array, .with, .select, .lookup, .lag, .hash, .order, .total_order, .sum, .prefetch => .read,
             }, null };
         }
+        // `x.is_empty()` of a text, a List, an array, or a slice is
+        // `x.len == 0`: it reads its receiver, and gives a `Bool`.
+        if (self.ctx.builtinCallOf(callee)) |b| if (b == .is_empty) return .{ .read, null };
         if (self.ctx.stringCallOf(callee)) |tc| {
             _ = tc;
             return .{ .write, null };
@@ -6550,6 +6917,57 @@ const Lowerer = struct {
         return abstain("a method reached through a handle");
     }
 
+    /// The function of generic type instance `ty` the call `e` names
+    /// through it (`Bag[String].first(?b)`): the type is checked as a
+    /// method's receiver is, and its declaration says what the function
+    /// takes, keeps and views. Null for one without a declaration.
+    fn instanceFn(self: *Lowerer, e: Sexp, callee: Sexp, ty: TypeId) Error!?MethodParams {
+        const name = leafText(ir.Member.name(callee), self.src);
+        self.plainInstance(ty) catch |err| {
+            if (err == error.Abstain) if (try self.viewMethod(ty, name)) |c| try self.viewInstance(e, c);
+            return err;
+        };
+        if (self.deferred != null) if (try self.viewMethod(ty, name)) |c| try self.viewInstance(e, c);
+        const decl = sema.nominalDecl(self.ctx, ty) orelse return null;
+        for (decl.symbol().fields orelse &.{}) |f| {
+            if (!f.is_method or f.is_drop_method or !std.mem.eql(u8, f.name, name)) continue;
+            const ft = decl.ctx.types.get(f.ty);
+            if (ft != .function) return abstain("an unusual method");
+            const fp: MethodParams = .{ .ctx = decl.ctx, .params = ft.function.params, .full = ft.function, .builtin = decl.symbol().decl_pos == sema.builtin_decl_pos, .decl_pos = f.decl_pos, .home = homeOf(decl.ctx, decl.symbol()) };
+            if (f.self_mode != .none) try self.entryViews(callee, ty, fp);
+            return fp;
+        }
+        return null;
+    }
+
+    /// What a method of a table behind a Map, Set, HashMap or HashSet
+    /// keeps of its arguments and views, which its Zig says and no Rig
+    /// declaration does; null for every other method. Read in
+    /// src/ordered.zig and src/unordered.zig, each function by its name:
+    /// the key a lookup is asked with is hashed and compared, and neither
+    /// kept nor returned, whether it is found or not.
+    ///
+    /// - `find` gives an index; `get` and `edit` view the entry's value in
+    ///   the table.
+    /// - `take` gives back the value the table held (a set's: the key it
+    ///   held, not the one asked with).
+    /// - The unordered `ensure` views the entry's value, which is `v` when
+    ///   the key is new; it only writes the count to `len`.
+    fn tableSig(self: *const Lowerer, recv_ty: TypeId, fp: MethodParams, name: []const u8) ?Sig {
+        const decl = sema.nominalDecl(self.ctx, recv_ty) orelse return null;
+        if (!fp.builtin) return null;
+        const table = for ([_][]const u8{ "OrderedMap", "OrderedSet", "UnorderedMap", "UnorderedSet" }) |n| {
+            if (std.mem.eql(u8, n, decl.symbol().name)) break true;
+        } else false;
+        if (!table) return null;
+        for ([_][]const u8{ "find", "get", "edit", "take" }) |n| {
+            if (std.mem.eql(u8, n, name)) return .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = 0b1, .keeps = 0 };
+        }
+        // Self, the key and the value; not `len`.
+        if (std.mem.eql(u8, name, "ensure")) return .{ .ctx = fp.ctx, .f = fp.full, .receiver = true, .from = 0b111, .keeps = 0 };
+        return null;
+    }
+
     /// An arm of `task.select` (SPEC "Channels"), which the select makes
     /// before it waits: `!ch.on_recv()`, `!ch.on_send(<v)`, which takes
     /// `v`, and `?t.on_end()`. The select commits one arm alone, which
@@ -6602,6 +7020,11 @@ const Lowerer = struct {
         return null;
     }
 };
+
+/// Whether `sym` is a compile-time value parameter of a declaration.
+fn ctParam(sym: sema.Symbol) bool {
+    return sym.kind == .param and sym.flags.comptime_known;
+}
 
 /// Whether `e` is a task's call, `f(x)&`, whose task a binding of it
 /// keeps where it is made (T2).

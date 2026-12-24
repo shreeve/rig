@@ -40,7 +40,8 @@ One command runs them all, on burst, pup, and dude:
 
 ```sh
 tools/release-gates start FULL_SHA BRANCH --base vX.Y.Z --pin PR   # the last release; Trig's pin PR
-# ... --private: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own copy
+# ... --private --pin COMMIT: a commit that is not on GitHub yet, as when it holds an advisory; each host gets its own
+#     copy. COMMIT is Trig's pin of it, in the Mac's clone of Trig (TRIG_CLONE), not on GitHub either
 tools/release-gates wait FULL_SHA        # a line a gate, then the verdict; `status` prints it at once
 tools/release-gates clean FULL_SHA       # after reading them: the hosts' worktrees go, the logs stay
 ```
@@ -60,8 +61,18 @@ host.
   or gate driver on any of the three stops it, and is printed. Other
   projects' jobs do not. While it runs, `tools/burst-core` refuses to
   start on burst.
+- **A private release sends nothing to GitHub.** The gates' git reads Rig,
+  and Trig when the pin is a commit, from copies on each host
+  (`rig.git`, `trig.git` in the folder of the logs), where the pin is PR 0.
+  GitHub is only read: the last release, Trig's commit and its tools.
+  Commit the pin in a clone of Trig, on its main, with `tools/rig-pin`
+  alone changed; after the tag, push that same commit as the pin PR.
 - **Everything is built cold:** burst's `all` runs with `RIG_GATE_CACHE=`
-  (empty), so no release rests on a build a merge gate kept. By hand,
+  (empty), so no release rests on a build a merge gate kept. This
+  commit's Rig is built once a kind: `proj` builds with the Zig cache of
+  `trig-unit`'s checkout (the plain Rig), `rule-off` and `all` with one
+  made new for the release (the self-check Rig and `rig-oracle`), and
+  each compares the files' sha256 with the other gate's. By hand,
   give it too: `ssh burst RIG_GATE_CACHE= bash -s FULL_SHA all < tools/burst-core`.
 - **A dropped link to the Mac stops nothing.** Each host runs its own
   gates; the Mac only asks.
@@ -72,6 +83,13 @@ host.
   base, pin PR, pin head, or Trig commit is refused, and prints both. When
   only Trig's main has moved, `--trig SHA` goes on with the commit recorded.
   `--afresh` sets the old results aside and runs every gate.
+- **The CPUs and the memory of burst decide how much runs at once,** but
+  `all` runs at most 32 views shards, so that `rule-off`, the longest
+  chain, gets its CPUs: this should save about 15 minutes, an estimate
+  from the rehearsal for 0.7.10, which ran 96.
+  `RIG_VIEWS_MAX` (the views shards) and `RIG_PROJ_MAX` (a projection
+  run's tasks) given to `start` hold it lower, as when `/tmp`, which is
+  memory there, fills: a live views shard takes about 0.3 GB of it.
 - **Projection gates:** the verdict checks their mechanical bars; the
   judge diffs in `~/cpuq/worktrees/rg-proj-SHA10/out/` still need a reader.
   Any difference from the last release in the verdict or the emitted Zig
@@ -100,11 +118,17 @@ host.
   changed (`OWN`, what it views goes too soon, or `MARK`, any other
   error), unless `tools/release/proj/changed` lists it with both classes,
   a reason, and this release's whole answer (each error's line and
-  message). A views-full program whose findings changed is red too,
+  message). A row that the last release refused with `MARK` and this one
+  accepts is red too, unless a line `ID MARK OK REASON => accepted` there
+  lists it, after a reviewer has run the program with the sanitizer and
+  compared its output with what it should print (approved by the owner,
+  2026-12-23). A views-full program whose findings changed is red too,
   unless a `views` line there lists it with both sides' classes, a
-  reason, and this release's findings. A program that either release
-  accepts can't be listed, nor can a safety finding, a family, or a
-  program that is new.
+  reason, and this release's findings; one that either release accepts
+  can't be listed, nor can a safety finding, a family, or a program that
+  is new. No line can list a program that the last release accepts and
+  this one refuses, nor a row now accepted that had an `OWN` error, alone
+  or beside others.
 
 ## 3. Merge and tag
 

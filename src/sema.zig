@@ -293,6 +293,9 @@ pub const FnRef = struct { module: u32, pos: u32 };
 /// function, a constructor, a closure or function value).
 pub const CallTarget = union(enum) { function: FnRef, none };
 
+/// Whose method a call runs (`SemContext.methodOf`).
+pub const MethodOf = enum { compiler, declared };
+
 /// A call in a frame owner's body: the owner (null for one outside every
 /// owner), and how many times Zig writes it, which a `defer` or `errdefer`
 /// body multiplies by the exits it covers (`check/generics.zig`, `countExits`).
@@ -383,8 +386,9 @@ pub const ForeignFrame = struct { module: u32, pos: u32, bytes: u64 };
 /// `marked` are those calls of marked `inline` functions land in it, and
 /// so are the last `marked_copies` of the copies. The last `params` types,
 /// after the copies, are a function's parameters as its code copies them
-/// where it is inlined.
-pub const Frame = struct { label: []const u8, pos: u32, tys: []const TypeId, names: []const []const u8, copies: u32 = 0, marked: u32 = 0, marked_copies: u32 = 0, params: u32 = 0, module_id: u32 = 0 };
+/// where it is inlined. `bounds` are those of the method it is, or is in,
+/// which an instance must meet to have it (`meetsBounds`).
+pub const Frame = struct { label: []const u8, pos: u32, tys: []const TypeId, names: []const []const u8, copies: u32 = 0, marked: u32 = 0, marked_copies: u32 = 0, params: u32 = 0, module_id: u32 = 0, bounds: []const OwnerBound = &.{} };
 
 /// What a `Type.stand_in` stands for.
 pub const StandIn = enum {
@@ -1569,13 +1573,146 @@ pub fn formatBounds(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, m
     return out.items;
 }
 
-/// The error that a body does with type parameter `sym` what `api` gives
+/// The error that a body does with type parameter `param` what `api` gives
 /// (`what`), and its bounds do not name it, with the bound to add; an
-/// associated type with no bound of its own is given one.
-pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, sym: Symbol, api: Api, what: []const u8) std.mem.Allocator.Error![]const u8 {
+/// associated type with no bound of its own is given one, or, where none
+/// can be written, what to do instead: `at` is where the value the body
+/// copies or clones stands, null where a move is no way out.
+pub fn unboundedMessage(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, api: Api, what: []const u8, at: ?u32) std.mem.Allocator.Error![]const u8 {
+    const sym = ctx.symbols.items[param];
     const written = try formatBounds(ctx, a, sym, null);
-    if (written.len == 0) return a.print("`{s}` has no bound, so it does not give {s}; give it one: `[{s}: {s}]`", .{ sym.name, what, sym.name, @tagName(api) });
+    if (written.len == 0) {
+        if (try unwritableBound(ctx, a, param, api)) |instead| {
+            const move = if (at) |pos| try moveInstead(ctx, a, pos) else "";
+            const either = move.len > 0 and std.mem.startsWith(u8, instead, "; bound it");
+            return a.print("`{s}` has no bound, so it does not give {s}{s}{s}{s}", .{ sym.name, what, move, if (either) "; or" else "", if (either) instead[1..] else instead });
+        }
+        return a.print("`{s}` has no bound, so it does not give {s}; give it one: `[{s}: {s}]`", .{ sym.name, what, sym.name, @tagName(api) });
+    }
     return a.print("`{s}` is bounded by `{s}`, which does not give {s}; add `{s}` to its bounds: `[{s}: {s}]`", .{ sym.name, written, what, @tagName(api), sym.name, try formatBounds(ctx, a, sym, api) });
+}
+
+/// What a body that copies or clones the value at `pos` can do instead:
+/// move it, by name where it is a local.
+fn moveInstead(ctx: *const SemContext, a: std.mem.Allocator, pos: u32) std.mem.Allocator.Error![]const u8 {
+    const src = ctx.source;
+    var end = pos;
+    while (end < src.len and (std.ascii.isAlphanumeric(src[end]) or src[end] == '_')) end += 1;
+    const whole = end == src.len or std.mem.findScalar(u8, ".[(@", src[end]) == null;
+    if (end == pos or !whole) return "; where the body owns the value and is done with it, move it";
+    const name = src[pos..end];
+    return a.print("; where the body owns `{s}` and is done with it, `<{s}` moves it", .{ name, name });
+}
+
+/// What to do where a body needs `api` of associated type `param`, for the
+/// end of an error, when the program can write no bound on it there: two
+/// bounds of its base each name one (`M: Mk + Mj`, both with an `Item`), or
+/// a bound of the method's own does (`fun Bg[M: Mk].d`), whose brackets
+/// take none for it. Null where `[M.Item: Copy]` can be written.
+pub fn unwritableBound(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId, api: Api) std.mem.Allocator.Error!?[]const u8 {
+    const sym = ctx.symbols.items[param];
+    const of = sym.assoc_of orelse return null;
+    const base = ctx.symbols.items[of.base];
+    // The base's bounds as its own declaration writes them.
+    const header = headerBounds(ctx, of.base);
+    if (try assocApiIn(ctx, header, of.api, of.name) == null) if (typeOfParam(ctx, of.base)) |type_sym| {
+        if (try namesOne(ctx, try withAssocApi(a, header, of.api), of.api, of.name)) {
+            const decl = ctx.symbols.items[type_sym];
+            const is_enum = for (decl.fields orelse &.{}) |f| {
+                if (f.is_variant) break true;
+            } else false;
+            const by = try assocApiName(ctx, of.api);
+            return try a.print("; bound it in its type's header `{s} {s}[{s}, {s}: {s}]`, and take `{s}` off `{s}` in its methods", .{ if (is_enum) "enum" else "obj", decl.name, try headerWith(ctx, a, decl, of.base, of.api), sym.name, @tagName(api), by, base.name });
+        }
+    };
+    if (try namesOne(ctx, header, of.api, of.name)) return null;
+    // The bounds without the others that name one.
+    var one = base;
+    var kept: std.ArrayList(ApiRef) = .empty;
+    var others: std.ArrayList(u8) = .empty;
+    for (base.user_apis) |b| {
+        const via = of.api == .user and of.api.user.via.eql(b);
+        const also = !via and for (try apiClosure(ctx, a, b)) |c| {
+            if (apiDeclaresAssoc(ctx, c, of.name)) break true;
+        } else false;
+        if (also) try others.print(a, "{s}`{s}`", .{ if (others.items.len > 0) " or " else "", try apiName(ctx, b) }) else try kept.append(a, b);
+    }
+    one.user_apis = kept.items;
+    if (of.api != .iter and base.apis.contains(.Iter) and std.mem.eql(u8, of.name, "Item")) {
+        one.apis.remove(.Iter);
+        try others.print(a, "{s}`Iter`", .{if (others.items.len > 0) " or " else ""});
+    }
+    const why = try a.print("; no bound can be written on it where two bounds of `{s}` name an associated type `{s}`", .{ base.name, of.name });
+    if (!try namesOne(ctx, one, of.api, of.name)) return why;
+    return try a.print("{s}; a body that needs no {s} can say `[{s}: {s}, {s}: {s}]`", .{ why, others.items, base.name, try formatBounds(ctx, a, one, null), sym.name, @tagName(api) });
+}
+
+/// Whether the bounds of `sym` give one associated type `name`, that of
+/// `api`.
+fn namesOne(ctx: *const SemContext, sym: Symbol, api: AssocApi, name: []const u8) std.mem.Allocator.Error!bool {
+    return switch (try assocApiOfSym(ctx, sym, name)) {
+        .one => |x| x.sameApi(api),
+        else => false,
+    };
+}
+
+fn assocApiName(ctx: *const SemContext, api: AssocApi) std.mem.Allocator.Error![]const u8 {
+    return switch (api) {
+        .iter => "Iter",
+        .user => |u| apiName(ctx, u.via),
+    };
+}
+
+/// Type parameter `param` with the bounds its own declaration gives it,
+/// without those of the method being checked (`widenOwnerBounds`).
+fn headerBounds(ctx: *const SemContext, param: SymbolId) Symbol {
+    var sym = ctx.symbols.items[param];
+    if (!ownerWidened(ctx, param)) return sym;
+    const params = ctx.symbols.items[typeOfParam(ctx, param) orelse return sym].type_params.?;
+    for (ctx.method_bounds) |b| if (b.param < params.len and params[b.param] == param) {
+        sym.user_apis = sym.user_apis[0 .. sym.user_apis.len - b.user_apis.len];
+        sym.apis = sym.apis.differenceWith(b.apis);
+    };
+    return sym;
+}
+
+/// The generic type of this module that `param` is a parameter of.
+fn typeOfParam(ctx: *const SemContext, param: SymbolId) ?SymbolId {
+    for (ctx.symbols.items, 0..) |s, i| {
+        if (s.kind != .generic_type or isAlias(s)) continue;
+        if (std.mem.findScalar(SymbolId, s.type_params orelse continue, param) != null) return @intCast(i);
+    }
+    return null;
+}
+
+/// Type parameter `sym` with the bound by which it has `api`'s associated
+/// type added.
+fn withAssocApi(a: std.mem.Allocator, sym: Symbol, api: AssocApi) std.mem.Allocator.Error!Symbol {
+    var out = sym;
+    switch (api) {
+        .iter => out.apis.insert(.Iter),
+        .user => |u| out.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, &.{u.via} }),
+    }
+    return out;
+}
+
+/// The parameters of generic type `decl` as its header writes them, the
+/// bounds on associated types last, with that by which `param` has `api`'s
+/// associated type added.
+fn headerWith(ctx: *const SemContext, a: std.mem.Allocator, decl: Symbol, param: SymbolId, api: AssocApi) std.mem.Allocator.Error![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    const params = decl.type_params orelse &.{};
+    for (params, 0..) |p, i| {
+        const own = headerBounds(ctx, p);
+        const sym = if (p == param) try withAssocApi(a, own, api) else own;
+        const written = if (sym.kind == .generic_param) try formatBounds(ctx, a, sym, null) else try formatTypeIn(ctx, a, sym.ty);
+        try out.print(a, "{s}{s}{s}{s}", .{ if (i > 0) ", " else "", sym.name, if (written.len > 0) ": " else "", written });
+    }
+    for (params) |p| for (ctx.symbols.items[p].assoc) |x| {
+        const item = ctx.symbols.items[x];
+        if (item.apis.count() > 0) try out.print(a, ", {s}: {s}", .{ item.name, try formatBounds(ctx, a, item, null) });
+    };
+    return out.items;
 }
 
 /// What a body does with a `T` that `api` gives, as the error that a
@@ -2589,7 +2726,7 @@ pub const KeyKind = enum { node, expr, raw };
 pub const ColumnSpec = struct { writer: Pass = .check, key: ?KeyKind = null, kept: bool = false };
 
 /// The maps of `SemContext` outside `Facts` that are columns too.
-const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
+const ctx_columns = [_][:0]const u8{ "write_sites", "untakeable", "discards", "call_targets", "inline_calls", "once_captures", "const_ints", "const_floats", "ct_locals", "proven", "proven_if", "flags", "result_bounds", "embed_bytes", "oversized", "stored_views", "stated_errors", "owner_stated_errors", "branch_views", "kept_reported", "closures_reported", "closures_in_error", "uncaptured_reported", "m1_kept" };
 
 /// Every column of the recorder: each map of `Facts`, then each of
 /// `ctx_columns`. A column has one writer pass (`specs`), and every write
@@ -2641,6 +2778,7 @@ pub const specs: std.enums.EnumFieldStruct(Column, ColumnSpec, .{}) = .{
     .flags = .{ .writer = .proofs },
     .result_bounds = .{ .writer = .proofs, .key = .raw },
     .oversized = .{ .key = .raw },
+    .stored_views = .{ .key = .raw },
     .stated_errors = .{ .key = .raw },
     .owner_stated_errors = .{ .key = .raw },
     .uncaptured_reported = .{ .key = .raw },
@@ -3913,6 +4051,10 @@ pub const Requirement = union(enum) {
     /// of the parameter (`*T`, `~T`), and `*fun(...)` is an owned
     /// closure, not a handle of a function.
     not_function,
+    /// Is and holds no write view (`nestsWriteView`): the declaration makes
+    /// a shared or weak handle of a value that holds the parameter, an
+    /// associated type, and a handle holds none.
+    no_write_view,
     /// Holds no view but a `?String` (`nameable`): the body names a type
     /// that holds the parameter (`$name`), which the runtime spells from
     /// the instance's Zig type.
@@ -3970,7 +4112,7 @@ pub const Requirement = union(enum) {
             .whole_division => "a division of whole numbers",
             .not_error => "a fallible return",
             .error_set => "an error set",
-            .not_function => "a handle",
+            .not_function, .no_write_view => "a handle",
             .named => "a type name",
             .printable => "printing",
             .frozen => "a frozen value",
@@ -4096,7 +4238,9 @@ pub const GenericMethodCall = struct {
 
 /// A shared or weak handle of `inner` (`*T`, `~T`, by `op`) is made or
 /// spelled at `pos`: when `inner` is a type parameter, each instance must
-/// give it a type that is no function (`Requirement.not_function`).
+/// give it a type that is no function (`Requirement.not_function`), and each
+/// associated type `inner` holds one with no write view
+/// (`Requirement.no_write_view`).
 pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, inner: TypeId, pos: u32, op: []const u8) !void {
     switch (ctx.types.get(inner)) {
         .type_var => |param| {
@@ -4104,6 +4248,22 @@ pub fn requireHandleOf(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, in
             try ctx.add(.generic_requirements, .{ .param = p, .req = .not_function, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .not_function) });
         },
         else => {},
+    }
+    try requireNoWriteView(ctx, nominal, in, inner, pos, op);
+}
+
+fn requireNoWriteView(ctx: *SemContext, nominal: NominalContext, in: ?FnRef, ty: TypeId, pos: u32, op: []const u8) std.mem.Allocator.Error!void {
+    switch (ctx.types.get(ty)) {
+        .type_var => |param| if (symbolAt(ctx, param).assoc_of != null) {
+            const p = ctx.localSym(param);
+            try ctx.add(.generic_requirements, .{ .param = p, .req = .no_write_view, .pos = pos, .op = op, .body = requirementBody(ctx, nominal, in, p, .no_write_view) });
+        },
+        // Each instance is asked for what it stores itself (`storedWriteView`).
+        .parameterized_nominal => {},
+        else => {
+            var parts: TypeChildren = .written(ctx, ty);
+            while (parts.next()) |part| try requireNoWriteView(ctx, nominal, in, part, pos, op);
+        },
     }
 }
 
@@ -5163,6 +5323,8 @@ pub const SemContext = struct {
     /// The type parameters that carry the bounds of the method being
     /// checked as well as their own (`widenOwnerBounds`).
     widened: []const SymbolId = &.{},
+    /// The bounds of that method.
+    method_bounds: []const OwnerBound = &.{},
     /// Each bound on an associated type (`[S: Source, S.Item: Ord]`), by
     /// the parameter it is written on, for resolve to give the
     /// associated type once the APIs are known (`resolveAssocBounds`).
@@ -5240,8 +5402,10 @@ pub const SemContext = struct {
     once_captures: FastMap(SymbolId, void) = .empty,
     /// The array types spelled or built in generic declarations, which
     /// each instance checks against `max_value_bytes`; `module_id` is
-    /// the module whose source `pos` is in (0 for this one).
-    generic_arrays: std.ArrayList(struct { ty: TypeId, pos: u32, module_id: u32 = 0 }) = .empty,
+    /// the module whose source `pos` is in (0 for this one), and `bounds`
+    /// those of the method that spells it, which an instance must meet to
+    /// have it (`meetsBounds`).
+    generic_arrays: std.ArrayList(struct { ty: TypeId, pos: u32, module_id: u32 = 0, bounds: []const OwnerBound = &.{} }) = .empty,
     /// The stack values of the generic functions and closures, and of the
     /// generic types' methods, whose sizes depend on their parameters:
     /// each instance checks them against `max_frame_bytes`.
@@ -5294,6 +5458,9 @@ pub const SemContext = struct {
     /// The types reported as too large, each once; a type holding one is
     /// not reported again.
     oversized: FastMap(TypeId, void) = .empty,
+    /// The instances reported as storing a write view (`reportWriteView`),
+    /// each once.
+    stored_views: FastMap(TypeId, void) = .empty,
     /// Nonzero during a quiet check, whose diagnostics and facts are
     /// taken back (`check/flow.zig`, `beginQuiet`): an array too large
     /// is left to the check that keeps them.
@@ -5659,6 +5826,7 @@ pub const SemContext = struct {
         self.generic_index.deinit(self.allocator);
         self.param_refs.deinit(self.allocator);
         self.oversized.deinit(self.allocator);
+        self.stored_views.deinit(self.allocator);
         self.byte_sizes.deinit(self.allocator);
         self.value_depths.deinit(self.allocator);
         self.plain_reqs.deinit(self.allocator);
@@ -7617,6 +7785,18 @@ pub const SemContext = struct {
         return self.facts.dispatch.get(nodeKey(call) orelse return null);
     }
 
+    /// Whose method `call`, a method call, runs, by what it resolved to:
+    /// one the compiler gives a built-in type (`List.push`), or one
+    /// declared in Rig, an addition's and an API's included; null for a
+    /// call typecheck resolved to neither. Neither the type of self nor
+    /// the method's name says it: `add List[T]: Head` gives a List a
+    /// method that is not the compiler's.
+    pub fn methodOf(self: *const SemContext, call: Sexp) ?MethodOf {
+        if (self.dispatchOf(call)) |d| if (d.viaApi()) return .declared;
+        if ((self.callTargetOf(call) orelse return null) == .function) return .declared;
+        return if (self.dispatchOf(call) != null) .compiler else null;
+    }
+
     pub fn erasureOf(self: *const SemContext, node: Sexp) ?Erasure {
         return self.facts.erasures.get(exprKey(node) orelse return null);
     }
@@ -8540,9 +8720,9 @@ fn reportNotEstablished(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// A type whose fields hold an associated type its argument gives nothing
 /// (`StandIn.unresolved`) has an error, that of the argument under the
 /// bound; with none, the compiler lost what the type holds. That is an
-/// error in every build. A type that still names a type parameter holds
-/// anything until its instance is checked, and only a self-checking build
-/// reports it.
+/// error in every build, of a type that names a type parameter too: a
+/// body's requirements are on the parameters its types reach
+/// (`reachedTypeVars`), and a part not found names none.
 fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
     if (!ctx.program_types.any_assoc or ctx.hasErrors() or ctx.failed_elsewhere) return;
     for (ctx.interned.items) |ty| {
@@ -8550,7 +8730,7 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
             .parameterized_nominal => |pn| pn,
             else => continue,
         };
-        if (!symbolAt(ctx, pn.sym).contents.assoc or (!self_check and containsTypeVar(ctx, ty))) continue;
+        if (!symbolAt(ctx, pn.sym).contents.assoc) continue;
         for (heldAssocParts(ctx, ty)) |p| if (p.ty == type_unresolved) {
             try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "internal error: what an associated type in the fields of `{s}` stands for was not found", .{try formatType(ctx, ty)});
             return;
@@ -9894,13 +10074,25 @@ fn findAssocFields(ctx: *SemContext) std.mem.Allocator.Error!void {
     var i: SymbolId = 0;
     while (i < ctx.symbols.items.len) : (i += 1) {
         const sym = ctx.symbols.items[i];
-        if (sym.kind != .generic_param) continue;
-        for (sym.user_apis) |b| for (try apiClosure(ctx, scratch.allocator(), b)) |c| {
-            const home = apiContext(ctx, c) orelse continue;
-            for (apiAssocParams(ctx, c)) |p| _ = try assocParam(ctx, i, .{ .user = .{ .api = c, .via = b } }, home.symbols.items[p].assoc_of.?.name);
+        if (sym.kind == .generic_param) try makeAssocs(ctx, scratch.allocator(), i, sym.apis, sym.user_apis);
+        // A method's own bounds give its type's parameters more, and what
+        // holds one is asked about where they are not in force.
+        if (!isTypeDecl(sym)) continue;
+        const params = sym.type_params orelse continue;
+        for (sym.fields orelse &.{}) |f| for (f.owner_bounds) |b| {
+            if (b.param < params.len and params[b.param] != symbol_invalid) try makeAssocs(ctx, scratch.allocator(), params[b.param], b.apis, b.user_apis);
         };
-        if (sym.apis.contains(.Iter)) _ = try assocParam(ctx, i, .iter, "Item");
     }
+}
+
+/// Make each associated type that the bounds `apis` and `user_apis` give type
+/// parameter `base`.
+fn makeAssocs(ctx: *SemContext, a: std.mem.Allocator, base: SymbolId, apis: Apis, user_apis: []const ApiRef) std.mem.Allocator.Error!void {
+    for (user_apis) |b| for (try apiClosure(ctx, a, b)) |c| {
+        const home = apiContext(ctx, c) orelse continue;
+        for (apiAssocParams(ctx, c)) |p| _ = try assocParam(ctx, base, .{ .user = .{ .api = c, .via = b } }, home.symbols.items[p].assoc_of.?.name);
+    };
+    if (apis.contains(.Iter)) _ = try assocParam(ctx, base, .iter, "Item");
 }
 
 /// Whether `ty`, in a generic type's field, names an associated type, or an
@@ -10826,6 +11018,21 @@ pub const TypeChildren = struct {
         return .{ .ty = ctx.types.get(ty), .held_only = true, .assoc = assocParts(ctx, ty) catch std.debug.panic("out of memory", .{}) };
     }
 
+    /// `held`, for a rule asked where a declaration writes `ty`, before what
+    /// types hold is known (`contents_ready`): then the types it is written
+    /// with, for a type of this module and of another alike. What the
+    /// associated types in its fields stand for is not known then, so it is
+    /// never answered for: each instance decides it
+    /// (`generics.misplacedArgs`), and so does each binding's type.
+    fn heldOrWritten(ctx: *const SemContext, ty: TypeId) TypeChildren {
+        return if (ctx.contents_ready) .held(ctx, ty) else .written(ctx, ty);
+    }
+
+    /// The types `ty` is written with that a value of it may hold.
+    fn written(ctx: *const SemContext, ty: TypeId) TypeChildren {
+        return .{ .ty = ctx.types.get(ty), .held_only = true };
+    }
+
     pub fn close(self: *TypeChildren) void {
         self.assoc.close();
     }
@@ -11179,7 +11386,7 @@ pub fn intFits(ctx: *const SemContext, ty: TypeId, v: Wide) bool {
 pub fn checkArrayBytes(ctx: *SemContext, pos: u32, ty: TypeId) std.mem.Allocator.Error!bool {
     if (containsPoison(ctx, ty)) return true;
     if (containsTypeVar(ctx, ty)) {
-        try ctx.addGeneric(.arrays, .{ .ty = ty, .pos = pos });
+        try ctx.addGeneric(.arrays, .{ .ty = ty, .pos = pos, .bounds = ctx.method_bounds });
         return true;
     }
     if (ctx.quiet > 0) return true;
@@ -11384,7 +11591,7 @@ pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
 
 fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .callable or ty == type_unresolved) return true;
-    var parts: TypeChildren = .held(ctx, ty);
+    var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (findCallable(ctx, part)) return true;
     return false;
@@ -11488,7 +11695,8 @@ pub fn findHeapStacked(ctx: *const SemContext, ty: TypeId) ?TypeId {
 
 /// The first stacked holding (`findHeapStacked`) among the fields and
 /// methods of generic type `inst`, an instance of a type the program
-/// declares, with its type arguments substituted; null for none.
+/// declares, with its type arguments substituted; null for none. The
+/// methods are those the instance has (`meetsBounds`).
 pub fn instanceHeapStacked(ctx: *SemContext, inst: TypeId) std.mem.Allocator.Error!?TypeId {
     const pn = switch (ctx.types.get(inst)) {
         .parameterized_nominal => |pn| pn,
@@ -11499,6 +11707,7 @@ pub fn instanceHeapStacked(ctx: *SemContext, inst: TypeId) std.mem.Allocator.Err
     if (sym.type_params == null) return null;
     const subst: TypeSubst = .{ .params = paramRefs(ctx, pn.sym), .args = pn.args };
     for (sym.fields orelse &.{}) |f| {
+        if (!try meetsBounds(ctx, f.owner_bounds, pn.args)) continue;
         if (f.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, f.ty, subst))) |found| return found;
         for (f.payload orelse &.{}) |pf| {
             if (pf.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, pf.ty, subst))) |found| return found;
@@ -12141,7 +12350,11 @@ pub fn lacks(ctx: *SemContext, ty: TypeId, api: Api) std.mem.Allocator.Error!?La
             .no => .{ .ty = ty },
             .depends => copyLack(ctx, ty),
         },
-        .Clone => return switch (cloneable(ctx, ty)) {
+        // The bound promises that `+` of a value gives another of its type.
+        // `+x` of a write view makes a new value of what it reaches, so a
+        // generic body, which takes the result as one more of its type,
+        // would hold two write views of one place.
+        .Clone => return if (holdsWriteView(ctx, ty)) .{ .ty = ty } else switch (cloneable(ctx, ty)) {
             .no => .{ .ty = ty },
             .depends => heldLack(ctx, ty, api),
             else => null,
@@ -13033,11 +13246,17 @@ pub fn apiDeclaresAssoc(ctx: *const SemContext, ref: ApiRef, name: []const u8) b
 /// The API through which type parameter `base`'s bounds give it the
 /// associated type `name`: one of a program's own that declares it, or
 /// `Iter` for `Item`. Null when none does; `ambiguous` when two do.
-pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.mem.Allocator.Error!union(enum) { none, ambiguous, one: AssocApi } {
+pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.mem.Allocator.Error!AssocNamed {
+    return assocApiOfSym(ctx, ctx.symbols.items[base], name);
+}
+
+pub const AssocNamed = union(enum) { none, ambiguous, one: AssocApi };
+
+/// `assocApiOf` a parameter with the bounds `sym` has.
+pub fn assocApiOfSym(ctx: *const SemContext, sym: Symbol, name: []const u8) std.mem.Allocator.Error!AssocNamed {
     var found: ?AssocApi = null;
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    const sym = ctx.symbols.items[base];
     for (sym.user_apis) |b| for (try apiClosure(ctx, scratch.allocator(), b)) |c| {
         if (!apiDeclaresAssoc(ctx, c, name)) continue;
         const here: AssocApi = .{ .user = .{ .api = c, .via = b } };
@@ -13058,7 +13277,11 @@ pub fn assocApiOf(ctx: *const SemContext, base: SymbolId, name: []const u8) std.
 /// (`assocApiOf`), but a type it names holds one of them, `Q[M]` with
 /// `obj Q[M: Mk]` the one of `Mk`.
 fn assocApiBy(ctx: *const SemContext, base: SymbolId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?AssocApi {
-    const sym = ctx.symbols.items[base];
+    return assocApiIn(ctx, ctx.symbols.items[base], api, name);
+}
+
+/// `assocApiBy` a parameter with the bounds `sym` has.
+pub fn assocApiIn(ctx: *const SemContext, sym: Symbol, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?AssocApi {
     if (api == .iter) return if (boundApis(ctx, sym).contains(.Iter)) .iter else null;
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
@@ -13077,18 +13300,21 @@ fn assocApiBy(ctx: *const SemContext, base: SymbolId, api: AssocApi, name: []con
 pub fn assocParamAt(ctx: *SemContext, base: SymbolRef, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?SymbolRef {
     if (ctx.owns(base)) return ctx.ref(try assocParam(ctx, base.sym, api, name));
     const home = homeOf(ctx, base);
-    for (home.symbols.items[base.sym].assoc) |a| {
-        const of = home.symbols.items[a].assoc_of.?;
-        if (std.mem.eql(u8, of.name, name) and of.api.sameApi(api)) return home.ref(a);
+    return home.ref(assocMade(home, base.sym, api, name) orelse return null);
+}
+
+/// The associated type `name` of type parameter `base` by `api`, where one is
+/// made already.
+fn assocMade(ctx: *const SemContext, base: SymbolId, api: AssocApi, name: []const u8) ?SymbolId {
+    for (ctx.symbols.items[base].assoc) |a| {
+        const of = ctx.symbols.items[a].assoc_of.?;
+        if (std.mem.eql(u8, of.name, name) and of.api.sameApi(api)) return a;
     }
     return null;
 }
 
 pub fn assocParam(ctx: *SemContext, base: SymbolId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!SymbolId {
-    for (ctx.symbols.items[base].assoc) |a| {
-        const of = ctx.symbols.items[a].assoc_of.?;
-        if (std.mem.eql(u8, of.name, name) and of.api.sameApi(api)) return a;
-    }
+    if (assocMade(ctx, base, api, name)) |a| return a;
     const b = ctx.symbols.items[base];
     const id = try ctx.addSymbol(.{
         .name = try ctx.arena.allocator().print("{s}.{s}", .{ b.name, name }),
@@ -13108,8 +13334,13 @@ pub fn assocParam(ctx: *SemContext, base: SymbolId, api: AssocApi, name: []const
 /// such API.
 pub fn assocType(ctx: *SemContext, ty: TypeId, api: AssocApi, name: []const u8) std.mem.Allocator.Error!?TypeId {
     switch (ctx.types.get(ty)) {
-        .type_var => |p| if (try assocApiBy(homeOf(ctx, p), p.sym, api, name)) |found| {
-            return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null });
+        .type_var => |p| {
+            const home = homeOf(ctx, p);
+            if (try assocApiBy(home, p.sym, api, name)) |found| return try ctx.intern(.{ .type_var = (try assocParamAt(ctx, p, found, name)) orelse return null });
+            // One a method's own bound gives (`fun Bg[M: Mk].q` of `obj
+            // Bg[M]`), asked of where that bound is not in force. A program
+            // can't name it there (`assocApiOf`).
+            return if (assocMade(home, p.sym, api, name)) |a| try ctx.intern(.{ .type_var = home.ref(a) }) else null;
         },
         .stand_in => return ty,
         else => {},
@@ -13241,6 +13472,7 @@ pub const Widened = struct {
     apis: []const Apis = &.{},
     user_apis: []const []const ApiRef = &.{},
     outer: []const SymbolId = &.{},
+    outer_bounds: []const OwnerBound = &.{},
 };
 
 /// While the body of a method under bounds (`fun Wrap[T: Print].show(?@)`)
@@ -13265,8 +13497,9 @@ pub fn widenOwnerBounds(ctx: *SemContext, type_params: []const SymbolId, bounds:
         sym.apis.setUnion(b.apis);
         sym.user_apis = try std.mem.concat(a, ApiRef, &.{ sym.user_apis, b.user_apis });
     }
-    const saved: Widened = .{ .syms = syms.items, .apis = apis.items, .user_apis = users.items, .outer = ctx.widened };
+    const saved: Widened = .{ .syms = syms.items, .apis = apis.items, .user_apis = users.items, .outer = ctx.widened, .outer_bounds = ctx.method_bounds };
     ctx.widened = try std.mem.concat(a, SymbolId, &.{ ctx.widened, syms.items });
+    ctx.method_bounds = bounds;
     return saved;
 }
 
@@ -13297,7 +13530,7 @@ pub fn rewiden(ctx: *SemContext, bounds: []const WidenedBound) std.mem.Allocator
         sym.apis = b.apis;
         sym.user_apis = b.user_apis;
     }
-    const saved: Widened = .{ .syms = syms, .apis = apis, .user_apis = users, .outer = ctx.widened };
+    const saved: Widened = .{ .syms = syms, .apis = apis, .user_apis = users, .outer = ctx.widened, .outer_bounds = ctx.method_bounds };
     ctx.widened = try std.mem.concat(a, SymbolId, &.{ ctx.widened, syms });
     return saved;
 }
@@ -13308,6 +13541,7 @@ pub fn restoreOwnerBounds(ctx: *SemContext, w: Widened) void {
         ctx.symbols.items[p].user_apis = users;
     }
     ctx.widened = w.outer;
+    ctx.method_bounds = w.outer_bounds;
 }
 
 /// Whether type parameter `sym` carries the bounds of the method being
@@ -13350,6 +13584,32 @@ pub fn ownerWitnesses(ctx: *SemContext, bounds: []const OwnerBound, args: []cons
         for (b.user_apis) |u| try out.append(ctx.arena.allocator(), (try witnessFor(ctx, args[b.param], u)) orelse return null);
     }
     return out.items;
+}
+
+/// The first API of `bound`, one a method adds to a parameter of its type
+/// (`OwnerBound`), that the argument `arg` does not provide; null when it
+/// provides them all. A call of the method is refused by it
+/// (`views.meetsOwnerBounds`), and an instance has no such method
+/// (`meetsBounds`).
+pub fn ownerBoundUnmet(ctx: *SemContext, bound: OwnerBound, arg: TypeId) std.mem.Allocator.Error!?UnmetBound {
+    for (bound.user_apis) |u| if (try provides(ctx, arg, u) == null) return .{ .user = u };
+    var it = implied(bound.apis).iterator();
+    while (it.next()) |api| if (try lacks(ctx, arg, api)) |lack| return .{ .builtin = .{ .api = api, .lack = lack } };
+    return null;
+}
+
+pub const UnmetBound = union(enum) { user: ApiRef, builtin: struct { api: Api, lack: Lack } };
+
+/// Whether an instance with the type arguments `args`, its type's first, has
+/// a method declared under `bounds`: not where they don't meet one, since no
+/// program calls it there. What such a method spells may be no type there
+/// (`Q[Int]`, of `obj Q[M: Mk]`). After an error in an argument the instance
+/// has every method.
+pub fn meetsBounds(ctx: *SemContext, bounds: []const OwnerBound, args: []const TypeId) std.mem.Allocator.Error!bool {
+    if (bounds.len == 0) return true;
+    for (args) |arg| if (containsPoison(ctx, arg)) return true;
+    for (bounds) |b| if (b.param < args.len and try ownerBoundUnmet(ctx, b, args[b.param]) != null) return false;
+    return true;
 }
 
 /// Why `ty`, a type with its own `==` and no hash of its own, cannot be
@@ -13406,6 +13666,7 @@ fn preludeComparer(ctx: *SemContext, of: InstanceRoot) std.mem.Allocator.Error!?
 pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, lack: Lack) std.mem.Allocator.Error![]const u8 {
     if (lack.bound) {
         const sym = ctx.types.get(lack.ty).type_var;
+        if (ctx.owns(sym)) if (try unwritableBound(ctx, a, sym.sym, api)) |instead| return instead;
         return a.print("; add `{s}` to its bounds: `[{s}: {s}]`", .{ @tagName(api), symbolAt(ctx, sym).name, try formatBounds(ctx, a, symbolAt(ctx, sym).*, api) });
     }
     if (lack.own_eq) return "";
@@ -13414,6 +13675,7 @@ pub fn lackDetail(ctx: *SemContext, a: std.mem.Allocator, ty: TypeId, api: Api, 
     if (lack.path.len > 0) return a.print("; its field `{s}` is a `{s}`{s}", .{ lack.path, try formatType(ctx, lack.ty), unordered });
     if (lack.ty != ty) return a.print("; it holds a `{s}`{s}", .{ try formatType(ctx, lack.ty), unordered });
     if (unordered.len > 0) return unordered;
+    if (api == .Clone and holdsWriteView(ctx, ty)) return "; a write view has one holder, and `<` moves it on";
     // A type a module declares gives itself an order, or its own `==`,
     // hashing, or printing, by naming the API on its header.
     if (api == .Ord) if (nominalDecl(ctx, ty)) |decl| {
@@ -14908,7 +15170,8 @@ pub fn unsizedAt(ctx: *const SemContext, ty: TypeId, home: Home) bool {
 /// `(!T)!` stand only in a signature or a binding, and `!T` inside an
 /// optional; never in a field, an element, a type argument, or behind a
 /// view or a handle. Decided by the type's structure alone, so a type
-/// is rejected where it is written, before what types hold is known.
+/// is rejected where it is written, before what types hold is known;
+/// once it is, by what an associated type in its fields stands for too.
 pub fn writeViewMisplaced(ctx: *const SemContext, ty: TypeId, home: Home) bool {
     if (!nestsWriteView(ctx, ty)) return false;
     return switch (home) {
@@ -14930,12 +15193,86 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// Whether `ty` is a write view or holds one anywhere in its structure,
 /// through views, handles, optionals, elements, and type arguments. A
 /// declared type's fields are decided where they are declared.
-fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
+pub fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .write_view or ty == type_unresolved) return true;
-    var parts: TypeChildren = .held(ctx, ty);
+    var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
     while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
     return false;
+}
+
+/// A write view that instance `holder` would store: its field `field`
+/// holds the associated type `item`, which stands for `view` there.
+pub const StoredWriteView = struct { holder: TypeId, field: *const Field, item: TypeId, view: TypeId };
+
+/// The first instance in `ty`, itself or what it holds at any depth, whose
+/// own field holds an associated type that is or holds a write view
+/// (docs/CORE.md §5, "Write views are not stored"). Null where `ty` holds
+/// none, or one it is written with.
+pub fn storedWriteView(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?StoredWriteView {
+    if (!nestsWriteView(ctx, ty)) return null;
+    var seen: std.ArrayList(TypeId) = .empty;
+    defer seen.deinit(ctx.allocator);
+    return storedIn(ctx, ty, &seen);
+}
+
+fn storedIn(ctx: *SemContext, ty: TypeId, seen: *std.ArrayList(TypeId)) std.mem.Allocator.Error!?StoredWriteView {
+    if (std.mem.findScalar(TypeId, seen.items, ty) != null) return null;
+    try seen.append(ctx.allocator, ty);
+    switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| if (symbolAt(ctx, pn.sym).contents.assoc and instanceNests(ctx, pn)) {
+            const all = try withAssoc(ctx, paramRefs(ctx, pn.sym), pn.args);
+            const subst: TypeSubst = .{ .params = all.params, .args = all.args };
+            const fields = symbolAt(ctx, pn.sym).fields orelse &.{};
+            for (fields) |*f| for (dataFields(f)) |d| if (itemWriteView(ctx, d.ty, subst)) |found| {
+                return .{ .holder = ty, .field = f, .item = found.item, .view = found.view };
+            };
+            for (fields) |*f| for (dataFields(f)) |d| {
+                if (try storedIn(ctx, try substituteType(ctx, d.ty, subst), seen)) |s| return s;
+            };
+        },
+        else => {},
+    }
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (try storedIn(ctx, part, seen)) |s| return s;
+    return null;
+}
+
+/// The associated type in `ty`, a generic type's field, that is written with
+/// a write view at `subst`, and that type.
+fn itemWriteView(ctx: *const SemContext, ty: TypeId, subst: TypeSubst) ?struct { item: TypeId, view: TypeId } {
+    switch (ctx.types.get(ty)) {
+        .type_var => |r| if (symbolAt(ctx, r).assoc_of != null) {
+            const view = subst.lookup(r) orelse return null;
+            return if (writtenWriteView(ctx, view)) .{ .item = ty, .view = view } else null;
+        },
+        else => {},
+    }
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (itemWriteView(ctx, part, subst)) |found| return found;
+    return null;
+}
+
+/// Whether `ty` is written with a write view that a value of it holds.
+fn writtenWriteView(ctx: *const SemContext, ty: TypeId) bool {
+    if (ctx.types.get(ty) == .write_view) return true;
+    var parts: TypeChildren = .written(ctx, ty);
+    while (parts.next()) |part| if (writtenWriteView(ctx, part)) return true;
+    return false;
+}
+
+/// Report at `at` that `ty` cannot stand there for the write
+/// view it is or holds (`Misplaced.write_view`), and why where an
+/// associated type gives it: once for each instance that would store one.
+pub fn reportWriteView(ctx: *SemContext, at: diag.Span, ty: TypeId) std.mem.Allocator.Error!void {
+    const s = (try storedWriteView(ctx, ty)) orelse return ctx.report(.@"error", at, write_view_misplaced, .{try formatType(ctx, ty)});
+    if (ctx.stored_views.contains(s.holder)) return;
+    try ctx.putIn(.check, .stored_views, s.holder, {});
+    const a = ctx.arena.allocator();
+    const holds = if (s.holder == ty) "" else try a.print("`{s}` holds `{s}`, and ", .{ try formatType(ctx, ty), try formatType(ctx, s.holder) });
+    const item = try formatType(ctx, s.item);
+    const base = item[0 .. std.mem.findScalarLast(u8, item, '.') orelse item.len];
+    try ctx.report(.@"error", at, "{s}`{s}` would store a write view: its {s} `{s}` holds `{s}`, which is `{s}` here, and a write view is never stored inside a value; hold the `{s}` itself, and take the `{s}` from it where it is used", .{ holds, try formatType(ctx, s.holder), if (s.field.is_variant) "variant" else "field", s.field.name, item, try formatType(ctx, s.view), base, item });
 }
 
 /// Whether `ty` is a declared type (a `Cell[T]` included) that holds a
@@ -16179,7 +16516,10 @@ fn taskIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void)) b
             if (taskIn(ctx, part, seen)) return true;
         },
         .nominal => |r| if (ctx.owns(r)) return fieldsHoldTask(ctx, r.sym, seen) else {
-            const decl = nominalDecl(ctx, ty) orelse return false;
+            const decl = nominalDecl(ctx, ty) orelse {
+                notEstablished(ctx, "taskIn, of a declared type,", ty);
+                return true;
+            };
             return fieldsHoldTask(decl.ctx, decl.sym, seen);
         },
         else => {
@@ -16524,7 +16864,10 @@ fn ownedParts(node: ViewNode, f: anytype) std.mem.Allocator.Error!void {
         .fallible => |inner| try f.visit(.{ .ctx = ctx, .ty = inner.ok, .inst = node.inst, .held = true }),
         .array => |a| try f.visit(.{ .ctx = ctx, .ty = a.elem, .inst = node.inst, .elem = true, .held = true }),
         .nominal => {
-            const decl = nominalDecl(ctx, node.ty) orelse return;
+            const decl = nominalDecl(ctx, node.ty) orelse {
+                notEstablished(ctx, "ownedParts, of a declared type,", node.ty);
+                return f.visit(.{ .ctx = ctx, .ty = type_unresolved, .held = true });
+            };
             for (decl.symbol().fields orelse &.{}) |*fld| {
                 for (dataFields(fld)) |d| try f.visit(.{ .ctx = decl.ctx, .ty = d.ty, .held = true });
             }
@@ -16647,14 +16990,27 @@ const TargetWalk = struct {
         }
     }
 
-    /// What a `?T` of a `T` that is `ty` views through the copy it holds
-    /// (`copiedByReadView`): a `?[]Int` is the slice, and views its
-    /// elements.
+    /// What a `?T` views through the copy of the `T` it holds: a value
+    /// `copiedByReadView` names is not viewed where it stands, so the
+    /// view holds each view that value holds. A `?[]Int` is the slice,
+    /// and views its elements; a `?(?String)?` views the text. A type
+    /// parameter stands for each argument of the instance, or, with no
+    /// instance, for anything.
     fn copied(self: *TargetWalk, node: ViewNode) std.mem.Allocator.Error!void {
-        switch (node.ctx.types.get(node.ty)) {
-            .slice, .function, .callable => try self.visit(node),
-            .optional => |inner| try self.copied(.{ .ctx = node.ctx, .ty = inner, .inst = node.inst }),
-            else => {},
+        const ctx = node.ctx;
+        switch (ctx.types.get(node.ty)) {
+            .optional => |inner| try self.copied(.{ .ctx = ctx, .ty = inner, .inst = node.inst }),
+            .type_var => if (node.inst != null) {
+                var i: usize = 0;
+                while (node.argAt(i)) |arg| : (i += 1) try self.copied(.{ .ctx = ctx, .ty = arg });
+            } else if (!self.by_name) {
+                self.out.any = true;
+            },
+            // An object, enum, or error a read view copies is plain data,
+            // which holds no view; asking which are would nest as deep as
+            // the objects do.
+            .nominal => {},
+            else => if (copiedByReadView(ctx, node.ty)) try self.visit(node),
         }
     }
 
@@ -16675,10 +17031,6 @@ const TargetWalk = struct {
             .read_view => |inner| {
                 try self.target(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
                 try self.copied(.{ .ctx = ctx, .ty = inner, .inst = node.inst });
-                if (ctx.types.get(inner) == .type_var) if (node.inst != null) {
-                    var i: usize = 0;
-                    while (node.argAt(i)) |arg| : (i += 1) try self.copied(.{ .ctx = ctx, .ty = arg });
-                };
             },
             .slice => |sl| try self.target(.{ .ctx = ctx, .ty = sl.elem, .inst = node.inst, .elem = true }),
             .string_view => self.out.bytes = true,
@@ -18057,8 +18409,7 @@ pub fn setParamAsValue(ctx: *const SemContext, ty: TypeId) ?SymbolId {
             return setParamAsValue(ctx, f.returns);
         },
         else => {
-            var parts: TypeChildren = .held(ctx, ty);
-            defer parts.close();
+            var parts: TypeChildren = .written(ctx, ty);
             while (parts.next()) |part| if (setParamAsValue(ctx, part)) |sym| return sym;
         },
     }
@@ -18087,8 +18438,7 @@ pub fn setParamUnviewed(ctx: *const SemContext, ty: TypeId) ?SymbolId {
             if (setParamUnviewed(ctx, part)) |sym| break sym;
         } else null,
         else => blk: {
-            var parts: TypeChildren = .held(ctx, ty);
-            defer parts.close();
+            var parts: TypeChildren = .written(ctx, ty);
             while (parts.next()) |part| if (setParamUnviewed(ctx, part)) |sym| break :blk sym;
             break :blk null;
         },
@@ -18224,6 +18574,25 @@ pub fn builtinOwnerType(ctx: *SemContext, o: rig.BuiltinOwner) std.mem.Allocator
         .float => ctx.types.float_id,
         .bool => ctx.types.bool_id,
         .list => null,
+    };
+}
+
+/// Whether method call `call` on a value of type `ty` gives values
+/// alone, never a view of self: the compiler's own methods of a Cell, a
+/// Signal, a List, and a channel do, through any view or shared handle,
+/// but for a List's `reduce`, which gives what its function makes of the
+/// elements it is passed views of. What an element itself views
+/// (`List[?String].pop`), the value still carries. A method declared in
+/// Rig gives what its signature says, and so does a call that is not
+/// known (`methodOf`).
+pub fn givesValues(ctx: *const SemContext, call: Sexp, ty: ?TypeId) bool {
+    if (ctx.methodOf(call) != .compiler or ctx.isReduceCall(call)) return false;
+    var t = ty orelse return false;
+    const b = ctx.builtins;
+    while (true) switch (ctx.types.get(t)) {
+        .read_view, .write_view, .shared => |i| t = i,
+        .parameterized_nominal => |pn| return pn.sym == b.cell or pn.sym == b.signal or pn.sym == b.list or pn.sym == b.chan,
+        else => return false,
     };
 }
 
@@ -21338,6 +21707,8 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
             .{ "viewReach from", try viewReach(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) == .owned },
             .{ "viewReach into", try viewReach(ctx, ctx.arena.allocator(), ctx.types.string_id, ty) == .owned },
             .{ "ownsViewed", try ownsViewed(ctx, ctx.arena.allocator(), ty, ctx.types.string_view_id) },
+            // A view of `Q[Int]` points at a `Q`; one of `u`, anywhere.
+            .{ "viewTargets", ty != u or (try viewTargets(ctx, ctx.arena.allocator(), try ctx.intern(.{ .read_view = ty }))).any },
             .{ "storeTargets", (try storeTargets(ctx, ctx.arena.allocator(), &.{try ctx.intern(.{ .write_view = ty })})).any },
         };
         for (asked) |q| if (!q[1]) {
@@ -21396,6 +21767,11 @@ test "notEstablished: a question with no answer is answered the safe way, and a 
     try Stop.at(t, "reachOf", reach == Reach.all);
     const prints = try printable(ctx, nowhere);
     try Stop.at(t, "unprintedIn", !prints);
+    const targets = try viewTargets(ctx, a, nowhere);
+    try Stop.at(t, "ownedParts", targets.any);
+    const leads = try viewReach(ctx, a, nowhere, try ctx.intern(.{ .read_view = ctx.types.int_id }));
+    try Stop.at(t, "ownedParts", leads == .owned);
+    try Stop.at(t, "taskIn", holdsTask(ctx, nowhere));
     // A type argument, and what it gives an associated type, whose
     // `$plain` nothing recorded.
     const q = ctx.lookup(module_scope, "Q").?;
@@ -21447,6 +21823,44 @@ test "notEstablished: a question with no answer is answered the safe way, and a 
     const frame: CloneFrame = .{ .params = &.{m}, .args = &.{ctx.types.bool_id}, .args_ctx = ctx, .parent = null, .inst = w };
     const clones = deepCloneable(ctx, item_ty, &frame, null);
     try Stop.at(t, "deepCloneable", !clones);
+}
+
+test "an associated type not found is an error in every build, in a generic body's types too" {
+    for ([_][]const u8{ "W[M]", "Q[Bool]" }) |shown| {
+        var r = try factsRun(
+            \\api Mk
+            \\  type Item
+            \\
+            \\  sub put(?@, x: Item)
+            \\
+            \\obj Q[M: Mk]
+            \\  x: M.Item
+            \\
+            \\obj W[M: Mk]
+            \\  q: Q[M]
+            \\
+            \\sub body[M: Mk](w: ?W[M])
+            \\  _ = w
+            \\
+        );
+        defer r.deinit();
+        const ctx = &r.ctx;
+        try reportUnresolved(ctx);
+        try std.testing.expect(!ctx.hasErrors());
+        if (std.mem.eql(u8, shown, "Q[Bool]")) {
+            // An instance: `Bool` gives no `Item`.
+            _ = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.ref(ctx.lookup(module_scope, "Q").?), .args = &.{ctx.types.bool_id} } });
+        } else {
+            // The generic body's own type, what it holds lost.
+            const lost = for (ctx.interned.items) |ty| {
+                if (ctx.types.get(ty) == .parameterized_nominal and std.mem.eql(u8, try formatType(ctx, ty), shown)) break ty;
+            } else return error.TestUnexpectedResult;
+            try std.testing.expect(ctx.program_types.assoc_parts.remove(lost));
+        }
+        try reportUnresolved(ctx);
+        try std.testing.expect(ctx.hasErrors());
+        try std.testing.expect(std.mem.find(u8, ctx.diagnostics.items[0].message, shown) != null);
+    }
 }
 
 test "SemContext: init/deinit" {
@@ -22163,6 +22577,14 @@ test "origins: a view reached through a read view is that view's" {
         \\  one(item: ?Item)
         \\  two(item: Item)
         \\
+        \\obj Word
+        \\  a: U32
+        \\  b: U32
+        \\
+        \\enum Plain
+        \\  on
+        \\  off
+        \\
     );
     defer r.deinit();
     const a = std.testing.allocator;
@@ -22193,6 +22615,22 @@ test "origins: a view reached through a read view is that view's" {
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Shared"), view));
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Boxed"), view));
     try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, ty(&r, "Maybe"), view));
+    // A read view of an optional view is a copy of it, and views what it does.
+    const slice = try r.ctx.intern(.{ .slice = .{ .elem = item } });
+    const items = try r.ctx.intern(.{ .array = .{ .elem = item, .len = try ctInt(&r.ctx, 3) } });
+    for ([_]TypeId{ string, view, slice }, [_]TypeId{ r.ctx.types.string_id, item, items }) |held, owner| {
+        const of_view = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = held }) });
+        try std.testing.expectEqual(ViewReach.owned, try reach(&r, al, owner, of_view));
+        try std.testing.expectEqual(ViewReach.none, try reach(&r, al, r.ctx.types.int_id, of_view));
+    }
+    // One of an optional of plain data copied whole holds no view of any owner.
+    for ([_]TypeId{ ty(&r, "Word"), ty(&r, "Plain") }) |plain| {
+        try std.testing.expect(copiedByReadView(&r.ctx, plain));
+        const of_plain = try r.ctx.intern(.{ .read_view = try r.ctx.intern(.{ .optional = plain }) });
+        for ([_]TypeId{ item, ty(&r, "Owner"), ty(&r, "Boxed"), ty(&r, "Maybe"), r.ctx.types.string_id, r.ctx.types.int_id }) |owner| {
+            try std.testing.expectEqual(ViewReach.none, try reach(&r, al, owner, of_plain));
+        }
+    }
     try std.testing.expectEqual(ViewReach.none, try reach(&r, al, ty(&r, "Cut"), view));
 }
 

@@ -1843,6 +1843,7 @@ instead of re-deriving it by name:
 | `callSlotsOf(call)` | for keyword or omitted arguments, which argument or default fills each parameter, or which arguments in their written order, the parts of a duration given by several units' keywords (`sema.DurationParts`, below) |
 | `sliceViewOf(slice)` | what a slice `xs[a..b]` views of what it slices (`sema.sliceView`): the elements of an array or a List, a String's bytes through handles and boxes, or nothing of a value that is itself a view; the type checker slices by it, and the ownership checker views by it |
 | `callParamsOf(call)` | for every call checked against a signature, what fills each parameter (self too) and which arguments the call passes loans on from ([Call origins](#call-origins)) |
+| `methodOf(call)` | for a method call, whose method it runs, by what the call resolved to: the compiler's own (`List.push`), or one declared in Rig, an addition's and an API's included; null for a call typecheck resolved to neither, which the ownership checker takes as one that may view self. Self's type does not say it: `add List[T]: Head` gives a List a method that is not the compiler's (`sema.givesValues`) |
 | `instanceOf(node)` | for a bracket list of compile-time arguments: the generic type's instance (`List[Int]`), or a function's arguments |
 | `get(.ct_calls, node)` | for a compile-time call, `(ct_call cap 8)`: the value the checker computed and its type (`cteval.Result`), none in a compile-time function's body ([Compile-time functions](#compile-time-functions)) |
 | `calleeOf(call)`, `ctArgsOf(call)` | a call's callee without its bracket list (`f` for `f[3](x)`, `Wrap` for `Wrap[Int](v: 3)`), and its compile-time arguments |
@@ -3959,12 +3960,20 @@ place owns (a List, a box, a handle, an object holding one, or what a
 write view reaches: `print(v, grow(!v))`) leaves a read loan of the
 place's root, marked as an argument's read, until the call ends
 (`holdRead`), so a later argument cannot view it to write or move it.
+Where the place is reached through a view (`y = ?z`, `print(y.s,
+grow(!z))`), what the root views is held too, on its own places: `y`
+ends at its last use, which this read may be. A view made through a
+view (`?y.s`) holds the same for its statement (`holdMade`), as one of
+a name's own place does.
 The same hold covers every operand read in place before a later operand
 of the same form runs, marked with what reads it: a method's self
 that is no place (`(a if c else b).peek(!a)`), the value a call calls
 (`h.f(reset(!h))`), a binary operator's left operand until its right
 one has run (`a == grow(!a)`, `walkThenHeld`), and an indexed value
-that is no place until its index has run. A value that is no place
+that is no place until its index has run. Whoever walks a value and uses
+it only after a later operand has run walks it with `walkRead`, never
+with `walkE` alone, which holds nothing (a place found before its index
+is held with `holdFound`). A value that is no place
 holds what it may be and what its owning fields and elements are read
 from (`holdBranchReads`). Desugared, each is the read held as a view:
 `a == grow(!a)` is `r = ?a` then `r == grow(!a)`, which sentence 5
@@ -4698,7 +4707,10 @@ held in a value (`ViewNode.held`), a named function's address, nowhere
 (CORE §7). A slice's targets
 are elements: an array's, a slice's, or a generic instance's argument
 (`elem_view`), never a field, so an object's `n: Int` cannot be what an
-`[]Int` views. A holder type
+`[]Int` views. A `?T` whose `T` a read view copies (`copiedByReadView`: a
+view, or an optional of one) also points where that copy's own views do:
+a `?(?String)?` views the text, whichever optional it was copied from.
+A holder type
 reaches a target `owned` when a path of parts it holds by value (fields,
 payloads, an optional's, array's, List's, box's, Cell's or Signal's
 contents, a handle's) and write views leads to memory of the target's
@@ -6366,6 +6378,9 @@ that is a recorded fact.
     `(@as(Q, if (c) mkq(5) else b)).me()` (never of a `Q` that holds a
     Cell by value, which no temporary is), or on a value made there that
     no slot keeps, `(mkq(6)).me()`;
+  - an array of plain data that branches, copied before an index that may
+    change what it is read from (`lower.copiedBase`), where its length may
+    be 0: `rig.elems(&@as([n]i64, o orelse d))[i]`;
   - the values the labeled value blocks (`__rig_blk_N`, `__rig_if_N`)
     yield, where an address of them is taken other than as a leaf.
 

@@ -33,6 +33,9 @@
 # it, and deleting it under them makes them fail on missing build files.
 # Each run first deletes the folders of runs stopped over an hour ago.
 #
+# With RIG_GATE_CACHE empty, a ZIG_LOCAL_CACHE_DIR given to it stays: a release's
+# (tools/release/run/burst-all) is new, and only its own gates' builds are in it.
+#
 # RIG_SUITE_W sets the workers (default 4 per CPU, as in test/rig.rip); Ripsaw's
 # live limit caps how many cases run, sharing the CPUs across projects.
 #
@@ -294,6 +297,9 @@ if mkdir -p "$runs"; then
   for f in times errors.log; do [ -f ".swarm/$f" ] && cp ".swarm/$f" "$runs/"; done
   echo "burst-core: the first pass's record is in $runs"
 fi
+# RIG_GATE_BUILT, in a release (tools/release/run/burst-all), is a command that
+# holds the rig and rig-oracle this run tested against another gate's.
+[ -z "${RIG_GATE_BUILT:-}" ] || $RIG_GATE_BUILT "$PWD/bin" || return 1
 if [ -z "$selected" ] && ((${#changed[@]})); then
   slog=${RIG_GATE_SELECT_LOG:-$HOME/gate-logs/select}
   mkdir -p "$slog" && tools/gate-select jobs .swarm > "$slog/$S10-$$.jobs.tsv"

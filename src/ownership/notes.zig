@@ -1654,7 +1654,7 @@ pub fn ownerCallee(self: *Checker, pos: u32) Error!?struct { name: []const u8, p
     if (!callee.isKind(.member) or rules.namesType(self, callee) or generic.callsFunctionField(self, call, callee)) return null;
     var obj = ir.Member.object(callee);
     if (obj.isKind(.write) or obj.isKind(.read) or obj.isKind(.move)) obj = ir.get(obj, .operand);
-    if (types.builtinName(self, types.exprType(self, obj)) != null) return null;
+    if (ctx.methodOf(call) != .declared and types.builtinName(self, types.exprType(self, obj)) != null) return null;
     return .{ .name = types.text(self, ir.Member.name(callee)) };
 }
 

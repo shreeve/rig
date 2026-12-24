@@ -1,0 +1,1326 @@
+# ownership: a method an addition gives a built-in type is checked as a
+# method of the program's own type is, by its signature. A List's or a
+# Cell's own methods give values alone and store what they are given; an
+# addition's may give a view of self (`from @`), so self stays viewed
+# while the result lives, and it keeps what its `keeps` says.
+# A number or a Slot is viewed like any other self by a method that
+# writes it, and read by value by one that only reads.
+
+fail "added view: a List changed while a view of its element lives", "24:3: cannot reassign `c` while a read view of it is still in use", "32:3: cannot change `c` while a read view of it is still in use", "38:8: cannot move `c` while a read view of it is still in use", "45:3: cannot change `c` while a read view of it is still in use", "51:3: cannot change `c` while a read view of it is still in use", "57:3: cannot change `c` while a read view of it is still in use", "65:5: cannot change `c` while a read view of it is still in use", "71:3: cannot change `c` while a read view of it is still in use", "78:3: cannot change `c` while a read view of it is still in use", "84:3: cannot change `c` while a read view of it is still in use", errors: 10
+  # `head` is not the List's own: its `from @` says what it views. The last
+  # calls it through the API.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub again()
+    c = names()
+    r = ?c.head()
+    c = List[String]()
+    print(r)
+    _ = ?c
+
+  sub empty()
+    c = names()
+    r = ?c.head()
+    d = r
+    !c.clear()
+    print(d)
+
+  sub gone()
+    c = names()
+    r = ?c.head()
+    d = <c
+    print(r)
+    _ = ?d
+
+  sub nth()
+    c = names()
+    r = ?c.at(0)
+    !c.clear()
+    print(r)
+
+  sub chain()
+    c = names()
+    r = ?c.head().trim()
+    !c.clear()
+    print(r)
+
+  sub marked()
+    c = names()
+    r = (?c).head()
+    !c.clear()
+    print(r)
+
+  sub turns()
+    c = names()
+    r = ?c.head()
+    for _ in 0..2
+      print(r)
+      !c.clear()
+
+  sub later()
+    c = names()
+    r = ?c.head()
+    defer print(r)
+    !c.clear()
+
+  sub some()
+    c = names()
+    r: ?String = "none"
+    if c.len > 0
+      r = ?c.head()
+    !c.clear()
+    print(r)
+
+  sub api_form()
+    c = names()
+    r = Head.head(?c)
+    !c.clear()
+    print(r)
+
+  sub main()
+    again()
+    empty()
+    gone()
+    nth()
+    chain()
+    marked()
+    turns()
+    later()
+    some()
+    api_form()
+
+fail "added view: a List in a field, a List, a handle, and a box", "26:3: cannot change `b.xs` while a read view of it is still in use", "33:3: cannot change `b` while a read view of it is still in use", "39:3: cannot reassign `b` while a read view of it is still in use", "46:3: cannot reassign `b` while a read view of `b.xs` is still in use", errors: 4
+  # Self is the part, and the value that holds it stays viewed.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  obj Row
+    xs: List[String]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub field()
+    b = Row(xs: names())
+    r = ?b.xs.head()
+    !b.xs.clear()
+    print(r)
+
+  sub element()
+    b = List[List[String]]()
+    !b.push(names())
+    r = ?b[0].head()
+    !b.clear()
+    print(r)
+
+  sub handle()
+    b = *Row(xs: names())
+    r = ?b.xs.head()
+    b = *Row(xs: List())
+    print(r)
+    _ = ?b
+
+  sub box()
+    b = ^Row(xs: names())
+    r = ?b.xs.head()
+    b = ^Row(xs: List())
+    print(r)
+    _ = ?b
+
+  sub main()
+    field()
+    element()
+    handle()
+    box()
+
+fail "added view: a view of a value of the function returned", "21:4: cannot return a view of `xs`, which belongs to this function", "24:4: cannot return a view of `xs`: a parameter taken by value belongs to this function and ends with it", "27:7: a view of the temporary `names()` outlives its statement, which drops it", errors: 3
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  fun local() -> ?String
+    xs = names()
+    ?xs.head()
+
+  fun taken(xs: List[String]) -> ?String
+    ?xs.head()
+
+  sub main()
+    r = names().head()
+    print(r)
+    print(local())
+    print(taken(names()))
+
+fail "added view: each kind of view a method may give", "50:3: cannot change `c` while a read view of it is still in use", "56:3: cannot change `c` while a read view of it is still in use", "62:3: cannot change `c` while a read view of it is still in use", "68:3: cannot change `c` while a read view of it is still in use", errors: 4
+  # A view of the List, an optional of one, of its elements, and an object
+  # that holds one.
+  obj Hd[T]
+    v: ?T
+
+  api Whole
+    type Out
+
+    fun whole(?@) -> Out from @
+
+  add List[T]: Whole
+    fun whole(?@) -> ?List[T] from @
+      ?@
+
+  api May
+    type Out
+
+    fun may(?@) -> Out from @
+
+  add List[T]: May
+    fun may(?@) -> (?T)? from @
+      ?@[0]
+
+  api Part
+    type Out
+
+    fun part(?@) -> Out from @
+
+  add List[T]: Part
+    fun part(?@) -> []T from @
+      ?@[0..]
+
+  api Held
+    type Out
+
+    fun held(?@) -> Out from @
+
+  add List[T]: Held
+    fun held(?@) -> Hd[T] from @
+      Hd(v: ?@[0])
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub whole()
+    c = names()
+    r = ?c.whole()
+    !c.clear()
+    print(r)
+
+  sub may()
+    c = names()
+    r = ?c.may()
+    !c.clear()
+    print(r)
+
+  sub part()
+    c = names()
+    r = ?c.part()
+    !c.clear()
+    print(r)
+
+  sub held()
+    c = names()
+    r = ?c.held()
+    !c.clear()
+    print(r.v)
+
+  sub main()
+    whole()
+    may()
+    part()
+    held()
+
+fail "added view: two write views of one element", "28:8: cannot use `c` while a write view of it is still in use", "35:3: cannot reassign `c` while a write view of it is still in use", "42:9: cannot use `c` while a write view of it is still in use", errors: 3
+  # `edge` gives a write view, which views alone.
+  api Edge
+    type Out
+
+    fun edge(!@) -> Out from @
+
+  add List[T]: Edge
+    fun edge(!@) -> !T from @
+      !@[0]
+
+  api Whole
+    type Out
+
+    fun whole(!@) -> Out from @
+
+  add List[T]: Whole
+    fun whole(!@) -> !List[T] from @
+      !@
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub two()
+    c = names()
+    r = !c.edge()
+    q = !c.edge()
+    !r.append("x")
+    !q.append("y")
+
+  sub again()
+    c = names()
+    r = !c.edge()
+    c = List[String]()
+    !r.append("x")
+    _ = ?c
+
+  sub read()
+    c = names()
+    r = !c.whole()
+    print(c.len)
+    !r.clear()
+
+  sub main()
+    two()
+    again()
+    read()
+
+fail "added view: in a generic body and in a default", "21:3: cannot change `c` while a read view of it is still in use", "28:3: cannot change `c` while a read view of it is still in use", errors: 2
+  # A default calls `head` on `?@`, and a generic body on a `List[T]`.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+
+    fun twice(?@) -> Out from @
+      ?@head()
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+  fun names() -> List[String]
+    xs = List[String]()
+    !xs.push(String("a text long enough for the heap"))
+    xs
+
+  sub first[T: Print](c: !List[T])
+    r = ?c.head()
+    !c.clear()
+    print(r)
+
+  sub main()
+    c = names()
+    first(!c)
+    r = ?c.twice()
+    !c.clear()
+    print(r)
+
+fail "added view: a Cell whose holder goes while a view of it lives", "20:3: cannot reassign `o` while a read view of it is still in use", "27:3: cannot reassign `o` while a read view of it is still in use", "35:3: cannot change `xs` while a read view of it is still in use", "39:4: cannot return a view of `o`: a parameter taken by value belongs to this function and ends with it", errors: 4
+  # A Cell's own methods give values alone; `whole` gives a view of the Cell.
+  api Whole
+    type Out
+
+    fun whole(?@) -> Out from @
+
+  add Cell[T]: Whole
+    fun whole(?@) -> ?Cell[T] from @
+      ?@
+
+  obj Box
+    n: Cell[Int]
+
+  obj Row
+    b: Box
+
+  sub again()
+    o = *Box(n: Cell(1))
+    r = ?o.n.whole()
+    o = *Box(n: Cell(2))
+    print(r.get())
+    _ = ?o
+
+  sub deep()
+    o = *Row(b: Box(n: Cell(1)))
+    r = ?o.b.n.whole()
+    o = *Row(b: Box(n: Cell(2)))
+    print(r.get())
+    _ = ?o
+
+  sub element()
+    xs = List[*Box]()
+    !xs.push(*Box(n: Cell(1)))
+    r = ?xs[0].n.whole()
+    !xs.clear()
+    print(r.get())
+
+  fun back(o: *Box) -> ?Cell[Int]
+    ?o.n.whole()
+
+  sub main()
+    again()
+    deep()
+    element()
+    print(back(*Box(n: Cell(1))).get())
+
+fail "added view: a view an addition's method stores in a List", "24:3: cannot reassign `s` while a read view of it is still in use", "32:3: cannot reassign `s` while a read view of it is still in use", "40:3: cannot reassign `s` while a read view of it is still in use", errors: 3
+  # Also by a name the List has for its own, called through the API: what
+  # `extend` and `fill` keep is what their signatures say.
+  api Keep
+    type Item
+
+    sub hold(!@, x: Item)
+    sub extend(!@, x: Item)
+    sub fill(!@, x: Item)
+
+  add List[T]: Keep
+    sub hold(!@, x: T)
+      !@push(<x)
+
+    sub extend(!@, x: T)
+      !@push(<x)
+
+    sub fill(!@, x: T)
+      !@push(<x)
+
+  sub dotted()
+    s = String("a")
+    c = List[?String]()
+    !c.hold(?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub extended()
+    s = String("a")
+    c = List[?String]()
+    Keep.extend(!c, ?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub filled()
+    s = String("a")
+    c = List[?String]()
+    Keep.fill(!c, ?s)
+    s = String("b")
+    print(c)
+    _ = ?s
+
+  sub main()
+    dotted()
+    extended()
+    filled()
+
+fail "added view: a view an addition's method stores in a Cell", "12:10: cannot store a view of `x` in a `Cell`", "19:11: cannot store a view of `x` in a `Cell`", "22:16: cannot store a view of `x` in a `Cell`", "25:18: cannot store a view of `x` in a `Cell`", "28:24: cannot store a view of `x` in a `Cell`", "11:9: `sub put[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "17:10: `add Cell[T]` keeps a `T` where no view is tracked: write `[T: Owned]`", "31:6: `Cell[?String].hold` cannot use `T = ?String`", "32:10: cannot store a view of `s` in a `Cell`", errors: 9
+  # The body is refused, not the call: every handle to the Cell could reach
+  # what `x` views. The compiler's own `set` is refused at its call.
+  api Hold
+    type Item
+
+    sub hold(!@, x: Item)
+    sub swapped(!@, x: Item)
+    sub through(!@, x: Item)
+    sub closed(!@, x: Item)
+
+  sub put[T](c: !Cell[T], x: T)
+    !c.set(<x)
+
+  sub run(g: once ?sub())
+    g()
+
+  add Cell[T]: Hold
+    sub hold(!@, x: T)
+      !@set(<x)
+
+    sub swapped(!@, x: T)
+      _ = !@swap(<x)
+
+    sub through(!@, x: T)
+      Cell.set(!@, <x)
+
+    sub closed(!@, x: T)
+      run(|!@, <x| !@set(<x))
+
+  sub text(c: !Cell[?String], s: String)
+    !c.hold(?s)
+    !c.set(?s)
+
+  sub main()
+    c = *Cell[?String]("a")
+    text(!c, String("b"))
+    print(c.get())
+
+fail "added view: a view an addition's method copies into a Cell, at its instance", "15:5: cannot reassign `n` while a write view of it is still in use", "10:10: `add Cell[T: Copy]` keeps a `T` where no view is tracked: write `[T: Copy + Owned]`", "20:6: `Cell[?String].hold` cannot use `T = ?String`: the generic body stores a `T` in a Cell", "22:10: cannot store a view of `s` in a `Cell`", errors: 4
+  # `keeps x` lets the body store it, and at `T = ?String` it may not. The
+  # error is said at the header and at the first call; `n` and `!c.set(?v)`
+  # are refused in each function itself, so the reference checker, which
+  # judges one function at a time, agrees about both.
+  api Hold
+    type Item
+
+    sub hold(!@, x: ?Item) keeps x
+
+  add Cell[T: Copy]: Hold
+    sub hold(!@, x: ?T) keeps x
+      !@set(x)
+      n = 1
+      r = !n
+      n = 2
+      r = 3
+
+  sub calls(c: !Cell[?String], s: String)
+    v: ?String = ?s
+    !c.hold(?v)
+    Hold.hold(!c, ?v)
+    !c.set(?v)
+
+  sub main()
+    c = *Cell[?String]("a")
+    calls(!c, String("b"))
+    print(c.get())
+
+fail "added view: a view of self that a method keeps in what it is given", "20:3: cannot change `c` while a read view of it is still in use", "27:3: cannot reassign `o` while a read view of it is still in use", "35:3: cannot reassign `o` while a read view of it is still in use", errors: 3
+  # `keeps @` puts a view of the List, or the Cell, in `out`.
+  api Give
+    sub give(?@, out: !List[?Self]) keeps @
+
+  add List[T]: Give
+    sub give(?@, out: !List[?List[T]]) keeps @
+      !out.push(@)
+
+  add Cell[T]: Give
+    sub give(?@, out: !List[?Cell[T]]) keeps @
+      !out.push(@)
+
+  obj Box
+    n: Cell[Int]
+
+  sub list()
+    c = List[String]()
+    out = List[?List[String]]()
+    ?c.give(!out)
+    !c.push(String("b"))
+    print(out[0].len)
+
+  sub cell()
+    o = *Box(n: Cell(1))
+    out = List[?Cell[Int]]()
+    ?o.n.give(!out)
+    o = *Box(n: Cell(2))
+    print(out[0].get())
+    _ = ?o
+
+  sub api_form()
+    o = *Box(n: Cell(1))
+    out = List[?Cell[Int]]()
+    Give.give(?o.n, !out)
+    o = *Box(n: Cell(2))
+    print(out[0].get())
+    _ = ?o
+
+  sub main()
+    list()
+    cell()
+    api_form()
+
+fail "added view: what an addition to a Cell keeps in another value", "14:3: cannot reassign `s` while a read view of it is still in use"
+  api Note
+    type Item
+
+    sub push_to(!@, o: !List[Item], x: Item)
+
+  add Cell[T]: Note
+    sub push_to(!@, o: !List[T], x: T)
+      !o.push(<x)
+
+  sub both(c: !Cell[?String])
+    s = String("abc")
+    o = List[?String]()
+    !c.push_to(!o, ?s)
+    s = String("other")
+    print(o)
+    _ = ?s
+
+  sub main()
+    c = *Cell[?String]("a")
+    both(!c)
+
+test "added view: what stays accepted", '''
+  first second 5
+  ["first!", "second"]
+  2 other word 0
+  made
+'''
+  # A view is over at its last use; a result that is no view, one `from` an
+  # argument, and one that views static text leave self alone; a made List
+  # lasts its statement.
+  api Head
+    type Out
+
+    fun head(?@) -> Out from @
+    fun at(?@, i: Int) -> Out from @
+
+  add List[T]: Head
+    fun head(?@) -> ?T from @
+      ?@[0]
+
+    fun at(?@, i: Int) -> ?T from @
+      ?@[i]
+
+  api More
+    type Item
+
+    fun many(?@) -> Int
+    fun or(?@, o: ?Item) -> ?Item from o
+    fun word(?@) -> ?String from static
+
+  add List[T]: More
+    fun many(?@) -> Int
+      @len
+
+    fun or(?@, o: ?T) -> ?T from o
+      o
+
+    fun word(?@) -> ?String from static
+      "word"
+
+  api Edge
+    type Out
+
+    fun edge(!@) -> Out from @
+
+  add List[T]: Edge
+    fun edge(!@) -> !T from @
+      !@[0]
+
+  fun made() -> List[String]
+    xs = List[String]()
+    !xs.push(String("made"))
+    xs
+
+  sub main()
+    c = List[String]()
+    !c.push(String("first"))
+    !c.push(String("second"))
+    r = ?c.head()
+    print(r, c.at(1), c.head().len)
+    e = !c.edge()
+    !e.append("!")
+    print(c)
+    n = c.many()
+    t = String("other")
+    o = ?c.or(?t)
+    w = c.word()
+    !c.clear()
+    print(n, o, w, c.len)
+    print(made().head())
+
+test "added view: the compiler's own methods give values", '''
+  b viewed 0
+  x 0
+  one two
+'''
+  # What `pop` and `get` give views what the element views, never the List.
+  sub main()
+    s = String("viewed")
+    v = List[?String]()
+    !v.push(?s)
+    !v.push("b")
+    a = !v.pop()
+    b = ?v.get(0)
+    !v.clear()
+    print(a, b, v.len)
+    c = List[String]()
+    !c.push(String("x"))
+    !c.push(String("y"))
+    d = !c.remove_at(0)
+    !c.clear()
+    print(d, c.len)
+    h = *Cell[?String]("one")
+    g = ?h.get()
+    !h.set("two")
+    print(g, h.get())
+
+test "added view: an addition to a Cell reads a view it is passed", '''
+  3
+  3
+  ["other"]
+'''
+  # `note` keeps nothing, so the text may go after it; `push_to` keeps `x` in
+  # `o`, not in the Cell.
+  api Note
+    type Item
+
+    sub note(!@, x: ?String)
+    sub push_to(!@, o: !List[Item], x: Item)
+
+  add Cell[T]: Note
+    sub note(!@, x: ?String)
+      print(x.len)
+
+    sub push_to(!@, o: !List[T], x: T)
+      !o.push(<x)
+
+  sub both(n: !Cell[Int], c: !Cell[?String])
+    s = String("abc")
+    !n.note(?s)
+    Note.note(!n, ?s)
+    s = String("other")
+    o = List[?String]()
+    !c.push_to(!o, ?s)
+    print(o)
+
+  sub main()
+    n = *Cell(1)
+    c = *Cell[?String]("a")
+    both(!n, !c)
+
+fail "added view: a value an addition's method takes, named in its message", "12:8: `eat` takes ownership of a `String`, and `s` can't be copied: write `<s` to move it or `+s` to pass a clone; if `eat` only reads it, make its parameter a `?String`"
+  # The method is declared in Rig, so its parameter could be a view; a
+  # List's own `push` has no such advice.
+  api Eat
+    sub eat(!@, x: String)
+
+  add List[T]: Eat
+    sub eat(!@, x: String)
+      print(x.len)
+
+  c = List[Int]()
+  s = String("a")
+  !c.eat(s)
+
+fail "added view: a number written through a view that is returned", "35:4: cannot return a view of `c`, which belongs to this function", "39:4: cannot return a view of `c`, which belongs to this function", "43:14: cannot return a view of `c`, which belongs to this function", "47:13: cannot return a view of `c`, which belongs to this function", "51:4: cannot return a view of `c`, which belongs to this function", "55:4: cannot return a view of `c`, which belongs to this function", "59:14: cannot return a view of `c`, which belongs to this function", "63:13: cannot return a view of `c`, which belongs to this function", "67:4: cannot return a view of `c`, which belongs to this function", "71:4: cannot return a view of `c`, which belongs to this function", "75:14: cannot return a view of `c`, which belongs to this function", "79:13: cannot return a view of `c`, which belongs to this function", "83:4: cannot return a view of `d`, which belongs to this function", errors: 13
+  # The method writes self, so the view it gives is one of `c`, which ends
+  # with its function: called with a dot as through the API.
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    fun opt(!@) -> (!Self)? from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    fun opt(!@) -> (!Int)? from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    fun opt(!@) -> (!Float)? from @
+      @
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+    fun opt(!@) -> (!Slot[n])? from @
+      @
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  fun ret_int_dotted() -> !Int
+    c = 7
+    !c.edge()
+
+  fun opt_int_dotted() -> (!Int)?
+    c = 7
+    !c.opt()
+
+  fun ret_int_named() -> !Int
+    c = 7
+    Edge.edge(!c)
+
+  fun opt_int_named() -> (!Int)?
+    c = 7
+    Edge.opt(!c)
+
+  fun ret_float_dotted() -> !Float
+    c = 7.5
+    !c.edge()
+
+  fun opt_float_dotted() -> (!Float)?
+    c = 7.5
+    !c.opt()
+
+  fun ret_float_named() -> !Float
+    c = 7.5
+    Edge.edge(!c)
+
+  fun opt_float_named() -> (!Float)?
+    c = 7.5
+    Edge.opt(!c)
+
+  fun ret_slot_dotted() -> !Slot[4]
+    c = slot()
+    !c.edge()
+
+  fun opt_slot_dotted() -> (!Slot[4])?
+    c = slot()
+    !c.opt()
+
+  fun ret_slot_named() -> !Slot[4]
+    c = slot()
+    Edge.edge(!c)
+
+  fun opt_slot_named() -> (!Slot[4])?
+    c = slot()
+    Edge.opt(!c)
+
+  fun param(c: Int) -> !Int from static
+    new d = c
+    !d.edge()
+
+  sub main()
+    _ = 1
+
+fail "added view: two write views of one number", "43:8: cannot use `c` while a write view of it is still in use", "48:20: cannot use `c` while a write view of it is still in use", "52:12: cannot change `c` while a write view of it is still in use", "57:18: cannot change `c` while a write view of it is still in use", "62:34: cannot change `c` while a write view of it is still in use", "66:18: cannot change `c` while a write view of it is still in use", "71:8: cannot use `c` while a write view of it is still in use", "76:22: cannot use `c` while a write view of it is still in use", "80:12: cannot change `c` while a write view of it is still in use", "85:18: cannot change `c` while a write view of it is still in use", "90:36: cannot change `c` while a write view of it is still in use", "94:18: cannot change `c` while a write view of it is still in use", "99:8: cannot use `c` while a write view of it is still in use", "104:21: cannot use `c` while a write view of it is still in use", "108:12: cannot change `c` while a write view of it is still in use", "113:18: cannot change `c` while a write view of it is still in use", "118:35: cannot change `c` while a write view of it is still in use", "122:18: cannot change `c` while a write view of it is still in use", errors: 18
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    sub with(!@, o: !Self)
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    sub with(!@, o: !Int)
+      print(1)
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    sub with(!@, o: !Float)
+      print(1)
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+    sub with(!@, o: !Slot[n])
+      print(1)
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub ints(a: !Int, b: !Int)
+    a = b
+
+  sub floats(a: !Float, b: !Float)
+    a = b
+
+  sub slots(a: !Slot[4], b: !Slot[4])
+    a = b
+
+  sub two_int_dotted()
+    c = 7
+    a = !c.edge()
+    b = !c.edge()
+    ints(!a, !b)
+
+  sub args_int_dotted()
+    c = 7
+    ints(!c.edge(), !c.edge())
+
+  sub self_int_dotted()
+    c = 7
+    !c.with(!c)
+
+  sub two_int_named()
+    c = 7
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    ints(!a, !b)
+
+  sub args_int_named()
+    c = 7
+    ints(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_int_named()
+    c = 7
+    Edge.with(!c, !c)
+
+  sub two_float_dotted()
+    c = 7.5
+    a = !c.edge()
+    b = !c.edge()
+    floats(!a, !b)
+
+  sub args_float_dotted()
+    c = 7.5
+    floats(!c.edge(), !c.edge())
+
+  sub self_float_dotted()
+    c = 7.5
+    !c.with(!c)
+
+  sub two_float_named()
+    c = 7.5
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    floats(!a, !b)
+
+  sub args_float_named()
+    c = 7.5
+    floats(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_float_named()
+    c = 7.5
+    Edge.with(!c, !c)
+
+  sub two_slot_dotted()
+    c = slot()
+    a = !c.edge()
+    b = !c.edge()
+    slots(!a, !b)
+
+  sub args_slot_dotted()
+    c = slot()
+    slots(!c.edge(), !c.edge())
+
+  sub self_slot_dotted()
+    c = slot()
+    !c.with(!c)
+
+  sub two_slot_named()
+    c = slot()
+    a = Edge.edge(!c)
+    b = Edge.edge(!c)
+    slots(!a, !b)
+
+  sub args_slot_named()
+    c = slot()
+    slots(Edge.edge(!c), Edge.edge(!c))
+
+  sub self_slot_named()
+    c = slot()
+    Edge.with(!c, !c)
+
+  sub main()
+    _ = 1
+
+fail "added view: a number changed, or gone, while a write view of it lives", "23:3: cannot reassign `c` while a write view of it is still in use", "31:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "39:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "45:3: cannot reassign `c` while a write view of it is still in use", "53:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "61:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "67:3: cannot reassign `c` while a write view of it is still in use", "75:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "83:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "89:3: cannot reassign `c` while a write view of it is still in use", "97:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "105:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "111:3: cannot reassign `c` while a write view of it is still in use", "119:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "127:18: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "133:3: cannot reassign `c` while a write view of it is still in use", "141:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "149:22: `c` is dropped here, at the end of its scope, while a write view of it is still in use", "156:3: cannot reassign `c` while a write view of it is still in use", errors: 19
+  api Edge
+    fun edge(!@) -> !Self from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+  add Slot[n]: Edge
+    fun edge(!@) -> !Slot[n] from @
+      @
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub set_int_dotted()
+    c = 7
+    r = !c.edge()
+    c = 7
+    r = 7
+
+  sub inner_int_dotted()
+    d = 7
+    r = !d
+    if true
+      c = 7
+      r = !c.edge()
+    r = 7
+
+  sub loop_int_dotted()
+    d = 7
+    r = !d
+    for _ in 0..2
+      c = 7
+      r = !c.edge()
+    r = 7
+
+  sub set_int_named()
+    c = 7
+    r = Edge.edge(!c)
+    c = 7
+    r = 7
+
+  sub inner_int_named()
+    d = 7
+    r = !d
+    if true
+      c = 7
+      r = Edge.edge(!c)
+    r = 7
+
+  sub loop_int_named()
+    d = 7
+    r = !d
+    for _ in 0..2
+      c = 7
+      r = Edge.edge(!c)
+    r = 7
+
+  sub set_float_dotted()
+    c = 7.5
+    r = !c.edge()
+    c = 7.5
+    r = 7.5
+
+  sub inner_float_dotted()
+    d = 7.5
+    r = !d
+    if true
+      c = 7.5
+      r = !c.edge()
+    r = 7.5
+
+  sub loop_float_dotted()
+    d = 7.5
+    r = !d
+    for _ in 0..2
+      c = 7.5
+      r = !c.edge()
+    r = 7.5
+
+  sub set_float_named()
+    c = 7.5
+    r = Edge.edge(!c)
+    c = 7.5
+    r = 7.5
+
+  sub inner_float_named()
+    d = 7.5
+    r = !d
+    if true
+      c = 7.5
+      r = Edge.edge(!c)
+    r = 7.5
+
+  sub loop_float_named()
+    d = 7.5
+    r = !d
+    for _ in 0..2
+      c = 7.5
+      r = Edge.edge(!c)
+    r = 7.5
+
+  sub set_slot_dotted()
+    c = slot()
+    r = !c.edge()
+    c = slot()
+    r = slot()
+
+  sub inner_slot_dotted()
+    d = slot()
+    r = !d
+    if true
+      c = slot()
+      r = !c.edge()
+    r = slot()
+
+  sub loop_slot_dotted()
+    d = slot()
+    r = !d
+    for _ in 0..2
+      c = slot()
+      r = !c.edge()
+    r = slot()
+
+  sub set_slot_named()
+    c = slot()
+    r = Edge.edge(!c)
+    c = slot()
+    r = slot()
+
+  sub inner_slot_named()
+    d = slot()
+    r = !d
+    if true
+      c = slot()
+      r = Edge.edge(!c)
+    r = slot()
+
+  sub loop_slot_named()
+    d = slot()
+    r = !d
+    for _ in 0..2
+      c = slot()
+      r = Edge.edge(!c)
+    r = slot()
+
+  sub late()
+    c = 7
+    r = !c.edge()
+    defer print(r)
+    c = 8
+
+  sub main()
+    _ = 1
+
+fail "added view: a view of a number that a method keeps", "23:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "27:17: cannot let this call store a view of `c` in `out`: `out` outlives it", "31:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "35:17: cannot let this call store a view of `c` in `out`: `out` outlives it", "39:11: cannot let this call store a view of `c` in `out`: `out` outlives it", "43:17: cannot let this call store a view of `c` in `out`: `out` outlives it", errors: 6
+  # `keeps @` puts a view of `c` in `out`, which outlives it.
+  api Edge
+    sub keep(!@, out: !List[?Self]) keeps @
+
+  add Int: Edge
+    sub keep(!@, out: !List[?Int]) keeps @
+      !out.push(?@)
+
+  add Float: Edge
+    sub keep(!@, out: !List[?Float]) keeps @
+      !out.push(?@)
+
+  add Slot[n]: Edge
+    sub keep(!@, out: !List[?Slot[n]]) keeps @
+      !out.push(?@)
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub keep_int_dotted(out: !List[?Int])
+    c = 7
+    !c.keep(!out)
+
+  sub keep_int_named(out: !List[?Int])
+    c = 7
+    Edge.keep(!c, !out)
+
+  sub keep_float_dotted(out: !List[?Float])
+    c = 7.5
+    !c.keep(!out)
+
+  sub keep_float_named(out: !List[?Float])
+    c = 7.5
+    Edge.keep(!c, !out)
+
+  sub keep_slot_dotted(out: !List[?Slot[4]])
+    c = slot()
+    !c.keep(!out)
+
+  sub keep_slot_named(out: !List[?Slot[4]])
+    c = slot()
+    Edge.keep(!c, !out)
+
+  sub main()
+    _ = 1
+
+fail "added view: a task that writes a number", "24:3: cannot reassign `c` while a write view of it is still in use", "30:9: cannot use `c` while a write view of it is still in use", "36:3: cannot reassign `c` while a write view of it is still in use", "42:18: cannot change `c` while a write view of it is still in use", "48:3: cannot reassign `c` while a write view of it is still in use", "54:9: cannot use `c` while a write view of it is still in use", "60:3: cannot reassign `c` while a write view of it is still in use", "66:18: cannot change `c` while a write view of it is still in use", "72:3: cannot reassign `c` while a write view of it is still in use", "78:9: cannot use `c` while a write view of it is still in use", "84:3: cannot reassign `c` while a write view of it is still in use", "90:18: cannot change `c` while a write view of it is still in use", errors: 12
+  # The task writes `c` while it runs.
+  api Edge
+    fun spin(!@) -> Int
+
+  add Int: Edge
+    fun spin(!@) -> Int
+      1
+
+  add Float: Edge
+    fun spin(!@) -> Int
+      1
+
+  add Slot[n]: Edge
+    fun spin(!@) -> Int
+      1
+
+  fun slot() -> Slot[4]
+    t: Table[Int, 4] = Table()
+    !t.push(7)
+
+  sub task_int_dotted()
+    c = 7
+    t = (!c).spin()&
+    c = 7
+    print(>t)
+
+  sub tasks_int_dotted()
+    c = 7
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_int_named()
+    c = 7
+    t = Edge.spin(!c)&
+    c = 7
+    print(>t)
+
+  sub tasks_int_named()
+    c = 7
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub task_float_dotted()
+    c = 7.5
+    t = (!c).spin()&
+    c = 7.5
+    print(>t)
+
+  sub tasks_float_dotted()
+    c = 7.5
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_float_named()
+    c = 7.5
+    t = Edge.spin(!c)&
+    c = 7.5
+    print(>t)
+
+  sub tasks_float_named()
+    c = 7.5
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub task_slot_dotted()
+    c = slot()
+    t = (!c).spin()&
+    c = slot()
+    print(>t)
+
+  sub tasks_slot_dotted()
+    c = slot()
+    t = (!c).spin()&
+    u = (!c).spin()&
+    print(>t, >u)
+
+  sub task_slot_named()
+    c = slot()
+    t = Edge.spin(!c)&
+    c = slot()
+    print(>t)
+
+  sub tasks_slot_named()
+    c = slot()
+    t = Edge.spin(!c)&
+    u = Edge.spin(!c)&
+    print(>t, >u)
+
+  sub main()
+    _ = 1
+
+test "added view: a number whose write view is over", '''
+  8
+  2
+  7 17
+  12 12
+  13 14
+  14 0
+  5.0 6.0 6.0
+'''
+  # A view ends at its last use; an argument reads `c` before the method
+  # writes it; and a method that reads self takes a number by value.
+  api Edge
+    fun edge(!@) -> !Self from @
+
+    sub plus(!@, x: Self)
+
+    fun next(!@) -> Self from @
+
+    fun look(?@) -> ?Self from @
+
+  add Int: Edge
+    fun edge(!@) -> !Int from @
+      @
+
+    sub plus(!@, x: Int)
+      @ += x
+
+    fun next(!@) -> Int
+      @ += 1
+      @
+
+    fun look(?@) -> ?Int from @
+      @
+
+  add Float: Edge
+    fun edge(!@) -> !Float from @
+      @
+
+    sub plus(!@, x: Float)
+      @ += x
+
+    fun next(!@) -> Float
+      @ += 1.0
+      @
+
+    fun look(?@) -> ?Float from @
+      @
+
+  fun through(c: !Int) -> !Int
+    !c.edge()
+
+  sub main()
+    c = 7
+    r = !c.edge()
+    r += 1
+    print(c)
+    c = 1
+    s = through(!c)
+    s += 1
+    print(c)
+    !c.plus(c)
+    Edge.plus(!c, 1)
+    !c.edge().plus(2)
+    print(c, !c.next() + !c.next())
+    for _ in 0..2
+      w = !c.edge()
+      w += 1
+    t = (!c).next()&
+    print(>t, c)
+    f = |!c| !c.next()
+    print(f(), f())
+    v = ?c.look()
+    c = 0
+    print(v, c)
+    x = 1.5
+    y = !x.edge()
+    y += 1.0
+    !x.plus(x)
+    print(x, !x.next(), x.look())

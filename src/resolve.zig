@@ -1802,6 +1802,11 @@ fn resolveVariantsEarly(ctx: *SemContext, decl: Sexp) Error!void {
 /// that needs its own value.
 pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // Asked for from a method's signature or body, it is under no bound of
+    // that method.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.sig) {
         .done => return f.sig_ok,
         .open => {
@@ -1834,6 +1839,10 @@ pub fn ensureCtSig(ctx: *SemContext, id: SymbolId) Error!bool {
 /// time (`cteval.checkBody`). False when it cannot be run.
 pub fn ensureCtFun(ctx: *SemContext, id: SymbolId) Error!bool {
     const f = ctx.ct.funs.getPtr(id) orelse return false;
+    // As in `ensureCtSig`.
+    const method_bounds = ctx.method_bounds;
+    defer ctx.method_bounds = method_bounds;
+    ctx.method_bounds = &.{};
     switch (f.body) {
         .done => return f.ok,
         .open => {
@@ -2257,7 +2266,7 @@ pub fn checkDeclarations(ctx: *SemContext) Error!void {
 pub const DeferredCheck = union(enum) {
     /// `[N]T` spelled at `at`, with `T` spelled at `node`; `ty` is the
     /// array type, when its size is still to be checked.
-    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId },
+    array: struct { node: Sexp, elem: TypeId, at: Sexp, ty: ?TypeId, bounds: []const sema.OwnerBound },
     /// `List[T]`, `^T`, `Cell[T]`, or `Signal[T]` spelled at `pos`.
     builtin: struct { pos: u32, sym: SymbolId, args: []const TypeId },
     /// An instance of a generic type the program declares, spelled at
@@ -2277,6 +2286,9 @@ pub const DeferredCheck = union(enum) {
 fn runCheck(ctx: *SemContext, check: DeferredCheck) Error!void {
     switch (check) {
         .array => |c| {
+            const prev = ctx.method_bounds;
+            defer ctx.method_bounds = prev;
+            ctx.method_bounds = c.bounds;
             if (c.ty) |ty| if (!try sema.checkArrayBytes(ctx, ctx.startOf(c.at), ty)) return;
             // `[N]T` in a generic type: every instance must supply plain
             // data for the parameters the element holds.
@@ -3891,7 +3903,7 @@ pub const TypeResolver = struct {
             return true;
         }
         if (sema.writeViewMisplaced(self.ctx, ty, home)) {
-            try self.ctx.errAt(node, sema.write_view_misplaced, .{try sema.formatType(self.ctx, ty)});
+            try sema.reportWriteView(self.ctx, self.ctx.span(node), ty);
             return true;
         }
         // A frozen value lives only behind `*`, whose allocation holds it.
@@ -4766,7 +4778,7 @@ pub const TypeResolver = struct {
                         // large is poison.
                         const ready = self.ctx.contents_ready;
                         if (ready and !try sema.checkArrayBytes(self.ctx, self.ctx.startOf(sexp), ty)) return t.invalid_id;
-                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty } });
+                        try self.checkWhenResolved(.{ .array = .{ .node = elem_node, .elem = elem, .at = sexp, .ty = if (ready) null else ty, .bounds = self.ctx.method_bounds } });
                         return ty;
                     },
                     .fun_type => {

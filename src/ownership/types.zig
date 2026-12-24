@@ -135,9 +135,9 @@ pub fn copiedThrough(self: *const Checker, ty: ?TypeId) bool {
 }
 
 /// A scalar (`sema.isScalar`: a number, `Bool`, `?String`, or a
-/// vector), or an error. A method call takes any other self by
-/// address, so a later argument must not change it before the call
-/// reads it.
+/// vector), or an error. A method that reads self takes it by value,
+/// and any other self by address, so a later argument must not change it
+/// before the call reads it.
 pub fn isScalar(self: *const Checker, ty: ?TypeId) bool {
     const ctx = self.sema;
     const t = ty orelse return false;
