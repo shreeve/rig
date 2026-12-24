@@ -53,7 +53,10 @@ pub fn checkLiteralFits(self: *Checker, e: Sexp, target: TypeId) Error!void {
                 try checkLiteralFits(self, ir.get(e, .right), target);
             },
             .@"<<", .@"<<%", .@">>" => try checkLiteralFits(self, ir.get(e, .left), target),
-            .neg => try checkLiteralFits(self, ir.Neg.operand(e), target),
+            .neg => {
+                if (tt == .int and !tt.int.signed) return self.errAt(ir.Neg.operand(e), "cannot negate a value of unsigned type `{s}`", .{try self.tyName(target)});
+                try checkLiteralFits(self, ir.Neg.operand(e), target);
+            },
             .@"if" => {
                 try checkLiteralFits(self, ir.If.then(e), target);
                 try checkLiteralFits(self, ir.If.@"else"(e), target);

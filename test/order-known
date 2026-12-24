@@ -1,0 +1,8 @@
+# Differences tools/order-diff.py finds that are as they should be: a line
+# each, PROGRAM<TAB>KINDS<TAB>WHY. None changes a verdict: a program that is
+# accepted in one order and refused in another is a bug of the compiler, and
+# the tool reports it, listed or not.
+reject/names/name_grid_type_main.rig	R	two declarations take one name, and the one that stands first keeps it
+reject/types/module_level_binding.rig	R	`k += 1` declares `k` where it stands first, so above `k = 3` it is told of a value it has not yet, and `k = 3` of a second `k`
+reject/types/apis_own_clash_two_APIs.rig	R	two APIs add the name, and the message names the one added first
+reject/types/apis_own_add_a_slot_twice.rig	R	a type provides an API twice, and the note points at the other place

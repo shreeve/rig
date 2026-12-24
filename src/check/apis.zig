@@ -5,6 +5,7 @@ const std = @import("std");
 const parser = @import("../parser.zig");
 const rig = @import("../rig.zig");
 const sema = @import("../sema.zig");
+const resolve = @import("../resolve.zig");
 const SemContext = sema.SemContext;
 const SymbolId = sema.SymbolId;
 const SymbolRef = sema.SymbolRef;
@@ -53,6 +54,7 @@ pub fn checkApiDecl(ctx: *SemContext, id: SymbolId) Error!void {
             if (m.is_method and !m.is_default and sema.usesParams(ctx, m.ty, &.{ctx.ref(p)})) break true;
         } else false;
         if (!named) try ctx.err(ctx.symbols.items[p].decl_pos, "`{s}` declares `type {s}`, which none of its required methods names: a provider's `{s}` is what its methods give in their place", .{ sym.name, ctx.symbols.items[p].name, ctx.symbols.items[p].name });
+        try checkAssocOnce(ctx, sym, ctx.symbols.items[p]);
     };
     for (own) |m| {
         // An API takes the methods of those it builds on as they are.
@@ -87,6 +89,20 @@ pub fn checkApiDecl(ctx: *SemContext, id: SymbolId) Error!void {
     }
 }
 
+/// An API takes the associated types of those it builds on as they are,
+/// as it takes their methods: one it declared again would make every
+/// `M.Item` of a type bounded by it two (`sema.reportTwoAssoc`).
+fn checkAssocOnce(ctx: *SemContext, sym: sema.Symbol, own: sema.Symbol) Error!void {
+    const again = "`{s}` builds on `{s}`, which {s}: an API takes the associated types of those it builds on as they are, and declares none of them again";
+    const a = ctx.arena.allocator();
+    for (sym.user_apis) |s| for (try sema.apiClosure(ctx, a, s)) |c| {
+        if (!sema.apiDeclaresAssoc(ctx, c, own.name)) continue;
+        try ctx.err(own.decl_pos, again, .{ sym.name, try sema.apiName(ctx, c), try a.print("declares `type {s}`", .{own.name}) });
+        return sema.noteAssoc(ctx, c, own.name);
+    };
+    if (std.mem.eql(u8, own.name, "Item") and sema.boundApis(ctx, sym).contains(.Iter)) try ctx.err(own.decl_pos, again, .{ sym.name, "Iter", "gives `Item`" });
+}
+
 /// The entries of the table of API `id` (`sema.TableEntry`): each method
 /// a call through an object of it reaches, its type brought into this
 /// module, where emit writes the table (docs/design/apis.md, Stage 4).
@@ -94,6 +110,7 @@ pub fn recordObjectTable(ctx: *SemContext, id: SymbolId) Error!void {
     const a = ctx.arena.allocator();
     const ref: sema.ApiRef = .{ .module_id = ctx.module_id, .sym = id };
     var entries: std.ArrayList(sema.TableEntry) = .empty;
+    var declarers: std.ArrayList(sema.ApiRef) = .empty;
     for (try sema.objectMethods(ctx, a, ref)) |m| {
         const slot = m.slot orelse continue;
         const home = sema.apiContext(ctx, m.api) orelse continue;
@@ -106,7 +123,16 @@ pub fn recordObjectTable(ctx: *SemContext, id: SymbolId) Error!void {
             if (sema.containsTypeVar(ctx, p)) break true;
         } else false;
         if (named_param or sema.containsTypeVar(ctx, f.returns)) continue;
-        try entries.append(a, .{ .name = m.field.name, .slot = slot, .self_mode = m.field.self_mode, .fn_ty = fn_ty, .result_out = try sema.resultOut(ctx, f.returns) });
+        try declarers.append(a, m.api);
+        try entries.append(a, .{ .name = m.field.name, .member = m.field.name, .slot = slot, .self_mode = m.field.self_mode, .fn_ty = fn_ty, .result_out = try sema.resultOut(ctx, f.returns) });
+    }
+    // Two APIs may each declare a method of one name, which a call tells
+    // apart by naming its API: each has a field of its own.
+    for (entries.items, declarers.items, 0..) |*e, api, i| {
+        const shared = for (entries.items, 0..) |o, j| {
+            if (i != j and std.mem.eql(u8, o.name, e.name)) break true;
+        } else false;
+        if (shared) e.member = try sema.apiMember(ctx, a, api, e.name);
     }
     try ctx.object_tables.put(ctx.allocator, id, entries.items);
 }
@@ -167,16 +193,42 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         if (!declared and !try anotherApiDeclares(ctx, conf, m.name)) try ctx.err(m.decl_pos, "`add {s}: {s}` declares `{s}`, which `{s}` does not: an addition's methods are its API's", .{ tname, api_name, m.name, api_name });
         if (declared) try checkPassedBy(ctx, conf, m, m.decl_pos, .declared);
     };
+    // Its witness names each associated type, though another conformance
+    // of the type may answer who asks for one (`obj X: A + B`, `B` over
+    // `A`).
+    try sema.inferAssoc(ctx, @intCast(index));
+    if (!sema.fallibleArgsPass(.all)) for (ctx.conformances.items[index].assoc) |x| if (ctx.types.get(x.ty) == .fallible) {
+        const shown = try sema.formatType(ctx, x.ty);
+        const of = try sema.apiName(ctx, x.api);
+        const ok = try sema.formatType(ctx, sema.okOf(ctx, x.ty));
+        // Another module's API is not to be changed here.
+        const fix = if (x.api.module_id == ctx.module_id)
+            try a.print("declare `{s}!` where a method of `{s}` gives `{s}`", .{ x.name, of, x.name })
+        else
+            try a.print("handle the failure in the method of `{s}`, so that it gives {s} `{s}`", .{ tname, resolve.an(ok), ok });
+        try ctx.err(conf.pos, "`{s}` would make `{s}` of `{s}` {s} `{s}`; an associated type stands for a value, never for a value or an error: {s}", .{ tname, x.name, of, resolve.an(shown), shown, fix });
+    };
     var members: std.ArrayList(sema.WitnessMember) = .empty;
     defer ctx.conformances.items[index].members = members.items;
     for (wanted.items, 0..) |w, wi| {
-        // Each name once, by the first API that declares it.
+        // One method meets every API that declares its name, and the
+        // witness names it once.
         const first = for (wanted.items[0..wi]) |e| {
             if (std.mem.eql(u8, e.field.name, w.field.name)) break false;
         } else true;
-        if (!first) continue;
+        if (!first) {
+            if (findMethod(provider, w.field.name)) |have| {
+                if (have.owner_bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, index, tname, w, have);
+            }
+            continue;
+        }
         const have = findMethod(provider, w.field.name) orelse {
-            if (w.field.is_default) {
+            // What one API requires, another's default does not give,
+            // whichever is named first.
+            const asked = for (wanted.items[wi..]) |e| {
+                if (std.mem.eql(u8, e.field.name, w.field.name) and !e.field.is_default) break e;
+            } else w;
+            if (asked.field.is_default) {
                 var given = w.field;
                 if (w.home != @as(*const SemContext, ctx)) given.ty = try sema.importType(ctx, w.home, given.ty, w.api.module_id);
                 try checkPassedBy(ctx, conf, given, conf.pos, .{ .default = w.api });
@@ -187,10 +239,13 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
                 const other: ?sema.ApiRef = for (wanted.items[wi + 1 ..]) |e| {
                     if (std.mem.eql(u8, e.field.name, w.field.name) and e.field.is_default and !e.api.eql(w.api)) break e.api;
                 } else try laterDefault(ctx, index, w.field.name, w.api);
-                if (other) |o| try ctx.err(conf.pos, "`{s}` provides `{s}` and `{s}`, which both give `{s}` a default: declare `{s}` in `{s}` to choose", .{ tname, try sema.apiName(ctx, w.api), try sema.apiName(ctx, o), w.field.name, w.field.name, tname });
+                if (other) |o| {
+                    const pair = inNameOrder(ctx, w.api, o);
+                    try ctx.err(conf.pos, "`{s}` provides `{s}` and `{s}`, which both give `{s}` a default: declare `{s}` in `{s}` to choose", .{ tname, try sema.apiName(ctx, pair[0]), try sema.apiName(ctx, pair[1]), w.field.name, w.field.name, tname });
+                }
                 continue;
             }
-            try ctx.err(conf.pos, "`{s}` provides `{s}` but has no method `{s}`; declare `{s}` in `{s}`", .{ tname, api_name, w.field.name, headerText(w.home.source, w.field.decl_pos), if (conf.kind == .add) try a.print("add {s}: {s}", .{ tname, api_name }) else tname });
+            try ctx.err(conf.pos, "`{s}` provides `{s}` but has no method `{s}`; declare `{s}` in `{s}`", .{ tname, api_name, w.field.name, headerText(asked.home.source, asked.field.decl_pos), if (conf.kind == .add) try a.print("add {s}: {s}", .{ tname, api_name }) else tname });
             continue;
         };
         try members.append(a, .{ .name = w.field.name, .from = if (conf.kind == .add) .added else .own });
@@ -205,7 +260,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
             try ctx.err(have.decl_pos, "`{s}.{s}` is declared under `{s}`, which `{s}[{s}]: {s}` does not state: a conformance is met only by methods its own bounds imply; take `{s}` off the header and write `add {s}[{s}]: {s}`, which declares `{s}`", .{ tname, have.name, under, tname, names.items, api_name, api_name, tname, try boundParamsText(ctx, a, tparams, have.owner_bounds), api_name, have.name });
             continue;
         }
-        try checkMethodMeets(ctx, conf, tname, w, have);
+        try checkMethodMeets(ctx, index, tname, w, have);
         // A call through the API gives each argument by position, so a
         // method that meets it has no option (SPEC "Functions"); the API's
         // own method has none either (`checkApiDecl`).
@@ -266,22 +321,51 @@ pub fn boundParamsText(ctx: *SemContext, a: std.mem.Allocator, tparams: []const 
     return out.items;
 }
 
-/// An API other than `api` that a later conformance of the same type
-/// gives a default method `name`, which the type does not write.
-pub fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiRef) Error!?sema.ApiRef {
+/// The order an error names two APIs in: by name, and two of one name by
+/// their modules' names. It never follows where they are declared, so an
+/// error stays as it is when a declaration moves.
+fn nameOrder(ctx: *const SemContext, x: sema.ApiRef, y: sema.ApiRef) std.math.Order {
+    const xs = sema.apiSymbol(ctx, x) orelse return .eq;
+    const ys = sema.apiSymbol(ctx, y) orelse return .eq;
+    const by_name = std.mem.order(u8, xs.name, ys.name);
+    if (by_name != .eq) return by_name;
+    return std.mem.order(u8, sema.apiContext(ctx, x).?.name, sema.apiContext(ctx, y).?.name);
+}
+
+/// `x` and `y` as an error names them (`nameOrder`).
+fn inNameOrder(ctx: *const SemContext, x: sema.ApiRef, y: sema.ApiRef) [2]sema.ApiRef {
+    return if (nameOrder(ctx, y, x) == .lt) .{ y, x } else .{ x, y };
+}
+
+/// An API other than `api` that a conformance of the same type after
+/// conformance `index` gives a default method `name`: the next one that the
+/// header or the addition names, else the first by name (`nameOrder`) of
+/// those given apart, so that one of each two says so, the same one
+/// wherever the additions stand.
+fn laterDefault(ctx: *SemContext, index: usize, name: []const u8, api: sema.ApiRef) Error!?sema.ApiRef {
     const conf = ctx.conformances.items[index];
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    for (ctx.conformances.items[index + 1 ..]) |o| {
-        if (!try sameProvider(ctx, conf.ty, o.ty)) continue;
+    var least: ?sema.ApiRef = null;
+    for (ctx.conformances.items, 0..) |o, i| {
+        if (i == index or !try sameProvider(ctx, conf.ty, o.ty)) continue;
+        const together = o.kind == conf.kind and (conf.kind == .header or o.pos == conf.pos);
+        // One that writes the method itself says nothing of its own, so
+        // it counts where it stands after this one.
+        const writes = findMethod(providerMethods(o, sema.nominalDecl(ctx, o.ty)), name) != null;
+        const order = if (together or writes) .eq else nameOrder(ctx, conf.api, o.api);
+        if (order == .gt or (order == .eq and i < index)) continue;
         for (try sema.apiClosure(ctx, scratch.allocator(), o.api)) |c| {
             if (c.eql(api)) continue;
             const csym = sema.apiSymbol(ctx, c) orelse continue;
             const f = findMethod(csym.fields orelse &.{}, name) orelse continue;
-            if (f.is_default) return c;
+            if (!f.is_default) continue;
+            if (together) return c;
+            if (least == null or nameOrder(ctx, c, least.?) == .lt) least = c;
+            break;
         }
     }
-    return null;
+    return least;
 }
 
 /// Why a value of `ty`, which holds a task (`sema.holdsTask`), holds
@@ -514,11 +598,16 @@ fn headerFor(ctx: *SemContext, source: []const u8, pos: u32, have: Field) Error!
     return ctx.arena.allocator().print("{s}{s}{s}", .{ header[0..name_at], ctx.source[start..at], header[name_at..] });
 }
 
-/// The method `have` meets the API method `w` (of a conformance of
-/// `tname`): the same self, parameters and their modes, compile-time
-/// parameters, `once`, and result, its failure included; its `from`
-/// and `keeps` within the API's, by position.
-pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const u8, w: ApiMethod, have: Field) Error!void {
+/// What an error says of a method that does not meet its API's. `names`:
+/// only in what it calls a parameter, which `_` would mend.
+const MethodLack = struct { text: []const u8, names: bool = false };
+
+/// How the method `have` does not meet the API method `w` (of a
+/// conformance of `tname`), which asks for the same self, parameters and
+/// their modes, compile-time parameters, `once`, and result, its failure
+/// included, and for `from` and `keeps` within the API's, by position.
+/// Null when it meets it, and when another error says what is wrong.
+fn methodLack(ctx: *SemContext, conf: sema.Conformance, tname: []const u8, w: ApiMethod, have: Field) Error!?MethodLack {
     const a = ctx.arena.allocator();
     const owner = try a.print("{s}.{s}", .{ tname, have.name });
     const aname = try sema.apiName(ctx, w.api);
@@ -526,19 +615,17 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
     const pos = w.field.decl_pos;
     const header = try headerFor(ctx, src, pos, have);
     if (have.self_mode != w.field.self_mode) {
-        try ctx.err(have.decl_pos, "`{s}` takes `self` as `{s}`, but `{s}` declares `{s}`; a method meets its API with the same self: write `{s}`", .{ owner, selfSigil(have.self_mode), aname, signatureText(src, pos, false), header });
-        return;
+        return .{ .text = try a.print("`{s}` takes `self` as `{s}`, but `{s}` declares `{s}`; a method meets its API with the same self: write `{s}`", .{ owner, selfSigil(have.self_mode), aname, signatureText(src, pos, false), header }) };
     }
-    const want_ty = try apiMethodType(ctx, w, conf, have) orelse return;
+    const want_ty = try apiMethodType(ctx, w, conf, have) orelse return null;
     const want = ctx.types.get(want_ty).function;
     const got = switch (ctx.types.get(have.ty)) {
         .function => |f| f,
-        else => return,
+        else => return null,
     };
-    if (sema.containsPoison(ctx, have.ty) or sema.containsPoison(ctx, want_ty)) return;
+    if (sema.containsPoison(ctx, have.ty) or sema.containsPoison(ctx, want_ty)) return null;
     if (want.ct_params.len != got.ct_params.len) {
-        try ctx.err(have.decl_pos, "`{s}` takes {d} compile-time parameter{s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, got.ct_params.len, CompatCheck.plural(got.ct_params.len), aname, signatureText(src, pos, true), header });
-        return;
+        return .{ .text = try a.print("`{s}` takes {d} compile-time parameter{s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, got.ct_params.len, CompatCheck.plural(got.ct_params.len), aname, signatureText(src, pos, true), header }) };
     }
     // Each the same kind, of the same type, with the same bounds: a call
     // through the API passes what its brackets promise.
@@ -551,8 +638,7 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
         const gname = if (gsym) |s| s.name else "?";
         if (wc != gc) {
             const as: []const u8 = if (ctx.types.get(gc) == .type_var) "a type" else try a.print("`{s}`", .{try sema.formatType(ctx, gc)});
-            try ctx.err(have.decl_pos, "`{s}` takes `{s}` as {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, gname, as, aname, signatureText(src, pos, true), header });
-            return;
+            return .{ .text = try a.print("`{s}` takes `{s}` as {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, gname, as, aname, signatureText(src, pos, true), header }) };
         }
         if (ctx.types.get(gc) != .type_var or i >= api_ct_syms.len or api_ct_syms[i].sym == sema.symbol_invalid) continue;
         if (gsym == null) continue;
@@ -569,21 +655,18 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
                 d.message = try a.print("{s}{s}", .{ d.message, p.api.? });
                 if (d.fix) |f| d.fix = try sema.suggestionOf(a, f);
             }
-            return;
+            return null;
         };
         const by: []const u8 = if (unlike.written.len == 0) "nothing" else try a.print("`{s}`", .{unlike.written});
-        try ctx.err(have.decl_pos, "`{s}` bounds `{s}` by {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, unlike.name, by, aname, signatureText(src, pos, true), header });
-        return;
+        return .{ .text = try a.print("`{s}` bounds `{s}` by {s}, but `{s}` declares `{s}`; a method meets its API with the same compile-time parameters: write `{s}`", .{ owner, unlike.name, by, aname, signatureText(src, pos, true), header }) };
     }
     if (want.params.len != got.params.len) {
-        try ctx.err(have.decl_pos, "`{s}` takes {d} parameter{s}, but `{s}` declares `{s}`; a method meets its API with the same parameters: write `{s}`", .{ owner, got.params.len - 1, CompatCheck.plural(got.params.len - 1), aname, signatureText(src, pos, false), header });
-        return;
+        return .{ .text = try a.print("`{s}` takes {d} parameter{s}, but `{s}` declares `{s}`; a method meets its API with the same parameters: write `{s}`", .{ owner, got.params.len - 1, CompatCheck.plural(got.params.len - 1), aname, signatureText(src, pos, false), header }) };
     }
     const names = have.param_names orelse &.{};
     for (want.params[1..], got.params[1..], 1..) |wp, gp, i| {
         if (wp == gp) continue;
-        try ctx.err(have.decl_pos, "`{s}` takes `{s}` as `{s}`, but `{s}` declares `{s}`; a method meets its API with the same parameters: write `{s}`", .{ owner, if (i < names.len) names[i] else "?", try sema.formatType(ctx, gp), aname, signatureText(src, pos, false), header });
-        return;
+        return .{ .text = try a.print("`{s}` takes `{s}` as `{s}`, but `{s}` declares `{s}`; a method meets its API with the same parameters: write `{s}`", .{ owner, if (i < names.len) names[i] else "?", try sema.formatType(ctx, gp), aname, signatureText(src, pos, false), header }) };
     }
     // The same names: a call through the API passes its arguments by the
     // API's names, which are the implementation's. A parameter its body
@@ -592,8 +675,7 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
     for (names, 0..) |n, i| {
         if (i == 0 or i >= api_names.len or std.mem.eql(u8, n, api_names[i])) continue;
         if (std.mem.eql(u8, n, "_") or std.mem.eql(u8, api_names[i], "_")) continue;
-        try ctx.err(have.decl_pos, "`{s}` names its parameter `{s}` where `{s}` declares `{s}`; a method meets its API with the same names: write `{s}`", .{ owner, n, aname, api_names[i], header });
-        return;
+        return .{ .text = try a.print("`{s}` names its parameter `{s}` where `{s}` declares `{s}`; a method meets its API with the same names: write `{s}`", .{ owner, n, aname, api_names[i], header }), .names = true };
     }
     if (want.returns != got.returns) {
         const fails = ctx.types.get(want.returns) == .fallible or ctx.types.get(got.returns) == .fallible;
@@ -603,15 +685,13 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
         const what: []const u8 = if (fails and same_ok) "set" else "result";
         const result = resultText(src, pos);
         if (result.len == 0) {
-            try ctx.err(have.decl_pos, "`{s}` {s} `{s}`, but `{s}` declares `{s}`, which gives nothing; a method meets its API with the same result: write `{s}`", .{ owner, verb, got_shown, aname, signatureText(src, pos, true), header });
-        } else try ctx.err(have.decl_pos, "`{s}` {s} `{s}`, but `{s}` declares `{s}`; a method meets its API with the same {s}: write `{s}`", .{ owner, verb, got_shown, aname, signatureText(src, pos, true), what, result });
-        return;
+            return .{ .text = try a.print("`{s}` {s} `{s}`, but `{s}` declares `{s}`, which gives nothing; a method meets its API with the same result: write `{s}`", .{ owner, verb, got_shown, aname, signatureText(src, pos, true), header }) };
+        } else return .{ .text = try a.print("`{s}` {s} `{s}`, but `{s}` declares `{s}`; a method meets its API with the same {s}: write `{s}`", .{ owner, verb, got_shown, aname, signatureText(src, pos, true), what, result }) };
     }
     if (have.origins.once != w.field.origins.once) {
         const at = @ctz(have.origins.once ^ w.field.origins.once);
         const pname = if (at < names.len) names[at] else "?";
-        try ctx.err(have.decl_pos, "`{s}` takes `{s}` {s} `once`, but `{s}` declares `{s}`; a method meets its API with the same `once`: write `{s}`", .{ owner, pname, if (have.origins.once & sema.paramBit(at) != 0) "with" else "without", aname, signatureText(src, pos, false), header });
-        return;
+        return .{ .text = try a.print("`{s}` takes `{s}` {s} `once`, but `{s}` declares `{s}`; a method meets its API with the same `once`: write `{s}`", .{ owner, pname, if (have.origins.once & sema.paramBit(at) != 0) "with" else "without", aname, signatureText(src, pos, false), header }) };
     }
     // `keeps` and `from` may be narrower, never wider: a call through
     // the API keeps and views what the API says.
@@ -621,12 +701,11 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
         const extra = kept & ~api_kept;
         const first = @ctz(extra);
         const pname = if (first < names.len) names[first] else "?";
-        try ctx.err(have.decl_pos, "`{s}` keeps {s}, but `{s}.{s}` keeps {s}: a call through `{s}` would leave `{s}` free while `{s}` still views it; add `keeps {s}` to `{s}.{s}`", .{ owner, try maskNames(a, names, extra), aname, w.field.name, try maskNames(a, api_names, api_kept), aname, pname, tname, if (first < api_names.len) api_names[first] else pname, aname, w.field.name });
-        return;
+        return .{ .text = try a.print("`{s}` keeps {s}, but `{s}.{s}` keeps {s}: a call through `{s}` would leave `{s}` free while `{s}` still views it; add `keeps {s}` to `{s}.{s}`", .{ owner, try maskNames(a, names, extra), aname, w.field.name, try maskNames(a, api_names, api_kept), aname, pname, tname, if (first < api_names.len) api_names[first] else pname, aname, w.field.name }) };
     }
     var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
     defer scratch.deinit();
-    if ((try sema.viewTargets(ctx, scratch.allocator(), got.returns)).isEmpty()) return;
+    if ((try sema.viewTargets(ctx, scratch.allocator(), got.returns)).isEmpty()) return null;
     const viewed = have.origins.result & ~w.field.origins.result & CompatCheck.paramsMask(got.params.len);
     if (viewed != 0) {
         const first = @ctz(viewed);
@@ -635,8 +714,88 @@ pub fn checkMethodMeets(ctx: *SemContext, conf: sema.Conformance, tname: []const
             try a.print("add `{s}` to the `from` of `{s}.{s}`", .{ pname, aname, w.field.name })
         else
             try a.print("write `from {s}` on `{s}`", .{ try maskList(a, api_names, w.field.origins.result & CompatCheck.paramsMask(got.params.len)), owner });
-        try ctx.err(have.decl_pos, "`{s}` may give a view of `{s}`, but `{s}.{s}` does not: a call through `{s}` would leave `{s}` free while the result still views it; {s}", .{ owner, pname, aname, w.field.name, aname, pname, fix });
+        return .{ .text = try a.print("`{s}` may give a view of `{s}`, but `{s}.{s}` does not: a call through `{s}` would leave `{s}` free while the result still views it; {s}", .{ owner, pname, aname, w.field.name, aname, pname, fix }) };
     }
+    return null;
+}
+
+/// The method `have` meets the API method `w` (`methodLack`). Where
+/// another API the type provides with the same methods, or one this API
+/// builds on, declares the name so that no one method meets both, the
+/// error says that, whichever is named first: to write what one asks for
+/// would break the other.
+fn checkMethodMeets(ctx: *SemContext, index: usize, tname: []const u8, w: ApiMethod, have: Field) Error!void {
+    const a = ctx.arena.allocator();
+    const conf = ctx.conformances.items[index];
+    const lack = try methodLack(ctx, conf, tname, w, have) orelse return;
+    for (ctx.conformances.items, 0..) |c, i| {
+        if (i != index and !switch (conf.kind) {
+            .header => c.kind == .header and try sameProvider(ctx, conf.ty, c.ty),
+            // One addition may give several APIs (`add Int: P + Q`), each
+            // by its methods; another's are its own.
+            else => c.kind == conf.kind and for (c.methods) |m| {
+                if (m.decl_pos == have.decl_pos) break true;
+            } else false,
+        }) continue;
+        for (try sema.apiClosure(ctx, a, c.api)) |api| {
+            if (api.eql(w.api)) continue;
+            const home = sema.apiContext(ctx, api) orelse continue;
+            const sym = sema.apiSymbol(ctx, api) orelse continue;
+            for (sym.fields orelse &.{}) |f| {
+                if (!std.mem.eql(u8, f.name, have.name)) continue;
+                const o: ApiMethod = .{ .api = api, .home = home, .field = f };
+                const why = try methodsClash(ctx, conf, w, o, have) orelse continue;
+                if (why == .names and !lack.names) continue;
+                const pair: [2]ApiMethod = if (nameOrder(ctx, o.api, w.api) == .lt) .{ o, w } else .{ w, o };
+                const text = try a.print("`{s}.{s}` is to meet `{s}`, which declares `{s}`, and `{s}`, which declares `{s}`; {s}", .{
+                    tname,
+                    have.name,
+                    try sema.apiName(ctx, pair[0].api),
+                    signatureText(pair[0].home.source, pair[0].field.decl_pos, true),
+                    try sema.apiName(ctx, pair[1].api),
+                    signatureText(pair[1].home.source, pair[1].field.decl_pos, true),
+                    switch (why) {
+                        .kind => "no one method meets both: rename it in one of the two, or provide them on two types",
+                        .names => "only a parameter named `_` meets both",
+                    },
+                });
+                // The other of the two says the same.
+                for (ctx.diagnostics.items) |d| {
+                    if (d.pos == have.decl_pos and std.mem.eql(u8, d.message, text)) return;
+                }
+                return ctx.err(have.decl_pos, "{s}", .{text});
+            }
+        }
+    }
+    try ctx.err(have.decl_pos, "{s}", .{lack.text});
+}
+
+/// Why no one method meets both API methods `x` and `y` of a name: they
+/// differ in what a method has the same as its API (`methodLack`), or
+/// only in what they call a parameter. Null when one could, and when
+/// `have` takes another number of compile-time parameters than they do,
+/// so that their types cannot be compared yet.
+fn methodsClash(ctx: *SemContext, conf: sema.Conformance, x: ApiMethod, y: ApiMethod, have: Field) Error!?enum { kind, names } {
+    if (x.field.self_mode != y.field.self_mode or x.field.origins.once != y.field.origins.once) return .kind;
+    const x_ty = try apiMethodType(ctx, x, conf, have) orelse return null;
+    const y_ty = try apiMethodType(ctx, y, conf, have) orelse return null;
+    if (sema.containsPoison(ctx, x_ty) or sema.containsPoison(ctx, y_ty)) return null;
+    const xf = ctx.types.get(x_ty).function;
+    const yf = ctx.types.get(y_ty).function;
+    if (xf.ct_params.len != yf.ct_params.len or xf.params.len != yf.params.len) return .kind;
+    if (xf.ct_params.len != ctx.types.get(have.ty).function.ct_params.len) return null;
+    if (!std.mem.eql(TypeId, xf.ct_params, yf.ct_params) or !std.mem.eql(TypeId, xf.params[1..], yf.params[1..]) or xf.returns != yf.returns) return .kind;
+    for (x.home.types.get(x.field.ty).function.ct_syms, y.home.types.get(y.field.ty).function.ct_syms) |xp, yp| {
+        if (xp.sym == sema.symbol_invalid or yp.sym == sema.symbol_invalid) continue;
+        if (try unlikeBounds(ctx.arena.allocator(), sema.homeOf(x.home, xp), xp.sym, sema.homeOf(y.home, yp), yp.sym) != null) return .kind;
+    }
+    const x_names = x.field.param_names orelse &.{};
+    const y_names = y.field.param_names orelse &.{};
+    for (x_names, 0..) |n, i| {
+        if (i == 0 or i >= y_names.len or std.mem.eql(u8, n, "_") or std.mem.eql(u8, y_names[i], "_")) continue;
+        if (!std.mem.eql(u8, n, y_names[i])) return .names;
+    }
+    return null;
 }
 
 /// Whether type parameters `x` (of module `xc`) and `y` (of `yc`) are
@@ -821,6 +980,14 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         },
         .float => ctx.types.get(ty) == .float,
         .fits => |v| sema.isNumeric(ctx, ty) and CompatCheck.holdsInt(ctx, ty, v),
+        .constant => |each| switch (ctx.types.get(ty)) {
+            .int => |info| each[sema.eachIndex(info)] != null,
+            else => false,
+        },
+        .divisor => |each| switch (ctx.types.get(ty)) {
+            .int => |info| each[sema.eachIndex(info)] != @as(?sema.Wide, 0),
+            else => true,
+        },
         .wide_float => switch (ctx.types.get(ty)) {
             .float => |f| f.bits != 32,
             else => false,
@@ -860,6 +1027,8 @@ pub fn satisfies(ctx: *SemContext, ty: TypeId, req: Requirement) Error!bool {
         .named => sema.unnameable(ctx, ty) == null,
         .frozen => (try sema.frozenBlocker(ctx, ty)) == null,
         .no_task => !sema.holdsTask(ctx, ty),
+        .word => sema.isWordValue(ctx, ty),
+        .counted => ty == ctx.types.int_id,
         .task => |reach| (try sema.taskBlocker(ctx, ty, reach)) == null,
         .meets => |api| (try sema.lacks(ctx, ty, api)) == null,
         .order => (try sema.lacks(ctx, ty, .Ord)) == null,

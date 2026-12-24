@@ -2315,3 +2315,79 @@ test "made list: an element taken into a List in a generic body", '''
   print(a.len, a[0])
   b = all(1, 2)
   print(b.len, b[0])
+
+fail "made list: a `?` on the List made, with an index", "8:16: the loop would walk a view of the temporary `names()` after its header drops it; take it with `for i, x in names()`, or bind it to a name first", "10:16: the loop would walk a view of the temporary `names()` after its header drops it; take it with `for i, _ in names()`, or bind it to a name first", errors: 2
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  sub main()
+    for i, x in ?names()
+      print(i, x)
+    for i, _ in ?names()
+      print(i)
+
+test "made list: that advice applied", '''
+  0 ada
+  1 bob
+  0
+  1
+  0 ada
+  1 bob
+  0 ada
+  1 bob
+'''
+  fun names() -> List[String]
+    v: List[String] = List()
+    !v.push(String("ada"))
+    !v.push(String("bob"))
+    v
+
+  sub main()
+    for i, x in names()
+      print(i, x)
+    for i, _ in names()
+      print(i)
+    v = names()
+    for i, x in ?v
+      print(i, x)
+    for i, x in !v
+      print(i, x)
+
+fail "a loop's element written, with an index", "7:5: cannot assign to `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for i, p in !ps`", "9:5: cannot assign to `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for _, p in !ps`", "11:7: cannot change `p`: it is a copy of an element of `ps`; to change the elements in place, loop with `for i, p in !ps`", errors: 3
+  obj P
+    n: Int
+
+  sub main()
+    ps = List([P(n: 5), P(n: 6)])
+    for i, p in ps
+      p.n = i
+    for _, p in ps
+      p.n = p.n + 3
+    for i, p in ps
+      (!p).add(i)
+    for p in ?ps
+      print(p.n)
+
+  sub P.add(!@, k: Int)
+    @n = @n + k
+
+test "that advice applied: a loop's element written, with an index", "3\n5"
+  obj P
+    n: Int
+
+  sub main()
+    ps = List([P(n: 5), P(n: 6)])
+    for i, p in !ps
+      p.n = i
+    for _, p in !ps
+      p.n = p.n + 3
+    for i, p in !ps
+      (!p).add(i)
+    for p in ?ps
+      print(p.n)
+
+  sub P.add(!@, k: Int)
+    @n = @n + k

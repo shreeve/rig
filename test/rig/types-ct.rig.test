@@ -552,3 +552,41 @@ fail "ct typed fold", "13:7: an array length `W * 2` overflows `U8` (0..255)", "
     r: Ring[Int, N]? = none
     s: Ring[Int, N + N]? = none
     print(a, b, c, r == none, s == none)
+
+test "ct parameter of an enum the module declares later", "4 1 2 5", whole: true
+  # Where an enum is declared never matters: it was refused here, as no
+  # plain enum, unless it stood before the function.
+  obj Square
+    n: Int
+
+    fun side[m: Mode](?@) -> Int
+      @n if m == .one else 0
+
+  fun f[m: Mode](n: Int) -> Int
+    n if m == .two else 0
+
+  fun g[m: Short?]() -> Int
+    1 if m == none else 2
+
+  type Short = Mode
+
+  enum Mode
+    one
+    two()
+
+    fun word(?@) -> Int
+      3
+
+  sub main()
+    print(f[.two](4), g[none](), g[.one](), Square(n: 5).side[.one]())
+
+fail "ct parameter of an enum with payloads the module declares later", "1:10: compile-time parameter `m` cannot have the type `Mode`; a compile-time value is a number, `Bool`, `?String`, an enum whose variants carry nothing, or an optional of one", errors: 1
+  fun f[m: Mode](n: Int) -> Int
+    n
+
+  enum Mode
+    one
+    two(n: Int)
+
+  sub main()
+    print(1)

@@ -194,6 +194,7 @@ pub fn Task(comptime T: type) type {
                 }
 
                 fn start(comptime local: bool, comptime dense: bool, comptime f: anytype, args: anytype) Out(local, f, @TypeOf(args)) {
+                    if (!local) rt.assertCrosses(@TypeOf(args));
                     const R = Runner(f, @TypeOf(args));
                     // The task's record holds its `Control`: one allocation for
                     // both, or one slot of its maker's frame for a fork. It

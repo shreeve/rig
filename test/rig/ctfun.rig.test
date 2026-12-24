@@ -1401,3 +1401,64 @@ test "ctfun typed constant and call arguments where a type folds the call", "2 2
     a: [size[G]]Int = [1, 2]
     b: [size[dir[0]]]Int = [1, 2]
     print(a.len, b.len)
+
+test "ctfun of another module called while types of this one are half known", ''', whole: true
+  5 7 [0, 1, 4, 9]
+  2
+'''
+  # The call makes types in the module that declares the function, which
+  # knows nothing of this module's: `A` and `B` hold what they hold only
+  # once every declaration here is read. The compiler crashed.
+  use lib
+
+  obj A
+    s: String
+
+  obj B
+    a: A
+
+  fun of(b: B, m: List[B]) -> Int
+    m.len + b.a.s.len
+
+  obj Row
+    xs: [lib.cap[2]]Int
+
+  fun first(a: ?A, r: Row) -> Int
+    r.xs.len - 2 + a.s.len
+
+  N = lib.cap[3]
+
+  sub main()
+    a = A(s: String("ab"))
+    print(first(?a, Row(xs: [5 of 0])), N, lib.squares[4])
+    b = B(a: <a)
+    print(of(<b, List()))
+
+  file "lib.rig"
+    pub fun squares[n: Int] -> [n]Int
+      t = [n of 0]
+      for i in 0..n
+        t[i] = i * i
+      t
+
+    pub fun cap[n: Int] -> Int
+      n * 2 + 1
+
+test "ctfun and a type's size by a generic enum the module declares later", "1 2 1 3", whole: true
+  fun f[m: G[Int]]() -> Int
+    1 if m == .a else 2
+
+  obj R[n: Int]
+    xs: [n]G[Int]
+
+  type R2 = R[N]
+
+  N = 3
+
+  sub main()
+    r = R2(xs: [3 of .b])
+    print(f[.a](), f[.b](), 1 if r.xs[0] == .b else 0, r.xs.len)
+
+  enum G[T]
+    a
+    b()

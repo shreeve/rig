@@ -1007,3 +1007,590 @@ fail "a ?? return as a statement names the binding", "5:3: to go on with `a`'s v
   sub main()
     show(1)
     field(P(x: 2))
+
+test "optional named none by an enum the module declares later", "true false 3", whole: true
+  obj Tagged
+    kind: Kind
+    none kind == .empty
+
+  sub main()
+    t: Tagged? = none
+    u: Tagged? = Tagged(kind: .full)
+    print(t == none, u == none, Kind.full.word())
+
+  enum Kind
+    empty
+    full
+
+    fun word(?@) -> Int
+      3
+
+test "optional named none by an enum with a variant written `b()`, and by a generic one", '''
+  false true
+  1
+  false
+  true
+  false true
+  false
+  true
+  false
+'''
+  obj R
+    k: K
+    none k == .b
+
+  obj S
+    g: G[Int]
+    none g == .y
+
+  obj Two
+    n: U8
+    r: R?
+
+  fun pick(n: Int) -> K
+    match n
+      0 => .a
+      1 => .b
+      _ => .c
+
+  fun r_of(n: Int) -> R?
+    return none if n > 5
+    R(k: pick(n))
+
+  fun name(r: ?R) -> Int
+    match r.k
+      .a => 1
+      .b => 2
+      .c => 3
+
+  enum G[T]
+    x
+    y
+    z
+
+  enum K
+    a
+    b()
+    c
+
+  sub main()
+    r = r_of(0)
+    s = r_of(9)
+    print(r == none, s == none)
+    if r as x
+      print(name(?x))
+    q: S? = S(g: .z)
+    print(q == none)
+    q = none
+    print(q == none)
+    t = Two(n: 3, r: r_of(2))
+    u = Two(n: 4, r: none)
+    print(t.r == none, u.r == none)
+    xs: List[R?] = List()
+    !xs.push(r_of(0))
+    !xs.push(none)
+    !xs.push(r_of(2))
+    for x in xs
+      print(x == none)
+
+bomb "optional named none, a variant written `b()` that a run-time value is", "a `R` never holds `k` .b, which is what a `R?` holds for `none`"
+  obj R
+    k: K
+    none k == .b
+
+  enum K
+    a
+    b()
+
+  fun pick(n: Int) -> K
+    .a if n > 1 else .b()
+
+  sub main()
+    r: R? = R(k: pick(1))
+    print(r == none)
+
+test "optional named none by a variant written `b()`, in every place that holds one", release: true, '''
+  0 0 0 true 0 255 255 0 -1 -1
+  0
+  -1
+  0
+  0 -1 -1 0 true true false
+  false false true 3
+  one 0
+  two -1
+  in 0
+  in -1
+  2 2 2 true 2 255 255 2 -1 -1
+  2
+  -1
+  2
+  2 -1 -1 2 true true false
+  false false true 3
+  one 2
+  two -1
+  in 2
+  in -1
+'''
+  enum K
+    a
+    b()
+    c
+
+  obj R
+    k: K
+    none k == .b
+
+  obj Two
+    n: U8
+    r: R?
+    m: U8
+
+  fun pick(n: Int) -> K
+    match n
+      0 => .a
+      1 => .b
+      2 => .c
+      _ => .c
+
+  fun num(k: K) -> Int
+    match k
+      .a => 0
+      .b => 1
+      .c => 2
+
+  fun made(n: Int) -> R?
+    return none if n < 0
+    R(k: pick(n))
+
+  fun show(r: ?R?) -> Int
+    if r as x
+      return num(x.k)
+    -1
+
+  sub put(r: !R?, n: Int)
+    r = made(n)
+
+  fun gen[T: Copy](x: T?) -> T?
+    y: T? = x
+    y
+
+  sub main()
+    a0 = made(0)
+    b0 = R(k: .a)
+    c0: R? = b0
+    t0 = Two(n: 255, r: a0, m: 255)
+    t0.r = none
+    o0 = t0.r == none
+    t0.r = made(0)
+    xs0: [3]R? = [none, a0, none]
+    xs0[0] = a0
+    xs0[1] = none
+    l0: List[R?] = List()
+    !l0.push(a0)
+    !l0.push(none)
+    !l0.push(c0)
+    m0: Map[Int, R?] = Map()
+    !m0.put(1, a0)
+    !m0.put(2, none)
+    n0: (R?)? = a0
+    e0: (R?)? = made(-1)
+    z0: (R?)? = none
+    p0 = made(-1)
+    q0 = show(?p0)
+    put(!p0, 0)
+    s0 = show(?p0)
+    put(!p0, -1)
+    print(0, show(?a0), show(?c0), o0, show(?t0.r), t0.n, t0.m, show(?xs0[0]), show(?xs0[1]), show(?xs0[2]))
+    for x in l0
+      print(show(?x))
+    print(show(?gen(a0)), show(?gen(made(-1))), q0, s0, p0 == none, a0 == c0, a0 == none)
+    print(n0 == none, e0 == none, z0 == none, l0.len)
+    if m0.get(1) as x
+      print("one", show(?x))
+    if m0.get(2) as x
+      print("two", show(?x))
+    if n0 as x
+      print("in", show(?x))
+    if e0 as x
+      print("in", show(?x))
+    a2 = made(2)
+    b2 = R(k: .c)
+    c2: R? = b2
+    t2 = Two(n: 255, r: a2, m: 255)
+    t2.r = none
+    o2 = t2.r == none
+    t2.r = made(2)
+    xs2: [3]R? = [none, a2, none]
+    xs2[0] = a2
+    xs2[1] = none
+    l2: List[R?] = List()
+    !l2.push(a2)
+    !l2.push(none)
+    !l2.push(c2)
+    m2: Map[Int, R?] = Map()
+    !m2.put(1, a2)
+    !m2.put(2, none)
+    n2: (R?)? = a2
+    e2: (R?)? = made(-1)
+    z2: (R?)? = none
+    p2 = made(-1)
+    q2 = show(?p2)
+    put(!p2, 2)
+    s2 = show(?p2)
+    put(!p2, -1)
+    print(2, show(?a2), show(?c2), o2, show(?t2.r), t2.n, t2.m, show(?xs2[0]), show(?xs2[1]), show(?xs2[2]))
+    for x in l2
+      print(show(?x))
+    print(show(?gen(a2)), show(?gen(made(-1))), q2, s2, p2 == none, a2 == c2, a2 == none)
+    print(n2 == none, e2 == none, z2 == none, l2.len)
+    if m2.get(1) as x
+      print("one", show(?x))
+    if m2.get(2) as x
+      print("two", show(?x))
+    if n2 as x
+      print("in", show(?x))
+    if e2 as x
+      print("in", show(?x))
+
+test "optional named none by a generic enum, in every place that holds one", release: true, '''
+  0 0 0 true 0 255 255 0 -1 -1
+  0
+  -1
+  0
+  0 -1 -1 0 true true false
+  false false true 3
+  one 0
+  two -1
+  in 0
+  in -1
+  1 1 1 true 1 255 255 1 -1 -1
+  1
+  -1
+  1
+  1 -1 -1 1 true true false
+  false false true 3
+  one 1
+  two -1
+  in 1
+  in -1
+'''
+  enum G[T]
+    a
+    b
+    c
+
+  obj R
+    k: G[String]
+    none k == .c
+
+  obj Two
+    n: U8
+    r: R?
+    m: U8
+
+  fun pick(n: Int) -> G[String]
+    match n
+      0 => .a
+      1 => .b
+      2 => .c
+      _ => .c
+
+  fun num(k: G[String]) -> Int
+    match k
+      .a => 0
+      .b => 1
+      .c => 2
+
+  fun made(n: Int) -> R?
+    return none if n < 0
+    R(k: pick(n))
+
+  fun show(r: ?R?) -> Int
+    if r as x
+      return num(x.k)
+    -1
+
+  sub put(r: !R?, n: Int)
+    r = made(n)
+
+  fun gen[T: Copy](x: T?) -> T?
+    y: T? = x
+    y
+
+  sub main()
+    a0 = made(0)
+    b0 = R(k: .a)
+    c0: R? = b0
+    t0 = Two(n: 255, r: a0, m: 255)
+    t0.r = none
+    o0 = t0.r == none
+    t0.r = made(0)
+    xs0: [3]R? = [none, a0, none]
+    xs0[0] = a0
+    xs0[1] = none
+    l0: List[R?] = List()
+    !l0.push(a0)
+    !l0.push(none)
+    !l0.push(c0)
+    m0: Map[Int, R?] = Map()
+    !m0.put(1, a0)
+    !m0.put(2, none)
+    n0: (R?)? = a0
+    e0: (R?)? = made(-1)
+    z0: (R?)? = none
+    p0 = made(-1)
+    q0 = show(?p0)
+    put(!p0, 0)
+    s0 = show(?p0)
+    put(!p0, -1)
+    print(0, show(?a0), show(?c0), o0, show(?t0.r), t0.n, t0.m, show(?xs0[0]), show(?xs0[1]), show(?xs0[2]))
+    for x in l0
+      print(show(?x))
+    print(show(?gen(a0)), show(?gen(made(-1))), q0, s0, p0 == none, a0 == c0, a0 == none)
+    print(n0 == none, e0 == none, z0 == none, l0.len)
+    if m0.get(1) as x
+      print("one", show(?x))
+    if m0.get(2) as x
+      print("two", show(?x))
+    if n0 as x
+      print("in", show(?x))
+    if e0 as x
+      print("in", show(?x))
+    a1 = made(1)
+    b1 = R(k: .b)
+    c1: R? = b1
+    t1 = Two(n: 255, r: a1, m: 255)
+    t1.r = none
+    o1 = t1.r == none
+    t1.r = made(1)
+    xs1: [3]R? = [none, a1, none]
+    xs1[0] = a1
+    xs1[1] = none
+    l1: List[R?] = List()
+    !l1.push(a1)
+    !l1.push(none)
+    !l1.push(c1)
+    m1: Map[Int, R?] = Map()
+    !m1.put(1, a1)
+    !m1.put(2, none)
+    n1: (R?)? = a1
+    e1: (R?)? = made(-1)
+    z1: (R?)? = none
+    p1 = made(-1)
+    q1 = show(?p1)
+    put(!p1, 1)
+    s1 = show(?p1)
+    put(!p1, -1)
+    print(1, show(?a1), show(?c1), o1, show(?t1.r), t1.n, t1.m, show(?xs1[0]), show(?xs1[1]), show(?xs1[2]))
+    for x in l1
+      print(show(?x))
+    print(show(?gen(a1)), show(?gen(made(-1))), q1, s1, p1 == none, a1 == c1, a1 == none)
+    print(n1 == none, e1 == none, z1 == none, l1.len)
+    if m1.get(1) as x
+      print("one", show(?x))
+    if m1.get(2) as x
+      print("two", show(?x))
+    if n1 as x
+      print("in", show(?x))
+    if e1 as x
+      print("in", show(?x))
+
+test "optional named none by a variant written `b()`, an object with a drop body dropped once", release: true, '''
+  a false
+  drop 0
+  b true
+  c false 255 255
+  drop 0
+  d
+  e 2
+  drop 0
+  f
+  drop 0
+  g
+  h false
+  drop 0
+  i
+  drop 0
+  a false
+  drop 2
+  b true
+  c false 255 255
+  drop 2
+  d
+  e 2
+  drop 2
+  f
+  drop 2
+  g
+  h false
+  drop 2
+  i
+  drop 2
+'''
+  enum K
+    a
+    b()
+    c
+
+  obj R
+    k: K
+    none k == .b
+
+    drop(!@)
+      print("drop", num(@k))
+
+  obj Two
+    n: U8
+    r: R?
+    m: U8
+
+  fun num(k: K) -> Int
+    match k
+      .a => 0
+      .b => 1
+      .c => 2
+
+  fun pick(n: Int) -> K
+    match n
+      0 => .a
+      1 => .b
+      2 => .c
+      _ => .c
+
+  fun made(n: Int) -> R?
+    return none if n < 0
+    R(k: pick(n))
+
+  sub put(r: !R?, n: Int)
+    r = made(n)
+
+  sub each(i: Int)
+    a = made(i)
+    print("a", a == none)
+    put(!a, -1)
+    print("b", a == none)
+    put(!a, i)
+    t = Two(n: 255, r: <a, m: 255)
+    print("c", t.r == none, t.n, t.m)
+    t.r = none
+    print("d")
+    xs: List[R?] = List()
+    !xs.push(made(i))
+    !xs.push(none)
+    print("e", xs.len)
+    _ = <xs
+    print("f")
+    n: (R?)? = made(i)
+    n = none
+    print("g")
+    n = made(-1)
+    print("h", n == none)
+    m: Map[Int, R?] = Map()
+    !m.put(1, made(i))
+    !m.put(1, none)
+    print("i")
+    !m.put(1, made(i))
+
+  sub main()
+    each(0)
+    each(2)
+
+test "optional named none by a generic enum, an object with a drop body dropped once", release: true, '''
+  a false
+  drop 1
+  b true
+  c false 255 255
+  drop 1
+  d
+  e 2
+  drop 1
+  f
+  drop 1
+  g
+  h false
+  drop 1
+  i
+  drop 1
+  a false
+  drop 2
+  b true
+  c false 255 255
+  drop 2
+  d
+  e 2
+  drop 2
+  f
+  drop 2
+  g
+  h false
+  drop 2
+  i
+  drop 2
+'''
+  enum G[T]
+    a
+    b
+    c
+
+  obj R
+    k: G[Int]
+    none k == .a
+
+    drop(!@)
+      print("drop", num(@k))
+
+  obj Two
+    n: U8
+    r: R?
+    m: U8
+
+  fun num(k: G[Int]) -> Int
+    match k
+      .a => 0
+      .b => 1
+      .c => 2
+
+  fun pick(n: Int) -> G[Int]
+    match n
+      0 => .a
+      1 => .b
+      2 => .c
+      _ => .c
+
+  fun made(n: Int) -> R?
+    return none if n < 0
+    R(k: pick(n))
+
+  sub put(r: !R?, n: Int)
+    r = made(n)
+
+  sub each(i: Int)
+    a = made(i)
+    print("a", a == none)
+    put(!a, -1)
+    print("b", a == none)
+    put(!a, i)
+    t = Two(n: 255, r: <a, m: 255)
+    print("c", t.r == none, t.n, t.m)
+    t.r = none
+    print("d")
+    xs: List[R?] = List()
+    !xs.push(made(i))
+    !xs.push(none)
+    print("e", xs.len)
+    _ = <xs
+    print("f")
+    n: (R?)? = made(i)
+    n = none
+    print("g")
+    n = made(-1)
+    print("h", n == none)
+    m: Map[Int, R?] = Map()
+    !m.put(1, made(i))
+    !m.put(1, none)
+    print("i")
+    !m.put(1, made(i))
+
+  sub main()
+    each(1)
+    each(2)
