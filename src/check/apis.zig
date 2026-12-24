@@ -206,7 +206,7 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         } else true;
         if (!first) {
             if (findMethod(provider, w.field.name)) |have| {
-                if (have.owner_bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, index, tname, w, have);
+                if (have.own.bounds.len == 0 or conf.kind != .header) try checkMethodMeets(ctx, index, tname, w, have);
             }
             continue;
         }
@@ -239,13 +239,13 @@ pub fn checkConformance(ctx: *SemContext, index: usize) Error!void {
         try members.append(a, .{ .name = w.field.name, .from = if (conf.kind == .add) .added else .own });
         // A method under bounds the header does not state meets no API on
         // it: only an addition under those bounds gives the API.
-        if (conf.kind == .header and have.owner_bounds.len > 0) {
+        if (conf.kind == .header and have.own.bounds.len > 0) {
             const tsym = ctx.symbols.items[decl.?.sym];
             const tparams = tsym.type_params orelse &.{};
             var names: std.ArrayList(u8) = .empty;
             for (tparams, 0..) |p, i| try names.print(a, "{s}{s}", .{ if (i > 0) ", " else "", ctx.symbols.items[p].name });
-            const under = try sema.ownerBoundsText(ctx, ctx, a, tparams, have.owner_bounds);
-            try ctx.err(have.decl_pos, "`{s}.{s}` is declared under `{s}`, which `{s}[{s}]: {s}` does not state: a conformance is met only by methods its own bounds imply; take `{s}` off the header and write `add {s}[{s}]: {s}`, which declares `{s}`", .{ tname, have.name, under, tname, names.items, api_name, api_name, tname, try boundParamsText(ctx, a, tparams, have.owner_bounds), api_name, have.name });
+            const under = try sema.ownerBoundsText(ctx, ctx, a, tparams, have.own.bounds);
+            try ctx.err(have.decl_pos, "`{s}.{s}` is declared under `{s}`, which `{s}[{s}]: {s}` does not state: a conformance is met only by methods its own bounds imply; take `{s}` off the header and write `add {s}[{s}]: {s}`, which declares `{s}`", .{ tname, have.name, under, tname, names.items, api_name, api_name, tname, try boundParamsText(ctx, a, tparams, have.own.bounds), api_name, have.name });
             continue;
         }
         try checkMethodMeets(ctx, index, tname, w, have);

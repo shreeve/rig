@@ -2944,7 +2944,7 @@ into it; `--facts=frames-all` prints every module's, each after a
 
 A method declared outside its type's body under bounds of its own
 (`fun Bag[M: Mk].give(?@) -> M.Item`) is checked over parameters of its
-own (`Field.own_params`), and its signature is written in them. So every
+own (`Field.own`), and its signature is written in them. So every
 use of it reads that signature through `sema.methodSubst`, which gives
 the method's parameters, and their associated types, what the use gives
 the type's: `M.Item` left as it stands would look like a type that holds

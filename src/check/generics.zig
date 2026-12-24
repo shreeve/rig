@@ -923,7 +923,7 @@ pub fn checkMethodCall(ctx: *SemContext, home: *const SemContext, c: sema.Generi
         // hold a view at this instance, the view is one no loan tracks.
         if (c.owned_recv and c.result == .ty and sema.containsTypeVar(ctx, c.result.ty) and m.field.origins.result & m.field.origins.viewed != 0 and sema.mayHoldView(ctx, result.?))
             break :blk try a.print("and `{s}` gives a view of `{s}` or an argument, which the body holds as a `{s}`, whose views it does not track", .{ owner, c.recv, try sema.formatType(ctx, c.result.ty) });
-        if (m.field.owner_bounds.len > 0) break :blk try a.print("and `{s}` is declared under a bound on its type's parameters, which a call on a `{s}` with no bound does not state", .{ owner, pname });
+        if (m.field.own.bounds.len > 0) break :blk try a.print("and `{s}` is declared under a bound on its type's parameters, which a call on a `{s}` with no bound does not state", .{ owner, pname });
         if (sema.isGenericFn(ctx, m.fn_ty)) break :blk try a.print("and `{s}` takes compile-time parameters of its own, which a call on a `{s}` does not give", .{ owner, pname });
         const params = m.fn_ty.params[1..];
         if (params.len != args.len) break :blk try a.print("with {d} argument{s}, and `{s}` takes {d}", .{ args.len, if (args.len == 1) "" else "s", owner, params.len });
@@ -1341,8 +1341,8 @@ pub fn checkLookAlikes(ctx: *SemContext, sym: sema.Symbol) Error!void {
                 if (f.is_variant) break true;
             } else false;
             const names = ApiCheck.tparamNames(ctx, sym);
-            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.owner_bounds.len > 0) try headerParams(ctx, sym, m.owner_bounds) else names});
-            const bounded: [2][]const u8 = if (m.owner_bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
+            const params: []const u8 = if (sym.kind != .generic_type) "" else try a.print("[{s}]", .{if (m.own.bounds.len > 0) try headerParams(ctx, sym, m.own.bounds) else names});
+            const bounded: [2][]const u8 = if (m.own.bounds.len > 0) .{ ", with the method's bounds", try a.print(", and declare it as `{s}[{s}].{s}`", .{ sym.name, names, m.name }) } else .{ "", "" };
             const uses: []const u8 = switch (api) {
                 .Eq => "`==`",
                 .Hash => "hashing",
@@ -1381,7 +1381,7 @@ fn headerParams(ctx: *SemContext, sym: sema.Symbol, bounds: []const sema.OwnerBo
 /// bounds of its own; empty for no function, null when it is that method.
 pub fn apiMethodMismatch(ctx: *SemContext, api: sema.Api, m: Field) Error!?[]const u8 {
     if (try signatureMismatch(ctx, api, m)) |why| return why;
-    return if (m.owner_bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
+    return if (m.own.bounds.len > 0) "is declared under a bound on its type's parameters, which the header does not state" else null;
 }
 
 /// How method `m`'s signature differs from the one `api` fixes for it, as

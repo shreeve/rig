@@ -665,7 +665,7 @@ const FunState = struct {
     /// A closure's environment parameter, when no capture is used.
     unused_env: []const u8 = "",
     /// The parameters of its own that a method under bounds has
-    /// (`Field.own_params`), whose tables and answers, taken after self, are
+    /// (`Field.own`), whose tables and answers, taken after self, are
     /// checked and read by type at the top of its body.
     own_params: []const SymbolId = &.{},
     /// The captures a closure called exactly once takes from its
@@ -1876,12 +1876,12 @@ pub const Emitter = struct {
     }
 
     /// The parameters of its own that the method named at `name_node` has,
-    /// declared under bounds on its type's (`Field.owner_bounds`).
+    /// declared under bounds on its type's (`Field.own`).
     fn ownParams(self: *Emitter, name_node: Sexp) []const SymbolId {
         const nom = self.nominal orelse return &.{};
         if (name_node != .src or nom.sym == facts.symbol_invalid) return &.{};
         for (self.facts.symbols.items[nom.sym].fields orelse return &.{}) |f| {
-            if (f.is_method and f.decl_pos == name_node.src.pos) return f.own_params;
+            if (f.is_method and f.decl_pos == name_node.src.pos) return f.own.params;
         }
         return &.{};
     }

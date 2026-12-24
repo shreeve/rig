@@ -1632,7 +1632,7 @@ pub const Checker = struct {
         const fields = self.ctx.symbols.items[sym_id].fields orelse &.{};
         if (node.isKind(.errors)) try self.checkErrorFields(sym_id, fields);
         if (self.ctx.symbols.items[sym_id].flags.exact) try self.checkExact(node, sym_id);
-        for (fields) |f| if (f.own_params.len > 0) try ExprCheck.checkOwnerBounds(self, sym_id, node, f.decl_pos, f.owner_bounds);
+        for (fields) |f| if (f.own.params.len > 0) try ExprCheck.checkOwnerBounds(self, sym_id, node, f.decl_pos, f.own.bounds);
         for (ir.rest(node, .members)) |m| {
             const h = m.kind() orelse continue;
             switch (h) {
@@ -1644,7 +1644,7 @@ pub const Checker = struct {
                         try self.checkFunction(m, self.t().invalid_id);
                         continue;
                     };
-                    if (f.own_params.len == 0) {
+                    if (f.own.params.len == 0) {
                         try self.checkFunction(m, f.ty);
                         continue;
                     }

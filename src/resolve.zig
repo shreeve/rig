@@ -1260,7 +1260,9 @@ const SymbolResolver = struct {
             try self.ctx.stated.put(self.ctx.allocator, id, head);
             try self.noteAssocBounds(ir.get(type_node, .bounds), leaf, id);
         }
-        try self.ctx.owner_methods.put(self.ctx.allocator, name.src.pos, .{ .bounds = out.items, .params = own });
+        const made = try a.create(sema.OwnerMethod);
+        made.* = .{ .bounds = out.items, .params = own };
+        try self.ctx.owner_methods.put(self.ctx.allocator, name.src.pos, made);
     }
 
     /// Report a method of the body of generic type `type_node` that writes
@@ -4561,8 +4563,7 @@ pub const TypeResolver = struct {
             .decl_pos = mpos,
             .is_method = true,
             .is_constant = is_constant,
-            .owner_bounds = if (own) |o| o.bounds else &.{},
-            .own_params = if (own) |o| o.params else &.{},
+            .own = own orelse &.{},
             .is_pub = is_pub,
             .outside = (node.isKind(.fun) or node.isKind(.sub)) and ir.get(node, .outside) != .nil,
             .inline_marked = marked,

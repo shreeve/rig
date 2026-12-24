@@ -1357,12 +1357,12 @@ pub const Field = struct {
     is_default: bool = false,
     /// A method declared under bounds on its type's parameters (`fun
     /// Wrap[T: Print].show(?@)`): what each adds, which a call's type
-    /// arguments must provide.
-    owner_bounds: []const OwnerBound = &.{},
-    /// Such a method's own parameters, which stand for its type's in its
-    /// body (`OwnerMethod`) and in `ty`, its signature: what a use gives
-    /// the type's, it gives them (`methodSubst`).
-    own_params: []const SymbolId = &.{},
+    /// arguments must provide; and the method's own parameters, which
+    /// stand for its type's in its body and in `ty`, its signature: what a
+    /// use gives the type's, it gives them (`methodSubst`). Both empty for
+    /// any other. Behind a pointer, as few methods have one and a field is
+    /// often copied.
+    own: *const OwnerMethod = &.{},
 };
 
 /// A bound a method adds to one of its type's parameters (`fun Wrap[T:
@@ -1382,7 +1382,7 @@ pub const OwnerBound = struct {
 /// is checked over them, `@` a `Bag[T]` at them, as an addition's is
 /// over the addition's, so its bounds say nothing of the type or of any
 /// other method.
-pub const OwnerMethod = struct { bounds: []const OwnerBound, params: []const SymbolId };
+pub const OwnerMethod = struct { bounds: []const OwnerBound = &.{}, params: []const SymbolId = &.{} };
 
 /// The witnesses a call passes a method under bounds (`OwnerBound`), one
 /// for each API of a program's own that its parameters reach and its type's
@@ -5762,7 +5762,7 @@ pub const SemContext = struct {
     type_witnesses: FastMap(TypeId, []const ArgWitness) = .empty,
     /// Where the name of each method declared under bounds on its type's
     /// parameters is -> those bounds and its own parameters.
-    owner_methods: FastMap(u32, OwnerMethod) = .empty,
+    owner_methods: FastMap(u32, *const OwnerMethod) = .empty,
     /// Each such parameter -> its type's, which it stands for.
     stands_for: FastMap(SymbolId, SymbolId) = .empty,
     /// Where the name is of each method of a generic type's body that was
@@ -10183,11 +10183,11 @@ fn checkSelfNesting(ctx: *SemContext) std.mem.Allocator.Error!void {
         for (sym.fields orelse &.{}) |f| {
             if (!f.is_method) continue;
             // One under bounds is expanded over its own parameters.
-            const at_own = f.own_params.len > 0;
-            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own_params) else outer, f.ty, f.decl_pos)) |item| {
+            const at_own = f.own.params.len > 0;
+            if (try selfSeed(ctx, f.name, if (at_own) try ctx.refs(f.own.params) else outer, f.ty, f.decl_pos)) |item| {
                 try work.append(ctx.allocator, item);
             } else if (type_item) |of_type| {
-                const subst = if (at_own) try standIns(ctx, f.own_params, f.own_params) else of_type;
+                const subst = if (at_own) try standIns(ctx, f.own.params, f.own.params) else of_type;
                 // A method of the type at its own parameters, by its body:
                 // what it spells, and the methods it reaches.
                 const fun: FnRef = .{ .module = ctx.module_id, .pos = f.decl_pos };
@@ -12345,7 +12345,7 @@ pub fn instanceHeapStacked(ctx: *SemContext, inst: TypeId) std.mem.Allocator.Err
     if (sym.type_params == null) return null;
     const subst: TypeSubst = .{ .params = paramRefs(ctx, pn.sym), .args = pn.args };
     for (sym.fields orelse &.{}) |f| {
-        if (!try meetsBounds(ctx, f.owner_bounds, pn.args)) continue;
+        if (!try meetsBounds(ctx, f.own.bounds, pn.args)) continue;
         const at = try methodSubst(ctx, f, if (ctx.owns(pn.sym)) null else pn.sym.module_id, subst);
         if (f.ty != type_invalid) if (findHeapStacked(ctx, try substituteType(ctx, f.ty, at))) |found| return found;
         for (f.payload orelse &.{}) |pf| {
@@ -13809,7 +13809,7 @@ pub fn iterItem(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!IterShape 
         .value => "takes `<@`",
         else => "takes no self",
     } };
-    if (next.field.owner_bounds.len > 0) return .{ .malformed = "is declared under a bound on its type's parameters, which the loop does not state" };
+    if (next.field.own.bounds.len > 0) return .{ .malformed = "is declared under a bound on its type's parameters, which the loop does not state" };
     if (next.fn_ty.params.len != 1) return .{ .malformed = "takes more than `@`" };
     if (next.fn_ty.ct_params.len > 0) return .{ .malformed = "takes compile-time parameters" };
     return switch (ctx.types.get(next.fn_ty.returns)) {
@@ -19347,10 +19347,10 @@ pub fn selfSubst(ctx: *SemContext, gref: SymbolRef) std.mem.Allocator.Error!Type
 /// one), binds: its type's arguments `recv`, for its own parameters where
 /// it is under bounds (`OwnerMethod`).
 pub fn methodSubst(ctx: *SemContext, f: Field, module: ?u32, recv: TypeSubst) std.mem.Allocator.Error!TypeSubst {
-    if (f.own_params.len == 0 or f.own_params.len != recv.args.len) return recv;
+    if (f.own.params.len == 0 or f.own.params.len != recv.args.len) return recv;
     const home: *const SemContext = if (module) |m| moduleAt(ctx, m) orelse return recv else ctx;
-    const params = try ctx.arena.allocator().alloc(SymbolRef, f.own_params.len);
-    for (f.own_params, params) |p, *out| out.* = home.ref(p);
+    const params = try ctx.arena.allocator().alloc(SymbolRef, f.own.params.len);
+    for (f.own.params, params) |p, *out| out.* = home.ref(p);
     return .{ .params = params, .args = recv.args };
 }
 

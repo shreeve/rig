@@ -1571,7 +1571,7 @@ pub fn isEmbedCall(self: *Checker, bytes: Sexp) bool {
 /// bound meets none: each instance would decide, and a call on one
 /// reaches no method under a bound. False after a diagnostic.
 pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u32, args: []const TypeId, pos: u32, self_arg: bool) Error!bool {
-    if (m.owner_bounds.len == 0) return true;
+    if (m.own.bounds.len == 0) return true;
     const a = self.ctx.arena.allocator();
     const home: *const SemContext = if (module) |id| sema.moduleAt(self.ctx, id) orelse self.ctx else self.ctx;
     const home_sym = owner;
@@ -1623,10 +1623,10 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         } else try self.err(pos, "`{s}` needs `{s}: {s}`, and `{s}` {s}{s}", .{ inst, pname, @tagName(api), shown, sema.cannotDo(api), try sema.lackDetail(self.ctx, a, arg, api, lack) });
         return false;
     }
-    const ws = (try sema.argWitnesses(self.ctx, home, m.own_params, args)) orelse return false;
+    const ws = (try sema.argWitnesses(self.ctx, home, m.own.params, args)) orelse return false;
     if (self.expect.current_call) |call| {
-        const params = try a.alloc(sema.SymbolRef, m.own_params.len);
-        for (m.own_params, params) |p, *out| out.* = home.ref(p);
+        const params = try a.alloc(sema.SymbolRef, m.own.params.len);
+        for (m.own.params, params) |p, *out| out.* = home.ref(p);
         try self.ctx.record(.owner_witnesses, call, .{ .params = params, .args = args, .witnesses = ws, .self_arg = self_arg });
     }
     return true;
@@ -1636,12 +1636,12 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
 /// declares, and each its body was reported for not stating, with which
 /// the check goes on as though written (`sema.reportStatedBound`).
 fn goneOnBounds(self: *Checker, m: Field, module: ?u32) Error![]const sema.OwnerBound {
-    if (module != null) return m.owner_bounds;
+    if (module != null) return m.own.bounds;
     const a = self.ctx.arena.allocator();
     var out: std.ArrayList(sema.OwnerBound) = .empty;
-    for (m.own_params, 0..) |p, i| {
+    for (m.own.params, 0..) |p, i| {
         if (!self.ctx.stated_errors.contains(p)) continue;
-        if (out.items.len == 0) try out.appendSlice(a, m.owner_bounds);
+        if (out.items.len == 0) try out.appendSlice(a, m.own.bounds);
         const apis = self.ctx.symbols.items[p].apis;
         for (out.items) |*b| {
             if (b.param == i) {
@@ -1650,7 +1650,7 @@ fn goneOnBounds(self: *Checker, m: Field, module: ?u32) Error![]const sema.Owner
             }
         } else try out.append(a, .{ .param = @intCast(i), .apis = apis });
     }
-    return if (out.items.len > 0) out.items else m.owner_bounds;
+    return if (out.items.len > 0) out.items else m.own.bounds;
 }
 
 /// The one diagnostic of a form that writes copies of a value it
