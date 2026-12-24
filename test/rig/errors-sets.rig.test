@@ -1268,3 +1268,122 @@ test "the form the hint names, its field given, checks and fails", "file.Error.d
   _ = open_it() catch |e|
     print(e)
     0
+
+test "a returned error is the failure where the result could hold it", '''
+  failed Bad.no
+  failed Bad.at(k: 2)
+  failed Two.a
+  failed Bad.no
+  failed Two.a
+  gave Bad.no
+  gave Two.a
+  gave none
+  gave Bad.at(k: 9)
+  gave Two.a
+'''
+  # A `return` of an error value fails in a `(E?)!` too, whether its set
+  # carries fields or not. An `E?`, or a `T` that is one, is the result.
+  error Bad
+    no
+    at(k: Int)
+
+  error Two
+    a
+
+  fun num(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun member(k: Int) -> (Bad?)!
+    return Bad.no if k == 1
+    return Bad.at(k) if k == 2
+    e: Bad? = Bad.no
+    return e
+
+  fun plain(k: Int) -> (Two?)!
+    return Two.a if k == 1 else none
+
+  fun caught(k: Int) -> (error?)!
+    _ = num(k) catch |e| return e
+    none
+
+  fun named() -> (Two?)!
+    e = Two.a
+    return e
+
+  fun held() -> (Two?)!
+    e: Two? = Two.a
+    e
+
+  fun given[T](x: T) -> (T?)!
+    num(1)!
+    return <x
+
+  sub show[T: Print](x: T?)
+    if <x as v
+      print("gave", v)
+    else
+      print("gave none")
+
+  sub main()
+    show(member(1)!) catch |e| print("failed", e)
+    show(member(2)!) catch |e| print("failed", e)
+    show(plain(1)!) catch |e| print("failed", e)
+    show(caught(0)!) catch |e| print("failed", e)
+    show(named()!) catch |e| print("failed", e)
+    show(member(3)!) catch |e| print("failed", e)
+    show(held()!) catch |e| print("failed", e)
+    show(plain(0)!) catch |e| print("failed", e)
+    show(given(Bad.at(9))!) catch |e| print("failed", e)
+    show(given(Two.a)!) catch |e| print("failed", e)
+
+fail "an error as a last value where the result could hold it", "10:3: an error value meets `Bad?!` only as the operand of `return`: write `return Bad.no`; to give it as the result, hold it first, `x: Bad? = Bad.no`", "14:3: write `return e`", "17:3: write `return mk()`", "21:5: write `return Two.a`", "26:3: write `return Two.a`", "30:10: write `return Two.a`", "34:5: write `return Two.a`", "38:3: type mismatch: expected `Two?!`, got `?Two`", "41:10: `.a` is an error, which meets `Two?!` only as the failure, named with its set: write `return Two.a`", "44:3: `.no` is an error, which meets `Bad?!` only as the failure, named with its set: write `return Bad.no`", errors: 10
+  error Bad
+    no
+    at(k: Int)
+
+  error Two
+    a
+
+
+  fun member() -> (Bad?)!
+    Bad.no
+
+  fun named() -> (Bad?)!
+    e = Bad.at(1)
+    e
+
+  fun made() -> (Bad?)!
+    mk()
+
+  fun branch(k: Int) -> (Two?)!
+    if k == 1
+      Two.a
+    else
+      none
+
+  fun ternary(k: Int) -> (Two?)!
+    Two.a if k == 1 else none
+
+  fun arm(k: Int) -> (Two?)!
+    match k
+      0 => Two.a
+      _ => none
+
+  fun closed() -> fun() -> (Two?)!
+    || Two.a
+
+  fun viewed(e: ?Two) -> (Two?)!
+    return e
+
+  fun bare() -> (Two?)!
+    return .a
+
+  fun bare_last() -> (Bad?)!
+    .no
+
+  fun mk() -> Bad
+    Bad.no
+
+  sub main()
+    print("not run")

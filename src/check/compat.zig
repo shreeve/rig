@@ -147,6 +147,9 @@ pub fn meets(ctx: *const SemContext, actual: TypeId, expected: TypeId) bool {
         .fallible => |inner| {
             // A `T!A` meets a `T!L` whose set holds `A`'s.
             if (a == .fallible) return a.fallible.ok == inner.ok and sema.errorSubset(ctx, a.fallible.set, inner.set);
+            // Also where the result could hold it: a `(E?)!` takes an `E`
+            // as its failure (SPEC "Failing").
+            if (sema.isErrorValue(ctx, actual)) return false;
             return meets(ctx, actual, inner.ok);
         },
         // `error` holds an error of any set, a set parameter's included.

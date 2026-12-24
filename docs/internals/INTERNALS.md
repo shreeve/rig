@@ -4318,9 +4318,17 @@ internal error. A `defer` body
 is re-checked against the state at every exit of its scope, where what
 it reads may not view a var declared after the `defer` (dropped
 before it runs).
-An `errdefer` body is re-checked only at the exits that fail: a `!`,
-and a `return` whose operand is, or may be, an error (an error value
-meets a `T!` nowhere else). Where the path ends at the
+An `errdefer` body is re-checked only at the exits that fail, which
+one question answers for the walk, liveness, and emit
+(`SemContext.exitFails`): a `!` does; `e?`, a jump, and the end of a
+scope do not; and a `return` does where the branch of its operand it
+gives is an error value. The type checker records each such branch
+(`failing_leaves`), by which emit makes the failure: an error value
+meets a `T!` nowhere else, also where the result could hold it,
+`(E?)!`. A `return` that may do either is checked each way from the
+same state, with the `errdefer`s and without, and what holds after is
+what holds on both (`exits.runEachWay`); liveness gives it a path each
+way (`live.Builder.leaveAll`). Where the path ends at the
 exit (a scope's end, a jump, `return`), the bodies run on it and their
 effects stay, so a view one stores is checked where it outlives what
 it views. Where the path goes on (`e!`, `e?`), they run only on the

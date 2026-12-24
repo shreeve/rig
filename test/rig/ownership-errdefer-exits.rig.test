@@ -1,0 +1,1694 @@
+# ownership: which ways out of a function fail, and so run its
+# `errdefer`s: a `!`, and a `return` of an error value. A `return` that
+# may do either is checked both ways.
+
+fail "an errdefer on the ways out that do not run it", "102:9: cannot reassign `a` while a read view of it is still in use", "112:9: cannot reassign `a` while a read view of it is still in use", "124:9: cannot reassign `a` while a read view of it is still in use", "134:9: cannot reassign `a` while a read view of it is still in use", "144:9: cannot reassign `a` while a read view of it is still in use", "155:9: cannot reassign `a` while a read view of it is still in use", "166:9: cannot reassign `a` while a read view of it is still in use", "176:9: cannot reassign `a` while a read view of it is still in use", "187:9: cannot reassign `a` while a read view of it is still in use", "198:9: cannot reassign `a` while a read view of it is still in use", "210:9: cannot reassign `a` while a read view of it is still in use", "223:9: cannot reassign `a` while a read view of it is still in use", "234:11: cannot reassign `a` while a read view of it is still in use", "246:11: cannot reassign `a` while a read view of it is still in use", "258:11: cannot reassign `a` while a read view of it is still in use", "272:11: cannot reassign `a` while a read view of it is still in use", "282:9: cannot reassign `a` while a read view of it is still in use", "292:9: cannot reassign `a` while a read view of it is still in use", "302:9: cannot reassign `a` while a read view of it is still in use", "310:22: use of `a` after move", "317:22: use of `a` after move", "326:22: use of `a` after move", "333:22: use of `a` after move", "342:24: use of `a` after move", "350:22: use of `a` after move", "364:4: cannot drop `a` while a read view of it is still in use", "375:4: cannot drop `a` while a read view of it is still in use", "386:4: cannot drop `a` while a read view of it is still in use", "397:4: cannot drop `a` while a read view of it is still in use", "408:4: cannot drop `a` while a read view of it is still in use", "420:4: cannot drop `a` while a read view of it is still in use", "431:4: cannot drop `a` while a read view of it is still in use", "443:4: cannot drop `a` while a read view of it is still in use", "455:4: cannot drop `a` while a read view of it is still in use", "469:4: cannot drop `a` while a read view of it is still in use", "482:4: cannot drop `a` while a read view of it is still in use", "494:4: cannot drop `a` while a read view of it is still in use", "506:4: cannot drop `a` while a read view of it is still in use", "517:4: cannot drop `a` while a read view of it is still in use", "528:4: cannot drop `a` while a read view of it is still in use", "540:4: cannot drop `a` while a read view of it is still in use", "551:4: cannot drop `a` while a read view of it is still in use", "563:6: cannot drop `a` while a read view of it is still in use", "576:6: cannot drop `a` while a read view of it is still in use", "588:4: cannot drop `a` while a read view of it is still in use", "602:6: cannot drop `a` while a read view of it is still in use", "613:4: cannot drop `a` while a read view of it is still in use", "622:9: cannot reassign `a` while a read view of it is still in use", "631:9: cannot reassign `a` while a read view of it is still in use", "640:9: cannot reassign `a` while a read view of it is still in use", "650:9: cannot reassign `a` while a read view of it is still in use", "660:9: cannot reassign `a` while a read view of it is still in use", "670:9: cannot reassign `a` while a read view of it is still in use", "679:9: cannot reassign `a` while a read view of it is still in use", "688:9: cannot reassign `a` while a read view of it is still in use", "697:9: cannot reassign `a` while a read view of it is still in use", "707:9: cannot reassign `a` while a read view of it is still in use", "717:9: cannot reassign `a` while a read view of it is still in use", "726:9: cannot reassign `a` while a read view of it is still in use", "736:9: cannot reassign `a` while a read view of it is still in use", "746:11: cannot reassign `a` while a read view of it is still in use", "756:9: cannot reassign `a` while a read view of it is still in use", "770:12: cannot move `a` while a read view of it is still in use", errors: 63
+  # Each function points a view or an owner elsewhere in an `errdefer`,
+  # which runs only where the function fails: on its other ways out, or,
+  # in `f_`, on the failing ones, deferred code reads what is gone.
+  # oracle: p_ternary reject C4
+  # oracle: p_match reject C4
+  # oracle: p_nested reject C4
+  # oracle: p_opt_ternary reject C4
+  # oracle: p_opt_held reject C4
+  # oracle: p_opt_any_caught reject C4
+  # oracle: p_results reject C4
+  # oracle: p_results_guard reject C4
+  # oracle: p_guards reject C4
+  # oracle: p_match_returns reject C4
+  # oracle: p_if_last reject C4
+  # oracle: p_none_ternary reject C4
+  # oracle: p_block_return reject C4
+  # oracle: p_block_break reject C4
+  # oracle: p_ternary_closure reject C4
+  # oracle: OPTernaryMethod.m reject C4
+  # oracle: p_ternary_generic reject C4
+  # oracle: p_gen_opt reject C4
+  # oracle: p_gen_error reject C4
+  # oracle: o_ternary reject C1
+  # oracle: o_match reject C1
+  # oracle: o_opt_ternary reject C1
+  # oracle: o_opt_any_caught reject C1
+  # oracle: o_ternary_closure reject C1
+  # oracle: o_gen_error reject C1
+  # oracle: l_value reject C4
+  # oracle: l_call reject C4
+  # oracle: l_return_bang reject C4
+  # oracle: l_catch_value reject C4
+  # oracle: l_catch_return_value reject C4
+  # oracle: l_nullish_value reject C4
+  # oracle: l_nullish_return reject C4
+  # oracle: l_guards reject C4
+  # oracle: l_if_blocks reject C4
+  # oracle: l_match_returns reject C4
+  # oracle: l_loop_value reject C4
+  # oracle: l_none reject C4
+  # oracle: l_return_none_of reject C4
+  # oracle: l_list reject C4
+  # oracle: l_sub_return reject C4
+  # oracle: l_sub_guard reject C4
+  # oracle: l_and_bang reject C4
+  # oracle: l_block_return reject C4
+  # oracle: l_value_closure reject C4
+  # oracle: l_gen_T reject C4
+  # oracle: OLValueMethod.m reject C4
+  # oracle: l_opt_held reject C4
+  # oracle: f_error reject C4
+  # oracle: f_ternary reject C4
+  # oracle: f_bang reject C4
+  # oracle: f_catch_return reject C4
+  # oracle: f_nullish_return_error reject C4
+  # oracle: f_opt_error reject C4
+  # oracle: f_opt_fields reject C4
+  # oracle: f_opt_any reject C4
+  # oracle: f_opt_any_caught reject C4
+  # oracle: f_opt_name reject C4
+  # oracle: f_opt_ternary reject C4
+  # oracle: f_results_guard reject C4
+  # oracle: f_sub_error reject C4
+  # oracle: f_block_bang reject C4
+  # oracle: f_gen_error reject C4
+  # oracle: h_none reject C4
+
+  error Bad
+    no
+    at(k: Int)
+
+  error Two
+    a
+
+  error Uni = Bad | Two
+
+  fun fresh(n: Int) -> List[Int]
+    xs: List[Int] = List()
+    for _ in 0..3
+      !xs.push(n)
+    xs
+
+  fun chk(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun eat(xs: List[Int]) -> Int
+    xs.len
+
+  fun sure(k: Int) -> Int
+    k + 1
+
+  fun opt(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun p_ternary(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return k if k == 1 else Bad.no
+
+  fun p_match(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return match k
+      0 => Bad.no
+      _ => 5
+
+  fun p_nested(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return 1 if k == 1 else (2 if k == 2 else Bad.no)
+
+  fun p_opt_ternary(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Two.a if k == 1 else none
+
+  fun p_opt_held(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    o: Bad? = Bad.at(k)
+    return o
+
+  fun p_opt_any_caught(k: Int) -> (error?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    _ = chk(k) catch |e| return <e
+    none
+
+  fun p_results(k: Int) -> (Int, Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return 1, k
+
+  fun p_results_guard(k: Int) -> (Int, Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no if k == 0
+    return 1, 2
+
+  fun p_guards(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no if k == 0
+    return 3
+
+  fun p_match_returns(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    match k
+      0 => return Bad.no
+      _ => return 5
+
+  fun p_if_last(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    if k == 0
+      2
+    else
+      3
+
+  fun p_none_ternary(k: Int) -> (Int?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return none if k == 0 else 1
+
+  fun p_block_return(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      return 2
+    1
+
+  fun p_block_break(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      break
+    1
+
+  fun p_ternary_closure(k: Int) -> Int!
+    g: fun(Int) -> Int! = |j|
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      return j if j == 1 else Bad.no
+    g(k)!
+
+  obj OPTernaryMethod
+    n: Int
+
+    fun m(?@, k: Int) -> Int!
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      return k if k == 1 else Bad.no
+
+  fun p_ternary_generic[T](x: T, k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return k if k == 1 else Bad.no
+
+  fun p_gen_opt[T](x: T, k: Int) -> (T?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return <x
+
+  fun p_gen_error[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no if k == 0
+    <x
+
+  fun o_ternary(k: Int) -> Int!
+    a = fresh(1)
+    defer print("  a", a[0])
+    errdefer a = fresh(2)
+    print("  taken", eat(<a))
+    return k if k == 1 else Bad.no
+
+  fun o_match(k: Int) -> Int!
+    a = fresh(1)
+    defer print("  a", a[0])
+    errdefer a = fresh(2)
+    print("  taken", eat(<a))
+    return match k
+      0 => Bad.no
+      _ => 5
+
+  fun o_opt_ternary(k: Int) -> (Two?)!
+    a = fresh(1)
+    defer print("  a", a[0])
+    errdefer a = fresh(2)
+    print("  taken", eat(<a))
+    return Two.a if k == 1 else none
+
+  fun o_opt_any_caught(k: Int) -> (error?)!
+    a = fresh(1)
+    defer print("  a", a[0])
+    errdefer a = fresh(2)
+    print("  taken", eat(<a))
+    _ = chk(k) catch |e| return <e
+    none
+
+  fun o_ternary_closure(k: Int) -> Int!
+    g: fun(Int) -> Int! = |j|
+      a = fresh(1)
+      defer print("  a", a[0])
+      errdefer a = fresh(2)
+      print("  taken", eat(<a))
+      return j if j == 1 else Bad.no
+    g(k)!
+
+  fun o_gen_error[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    defer print("  a", a[0])
+    errdefer a = fresh(2)
+    print("  taken", eat(<a))
+    return Bad.no if k == 0
+    <x
+
+  fun l_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return k
+
+  fun l_call(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return sure(k)
+
+  fun l_return_bang(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return chk(k)!
+
+  fun l_catch_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return chk(k) catch 9
+
+  fun l_catch_return_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    x = chk(k) catch return 7
+    x
+
+  fun l_nullish_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return opt(k) ?? 4
+
+  fun l_nullish_return(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    x = opt(k) ?? return 4
+    x
+
+  fun l_guards(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return Bad.no if k == 0
+    return 3
+
+  fun l_if_blocks(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    if k == 0
+      return Bad.no
+    else
+      return 3
+
+  fun l_match_returns(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    match k
+      0 => return Bad.no
+      _ => return 5
+
+  fun l_loop_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return loop
+      break 3
+
+  fun l_none(k: Int) -> (Int?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    x = opt(k)?
+    x + 1
+
+  fun l_return_none_of(k: Int) -> (Int?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return opt(k)?
+
+  fun l_list(k: Int) -> List[Int]!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return fresh(k)
+
+  sub l_sub_return(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return if k == 1
+    print("body")
+
+  sub l_sub_guard(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return Bad.no if k == 0
+
+  fun l_and_bang(k: Int) -> Bool!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return k > 0 and chk(k)! > 0
+
+  fun l_block_return(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      v = ?a[..]
+      print("  first", v[0])
+      errdefer v = ?b[..]
+      <a
+      return 2
+    1
+
+  fun l_value_closure(k: Int) -> Int!
+    g: fun(Int) -> Int! = |j|
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      v = ?a[..]
+      print("  first", v[0])
+      errdefer v = ?b[..]
+      <a
+      return j
+    g(k)!
+
+  fun l_gen_T[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return <x
+
+  obj OLValueMethod
+    n: Int
+
+    fun m(?@, k: Int) -> Int!
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      v = ?a[..]
+      print("  first", v[0])
+      errdefer v = ?b[..]
+      <a
+      return k
+
+  fun l_opt_held(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    o: Bad? = Bad.at(k)
+    return o
+
+  fun f_error(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no
+
+  fun f_ternary(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return k if k == 1 else Bad.no
+
+  fun f_bang(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    y = chk(k)!
+    y
+
+  fun f_catch_return(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    x = chk(k) catch |e| return <e
+    x
+
+  fun f_nullish_return_error(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    x = opt(k) ?? return Bad.no
+    x
+
+  fun f_opt_error(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Two.a
+
+  fun f_opt_fields(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no
+
+  fun f_opt_any(k: Int) -> (error?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no
+
+  fun f_opt_any_caught(k: Int) -> (error?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    _ = chk(k) catch |e| return <e
+    none
+
+  fun f_opt_name(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    e = Two.a
+    return e
+
+  fun f_opt_ternary(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Two.a if k == 1 else none
+
+  fun f_results_guard(k: Int) -> (Int, Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no if k == 0
+    return 1, 2
+
+  sub f_sub_error(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no
+
+  fun f_block_bang(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      print(chk(k)!)
+    1
+
+  fun f_gen_error[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no if k == 0
+    <x
+
+  fun h_none(k: Int) -> (Int?)!
+    o = opt(k)
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    n = eat(<a) + o?
+    v = ?b[..]
+    n
+
+  sub main()
+    print("not run")
+
+test "an errdefer on the ways out that run it", release: true, '''
+    v 2
+  p_error Bad.no
+    v 2
+  p_error Bad.no
+    v 2
+  p_error_name Bad.at(k: 0)
+    v 2
+  p_error_name Bad.at(k: 1)
+    v 2
+  p_opt_other Two.a
+    v 2
+  p_opt_other Two.a
+    v 2
+  p_opt_error Two.a
+    v 2
+  p_opt_error Two.a
+    v 2
+  p_opt_fields Bad.no
+    v 2
+  p_opt_fields Bad.no
+    v 2
+  p_opt_any Bad.no
+    v 2
+  p_opt_any Bad.no
+    v 2
+  p_opt_name Two.a
+    v 2
+  p_opt_name Two.a
+    v 2
+  p_sub_error Bad.no
+    v 2
+  p_sub_error Bad.no
+    v 2
+  p_block_return_error Bad.no
+    v 2
+  p_block_return_error Bad.no
+    v 2
+  p_error_closure Bad.no
+    v 2
+  p_error_closure Bad.no
+    first 1
+    v 2
+  l_error Bad.no
+    first 1
+    v 2
+  l_error Bad.no
+    first 1
+    v 2
+  l_opt_fields Bad.no
+    first 1
+    v 2
+  l_opt_fields Bad.no
+    first 1
+    v 2
+  l_sub_error Bad.no
+    first 1
+    v 2
+  l_sub_error Bad.no
+    first 1
+    v 2
+  l_block_return_error Bad.no
+    first 1
+    v 2
+  l_block_return_error Bad.no
+    v 2
+  f_value 0
+    v 2
+  f_value 1
+    v 2
+  f_call 1
+    v 2
+  f_call 2
+    v 2
+  f_last 0
+    v 2
+  f_last 1
+    v 2
+  f_catch_value 9
+    v 2
+  f_catch_value 1
+    v 2
+  f_nullish_value 4
+    v 2
+  f_nullish_value 1
+    v 2
+  f_none none
+    v 2
+  f_none 2
+    v 2
+  f_return_none_of none
+    v 2
+  f_return_none_of 1
+    v 2
+  f_results 1 0
+    v 2
+  f_results 1 1
+    v 2
+  f_results_error Bad.no 1
+    v 2
+  f_results_error Bad.no 1
+    v 2
+  f_opt_none none
+    v 2
+  f_opt_none none
+    v 2
+  f_opt_held Bad.at(k: 0)
+    v 2
+  f_opt_held Bad.at(k: 1)
+    v 2
+  f_opt_held_last Two.a
+    v 2
+  f_opt_held_last Two.a
+  body
+    v 2
+  body
+    v 2
+    v 2
+  f_block_end 1
+    v 2
+  f_block_end 1
+    v 2
+  f_block_break 1
+    v 2
+  f_block_break 1
+    v 2
+  f_block_continue 1
+    v 2
+  f_block_continue 1
+    v 2
+    loop Bad.at(k: 0)
+  f_break_error 1
+    v 2
+    loop Bad.at(k: 1)
+  f_break_error 1
+    v 2
+  f_block_return 2
+    v 2
+  f_block_return 2
+    v 2
+  f_value_closure 0
+    v 2
+  f_value_closure 1
+    v 2
+  f_gen_T 4
+    v 2
+  f_gen_T 4
+    v 2
+  f_gen_T_last 4
+    v 2
+  f_gen_T_last 4
+    v 2
+  f_gen_opt 4
+    v 2
+  f_gen_opt 4
+    v 2
+  f_gen_opt_last 4
+    v 2
+  f_gen_opt_last 4
+'''
+  # Where the way out always fails, or never does, the deferred code
+  # reads what the other way would have lost.
+
+  error Bad
+    no
+    at(k: Int)
+
+  error Two
+    a
+
+  error Uni = Bad | Two
+
+  fun fresh(n: Int) -> List[Int]
+    xs: List[Int] = List()
+    for _ in 0..3
+      !xs.push(n)
+    xs
+
+  fun chk(k: Int) -> Int!
+    return Bad.no if k == 0
+    k
+
+  fun eat(xs: List[Int]) -> Int
+    xs.len
+
+  fun sure(k: Int) -> Int
+    k + 1
+
+  fun opt(k: Int) -> Int?
+    return none if k == 0
+    k
+
+  fun p_error(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no
+
+  fun p_error_name(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    e = Bad.at(k)
+    return e
+
+  fun p_opt_other(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Two.a
+
+  fun p_opt_error(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Two.a
+
+  fun p_opt_fields(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no
+
+  fun p_opt_any(k: Int) -> (error?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no
+
+  fun p_opt_name(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    e = Two.a
+    return e
+
+  sub p_sub_error(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    v = ?a[..]
+    errdefer v = ?b[..]
+    return Bad.no
+
+  fun p_block_return_error(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      return Bad.no
+    1
+
+  fun p_error_closure(k: Int) -> Int!
+    g: fun(Int) -> Int! = |j|
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      v = ?a[..]
+      errdefer v = ?b[..]
+      return Bad.no
+    g(k)!
+
+  fun l_error(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return Bad.no
+
+  fun l_opt_fields(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return Bad.no
+
+  sub l_sub_error(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    v = ?a[..]
+    print("  first", v[0])
+    errdefer v = ?b[..]
+    <a
+    return Bad.no
+
+  fun l_block_return_error(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      v = ?a[..]
+      print("  first", v[0])
+      errdefer v = ?b[..]
+      <a
+      return Bad.no
+    1
+
+  fun f_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return k
+
+  fun f_call(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return sure(k)
+
+  fun f_last(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    k
+
+  fun f_catch_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return chk(k) catch 9
+
+  fun f_nullish_value(k: Int) -> Int!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return opt(k) ?? 4
+
+  fun f_none(k: Int) -> (Int?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    x = opt(k)?
+    x + 1
+
+  fun f_return_none_of(k: Int) -> (Int?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return opt(k)?
+
+  fun f_results(k: Int) -> (Int, Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return 1, k
+
+  fun f_results_error(k: Int) -> (Bad, Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return Bad.no, 1
+
+  fun f_opt_none(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return none
+
+  fun f_opt_held(k: Int) -> (Bad?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    o: Bad? = Bad.at(k)
+    return o
+
+  fun f_opt_held_last(k: Int) -> (Two?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    o: Two? = Two.a
+    o
+
+  sub f_sub_end(k: Int)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    print("body")
+
+  fun f_block_end(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+    1
+
+  fun f_block_break(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      break
+    1
+
+  fun f_block_continue(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      continue
+    1
+
+  fun f_break_error(k: Int) -> Int!
+    e = loop
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      break Bad.at(k)
+    print("  loop", e)
+    1
+
+  fun f_block_return(k: Int) -> Int!
+    for _ in 0..1
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      return 2
+    1
+
+  fun f_value_closure(k: Int) -> Int!
+    g: fun(Int) -> Int! = |j|
+      a = fresh(1)
+      b = fresh(2)
+      v = ?b[..]
+      defer print("  v", v[0])
+      defer a = fresh(3)
+      errdefer v = ?a[..]
+      return j
+    g(k)!
+
+  fun f_gen_T[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return <x
+
+  fun f_gen_T_last[T](x: T, k: Int) -> T!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    x
+
+  fun f_gen_opt[T](x: T, k: Int) -> (T?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    return <x
+
+  fun f_gen_opt_last[T](x: T, k: Int) -> (T?)!
+    a = fresh(1)
+    b = fresh(2)
+    v = ?b[..]
+    defer print("  v", v[0])
+    defer a = fresh(3)
+    errdefer v = ?a[..]
+    x
+
+  sub at_p_error_0()!
+    x = p_error(0)!
+    print("p_error", x)
+
+  sub at_p_error_1()!
+    x = p_error(1)!
+    print("p_error", x)
+
+  sub at_p_error_name_0()!
+    x = p_error_name(0)!
+    print("p_error_name", x)
+
+  sub at_p_error_name_1()!
+    x = p_error_name(1)!
+    print("p_error_name", x)
+
+  sub at_p_opt_other_0()!
+    x = p_opt_other(0)!
+    print("p_opt_other", x)
+
+  sub at_p_opt_other_1()!
+    x = p_opt_other(1)!
+    print("p_opt_other", x)
+
+  sub at_p_opt_error_0()!
+    x = p_opt_error(0)!
+    print("p_opt_error", x)
+
+  sub at_p_opt_error_1()!
+    x = p_opt_error(1)!
+    print("p_opt_error", x)
+
+  sub at_p_opt_fields_0()!
+    x = p_opt_fields(0)!
+    print("p_opt_fields", x)
+
+  sub at_p_opt_fields_1()!
+    x = p_opt_fields(1)!
+    print("p_opt_fields", x)
+
+  sub at_p_opt_any_0()!
+    x = p_opt_any(0)!
+    print("p_opt_any", x)
+
+  sub at_p_opt_any_1()!
+    x = p_opt_any(1)!
+    print("p_opt_any", x)
+
+  sub at_p_opt_name_0()!
+    x = p_opt_name(0)!
+    print("p_opt_name", x)
+
+  sub at_p_opt_name_1()!
+    x = p_opt_name(1)!
+    print("p_opt_name", x)
+
+  sub at_p_block_return_error_0()!
+    x = p_block_return_error(0)!
+    print("p_block_return_error", x)
+
+  sub at_p_block_return_error_1()!
+    x = p_block_return_error(1)!
+    print("p_block_return_error", x)
+
+  sub at_p_error_closure_0()!
+    x = p_error_closure(0)!
+    print("p_error_closure", x)
+
+  sub at_p_error_closure_1()!
+    x = p_error_closure(1)!
+    print("p_error_closure", x)
+
+  sub at_l_error_0()!
+    x = l_error(0)!
+    print("l_error", x)
+
+  sub at_l_error_1()!
+    x = l_error(1)!
+    print("l_error", x)
+
+  sub at_l_opt_fields_0()!
+    x = l_opt_fields(0)!
+    print("l_opt_fields", x)
+
+  sub at_l_opt_fields_1()!
+    x = l_opt_fields(1)!
+    print("l_opt_fields", x)
+
+  sub at_l_block_return_error_0()!
+    x = l_block_return_error(0)!
+    print("l_block_return_error", x)
+
+  sub at_l_block_return_error_1()!
+    x = l_block_return_error(1)!
+    print("l_block_return_error", x)
+
+  sub at_f_value_0()!
+    x = f_value(0)!
+    print("f_value", x)
+
+  sub at_f_value_1()!
+    x = f_value(1)!
+    print("f_value", x)
+
+  sub at_f_call_0()!
+    x = f_call(0)!
+    print("f_call", x)
+
+  sub at_f_call_1()!
+    x = f_call(1)!
+    print("f_call", x)
+
+  sub at_f_last_0()!
+    x = f_last(0)!
+    print("f_last", x)
+
+  sub at_f_last_1()!
+    x = f_last(1)!
+    print("f_last", x)
+
+  sub at_f_catch_value_0()!
+    x = f_catch_value(0)!
+    print("f_catch_value", x)
+
+  sub at_f_catch_value_1()!
+    x = f_catch_value(1)!
+    print("f_catch_value", x)
+
+  sub at_f_nullish_value_0()!
+    x = f_nullish_value(0)!
+    print("f_nullish_value", x)
+
+  sub at_f_nullish_value_1()!
+    x = f_nullish_value(1)!
+    print("f_nullish_value", x)
+
+  sub at_f_none_0()!
+    x = f_none(0)!
+    print("f_none", x)
+
+  sub at_f_none_1()!
+    x = f_none(1)!
+    print("f_none", x)
+
+  sub at_f_return_none_of_0()!
+    x = f_return_none_of(0)!
+    print("f_return_none_of", x)
+
+  sub at_f_return_none_of_1()!
+    x = f_return_none_of(1)!
+    print("f_return_none_of", x)
+
+  sub at_f_results_0()!
+    x, y = f_results(0)!
+    print("f_results", x, y)
+
+  sub at_f_results_1()!
+    x, y = f_results(1)!
+    print("f_results", x, y)
+
+  sub at_f_results_error_0()!
+    x, y = f_results_error(0)!
+    print("f_results_error", x, y)
+
+  sub at_f_results_error_1()!
+    x, y = f_results_error(1)!
+    print("f_results_error", x, y)
+
+  sub at_f_opt_none_0()!
+    x = f_opt_none(0)!
+    print("f_opt_none", x)
+
+  sub at_f_opt_none_1()!
+    x = f_opt_none(1)!
+    print("f_opt_none", x)
+
+  sub at_f_opt_held_0()!
+    x = f_opt_held(0)!
+    print("f_opt_held", x)
+
+  sub at_f_opt_held_1()!
+    x = f_opt_held(1)!
+    print("f_opt_held", x)
+
+  sub at_f_opt_held_last_0()!
+    x = f_opt_held_last(0)!
+    print("f_opt_held_last", x)
+
+  sub at_f_opt_held_last_1()!
+    x = f_opt_held_last(1)!
+    print("f_opt_held_last", x)
+
+  sub at_f_block_end_0()!
+    x = f_block_end(0)!
+    print("f_block_end", x)
+
+  sub at_f_block_end_1()!
+    x = f_block_end(1)!
+    print("f_block_end", x)
+
+  sub at_f_block_break_0()!
+    x = f_block_break(0)!
+    print("f_block_break", x)
+
+  sub at_f_block_break_1()!
+    x = f_block_break(1)!
+    print("f_block_break", x)
+
+  sub at_f_block_continue_0()!
+    x = f_block_continue(0)!
+    print("f_block_continue", x)
+
+  sub at_f_block_continue_1()!
+    x = f_block_continue(1)!
+    print("f_block_continue", x)
+
+  sub at_f_break_error_0()!
+    x = f_break_error(0)!
+    print("f_break_error", x)
+
+  sub at_f_break_error_1()!
+    x = f_break_error(1)!
+    print("f_break_error", x)
+
+  sub at_f_block_return_0()!
+    x = f_block_return(0)!
+    print("f_block_return", x)
+
+  sub at_f_block_return_1()!
+    x = f_block_return(1)!
+    print("f_block_return", x)
+
+  sub at_f_value_closure_0()!
+    x = f_value_closure(0)!
+    print("f_value_closure", x)
+
+  sub at_f_value_closure_1()!
+    x = f_value_closure(1)!
+    print("f_value_closure", x)
+
+  sub at_f_gen_T_0()!
+    x = f_gen_T(4, 0)!
+    print("f_gen_T", x)
+
+  sub at_f_gen_T_1()!
+    x = f_gen_T(4, 1)!
+    print("f_gen_T", x)
+
+  sub at_f_gen_T_last_0()!
+    x = f_gen_T_last(4, 0)!
+    print("f_gen_T_last", x)
+
+  sub at_f_gen_T_last_1()!
+    x = f_gen_T_last(4, 1)!
+    print("f_gen_T_last", x)
+
+  sub at_f_gen_opt_0()!
+    x = f_gen_opt(4, 0)!
+    print("f_gen_opt", x)
+
+  sub at_f_gen_opt_1()!
+    x = f_gen_opt(4, 1)!
+    print("f_gen_opt", x)
+
+  sub at_f_gen_opt_last_0()!
+    x = f_gen_opt_last(4, 0)!
+    print("f_gen_opt_last", x)
+
+  sub at_f_gen_opt_last_1()!
+    x = f_gen_opt_last(4, 1)!
+    print("f_gen_opt_last", x)
+
+  sub main()
+    at_p_error_0() catch |e| print("p_error", e)
+    at_p_error_1() catch |e| print("p_error", e)
+    at_p_error_name_0() catch |e| print("p_error_name", e)
+    at_p_error_name_1() catch |e| print("p_error_name", e)
+    at_p_opt_other_0() catch |e| print("p_opt_other", e)
+    at_p_opt_other_1() catch |e| print("p_opt_other", e)
+    at_p_opt_error_0() catch |e| print("p_opt_error", e)
+    at_p_opt_error_1() catch |e| print("p_opt_error", e)
+    at_p_opt_fields_0() catch |e| print("p_opt_fields", e)
+    at_p_opt_fields_1() catch |e| print("p_opt_fields", e)
+    at_p_opt_any_0() catch |e| print("p_opt_any", e)
+    at_p_opt_any_1() catch |e| print("p_opt_any", e)
+    at_p_opt_name_0() catch |e| print("p_opt_name", e)
+    at_p_opt_name_1() catch |e| print("p_opt_name", e)
+    p_sub_error(0) catch |e| print("p_sub_error", e)
+    p_sub_error(1) catch |e| print("p_sub_error", e)
+    at_p_block_return_error_0() catch |e| print("p_block_return_error", e)
+    at_p_block_return_error_1() catch |e| print("p_block_return_error", e)
+    at_p_error_closure_0() catch |e| print("p_error_closure", e)
+    at_p_error_closure_1() catch |e| print("p_error_closure", e)
+    at_l_error_0() catch |e| print("l_error", e)
+    at_l_error_1() catch |e| print("l_error", e)
+    at_l_opt_fields_0() catch |e| print("l_opt_fields", e)
+    at_l_opt_fields_1() catch |e| print("l_opt_fields", e)
+    l_sub_error(0) catch |e| print("l_sub_error", e)
+    l_sub_error(1) catch |e| print("l_sub_error", e)
+    at_l_block_return_error_0() catch |e| print("l_block_return_error", e)
+    at_l_block_return_error_1() catch |e| print("l_block_return_error", e)
+    at_f_value_0() catch |e| print("f_value", e)
+    at_f_value_1() catch |e| print("f_value", e)
+    at_f_call_0() catch |e| print("f_call", e)
+    at_f_call_1() catch |e| print("f_call", e)
+    at_f_last_0() catch |e| print("f_last", e)
+    at_f_last_1() catch |e| print("f_last", e)
+    at_f_catch_value_0() catch |e| print("f_catch_value", e)
+    at_f_catch_value_1() catch |e| print("f_catch_value", e)
+    at_f_nullish_value_0() catch |e| print("f_nullish_value", e)
+    at_f_nullish_value_1() catch |e| print("f_nullish_value", e)
+    at_f_none_0() catch |e| print("f_none", e)
+    at_f_none_1() catch |e| print("f_none", e)
+    at_f_return_none_of_0() catch |e| print("f_return_none_of", e)
+    at_f_return_none_of_1() catch |e| print("f_return_none_of", e)
+    at_f_results_0() catch |e| print("f_results", e)
+    at_f_results_1() catch |e| print("f_results", e)
+    at_f_results_error_0() catch |e| print("f_results_error", e)
+    at_f_results_error_1() catch |e| print("f_results_error", e)
+    at_f_opt_none_0() catch |e| print("f_opt_none", e)
+    at_f_opt_none_1() catch |e| print("f_opt_none", e)
+    at_f_opt_held_0() catch |e| print("f_opt_held", e)
+    at_f_opt_held_1() catch |e| print("f_opt_held", e)
+    at_f_opt_held_last_0() catch |e| print("f_opt_held_last", e)
+    at_f_opt_held_last_1() catch |e| print("f_opt_held_last", e)
+    f_sub_end(0) catch |e| print("f_sub_end", e)
+    f_sub_end(1) catch |e| print("f_sub_end", e)
+    at_f_block_end_0() catch |e| print("f_block_end", e)
+    at_f_block_end_1() catch |e| print("f_block_end", e)
+    at_f_block_break_0() catch |e| print("f_block_break", e)
+    at_f_block_break_1() catch |e| print("f_block_break", e)
+    at_f_block_continue_0() catch |e| print("f_block_continue", e)
+    at_f_block_continue_1() catch |e| print("f_block_continue", e)
+    at_f_break_error_0() catch |e| print("f_break_error", e)
+    at_f_break_error_1() catch |e| print("f_break_error", e)
+    at_f_block_return_0() catch |e| print("f_block_return", e)
+    at_f_block_return_1() catch |e| print("f_block_return", e)
+    at_f_value_closure_0() catch |e| print("f_value_closure", e)
+    at_f_value_closure_1() catch |e| print("f_value_closure", e)
+    at_f_gen_T_0() catch |e| print("f_gen_T", e)
+    at_f_gen_T_1() catch |e| print("f_gen_T", e)
+    at_f_gen_T_last_0() catch |e| print("f_gen_T_last", e)
+    at_f_gen_T_last_1() catch |e| print("f_gen_T_last", e)
+    at_f_gen_opt_0() catch |e| print("f_gen_opt", e)
+    at_f_gen_opt_1() catch |e| print("f_gen_opt", e)
+    at_f_gen_opt_last_0() catch |e| print("f_gen_opt_last", e)
+    at_f_gen_opt_last_1() catch |e| print("f_gen_opt_last", e)
