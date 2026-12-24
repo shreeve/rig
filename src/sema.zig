@@ -4358,7 +4358,7 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             if (!needsPlainBit(home, assoc)) continue;
             const of = home.symbols.items[assoc].assoc_of.?;
             const ty = if (containsPoison(ctx, args[i])) null else (try assocType(ctx, args[i], of.api, of.name)) orelse blk: {
-                try assocNotEstablished(ctx, "plainArgs, of what an argument gives an associated type,", home.ref(assoc), args[i]);
+                try assocUndecided(ctx, "plainArgs, of what an argument gives an associated type,", home.ref(assoc), args[i]);
                 break :blk null;
             };
             // `.unknown` is a second net: `plainBitsAgree` rejects the instance.
@@ -8571,7 +8571,6 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     // The caller's slice is temporary; the emitter reads the imports later.
     ctx.imports = try ctx.arena.allocator().dupe(ImportEntry, opts.imports);
     ctx.foreign_semas = opts.modules;
-    ctx.program_types.asking = true;
     ctx.program_types.lost = null;
     // Each import was checked first, so its reach is known and no longer
     // than this one.
@@ -8623,7 +8622,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try indexAllMembers(&ctx);
     if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
-    try reportNotEstablished(&ctx);
+    try reportLost(&ctx);
     if (token_fixes > 0) try placeTokenFixes(&ctx, token_fixes);
     return ctx;
 }
@@ -8672,31 +8671,48 @@ fn checkBindingAccess(ctx: *SemContext) std.mem.Allocator.Error!void {
     }
 }
 
-/// A question about a type that had no answer (`notEstablished`).
-pub const Lost = struct { place: []const u8, ty: TypeId };
+/// A question about a type that had no answer (`notEstablished`,
+/// `undecided`).
+pub const Lost = struct {
+    place: []const u8,
+    ty: TypeId,
+    /// `undecided`: what argument `ty` gives this associated type, or what
+    /// `ty` holds where null. An error in every build.
+    of: ?union(enum) { assoc: SymbolRef, parts } = null,
+};
 
 /// `place` asks what `ty` is or holds and finds nothing that says, which no
 /// accepted program is known to do. Its caller answers the safe way, that
-/// `ty` holds something or does not do what is asked, never the quiet one.
-/// A self-checking build also stops: at the end of the module's check, if
-/// no error came that says why (`reportNotEstablished`), and at once after
-/// it.
+/// `ty` holds something or does not do what is asked: what is asked is
+/// then refused, or checked where it could have been left out. A
+/// self-checking build also reports the question (`reportLost`).
 fn notEstablished(ctx: *const SemContext, comptime place: []const u8, ty: TypeId) void {
-    if (!self_check) return;
-    const t = ctx.program_types;
-    if (!t.asking and !zig_builtin.is_test) {
-        if (ctx.hasErrors() or ctx.failed_elsewhere) return;
-        std.debug.panic("{s}: internal error: " ++ place ++ " has no answer for type {d}", .{ ctx.name, ty });
-    }
-    if (t.lost == null) t.lost = .{ .place = place, .ty = ty };
+    if (self_check) lose(ctx, .{ .place = place, .ty = ty });
 }
 
-/// `notEstablished` of what an argument, `base`, gives associated type
-/// `assoc`. A method's own bound may be all that names it (`fun Bg[M:
-/// Mk].go` of `obj Bg[M]`): an argument that does not meet that bound
-/// gives none, and no code asks what it is.
-fn assocNotEstablished(ctx: *const SemContext, comptime place: []const u8, assoc: SymbolRef, base: TypeId) std.mem.Allocator.Error!void {
-    if (self_check and try assocPromised(ctx, assoc)) notEstablished(ctx, place, base);
+/// `notEstablished` of what no answer is safe for, since what reads it
+/// leaves out a type that is not known (`containsPoison`) or that names a
+/// type parameter: no build accepts the program (`reportLost`).
+fn undecided(ctx: *const SemContext, lost: Lost) void {
+    std.debug.assert(lost.of != null);
+    lose(ctx, lost);
+}
+
+fn lose(ctx: *const SemContext, lost: Lost) void {
+    const t = ctx.program_types;
+    const first = t.lost orelse {
+        t.lost = lost;
+        return;
+    };
+    if (first.of == null and lost.of != null) t.lost = lost;
+}
+
+/// `undecided` of what argument `base` gives associated type `assoc`. A
+/// method's own bound may be all that names it (`fun Bg[M: Mk].go` of `obj
+/// Bg[M]`): an argument that does not meet that bound gives none, and no
+/// code asks what it is.
+fn assocUndecided(ctx: *const SemContext, comptime place: []const u8, assoc: SymbolRef, base: TypeId) std.mem.Allocator.Error!void {
+    if (try assocPromised(ctx, assoc)) undecided(ctx, .{ .place = place, .ty = base, .of = .{ .assoc = assoc } });
 }
 
 /// Whether the bounds that every argument for associated type `assoc`'s
@@ -8707,14 +8723,60 @@ fn assocPromised(ctx: *const SemContext, assoc: SymbolRef) std.mem.Allocator.Err
     return try assocApiBy(home, of.base, of.api, of.name) != null;
 }
 
-fn reportNotEstablished(ctx: *SemContext) std.mem.Allocator.Error!void {
-    if (!self_check) return;
+/// Report the first question that had no answer since the last report, a
+/// program with another error aside: the answer is lost for that error's
+/// sake. Asked after each stage that may ask one: a module's check, its
+/// ownership check (`modules.check`), what the whole program decides
+/// (`ModuleGraph.decide`), and emit (`main.emitPackage`).
+pub fn reportLost(ctx: *SemContext) std.mem.Allocator.Error!void {
     const t = ctx.program_types;
-    t.asking = false;
     const lost = t.lost orelse return;
     t.lost = null;
     if (ctx.hasErrors() or ctx.failed_elsewhere) return;
-    try ctx.err(ctx.instantiation_sites.get(lost.ty) orelse 0, "internal error: {s} has no answer for `{s}`", .{ lost.place, try formatType(ctx, lost.ty) });
+    const shown = try formatType(ctx, lost.ty);
+    const of = lost.of orelse
+        return ctx.err(ctx.instantiation_sites.get(lost.ty) orelse 0, "internal error: {s} has no answer for `{s}`", .{ lost.place, shown });
+    switch (of) {
+        .parts => try reportParts(ctx, lost.ty),
+        .assoc => |assoc| {
+            const home = homeOf(ctx, assoc);
+            const item = home.symbols.items[assoc.sym].name;
+            const by = home.symbols.items[assoc.sym].assoc_of.?;
+            try ctx.err(boundAt(ctx, home.ref(by.base), lost.ty) orelse 0, "cannot decide what `{s}` is where `{s}` is `{s}`, so the program is not built: write the type itself in place of `{s}`, or make it a type parameter of its own; if `{s}` gives its `{s}`, please report this", .{ item, home.symbols.items[by.base].name, shown, item, shown, by.name });
+        },
+    }
+}
+
+/// Where this module gives type parameter `param` the argument `arg`: an
+/// instance it makes of a generic function, a type, or a method; null when
+/// none is recorded.
+fn boundAt(ctx: *const SemContext, param: SymbolRef, arg: TypeId) ?u32 {
+    const gives = struct {
+        fn gives(params: []const SymbolRef, args: []const TypeId, p: SymbolRef, a: TypeId) bool {
+            const i = std.mem.findScalar(SymbolRef, params, p) orelse return false;
+            return i < args.len and args[i] == a;
+        }
+    }.gives;
+    for (ctx.fn_instances.items) |f| if (gives(f.inst.params, f.inst.args, param, arg)) return f.site;
+    for (ctx.instantiation_sites.keys(), ctx.instantiation_sites.values()) |ty, site| {
+        const pn = switch (ctx.types.get(ty)) {
+            .parameterized_nominal => |pn| pn,
+            else => continue,
+        };
+        const params = symbolAt(ctx, pn.sym).type_params orelse continue;
+        if (param.sym == symbol_invalid or homeOf(ctx, pn.sym) != homeOf(ctx, param)) continue;
+        const i = std.mem.findScalar(SymbolId, params, param.sym) orelse continue;
+        if (i < pn.args.len and pn.args[i] == arg) return site;
+    }
+    for (ctx.body_reaches.items) |r| if (gives(r.params, r.args, param, arg)) return r.site;
+    return null;
+}
+
+/// Report instance `ty`, of which an associated type its fields hold is not
+/// known.
+fn reportParts(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
+    const shown = try formatType(ctx, ty);
+    try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "cannot decide what `{s}` holds, so the program is not built: a field's type is an associated type (`M.Item`) that no argument here is known to give; make that type a type parameter of its own, or, if the argument gives it, please report this", .{shown});
 }
 
 /// A type whose fields hold an associated type its argument gives nothing
@@ -8731,10 +8793,7 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
             else => continue,
         };
         if (!symbolAt(ctx, pn.sym).contents.assoc) continue;
-        for (heldAssocParts(ctx, ty)) |p| if (p.ty == type_unresolved) {
-            try ctx.err(ctx.instantiation_sites.get(ty) orelse 0, "internal error: what an associated type in the fields of `{s}` stands for was not found", .{try formatType(ctx, ty)});
-            return;
-        };
+        for (heldAssocParts(ctx, ty)) |p| if (p.ty == type_unresolved) return reportParts(ctx, ty);
     }
 }
 
@@ -10003,7 +10062,7 @@ pub inline fn assocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.E
 fn openAssocParts(ctx: *const SemContext, ty: TypeId) std.mem.Allocator.Error!AssocWalk {
     const t = ctx.program_types;
     const parts = t.assoc_parts.get(ty) orelse {
-        notEstablished(ctx, "openAssocParts", ty);
+        undecided(ctx, .{ .place = "openAssocParts", .ty = ty, .of = .parts });
         return .{ .parts = &unresolved_parts };
     };
     if (std.mem.findScalar(TypeId, t.assoc_open.items, ty) != null) return .{};
@@ -10016,7 +10075,7 @@ fn heldAssocParts(ctx: *const SemContext, ty: TypeId) []const AssocPart {
     const t = ctx.program_types;
     if (!t.any_assoc or !symbolAt(ctx, ctx.types.get(ty).parameterized_nominal.sym).contents.assoc) return &.{};
     return t.assoc_parts.get(ty) orelse {
-        notEstablished(ctx, "heldAssocParts", ty);
+        undecided(ctx, .{ .place = "heldAssocParts", .ty = ty, .of = .parts });
         return &unresolved_parts;
     };
 }
@@ -12518,7 +12577,7 @@ pub fn withAssoc(ctx: *SemContext, params: []const SymbolRef, args: []const Type
             const of = home.symbols.items[assoc].assoc_of.?;
             if (containsPoison(ctx, as.items[i])) continue;
             const ty = (try assocType(ctx, as.items[i], of.api, of.name)) orelse blk: {
-                try assocNotEstablished(ctx, "withAssoc, of what an argument gives an associated type,", home.ref(assoc), as.items[i]);
+                try assocUndecided(ctx, "withAssoc, of what an argument gives an associated type,", home.ref(assoc), as.items[i]);
                 break :blk type_unresolved;
             };
             try ps.append(a, home.ref(assoc));
@@ -14320,8 +14379,8 @@ pub fn substituteType(ctx: *SemContext, ty_id: TypeId, subst: TypeSubst) std.mem
     const ty = ctx.types.get(ty_id);
     switch (ty) {
         .type_var => |sym| return subst.lookup(sym) orelse (try assocSubst(ctx, sym, subst)) orelse {
-            // Left as it is, it may be anything.
-            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) try assocNotEstablished(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
+            // Left as it is, it would pass for one a later instance binds.
+            if (symbolAt(ctx, sym).assoc_of) |of| if (subst.lookup(homeOf(ctx, sym).ref(of.base))) |base| if (!containsPoison(ctx, base)) try assocUndecided(ctx, "substituteType, of what an argument gives an associated type,", sym, base);
             return ty_id;
         },
         .ct_param => |sym| return subst.lookup(sym) orelse ty_id,
@@ -16538,7 +16597,7 @@ fn taskIn(ctx: *const SemContext, ty: TypeId, seen: *FastMap(SymbolKey, void)) b
 }
 
 fn fieldsHoldTask(ctx: *const SemContext, sym: SymbolId, seen: *FastMap(SymbolKey, void)) bool {
-    const got = seen.getOrPut(ctx.allocator, .{ .ctx = ctx, .sym = sym }) catch return false;
+    const got = seen.getOrPut(ctx.allocator, .{ .ctx = ctx, .sym = sym }) catch return true;
     if (got.found_existing) return false;
     for (ctx.symbols.items[sym].fields orelse &.{}) |*f| {
         for (dataFields(f)) |d| if (taskIn(ctx, d.ty, seen)) return true;
@@ -21719,7 +21778,7 @@ test "StandIn.unresolved: each question about what a type holds is answered the 
     try std.testing.expect(!failed);
 }
 
-test "notEstablished: a question with no answer is answered the safe way, and a self-checking build stops" {
+test "a question about a type with no answer is answered the safe way, and is an error where none is safe" {
     var r = try factsRun(
         \\api Mk
         \\  type Item
@@ -21748,7 +21807,32 @@ test "notEstablished: a question with no answer is answered the safe way, and a 
     const a = ctx.arena.allocator();
     const t = ctx.program_types;
     const Stop = struct {
+        /// `place` lost its question: `safe` says that its answer is the
+        /// safe one, which a self-checking build alone reports.
         fn at(types: *program.Types, place: []const u8, safe: bool) !void {
+            try std.testing.expect(types.lost == null or types.lost.?.of == null);
+            return take(types, place, safe);
+        }
+
+        /// `place` lost a question no answer is safe for: `text` starts the
+        /// error every build reports, which is taken back here.
+        fn refused(c: *SemContext, place: []const u8, text: []const u8, answered: bool) !void {
+            const lost = c.program_types.lost orelse return error.TestUnexpectedResult;
+            try std.testing.expect(lost.of != null);
+            // The first question is kept, but one no answer is safe for
+            // comes before one that has a safe answer.
+            notEstablished(c, "copyLack, of the parameters a copy depends on,", lost.ty);
+            const n = c.diagnostics.items.len;
+            try reportLost(c);
+            try std.testing.expect(c.program_types.lost == null and c.hasErrors() and c.diagnostics.items.len == n + 1);
+            const message = c.diagnostics.items[n].message;
+            try std.testing.expect(std.mem.startsWith(u8, message, text) and std.mem.find(u8, message, "internal error") == null);
+            c.diagnostics.shrinkRetainingCapacity(n);
+            c.program_types.lost = lost;
+            try take(c.program_types, place, answered);
+        }
+
+        fn take(types: *program.Types, place: []const u8, safe: bool) !void {
             const lost = types.lost orelse {
                 std.debug.print("no stop at {s}\n", .{place});
                 return error.TestUnexpectedResult;
@@ -21789,13 +21873,13 @@ test "notEstablished: a question with no answer is answered the safe way, and a 
     t.lost = null;
     const item_ty = try ctx.intern(.{ .type_var = ctx.ref(item) });
     const left = try substituteType(ctx, item_ty, .{ .params = &.{ctx.ref(m)}, .args = &.{ctx.types.int_id} });
-    try Stop.at(t, "substituteType", left == item_ty);
+    try Stop.refused(ctx, "substituteType", "cannot decide what `M.Item` is where `M` is `Int`", left == item_ty);
     const all = try withAssoc(ctx, &.{ctx.ref(m)}, &.{ctx.types.int_id});
-    try Stop.at(t, "withAssoc", all.args.len == 2 and all.args[1] == type_unresolved);
+    try Stop.refused(ctx, "withAssoc", "cannot decide what `M.Item` is where `M` is `Int`", all.args.len == 2 and all.args[1] == type_unresolved);
     const asked = ctx.symbols.items[ctx.lookup(module_scope, "ask").?].ty;
     const am = ctx.types.get(asked).function.ct_syms[0];
     const bits = try plainArgs(ctx, &.{am}, &.{ctx.types.int_id});
-    try Stop.at(t, "plainArgs", bits.len == 1 and bits[0].bit == .unknown);
+    try Stop.refused(ctx, "plainArgs", "cannot decide what `M.Item` is where `M` is `Int`", bits.len == 1 and bits[0].bit == .unknown);
     // An associated type only a method's own bound names, which `Int` does
     // not meet: none is lost.
     const b = ctx.symbols.items[ctx.lookup(module_scope, "Bg").?].type_params.?[0];
@@ -21811,9 +21895,9 @@ test "notEstablished: a question with no answer is answered the safe way, and a 
     try std.testing.expect(t.assoc_parts.remove(w));
     var it = try assocParts(ctx, w);
     defer it.close();
-    try Stop.at(t, "openAssocParts", it.parts.len == 1 and it.parts[0].ty == type_unresolved);
+    try Stop.refused(ctx, "openAssocParts", "cannot decide what `W[Bool]` holds", it.parts.len == 1 and it.parts[0].ty == type_unresolved);
     const held = heldAssocParts(ctx, w);
-    try Stop.at(t, "heldAssocParts", held.len == 1 and held[0].ty == type_unresolved);
+    try Stop.refused(ctx, "heldAssocParts", "cannot decide what `W[Bool]` holds", held.len == 1 and held[0].ty == type_unresolved);
     var at: std.ArrayList(ItemView) = .empty;
     var recorded = t.assoc_at.keyIterator();
     while (recorded.next()) |k| if (k.base == ctx.types.bool_id) try at.append(a, k.*);

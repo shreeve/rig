@@ -2722,6 +2722,15 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
         try symbols.write(allocator, &out.writer, try symbols.collect(allocator, sources), runtime_import);
         try files.append(allocator, .{ .path = emit.symbols_filename, .contents = out.written() });
     }
+    // A question about a type that emit asked and nothing answered.
+    try sema.reportLost(graph.root().sema);
+    if (graph.hasErrors()) {
+        var buffer: [4096]u8 = undefined;
+        var writer = std.Io.File.stderr().writerStreaming(graph.io, &buffer);
+        try graph.writeAllDiagnostics(&writer.interface);
+        try writer.interface.flush();
+        fatal("{s}: nothing was built", .{graph.root().display});
+    }
     return .{ .files = files, .root_source = root_source, .links_libc = links_libc, .units = kind.units, .preempting = preempting };
 }
 

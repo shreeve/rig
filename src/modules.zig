@@ -247,6 +247,7 @@ pub const ModuleGraph = struct {
         try returns.decide(self.allocator, self);
         timing.stop(self.timing, .inlining, t1);
         for (self.modules.items) |m| for (m.sema.text_tables.items) |ref| try t.put(.text_tables, ref.module_id, ref.sym, {});
+        try sema.reportLost(self.root().sema);
     }
 
     pub fn hasErrors(self: *const ModuleGraph) bool {
@@ -1048,6 +1049,7 @@ pub const ModuleGraph = struct {
         try m.sema.recordOwnership(own.ownPlainReqs(), old_nones);
         own.deinit();
         own_live = false;
+        try sema.reportLost(m.sema);
 
         m.state = if (!m.sema.hasErrors()) .checked else if (copy_bounds and onlyResolvedFixes(m.sema.diagnostics.items)) .fixed else .failed;
         // Which tests are known to pass rests on the ownership checker's

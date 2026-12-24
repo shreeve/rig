@@ -103,11 +103,11 @@ pub const Types = struct {
     /// The instances a walk of what types hold is inside, whose associated
     /// types' values hold them again (`sema.assocParts`).
     assoc_open: std.ArrayList(sema.TypeId) = .empty,
-    /// The first question about a type that had no answer
-    /// (`sema.notEstablished`), kept while a module is checked for its end
-    /// to report (`asking`). Self-checking builds only.
+    /// The first question about a type that had no answer, until a stage
+    /// ends and reports it (`sema.reportLost`): one no answer is safe for
+    /// (`sema.undecided`), or, in a self-checking build, any
+    /// (`sema.notEstablished`).
     lost: ?sema.Lost = null,
-    asking: bool = false,
     /// The types every store starts with, before any module interns one.
     primitives: TypeId,
     /// The facts of every type in the store are final: a module has
