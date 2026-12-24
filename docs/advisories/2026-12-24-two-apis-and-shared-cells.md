@@ -3,9 +3,9 @@
 **Who should upgrade:** anyone whose program does one of these two things. No
 other program is affected.
 
-- Tasks share a `*Cell[K]`, where `K` is an enum in which no variant holds a
-  value, and which has a variant written with empty parentheses, `b()`, or is
-  generic, `enum G[T]`: part 3. This is found in ordinary code.
+- Tasks share a `*Cell[K]`, where no variant of `K` holds a value and `K` is one of
+  three: an enum with a variant written with empty parentheses, `b()`; a generic
+  enum, `enum G[T]`; or an error set. This is part 3, and is found in ordinary code.
 - An API is built on two others, `api Both: First + Second`, that each declare a
   method of the same name: parts 1 and 2.
 
@@ -151,14 +151,18 @@ sub main()
 
 A Cell that tasks share counts its handles, and changes its value, in one step
 that no other task can come between. Rig does so where the value is one word: an
-`Int`, a `Bool`, a `Float`, or an enum in which no variant holds a value. An enum
-with a variant written `b()`, and a generic one, are stored in another way, also
-where no variant holds a value. The check took them for one word, and the code
-that runs did not: it counted and changed in steps that another task can come
-between. The count of the handles goes wrong, so the Cell can be freed while a
-task still uses it. In our runs of 0.7.10 this program stopped with "integer
-overflow" or "reached unreachable code"; nothing makes sure that it stops. Where
-an object holds such a Cell, the changes of the Cell's value have the same fault.
+`Int`, a `Bool`, a `Float`, or a plain enum. An enum with a variant written `b()`, a
+generic enum, and an error set are stored in another way, also where no variant
+holds a value. The check took them for one word, and the code that runs did not: it
+counted and changed in steps that another task can come between. The count of the
+handles goes wrong, so the Cell can be freed while a task still uses it. In our runs
+of 0.7.10 this program stopped with "integer overflow" or "reached unreachable
+code"; nothing makes sure that it stops.
+
+It is the same for an enum of another module, and however the tasks get the Cell:
+given to them, inside a List or an API object, or captured by `par.map`. Where an
+object holds such a Cell, the changes of the Cell's value have the same fault,
+though our programs of that form did not crash.
 
 0.7.11 takes such a Cell for what it is. The program above is accepted: its tasks
 stay on the thread that starts them, as tasks with a `*Cell[String]` do, so
@@ -171,8 +175,8 @@ Upgrade to 0.7.11 and build again. A program it accepts needs no change.
 [MIGRATING-0.7](../MIGRATING-0.7.md#a-method-meets-every-api-that-declares-it-0711)
 says what to write in one it rejects.
 
-Until you upgrade, where tasks share a Cell of such an enum, write the variant
-without the parentheses, `b` for `b()`, and use an enum that is not generic. The
+Until you upgrade, where tasks share a Cell of such a type, make it a plain enum:
+no `b()`, only `b`, no type parameter, and an enum in place of an error set. The
 program is then right in 0.7.10 too. And look for an API
 built on two that declare a method of one name. Name the two on the type's header
 in its place, `obj X: First + Second`: 0.7.10 then checks the method against both,
@@ -182,9 +186,9 @@ and gives the error 0.7.11 gives.
 
 Parts 1 and 2 were found in a review of the change that lets APIs share a name.
 Part 3 was found when a reviewer saw that the build refuses `compare_swap` on such
-an enum: the check and the code that runs disagreed on which enums are one word.
+an enum: the check and the code that runs disagreed on which types are one word.
 The compiler now holds a type's method against every API that declares it, and one
-question decides which enums are one word. Of 671 generated unsafe programs of the
+question decides which types are one word. Of 671 generated unsafe programs of the
 first two kinds, and 168 over two modules, 0.7.11 rejects every one, and their safe
 counterparts run. That is evidence, not proof.
 

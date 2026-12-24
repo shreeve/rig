@@ -39,7 +39,8 @@ previous agents' private notes: what was decided is in this repository.
   release commits, `v0.7.4` is 9624b1b38, `v0.7.3` is 7a571aa52.
 - **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): three memory-safety holes closed: two
   where a type's method was held against one of two APIs that declare it, in every
-  release since 0.3.0, and a Cell of an enum with a variant `b()`, or of a generic enum, shared between tasks
+  release since 0.3.0, and a Cell of an error set, a
+  generic enum, or an enum with a variant `b()`, shared between tasks
   ([advisory](docs/advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs that
   share a name; answers that do not depend on where a type is declared; a task
   that can fail and a `Cell[T]`'s `compare_swap` asked at each instance.
@@ -134,22 +135,25 @@ before every item below, with an advisory.
 3. **`rig check` that does not end,** on a type that names itself at a type twice
    as large (`obj Grow[T]` with a field `*Grow[Pair[T, T]]?`): a known limit, in 0.7.9
    and 0.7.10 too, for 0.7.12.
-4. **Deferred code:** a `defer` that changes what a view of a value with a
+4. **A type that reaches one API by two paths,** `obj X: Mk + Cc` with `api Cc: Mk`,
+   fails in Zig in one shape
+   ([known limits](docs/releases/v0.7.11.md#known-limits)), for 0.7.12.
+5. **Deferred code:** a `defer` that changes what a view of a value with a
    name still holds is rejected, also where that is safe.
-5. **The reference checker's generic abstentions**
+6. **The reference checker's generic abstentions**
    ([v0.7.6's known limits](docs/releases/v0.7.6.md#known-limits)).
-6. **The allocator's settings and the dead variables** (ROADMAP debt
+7. **The allocator's settings and the dead variables** (ROADMAP debt
    items 3 and 6), which need not hold the tag.
-7. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
+8. **Smaller:** the `check` bench guard's baseline, taken on the old Mac;
    Trig's checker driver as one unit or 32, and a test of the Trig that
    ships (one unit, PGO, and BOLT), which no gate builds; and a list of
    expected differences for the release's Examples check, which the owner
    sees first.
-8. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
+9. **Check cost:** 0.7.8 checks Trig with 0.32% more instructions, which the
    owner accepted, 0.7.9 with 0.57% more again, 0.7.10 with
    0.39% more and about 0.5% more time, whose cause is open, and 0.7.11 with
    [[OPEN C: check cost]]; find it, and bring the sum back under 0.15% ([slow-rows.md](docs/internals/slow-rows.md), rows 11 to 13).
-9. **The release gates and the tag,** then Trig's pin.
+10. **The release gates and the tag,** then Trig's pin.
 
 The owner's open decisions and their defaults are in his notes
 (`misc/agents/rig/`).
