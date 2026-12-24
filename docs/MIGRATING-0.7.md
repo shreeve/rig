@@ -246,7 +246,7 @@ second table give no error. Each fix is by hand.
 | Program | 0.7.10 | 0.7.11 | To keep what it did |
 |---|---|---|---|
 | `flip(+c)&` twice with one `c: *Cell[K]`, where no variant of the enum `K` holds a value and one is written `b()`, or `K` is generic | the tasks ran on several cores, and could corrupt memory ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)) | the tasks stay on the thread that starts them, and run on one core | write the variant `b`, in an enum that is not generic: the Cell is then shared between cores, safely |
-[[OPEN B: two rows, F32 results and `a + (3 if c else 300)` at `U8`]]
+| `a * (0.1 if c else 2.5)` in a generic body, with `a` an `F32` of 3 | `0.30000000000000004`, worked out as a `Float` | `0.3`, as an `F32`; [the section below](#a-literal-that-branches-takes-the-type-beside-it-in-generic-code-0711) has the other forms | call the function with a `Float` |
 
 ## `x =! e` is `x = e`
 
