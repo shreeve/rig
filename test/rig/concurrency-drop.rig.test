@@ -1,0 +1,564 @@
+# concurrency: tests whose names start `drop`. A scope left by an error
+# with a task in it, which it cancels where the task can fail, and waits for.
+
+test "drop cleans up what a task started, before its scope is left", seeds: 20, '''
+  child a ends
+  quiet child woken
+  quiet child ends
+  u's defer
+  f gave Bad.no
+'''
+  # The error leaves `f`, which cancels `t` and waits for it: `t` cancels and
+  # waits for its own two in turn, the one that can fail and the one that
+  # cannot, whose sleep the cancel ends too.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun child() -> Int!
+    defer print("child a ends")
+    time.sleep(10)!
+    1
+
+  sub quiet()
+    time.sleep(10) catch print("quiet child woken")
+    print("quiet child ends")
+
+  fun u() -> Int!
+    defer print("u's defer")
+    b = quiet()&
+    a = child()&
+    time.sleep(10)!
+    >b
+    >a!
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print(>t!)
+
+  f() catch |e| print("f gave", e)
+
+test "drop of a task not started yet", seeds: 20, '''
+  u runs from its start
+  u's defer
+  f gave Bad.no
+'''
+  # A canceled task runs all the same, up to its first waiting point: what it
+  # was given is dropped by its own body.
+  use std.task
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun u() -> Int!
+    defer print("u's defer")
+    print("u runs from its start")
+    task.check()!
+    print("never said")
+    1
+
+  sub now()!
+    return Bad.no
+
+  sub f()!
+    t = u()&
+    now()!
+    print(>t!)
+
+  _ = task.set_worker_count(1)
+  f() catch |e| print("f gave", e)
+
+test "drop waits for a task that computes", seeds: 20, '''
+  u computed to its end
+  u's defer
+  f gave Bad.no
+'''
+  # No waiting point, so nothing stops it: the scope is left once it ends.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Work with no waiting point, for about `ms` of real time.
+  fun busy(ms: Int) -> Int
+    s = time.Stopwatch.start()
+    n = 0
+    while Int(s.elapsed().ms()) < ms
+      n += 1
+    n
+
+  fun u() -> Int!
+    defer print("u's defer")
+    _ = busy(40)
+    print("u computed to its end")
+    1
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print(>t!)
+
+  f() catch |e| print("f gave", e)
+
+test "drop stops a task that computes and checks", seeds: 20, '''
+  u's defer
+  f gave Bad.no
+'''
+  # `task.check()!` is the waiting point such a task gives itself.
+  use std.task
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun u() -> Int!
+    defer print("u's defer")
+    loop
+      task.check()!
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print(>t!)
+
+  f() catch |e| print("f gave", e)
+
+test "drop keeps the error the scope is left with", seeds: 20, '''
+  u fails
+  f gave Bad.no
+  v fails as it cleans up
+  f gave Bad.no
+'''
+  # The error of a task that is dropped is lost, whether it failed before the
+  # drop or because of it.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun u() -> Int!
+    print("u fails")
+    return Bad.own
+
+  fun v() -> Int!
+    time.sleep(10) catch |_|
+      print("v fails as it cleans up")
+      return Bad.own
+    1
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print(>t!)
+
+  sub g()!
+    t = v()&
+    bad(5)!
+    print(>t!)
+
+  f() catch |e| print("f gave", e)
+  g() catch |e| print("f gave", e)
+
+test "drop frees what a task gave", seeds: 20, '''
+  u is done
+  f gave Bad.no
+'''
+  # The result owns memory, and no one waits for it.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun u() -> List[String]!
+    xs: List[String] = List()
+    for i in 0..100
+      !xs.push(String("text on the heap, ", i))
+    print("u is done")
+    <xs
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print((>t!).len)
+
+  f() catch |e| print("f gave", e)
+
+test "drop of a task that panicked", seeds: 20, '''
+  u panics
+  the isolate gives task.Error.panicked
+'''
+  # Its panic is raised where the task is dropped, as where it is waited for.
+  use std.task
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  fun pick(i: Int) -> Int
+    [1, 2, 3][i]
+
+  fun u() -> Int!
+    print("u panics")
+    pick(9)
+
+  sub f()!
+    t = u()&
+    bad(5)!
+    print(>t!)
+
+  sub g()
+    task.isolate(|| f()!) catch |e| print("the isolate gives", e)
+
+  g()
+
+test "drop of three names, one by one", seeds: 20, '''
+  at most 1 at a time
+  f gave Bad.no
+'''
+  # Each is canceled and waited for before the next: two never clean up at
+  # once, though each takes a while.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Work with no waiting point, for about `ms` of real time.
+  fun busy(ms: Int) -> Int
+    s = time.Stopwatch.start()
+    n = 0
+    while Int(s.elapsed().ms()) < ms
+      n += 1
+    n
+
+  fun u(now: *Cell[Int], most: *Cell[Int]) -> Int!
+    defer clean_up(+now, +most)
+    time.sleep(10)!
+    1
+
+  sub clean_up(now: *Cell[Int], most: *Cell[Int])
+    !now.set(now.get() + 1)
+    !most.set(max(most.get(), now.get()))
+    _ = busy(3)
+    !now.set(now.get() - 1)
+
+  sub three(now: *Cell[Int], most: *Cell[Int])!
+    a = u(+now, +most)&
+    b = u(+now, +most)&
+    c = u(+now, +most)&
+    bad(5)!
+    print(>a!, >b!, >c!)
+
+  sub f()!
+    most = *Cell(0)
+    defer print("at most", most.get(), "at a time")
+    three(*Cell(0), +most)!
+
+  f() catch |e| print("f gave", e)
+
+test "drop at a deadline waits as well", seeds: 20, '''
+  u computed to its end
+  within gave task.Error.timeout
+'''
+  # `time.within` gives its error once what it ran has ended, later than the
+  # deadline where a task in it computes.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Work with no waiting point, for about `ms` of real time.
+  fun busy(ms: Int) -> Int
+    s = time.Stopwatch.start()
+    n = 0
+    while Int(s.elapsed().ms()) < ms
+      n += 1
+    n
+
+  fun u() -> Int!
+    _ = busy(40)
+    print("u computed to its end")
+    1
+
+  sub g()!
+    t = u()&
+    time.sleep(10)!
+    print(>t!)
+
+  sub f()
+    time.within(ms: 5, || g()!) catch |e| print("within gave", e)
+
+  f()
+
+test "drop of a producer that can fail", seeds: 20, '''
+  producer ends
+  f gave Bad.no
+'''
+  # The cancel reaches the `send` it waits in. One that cannot fail would wait
+  # for ever (test/cli/drop_waits.sh).
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Takes `k` values, then fails while the producer waits to send.
+  sub some(ch: *Chan[Int], k: Int)!
+    for 0..k
+      _ = !ch.recv()!
+    time.sleep(ms: 5)!
+    return Bad.no
+
+  sub produce(ch: *Chan[Int], n: Int)!
+    defer print("producer ends")
+    for i in 0..n
+      !ch.send(i)!
+    !ch.close()
+
+  sub f()!
+    ch = *Chan[Int](4)
+    p = produce(+ch, 1000)&
+    some(+ch, 3)!
+    >p!
+
+  f() catch |e| print("f gave", e)
+
+bomb "drop of a producer that cannot fail, its channel closed first", seeds: 20, "send on a closed channel"
+  # Closing is the sender's to do: a `send` that waits as its channel is
+  # closed panics.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Takes `k` values, then fails while the producer waits to send.
+  sub some(ch: *Chan[Int], k: Int)!
+    for 0..k
+      _ = !ch.recv()!
+    time.sleep(ms: 5)!
+    return Bad.no
+
+  sub produce(ch: *Chan[Int], n: Int)
+    defer print("producer ends")
+    for i in 0..n
+      !ch.send(i) catch return
+    !ch.close()
+
+  sub f()!
+    ch = *Chan[Int](4)
+    p = produce(+ch, 1000)&
+    defer !ch.close()
+    some(+ch, 3)!
+    >p
+
+  f() catch |e| print("f gave", e)
+
+bomb "drop of an actor's producer, its channel closed first", seeds: 20, "send on a closed channel"
+  # The actor's method is not canceled with the task that asked for it, so it
+  # waits in its `send` as the channel is closed.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Takes `k` values, then fails while the producer waits to send.
+  sub some(ch: *Chan[Int], k: Int)!
+    for 0..k
+      _ = !ch.recv()!
+    time.sleep(ms: 5)!
+    return Bad.no
+
+  obj Pump
+    n: Int
+
+    fun fill(!@, ch: *Chan[Int]) -> Int!
+      for i in 0..1000
+        !ch.send(i)!
+      @n
+
+  fun ask(a: *Actor[Pump], ch: *Chan[Int]) -> Int!
+    !a.fill(+ch)!
+
+  sub f()!
+    ch = *Chan[Int](4)
+    a = *Actor(Pump(n: 1))
+    p = ask(+a, +ch)&
+    defer !ch.close()
+    some(+ch, 3)!
+    print(>p!)
+
+  f() catch |e| print("f gave", e)
+
+test "drop of a consumer that cannot fail, its channel closed first", seeds: 20, '''
+  got 1
+  consumer ends
+  f gave Bad.no
+'''
+  # A `recv` ends as its channel is closed, so the consumer does.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  sub consume(ch: *Chan[Int])
+    while (!ch.recv() catch none) as v
+      print("got", v)
+    print("consumer ends")
+
+  sub f()!
+    ch = *Chan[Int](4)
+    c = consume(+ch)&
+    defer !ch.close()
+    !ch.send(1)!
+    bad(5)!
+    >c
+
+  f() catch |e| print("f gave", e)
+
+test "drop of a producer that cannot fail, told to quit", seeds: 20, '''
+  producer ends
+  f gave Bad.no
+'''
+  # It waits on two channels at once, and the second is closed.
+  use std.task
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Takes `k` values, then fails while the producer waits to send.
+  sub some(ch: *Chan[Int], k: Int)!
+    for 0..k
+      _ = !ch.recv()!
+    time.sleep(ms: 5)!
+    return Bad.no
+
+  sub produce(ch: *Chan[Int], n: Int, quit: *Chan[Int])
+    defer print("producer ends")
+    for i in 0..n
+      match task.select(put: !ch.on_send(i), quit: !quit.on_recv()) catch return
+        .put => pass
+        .quit => return
+    !ch.close()
+
+  sub f()!
+    ch = *Chan[Int](4)
+    quit = *Chan[Int](1)
+    p = produce(+ch, 1000, +quit)&
+    defer !quit.close()
+    some(+ch, 3)!
+    >p
+
+  f() catch |e| print("f gave", e)
+
+test "drop of a producer that cannot fail, its channel emptied", seeds: 20, '''
+  producer ends
+  f gave Bad.no
+'''
+  # What it still sends is taken until it closes the channel.
+  use std.time
+
+  error Bad
+    no
+    own
+
+  sub bad(ms: Int)!
+    time.sleep(ms: ms)!
+    return Bad.no
+
+  # Takes `k` values, then fails while the producer waits to send.
+  sub some(ch: *Chan[Int], k: Int)!
+    for 0..k
+      _ = !ch.recv()!
+    time.sleep(ms: 5)!
+    return Bad.no
+
+  sub produce(ch: *Chan[Int], n: Int)
+    defer print("producer ends")
+    for i in 0..n
+      !ch.send(i) catch return
+    !ch.close()
+
+  sub drain(ch: !Chan[Int])
+    while (!ch.recv() catch none) as _
+      pass
+
+  sub f()!
+    ch = *Chan[Int](4)
+    p = produce(+ch, 1000)&
+    errdefer drain(!ch)
+    some(+ch, 3)!
+    >p
+
+  f() catch |e| print("f gave", e)
