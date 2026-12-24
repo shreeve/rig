@@ -4459,7 +4459,8 @@ An instance whose walk finds an error is refused, and the error says
 the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
 program reaches them (`checkReaches`). An error a task loses
-(`exits.checkLostTasks`) is lost only where the body runs, so in a
+(`exits.checkLostTasks`: some path that reaches the end of its scope
+still holds it, `mayDrop`) is lost only where the body runs, so in a
 generic type's own method it is told where a call reaches the method
 (`whereReached`), not at the type's instance. formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must

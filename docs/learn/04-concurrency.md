@@ -113,7 +113,8 @@ sub main()
 ```
 
 A task that can fail carries its error back. One the program forgets
-would lose that error, so the compiler asks for the wait:
+would lose that error, so the compiler asks for the wait, on every path
+that reaches the end of the scope (`<t` throws a task away on purpose):
 
 ```rig reject
 error Parity

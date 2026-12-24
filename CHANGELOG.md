@@ -18,6 +18,12 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
+## v0.7.12 (unreleased)
+
+### Breaking
+
+- **A task that can fail is waited for, moved on, or thrown away on every path.** A `Task[T!]` or `Tasks[T!]` dropped where its scope ends was refused only where every path dropped it. With a wait in one branch, a `match` arm, a loop's body before a `break`, or the right side of `and`, `or`, `??`, or `catch`, the other path dropped the task and lost its error with no message. Now that is an error where the task is made, with a note at the wait: "the task `y` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there". Wait for it on the other path too (`>y!`), or throw it away there with `<y`. A `select` with a time limit is the common case: `.late => -2` becomes a block with `<t` and `-2`. The same holds for a `T` of a generic body, where the call is refused. As before, a view of the task neither handles it nor owes anything, and an error passed on with `!`, a `return`, a `break`, or a `continue` drops the task.
+
 ## v0.7.11 (unreleased)
 
 ### Breaking
