@@ -46,10 +46,15 @@ pub const Asks = struct {
     /// The instance that answers; null where every fact is true.
     at: ?Instance = null,
     asked: std.ArrayList(sema.FactAnswer) = .empty,
+    /// The body walked.
+    body: Sexp = .nil,
     /// The calls of function values: what they require of an instance is kept
     /// (`record`), since a second walk gives no value that could hold a view
     /// only in a type parameter's the views such a call may put in it.
     value_calls: std.ArrayList(u32) = .empty,
+    /// The names that lose a task's error (`exits.checkLostTasks`), by where
+    /// each is declared.
+    lost: std.AutoHashMapUnmanaged(u32, sema.BodyFailure.Lost) = .empty,
 };
 
 /// An instance of a body of module `home`, as checker `by` sees it.
@@ -248,6 +253,7 @@ pub fn record(self: *Checker, body: sema.BodyAgain, tvars: []const SymbolId, req
     const diags = self.diagnostics.items.len;
     const found = self.errors_found;
     var asks: Asks = .{};
+    defer asks.lost.deinit(self.gpa);
     defer asks.value_calls.deinit(self.gpa);
     self.asks = &asks;
     const walked = if (open or self_check) transfer.walkFunOnce(self, body.root, body.name, body.tparams, body.params, body.returns, body.body);
@@ -396,9 +402,10 @@ fn walkAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAg
     };
     var c = try Checker.init(self.gpa, home.source, in);
     defer c.deinit();
-    var asks: Asks = .{ .at = .{ .by = self, .home = home, .subst = subst } };
+    var asks: Asks = .{ .at = .{ .by = self, .home = home, .subst = subst }, .body = body.body };
     defer asks.asked.deinit(self.gpa);
     defer asks.value_calls.deinit(self.gpa);
+    defer asks.lost.deinit(self.gpa);
     c.asks = &asks;
     c.decl_phase = .code;
     c.decl_owner = body.owner;
@@ -409,15 +416,15 @@ fn walkAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAg
     for (c.diagnostics.items, 0..) |d, i| if (d.severity == .@"error") {
         // A lost error is said only where nothing else is wrong: a method may
         // never be called, and then loses none (`checkInstance`).
-        const lost = std.mem.endsWith(u8, d.message, exits.lost_error);
-        if (lost and failure != null) continue;
+        const lost: ?sema.BodyFailure.Lost = if (std.mem.endsWith(u8, d.message, exits.lost_error)) asks.lost.get(d.pos) orelse .{ .name = "", .discard = false } else null;
+        if (lost != null and failure != null) continue;
         var said: std.ArrayList(sema.BodyFailure.Note) = .empty;
         for (c.diagnostics.items[i + 1 ..]) |n| {
             if (n.severity != .note) break;
             try said.append(a, .{ .pos = n.pos, .message = try a.dupe(u8, n.message) });
         }
-        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items, .lost = lost };
-        if (!lost) break;
+        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items, .lost = if (lost) |l| .{ .name = try a.dupe(u8, l.name), .discard = l.discard } else null };
+        if (lost == null) break;
     };
     return .{ .asked = try a.dupe(sema.FactAnswer, asks.asked.items), .failure = failure };
 }
@@ -431,12 +438,25 @@ pub fn checkInstance(self: *Checker, site: u32, shown: []const u8, param: sema.S
         const r = on.on(ctx, r0, param) orelse continue;
         const body = r.again orelse continue;
         const f = try failureAt(self, on.home, body, subst) orelse continue;
-        if (f.failure.lost and whereReached(on.home, body)) continue;
-        try notes.err(self, site, "`{s}` breaks a rule in the generic body{s}: {s}", .{ shown, try where(self, on.home, f, subst), f.failure.message });
+        if (f.failure.lost != null and whereReached(on.home, body)) continue;
+        if (try unwritten(self, on.home, body, f.failure)) |u| {
+            try notes.err(self, site, "`{s}.{s}` breaks a rule in the generic body{s}: {s}", .{ shown, u.method, try where(self, on.home, f, subst), u.message });
+        } else try notes.err(self, site, "`{s}` breaks a rule in the generic body{s}: {s}", .{ shown, try where(self, on.home, f, subst), f.failure.message });
         try noteFailure(self, r.module_id, f.failure);
         return true;
     }
     return false;
+}
+
+/// For an error lost in a method no call names, which its type is refused for
+/// where it is made: that method, and the message with a way out that fits.
+fn unwritten(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAgain, f: sema.BodyFailure) Error!?struct { method: []const u8, message: []const u8 } {
+    const lost = f.lost orelse return null;
+    if (body.tparams.items().len > 0) return null;
+    const method = sema.unwrittenMethod(home, body.owner orelse return null, body.method orelse return null) orelse return null;
+    const a = self.arena();
+    const discard = if (lost.discard) try a.print("throw it away with `<{s}` where that scope ends, or ", .{lost.name}) else "";
+    return .{ .method = method, .message = try a.print("{s}. Rig calls `{s}` by itself, so it is checked where the type is made, used or not: {s}wait for the task first, and make the type of what it gives", .{ f.message[0 .. f.message.len - exits.lost_call.len], method, discard }) };
 }
 
 /// Whether an error `body` loses is asked for where the program reaches it
@@ -452,7 +472,7 @@ fn whereReached(home: *const sema.SemContext, body: *const sema.BodyAgain) bool 
 /// rule, as `, where ...`: what holds a view, is a task that can fail, or is
 /// freed; empty for none.
 pub fn where(self: *Checker, home: *const sema.SemContext, f: Refusal, subst: sema.TypeSubst) Error![]const u8 {
-    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost) &.{.fails} else &.{ .holds, .frees };
+    const kinds: []const std.meta.Tag(Fact) = if (f.failure.lost != null) &.{.fails} else &.{ .holds, .frees };
     for (kinds) |kind| for (f.asked) |q| {
         if (!q.yes or q.fact != kind) continue;
         const s = switch (q.fact) {
@@ -487,7 +507,7 @@ pub fn checkReaches(self: *Checker) Error!void {
             if (!own and r.method != reach.fun.pos) continue;
             const subst: sema.TypeSubst = .{ .params = reach.params, .args = reach.args };
             const f = try failureAt(self, home, body, subst) orelse continue;
-            if (own and !f.failure.lost) continue;
+            if (own and f.failure.lost == null) continue;
             try reported.put(self.gpa, reach.site, {});
             const tname = try sema.formatTypeIn(ctx, self.arena(), reach.recv);
             if (own) {

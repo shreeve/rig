@@ -51,6 +51,8 @@ pub const BindHold = lir.BindHold;
 pub const SwapCall = sema.SwapCall;
 pub const Builtin = sema.Builtin;
 pub const Wide = sema.Wide;
+pub const IntEach = sema.IntEach;
+pub const int_each = sema.int_each;
 pub const Type = sema.Type;
 pub const TypeStore = sema.TypeStore;
 pub const Symbol = sema.Symbol;
@@ -78,6 +80,8 @@ pub const CtHidden = sema.cteval.Hidden;
 pub const GenericCall = sema.GenericCall;
 pub const PlainBit = sema.PlainBit;
 pub const PlainArg = sema.PlainArg;
+pub const Handed = sema.Handed;
+pub const AssocOf = sema.AssocOf;
 pub const Unanswered = sema.Unanswered;
 pub const Use = sema.Use;
 pub const Header = sema.Header;
@@ -205,7 +209,9 @@ pub const Facts = struct {
 
     pub const layouts = [_][]const u8{
         "owns",              "isUsed",           "needsPlainBit",           "witnessName",
-        "witnessParamName",  "conformanceArgs",  "apiSymbol",               "isOnceCapture",
+        "witnessParamName",  "handedFor",        "ownerTableName",          "reachedApis",
+        "apiTag",
+        "conformanceArgs",  "apiSymbol",               "isOnceCapture",
         "memberCompares",    "fieldMoves",       "isTypeSym",               "payloadViewed",
         "unwrapViews",       "writtenThrough",   "unwrapReadAccess",        "unwrapAccess",
         "loopWalks",         "boxedType",        "boxedNominal",            "callableFn",
@@ -219,6 +225,7 @@ pub const Facts = struct {
         "namedNoneOf",       "wordBitsOfSym",    "optionalRouted",          "isCompoundSym",
         "cloneable",         "enumVariantCount", "typeHasDropGlue",         "cellObjectSym",
         "slicePatternElem",  "isOpenErrorSet",   "olderViews",              "apiMember",
+        "enumHeld",          "isWordEnum",
     };
 
     fn listed(comptime list: []const []const u8, comptime name: []const u8) void {
@@ -436,6 +443,11 @@ pub const Facts = struct {
     pub fn defaultBits(f: Facts, index: u32, api: ApiRef) []const PlainArg {
         return f.c().default_bits.get(.{ .index = index, .api = api }) orelse &.{};
     }
+    /// The witnesses conformance `index` of this module passes to the
+    /// defaults of `api` (`sema.recordDefaultTables`).
+    pub fn defaultTables(f: Facts, index: u32, api: ApiRef) []const ArgWitness {
+        return f.c().default_tables.get(.{ .index = index, .api = api }) orelse &.{};
+    }
     /// Why a call through the API cannot reach member `member` of
     /// conformance `index` of this module (`sema.Unanswered`); null for one
     /// it can.
@@ -564,6 +576,12 @@ pub const Facts = struct {
     /// The value of an integer constant expression.
     pub fn constIntOf(f: Facts, e: Sexp) ?Wide {
         return sema.cteval.constIntOf(f.c(), e);
+    }
+
+    /// What each integer type gives a constant of a type parameter that
+    /// wraps, as the checker recorded (`each_constants`).
+    pub fn eachConstantOf(f: Facts, e: Sexp) ?*const IntEach {
+        return f.c().eachConstantOf(e);
     }
     /// `Int.max` and the like.
     pub fn intLimit(f: Facts, e: Sexp) ?TypedInt {

@@ -1621,7 +1621,7 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         return false;
     }
     const ws = (try sema.ownerWitnesses(self.ctx, m.owner_bounds, args)) orelse return false;
-    if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .self_arg = self_arg });
+    if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .bounds = m.owner_bounds, .args = args, .self_arg = self_arg });
     return true;
 }
 
@@ -5299,7 +5299,14 @@ pub fn defaultIntLiteral(self: *Checker, e: Sexp) Error!void {
 /// (`sema.cteval.foldInt`), and the emitter types it so. A constant shift
 /// amount must be below that width.
 pub fn recordLiteralType(self: *Checker, e: Sexp, target: TypeId) Error!void {
-    const h = e.kind() orelse return;
+    const h = e.kind() orelse {
+        // A float literal is written with its type.
+        if (e == .src and sema.isFloatLiteralText(self.text(e))) switch (self.ctx.types.get(target)) {
+            .float, .type_var => try self.ctx.recordType(e, target),
+            else => {},
+        };
+        return;
+    };
     switch (h) {
         .neg => try recordLiteralType(self, ir.Neg.operand(e), target),
         .@"if" => {
@@ -5312,12 +5319,18 @@ pub fn recordLiteralType(self: *Checker, e: Sexp, target: TypeId) Error!void {
         },
         .@"<<", .@"<<%", .@">>" => {
             try recordLiteralType(self, ir.get(e, .left), target);
-            if (self.ctx.types.get(target) != .int) return;
-            const amount = ir.get(e, .right);
-            const bits = self.ctx.types.get(target).int.width();
-            if (ExprCheck.constInt(self, amount)) |v| if (v >= bits) {
-                try self.errAt(amount, arith.shift_range_text, .{ v, try self.tyName(target), bits - 1 });
-            };
+            switch (self.ctx.types.get(target)) {
+                .int => |info| {
+                    const amount = ir.get(e, .right);
+                    const bits = info.width();
+                    if (ExprCheck.constInt(self, amount)) |v| if (v >= bits) {
+                        try self.errAt(amount, arith.shift_range_text, .{ v, try self.tyName(target), bits - 1 });
+                    };
+                },
+                // Each instance's width is its own (`requireHoldsParts`).
+                .type_var => {},
+                else => return,
+            }
         },
         else => return,
     }

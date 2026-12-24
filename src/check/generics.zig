@@ -504,7 +504,7 @@ pub fn crossingReason(ctx: *SemContext, blocker: TypeId, shared: bool, verb: ?[]
         else if (blocker_is_weak)
             "a `~` handle whose count is not atomic, so two cores could change it at once"
         else if (sema.isCell(ctx, inner))
-            "a `*` handle to a Cell of more than one word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain enum goes to other tasks"
+            try a.print("a `*` handle to a Cell of more than one word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain enum goes to other tasks{s}", .{try sema.noWordWhy(ctx, a, ctx.types.get(inner).parameterized_nominal.args[0])})
         else if (try sema.cellRefusalReason(ctx, inner)) |reason|
             reason
         else
@@ -713,6 +713,8 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .records => try ctx.err(at, cannot ++ "makes a `{s}` from bytes with `extend_from_bytes`, and not every bit pattern is {s} `{s}`: give `{s}` an integer, a float, or an object or array of them with no padding", .{ inst, pname, aname, pname, CompatCheck.article(aname), aname, pname }),
                 .fits => |v| try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and the literal `{d}`, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, v, aname }),
                 .float => try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and a float literal, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, aname }),
+                .constant => try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and a constant that wraps or stops at its type's limits, which is none of `{s}`", .{ inst, pname, aname, req.op, pname, aname }),
+                .divisor => try ctx.err(at, cannot ++ "divides by a constant that is 0 in `{s}`", .{ inst, pname, aname, aname }),
                 .wide_float => try ctx.err(at, cannot ++ "applies `{s}` to a `{s}` and a float literal past `F32`'s range, which `{s}` cannot hold", .{ inst, pname, aname, req.op, pname, aname }),
                 .shift => |v| try ctx.err(at, cannot ++ "shifts a `{s}` by {d} bits, which `{s}` is too narrow for", .{ inst, pname, aname, pname, v, aname }),
                 .printable => if (try sema.objectUnprinted(ctx, arg)) |held|
@@ -731,7 +733,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 },
                 .frozen => try ctx.err(at, cannot ++ "freezes a value that holds a `{s}`, and {s}", .{ inst, pname, aname, pname, try sema.frozenReason(ctx, arg, (try sema.frozenBlocker(ctx, arg)).?) }),
                 .no_task, .task => try reportTaskReq(ctx, req, at, inst, pname, arg),
-                .word => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`", .{ inst, pname, aname, req.op, pname }),
+                .word => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum): change the Cell with `set` or `swap`{s}", .{ inst, pname, aname, req.op, pname, try sema.noWordWhy(ctx, ctx.arena.allocator(), arg) }),
                 .counted => try ctx.err(at, cannot ++ "calls `{s}` on a `Cell[{s}]`, which counts, so it is a `Cell[Int]`'s: change the Cell with `set`, `swap`, or `compare_swap`", .{ inst, pname, aname, req.op, pname }),
                 .meets => |api| try ctx.err(at, cannot ++ "{s}, and `{s}` is not `{s}`", .{ inst, pname, aname, req.op, aname, @tagName(api) }),
                 .extreme => |op| try ctx.err(at, cannot ++ "calls the built-in `{s}` as a method of a `{s}`, and `{s}` declares its own `{s}`, which the method call would mean for a `{s}`: write `{s}` for the built-in", .{ inst, pname, aname, @tagName(op), pname, aname, @tagName(op), aname, switch (op) {
@@ -752,7 +754,7 @@ pub fn checkRequirements(ctx: *SemContext, reqs: *Requirements, given_params: []
                 .array_len => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as an array length here", .{pname}),
                 .lane_count => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as a lane count here", .{pname}),
                 .slot_count => try ctx.noteIn(req.module_id, req.pos, "`{s}` used as a slot count here", .{pname}),
-                .bytes, .fits, .float, .wide_float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
+                .bytes, .fits, .constant, .divisor, .float, .wide_float, .shift, .whole_division => try ctx.noteIn(req.module_id, req.pos, "`{s}` used here", .{req.op}),
                 .not_error => try ctx.noteIn(req.module_id, req.pos, "`{s}!` returned here", .{pname}),
                 .error_set => try ctx.noteIn(req.module_id, req.pos, "`!{s}` here", .{pname}),
                 .no_write_view => try ctx.noteIn(req.module_id, req.pos, "the handle is made here", .{}),
@@ -1023,7 +1025,7 @@ pub fn apiOf(req: Requirement) ?sema.Api {
         .clones => .Clone,
         .printable => .Print,
         .meets => |api| api,
-        .float, .fits, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .word, .counted, .task, .extreme => null,
+        .float, .fits, .constant, .divisor, .wide_float, .shift, .array_len, .matched_len, .lane_count, .slot_count, .sized, .not_error, .error_set, .not_function, .no_write_view, .named, .frozen, .no_task, .word, .counted, .task, .extreme => null,
     };
 }
 

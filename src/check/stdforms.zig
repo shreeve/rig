@@ -494,7 +494,7 @@ fn cellMethod(self: *Checker, obj_ty: TypeId, method: []const u8, pos: u32) Erro
         return false;
     }
     if (!sema.isWordValue(self.ctx, elem)) {
-        try self.err(pos, "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[{s}]`: change it with `set` or `swap`", .{try self.tyName(elem)});
+        try self.err(pos, "`compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[{s}]`: change it with `set` or `swap`{s}", .{ try self.tyName(elem), try sema.noWordWhy(self.ctx, self.ctx.arena.allocator(), elem) });
         return false;
     }
     return true;
@@ -1497,13 +1497,15 @@ pub fn extremeCall(self: *Checker, call: Sexp, callee: Sexp, op: sema.Extreme, a
     if (self.ctx.types.get(ty) == .type_var) for (args, params) |a, *p| {
         const at = try CallCheck.argType(self, a);
         if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
-        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), name);
         p.* = at;
     };
     const f: FunctionType = .{ .params = params, .returns = ty, .is_sub = false };
     try noteCallee(self, f);
     self.expect.view_call = true;
     try CallCheck.checkArgs(self, args, f, info, name, pos, .{ .origins = .{ .stores = 0 }, .declared = params });
+    for (args, params) |a, p| {
+        if (p != ty) try ExprCheck.requireHoldsLiteral(self, ty, p, a, self.startOf(a), name);
+    }
     return ty;
 }
 

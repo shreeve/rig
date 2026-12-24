@@ -3028,6 +3028,42 @@ each test in a body, this module's or another's (`plain_tests`,
 (`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
 written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
+
+**What a call hands on.** Beside the arguments a program writes, a
+generic takes for each type parameter the witness, or table, of every API
+that its bounds reach, and the answer to each `$plain` that it asks of
+the parameter and of its associated types. One list says which and in
+what order, `sema.handedFor`: the parameters emit writes, and the
+arguments of every call, instance, witness, default, and API object, are
+read from it. Each entry stands for a declaration (an API by its module
+and symbol, an associated type by the API that declares it and its name),
+and the order is that of the declarations (`ApiRef.before`,
+`AssocOf.before`), never that of the bounds as written: a call through an
+API passes what the API's method takes, and the type's own method, which
+may write its bounds in another order, or name one that another builds
+on, takes the same. The APIs a bound *reaches* are what `sameBounds`
+compares, so bounds that are the same give one list. A body asks for the
+witness of exactly the API it calls through, so `Q[M]` in a generic is
+the same Zig type as at its caller.
+
+What differs stops the build, on three lines. `unanswered` compares what
+a method asks of `$plain` with what its API's method asks, and a
+difference is an error that names both. `src/handed.zig`, before a module
+is emitted, reads the declarations again, sharing no code with the list,
+and verifies of each item, by its identity, that it reaches the entry it
+is for: what is given against what is taken, and each API's method
+against each method in its place, with the types, the modes, the bounds
+(for a built-in one, `Sends`, nothing is handed on that Zig could miss),
+and the clauses (`from`, `keeps`, `once`) the caller counts on. Where a
+declaration it needs is not at hand it cannot tell, which is a fault of
+its own and stops only a self-checking build (`Found.sure`). And Zig
+checks the text: a witness says whose table it is and of which APIs, which the
+generic that takes it compares (`rig.isTable`), and the answer for an
+associated type is of a type of its question's own,
+`rig.PlainOf(.@"Mk.Item")`. None of it costs the running program.
+`RIG_SELF_CHECK_HANDED` makes the list wrong on purpose, to show that the
+second line and the third each stop the build (test/cli/hands_on.sh).
+
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
 records an `ApiCall` once (`api_call_set`): the type that provides
@@ -3673,7 +3709,8 @@ Every type emit writes carries the checkers' classification of it, as
 `pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true };`
 (`emitRepr`): whether dropping it releases anything
 (`sema.typeHasDropGlue`), whether a read view of it is a copy
-(`sema.viewByValue`), and `zeros` and `word_sized` above. The runtime's
+(`sema.viewByValue`), `zeros` and `word_sized` above, and `one_word`
+for an enum a `Cell` changes in one instruction (below). The runtime's
 mirrors of those classifiers (`needsDrop`, `ReadView`,
 `fillsWithZeros`, `Opt`) read the marker of a type that carries one
 (`rig.reprOf`), and walk only the rest: Zig's own types, the runtime's,
@@ -3715,7 +3752,15 @@ the latter with the innermost type that stops it, through one walk,
 - a `*T` or `~T` crosses only when its count is atomic,
   `sema.atomicHandle`, the one test of that (a one-word `Cell`'s, an
   actor's, a channel's, or a frozen value's), and the runtime's
-  `synchronized` makes the same choice; then `atomicReach` checks what
+  `synchronized` makes the same choice. Which enums are one word has one
+  answer, `sema.enumHeld`: emit declares the enum by it, a Zig `enum` or
+  a union (a variant written `b()`, or a generic enum), and
+  `sema.isWordEnum` counts only the first. The emitted type carries
+  that to the runtime (`Repr.one_word`), whose `isWord` stops the build
+  where the type is held otherwise. So do an object whose Cells the
+  checker counts as words and the runtime does not (`synchronized`), and
+  a task for any core given a handle to such a Cell (`assertCrosses`):
+  a handle the checker lets go never has a plain count. Then `atomicReach` checks what
   the handle hands on: a channel's elements, which move, and a frozen
   value's contents;
 - a function value, `fun(A) -> R`, is a named function's address and

@@ -27,6 +27,7 @@ const timing = @import("timing.zig");
 const emit_facts = @import("facts.zig");
 const modules = @import("modules.zig");
 const sema = @import("sema.zig");
+const handed = @import("handed.zig");
 const lower = @import("lower.zig");
 const proofs = @import("proofs.zig");
 const lsp = @import("lsp.zig");
@@ -494,6 +495,13 @@ pub fn main(init: std.process.Init) !void {
     // The read-view projection is the rule. Only a self-check build can
     // turn it off, for its own comparison (`sema.projection`).
     if (sema.projection_can_be_off) sema.projection_off = std.mem.eql(u8, env.get("RIG_SELF_CHECK_PROJECTION") orelse "1", "0");
+    if (sema.handed_can_be_wrong) if (env.get("RIG_SELF_CHECK_HANDED")) |fault| {
+        sema.handed_fault = if (std.mem.startsWith(u8, fault, "empty")) .empty else .written;
+        sema.handed_unchecked = std.mem.endsWith(u8, fault, "-unchecked");
+    };
+    if (sema.each_can_be_wrong) if (env.get("RIG_SELF_CHECK_EACH")) |fault| {
+        sema.each_fault = std.meta.stringToEnum(sema.EachFault, fault) orelse .none;
+    };
     sema.projection_stats = sema.projection() and env.flag("RIG_PROJECTION_STATS");
     sema.projection_verify = sema.projection() and env.flag("RIG_PROJECTION_VERIFY");
     sema.closure_memo_verify = env.flag("RIG_CLOSURE_MEMO_VERIFY");
@@ -2628,6 +2636,9 @@ fn emitPackage(allocator: std.mem.Allocator, env: Env, graph: *modules.ModuleGra
     // every task does in a seeded run and in `rig test`.
     const preempting = preempt_host and tasks and !kind.seeded and !kind.tests and firstLocalTask(graph) == null;
     for (graph.modules.items, 0..) |*m, i| {
+        // Both sides of every call agree on what it hands on, or nothing is
+        // built.
+        if (!sema.handed_can_be_wrong or !sema.handed_unchecked) if (try handed.wrong(allocator, m.sema)) |f| if (f.sure or sema.handed_can_be_wrong) fatal("internal error: `{s}`: {s}; nothing was built, please report it", .{ m.display, f.text });
         var file_buffer: std.Io.Writer.Allocating = .init(allocator);
         var em = emit.Emitter.init(allocator, m.source, &file_buffer.writer, emit_facts.Facts.of(m.sema));
         defer em.deinit();
@@ -3659,6 +3670,7 @@ test {
     _ = map_trace;
     _ = @import("ownership.zig");
     _ = @import("lir.zig");
+    _ = @import("handed.zig");
     _ = @import("runtime.zig");
     _ = @import("nametable.zig");
     _ = @import("symbols.zig");
