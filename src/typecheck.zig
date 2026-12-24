@@ -3814,8 +3814,8 @@ pub const Checker = struct {
     pub const FailedLambda = struct { lambda: Sexp, given: []const TypeId, fails: bool, pattern: TypeId };
 
     /// A closure literal argument of a generic call, and the function
-    /// type its parameter gives it.
-    pub const LambdaArg = struct { pattern: TypeId, lambda: Sexp, arg: u32 };
+    /// type its parameter, of the type `whole`, gives it.
+    pub const LambdaArg = struct { whole: TypeId, pattern: TypeId, lambda: Sexp, arg: u32 };
 
     /// A generic call's declared result, and the type expected of it.
     pub const ResultType = struct { pattern: TypeId, expected: TypeId };

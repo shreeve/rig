@@ -39,7 +39,8 @@ pub fn misplacedArgs(ctx: *SemContext, args: []const TypeId, report: ?u32) Error
         if (sema.containsPoison(ctx, arg)) continue;
         // Where a call would make one, it has its error there
         // (`CallCheck.fallibleBound`), and an addition serves no task that
-        // can fail (`sema.addedToValues`); no other way is known.
+        // can fail (`sema.addedToValues`): this one is for a way that those
+        // do not see.
         if (ctx.types.get(arg) == .fallible and !sema.fallibleArgsPass(.all)) {
             const site = report orelse return true;
             if (ctx.hasErrors() or ctx.failed_elsewhere) return true;

@@ -3914,26 +3914,28 @@ fail "task workers renamed", "2:12: no member `workers` in module `task`; it is 
   use std.task
   print(task.workers(2))  # migrate: keep
 
-fail "task that can fail for a type parameter", "20:7: argument 1 would make `T` of `keep` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `keep` declares `Task[T]`", errors: 1
+fail "task that can fail for a type parameter", "23:7: argument 1 would make `T` of `two` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `two` declares `Task[T]`", errors: 1
   # What a task gives stands for `T` only where it is a value: a generic
-  # over a task that can fail says so, `Task[T!]`, as `kept` does.
+  # over a task that can fail says so, `Task[T!]`, as `once` does.
 
-  obj B[T]
-    v: T
+  fun once[T](t: Task[T!]) -> List[T]!
+    l = List[T]()
+    !l.push(>t!)
+    l
 
-  fun keep[T](t: Task[T]) -> B[T]
-    B(v: >t)
-
-  fun kept[T](t: Task[T!]) -> B[T]!
-    B(v: >t!)
+  fun two[T: Copy](t: Task[T]) -> List[T]
+    x = >t
+    l = List[T]()
+    !l.push(x)
+    !l.push(x)
+    l
 
   fun g(n: Int) -> String!
     String("text ", n)
 
   sub main()
-    b = kept(g(1)&) catch return
-    print(b.v)
-    # Refused: a copy of `a` would free the text again.
-    a = keep(g(1)&)
-    b2 = a
-    print("made")
+    a = once(g(1)&) catch return
+    print(a)
+    # A `String` never copies: both items of `b` would free one text.
+    b = two(g(1)&)
+    print(b)

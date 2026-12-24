@@ -351,6 +351,23 @@ refused bare "fallible call to \`g\` must be wrapped with \`!\` (propagate) or \
 sub main()
   dup(g(1))
 END
+# A closure literal that gives a task fails in no body.
+refused closure_of_task "argument 1 would make \`T\` of \`w\` a \`String!\`; $value: declare \`?fun(Int) -> Task[T!]\` where \`w\` declares \`?fun(Int) -> Task[T]\`" <<'END'
+sub w[T](f: ?fun(Int) -> Task[T])
+  t = f(1)
+  _ = >t
+
+sub main()
+  w(|n| g(n)&)
+END
+takes closure_of_task <<'END'
+sub w[T](f: ?fun(Int) -> Task[T!])
+  t = f(1)
+  _ = >t catch return
+
+sub main()
+  w(|n| g(n)&)
+END
 refused bare_in_closure "fallible call to \`g\` must be wrapped with \`!\` (propagate) or \`catch\` (handle)" <<'END'
 sub w[T: Copy](f: ?fun(Int) -> T)
   dup(f(1))
@@ -358,7 +375,7 @@ sub w[T: Copy](f: ?fun(Int) -> T)
 sub main()
   w(|n| g(n))
 END
-[ "$n" = 31 ] || fail 1 "checked $n programs, not 31"
+[ "$n" = 32 ] || fail 1 "checked $n programs, not 32"
 
 # Each of these is stopped twice more. With the error above left out (only a
 # self-check build can), by the check of every instance, however it was made;
@@ -402,6 +419,14 @@ sub main()
   a = keep(g(1)&)
   b = a
   _ = ?b
+END
+stops given "\`two[String!]\` cannot use \`T = String!\`: \`String!\` cannot be copied" <<'END'
+sub two[T: Copy](f: ?fun(Int) -> Task[T])
+  t = f(1)
+  dup(>t)
+
+sub main()
+  two(|n| g(n)&)
 END
 stops handle "\`two[*Cell[Int]!]\` cannot use \`T = *Cell[Int]!\`: \`*Cell[Int]!\` cannot be copied" <<'END'
 fun cell(n: Int) -> (*Cell[Int])!

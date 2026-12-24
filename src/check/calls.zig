@@ -3845,7 +3845,7 @@ pub fn inferBindings(self: *Checker, own: []const SymbolRef, args: []const Sexp,
             // A closure literal where no function goes binds nothing:
             // checked against the parameter, it is reported there.
             const fn_pat = lambdaPattern(self.ctx, pat) orelse continue;
-            try lambdas.append(self.ctx.arena.allocator(), .{ .pattern = fn_pat, .lambda = value, .arg = @intCast(number) });
+            try lambdas.append(self.ctx.arena.allocator(), .{ .whole = pat, .pattern = fn_pat, .lambda = value, .arg = @intCast(number) });
             continue;
         }
         // An owned closure literal (`*|x| ...`) where a function goes
@@ -3853,7 +3853,7 @@ pub fn inferBindings(self: *Checker, own: []const SymbolRef, args: []const Sexp,
         // whether its `*` fits is checked with the call's arguments.
         // Where a `T` goes, it is a value of its own type.
         if (value.isKind(.share) and ir.Share.operand(value).isKind(.lambda)) if (lambdaPattern(self.ctx, pat)) |fn_pat| {
-            try lambdas.append(self.ctx.arena.allocator(), .{ .pattern = fn_pat, .lambda = ir.Share.operand(value), .arg = @intCast(number) });
+            try lambdas.append(self.ctx.arena.allocator(), .{ .whole = pat, .pattern = fn_pat, .lambda = ir.Share.operand(value), .arg = @intCast(number) });
             continue;
         };
         const actual = try argType(self, value);
@@ -3904,7 +3904,12 @@ pub fn inferBindings(self: *Checker, own: []const SymbolRef, args: []const Sexp,
             if (sema.containsPoison(self.ctx, actual)) inf.poisoned = true;
             inf.lambda = true;
             defer inf.lambda = false;
-            inf.pattern = sema.type_invalid;
+            // A body that fails itself is reported there (`fallibleBound`).
+            const fails = switch (self.ctx.types.get(actual)) {
+                .function => |f| self.ctx.types.get(f.returns) == .fallible,
+                else => true,
+            };
+            inf.pattern = if (fails) sema.type_invalid else l.whole;
             try bindArg(self, &inf, l.pattern, actual, l.arg, 1);
             d.* = true;
             progress = true;
@@ -4306,7 +4311,7 @@ pub fn inferCallTypeArgs(self: *Checker, f: FunctionType, own: []const SymbolRef
 /// error, which stands only where a call's result is named. Brackets may not
 /// give one either (`typeArg`), and `GenericCheck.misplacedArgs` refuses any
 /// instance that has one all the same. Reported, but where the argument is
-/// itself a call that may fail, or a closure literal that makes one: the
+/// itself a call that may fail, or a closure literal whose body is one: the
 /// failure not handled there is the error, reported as in any call.
 pub fn fallibleBound(self: *Checker, param: SymbolRef, b: Checker.Bound, callee: []const u8, pos: u32) Error!bool {
     const f = switch (self.ctx.types.get(b.ty)) {
