@@ -791,9 +791,12 @@ fail "cell of an enum with an empty payload goes down no channel", "goes to othe
     a
     b()
 
+  sub take(ch: *Chan[*Cell[K]])
+    _ = ?ch
+
   sub main()
     ch = *Chan[*Cell[K]](2)
-    _ = ?ch
+    >take(+ch)&
 
 fail "cell object with a Cell of an enum with an empty payload stays", "holds a Cell and `k: Cell[K]`, a Cell of more than one word, so it stays with one task; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
   enum K
@@ -803,18 +806,24 @@ fail "cell object with a Cell of an enum with an empty payload stays", "holds a 
   obj O
     k: Cell[K]
 
+  sub take(ch: *Chan[*O])
+    _ = ?ch
+
   sub main()
     ch = *Chan[*O](2)
-    _ = ?ch
+    >take(+ch)&
 
 fail "cell of an error set goes down no channel", "goes to other tasks; `E` is an error set, which is no such enum: declare an enum of the same variants", errors: 1
   error E
     bad
     worse
 
+  sub take(ch: *Chan[*Cell[E]])
+    _ = ?ch
+
   sub main()
     ch = *Chan[*Cell[E]](2)
-    _ = ?ch
+    >take(+ch)&
 
 code "cell of an enum: the type says whether it is one word", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true, .one_word = true };", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true };"
   # The runtime makes a Cell atomic by the checker's answer.
