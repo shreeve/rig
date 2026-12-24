@@ -720,8 +720,9 @@ pub fn checkSet(self: *Checker, node: Sexp) Error!void {
     self.expect.local_value = if (target == .src) rhs else .nil;
     self.expect.local_target = target;
     if (kind == .default) try StdFormCheck.checkTemplateGrows(self, rhs, target);
-    // A binding, an assignment, and `_ = e` take the value.
-    try ViewCheck.recordUse(self, rhs, .take);
+    // A binding, an assignment, and `_ = e` take the value; `x += e` reads
+    // it, as an operator reads an operand (`checkCompound`).
+    if (kind.operator() == null) try ViewCheck.recordUse(self, rhs, .take);
 
     // `(q, r) = f()`: several results are bound by the bare list.
     if (target.isKind(.tuple)) {
@@ -1648,7 +1649,7 @@ pub fn requireBinding(self: *Checker, place: Checker.Place, access: Checker.Acce
             if (self.copied_from.get(id)) |from| if (from.kind != .loop or placeOf(self, from.place).named()) {
                 const shown = try ViewCheck.plainText(self, from.place);
                 switch (from.kind) {
-                    .loop => try self.err(pos, "cannot {s} `{s}`{s}: it is a copy of an element of `{s}`; to change the elements in place, loop with `for {s} in !{s}`", .{ verb.head, name, verb.tail, shown, name, shown }),
+                    .loop => try self.err(pos, "cannot {s} `{s}`{s}: it is a copy of an element of `{s}`; to change the elements in place, loop with `for {s}{s}{s} in !{s}`", .{ verb.head, name, verb.tail, shown, if (from.index != .nil) self.text(from.index) else "", if (from.index != .nil) ", " else "", name, shown }),
                     .as => try self.err(pos, "cannot {s} `{s}`{s}: it is a copy of the value inside `{s}`; to change that value in place, bind it with `!{s} as {s}`", .{ verb.head, name, verb.tail, shown, shown, name }),
                     .match_copy, .match_read => try self.err(pos, "cannot {s} `{s}`{s}: it is {s} of {s}`{s}`; to change {s} in place, {s}", .{ verb.head, name, verb.tail, if (from.kind == .match_copy and sema.moves(self.ctx, sym.ty) != .yes and self.ctx.types.get(sym.ty) != .read_view) "a copy" else "a read view", if (from.whole) "" else "a field of ", shown, if (from.whole) "it" else "the field", if (from.pattern != .nil) try self.ctx.arena.allocator().print("test it with `!{s} matches {s}`", .{ shown, try ViewCheck.plainText(self, from.pattern) }) else try PatternCheck.writeMatchAdvice(self, from.place) }),
                 }

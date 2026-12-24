@@ -1126,6 +1126,97 @@ sub main()
 `P` takes `Named`'s default `eq`, with the signature `Eq` fixes, and `==` would pass it by: declare `eq` in `P`, and name `Eq` on its header
 ```
 
+## One API's default does not give what another requires (0.7.11)
+
+Where one API requires a method and another gives a default under the same
+name, a type that provides both writes the method. Under an API that
+builds on the two it depended on their order: `api C: B + A` took `B`'s
+default for `A` too, and `api C: A + B` was an error. Both are now:
+
+```rig reject
+api A
+  fun same(?@, o: ?Self) -> Bool
+
+api B
+  fun same(?@, o: ?Self) -> Bool
+    false
+
+api C: B + A
+  fun size(?@) -> Int
+
+obj X: C
+  n: Int
+
+  fun size(?@) -> Int
+    @n
+
+sub main()
+  print(X(n: 1).size())
+```
+
+```error
+`X` provides `C` but has no method `same`; declare `fun same(?@, o: ?Self) -> Bool` in `X`
+```
+
+Write the method in the type, with the default's body if that is what the
+type meant. An API that declares a `type Item` of its own beside one it
+takes from an API it builds on, or from `Iter`, is an error as well: drop
+it, or give it another name.
+
+## A literal that branches takes the type beside it in generic code (0.7.11)
+
+Beside an `a: T`, a literal is a `T`. One chosen when the program runs,
+`(1 if c else 2)`, was an `Int` or a `Float` there, whatever `T` was. It
+is a `T` now, as in code written for one type. **No error marks a result
+that changes:**
+
+```rig
+sub scaled[T: Copy + Num + Print](a: T, c: Bool)
+  print(a * (0.1 if c else 2.5))
+
+sub main()
+  scaled(F32(3), true)
+  scaled(3.0, true)
+```
+
+```output
+0.3
+0.30000000000000004
+```
+
+At `U8`, this printed `-3`, which no `U8` holds. It stops now, as the
+same line written for a `U8` does:
+
+```rig
+sub less[T: Copy + Num + Print](a: T, c: Bool)
+  print((1 if c else 2) * (1 if c else 2) - a)
+
+sub main()
+  less(U8(4), true)
+```
+
+```stderr exit=134
+panic: integer overflow
+  main.rig:2:3 in less
+  main.rig:5:3 in main
+```
+
+| In the generic body | At | 0.7.10 | 0.7.11 |
+|---|---|---|---|
+| `a * (0.1 if c else 2.5)`, `a` is 3 | `F32` | `0.30000000000000004` | `0.3` |
+| `(1 if c else 2) * (1 if c else 2) - a`, `a` is 4 | `U8` | `-3` | stops: "integer overflow" |
+| `a * (255 +% 1)`, `a` is 300 | `U16` | `76800` | stops: "integer overflow" |
+| `a + ((4 -\| 9) + 6)`, `a` is 1 | `U64` | `2` | `7` |
+| `a + (9223372036854775807 +% 1)`, `a` is 1 | `I128` | `-9223372036854775807` | `9223372036854775809` |
+| `a + ((5 -% 7) + 10)`, `a` is 1 | `U64` | `9` | refused: no `U64` is the constant |
+| `a / ((255 +% 1) / 64)`, `a` is 200 | `U8` | `50` | refused: the divisor is 0 in `U8` |
+| `a * (1 << 9 >> 8)`, `a` is 4 | `U8` | `8` | refused: `U8` is too narrow for the shift |
+| `a + (3 if c else 300)` | `U8` | a number, or a stop | refused: `U8` cannot hold `300` |
+| `a + (-1 if c else 2)`, `a + -(1 if c else 2)` | `U8` | a number, or a stop | refused: `U8` cannot hold `-1` |
+
+At `Int` and `Float` no result changes: look at the functions with such
+a literal that are called with another number type.
+
 ## An iterator's own method is called wherever it stands (0.7.10)
 
 A type with a `next` may declare a method under a chain's word. A call of

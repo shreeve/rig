@@ -91,6 +91,11 @@ pub const Types = struct {
     /// (`SemContext.syncTypeInfo`): working out what an associated type
     /// stands for may intern types while a type's facts are worked out.
     facts_done: usize = 0,
+    /// The module being checked has what its declared types hold, so the
+    /// facts of its types can be worked out (`SemContext.contents_ready`).
+    /// An earlier module interns here too, for a call of its compile-time
+    /// function, and knows nothing of a later one's types.
+    facts_open: bool = false,
     syncing: bool = false,
     /// Whether the fields of any generic type hold an associated type
     /// (`Contents.assoc`); none does in most programs.
@@ -107,7 +112,7 @@ pub const Types = struct {
     /// ends and reports it (`sema.reportLost`): one no answer is safe for
     /// (`sema.undecided`), or, in a self-checking build, any
     /// (`sema.notEstablished`).
-    lost: ?sema.Lost = null,
+    lost: ?sema.LostAnswer = null,
     /// The types every store starts with, before any module interns one.
     primitives: TypeId,
     /// The facts of every type in the store are final: a module has

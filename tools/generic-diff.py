@@ -147,6 +147,12 @@ def holders(lines):
         out |= more
 
 
+def viewing(lines):
+    """Whether a type of the file, as written, is a read view or holds one."""
+    held = holders(lines)
+    return lambda t: "?" in t.lstrip("(")[:1] or any(re.search(r"\b%s\b" % re.escape(h), t) for h in held)
+
+
 def imported(file, root):
     """The modules the program's file `file` sees, `root` its directory:
     what names one there (`lib.`, nothing for the other files of its own
@@ -165,32 +171,47 @@ def providers(lines, mods=()):
     """API: (object, {associated type: its type}) for the first plain
     object of the file that provides the API (names it, or for `Iter`
     declares `next`) and holds a read view, or gives an associated type
-    that is one or holds one: the instance of a parameter it bounds.
+    that is one or holds one: the instance of a parameter it bounds. One
+    of an API built on others provides those too, and gives what they
+    declare, but for a name two of them do, which no `I.Item` means.
     `mods` are the modules it sees (`imported`), whose APIs and objects
     are named through them; an object of its own comes first."""
     files = [("", lines)] + list(mods)
-    assoc = {}
+    known = {at + m.group(1) for at, text in files for m in map(API.match, text) if m}
+    names = lambda at, text: [at + a if at + a in known else a for a in [a.strip() for a in (text or "").split("+")] if a]
+    assoc, over = {}, {}
     for at, text in files:
         for i, line in enumerate(text):
             m = API.match(line)
             if m:
+                over[at + m.group(1)] = names(at, m.group(2))
                 end = block(text, i)
                 types = [t.group(1) for t in map(ASSOC.match, text[i + 1:end]) if t]
                 sigs = {n: RETURNS.search(text[k]) for n, (k, _) in members(text, i + 1, end).items()}
                 assoc[at + m.group(1)] = {t: [n for n, r in sigs.items() if r and r.group(1).strip() == t] for t in types}
+
+    def built(api):
+        # The API and those it builds on, each once.
+        found = [api]
+        for a in found:
+            found += [b for b in over.get(a, []) if b not in found]
+        return found
+
     out = {}
     for at, text in files:
-        held = holders(text)
-        views = lambda t: "?" in t.lstrip("(")[:1] or any(re.search(r"\b%s\b" % re.escape(h), t) for h in held)
+        held, views = holders(text), viewing(text)
         for i, line in enumerate(text):
             m = OBJ_PLAIN.match(line)
             if not m:
                 continue
             gives = {n: r.group(1).strip() for n, (k, _) in members(text, i + 1, block(text, i)).items() for r in [RETURNS.search(text[k])] if r}
-            named = [at + a.strip() for a in (m.group(2) or "").split("+") if a.strip()]
-            apis = {a: {t: next((gives[n] for n in ns if n in gives), None) for t, ns in assoc.get(a, {}).items()} for a in named}
+            own = {a: {t: next((gives[n] for n in ns if n in gives), None) for t, ns in types.items()} for a, types in assoc.items()}
             if gives.get("next", "").endswith("?"):
-                apis["Iter"] = {"Item": re.sub(r"^\((.*)\)$", r"\1", gives["next"][:-1])}
+                own["Iter"] = {"Item": re.sub(r"^\((.*)\)$", r"\1", gives["next"][:-1])}
+            apis = {}
+            for api in [b for a in names(at, m.group(2)) for b in built(a)] + ["Iter"] * ("Iter" in own):
+                each = [(t, ty) for a in built(api) for t, ty in own.get(a, {}).items()]
+                apis[api] = {t: ty for t, ty in each if sum(t == u for u, _ in each) == 1}
             for api, bind in apis.items():
                 if None not in bind.values() and (m.group(1) in held or any(map(views, bind.values()))):
                     out.setdefault(api, (at + m.group(1), bind))
@@ -260,6 +281,7 @@ def concrete(lines, start, plan, given={}):
     a block its types do not compile left out (`compiled`); None for a
     parameter it cannot read."""
     head = lines[start]
+    views = viewing(lines)
     m = DECL.match(head)
     name = m.group(3)
     open_at = m.end() - 1
@@ -288,12 +310,17 @@ def concrete(lines, start, plan, given={}):
             continue
         held = bool(re.search(r"[?!*]%s\b|\b%s\?" % (pname, pname), text))
         copies = bool(re.search(r"\bCopy\b", bounds))
-        api = next((b for b in [b.strip() for b in bounds.split("+")] + type_bounds(lines, name, k) if b in given), None)
+        # Its own bounds, and after them those the type's others give it.
+        apis = [b for b in [b.strip() for b in bounds.split("+")] + type_bounds(lines, name, k) if b in given]
+        api = apis[0] if apis else None
         # An API built on `Owned` gives it (`api Job: Owned`).
         owned = {"Owned"} | {a.group(1) for a in map(API.match, lines) if a and re.search(r"\bOwned\b", a.group(2) or "")}
         subst[pname] = "Int" if any(b.strip() in owned for b in bounds.split("+")) else given[api][0] if api else plan[(copies, held)]
         if api and subst[pname] == given[api][0]:
-            items.update(("%s.%s" % (pname, a), t) for a, t in given[api][1].items())
+            for b in apis:
+                if given[b][0] == given[api][0]:
+                    for a, t in given[b][1].items():
+                        items.setdefault("%s.%s" % (pname, a), t)
     copy_name = name + "__S"
     brackets = "[%s]" % ", ".join(kept) if kept else ""
     body = [head[:m.start(3)] + copy_name + brackets + head[close_at:]] + lines[start + 1:end]
@@ -324,6 +351,11 @@ def concrete(lines, start, plan, given={}):
             code = re.sub(r"\b%s\b(\??)" % re.escape(p), lambda x: "(%s)?" % t if x.group(1) else t, code)
         for p, t in subst.items():
             code = re.sub(r"\b%s\b" % re.escape(p), t, code)
+        # `from` names what a result views: none for an `I.Item` that
+        # views nothing at this instance.
+        r = re.search(r"-> *([A-Z]\w*\.[A-Z]\w*)( from\b.*)$", line) if k == 0 else None
+        if r and r.group(1) in items and not views(items[r.group(1)]):
+            code = code[:code.rindex(" from ")]
         out.append(code + hash_ + comment)
     inst = None if kept else "%s[%s]" % (name, ", ".join(subst.values()))
     return {"name": copy_name, "generic": name, "obj": m.group(2) in ("obj", "enum"), "body": out, "inst": inst, "range": (start + 1, end)}
@@ -332,7 +364,7 @@ def concrete(lines, start, plan, given={}):
 HEAD = re.compile(r"^\s*((?:pub |inline )*(?:sub|fun) )(\w+)\(")
 
 
-API = re.compile(r"^(?:pub )?api (\w+)(?:\s*:\s*(.+))?$")
+API = re.compile(r"^(?:pub )?api ([\w.]+)(?:\s*:\s*(.+))?$")
 OBJ_OF = re.compile(r"^(?:pub )?obj (\w+): (.+)$")
 OBJ_PLAIN = re.compile(r"^(?:pub )?obj (\w+)(?:: (.+))?$")
 TYPE = re.compile(r"^(?:pub )?(?:obj|enum) (\w+)(?:[\[:].*)?$")
@@ -761,6 +793,17 @@ obj Plain: Kp
   n: Int
 obj Deep: Kp
   e: E
+api Two
+  type Item
+  fun two(?@) -> Item
+api Both: Mk + Two
+  type Else
+  fun other(?@) -> Else
+obj B: Both
+  e: E
+  fun make(?@) -> Int
+  fun two(?@) -> Bool
+  fun other(?@) -> E
 """
 
 
@@ -771,16 +814,17 @@ def self_test():
         if got != want:
             print("self-test: compiled(%r, %r) is %r, wanted %r" % (body, subst, got, want))
             bad.append(None)
-    got, want = providers(PROVIDERS_TEST.split("\n")), {"Mk": ("M", {"Item": "?String"}), "Iter": ("Words", {"Item": "?String"}), "Kp": ("Deep", {})}
+    got, want = providers(PROVIDERS_TEST.split("\n")), {"Mk": ("M", {"Item": "?String"}), "Iter": ("Words", {"Item": "?String"}), "Kp": ("Deep", {}), "Two": ("B", {"Item": "Bool"}), "Both": ("B", {"Else": "E"})}
     if got != want:
         print("self-test: providers gives %r, wanted %r" % (got, want))
         bad.append(None)
-    # An API of another module, and an object there that provides it.
-    lib = ("lib.", "api Mk\n  type Item\n  fun make(?@) -> Item from @\nobj V: Mk\n  s: ?String\n  fun make(?@) -> ?String from @".split("\n"))
-    for text, want in (([], "lib.V"), (["obj W: lib.Mk", "  s: ?String", "  fun make(?@) -> ?String from @"], "W")):
-        got = providers(text, [lib])
-        if got != {"lib.Mk": (want, {"Item": "?String"})}:
-            print("self-test: providers of a module gives %r, wanted %s" % (got, want))
+    # An API of another module, one built on it, and an object there that provides it.
+    lib = "api Mk\n  type Item\n  fun make(?@) -> Item from @\nobj V: Mk\n  s: ?String\n  fun make(?@) -> ?String from @\napi On: Mk\n  fun on(?@) -> Int".split("\n")
+    own = ["  s: ?String", "  fun make(?@) -> ?String from @"]
+    for text, want in (([], {"lib.Mk": "lib.V"}), (["obj W: lib.Mk"] + own, {"lib.Mk": "W"}), (["obj W: lib.On"] + own, {"lib.On": "W", "lib.Mk": "W"})):
+        got, want = providers(text, [("lib.", lib)]), {a: (o, {"Item": "?String"}) for a, o in want.items()}
+        if got != want:
+            print("self-test: providers of a module gives %r, wanted %r" % (got, want))
             bad.append(None)
     # A method's own bound is its type's too: one object stands for both.
     lines, given = ["obj Bg[M]", "  g: M", "", "fun Bg[M: Mk].q(?@) -> Q[M]", "  Q[M](x: ?@g.make())"], {"Mk": ("V", {"Item": "?String"})}

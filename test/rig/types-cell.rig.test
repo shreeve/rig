@@ -594,6 +594,51 @@ fail "generic signal circular types make no bound", "`obj Fore[T]` names `Signal
 
   print("none")
 
+fail "generic signal types in every order make no bound", "1:11: `obj Fore1[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "16:11: `obj Fore2[T]` names `Signal[T]`, which needs `T: Copy`: write `[T: Copy]`", "7:12: `obj Third1[T]` names `Back1[T?]`, which needs `T: Copy`: write `[T: Copy]`", "10:12: `obj Third2[T]` names `Back2[T?]`, which needs `T: Copy`: write `[T: Copy]`", errors: 4
+  obj Fore1[T]
+    s: (*Signal[T])?
+
+  obj Back1[T]
+    to: (*Fore1[T])?
+
+  obj Third1[T]
+    to: (*Back1[T?])?
+
+  obj Third2[T]
+    to: (*Back2[T?])?
+
+  obj Back2[T]
+    to: (*Fore2[T])?
+
+  obj Fore2[T]
+    s: (*Signal[T])?
+
+  # The bound each `Fore` is asked for is what its `Back` then has
+  # without saying it, as with a written one; a `Third`, which names its
+  # `Back` at `T?`, says it. Neither hangs on which stands first.
+  print("none")
+
+test "generic signal types in every order make no bound fixed", "none"
+  obj Fore1[T: Copy]
+    s: (*Signal[T])?
+
+  obj Back1[T]
+    to: (*Fore1[T])?
+
+  obj Third1[T: Copy]
+    to: (*Back1[T?])?
+
+  obj Third2[T: Copy]
+    to: (*Back2[T?])?
+
+  obj Back2[T]
+    to: (*Fore2[T])?
+
+  obj Fore2[T: Copy]
+    s: (*Signal[T])?
+
+  print("none")
+
 test "generic signal circular types share a bound one states", '''
   3 none
   4

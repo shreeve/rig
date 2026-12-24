@@ -1982,7 +1982,9 @@ pub fn synthElem(self: *Checker, e: Sexp) Error!TypeId {
     const saved = self.expect.template_ok;
     defer self.expect.template_ok = saved;
     if (e.isKind(.template)) self.expect.template_ok = e;
-    return PatternCheck.synthExpr(self, e);
+    const ty = try PatternCheck.synthExpr(self, e);
+    if (e == .list and !self.isPoison(ty)) try ViewCheck.recordUse(self, e, .take);
+    return ty;
 }
 
 pub fn checkArray(self: *Checker, node: Sexp, expected: TypeId) Error!?TypeId {
@@ -2050,7 +2052,7 @@ pub fn checkArrayFill(self: *Checker, node: Sexp, expected: ?TypeId) Error!TypeI
         elem = self.ctx.types.get(ex).array.elem;
         try ViewCheck.checkExpr(self, value, elem);
     } else {
-        const ty = try PatternCheck.synthExpr(self, value);
+        const ty = try synthElem(self, value);
         elem = ExprCheck.canonical(self, ty);
         if (elem != ty) try ViewCheck.checkExpr(self, value, elem);
         switch (self.ctx.types.get(elem)) {

@@ -217,15 +217,19 @@ def errors(rig, path, bound):
 
 def advised(cell, line, message, bound):
     """The error `message` under one bound as it must be under `bound`, whose two APIs both name an `Item`."""
+    if bound == "one":
+        return cell, line, message
+    # Which of the two it is, by the API that declares it.
+    message = message.replace("`M.Item`", "`M.Item of Mk`")
     m = re.fullmatch(r"(.*); give it one: `\[M\.Item: (\w+)\]`", message)
-    if bound == "one" or not m:
+    if not m:
         return cell, line, message
     of = cell.removeprefix("body_")
     move = f"; where the body owns `{MOVED[of]}` and is done with it, `<{MOVED[of]}` moves it" if of in MOVED else ""
-    # `Mb` alone names both, so no body can leave one out.
     owned = " + Owned" if "BB + Owned" in REFUSED[of] else ""
-    alone = "" if bound == "over" else f"; a body that needs no `Mj` can say `[M: Mk{owned}, M.Item: {m[2]}]`"
-    return cell, line, f"{m[1]}{move}; no bound can be written on it where two bounds of `M` name an associated type `Item`{alone}"
+    # `Mb` alone names both, so no body can leave one out.
+    alone = f"a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: {m[2]}]`" if bound == "over" else f"no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk{owned}, M.Item: {m[2]}]`"
+    return cell, line, f"{m[1]}{move}; {alone}"
 
 def judge(rig, name, paths, refused, want):
     """What is wrong with one program under each bound, a line each."""

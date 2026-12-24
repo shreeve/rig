@@ -513,7 +513,14 @@ and `@` its value, as in an `obj`. An API may build on others,
 associated type, `type Item`, read as `I.Item`. A subtrait inherits its
 supertraits' methods exactly: it may not redeclare or re-default them,
 and two defaults for one method are an error until the type writes the
-method. A default's `from` and `keeps` are as written, never inferred
+method. A default gives its own API's method: a method another API
+requires under the same name is still the type's to write, in whichever
+order the APIs are named. An associated type is one declaration's,
+however many paths reach it: a type parameter whose bounds reach one
+`type Item` by two APIs has one `M.Item`, and one whose bounds reach two
+declarations has none it can write, an error that names both; and an API
+declares no associated type that one it builds on gives it already,
+`Iter`'s `Item` included. A default's `from` and `keeps` are as written, never inferred
 from its body. Associated constants, and APIs with parameters of
 their own (`api Into[T]`), wait for a later decision.
 
