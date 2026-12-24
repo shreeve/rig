@@ -4638,15 +4638,18 @@ derives the type from it through one helper, `viewOfAccess`, for every
 kind of binding: a write view of what the binding reaches, a read view
 of it (a write view `!T` read as `?T`, `![]T` as `[]T`), or the value.
 In debug and test builds, `sema.checkBindingAccess` checks after type
-checking that every binding's type is the one its access gives
-(`.write` a write view; `.read` a read view, a slice, a `?String`, or a
-type parameter's value read in place; none a value), reporting an
-internal error where one is not. `sema.checkTypedClean` checks too that
-a module typecheck accepted types no expression `invalid`: a rejection
-reports why, so an `invalid` with no error is a verdict whose diagnostic
-was dropped. `SemContext.bindingAccess` reads the fact, and gives a
-parameter's or local's from its type. Every pass reads it, and none
-decides a binding's mode another way (a unit test checks the sources):
+checking that every binding's type is the one its access gives (`.write`
+a write view; `.read` a read view, a slice, a `?String`, or a type
+parameter's value read in place; none a value), reporting an internal
+error where one is not. In every build, `sema.checkTypedClean` checks
+that a module typecheck accepted types no expression `invalid`: a
+rejection reports why, so an `invalid` with no error is a verdict whose
+diagnostic was dropped. It walks the tree only where an expression that
+was given such a type (`SemContext.typed_poison`) still has one, and a
+self-checking build checks that no other does.
+`SemContext.bindingAccess` reads the fact, and gives a parameter's or
+local's from its type. Every pass reads it, and none decides a binding's
+mode another way (a unit test checks the sources):
 
 - **Ownership** makes views by it (`viewTarget`): a view of a var, or of a
   path in it, puts a loan on the var and carries the loans the var holds

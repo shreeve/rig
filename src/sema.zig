@@ -5616,6 +5616,10 @@ pub const SemContext = struct {
     /// module (`checkedBefore`), whose error explains the expressions
     /// here typed `invalid` (`checkTypedClean`).
     failed_elsewhere: bool = false,
+    /// The key of each expression given a type with `invalid` in it
+    /// (`recordType`), in a trial taken back too: only where one still has
+    /// such a type is the tree walked for it (`checkTypedClean`).
+    typed_poison: std.ArrayList(u64) = .empty,
     /// An import is `fixed` (`CheckOptions.below_fixed`).
     below_fixed: bool = false,
     /// The first type this module may have interned: the facts of every
@@ -6220,6 +6224,7 @@ pub const SemContext = struct {
         self.interned.deinit(self.allocator);
         self.interned_set.deinit(self.allocator);
         self.typed_instances.deinit(self.allocator);
+        self.typed_poison.deinit(self.allocator);
         self.deferred_checks.deinit(self.allocator);
         self.conformances.deinit(self.allocator);
         self.type_witnesses.deinit(self.allocator);
@@ -7567,12 +7572,16 @@ pub const SemContext = struct {
     }
 
     pub fn recordType(self: *SemContext, node: Sexp, ty: TypeId) !void {
-        try self.putIn(.check, .types, recordExprKey(node) orelse return, ty);
+        const key = recordExprKey(node) orelse return;
+        try self.putIn(.check, .types, key, ty);
         // A Cell of an API object is Stage 5's: a program that makes one
         // without declaring its type is rejected here, once.
         const info = self.typeInfo(ty);
         if (info.instance) try self.typed_instances.put(self.allocator, ty, {});
-        if (info.object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
+        if (info.object or info.poison) {
+            if (info.poison) try self.typed_poison.append(self.allocator, key);
+            if (info.object) if (objectCell(self, ty)) |cell| if (!objectRejected(self)) try objectUnbuiltError(self, self.startOf(node), object_cell, .{try formatType(self, cell)});
+        }
         // An element read copies its value, or is reached where it is,
         // as its type says (`copiesElem`), decided with the type.
         if (node.isKind(.index)) {
@@ -9166,10 +9175,8 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try reportStrays(&ctx);
     try reportUnresolved(&ctx);
     ctx.seal(.check);
-    if (self_check) {
-        try checkBindingAccess(&ctx);
-        try checkTypedClean(&ctx, tree);
-    }
+    if (self_check) try checkBindingAccess(&ctx);
+    try checkTypedClean(&ctx, tree);
     timing.stop(opts.timing, .typecheck, t0);
     t0 = timing.start(opts.timing);
     try lowering.lowerChecked(&ctx, tree);
@@ -9375,11 +9382,17 @@ fn reportUnresolved(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// whose diagnostic was dropped, and emit would write what nothing
 /// checked. Reported at the first such expression, unless an instance's
 /// check in an earlier module reported the error (`failed_elsewhere`).
-/// Debug and test builds only.
 fn checkTypedClean(ctx: *SemContext, tree: Sexp) std.mem.Allocator.Error!void {
     if (ctx.hasErrors() or ctx.failed_elsewhere) return;
     // `reportLost` says why.
     if (ctx.program_types.lost) |lost| if (lost.of != null) return;
+    const left = for (ctx.typed_poison.items) |key| {
+        if (ctx.facts.types.get(key)) |ty| if (containsPoison(ctx, ty)) break true;
+    } else false;
+    if (!left) {
+        if (self_check) std.debug.assert(typedInvalid(ctx, tree) == null);
+        return;
+    }
     if (typedInvalid(ctx, tree)) |e| try ctx.errAt(e, "internal error: `{s}` is typed `invalid`, and no error says why", .{diag.textOf(ctx.source, ctx.span(e))});
 }
 
@@ -22839,6 +22852,29 @@ test "trail: a rollback gives each fact and symbol the value it had at the mark,
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
     try ctx.recordType(plus, ctx.types.bool_id);
     try std.testing.expectEqual(@as(usize, 0), ctx.trail.entries.items.len);
+}
+
+test "an expression left typed invalid with no error is an internal error, and one a trial typed so is not" {
+    var r = try factsRun(
+        \\sub main()
+        \\  print(1 + 2)
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    // The test writes the module check's columns after the check sealed them.
+    ctx.sealed = .empty;
+    const plus = findNode(r.tree, .@"+").?;
+
+    const m = ctx.mark();
+    try ctx.recordType(plus, ctx.types.invalid_id);
+    try ctx.rollback(m);
+    try checkTypedClean(ctx, r.tree);
+    try std.testing.expectEqual(0, ctx.diagnostics.items.len);
+
+    try ctx.recordType(plus, ctx.types.invalid_id);
+    try checkTypedClean(ctx, r.tree);
+    try std.testing.expectEqualStrings("internal error: `1 + 2` is typed `invalid`, and no error says why", ctx.diagnostics.items[0].message);
 }
 
 test "trail: a rewrite's rollback gives a symbol made since the mark what it was made as; a rollback leaves what was written to it" {
