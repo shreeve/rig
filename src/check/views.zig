@@ -1705,11 +1705,12 @@ pub fn viewTempIn(self: *Checker, operand: Sexp, whole: Sexp) Error!void {
 /// temporary self's (calls.zig), which its statement drops at its end
 /// (`make().pragmas()[i]`, `first(mklist())`). A view with no `from` may
 /// view any argument, and every temporary argument keeps its slot, so the
-/// view lives no longer than any of them. A call through a function value
-/// is typed by its type's parameters as a named callee's is, and is taken
-/// alike (`c(mklist()).inn.get()`, `c: ?fun(?List[R]) -> ?R`). Only
-/// `[]T!E`, which is not a view, keeps its no-op slot. With the rule on or
-/// off alike.
+/// view lives no longer than any of them. A `?` of such an optional is a
+/// copy of it, and keeps the same loans (`sema.TargetWalk.copied`). A call
+/// through a function value is typed by its type's parameters as a named
+/// callee's is, and is taken alike (`c(mklist()).inn.get()`,
+/// `c: ?fun(?List[R]) -> ?R`). Only `[]T!E`, which is not a view, keeps
+/// its no-op slot. With the rule on or off alike.
 fn viewsArgsOf(self: *Checker, base: Sexp, ty: TypeId) bool {
     if (!base.isKind(.call)) return false;
     const view = switch (self.ctx.types.get(ty)) {
@@ -2074,7 +2075,7 @@ pub fn checkSelfSigil(self: *Checker, recv: Sexp, mode: SelfMode, returns: TypeI
                 try self.errAt(recv, "`(!{s})` already makes a write view of `{s}`: remove the outer `!` and write `{s}`", .{ viewed, viewed, call });
                 return true;
             }
-            if (!FlowCheck.isBoolResult(self, returns)) return false;
+            if (!FlowCheck.parenthesized(self, recv, returns)) return false;
             const long = try self.ctx.arena.allocator().print("({s})", .{CallCheck.sourceText(self, recv)});
             const call = if (self.expect.current_call) |c| try spliced(self, c, &.{recv}, &.{long}) else try self.ctx.arena.allocator().print("{s}.{s}(...)", .{ long, method });
             // Under `not` the negation is meant: only its long form.
@@ -2429,7 +2430,7 @@ pub fn checkActual(self: *Checker, e: Sexp, actual: TypeId, expected: TypeId) Er
             // A bounded `T` copies only where its bounds name `Copy`.
             switch (self.ctx.types.get(inner)) {
                 .type_var => |param| if (sema.checkedByBounds(sema.symbolAt(self.ctx, param).*))
-                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy"),
+                    return GenericCheck.reportUnbounded(self.ctx, self.startOf(e), self.ctx.localSym(param), .Copy, "a copy", false),
                 else => {},
             }
             const name = try self.tyName(inner);

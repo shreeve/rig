@@ -472,6 +472,9 @@ pub const Checker = struct {
     own_words: std.AutoHashMapUnmanaged(parser.NodeId, void) = .empty,
     /// The chains found so (`chainCall`).
     chains: std.ArrayList(rig.Chain) = .empty,
+    /// The calls written through their self's type found so
+    /// (`StdFormCheck.ownCall`).
+    own_calls: std.ArrayList(parser.NodeId) = .empty,
     /// The calls of methods std's prelude declares on built-in types
     /// found so (`preludeMethod`).
     prelude_calls: std.ArrayList(rig.PreludeCall) = .empty,
@@ -1044,6 +1047,7 @@ pub const Checker = struct {
         self.owned_done.deinit(a);
         self.own_words.deinit(a);
         self.chains.deinit(a);
+        self.own_calls.deinit(a);
         self.prelude_calls.deinit(a);
         self.maker_calls.deinit(a);
         self.maker_nodes.deinit(a);
@@ -2749,10 +2753,10 @@ pub const Checker = struct {
 
     /// How many rewrites of each kind the statements being checked have
     /// found (`checkUnderMark`).
-    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize, block_views: usize };
+    pub const Rewrites = struct { bytes: usize, owned: usize, chains: usize, own_calls: usize, prelude_calls: usize, maker_calls: usize, clone_spreads: usize, block_views: usize };
 
     pub fn rewritesFound(self: *const Checker) Rewrites {
-        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len, .block_views = self.block_views.items.len };
+        return .{ .bytes = self.bytes.items.len, .owned = self.owned_strings.items.len, .chains = self.chains.items.len, .own_calls = self.own_calls.items.len, .prelude_calls = self.prelude_calls.items.len, .maker_calls = self.maker_calls.items.len, .clone_spreads = self.clone_spreads.items.len, .block_views = self.block_views.items.len };
     }
 
     /// Forget the rewrites found since `found`, unmade.
@@ -2760,6 +2764,7 @@ pub const Checker = struct {
         self.bytes.shrinkRetainingCapacity(found.bytes);
         self.owned_strings.shrinkRetainingCapacity(found.owned);
         self.chains.shrinkRetainingCapacity(found.chains);
+        self.own_calls.shrinkRetainingCapacity(found.own_calls);
         self.prelude_calls.shrinkRetainingCapacity(found.prelude_calls);
         self.maker_calls.shrinkRetainingCapacity(found.maker_calls);
         self.clone_spreads.shrinkRetainingCapacity(found.clone_spreads);
@@ -2808,6 +2813,7 @@ pub const Checker = struct {
             const bytes = self.bytes.items.len;
             const owned = self.owned_strings.items.len;
             const chains = self.chains.items.len;
+            const own_calls = self.own_calls.items.len;
             const prelude_calls = self.prelude_calls.items.len;
             const typed = self.arg_typed.items.len;
             const maker_calls = self.maker_calls.items.len;
@@ -2821,7 +2827,7 @@ pub const Checker = struct {
             // pass that found other rewrites is checked again with them
             // first: a string literal beside the `+`s is a `String` once
             // it is made one (`Projection.literalsOwned`).
-            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls or self.block_views.items.len > block_views;
+            const other = self.bytes.items.len > bytes or self.owned_strings.items.len > owned or self.chains.items.len > chains or self.own_calls.items.len > own_calls or self.prelude_calls.items.len > prelude_calls or self.maker_calls.items.len > maker_calls or self.block_views.items.len > block_views;
             const failed = diag.hasErrorsIn(self.ctx.diagnostics.items[m.diagnostics..]);
             const options = decl and (self.spreads.items.len > spreads or self.groupRewrites(uses));
             // A `+J` is spread in the statement that holds it, never in a
@@ -2834,13 +2840,13 @@ pub const Checker = struct {
             const rejected = !decl and !other and failed and (self.clone_spreads.items.len > clone_spreads or spread != null);
             if (decl or rejected) self.clone_spreads.shrinkRetainingCapacity(clone_spreads);
             const back = spread != null and rejected;
-            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
-            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and self.block_views.items.len == block_views and !options and !back) {
+            if (back) self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .own_calls = own_calls, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
+            if (self.bytes.items.len == bytes and self.owned_strings.items.len == owned and self.chains.items.len == chains and self.own_calls.items.len == own_calls and self.prelude_calls.items.len == prelude_calls and self.maker_calls.items.len == maker_calls and self.clone_spreads.items.len == clone_spreads and self.block_views.items.len == block_views and !options and !back) {
                 self.ctx.commit(m);
                 return result;
             }
             if (self.untyped_params > 0 and !options and !back) {
-                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
+                self.dropRewrites(.{ .bytes = bytes, .owned = owned, .chains = chains, .own_calls = own_calls, .prelude_calls = prelude_calls, .maker_calls = maker_calls, .clone_spreads = clone_spreads, .block_views = block_views });
                 self.ctx.commit(m);
                 return result;
             }
@@ -2863,6 +2869,8 @@ pub const Checker = struct {
             try p.ownedStrings(slot, self.owned_strings.items[owned..]);
             for (self.owned_strings.items[owned..]) |pos| try self.owned_done.put(self.ctx.allocator, pos, {});
             self.owned_strings.shrinkRetainingCapacity(owned);
+            try p.ownCalls(slot, self.own_calls.items[own_calls..]);
+            self.own_calls.shrinkRetainingCapacity(own_calls);
             try p.preludeCalls(slot, self.prelude_calls.items[prelude_calls..]);
             self.prelude_calls.shrinkRetainingCapacity(prelude_calls);
             for (self.maker_calls.items[maker_calls..]) |c| try self.maker_nodes.put(self.ctx.allocator, c.node, {});

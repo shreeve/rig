@@ -1738,7 +1738,7 @@ pub const Emitter = struct {
         for (self.facts.symbols.items[sym].user_apis) |api| try self.w.print(", comptime {s}: type", .{try self.witnessParamName(sym, api)});
         for (try self.plainBitParams(sym)) |b| {
             try self.w.writeAll(", comptime ");
-            try self.writePlainBitName(b);
+            try self.w.writeAll(try self.plainBitName(b));
             try self.w.writeAll(": bool");
         }
     }
@@ -1759,15 +1759,15 @@ pub const Emitter = struct {
     /// associated type: the bit a generic takes of its parameter's
     /// `$plain`. Two APIs among the bounds may each give `I` an `Item`, so
     /// the name says which declares it.
-    fn writePlainBitName(self: *Emitter, sym: SymbolId) Error!void {
+    fn plainBitName(self: *Emitter, sym: SymbolId) Error![]const u8 {
         const s = self.facts.symbols.items[sym];
-        const of = s.assoc_of orelse return self.w.print("__rig_plain_{s}", .{s.name});
+        const of = s.assoc_of orelse return self.fmt("__rig_plain_{s}", .{s.name});
         const base = self.facts.symbols.items[of.base].name;
         const name = switch (of.api) {
             .user => |u| try self.facts.layout(.apiMember, .{ self.arena.allocator(), u.api, of.name }),
             .iter => try self.fmt("Iter.{s}", .{of.name}),
         };
-        try self.w.print("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
+        return self.fmt("{f}", .{exactIdent(try self.fmt("__rig_plain_{s}.{s}", .{ base, name }))});
     }
 
     /// What `$plain` gives where the bits come from the generic's own:
@@ -1777,11 +1777,12 @@ pub const Emitter = struct {
     fn writePlainBit(self: *Emitter, bit: facts.PlainBit) Error!void {
         switch (bit) {
             .known => |k| try self.w.writeAll(if (k) "true" else "false"),
+            .unknown => try self.w.writeAll("@compileError(\"internal error: a `$plain` that is not known\")"),
             .leaves => |ls| {
                 try self.w.writeAll(if (ls.len > 1) "(" else "@as(bool, ");
                 for (ls, 0..) |l, i| {
                     if (i > 0) try self.w.writeAll(" and ");
-                    try self.writePlainBitName(l);
+                    try self.w.writeAll(try self.plainBitName(l));
                 }
                 try self.w.writeAll(")");
             },
@@ -1808,7 +1809,7 @@ pub const Emitter = struct {
         for (bits) |b| {
             try self.writeIndent(depth);
             try self.w.writeAll("_ = @TypeOf(");
-            try self.writePlainBitName(b);
+            try self.w.writeAll(try self.plainBitName(b));
             try self.w.writeAll(");\n");
         }
         // A body may read only the bit of a parameter it tests.
@@ -1985,7 +1986,7 @@ pub const Emitter = struct {
                         for (self.facts.symbols.items[p].user_apis) |api| try self.w.print(", {s}", .{try self.witnessParamName(p, api)});
                         for (try self.plainBitParams(p)) |b| {
                             try self.w.writeAll(", ");
-                            try self.writePlainBitName(b);
+                            try self.w.writeAll(try self.plainBitName(b));
                         }
                     }
                     try self.w.writeAll(")");
@@ -9168,8 +9169,15 @@ pub const Emitter = struct {
         if (how == .expr and base == .src) if (self.localOf(base)) |local| if (local.is_ptr and local.ty != null and self.genericReadView(local.ty.?) != null) {
             return self.w.writeAll(local.zig_name);
         };
-        // A value that branches is indexed where the leaf it takes is.
+        // A value that branches is indexed where the leaf it takes is, but
+        // for plain data an index may change, copied before it runs.
         if (try self.reachesLeaf(base)) return self.emitMemberBase(base, base_ty);
+        if (base_ty != null and try self.copiedBase(base)) {
+            if (how == .address) try self.w.writeAll("&");
+            try self.writeAsOpen(base_ty.?);
+            try self.emitExpr(base);
+            return self.w.writeAll(")");
+        }
         switch (how) {
             .expr => try self.emitBaseExpr(base),
             .bare => try self.emitBare(base),
@@ -9446,7 +9454,7 @@ pub const Emitter = struct {
         // (`sema.writesTemp`) or not, is reached in the slot (below),
         // which has that type, never in a copy: a change through it is
         // the temporary's own, which its drop sees.
-        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch")) if (o_ty) |t| {
+        if (!self.facts.node(.writesTemp, o) and !self.dropsTemp(o)) if (o.isKind(.@"if") or o.isKind(.match) or o.isKind(.@"??") or o.isKind(.@"catch") or try self.copiedBase(o)) if (o_ty) |t| {
             if (self.hoistedOf(o)) |h| if (h.flag.len == 0) {
                 try self.w.writeAll(h.name);
                 return self.derefToHandle(t);
@@ -9470,6 +9478,13 @@ pub const Emitter = struct {
         // A call yielding a view held by pointer: Zig reaches a field
         // through a pointer to a struct, but not through one to a handle.
         if (o.isKind(.call) and o_ty != null and self.isPtrViewTy(o_ty.?) and !self.isStructLike(o_ty.?)) try self.w.writeAll(".*");
+    }
+
+    /// Whether `e`, an element's base, is copied before the index runs:
+    /// the recorded decision (`lower.copiedBase`), but for one its statement
+    /// has evaluated already.
+    fn copiedBase(self: *Emitter, e: Sexp) Error!bool {
+        return self.hoistedOf(e) == null and (self.lowered.?.answersOf(e) orelse return false).copied_base;
     }
 
     /// Whether `e` is reached where its leaves are: the recorded decision

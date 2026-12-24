@@ -13,7 +13,10 @@ String its item was made of (KEEPS), refused where the item views; and what
 `$plain` says of it (PLAIN). Each is asked under one bound, `Mk`, and under
 each way to reach both (BOUNDS), at each item (ITEMS), as one file and with
 the bodies in an imported module. What `rig check` says must be the same,
-line by line, as under one bound, and must be what the cell states; a
+line by line, as under one bound, but for what it says to do about an `M.Item`
+with no bound: `[M.Item: Copy]` is an error where two bounds name one, so each
+such line must say, word for word, what works there (`advised`). And it must
+be what the cell states; a
 program with no cell refused must run, sanitizer-clean, and give each item
 back once. Prints each failure and exits 1 if any.
 """
@@ -99,6 +102,10 @@ REFUSED = {
     "celled": "fun $F[M: BB + Owned](m: ?M, q: Q[M]) -> *Cell[Q[M]]\n  _ = m\n  *Cell(<q)\n",
     "closed": "fun $F[M: BB + Owned](m: ?M, q: Q[M]) -> *sub()\n  _ = m\n  *|<q| eat(?q)\n",
 }
+
+# The local each body of REFUSED copies or clones, which it could move instead;
+# an array's element, and what a Cell or a closure keeps, is none.
+MOVED = {"twice": "q", "assign": "q", "narrowed": "x", "cloned": "q", "captured": "q", "looped": "x", "object": "q"}
 
 # A generic body that keeps the `Q[M]` it is given, and the lines of a cell
 # that calls it at `Q[Ms](x: it(?s))` and changes `s` before it is used.
@@ -208,6 +215,22 @@ def errors(rig, path, bound):
         found.append(("", 0, (out + err)[-1500:]))
     return found
 
+def advised(cell, line, message, bound):
+    """The error `message` under one bound as it must be under `bound`, whose two APIs both name an `Item`."""
+    if bound == "one":
+        return cell, line, message
+    # Which of the two it is, by the API that declares it.
+    message = message.replace("`M.Item`", "`M.Item of Mk`")
+    m = re.fullmatch(r"(.*); give it one: `\[M\.Item: (\w+)\]`", message)
+    if not m:
+        return cell, line, message
+    of = cell.removeprefix("body_")
+    move = f"; where the body owns `{MOVED[of]}` and is done with it, `<{MOVED[of]}` moves it" if of in MOVED else ""
+    owned = " + Owned" if "BB + Owned" in REFUSED[of] else ""
+    # `Mb` alone names both, so no body can leave one out.
+    alone = f"a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: {m[2]}]`" if bound == "over" else f"no bound can be written on it where two bounds of `M` name an associated type `Item`; a body that needs no `Mj` can say `[M: Mk{owned}, M.Item: {m[2]}]`"
+    return cell, line, f"{m[1]}{move}; {alone}"
+
 def judge(rig, name, paths, refused, want):
     """What is wrong with one program under each bound, a line each."""
     bad = []
@@ -219,8 +242,9 @@ def judge(rig, name, paths, refused, want):
             bad.append(f"{name}/one/{form}: refuses {sorted(inside)}, not {sorted(refused)}: {alone[:3]}")
         for bound in BOUNDS:
             got = errors(rig, paths[bound, form], bound)
-            if got != alone:
-                bad.append(f"{name}/{bound}/{form}: not as under one bound: {sorted(set(got) ^ set(alone))[:3]}")
+            due = [advised(*e, bound) for e in alone]
+            if got != due:
+                bad.append(f"{name}/{bound}/{form}: not as under one bound: {sorted(set(got) ^ set(due))[:3]}")
     if bad or refused:
         return bad
     texts = {}

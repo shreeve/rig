@@ -72,7 +72,7 @@ pub fn checkBoundedCopies(self: *Checker) Error!void {
             continue;
         }
         const what = if (r.view) try std.fmt.allocPrint(a, "a value that holds no view, which {s} keeps", .{r.home.keeper()}) else if (r.element) "taking an element its collection still owns" else "a copy";
-        try notes.err(self, r.pos, "{s}", .{try sema.unboundedMessage(ctx, a, sym, api, what)});
+        try notes.err(self, r.pos, "{s}", .{try sema.unboundedMessage(ctx, a, r.param, api, what, if (r.element or r.view) null else r.pos)});
     }
     for (stated.items) |s| {
         const e = (try sema.statedError(ctx, a, s.param, s.adds, s.does.items)) orelse continue;
