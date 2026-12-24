@@ -31,7 +31,7 @@ pub fn rigName(zig: []const u8) []const u8 {
 pub const Decl = enum {
     config, drop, made, name, none_field, own_eq, own_hash, own_order,
     own_print, program, repr, site_programs, sites, sites_of,
-    strict_optional, symbol, synced, trace, unit,
+    strict_optional, symbol, synced, table_for, table_of, trace, unit,
 };
 
 /// The spelling of declaration `d`: `__rig_NAME`. Inline, so a spelling
@@ -58,7 +58,7 @@ pub const Name = enum {
     failSlot, failValue, failWith, fill, finish, fixedText, floatClamp,
     FnRef, fold, frexpExponent, frexpFraction,
     Frozen, frozen, hash, Hasher, httpServe, indexBelow, InlineList, isError,
-    isErrorDiscard, isNone, isolateInto, isVariant, isVariantDiscard, IterItem,
+    isErrorDiscard, isNone, isolateInto, isTable, isVariant, isVariantDiscard, IterItem,
     keep, lag, lane, lenOf, lookup, makerPanic, maxOf, minOf, mapTraceFound, mapTraceKey, mapTraceOp,
     MapTraceParam, MapTraceResult, mapTraceSee, Mask, mask, maskAll, maskAnd,
     maskAny, maskArray, maskBits, maskBitsNot, maskEq, maskFirst, maskNe,

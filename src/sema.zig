@@ -1357,10 +1357,14 @@ pub const OwnerBound = struct {
 };
 
 /// The witnesses a call passes a method under bounds (`OwnerBound`), one
-/// per API of a program's own in the order written, after self, which is
-/// the call's first argument when `self_arg` (`Wrap.show(w)`).
+/// per API of a program's own that they reach, after self, which is the
+/// call's first argument when `self_arg` (`Wrap.show(w)`).
 pub const OwnerWitnesses = struct {
     witnesses: []const Witness,
+    /// The method's bounds, and its type's arguments, which `witnesses`
+    /// are for (`handed.zig` asks).
+    bounds: []const OwnerBound,
+    args: []const TypeId,
     self_arg: bool = false,
 };
 
@@ -1499,6 +1503,11 @@ pub const ApiRef = struct {
     pub fn eql(a: ApiRef, b: ApiRef) bool {
         return a.module_id == b.module_id and a.sym == b.sym;
     }
+
+    /// The one order of APIs, by where each is declared.
+    fn before(_: void, a: ApiRef, b: ApiRef) bool {
+        return if (a.module_id != b.module_id) a.module_id < b.module_id else a.sym < b.sym;
+    }
 };
 
 /// The context of the module that declares `ref`, which is `ctx` or a
@@ -1537,6 +1546,14 @@ pub fn apiMember(ctx: *const SemContext, a: std.mem.Allocator, ref: ApiRef, name
     return a.print("{s}.{s}.{s}", .{ module, api, name });
 }
 
+/// API `ref` as the emitted Zig tells it from every other API: `Mk`, or
+/// `lib.Mk` for a module other than the root (`apiMember`).
+pub fn apiTag(ctx: *const SemContext, a: std.mem.Allocator, ref: ApiRef) std.mem.Allocator.Error![]const u8 {
+    const api = (apiSymbol(ctx, ref) orelse return "unknown").name;
+    const module = apiContext(ctx, ref).?.nameModule();
+    return if (module.len == 0) api else a.print("{s}.{s}", .{ module, api });
+}
+
 /// API `ref` and every API it builds on, each once, `ref` first, in the
 /// order it names them (docs/design/apis.md, Stage 3: a type that
 /// provides an API provides those it builds on). A cycle stops where it
@@ -1554,6 +1571,45 @@ pub fn apiClosure(ctx: *const SemContext, a: std.mem.Allocator, ref: ApiRef) std
             if (!seen) try out.append(a, s);
         }
     }
+    return out.items;
+}
+
+/// The APIs that the bounds `named` reach, each once, in one order
+/// (`ApiRef.before`), however the bounds are written: `[M: Named]` with
+/// `api Named: Shape` reaches both, as `[M: Shape + Named]` does. Bounds
+/// that are the same (`apis.sameBounds`) reach the same.
+pub fn reachedApis(ctx: *const SemContext, a: std.mem.Allocator, named: []const ApiRef) std.mem.Allocator.Error![]const ApiRef {
+    if (named.len == 0) return &.{};
+    var out: std.ArrayList(ApiRef) = .empty;
+    for (named) |n| for (try apiClosure(ctx, a, n)) |c| {
+        const seen = for (out.items) |o| {
+            if (o.eql(c)) break true;
+        } else false;
+        if (!seen) try out.append(a, c);
+    };
+    std.mem.sort(ApiRef, out.items, {}, ApiRef.before);
+    return out.items;
+}
+
+/// What a generic takes for a type parameter after the type itself, each
+/// by the declaration that it is of, never by a place alone: the table
+/// (the witness) of an API that its bounds reach, or the answer to
+/// `$plain` of the parameter, `plain` itself, or of an associated type of
+/// it.
+pub const Handed = union(enum) {
+    table: ApiRef,
+    plain: SymbolId,
+};
+
+/// The one list of what is handed on for type parameter `param` of module
+/// `ctx`, in its order. The parameters that emit writes, the arguments of
+/// every call, type, witness, and default, and what a method takes against
+/// what its API's method takes (`unanswered`) are all read from it.
+pub fn handedFor(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId) std.mem.Allocator.Error![]const Handed {
+    var out: std.ArrayList(Handed) = .empty;
+    for (try reachedApis(ctx, a, headerBounds(ctx, param).user_apis)) |api| try out.append(a, .{ .table = api });
+    if (needsPlainBit(ctx, param)) try out.append(a, .{ .plain = param });
+    for (ctx.symbols.items[param].assoc) |assoc| if (needsPlainBit(ctx, assoc)) try out.append(a, .{ .plain = assoc });
     return out.items;
 }
 
@@ -2246,8 +2302,7 @@ pub const Dispatch = union(enum) {
 /// a declaration takes after the type it bounds, or the namespace a
 /// conformance declares beside it, `__rig_impl_Shape_Square`.
 pub const Witness = union(enum) {
-    /// Type parameter `sym`'s witness for `api`, one of its bounds as
-    /// written, which is or builds on the API asked for.
+    /// Type parameter `sym`'s witness for `api`, which its bounds reach.
     param: struct { sym: SymbolId, api: ApiRef },
     /// The witness of the conformance `index` of module `module_id`, for
     /// `ty`, a type of the module that names it. A generic type's takes
@@ -2256,9 +2311,9 @@ pub const Witness = union(enum) {
     conformance: struct { module_id: u32, index: u32, ty: TypeId, args: []const ArgWitness = &.{} },
 };
 
-/// A witness among compile-time arguments, written after type argument
-/// `arg`: a generic function's or type's, or a conformance's.
-pub const ArgWitness = struct { arg: u32, witness: Witness };
+/// A witness for `api` among compile-time arguments, written after type
+/// argument `arg`: a generic function's or type's, or a conformance's.
+pub const ArgWitness = struct { arg: u32, api: ApiRef, witness: Witness };
 
 /// `apis` with what each implies: `Hash` and `Ord` need `Eq`, `Integer`
 /// and `Signed` need `Num`, and a value that copies also clones.
@@ -3891,30 +3946,41 @@ fn writeWitness(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Writer,
 }
 
 /// `W_T_Shape`: the witness parameter type parameter `sym` takes for
-/// `api`, one of its bounds. Two bounds by APIs of one name (`[T: Shape
-/// + geo.Shape]`) are told apart by their place among the bounds,
-/// `W_T_Shape_1`, and one a method adds to its type's parameter by its
-/// module, `W_T_Shape_m2`, where any method's bound or the type's is by
-/// another API of the name; so no two parameters share a name.
+/// `api`, one its bounds reach (`handedFor`), or one that a method adds
+/// (`ownerTableName`). Where two APIs of one name are reached (`[T: Shape
+/// + geo.Shape]`), each is told apart by its module, `W_T_Shape_m2`, so no
+/// two parameters share a name.
 pub fn witnessParamName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
     const p = ctx.symbols.items[sym];
     const name = (apiSymbol(ctx, api) orelse return "W_unknown").name;
-    var at: ?usize = null;
-    var shared = false;
-    for (p.user_apis, 0..) |b, i| {
-        if (b.eql(api)) {
-            at = i;
-        } else if (apiSymbol(ctx, b)) |other| {
-            if (std.mem.eql(u8, other.name, name)) shared = true;
-        }
-    }
-    if (at) |i| return if (shared) a.print("W_{s}_{s}_{d}", .{ p.name, name, i }) else a.print("W_{s}_{s}", .{ p.name, name });
-    // A method's own bound (`sub Hold[M: geo.Shape].put`), beside its type's.
-    var own = ctx.owner_bounds.valueIterator();
-    while (own.next()) |bounds| for (bounds.*) |b| for (b.user_apis) |u| if (!u.eql(api)) if (apiSymbol(ctx, u)) |other| {
-        if (std.mem.eql(u8, other.name, name)) shared = true;
+    const shared = shared: {
+        if (try reachesNamesake(ctx, a, p.user_apis, api, name)) break :shared true;
+        // A method's own bound (`sub Hold[M: geo.Shape].put`), beside its
+        // type's.
+        var own = ctx.owner_bounds.valueIterator();
+        while (own.next()) |bounds| for (bounds.*) |b| {
+            if (try reachesNamesake(ctx, a, b.user_apis, api, name)) break :shared true;
+        };
+        break :shared false;
     };
     return if (shared) a.print("W_{s}_{s}_m{d}", .{ p.name, name, api.module_id }) else a.print("W_{s}_{s}", .{ p.name, name });
+}
+
+/// Whether the bounds `named` reach an API of `name` other than `api`.
+fn reachesNamesake(ctx: *const SemContext, a: std.mem.Allocator, named: []const ApiRef, api: ApiRef, name: []const u8) std.mem.Allocator.Error!bool {
+    for (try reachedApis(ctx, a, named)) |r| if (!r.eql(api)) if (apiSymbol(ctx, r)) |other| {
+        if (std.mem.eql(u8, other.name, name)) return true;
+    };
+    return false;
+}
+
+/// The witness parameter that a method under bounds on its type's
+/// parameter `sym` (`OwnerBound`) takes for `api`: `witnessParamName`'s,
+/// or one no body names, where the type takes that one itself.
+pub fn ownerTableName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
+    const name = try witnessParamName(ctx, a, sym, api);
+    for (try reachedApis(ctx, a, headerBounds(ctx, sym).user_apis)) |r| if (r.eql(api)) return a.print("{s}_again", .{name});
+    return name;
 }
 
 /// The name of the witness of conformance `index` of module
@@ -4456,14 +4522,14 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
     for (params, 0..) |r, i| {
         if (i >= args.len or r.sym == symbol_invalid) continue;
         const home = homeOf(ctx, r);
-        if (needsPlainBit(home, r.sym)) try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = try plainBitOf(ctx, args[i]) });
-        for (home.symbols.items[r.sym].assoc) |assoc| {
-            if (!needsPlainBit(home, assoc)) continue;
-            const of = home.symbols.items[assoc].assoc_of.?;
-            const ty = if (containsPoison(ctx, args[i])) null else try assocType(ctx, args[i], of.api, of.name);
-            // `.unknown` is a second net: `plainBitsAgree` rejects the instance.
-            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .of = of, .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
-        }
+        for (try handedFor(home, ctx.arena.allocator(), r.sym)) |h| switch (h) {
+            .table => {},
+            .plain => |of_sym| if (home.symbols.items[of_sym].assoc_of) |of| {
+                const ty = if (containsPoison(ctx, args[i])) null else try assocType(ctx, args[i], of.api, of.name);
+                // `.unknown` is a second net: `plainBitsAgree` rejects the instance.
+                try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .of = of, .bit = if (ty) |t| try plainBitOf(ctx, t) else .unknown });
+            } else try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .bit = try plainBitOf(ctx, args[i]) }),
+        };
     }
     return out.items;
 }
@@ -4568,10 +4634,10 @@ fn asksOf(ctx: *SemContext, home: *const SemContext, params: []const TypeId) std
     for (params, 0..) |ty, i| {
         const p = typeParamOf(home, ty) orelse continue;
         const in = homeOf(home, p);
-        if (needsPlainBit(in, p.sym)) try out.append(a, .{ .param = i, .of = null });
-        for (in.symbols.items[p.sym].assoc) |assoc| {
-            if (needsPlainBit(in, assoc)) try out.append(a, .{ .param = i, .of = in.symbols.items[assoc].assoc_of.? });
-        }
+        for (try handedFor(in, a, p.sym)) |h| switch (h) {
+            .table => {},
+            .plain => |of| try out.append(a, .{ .param = i, .of = in.symbols.items[of].assoc_of }),
+        };
     }
     return out.items;
 }
@@ -4624,6 +4690,27 @@ fn conformanceParams(ctx: *SemContext, module_id: u32, index: u32) std.mem.Alloc
 fn defaultBits(ctx: *SemContext, conf: Conformance, api: ApiRef) std.mem.Allocator.Error![]const PlainArg {
     const self = apiSelf(ctx, api) orelse return &.{};
     return plainArgs(ctx, &.{self}, &.{conf.ty});
+}
+
+/// The witnesses the defaults of `api` take after `Self`, as this module's
+/// conformance `conf` passes them: its type's own, by which any other body
+/// reaches it, so that `Q[Self]` in a default is one type with the
+/// caller's. Empty where the type does not provide one, which is reported.
+fn defaultTables(ctx: *SemContext, conf: Conformance, api: ApiRef) std.mem.Allocator.Error![]const ArgWitness {
+    const self = apiSelf(ctx, api) orelse return &.{};
+    return (try argWitnesses(ctx, homeOf(ctx, self), &.{self.sym}, &.{conf.ty})) orelse &.{};
+}
+
+/// Record what each of this module's conformances passes to the defaults
+/// it takes (`SemContext.default_tables`), for emit.
+fn recordDefaultTables(ctx: *SemContext) std.mem.Allocator.Error!void {
+    for (ctx.conformances.items, 0..) |conf, c| for (conf.members) |m| switch (m.from) {
+        .default => |api| {
+            const key: DefaultsKey = .{ .index = @intCast(c), .api = api };
+            if (!ctx.default_tables.contains(key)) try ctx.default_tables.put(ctx.allocator, key, try defaultTables(ctx, conf, api));
+        },
+        .own, .added => {},
+    };
 }
 
 /// The `Self` of `api`, over which its defaults are written.
@@ -4839,6 +4926,11 @@ fn computePlainBits(ctx: *SemContext) std.mem.Allocator.Error!void {
         const t = ctx.interned.items[k];
         if (ctx.types.get(t) == .parameterized_nominal and ctx.typeInfo(t).has_type_var) _ = try typeWitnesses(ctx, t);
     }
+    // And those a conformance passes to the defaults it takes.
+    for (ctx.conformances.items) |conf| for (conf.members) |m| switch (m.from) {
+        .default => |api| _ = try defaultTables(ctx, conf, api),
+        .own, .added => {},
+    };
     while (true) {
         changed = false;
         var i: usize = 0;
@@ -4977,7 +5069,7 @@ fn argWitnessBitsAgree(ctx: *SemContext, params: []const SymbolRef, over: []cons
     if (!ctx.uses_plain_bits) return true;
     for (params, 0..) |p, i| {
         if (i >= over.len or i >= args.len) break;
-        for (symbolAt(ctx, p).user_apis) |api| if (!try witnessBitsAgree(ctx, over[i], args[i], api, subst, site)) return false;
+        for (try reachedApis(ctx, ctx.arena.allocator(), symbolAt(ctx, p).user_apis)) |api| if (!try witnessBitsAgree(ctx, over[i], args[i], api, subst, site)) return false;
     }
     return true;
 }
@@ -5652,6 +5744,9 @@ pub const SemContext = struct {
     /// The bits each of this module's conformances passes to the defaults
     /// it takes (`recordPlainFacts`), for emit.
     default_bits: FastMap(DefaultsKey, []const PlainArg) = .empty,
+    /// The witnesses each of this module's conformances passes to the
+    /// defaults it takes (`recordDefaultTables`), for emit.
+    default_tables: FastMap(DefaultsKey, []const ArgWitness) = .empty,
     /// The methods of this module's conformances that a call through the
     /// API cannot tell what they ask (`recordPlainFacts`), for emit.
     unanswered: FastMap(MemberKey, Unanswered) = .empty,
@@ -5977,6 +6072,7 @@ pub const SemContext = struct {
         self.type_plain_bits.deinit(self.allocator);
         self.witness_bits.deinit(self.allocator);
         self.default_bits.deinit(self.allocator);
+        self.default_tables.deinit(self.allocator);
         self.unanswered.deinit(self.allocator);
         self.plain_test_bits.deinit(self.allocator);
         self.generic_uses_guard.deinit(self.allocator);
@@ -8759,6 +8855,7 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     timing.stop(opts.timing, .lower, t0);
     try indexAllMembers(&ctx);
     if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
+    if (!ctx.hasErrors()) try recordDefaultTables(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
     if (token_fixes > 0) try placeTokenFixes(&ctx, token_fixes);
     return ctx;
@@ -13142,14 +13239,7 @@ pub fn conformanceMethod(ctx: *const SemContext, module_id: u32, index: u32, met
 pub fn witnessFor(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.Allocator.Error!?Witness {
     const p = (try provides(ctx, ty, api)) orelse return null;
     switch (p) {
-        .bound => |sym| {
-            var scratch = std.heap.ArenaAllocator.init(ctx.allocator);
-            defer scratch.deinit();
-            for (ctx.symbols.items[sym].user_apis) |b| {
-                for (try apiClosure(ctx, scratch.allocator(), b)) |c| if (c.eql(api)) return .{ .param = .{ .sym = sym, .api = b } };
-            }
-            return null;
-        },
+        .bound => |sym| return .{ .param = .{ .sym = sym, .api = api } },
         .conformance => |c| {
             const found = conformanceOf(ctx, p).?;
             const args = try conformanceArgs(ctx, ctx.arena.allocator(), ty);
@@ -13168,16 +13258,16 @@ pub fn witnessFor(ctx: *SemContext, ty: TypeId, api: ApiRef) std.mem.Allocator.E
 
 /// The witnesses compile-time arguments `args` (of `ctx`) give the
 /// parameters `params` (symbols of `home`) they fill: one after each
-/// type argument for each API of a program's own its parameter's bounds
-/// name, in the order written. Null when an argument does not provide
-/// one, which the bound's check reports.
+/// type argument for each API of a program's own that its parameter's
+/// bounds reach (`handedFor`). Null when an argument does not provide one,
+/// which the bound's check reports.
 pub fn argWitnesses(ctx: *SemContext, home: *const SemContext, params: []const SymbolId, args: []const TypeId) std.mem.Allocator.Error!?[]const ArgWitness {
     var out: std.ArrayList(ArgWitness) = .empty;
     for (params, 0..) |p, i| {
         if (p == symbol_invalid or i >= args.len) continue;
-        for (home.symbols.items[p].user_apis) |b| {
-            const w = (try witnessFor(ctx, args[i], b)) orelse return null;
-            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .witness = w });
+        for (try reachedApis(home, ctx.arena.allocator(), headerBounds(home, p).user_apis)) |api| {
+            const w = (try witnessFor(ctx, args[i], api)) orelse return null;
+            try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .api = api, .witness = w });
         }
     }
     return out.items;
@@ -13692,13 +13782,13 @@ pub fn ownerBoundsText(ctx: *const SemContext, home: *const SemContext, a: std.m
 
 /// The witnesses a call of a method under `bounds` passes, its type's
 /// arguments being `args` (of `ctx`): one for each API of a program's own
-/// a bound names, in order. Null when an argument does not provide one,
-/// which the call's check reports.
+/// that a bound reaches (`reachedApis`). Null when an argument does not
+/// provide one, which the call's check reports.
 pub fn ownerWitnesses(ctx: *SemContext, bounds: []const OwnerBound, args: []const TypeId) std.mem.Allocator.Error!?[]const Witness {
     var out: std.ArrayList(Witness) = .empty;
     for (bounds) |b| {
         if (b.param >= args.len) return null;
-        for (b.user_apis) |u| try out.append(ctx.arena.allocator(), (try witnessFor(ctx, args[b.param], u)) orelse return null);
+        for (try reachedApis(ctx, ctx.arena.allocator(), b.user_apis)) |u| try out.append(ctx.arena.allocator(), (try witnessFor(ctx, args[b.param], u)) orelse return null);
     }
     return out.items;
 }

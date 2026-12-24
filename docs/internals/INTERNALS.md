@@ -3028,15 +3028,37 @@ each test in a body, this module's or another's (`plain_tests`,
 (`defaultBitsAgree`). A bit no one can say (`PlainBit.unknown`) is
 written as a `@compileError`, never as `false`. A program that tests no
 `$plain` takes no bit, and its Zig is unchanged.
-A call through an API passes what the API's method takes, and the type's
-method takes its own, so the two must ask the same. Associated types are
-matched by the API that declares each and its name (`AssocOf.same`), by
-whatever path a bound reaches it, and a parameter's stand in one order
-(`AssocOf.before`), whichever a body names first. `unanswered` compares
-the two lists, and a difference is an error of the build. The bit of an
-associated type is no `bool` but a type of its question's,
-`rig.PlainOf(.@"Mk.Item")`, so Zig refuses the answer to one in the place
-of another.
+
+**What a call hands on.** Beside the arguments a program writes, a
+generic takes for each type parameter the witness, or table, of every API
+that its bounds reach, and the answer to each `$plain` that it asks of
+the parameter and of its associated types. One list says which and in
+what order, `sema.handedFor`: the parameters emit writes, and the
+arguments of every call, instance, witness, default, and API object, are
+read from it. Each entry stands for a declaration (an API by its module
+and symbol, an associated type by the API that declares it and its name),
+and the order is that of the declarations (`ApiRef.before`,
+`AssocOf.before`), never that of the bounds as written: a call through an
+API passes what the API's method takes, and the type's own method, which
+may write its bounds in another order, or name one that another builds
+on, takes the same. The APIs a bound *reaches* are what `sameBounds`
+compares, so bounds that are the same give one list. A body asks for the
+witness of exactly the API it calls through, so `Q[M]` in a generic is
+the same Zig type as at its caller.
+
+What differs stops the build, on three lines. `unanswered` compares what
+a method asks of `$plain` with what its API's method asks, and a
+difference is an error that names both. `src/handed.zig`, before a module
+is emitted, reads the declarations again, sharing no code with the list,
+and verifies of each item, by its identity, that it reaches the entry it
+is for: what is given against what is taken, and each API's method
+against each method in its place, with the types, the modes, and the
+clauses (`from`, `keeps`, `once`) the caller counts on. And Zig checks
+the text: a witness says whose table it is and of which APIs, which the
+generic that takes it compares (`rig.isTable`), and the answer for an
+associated type is of a type of its question's own,
+`rig.PlainOf(.@"Mk.Item")`. None of it costs the running program.
+
 A call through an API of a program's own (`t.look(?k)` on a bounded
 `T`, `c.look(?k)` on a type that provides it, `Keyed.look(?c, ?k)`)
 records an `ApiCall` once (`api_call_set`): the type that provides

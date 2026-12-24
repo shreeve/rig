@@ -1355,6 +1355,17 @@ pub fn PlainOf(comptime question: @EnumLiteral()) type {
     };
 }
 
+/// Stop the build unless witness `W` is a table of type `T` for the API
+/// `api` (`.@"lib.Shape"`): it says whose it is and of which APIs, its own
+/// and each that one builds on. A generic checks each that it takes, so a
+/// call that hands on another table, or two in each other's place, never
+/// builds (`Emitter.writeTableCheck`).
+pub fn isTable(comptime T: type, comptime W: type, comptime api: @EnumLiteral()) void {
+    if (W.__rig_table_for != T) @compileError("internal error: a table of `" ++ @typeName(W.__rig_table_for) ++ "` where one of `" ++ @typeName(T) ++ "` is taken; please report it");
+    inline for (W.__rig_table_of) |a| if (a == api) return;
+    @compileError("internal error: a table that is not of `" ++ @tagName(api) ++ "` where one is taken; please report it");
+}
+
 /// The compiler's classification of a type the program declares, which
 /// the emitted type carries as `__rig_repr` (`Emitter.emitRepr`): the
 /// runtime's mirrors of the compiler's classifiers (`needsDrop`,

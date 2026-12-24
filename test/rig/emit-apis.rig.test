@@ -39,8 +39,10 @@ code "apis a witness among a type's arguments", "Bag(Square, __rig_impl_Shape_Sq
 
 code "apis a header's witness", '''
   pub const __rig_impl_Shape_Square = struct {
+      pub const __rig_table_for = Square;
+      pub const __rig_table_of = .{ .@"Shape" };
       pub const area = Square.area;
-      pub const describe = __rig_defaults_Shape(Square, @This()).describe;
+      pub const describe = __rig_defaults_Shape(Square, __rig_impl_Shape_Square).describe;
   };
 '''
   api Shape

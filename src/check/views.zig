@@ -1621,7 +1621,7 @@ pub fn meetsOwnerBounds(self: *Checker, m: Field, owner: sema.Symbol, module: ?u
         return false;
     }
     const ws = (try sema.ownerWitnesses(self.ctx, m.owner_bounds, args)) orelse return false;
-    if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .self_arg = self_arg });
+    if (ws.len > 0) if (self.expect.current_call) |call| try self.ctx.record(.owner_witnesses, call, .{ .witnesses = ws, .bounds = m.owner_bounds, .args = args, .self_arg = self_arg });
     return true;
 }
 

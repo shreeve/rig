@@ -78,6 +78,7 @@ pub const CtHidden = sema.cteval.Hidden;
 pub const GenericCall = sema.GenericCall;
 pub const PlainBit = sema.PlainBit;
 pub const PlainArg = sema.PlainArg;
+pub const Handed = sema.Handed;
 pub const AssocOf = sema.AssocOf;
 pub const Unanswered = sema.Unanswered;
 pub const Use = sema.Use;
@@ -206,7 +207,9 @@ pub const Facts = struct {
 
     pub const layouts = [_][]const u8{
         "owns",              "isUsed",           "needsPlainBit",           "witnessName",
-        "witnessParamName",  "conformanceArgs",  "apiSymbol",               "isOnceCapture",
+        "witnessParamName",  "handedFor",        "ownerTableName",          "reachedApis",
+        "apiTag",
+        "conformanceArgs",  "apiSymbol",               "isOnceCapture",
         "memberCompares",    "fieldMoves",       "isTypeSym",               "payloadViewed",
         "unwrapViews",       "writtenThrough",   "unwrapReadAccess",        "unwrapAccess",
         "loopWalks",         "boxedType",        "boxedNominal",            "callableFn",
@@ -436,6 +439,11 @@ pub const Facts = struct {
     /// of `api` (`sema.recordPlainFacts`).
     pub fn defaultBits(f: Facts, index: u32, api: ApiRef) []const PlainArg {
         return f.c().default_bits.get(.{ .index = index, .api = api }) orelse &.{};
+    }
+    /// The witnesses conformance `index` of this module passes to the
+    /// defaults of `api` (`sema.recordDefaultTables`).
+    pub fn defaultTables(f: Facts, index: u32, api: ApiRef) []const ArgWitness {
+        return f.c().default_tables.get(.{ .index = index, .api = api }) orelse &.{};
     }
     /// Why a call through the API cannot reach member `member` of
     /// conformance `index` of this module (`sema.Unanswered`); null for one
