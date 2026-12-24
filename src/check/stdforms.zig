@@ -6434,9 +6434,11 @@ fn noteTypeArgsHint(self: *Checker, gref: SymbolRef, through: TypeCall, args: []
 /// (text made the `String` the named type asks for), or the statement
 /// would be checked again as though the call had been written so. A call
 /// inside one checked so is not checked so itself: its hint is not read,
-/// and each level would double the work.
+/// and each level would double the work. Nor is one with a closure among
+/// its arguments, whose body a check rewrites where it stands, for good.
 fn fitsNamed(self: *Checker, through: TypeCall, types: []const TypeId, args: []const Sexp, pos: u32, value: Sexp) Error!enum { fits, value_differs, differs } {
     if (self.naming) return .differs;
+    for (args) |arg| if (ClosureCheck.holdsClosure(arg)) return .differs;
     self.naming = true;
     defer self.naming = false;
     const saved = self.expect;
