@@ -7286,6 +7286,10 @@ test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_where_another_b
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_where_another_body_makes_the_call.rig a_second_item
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_where_another_body_makes_the_call.rig another_type
 test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_where_another_body_makes_the_call.rig a_generic_body
+test/reject/types/method_bounds,_an_item:_one_that_holds_a_view_is_held_by_what_the_call_gives_or_stores.rig named
+test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method named
+test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method inferred
+test/reject/types/method_bounds,_an_item:_one_that_holds_a_view,_of_another_module's_method by_type
 test/reject/types/method_bounds,_an_item:_the_item_of_an_item.rig main
 test/reject/types/a_call_through_the_type_keeps_the_same_view.rig main
 test/reject/types/a_dotted_call_keeps_the_same_view.rig main
