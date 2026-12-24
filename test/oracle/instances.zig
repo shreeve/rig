@@ -500,7 +500,9 @@ const Program = struct {
 
         /// A type a body holds, and those of its fields. An instance of a
         /// generic type has every method of it, called or not: SPEC refuses
-        /// it "at the call or type that makes it".
+        /// it "at the call or type that makes it". A method under a bound of
+        /// its own (`fun Bag[T: Copy].out`) is the one exception: the type
+        /// says nothing of that bound, so only a call has the method.
         fn typeSeen(w: *Walk, ty: TypeId, pos: u32) error{OutOfMemory}!void {
             if (ty == sema.type_invalid) return;
             if ((try w.types.getOrPut(w.p.a, ty)).found_existing) return;
@@ -531,7 +533,7 @@ const Program = struct {
                     const with = try sema.withAssoc(w.ctx, refs, pn.args);
                     const s: sema.TypeSubst = .{ .params = with.params, .args = with.args };
                     for (sym.fields orelse &.{}) |f| {
-                        if (f.is_method) {
+                        if (f.is_method and f.own.bounds.len == 0) {
                             const d = w.p.bodies.find(f.decl_pos) orelse continue;
                             // One with type parameters of its own is no
                             // body until a call gives them.
