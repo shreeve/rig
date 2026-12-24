@@ -9672,6 +9672,79 @@ test "apis an API and one built on it, whose default uses the associated type", 
     y = Y(n: 2)
     print(y.boxed().x)
 
+fail "apis two of one name by the bound a method has of its own, a copy", "19:7: a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api C: Mk + Mj
+    fun other(?@) -> Int
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: C].d(?@) -> Int
+    q = @g.make()
+    a = q
+    _ = ?a
+    _ = ?q
+    1
+
+  sub main()
+    print(1)
+
+fail "apis two of one name, one by the type's bound and one by the method's, a copy", "19:7: a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Copy]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Mj
+    type Item
+
+    fun give(?@) -> Item from @
+
+  api C: Mk + Mj
+    fun other(?@) -> Int
+
+  obj Bg[M: Mj]
+    g: M
+
+  fun Bg[M: Mk].d(?@) -> Int
+    q = @g.make()
+    a = q
+    _ = ?a
+    _ = ?q
+    1
+
+  sub main()
+    print(1)
+
+fail "apis an associated type bounded in the header by no API of its own, given where one is asked for", "14:3: `M.Item` does not provide `Pr`; give it the bound: `[M.Item: Pr]`", errors: 1
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  api Pr
+    fun pr(?@) -> Int
+
+  fun need[T: Pr](t: ?T) -> Int
+    t.pr()
+
+  fun two[M: Mk](m: ?M) -> Int
+    q = m.make()
+    need(?q)
+
+  sub main()
+    print(1)
+
 fail "apis two of one name by one bound that builds on both, a clone", "19:17: `M.Item of Mk` has no bound, so it does not give a value that clones; where the body owns `p` and is done with it, `<p` moves it; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Clone]`", "20:17: `M.Item of Mk` has no bound, so it does not give a value that clones; where the body owns `p` and is done with it, `<p` moves it; a bound on `M.Item` could mean the `Item` of `Mj` too, so do it in a generic bounded by `Mk` alone, `[N: Mk, N.Item: Clone]`", errors: 2
   api Mk
     type Item
