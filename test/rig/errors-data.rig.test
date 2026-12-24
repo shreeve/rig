@@ -1061,7 +1061,7 @@ fail "`error` held inline", "a member holding `error` contains itself: write `^e
   sub main()
     pass
 
-fail "a set that holds itself", "a member holding `E` contains itself: write `^E`"
+fail "a set that holds itself", "a member holding `E` contains itself: write `cause: ^E`"
   error E
     wrapped(cause: E)
 

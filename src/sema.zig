@@ -5976,6 +5976,10 @@ pub const SemContext = struct {
     /// again.
     assoc_found: FastMap(AssocAsked, []const AssocFound) = .empty,
     assoc_at: AssocPhase = .{},
+    /// No declared type holds itself by value any more
+    /// (`checkInfiniteTypes`), so a walk through what a type holds ends.
+    /// One made before would not: each asserts it (`assertFinite`).
+    finite: bool = false,
     /// The values erased to API objects, every type known (`BodyReach.erase`).
     erase_reaches: std.ArrayList(BodyReach) = .empty,
     /// Every call in `api_calls` and `generic_api_calls`, each recorded
@@ -9260,8 +9264,8 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try resolve.resolveSymbols(&ctx, tree, module_scope);
     try resolve.resolveDeclarations(&ctx, tree, module_scope);
     const order = try computeContents(&ctx);
-    try typecheck.flattenGroups(&ctx, tree);
     try checkInfiniteTypes(&ctx);
+    try typecheck.flattenGroups(&ctx, tree);
     try checkOptionalLoops(&ctx);
     try checkTypeSizes(&ctx, order);
     try computeOrigins(&ctx);
@@ -11360,7 +11364,10 @@ fn computeTypeInfo(ctx: *SemContext, id: TypeId) std.mem.Allocator.Error!TypeInf
 
 /// An object or enum may not hold itself by value, directly or through
 /// the types it holds by value: it would have no finite size. One search
-/// of the by-value graph over the declared types finds every cycle.
+/// of the by-value graph over the declared types finds every cycle. Each
+/// field that leads back into its own cycle is then one of no known type,
+/// so no walk from a type through what it holds by value, in any later
+/// pass, meets that type again.
 fn checkInfiniteTypes(ctx: *SemContext) std.mem.Allocator.Error!void {
     var c = try Components.run(ctx, false);
     defer c.deinit();
@@ -11381,11 +11388,50 @@ fn checkInfiniteTypes(ctx: *SemContext) std.mem.Allocator.Error!void {
                 for (targets.items) |t| if (c.low[t] == c.low[i]) break :fields .{ .f = f, .d = d, .target = t };
             }
         } else continue;
+        // An error holds no handle, so its fix is the box alone
+        // (`typecheck.checkErrorFields`).
+        if (sym.flags.error_set and ctx.types.get(found.d.ty) == .nominal) {
+            const held = try formatType(ctx, found.d.ty);
+            try ctx.err(found.d.decl_pos, "a member holding `{s}` contains itself: write `{s}: ^{s}`", .{ held, found.d.name, held });
+            continue;
+        }
         const a = ctx.arena.allocator();
         const shown = if (sym.kind == .generic_type) try a.print("{s}[...]", .{sym.name}) else sym.name;
         const fix = try cycleFix(ctx, found.d, found.target);
         try ctx.err(found.f.decl_pos, "`{s}` contains itself by value through `{s}`, so it would have no finite size; own it through a box (`{s}`), or share it through a handle (`*{s}`)", .{ shown, found.f.name, fix.box, fix.held });
     }
+    // Once each is reported: a message reads the fields of the others.
+    for (ctx.symbols.items, 0..) |*sym, i| if (c.cyclic[i] and sym.decl_pos < imported_decl_pos) if (sym.fields) |fields| {
+        const a = ctx.arena.allocator();
+        const cut = try a.dupe(Field, fields);
+        for (cut) |*f| {
+            const held = dataFields(f);
+            if (held.len == 0) continue;
+            const parts = try a.dupe(Field, held);
+            for (parts) |*d| {
+                targets.clearRetainingCapacity();
+                try byValueTargets(ctx, d.ty, &targets, false);
+                for (targets.items) |t| if (c.low[t] == c.low[i]) {
+                    d.ty = type_invalid;
+                };
+            }
+            if (f.is_variant) f.payload = parts else f.* = parts[0];
+        }
+        sym.fields = cut;
+    };
+    ctx.finite = true;
+    if (self_check) {
+        var again = try Components.run(ctx, false);
+        defer again.deinit();
+        for (ctx.symbols.items, again.cyclic) |sym, cyclic| std.debug.assert(!cyclic or sym.decl_pos >= imported_decl_pos);
+    }
+}
+
+/// In a build that checks itself, stop where a walk through what the
+/// types of `ctx` hold by value starts before `checkInfiniteTypes`: a
+/// type that holds itself would never let it end.
+pub fn assertFinite(ctx: *const SemContext) void {
+    if (self_check) std.debug.assert(ctx.finite);
 }
 
 /// An object's or a payload enum's optional, `X?`, is laid out from
@@ -15157,6 +15203,7 @@ pub fn madeDefault(ctx: *const SemContext, d: Sexp, ty: TypeId) bool {
     if (t == ctx.types.string_id) return ir.Call.args(d).len > 0;
     if (ir.Call.args(d).len != 0) return false;
     const decl = nominalDecl(ctx, t) orelse return false;
+    assertFinite(decl.ctx);
     for (decl.symbol().fields orelse &.{}) |f| {
         if (f.is_method or f.is_variant) continue;
         if (madeDefault(decl.ctx, f.default orelse continue, f.ty)) return true;
@@ -15401,6 +15448,7 @@ pub fn wordBitsOfSym(dctx: *const SemContext, sym_id: SymbolId) ?u8 {
     if (sym_id >= dctx.symbols.items.len) return null;
     const sym = dctx.symbols.items[sym_id];
     if (sym.kind != .nominal_type or sym.decl_pos == builtin_decl_pos or sym.flags.error_set) return null;
+    assertFinite(dctx);
     if (declaredKind(dctx, sym_id) != .object) return null;
     // An `exact` object is laid out as declared, never packed into a word.
     if (sym.flags.exact) return null;
@@ -15668,6 +15716,7 @@ fn recordIn(ctx: *SemContext, home: *const SemContext, ty: TypeId) std.mem.Alloc
 /// itself is one. The one layout of an `exact` object, which its
 /// declaration is checked by (`exactLayout`) and emit lays out as written.
 fn fieldsLayout(ctx: *SemContext, home: *const SemContext, sym: Symbol, shown: []const u8, private_to: ?[]const u8) std.mem.Allocator.Error!RecordAnswer {
+    assertFinite(home);
     const a = ctx.arena.allocator();
     const decl_ctx = home;
     var at: u64 = 0;
