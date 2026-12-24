@@ -9692,9 +9692,8 @@ fail "apis two of one name by the bound a method has of its own, a copy", "19:7:
   fun Bg[M: C].d(?@) -> Int
     q = @g.make()
     a = q
-    b = q
     _ = ?a
-    _ = ?b
+    _ = ?q
     1
 
   sub main()
@@ -9720,9 +9719,8 @@ fail "apis two of one name, one by the type's bound and one by the method's, a c
   fun Bg[M: Mk].d(?@) -> Int
     q = @g.make()
     a = q
-    b = q
     _ = ?a
-    _ = ?b
+    _ = ?q
     1
 
   sub main()
