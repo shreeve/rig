@@ -45,6 +45,7 @@ program and the rewrite for each thing under "Breaking".
 
 ### Added
 
+- **A task that writes can be thrown away.** After `t = fill(!xs)&`, a statement `<t` was refused, "only waited for or canceled where it is bound", though it is what the message for a lost error says to write. Now `<t`, alone on its line where `t` is bound, ends the task as the end of its scope does: one that can fail is canceled, any is waited for, and `xs` is free again after it. The task still goes nowhere else: `u = <t`, `f(<t)`, and `return <t` stay errors, and a deferred body drops only a task it started itself.
 - **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends`, and `Syncs`. Only the type could ask for them, and then no `Bag` could hold what lacks them. Now a `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is written: `` `Bag[String].out` needs `T: Copy`, and `String` cannot be copied ``. Nothing else about the type changes. An error that a type lacks a bound also offers the method's own: ``or bound this method alone, `fun Bag[T: Copy].out` ``. Such a method meets no API, and is no loop's `next`; `add Bag[T: Copy]: Shape` gives an API under a bound.
 - **What such a method asks of a type is told where the method is used,** and no more at every instance of its type. So is an array of `T`s, or a frame that holds one, that is too large for the stack.
 

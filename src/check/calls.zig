@@ -2138,13 +2138,13 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     try self.ctx.record(.call_targets, node, .none);
     // `>t` (the wrapper's `<t.wait()`), `<t.cancel()`: the move of `t` there takes a task
     // given a write view.
-    const saved_wait = self.expect.task_wait;
-    defer self.expect.task_wait = saved_wait;
+    const saved_end = self.expect.task_end;
+    defer self.expect.task_end = saved_end;
     const callee_node = ir.Call.callee(node);
     const member_name = if (callee_node.isKind(.member)) self.text(ir.Member.name(callee_node)) else "";
     if (std.mem.eql(u8, member_name, "wait") or std.mem.eql(u8, member_name, "cancel")) {
         const obj = ir.Member.object(callee_node);
-        if (obj.isKind(.move)) self.expect.task_wait = ir.Move.operand(obj);
+        if (obj.isKind(.move)) self.expect.task_end = ir.Move.operand(obj);
     }
     try self.checkShorthands(ir.Call.args(node));
     const ty = try inlineResult(self, callee_node, try StdFormCheck.synthCallInner(self, node));

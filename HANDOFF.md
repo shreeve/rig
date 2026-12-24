@@ -45,7 +45,7 @@ previous agents' private notes: what was decided is in this repository.
   an `errdefer` counted on ways out that succeed
   ([advisory](docs/advisories/2026-12-24-which-ways-out-fail.md), which also has a
   failure reported as success); a method may bound its type's parameters; a task
-  that can fail is settled on every path; the compiler stops where it has no
+  that can fail is settled on every path; `<t` throws away a task that writes; the compiler stops where it has no
   answer; `rig check` ends on two kinds of types; and the gates `wrong` and the
   stricter `guards`.
 - **0.7.11 holds** ([CHANGELOG](CHANGELOG.md)): six memory-safety holes closed: a
