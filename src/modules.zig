@@ -1001,8 +1001,11 @@ pub const ModuleGraph = struct {
             .parts = m.parts,
             .below_fixed = below_fixed,
         };
+        // `semas` holds this module's context too, the empty one of `add`
+        // until the check is done: a walk of them all meets no freed one.
+        const checked = try sema.check(self.allocator, m.source, m.ir, opts);
         m.sema.deinit();
-        m.sema.* = try sema.check(self.allocator, m.source, m.ir, opts);
+        m.sema.* = checked;
 
         try self.checkEmbeds(id);
 
@@ -1618,6 +1621,30 @@ fn checkedText(source: []const u8) !ModuleGraph {
     graph.held = .{ .path = path, .text = source };
     try graph.loadRoot(path);
     return graph;
+}
+
+test "a module's check meets no freed context, its own from before the check included" {
+    // `sema.check` asserts it of every entry. Where one was freed, its
+    // counts read as set: the program took a bit for each `$plain` a generic
+    // body asks, though none asks.
+    var graph = try checkedText(
+        \\obj Bag[T]
+        \\  v: T
+        \\
+        \\sub main()
+        \\  b = Bag(v: 1)
+        \\  print(b.v)
+        \\
+    );
+    defer graph.deinit();
+    const root = graph.get(1);
+    try std.testing.expect(root.state == .checked);
+    var it = graph.semas.?.valueIterator();
+    const others = while (it.next()) |m| {
+        try std.testing.expect(!m.*.freed);
+        if (m.* != root.sema and m.*.plain_bits.count() > 0) break true;
+    } else false;
+    try std.testing.expectEqual(others, root.sema.uses_plain_bits);
 }
 
 /// `text`, a type as Rig writes it, with each of the type's parameters

@@ -5788,6 +5788,8 @@ pub const SemContext = struct {
     /// Every module of the program by id, shared by their contexts: a
     /// type from another module names its origin by id.
     foreign_semas: *const ModuleMap = &no_modules,
+    /// Set by `deinit`: a check reads no such context (`foreign_semas`).
+    freed: bool = false,
     /// The ids of the modules this one reaches through its imports.
     reach: std.bit_set.Dynamic = .{},
     /// How this module's types, and the types it adds its APIs to,
@@ -6243,6 +6245,7 @@ pub const SemContext = struct {
     }
 
     pub fn deinit(self: *SemContext) void {
+        self.freed = true;
         for (self.scopes.items) |*s| {
             s.symbols.deinit(self.allocator);
             s.by_name.deinit(self.allocator);
@@ -9175,6 +9178,10 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     // The caller's slice is temporary; the emitter reads the imports later.
     ctx.imports = try ctx.arena.allocator().dupe(ImportEntry, opts.imports);
     ctx.foreign_semas = opts.modules;
+    if (self_check) {
+        var modules = opts.modules.valueIterator();
+        while (modules.next()) |m| std.debug.assert(!m.*.freed);
+    }
     // Each import was checked first, so its reach is known and no longer
     // than this one.
     ctx.reach = try .initEmpty(allocator, opts.modules.count() + 1);
@@ -13594,7 +13601,7 @@ pub fn addedToValues(ctx: *SemContext, ty: TypeId, asked: union(enum) { api: Api
     const a = ctx.arena.allocator();
     const key = (try typeKey(ctx, a, ty)) orelse return null;
     // This module first, then each other by its id. The table's entry for this
-    // one is its context from before this check, which is freed.
+    // one is an empty context until its check is done.
     for (0..@as(usize, ctx.foreign_semas.count()) + 1) |m| {
         if (m != 0 and m == ctx.module_id) continue;
         const home: *const SemContext = if (m == 0) ctx else ctx.foreign_semas.get(@intCast(m)) orelse continue;
