@@ -1,6 +1,6 @@
-# Safety advisory: two APIs that share a method's name, and a Cell shared between tasks, in 0.7.10 and earlier
+# Safety advisory: two APIs used together, and a Cell shared between tasks, in 0.7.10 and earlier
 
-**Who should upgrade:** anyone whose program does one of these two things. No
+**Who should upgrade:** anyone whose program does one of these three things. No
 other program is affected.
 
 - Tasks share a `*Cell` of an enum with a variant written `b()`, of a generic enum
@@ -8,8 +8,11 @@ other program is affected.
   part 3. This is found in ordinary code.
 - An API is built on two others, `api Both: First + Second`, that each declare a
   method of the same name: parts 1 and 2.
+- A method that an API declares has a type parameter with two bounds,
+  `go[M: Mk + Mj]`, and a type writes that method itself: parts 4 and 5.
 
-**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.10.
+**Published:** 2026-12-24. **Affects:** every release from 0.3.0 through 0.7.10; part 4
+0.7.10 alone, which brought it in.
 **Fixed in:** 0.7.11. **Severity:** memory safety. The compiler accepts a
 program, with no `raw`, that reads memory that was freed, frees it twice, or
 changes it from two tasks at once.
@@ -192,6 +195,126 @@ word, which stays with one task; a Cell of an `Int`, `Bool`, `Float`, or plain e
 goes to other tasks; `K` is no such enum, since its variant `b()` is written with
 parentheses: declare and make it without them".
 
+### 4. Two `$plain` answers change places (new in 0.7.10)
+
+**0.7.10 brought this fault in;** 0.7.9 runs the program right. `Go.go` asks about the
+item of `Mk` first and then about the item of `Mj`. `P.go` asks the same two questions
+in the other order:
+
+```
+api Mk
+  type Item
+
+  fun make(?@) -> Item from @
+
+api Mj
+  type Item
+
+  fun give(?@) -> Item from @
+
+fun ak[N: Mk](n: ?N) -> Bool
+  $plain(N.Item)
+
+fun aj[N: Mj](n: ?N) -> Int
+  q = n.give()
+  if $plain(N.Item)
+    l = List[N.Item]()
+    !l.push(q)
+    !l.push(q)                     # plain data copies
+    return l.len
+  _ = ?q
+  0
+
+api Go
+  sub go[M: Mk + Mj](?@, m: ?M)
+    print(ak[M](m), aj[M](m))      # asks about Mk's Item, then Mj's
+
+obj P: Go
+  sub go[M: Mk + Mj](?@, m: ?M)
+    print(aj[M](m), ak[M](m))      # asks about Mj's Item, then Mk's
+
+obj Two: Mk + Mj
+  n: Int
+
+  fun make(?@) -> Int
+    @n
+
+  fun give(?@) -> String
+    String("a text that lives in the heap ", 5)
+
+sub by[X: Go, M: Mk + Mj](x: ?X, m: ?M)
+  x.go(m)
+
+sub main()
+  by(?P(), ?Two(n: 1))
+```
+
+`Two` makes an `Int`, which is plain, and gives a `String`, which is not. In the call
+through `Go`, `P.go` takes each answer for the other's. So `aj` copies the `String` as
+plain data, and the text is freed twice: 0.7.10 stops with "double free or free of
+memory that was never allocated". With the two questions in the API's order, 0.7.10
+runs it right.
+
+[[OPEN C: what 0.7.11 does with it, and the message if it is an error]]
+
+### 5. A call through an API runs the wrong API's method
+
+`A.go` writes its bounds `Mk + Mj`, and `X.go` writes the same two as `Mj + Mk`. Both
+APIs declare a `tell`: `Mk`'s gives a `Static`, a text that is always there, and `Mj`'s
+a view of the value. In `zl.rig`:
+
+```
+pub obj Z
+  pub s: String
+```
+
+and the program:
+
+```
+use zl
+
+api Mk
+  fun tell(?@) -> Static
+
+api Mj
+  fun tell(?@) -> ?String from @
+
+api A
+  fun go[M: Mk + Mj](?@, m: ?M) -> Static
+
+obj X: A
+  n: Int
+
+  fun go[M: Mj + Mk](?@, m: ?M) -> Static
+    Mk.tell(m)
+
+add zl.Z: Mk
+  fun tell(?@) -> Static
+    "static"
+
+add zl.Z: Mj
+  fun tell(?@) -> ?String from @
+    ?@s
+
+fun ca[N: A](n: ?N) -> Static
+  z = zl.Z(s: String("a text that lives in the heap ", 5))
+  n.go(?z)
+
+sub main()
+  x = X(n: 1)
+  r = ca(?x)
+  t = String("something else in its place now ", 6)
+  print(r)
+  print(t)
+```
+
+`X.go` calls `Mk.tell`, and the call through `A` runs `Mj`'s. The view it gives is taken
+for a `Static`, and `r` reads the text of `z` after `z` is dropped: 0.7.10 prints freed
+memory. With the bounds in the API's order it prints `static`. Where the two methods
+have the same type, nothing is freed too early, but the wrong one runs.
+
+[[OPEN C: what 0.7.11 does with it, and the message if it is an error]]
+
 ## What to do
 
 Upgrade to 0.7.11 and build again. A program it accepts needs no change.
@@ -204,6 +327,10 @@ program is then right in 0.7.10 too. And look for an API
 built on two that declare a method of one name. Name the two on the type's header
 in its place, `obj X: First + Second`: 0.7.10 then checks the method against both,
 and gives the error 0.7.11 gives.
+
+Where a type writes a method that an API declares with two bounds on one type
+parameter, write the bounds in the API's order, and ask `$plain` in the order the API's
+own body asks, also in what the method calls.
 
 ## How it was found, and what we did
 
@@ -232,3 +359,7 @@ were not run. Before 0.3.0 Rig had no `api`.
 Part 3 is in the same 17 releases: a program with three tasks went wrong in each of
 three runs in every one of them, for each of the three kinds, and ran clean with a
 plain enum.
+
+Part 4 is in 0.7.10 alone: 0.7.9 and the releases before it run its program right.
+Part 5 reads freed memory in 0.3.0, 0.7.9, and 0.7.10.
+[[OPEN D: parts 4 and 5 on all 17 releases]]
