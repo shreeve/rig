@@ -5285,9 +5285,14 @@ pub const BodyFailure = struct {
 
     pub const Note = struct { pos: u32, message: []const u8 };
 
-    /// The name that holds the task, whether only some paths still hold it
-    /// where its scope ends, and whether `<name` there would throw it away.
-    pub const Lost = struct { name: []const u8, partly: bool, discard: bool };
+    /// The name that holds the task, where it loses it, at the end of its
+    /// scope, there on some paths only, or at a value written over it, and
+    /// whether `<name` there would throw it away.
+    pub const Lost = struct {
+        name: []const u8,
+        where: enum { end, some_paths, over },
+        discard: bool,
+    };
 };
 
 /// A generic body some instance may break a rule of (`BodyAgain`), by its

@@ -416,14 +416,14 @@ fn walkAt(self: *Checker, home: *const sema.SemContext, body: *const sema.BodyAg
     for (c.diagnostics.items, 0..) |d, i| if (d.severity == .@"error") {
         // A lost error is said only where nothing else is wrong: a method may
         // never be called, and then loses none (`checkInstance`).
-        const lost: ?sema.BodyFailure.Lost = if (std.mem.endsWith(u8, d.message, exits.lost_call)) asks.lost.get(d.pos) orelse .{ .name = "", .partly = false, .discard = false } else null;
+        const lost: ?sema.BodyFailure.Lost = if (std.mem.endsWith(u8, d.message, exits.lost_call)) asks.lost.get(d.pos) orelse .{ .name = "", .where = .end, .discard = false } else null;
         if (lost != null and failure != null) continue;
         var said: std.ArrayList(sema.BodyFailure.Note) = .empty;
         for (c.diagnostics.items[i + 1 ..]) |n| {
             if (n.severity != .note) break;
             try said.append(a, .{ .pos = n.pos, .message = try a.dupe(u8, n.message) });
         }
-        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items, .lost = if (lost) |l| .{ .name = try a.dupe(u8, l.name), .partly = l.partly, .discard = l.discard } else null };
+        failure = .{ .pos = d.pos, .message = try a.dupe(u8, d.message), .notes = said.items, .lost = if (lost) |l| .{ .name = try a.dupe(u8, l.name), .where = l.where, .discard = l.discard } else null };
         if (lost == null) break;
     };
     return .{ .asked = try a.dupe(sema.FactAnswer, asks.asked.items), .failure = failure };
@@ -456,7 +456,11 @@ fn unwritten(self: *Checker, home: *const sema.SemContext, body: *const sema.Bod
     if (body.tparams.items().len > 0) return null;
     const method = sema.unwrittenMethod(home, body.owner orelse return null, body.method orelse return null) orelse return null;
     const a = self.arena();
-    const discard = if (lost.discard) try a.print("throw it away with `<{s}` {s}, or ", .{ lost.name, if (lost.partly) "on each path that still holds it" else "where that scope ends" }) else "";
+    const discard: []const u8 = if (!lost.discard) "" else switch (lost.where) {
+        .end => try a.print("throw it away with `<{s}` where that scope ends, or ", .{lost.name}),
+        .some_paths => try a.print("throw it away on each path that still holds it, `<{s}`, or ", .{lost.name}),
+        .over => try a.print("throw it away before that, `<{s}`, or ", .{lost.name}),
+    };
     return .{ .method = method, .message = try a.print("{s}. Rig calls `{s}` by itself, so it is checked where the type is made, used or not: {s}wait for the task first, and make the type of what it gives", .{ f.message[0..std.mem.findScalarLast(u8, f.message, ':').?], method, discard }) };
 }
 

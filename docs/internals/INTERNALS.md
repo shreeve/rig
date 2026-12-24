@@ -4460,9 +4460,11 @@ the line in the body. The instances of types and functions are asked in
 `checkInstance`, an API's defaults and an addition's methods where the
 program reaches them (`checkReaches`). An error a task loses
 (`exits.checkLostTasks`: some path that reaches the end of its scope
-still holds it, `mayDrop`) is lost only where the body runs, so in a
-generic type's own method it is told where a call reaches the method
-(`whereReached`), not at the type's instance. formal/LambdaRig/Generics.lean
+still holds it, `mayDrop`; `exits.checkOverwritten`: some path does
+where a new value is written over it) is lost only where the body runs,
+so in a generic type's own method it is told where a call reaches the
+method (`whereReached`), not at the type's instance.
+formal/LambdaRig/Generics.lean
 proves the rule for a small language and lists what the compiler must
 meet. Until the older checks of instances go, they stand beside this
 one, and once one has refused, the second walks say nothing more

@@ -331,8 +331,10 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
 const lost_what = " is dropped where its scope ends without being waited for, so its error would be lost";
 /// The same where only some paths there still hold the value.
 const lost_partly = " is dropped on some paths where its scope ends without being waited for, so its error would be lost there";
-/// The way out where the program writes the call, which ends either error: a
-/// walk at an instance knows them by it (`again.zig`).
+/// The same where a new value is written over it.
+const lost_over = " is written over without being waited for, so its error would be lost";
+/// The way out where the program writes the call, which ends each of these
+/// errors: a walk at an instance knows them by it (`again.zig`).
 pub const lost_call = "wait for it before the call, and pass what it gives";
 
 /// A task or a set of tasks that can fail, which some path still holds where
@@ -351,23 +353,56 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
         // What another place owns is not dropped here.
         if (!h.standsInPlace() and try again.mayFail(self, ty)) {
             if (partly) {
-                try notes.err(self, h.decl, "`{s}`" ++ lost_partly ++ ": throw it away there with `<{s}`, or " ++ lost_call, .{ h.name, h.name });
+                try notes.err(self, h.decl, "`{s}`" ++ lost_partly ++ ": throw it away there, `<{s}`, or " ++ lost_call, .{ h.name, h.name });
                 try notes.notePartly(self, id);
             } else try notes.err(self, h.decl, "`{s}`" ++ lost_what ++ ": " ++ lost_call, .{h.name});
-            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, h.decl, .{ .name = h.name, .partly = partly, .discard = partly or canDiscard(self, id, a.body) });
+            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, h.decl, .{ .name = h.name, .where = if (partly) .some_paths else .end, .discard = partly or canDiscard(self, id, a.body) });
             continue;
         }
         if (!sema.losesError(ctx, ty)) continue;
         const set = sema.isTaskSet(ctx, ty);
         if (partly) {
             if (set) {
-                try notes.err(self, h.decl, "the tasks of `{s}` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>{s}!`, or throw them away there with `<{s}`", .{ h.name, h.name, h.name });
-            } else try notes.err(self, h.decl, "the task `{s}` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>{s}!`, or throw it away there with `<{s}`", .{ h.name, h.name, h.name });
+                try notes.err(self, h.decl, "the tasks of `{s}` can fail, and some path drops them where its scope ends without waiting for them, so their errors would be lost there: wait for them there too, `>{s}!`, or throw them away there, `<{s}`", .{ h.name, h.name, h.name });
+            } else try notes.err(self, h.decl, "the task `{s}` can fail, and some path drops it where its scope ends without waiting for it, so its error would be lost there: wait for it there too, `>{s}!`, or throw it away there, `<{s}`", .{ h.name, h.name, h.name });
             try notes.notePartly(self, id);
         } else if (set) {
             try notes.err(self, h.decl, "the tasks of `{s}` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>{s}!`, or handle the error with `catch`", .{ h.name, h.name });
         } else try notes.err(self, h.decl, "the task `{s}` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>{s}!`, or handle its error with `catch`", .{ h.name, h.name });
     }
+}
+
+/// A new value written over var `id` at `pos` drops the old one: a task or a
+/// set of tasks that can fail, which some path there still holds, would lose
+/// its error as at its scope's end (`checkLostTasks`). Through a write view
+/// (`viewed`) the place always holds one.
+pub fn checkOverwritten(self: *Checker, id: VarId, pos: u32, viewed: bool) Error!void {
+    const ctx = self.sema;
+    const v = self.vars.items[id];
+    const ty = (if (viewed) types.pointee(self, v.ty) else v.ty) orelse return;
+    if (!self.mayDrop(id) or (!viewed and v.standsInPlace())) return;
+    const partly = !self.flowLive(id);
+    if (try again.mayFail(self, ty)) {
+        if (viewed) {
+            try notes.err(self, pos, "what `{s}` views" ++ lost_over ++ ": " ++ lost_call, .{v.name});
+        } else try notes.err(self, pos, "`{s}`" ++ lost_over ++ ": throw it away first, `<{s}`, or " ++ lost_call, .{ v.name, v.name });
+        if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = v.name, .where = .over, .discard = !viewed });
+    } else {
+        if (!sema.losesError(ctx, ty)) return;
+        const set = sema.isTaskSet(ctx, ty);
+        if (viewed) {
+            if (set) {
+                try notes.err(self, pos, "the tasks of the set `{s}` views can fail, and this writes over them without waiting for them, so their errors would be lost: wait for them first where the set is held, since a view cannot", .{v.name});
+            } else try notes.err(self, pos, "the task `{s}` views can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first where it is held, since a view cannot", .{v.name});
+        } else if (partly) {
+            if (set) {
+                try notes.err(self, pos, "the tasks of `{s}` can fail, and some path still holds them where this writes over them, so their errors would be lost there: wait for them there too, `>{s}!`, or throw them away there, `<{s}`", .{ v.name, v.name, v.name });
+            } else try notes.err(self, pos, "the task `{s}` can fail, and some path still holds it where this writes over it, so its error would be lost there: wait for it there too, `>{s}!`, or throw it away there, `<{s}`", .{ v.name, v.name, v.name });
+        } else if (set) {
+            try notes.err(self, pos, "the tasks of `{s}` can fail, and this writes over them without waiting for them, so their errors would be lost: wait for them first, `>{s}!`, or throw them away, `<{s}`", .{ v.name, v.name, v.name });
+        } else try notes.err(self, pos, "the task `{s}` can fail, and this writes over it without waiting for it, so its error would be lost: wait for it first, `>{s}!`, or throw it away, `<{s}`", .{ v.name, v.name, v.name });
+    }
+    if (partly) try notes.notePartly(self, id);
 }
 
 /// Whether `<x` is accepted for var `id`, which owns its value, as the last

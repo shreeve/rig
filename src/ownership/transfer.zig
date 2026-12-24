@@ -2276,6 +2276,7 @@ pub fn reassign(self: *Checker, id: VarId, pos: u32, value: Value, repoints: boo
     try rules.checkAssignable(self, id, pos);
     if (self.diagnostics.items.len != before and self.quiet == 0) return;
     const v = self.vars.items[id];
+    try exits.checkOverwritten(self, id, pos, v.ref == .write and !repoints);
     if (v.kind == .capture and v.ref == .write) {
         // Assigning a captured write view writes into the value it
         // views.
