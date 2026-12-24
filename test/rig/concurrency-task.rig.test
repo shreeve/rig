@@ -1331,6 +1331,110 @@ fail "task item that is a write view returned", "`start[Lines]` breaks a rule in
   print(s.xs.len)
   print(>t)
 
+test "task item that is a write view, what the task read of it given back once it has ended", seeds: 20, "bcd 4"
+  # What a wait gives holds no task here, so nothing runs that writes, though
+  # the body knows it only as a `T`, which could be one.
+  api Src
+    type Item
+
+    fun all(!@) -> Item from @
+
+  obj Line: Src
+    s: String
+
+    fun all(!@) -> !String from @
+      !@s
+
+  obj Word: Src
+    s: ?String
+
+    fun all(!@) -> ?String from @
+      @s
+
+  fun read[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    return >t
+
+  fun bound[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t
+    <y
+
+  fun tail(x: !String) -> ?String
+    !x.append("bcd")
+    ?x[1..]
+
+  fun size(x: !String) -> Int
+    !x.append("bcd")
+    x.len
+
+  sub main()
+    a = Line(s: String("a"))
+    b = Line(s: String("a"))
+    print(start[Line, ?String](!a.all(), tail), bound[Line, Int](!b.all(), size))
+
+fail "task item that is a write view, given back in an item that is the task", "`start[Lines, Same]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `x` while it runs", errors: 1
+  # What `conv` gives is the task here, still running.
+  use std.time
+
+  api Src
+    type Item
+
+    fun all(!@) -> Item from @
+
+  obj Lines: Src
+    xs: List[Int]
+
+    fun all(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Src
+    s: ?String
+
+    fun all(!@) -> ?String from @
+      @s
+
+  api Conv
+    type To
+
+    fun conv(?@, t: Task[Int]) -> To from @, t
+
+  obj Same: Conv
+    n: Int
+
+    fun conv(?@, t: Task[Int]) -> Task[Int] from t
+      _ = @n
+      <t
+
+  obj Named: Conv
+    s: ?String
+
+    fun conv(?@, t: Task[Int]) -> ?String from @
+      _ = >t
+      @s
+
+  fun work[S: Src](x: S.Item, f: sub(S.Item)) -> Int
+    time.sleep(ms: 5) catch return 0
+    f(<x)
+    $size(S)
+
+  fun start[S: Src, C: Conv](x: S.Item, f: sub(S.Item), c: ?C) -> C.To from x, c
+    t = work[S](<x, f)&
+    c.conv(<t)
+
+  sub grow(xs: !List[Int])
+    !xs.push(2)
+
+  sub main()
+    a = Lines(xs: List([1]))
+    c = Same(n: 1)
+    t = start[Lines, Same](!a.all(), grow, ?c)
+    print(>t)
+
 fail "task item that is an optional write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = (!List[Int])?` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
   api Source
     type Item

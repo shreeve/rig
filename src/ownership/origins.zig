@@ -93,13 +93,14 @@ pub fn carryAs(self: *Checker, ty: ?TypeId, given: Value, result: bool) Error!Va
 }
 
 /// `v` with its running tasks' loans as a value of `ty` holds them: marked
-/// (`Loan.running`) where it may hold a task, and those of a call that has
-/// ended where it holds none (`y = >t`).
+/// (`Loan.running`) where it may hold a task, by what each type parameter
+/// stands for in this instance too, and those of a call that has ended where
+/// it holds none (`y = >t`).
 fn stillRunning(self: *Checker, ty: TypeId, v: Value) Error!Value {
     for (v.loans) |l| {
         if (l.running) break;
     } else return v;
-    if (self.sema.typeInfo(ty).has_type_var or sema.holdsTask(self.sema, ty)) return v;
+    if (if (self.sema.typeInfo(ty).has_type_var) try again.tasks(self, ty) else sema.holdsTask(self.sema, ty)) return v;
     const out = try self.arena().dupe(Loan, v.loans);
     for (out) |*l| l.running = false;
     return .{ .loans = out };
