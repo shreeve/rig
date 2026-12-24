@@ -1380,11 +1380,10 @@ pub const Emitter = struct {
         const prev = try self.enterNominal(ir.Enum.name(node), false, members);
         defer self.nominal = prev;
 
-        // How the enum is held, as resolve recorded it: `sema.enumBytes`
-        // reads the same flags for its size.
-        const flags = self.facts.symbols.items[self.nominal.?.sym].flags;
-        const has_values = flags.enum_valued;
-        if (flags.enum_union) {
+        // How the enum is held (`sema.enumHeld`), which the checker counts
+        // words by too; `sema.enumBytes` reads the same for its size.
+        const has_values = self.facts.symbols.items[self.nominal.?.sym].flags.enum_valued;
+        if (self.facts.layout(.enumHeld, self.nominal.?.sym) == .tagged_union) {
             try self.w.print("pub const {f} = union(enum) {{\n", .{ident(name)});
             try self.emitUnionVariants(1);
         } else {
@@ -1439,6 +1438,7 @@ pub const Emitter = struct {
         const members = ir.GenericEnum.members(node);
         const prev = try self.enterNominal(ir.GenericEnum.name(node), true, members);
         defer self.nominal = prev;
+        if (self.facts.layout(.enumHeld, self.nominal.?.sym) != .tagged_union) return self.unsupported(node, "a generic enum held as no union");
         try self.emitGenericHead(ir.GenericEnum.tparams(node), "union(enum)");
         try self.emitUnionVariants(2);
         try self.emitRigName(2);
@@ -2277,15 +2277,17 @@ pub const Emitter = struct {
     /// classify the type being emitted, which the runtime's mirrors read
     /// (`rig.Repr`): whether it drops (`sema.typeHasDropGlue`), whether a
     /// read view copies it (`sema.viewByValue`), whether a table of it is
-    /// reserved as zeros (`sema.tableFill`, `rig.Table`), and whether it is
-    /// word-sized (`sema.wordBits`). A generic type's instances differ in
-    /// the first two, which it leaves to the runtime.
+    /// reserved as zeros (`sema.tableFill`, `rig.Table`), whether it is
+    /// word-sized (`sema.wordBits`), and whether it is an enum of one word
+    /// (`sema.isWordEnum`). A generic type's instances differ in the first
+    /// two, which it leaves to the runtime.
     fn emitRepr(self: *Emitter, depth: u32) Error!void {
         const sym = self.nominal.?.sym;
         const ty: ?TypeId = if (self.facts.symbols.items[sym].type_params == null) self.facts.types.find(.{ .nominal = self.facts.refOf(sym) }) else null;
         const zeros = self.facts.layout(.declFill, sym) == .zeros;
         const word = self.facts.layout(.wordBitsOfSym, sym) != null;
-        if (ty == null and !zeros and !word) return;
+        const one_word = self.facts.layout(.isWordEnum, sym);
+        if (ty == null and !zeros and !word and !one_word) return;
         try self.writeIndent(depth);
         try self.w.writeAll("pub const " ++ runtime_names.decl(.repr) ++ ": " ++ rt(.Repr) ++ " = .{");
         var sep: []const u8 = " ";
@@ -2297,7 +2299,11 @@ pub const Emitter = struct {
             try self.w.print("{s}.zeros = true", .{sep});
             sep = ", ";
         }
-        if (word) try self.w.print("{s}.word_sized = true", .{sep});
+        if (word) {
+            try self.w.print("{s}.word_sized = true", .{sep});
+            sep = ", ";
+        }
+        if (one_word) try self.w.print("{s}.one_word = true", .{sep});
         try self.w.writeAll(" };\n");
     }
 

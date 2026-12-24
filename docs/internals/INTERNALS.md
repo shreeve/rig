@@ -3704,7 +3704,8 @@ Every type emit writes carries the checkers' classification of it, as
 `pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true };`
 (`emitRepr`): whether dropping it releases anything
 (`sema.typeHasDropGlue`), whether a read view of it is a copy
-(`sema.viewByValue`), and `zeros` and `word_sized` above. The runtime's
+(`sema.viewByValue`), `zeros` and `word_sized` above, and `one_word`
+for an enum a `Cell` changes in one instruction (below). The runtime's
 mirrors of those classifiers (`needsDrop`, `ReadView`,
 `fillsWithZeros`, `Opt`) read the marker of a type that carries one
 (`rig.reprOf`), and walk only the rest: Zig's own types, the runtime's,
@@ -3746,7 +3747,15 @@ the latter with the innermost type that stops it, through one walk,
 - a `*T` or `~T` crosses only when its count is atomic,
   `sema.atomicHandle`, the one test of that (a one-word `Cell`'s, an
   actor's, a channel's, or a frozen value's), and the runtime's
-  `synchronized` makes the same choice; then `atomicReach` checks what
+  `synchronized` makes the same choice. Which enums are one word has one
+  answer, `sema.enumHeld`: emit declares the enum by it, a Zig `enum` or
+  a union (a variant written `b()`, or a generic enum), and
+  `sema.isWordEnum` counts only the first. The emitted type carries
+  that to the runtime (`Repr.one_word`), whose `isWord` stops the build
+  where the type is held otherwise. So do an object whose Cells the
+  checker counts as words and the runtime does not (`synchronized`), and
+  a task for any core given a handle to such a Cell (`assertCrosses`):
+  a handle the checker lets go never has a plain count. Then `atomicReach` checks what
   the handle hands on: a channel's elements, which move, and a frozen
   value's contents;
 - a function value, `fun(A) -> R`, is a named function's address and

@@ -674,3 +674,170 @@ test "cell views breaker a task in a set", seeds: 20, "true"
   _ = !h.bump()
   for r in >ts
     print(r >= 2000)
+
+test "cell of an enum with an empty payload, many handles", seeds: 20, "done true"
+  # `K` holds nothing and is no Zig `enum`, so its Cell is no word: its
+  # handle stays with one task, and so do the tasks given one.
+  enum K
+    a
+    b()
+
+  sub flip(c: *Cell[K], n: Int)
+    for i in 0..n
+      d = +c
+      !d.set(.b() if i % 2 == 0 else .a)
+
+  c: *Cell[K] = *Cell(.a)
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, 20000)&)
+  >ts
+  print("done", c.get() == .a or c.get() != .a)
+
+test "cell of a generic enum that holds nothing, many handles", seeds: 20, "true"
+  enum G[T]
+    a
+    b
+
+  obj Held
+    g: Cell[G[Int]]
+    n: Cell[Int]
+
+  sub flip(c: *Cell[G[Int]], h: *Held, n: Int)
+    for i in 0..n
+      d = +c
+      e = +h
+      !d.set(.b if i % 2 == 0 else .a)
+      !e.g.set(d.get())
+      !e.n.add(1)
+
+  c: *Cell[G[Int]] = *Cell(.a)
+  h = *Held(g: Cell(.a), n: Cell(0))
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, +h, 20000)&)
+  >ts
+  print(h.n.get() == 80000)
+
+test "cell of an enum of one word across tasks", seeds: 20, "80000"
+  # Variants written bare: the Cell is one word, and its handles go to any
+  # task. `V`'s variants declare values, and `One` has one variant.
+  enum K
+    a
+    b
+
+  enum V
+    x = 7
+    y = 9
+
+  enum One
+    only
+
+  sub flip(c: *Cell[K], v: *Cell[V], o: *Cell[One], n: *Cell[Int])
+    for 0..20000
+      while not (!c).compare_swap(.a, .b)
+        _ = v.get()
+      !v.set(.x if v.get() == .y else .y)
+      !o.set(.only)
+      !c.set(.a)
+      !n.add(1)
+
+  c: *Cell[K] = *Cell(.a)
+  v: *Cell[V] = *Cell(.x)
+  o: *Cell[One] = *Cell(.only)
+  n = *Cell(0)
+  ts = Tasks[Void]()
+  for 0..4
+    !ts.add(flip(+c, +v, +o, +n)&)
+  >ts
+  print(n.get())
+
+fail "cell compare an enum with an empty payload", "9:14: `compare_swap` compares and stores at once, so it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum); this is a `Cell[K]`: change it with `set` or `swap`; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  sub main()
+    x: K = .a
+    y: K = .b()
+    c: *Cell[K] = *Cell(x)
+    print((!c).compare_swap(x, y))
+
+fail "cell compare a generic enum", "; `G[Int]` is a generic enum's, which is no such enum: declare one without type parameters", errors: 1
+  enum G[T]
+    a
+    b
+
+  sub main()
+    x: G[Int] = .a
+    c: *Cell[G[Int]] = *Cell(x)
+    print((!c).compare_swap(x, x))
+
+fail "cell compare an enum with an empty payload, in a generic body", "`put[K]` cannot use `T = K`", "change the Cell with `set` or `swap`; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  fun put[T: Copy + Owned](c: !Cell[T], a: T, b: T) -> Bool
+    (!c).compare_swap(a, b)
+
+  sub main()
+    x: K = .a
+    c: *Cell[K] = *Cell(x)
+    print(put(!c, x, x))
+
+fail "cell of an enum with an empty payload goes down no channel", "goes to other tasks; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  sub take(ch: *Chan[*Cell[K]])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*Cell[K]](2)
+    t = take(+ch)&
+    >t
+
+fail "cell object with a Cell of an enum with an empty payload stays", "holds a Cell and `k: Cell[K]`, a Cell of more than one word, so it stays with one task; `K` is no such enum, since its variant `b()` is written with parentheses: declare and make it without them", errors: 1
+  enum K
+    a
+    b()
+
+  obj O
+    k: Cell[K]
+
+  sub take(ch: *Chan[*O])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*O](2)
+    t = take(+ch)&
+    >t
+
+fail "cell of an error set goes down no channel", "goes to other tasks; `E` is an error set, which is no such enum: declare an enum of the same variants", errors: 1
+  error E
+    bad
+    worse
+
+  sub take(ch: *Chan[*Cell[E]])
+    _ = ?ch
+
+  sub main()
+    ch = *Chan[*Cell[E]](2)
+    t = take(+ch)&
+    >t
+
+code "cell of an enum: the type says whether it is one word", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true, .one_word = true };", "pub const __rig_repr: rig.Repr = .{ .drops = false, .copied = true };"
+  # The runtime makes a Cell atomic by the checker's answer.
+  enum K
+    a
+    b
+
+  enum U
+    a
+    b()
+
+  c: *Cell[K] = *Cell(.a)
+  d: *Cell[U] = *Cell(.a)
+  print(c.get() == .a, d.get() == .a)
