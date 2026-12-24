@@ -114,6 +114,46 @@ stops default '10:7: `Go.go` asks `$plain(I)`, and this `go` does not, so a call
 " "$by" 'sub main()
   print(by(?P()))'
 
+# Two APIs that one builds on ask apart: to ask here serves one of them,
+# and not to ask the other, so the error names both, either way.
+apart='api Ga
+  fun go[I](?@, u: ?I) -> Int
+    _ = $plain(I)
+    1
+
+api Gb
+  fun go[I](?@, u: ?I) -> Int
+    2
+
+api Gc: Ga + Gb
+  fun other(?@) -> Int
+'
+only="fun by[X: Ga](x: ?X) -> Int
+  x.go(?3)
+
+sub main()
+  print(by(?P()))"
+ask='    _ = $plain(I)'
+# gives <question>: a `P` of the APIs `$ofs`, whose `go` asks it or not.
+gives() { printf 'obj P: %s\n  n: Int = 0\n\n  fun go[I](?@, u: ?I) -> Int\n%s    9\n\n  fun other(?@) -> Int\n    1\n' "$ofs" "$1"; }
+no_method='`Ga.go` asks `$plain(I)` and `Gb.go` does not, and `Gc` builds on both, so no method `go` serves both; ask the same in `Ga.go` and `Gb.go`, or, where calls go through only one of the two, name `Ga + Gb` in place of `Gc`'
+ofs=Gc
+stops apart "16:7: $no_method" "$apart" "$(gives '')" "$only"
+stops apart_asked "16:7: $no_method" "$apart" "$(gives "$ask"$'\n')" "${only/Ga/Gb}"
+# What it says to write: the same question in both, or the two APIs, where
+# calls go through one.
+same=${apart/$'    2'/$ask$'\n    2'}
+runs way_same '9 9' "$same" "$(gives "$ask"$'\n')" 'fun by[X: Ga](x: ?X) -> Int
+  x.go(?3)
+
+fun hy[X: Gb](x: ?X) -> Int
+  x.go(?3)
+
+sub main()
+  print(by(?P()), hy(?P()))'
+ofs='Ga + Gb'
+runs way_two 9 "$apart" "$(gives "$ask"$'\n')" "$only"
+
 # What each error says to write.
 runs way_name '1 2' "$api" "$own" 'sub main()
   p = P()
