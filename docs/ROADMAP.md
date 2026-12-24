@@ -48,7 +48,8 @@ change, so that a program migrates once for each:
 - **0.7.11, a small safety release: done** (owner, 2026-12-23). Five
   memory-safety holes closed: a type's method is held against every API that
   declares it, a method with two bounds is called with each bound's own methods
-  and answers, and a Cell of an error set or of some enums stays on one thread
+  and answers, and tasks that share a Cell of an error set or of some enums
+  run on one core
   ([advisory](advisories/2026-12-24-two-apis-and-shared-cells.md)); APIs may share a
   name; no answer depends on where a type is declared; and the two fixes that
   0.7.9's notes promised: `compare_swap` on a `Cell[T]` in a generic body, and a

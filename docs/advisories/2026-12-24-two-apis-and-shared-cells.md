@@ -184,11 +184,11 @@ given to them, inside a List or an API object, or captured by `par.map`. Where a
 object holds such a Cell, the changes of the Cell's value have the same fault,
 though our programs of that form did not crash.
 
-0.7.11 takes such a Cell for what it is. The program above is accepted: its tasks
-stay on the thread that starts them, as tasks with a `*Cell[String]` do, so
-nothing comes between, and they run on one core. Of 350 generated programs that share
-a Cell, 56 crashed with 0.7.10 and none does now. Where such
-a Cell would have to go to another core, the program is an error: a channel of them
+0.7.11 takes such a Cell for what it is. Tasks may still share it, but they then run on
+one core, as tasks with a `*Cell[String]` do, so nothing comes between. The program
+above is accepted. Of 350 generated programs that share
+a Cell, 56 crashed with 0.7.10 and none does now. Only
+sending such a Cell to another core is an error: a channel of them
 given to a task, `take(+ch)&` with a `ch: *Chan[*Cell[K]]`, which crashed with
 0.7.10; a closure `par.map` calls that captures one; and an object that holds one,
 erased to `^{Flip + Sends + Syncs}`. The first of these says: "`+ch` is given to a
