@@ -1371,6 +1371,8 @@ pub const Checker = struct {
             try self.errAt(e, rule ++ ", and `{s}` is{s}: make the value in a function", .{ try self.tyName(ty), unique });
             return true;
         };
+        // A field of a type not known has its error where it is declared.
+        if (sema.containsPoison(self.ctx, field_ty)) return true;
         const why = if (sema.mayHoldView(self.ctx, field_ty))
             "views memory"
         else if (sema.isUnique(self.ctx, field_ty))
@@ -1449,6 +1451,7 @@ pub const Checker = struct {
     /// (`wordBits`) has only numbers, so none.
     fn spareValues(self: *Checker, ty: TypeId, depth: u32) Error!u64 {
         if (depth > 32) return 0;
+        sema.assertFinite(self.ctx);
         switch (self.ctx.types.get(ty)) {
             .bool => return 254,
             .static, .string_view, .function, .slice, .read_view, .write_view => return 1,
@@ -1483,6 +1486,7 @@ pub const Checker = struct {
     /// to it written in `path` (`pos.name`); null for a standard library
     /// type.
     fn notPlainField(self: *Checker, ty: TypeId, path: *std.ArrayList(u8)) Error!?TypeId {
+        sema.assertFinite(self.ctx);
         const obj = self.objectFields(ty) orelse return null;
         if (obj.std) return null;
         for (obj.fields) |f| {
@@ -1538,12 +1542,11 @@ pub const Checker = struct {
 
     pub const not_at_module_level = "only declarations and bindings are allowed at module level; move this statement into a function";
 
-    /// The fields of error set `sym`'s members: each field's type holds no
+    /// The fields of an error set's members: each field's type holds no
     /// loan, holds no `*` or `~` handle, and clones, so an error never
     /// limits an owner, goes to any task, and drops without running a
     /// `drop` body (CORE, "A failure moves its error").
-    pub fn checkErrorFields(self: *Checker, sym: SymbolId, fields: []const sema.Field) Error!void {
-        const self_ty = try self.ctx.intern(.{ .nominal = self.ctx.ref(sym) });
+    pub fn checkErrorFields(self: *Checker, fields: []const sema.Field) Error!void {
         for (fields) |f| {
             if (!f.is_variant) continue;
             // Whether the member's fields compare and hash, which the
@@ -1559,7 +1562,7 @@ pub const Checker = struct {
                 if (self.isPoison(p.ty)) continue;
                 if (p.default) |d| try self.checkDefaultValue(d, p.ty, "field", p.name);
                 const shown = try self.tyName(p.ty);
-                if (p.ty == self.t().any_error_id or p.ty == self_ty) {
+                if (p.ty == self.t().any_error_id) {
                     try self.err(p.decl_pos, "a member holding `{s}` contains itself: write `^{s}`", .{ shown, shown });
                 } else if (sema.isErrorSet(self.ctx, p.ty) and sema.setHasFields(self.ctx, p.ty)) {
                     // Every error with fields is held in room for the
@@ -1630,7 +1633,7 @@ pub const Checker = struct {
         self.nominal = try sema.makeNominalContext(self.ctx, sym_id);
         defer self.nominal = prev;
         const fields = self.ctx.symbols.items[sym_id].fields orelse &.{};
-        if (node.isKind(.errors)) try self.checkErrorFields(sym_id, fields);
+        if (node.isKind(.errors)) try self.checkErrorFields(fields);
         if (self.ctx.symbols.items[sym_id].flags.exact) try self.checkExact(node, sym_id);
         for (fields) |f| if (f.own.params.len > 0) try ExprCheck.checkOwnerBounds(self, sym_id, node, f.decl_pos, f.own.bounds);
         for (ir.rest(node, .members)) |m| {
@@ -1680,7 +1683,10 @@ pub const Checker = struct {
         if (not.field.len > 0 and !std.mem.eql(u8, not.owner, name)) return;
         var pos = ir.get(node, .name).src.pos;
         for (self.ctx.symbols.items[sym_id].fields orelse &.{}) |f| {
-            if (!f.is_method and !f.is_variant and std.mem.eql(u8, f.name, not.field)) pos = f.decl_pos;
+            if (f.is_method or f.is_variant or !std.mem.eql(u8, f.name, not.field)) continue;
+            // One of a type not known has its error already.
+            if (sema.containsPoison(self.ctx, f.ty)) return;
+            pos = f.decl_pos;
         }
         const head = "`exact` object `{s}` ";
         switch (not.why) {

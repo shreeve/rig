@@ -49,7 +49,6 @@ effects-misc: zig builtin name outside raw	$size($type(x))	hint: the written fix
 emit-misc-1: cell in literal field	*P(c: Cell(1))	hint: the shared-handle fix (`*X(...)`) ignores the type the place declares; family "`…` makes a `…`, which holds a Cell, so it lives only behind a shared handle"
 errors-data: `error` held inline	^error	hint: the box fix `^error` drops the field name; family "a member holding `…` contains itself"
 errors-data: a narrowed error under `match e` is a view of the caught one	<x	hint: the view or move fix (`?v`, `<m?`) leaves a copy out of a view, or a temporary, the place cannot take; family "`…` owns an `…`, which can't be copied by `…`"
-errors-data: a set that holds itself	^E	hint: the box fix `^error` drops the field name; family "a member holding `…` contains itself"
 format-specs: zero padding and an align	0	hint: the format fix gives the slot a bare `0`; family "`…`"
 modules-imported: imported bare method	Q.get	tool: the fix names a path whole (`Shape.area(c)`), and the applier keeps the receiver; family "method `…` must be called"
 modules-misc: write view through module	!	hint: dropping the sigil leaves `bump` changing a temporary; the hint must keep `!` on the parenthesized value; family "`…` here reaches `…`, a module, not the value `…` makes"

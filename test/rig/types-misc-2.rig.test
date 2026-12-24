@@ -1676,6 +1676,110 @@ fail "struct contains itself through an array", "`Grid` contains itself by value
 
   print(1)
 
+fail "struct contains itself, held by a module constant", "`U` contains itself by value through `q`, so it would have no finite size; own it through a box (`q: ^L`), or share it through a handle (`*L`)", "`L` contains itself by value through `q`, so it would have no finite size; own it through a box (`q: ^U`), or share it through a handle (`*U`)", "constructor of `U` is missing field `q`", errors: 3
+  # The search for the field that is not plain data goes through the
+  # fields of each object, and ends though the two hold each other.
+
+  obj U
+    q: L
+    name: String
+
+  obj L
+    q: U
+    xs: List[Int]
+
+  A = U(name: "a")
+
+  sub main()
+    print(1)
+
+fail "struct contains itself, laid out as declared", "`E` contains itself by value through `f`, so it would have no finite size; own it through a box (`^F`), or share it through a handle (`*F`)", "`F` contains itself by value through `e`, so it would have no finite size; own it through a box (`e: ^E`), or share it through a handle (`*E`)", errors: 2
+  # An `exact` object's layout is its fields' own.
+
+  obj E exact
+    f: [2]F
+    n: Int
+
+  obj F exact
+    e: E
+
+  print(1)
+
+fail "struct contains itself, compared and viewed", "`A` contains itself by value through `a`, so it would have no finite size; own it through a box (`a: ^B`), or share it through a handle (`*B`)", "`B` contains itself by value through `a`, so it would have no finite size; own it through a box (`^A`), or share it through a handle (`*A`)", "`C` contains itself by value through `g`, so it would have no finite size; own it through a box (`^A`), or share it through a handle (`*A`)", errors: 3
+  # Whether a read view copies the value asks the fields of each object,
+  # through an array and a generic object too.
+
+  obj A
+    a: B
+
+  obj B
+    a: [2]A
+    c: C
+
+  obj C
+    n: Int
+    g: G[A]
+
+  obj G[T]
+    t: T
+
+  fun v(x: ?A) -> (?A)?
+    x
+
+  sub main()
+    print(1)
+
+fail "struct contains itself, as a function's options", "`Opts` contains itself by value through `inner`, so it would have no finite size; own it through a box (`inner: ^Opts`), or share it through a handle (`*Opts`)", errors: 1
+  # Whether a default is made as the program runs asks the defaults of the
+  # fields of what it makes.
+
+  obj Opts
+    n: Int = 1
+    inner: Opts = Opts()
+
+  sub show(..o: Opts)
+    print(o.n)
+
+  sub main()
+    show(n: 2)
+
+fail "struct contains itself, two sets of errors", "4:5: a member holding `G` contains itself: write `g: ^G`", "7:5: a member holding `F` contains itself: write `f: ^F`", errors: 2
+  # An error holds no handle, so only a box is named.
+
+  error F
+    a(g: G)
+
+  error G
+    b(f: F)
+
+  sub main()
+    print(1)
+
+fail "struct contains itself, in another module", "`Node` contains itself by value through `next`, so it would have no finite size; own it through a box (`next: ^Node`), or share it through a handle (`*Node`)", "`Pack` contains itself by value through `p`, so it would have no finite size; own it through a box (`p: ^Pack`), or share it through a handle (`*Pack`)", errors: 2
+  # Told where each is declared, once.
+  use lib
+
+  obj Mine exact
+    p: lib.Pack
+
+  obj Holds
+    n: lib.Node = lib.Node()
+
+  A = Holds()
+
+  sub main()
+    b: lib.Node? = none
+    print(b == none, $size(lib.Pack))
+
+  file "lib.rig"
+    pub obj Node
+      pub n: Int = 1
+      pub next: Node = Node()
+
+    pub obj Pack exact
+      pub a: U8
+      pub p: Pack
+
 test "generic object holds an optional view of itself", '''
   3
   3
