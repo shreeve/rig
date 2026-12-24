@@ -349,3 +349,169 @@ sub main()
   print(o.put(), o.set(), o.c())
 END
 runs both $'put set\n2\nput set 2'
+
+# A length, of an array, a vector, and a `Slot`, that each side names for
+# itself, and two of them.
+cat >lengths.rig <<'END'
+api Go
+  fun of[n: Int](?@, a: ?[n]Int) -> Int
+
+  fun lanes[n: Int](?@, a: Simd[I32, n]) -> Int
+
+  fun at[n: Int](?@, a: Slot[n]) -> Int
+
+  fun two[n: Int, m: Int](?@, a: ?[n]Int, b: ?[m]Int) -> Int
+
+obj X: Go
+  k: Int
+
+  fun of[k: Int](?@, a: ?[k]Int) -> Int
+    a.len + @k
+
+  fun lanes[n: Int](?@, a: Simd[I32, n]) -> Int
+    Int(a[0]) + @k
+
+  fun at[n: Int](?@, a: Slot[n]) -> Int
+    Int(a) + @k
+
+  fun two[m: Int, n: Int](?@, a: ?[m]Int, b: ?[n]Int) -> Int
+    a.len * 10 + b.len
+
+fun by[N: Go](x: ?N) -> Int
+  a = [5, 6, 7]
+  b = [8, 9]
+  s: Slot[8] = 3
+  print(x.of(?a), x.lanes(Simd[I32, 4].splat(3)), x.at(s))
+  x.two(?a, ?b)
+
+sub main()
+  print(by(?X(k: 1)))
+END
+runs lengths $'4 4 4\n32'
+
+# Each kind of part that a signature names, spelled the type's own way: the
+# API's `Self`, an associated type of it and of a parameter, an iterator's, an
+# error set, an API object; and a default that asks of `Self.Item`.
+cat >parts.rig <<'END'
+api Pr
+  fun pr(?@) -> Int
+
+api Mk
+  type Item
+
+  fun mk(?@) -> Item from @
+
+api Go: Mk
+  fun own(?@, x: ?Self, i: ?Self.Item, l: ?List[Self.Item]) -> Int
+
+  fun its[M: Mk + Pr](?@, m: ?M, f: ?fun(?M.Item) -> Int) -> Int
+
+  fun each[I: Iter](?@, it: ?List[I.Item], first: I.Item?) -> Int
+
+  fun may[E](?@, f: ?fun(Int) -> Int!E) -> Int!E
+
+  fun any(?@, p: ?{Pr}) -> Int
+
+  fun dflt(?@, i: ?Self.Item) -> Int
+    1 if $plain(Self.Item) else 2
+
+obj X[T: Pr]: Go
+  v: T
+
+  fun mk(?@) -> ?T from @
+    ?@v
+
+  fun own(?@, x: ?X[T], i: ?T, l: ?List[?T]) -> Int
+    x.v.pr() + i.pr() + l.len
+
+  fun its[A: Pr + Mk](?@, m: ?A, f: ?fun(?A.Item) -> Int) -> Int
+    i = m.mk()
+    f(?i) + m.pr() + @v.pr()
+
+  fun each[J: Iter](?@, it: ?List[J.Item], first: J.Item?) -> Int
+    _ = ?first
+    it.len
+
+  fun may[Er](?@, f: ?fun(Int) -> Int!Er) -> Int!Er
+    f(@v.pr())!
+
+  fun any(?@, p: ?{Pr}) -> Int
+    p.pr()
+
+obj P: Mk + Pr
+  n: Int
+
+  fun mk(?@) -> Int
+    @n * 10
+
+  fun pr(?@) -> Int
+    @n
+
+error Bad
+  odd
+
+fun odd(k: Int) -> Int!Bad
+  return Bad.odd if k == 3
+  k
+
+fun by[N: Go](x: ?N) -> Int
+  l = List[N.Item]()
+  i = x.mk()
+  p = P(n: 5)
+  print(x.own(x, ?i, ?l), x.its(?p, |q| q), x.any(?p), x.dflt(?i))
+  x.may(|k| k + 1) catch 0
+
+sub main()
+  x = X(v: P(n: 3))
+  print(by(?x))
+  print(x.may(odd) catch 9)
+END
+runs parts $'6 58 5 2\n4\n9'
+
+# A default that asks `$plain(Self)`, of a generic type whose parameter has a
+# bound, which its own module names in a body: a type that no body here writes
+# (`Wr[V]` in the module that imports it) passes nothing here.
+cat >aw.rig <<'END'
+pub api Mj
+  fun mj(?@) -> Int
+
+pub api Dk
+  fun dk(?@) -> Int
+    1 if $plain(Self) else 2
+
+pub obj L: Mj
+  pub n: Int
+
+  pub fun mj(?@) -> Int
+    @n
+
+pub obj Wr[V: Mj]: Dk
+  pub v: V
+
+  pub fun wa(?@) -> Int
+    l = List[Wr[V]]()
+    l.len + @v.mj()
+END
+cat >asks.rig <<'END'
+use aw
+
+sub main()
+  w = aw.Wr(v: aw.L(n: 3))
+  print(w.wa(), w.dk())
+END
+runs asks "3 1"
+
+# The list made wrong on purpose stops the build, by the compiler's own check
+# (src/handed.zig), and by Zig alone where that one is left out: `empty`, the
+# bounds of each parameter taken for none, and `written`, the order that the
+# bounds are written in.
+stops() {
+    local out
+    out=$(RIG_SELF_CHECK_HANDED=$2 rig build "$1.rig" 2>&1)
+    expect_rc $? 1 "$1, $2: $out"
+    expect_has "$out" "$3" "$1, $2"
+}
+stops views empty "views.rig\`: \`M\` takes 0 tables, and its bounds reach 2 APIs; nothing was built"
+stops views empty-unchecked "use of undeclared identifier 'W_M_"
+stops views written "in another order what a call through the API hands on; nothing was built"
+stops views written-unchecked "where one is taken; please report it"

@@ -17,6 +17,18 @@
 //! what its declaration takes (`given`), and the method of an API against
 //! each method that a conformance puts in its place (`meets`).
 //!
+//! The rule it holds each to, whatever the parameter is of (a function, a
+//! type, a method, an addition, an API's `Self`): a type parameter takes one
+//! table of each API of a program's own that its bounds name, or that one of
+//! those builds on, and one answer for itself and for each associated type
+//! of it that a `$plain` asks of; a compile-time value and an error set take
+//! nothing. A method has the types that its API's method has, once the
+//! API's `Self` is the type, a compile-time parameter is the method's own in
+//! its place, and an associated type, at any depth, is what its base gives
+//! it. Where the declarations it needs are not at hand it says so (`doubt`):
+//! a self-checking build stops there, and any other goes on, since Zig's own
+//! check is still to come.
+//!
 //! It shares no code with the list: `sema.handedFor`, `reachedApis`,
 //! `apiClosure`, `argWitnesses`, `sameBounds`, and `methodLack` are what it
 //! checks. Of these it calls only `handedFor` and `reachedApis`, for the
@@ -32,23 +44,30 @@ const TypeId = sema.TypeId;
 const ApiRef = sema.ApiRef;
 const Error = std.mem.Allocator.Error;
 
-/// What is wrong in module `ctx`, checked and accepted, as the text of an
-/// internal error; null where every item reaches the entry it is for.
-pub fn wrong(allocator: std.mem.Allocator, ctx: *SemContext) Error!?[]const u8 {
+/// What `wrong` finds, as the text of an internal error. Where it is not
+/// `sure`, the pass could not tell (`Pass.doubt`), which is a fault of the
+/// pass and none of the program's.
+pub const Found = struct { text: []const u8, sure: bool };
+
+/// What is wrong in module `ctx`, checked and accepted; null where every
+/// item reaches the entry it is for.
+pub fn wrong(allocator: std.mem.Allocator, ctx: *SemContext) Error!?Found {
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
     var p: Pass = .{ .ctx = ctx, .a = arena.allocator() };
     p.module() catch |err| switch (err) {
-        error.Wrong => return try allocator.dupe(u8, p.text),
+        error.Wrong => return .{ .text = try allocator.dupe(u8, p.text), .sure = true },
         error.OutOfMemory => return error.OutOfMemory,
     };
-    return null;
+    return if (p.doubted.len == 0) null else .{ .text = try allocator.dupe(u8, p.doubted), .sure = false };
 }
 
 const Pass = struct {
     ctx: *SemContext,
     a: std.mem.Allocator,
     text: []const u8 = "",
+    /// The first thing it could not tell.
+    doubted: []const u8 = "",
     /// The tables verified, each once.
     seen: std.AutoHashMapUnmanaged(sema.WitnessKey, void) = .empty,
 
@@ -59,11 +78,18 @@ const Pass = struct {
         return error.Wrong;
     }
 
+    fn doubt(p: *Pass, comptime fmt: []const u8, args: anytype) Error!void {
+        if (p.doubted.len == 0) p.doubted = try std.fmt.allocPrint(p.a, "cannot tell " ++ fmt, args);
+    }
+
     fn module(p: *Pass) Fault!void {
         const ctx = p.ctx;
         var calls = ctx.facts.generic_calls.valueIterator();
         while (calls.next()) |c| {
-            if (c.params.len != c.type_args.len) continue;
+            if (c.params.len != c.type_args.len) {
+                try p.doubt("what a call with {d} type arguments for {d} parameters hands on", .{ c.type_args.len, c.params.len });
+                continue;
+            }
             try p.given("a call", c.params, c.type_args, c.witnesses, c.plain);
         }
         var owned = ctx.facts.owner_witnesses.valueIterator();
@@ -71,13 +97,13 @@ const Pass = struct {
         var types = ctx.type_witnesses.iterator();
         while (types.next()) |t| {
             const pn = ctx.types.get(t.key_ptr.*).parameterized_nominal;
-            try p.given("a type", try p.paramsOf(pn.sym), pn.args, t.value_ptr.*, ctx.type_plain_bits.get(t.key_ptr.*) orelse &.{});
+            try p.given(try p.shown(t.key_ptr.*), try p.paramsOf(pn.sym), pn.args, t.value_ptr.*, ctx.type_plain_bits.get(t.key_ptr.*) orelse &.{});
         }
         var bits = ctx.type_plain_bits.iterator();
         while (bits.next()) |t| {
             if (ctx.type_witnesses.contains(t.key_ptr.*)) continue;
             const pn = ctx.types.get(t.key_ptr.*).parameterized_nominal;
-            try p.given("a type", try p.paramsOf(pn.sym), pn.args, &.{}, t.value_ptr.*);
+            try p.given(try p.shown(t.key_ptr.*), try p.paramsOf(pn.sym), pn.args, &.{}, t.value_ptr.*);
         }
         var reached = ctx.facts.dispatch.iterator();
         while (reached.next()) |d| switch (d.value_ptr.*) {
@@ -90,6 +116,10 @@ const Pass = struct {
         for (ctx.conformances.items, 0..) |conf, i| try p.conformance(conf, @intCast(i));
     }
 
+    fn shown(p: *Pass, ty: TypeId) Error![]const u8 {
+        return std.fmt.allocPrint(p.a, "`{s}`", .{try sema.formatType(p.ctx, ty)});
+    }
+
     // -- what is given against what is taken --------------------------------
 
     /// Whether what follows each of `args` is what parameter `params[i]`
@@ -99,7 +129,7 @@ const Pass = struct {
         var n: usize = 0;
         for (params, 0..) |r, i| {
             if (r.sym == sema.symbol_invalid) continue;
-            const home = p.homeOf(r) orelse continue;
+            const home = (try p.homeOf(r)) orelse continue;
             for (try p.takes(home, r.sym)) |h| switch (h) {
                 .table => |api| {
                     if (t >= tables.len or tables[t].arg != i) return p.fault("{s} passes no table of `{s}` for `{s}`", .{ what, p.apiShown(api), home.symbols.items[r.sym].name });
@@ -189,7 +219,7 @@ const Pass = struct {
             },
             .conformance => |c| {
                 if (ty) |t| if (t != c.ty) return false;
-                const home = p.moduleOf(c.module_id) orelse return false;
+                const home = (try p.moduleOf(c.module_id)) orelse return true;
                 if (c.index >= home.conformances.items.len) return false;
                 const conf = home.conformances.items[c.index];
                 if (!(try p.reads(home, &.{conf.api})).contains(api)) return false;
@@ -218,7 +248,7 @@ const Pass = struct {
     /// declare one of its name.
     fn entry(p: *Pass, y: sema.Dispatch.Dynamic) Fault!void {
         const name = try std.fmt.allocPrint(p.a, "a call of `{s}.{s}` through an API object", .{ p.apiShown(y.api), y.method });
-        const home = p.moduleOf(y.table.module_id) orelse return;
+        const home = (try p.moduleOf(y.table.module_id)) orelse return;
         if (!(try p.reads(home, &.{y.table})).contains(y.api)) return p.fault("{s} names an API that its object does not give", .{name});
         const entries = home.object_tables.get(y.table.sym) orelse return p.fault("{s} finds no table", .{name});
         var named: usize = 0;
@@ -241,7 +271,7 @@ const Pass = struct {
         const ctx = p.ctx;
         const gives = if (conf.kind == .add) conf.methods else if (sema.nominalDecl(ctx, conf.ty)) |d| d.symbol().fields orelse &.{} else return;
         for ((try p.reads(ctx, &.{conf.api})).keys()) |api| {
-            const home = p.moduleOf(api.module_id) orelse continue;
+            const home = (try p.moduleOf(api.module_id)) orelse continue;
             for (home.symbols.items[api.sym].fields orelse &.{}) |want| {
                 if (!want.is_method) continue;
                 var held: ?sema.WitnessMember = null;
@@ -262,7 +292,7 @@ const Pass = struct {
             const fields = switch (m.from) {
                 .own, .added => gives,
                 .default => |api| {
-                    const home = p.moduleOf(api.module_id) orelse continue;
+                    const home = (try p.moduleOf(api.module_id)) orelse continue;
                     const self = (home.symbols.items[api.sym].type_params orelse continue)[0];
                     const key: sema.DefaultsKey = .{ .index = index, .api = api };
                     try p.given("a default", &.{refIn(home, self)}, &.{conf.ty}, ctx.default_tables.get(key) orelse &.{}, ctx.default_bits.get(key) orelse &.{});
@@ -272,11 +302,11 @@ const Pass = struct {
             const have = methodOf(fields, m.name) orelse return p.fault("a table names `{s}`, and no such method is there", .{m.name});
             var declared = false;
             for ((try p.reads(ctx, &.{conf.api})).keys()) |api| {
-                const home = p.moduleOf(api.module_id) orelse continue;
+                const home = (try p.moduleOf(api.module_id)) orelse continue;
                 const want = methodOf(home.symbols.items[api.sym].fields orelse continue, m.name) orelse continue;
                 declared = true;
                 const answered = ctx.unanswered.get(.{ .index = index, .member = @intCast(k) }) == null;
-                try p.meets(conf, api, home, want, have, answered);
+                try p.meets(conf, api, want, have, answered);
             }
             if (!declared) return p.fault("a table names `{s}`, which no API of it declares", .{m.name});
         }
@@ -286,7 +316,7 @@ const Pass = struct {
     /// a call passes and may count on, each compile-time parameter by its
     /// place in the brackets. `answered` is false where the build stops at a
     /// call for its `$plain` answers (`sema.Unanswered`).
-    fn meets(p: *Pass, conf: sema.Conformance, api: ApiRef, home: *const SemContext, want: sema.Field, have: sema.Field, answered: bool) Fault!void {
+    fn meets(p: *Pass, conf: sema.Conformance, api: ApiRef, want: sema.Field, have: sema.Field, answered: bool) Fault!void {
         const ctx = p.ctx;
         const w = switch (ctx.types.get(want.ty)) {
             .function => |f| f,
@@ -296,21 +326,22 @@ const Pass = struct {
             .function => |f| f,
             else => return p.fault("`{s}` is no method", .{have.name}),
         };
-        const at: Meeting = .{ .conf = conf, .api = api, .want = w.ct_params, .have = h.ct_params };
+        const at: Meeting = .{ .conf = conf, .api = api, .want = w.ct_syms, .have = h.ct_syms };
         const name = try std.fmt.allocPrint(p.a, "`{s}` in the place of `{s}.{s}`", .{ have.name, p.apiShown(api), want.name });
         if (want.self_mode != have.self_mode) return p.fault("{s} takes self another way", .{name});
         if (w.ct_params.len != h.ct_params.len) return p.fault("{s} takes another number of compile-time parameters", .{name});
         for (w.ct_params, h.ct_params) |x, y| {
             const xr = varOf(ctx, x) orelse {
-                if (varOf(ctx, y) != null or !p.same(at, x, y)) return p.fault("{s} takes another compile-time value", .{name});
+                if (varOf(ctx, y) != null or !try p.same(at, x, y)) return p.fault("{s} takes another compile-time value", .{name});
                 continue;
             };
             const yr = varOf(ctx, y) orelse return p.fault("{s} takes a value for a type", .{name});
-            const xh = p.homeOf(xr) orelse home;
-            const yh = p.homeOf(yr) orelse ctx;
+            const xh = (try p.homeOf(xr)) orelse continue;
+            const yh = (try p.homeOf(yr)) orelse continue;
             const xs = xh.symbols.items[xr.sym];
             const ys = yh.symbols.items[yr.sym];
             if (xs.flags.set_param != ys.flags.set_param) return p.fault("{s} takes an error set for a type", .{name});
+            if (try p.unlike(xh, xr.sym, yh, yr.sym)) |b| return p.fault("{s} takes `{s}` with other bounds", .{ name, b });
             const from = try p.takes(xh, xr.sym);
             const to = try p.takes(yh, yr.sym);
             var i: usize = 0;
@@ -333,9 +364,9 @@ const Pass = struct {
         }
         if (w.params.len != h.params.len) return p.fault("{s} takes another number of parameters", .{name});
         for (w.params[@min(1, w.params.len)..], h.params[@min(1, h.params.len)..], 1..) |x, y, i| {
-            if (!p.same(at, x, y)) return p.fault("{s} takes parameter {d} as another type", .{ name, i });
+            if (!try p.same(at, x, y)) return p.fault("{s} takes parameter {d} as another type", .{ name, i });
         }
-        if (!p.same(at, w.returns, h.returns)) return p.fault("{s} gives another type", .{name});
+        if (!try p.same(at, w.returns, h.returns)) return p.fault("{s} gives another type", .{name});
         // What the caller counts on, and nobody passes.
         if (want.origins.once != have.origins.once) return p.fault("{s} calls another parameter once", .{name});
         const keeps = have.origins.stores & have.origins.viewed;
@@ -345,22 +376,71 @@ const Pass = struct {
         if (views != 0 and !(try sema.viewTargets(ctx, p.a, h.returns)).isEmpty()) return p.fault("{s} gives a view of what the API does not say", .{name});
     }
 
+    /// Type parameter `y` of `yh`, or an associated type of it, that is not
+    /// bounded as `x` of `xh`, which stands in its place, is; null when each
+    /// is. Nothing is handed on for a built-in bound (`Sends`), so no table
+    /// and no Zig would show a method that asks more than its API says.
+    fn unlike(p: *Pass, xh: *const SemContext, x: SymbolId, yh: *const SemContext, y: SymbolId) Error!?[]const u8 {
+        const xs = xh.symbols.items[x];
+        const ys = yh.symbols.items[y];
+        const xo = try p.reads(xh, xs.user_apis);
+        const yo = try p.reads(yh, ys.user_apis);
+        if (!(try p.builtIn(xh, xs, xo)).eql(try p.builtIn(yh, ys, yo))) return ys.name;
+        if (xo.count() != yo.count()) return ys.name;
+        for (xo.keys()) |api| if (!yo.contains(api)) return ys.name;
+        for (xs.assoc) |a| {
+            if (likeIn(yh, ys, xh.symbols.items[a])) |b| {
+                if (try p.unlike(xh, a, yh, b)) |u| return u;
+            } else if (try p.bounded(xh, a)) return ys.name;
+        }
+        for (ys.assoc) |b| if (likeIn(xh, xs, yh.symbols.items[b]) == null and try p.bounded(yh, b)) return yh.symbols.items[b].name;
+        return null;
+    }
+
+    /// Whether associated type `sym`, or one of its own, has a bound.
+    fn bounded(p: *Pass, home: *const SemContext, sym: SymbolId) Error!bool {
+        const s = home.symbols.items[sym];
+        if (s.user_apis.len > 0 or (try p.builtIn(home, s, .empty)).count() > 0) return true;
+        for (s.assoc) |a| if (try p.bounded(home, a)) return true;
+        return false;
+    }
+
+    /// The built-in APIs that type parameter `s` of `home` is bounded by:
+    /// those it names, those its signature needs, those that the APIs it
+    /// reaches (`own`) name, and those that each gives.
+    fn builtIn(p: *Pass, home: *const SemContext, s: sema.Symbol, own: Reads) Error!sema.Apis {
+        var out = s.apis.unionWith(s.implied);
+        for (own.keys()) |api| {
+            const at = if (home.module_id == api.module_id) home else (try p.moduleOf(api.module_id)) orelse continue;
+            out.setUnion(at.symbols.items[api.sym].apis);
+        }
+        for ([_][2]sema.Api{ .{ .Hash, .Eq }, .{ .Ord, .Eq }, .{ .Integer, .Num }, .{ .Signed, .Num }, .{ .Copy, .Clone } }) |gives| {
+            if (out.contains(gives[0])) out.insert(gives[1]);
+        }
+        return out;
+    }
+
     const Meeting = struct {
         conf: sema.Conformance,
         api: ApiRef,
-        want: []const TypeId,
-        have: []const TypeId,
+        /// The compile-time parameters of each, by place: a type's, and a
+        /// value's, which a type names too (`[n]Int`).
+        want: []const SymbolRef,
+        have: []const SymbolRef,
     };
 
     /// Whether type `x`, which the API's method writes, is `y`, which the
-    /// method in its place writes: the same but for the API's `Self`, which
-    /// is the type, its associated types, which are what the type gives,
-    /// and its compile-time parameters, each by its place.
-    fn same(p: *Pass, at: Meeting, x: TypeId, y: TypeId) bool {
+    /// method in its place writes, once each name in `x` is what it stands
+    /// for there (`standsFor`).
+    fn same(p: *Pass, at: Meeting, x: TypeId, y: TypeId) Error!bool {
         const types = p.ctx.types;
         const tx = types.get(x);
         switch (tx) {
-            .type_var, .ct_param => |r| return p.sameVar(at, r, x, y),
+            .type_var, .ct_param => |r| return switch (try p.standsFor(at, r)) {
+                .type => |t| t == y,
+                .nothing => false,
+                .untold => true,
+            },
             else => {},
         }
         if (x == y) return true;
@@ -369,63 +449,76 @@ const Pass = struct {
         // `Item` is `?A`, `?Item` is `?A` too, and where it is `String`,
         // `?String`.
         if (tx == .read_view) {
-            if (ty == .string_view) return p.same(at, tx.read_view, types.string_id) or p.same(at, tx.read_view, y);
-            if (ty == .read_view and p.same(at, tx.read_view, y)) return true;
+            if (ty == .string_view) return try p.same(at, tx.read_view, types.string_id) or try p.same(at, tx.read_view, y);
+            if (ty == .read_view and try p.same(at, tx.read_view, y)) return true;
         }
         if (std.meta.activeTag(tx) != std.meta.activeTag(ty)) return false;
         return switch (tx) {
-            .optional => |i| p.same(at, i, ty.optional),
-            .read_view => |i| p.same(at, i, ty.read_view),
-            .write_view => |i| p.same(at, i, ty.write_view),
-            .shared => |i| p.same(at, i, ty.shared),
-            .weak => |i| p.same(at, i, ty.weak),
-            .slot => |i| p.same(at, i, ty.slot),
-            .range => |i| p.same(at, i, ty.range),
-            .callable => |i| p.same(at, i, ty.callable),
-            .fallible => |f| p.same(at, f.ok, ty.fallible.ok) and p.same(at, f.set, ty.fallible.set),
+            inline .optional, .read_view, .write_view, .shared, .weak, .slot, .range, .callable => |i, tag| p.same(at, i, @field(ty, @tagName(tag))),
+            .fallible => |f| try p.same(at, f.ok, ty.fallible.ok) and try p.same(at, f.set, ty.fallible.set),
             .slice => |s| p.same(at, s.elem, ty.slice.elem),
-            .array => |s| p.same(at, s.elem, ty.array.elem) and p.same(at, s.len, ty.array.len),
-            .simd => |s| p.same(at, s.elem, ty.simd.elem) and p.same(at, s.len, ty.simd.len),
+            .array => |s| try p.same(at, s.elem, ty.array.elem) and try p.same(at, s.len, ty.array.len),
+            .simd => |s| try p.same(at, s.elem, ty.simd.elem) and try p.same(at, s.len, ty.simd.len),
             .results => |s| p.sameAll(at, s, ty.results),
-            .function => |f| f.is_sub == ty.function.is_sub and p.sameAll(at, f.params, ty.function.params) and p.same(at, f.returns, ty.function.returns) and p.sameAll(at, f.ct_params, ty.function.ct_params),
-            .parameterized_nominal => |n| n.sym == ty.parameterized_nominal.sym and n.inline_len == ty.parameterized_nominal.inline_len and p.sameAll(at, n.args, ty.parameterized_nominal.args),
-            // Any other is one type by its number.
-            else => false,
+            .function => |f| f.is_sub == ty.function.is_sub and try p.sameAll(at, f.params, ty.function.params) and try p.same(at, f.returns, ty.function.returns) and try p.sameAll(at, f.ct_params, ty.function.ct_params),
+            .parameterized_nominal => |n| n.sym == ty.parameterized_nominal.sym and n.inline_len == ty.parameterized_nominal.inline_len and try p.sameAll(at, n.args, ty.parameterized_nominal.args),
+            // These hold no type: each is one type by its number.
+            .invalid, .unknown, .stand_in, .void, .bool, .string_view, .string, .static, .symbol, .int, .float, .int_literal, .float_literal, .none_literal, .noreturn, .any_error, .nominal, .ct_value, .api_object => false,
+            .type_var, .ct_param => unreachable,
         };
     }
 
-    fn sameAll(p: *Pass, at: Meeting, xs: []const TypeId, ys: []const TypeId) bool {
+    fn sameAll(p: *Pass, at: Meeting, xs: []const TypeId, ys: []const TypeId) Error!bool {
         if (xs.len != ys.len) return false;
-        for (xs, ys) |x, y| if (!p.same(at, x, y)) return false;
+        for (xs, ys) |x, y| if (!try p.same(at, x, y)) return false;
         return true;
     }
 
-    fn sameVar(p: *Pass, at: Meeting, r: SymbolRef, x: TypeId, y: TypeId) bool {
-        for (at.want, 0..) |w, i| if (w == x) return at.have[i] == y;
-        const home = p.homeOf(r) orelse return false;
-        const s = home.symbols.items[r.sym];
-        const of = s.assoc_of orelse {
-            // The API's `Self`.
-            const params = home.symbols.items[at.api.sym].type_params orelse return false;
-            return home.module_id == at.api.module_id and params.len > 0 and params[0] == r.sym and y == at.conf.ty;
+    /// What a name in the API's method is in the method in its place: a
+    /// type; `nothing` that method can write, since nothing of it names
+    /// that; or `untold` (`doubt`).
+    const Meaning = union(enum) { type: TypeId, nothing, untold };
+
+    /// The type that `r`, a compile-time parameter of the API's method, the
+    /// API's `Self`, or an associated type of either, at any depth, stands
+    /// for in the method in its place: that method's own parameter there,
+    /// the type, or what the base's type gives.
+    fn standsFor(p: *Pass, at: Meeting, r: SymbolRef) Error!Meaning {
+        const ctx = p.ctx;
+        for (at.want, 0..) |w, i| if (w == r) {
+            if (i >= at.have.len) return .nothing;
+            return p.paramType(at.have[i]);
         };
-        const base = refIn(home, of.base);
-        for (at.want, at.have) |w, h| {
-            const wr = varOf(p.ctx, w) orelse continue;
-            if (wr != base) continue;
-            const hr = varOf(p.ctx, h) orelse return false;
-            const yr = varOf(p.ctx, y) orelse return false;
-            const y_home = p.homeOf(yr) orelse return false;
-            const y_of = y_home.symbols.items[yr.sym].assoc_of orelse return false;
-            return refIn(y_home, y_of.base) == hr and sameQuestion(of, y_of);
+        const home = (try p.homeOf(r)) orelse return .untold;
+        const of = home.symbols.items[r.sym].assoc_of orelse {
+            const params = home.symbols.items[at.api.sym].type_params orelse return .nothing;
+            if (home.module_id == at.api.module_id and params.len > 0 and params[0] == r.sym) return .{ .type = at.conf.ty };
+            try p.doubt("what `{s}` of `{s}` stands for", .{ home.symbols.items[r.sym].name, p.apiShown(at.api) });
+            return .untold;
+        };
+        const base = switch (try p.standsFor(at, refIn(home, of.base))) {
+            .type => |t| t,
+            else => |m| return m,
+        };
+        // A type parameter's: the associated type of it that is of the same
+        // declaration, where the method names one.
+        if (varOf(ctx, base)) |v| {
+            const in = (try p.homeOf(v)) orelse return .untold;
+            const a = likeIn(in, in.symbols.items[v.sym], home.symbols.items[r.sym]) orelse return .nothing;
+            return p.paramType(refIn(in, a));
         }
-        return switch (of.api) {
-            // What `next` gives, which is no part of a conformance.
-            .iter => true,
-            .user => |u| for (at.conf.assoc) |b| {
-                if (b.api.module_id == u.api.module_id and b.api.sym == u.api.sym and std.mem.eql(u8, b.name, of.name)) break b.ty == y;
-            } else false,
+        if (base == at.conf.ty and of.api == .user) for (at.conf.assoc) |b| {
+            if (b.api.module_id == of.api.user.api.module_id and b.api.sym == of.api.user.api.sym and std.mem.eql(u8, b.name, of.name)) return .{ .type = b.ty };
         };
+        if (try sema.assocType(ctx, base, of.api, of.name)) |t| return .{ .type = t };
+        try p.doubt("what `{s}` is of the type that meets `{s}`", .{ home.symbols.items[r.sym].name, p.apiShown(at.api) });
+        return .untold;
+    }
+
+    /// The type that names compile-time parameter `r`.
+    fn paramType(p: *Pass, r: SymbolRef) Meaning {
+        const types = p.ctx.types;
+        return .{ .type = types.find(.{ .type_var = r }) orelse types.find(.{ .ct_param = r }) orelse return .nothing };
     }
 
     // -- the declarations ---------------------------------------------------
@@ -445,17 +538,20 @@ const Pass = struct {
         for (named) |r| {
             if ((try out.getOrPut(p.a, r)).found_existing) continue;
             out.getPtr(r).?.* = false;
-            const home = if (from.module_id == r.module_id) from else from.foreign_semas.get(r.module_id) orelse p.moduleOf(r.module_id) orelse continue;
+            const home = if (from.module_id == r.module_id) from else from.foreign_semas.get(r.module_id) orelse (try p.moduleOf(r.module_id)) orelse continue;
             try p.read(home, home.symbols.items[r.sym].user_apis, out);
         }
     }
 
-    fn moduleOf(p: *Pass, id: u32) ?*const SemContext {
-        return if (id == p.ctx.module_id) p.ctx else p.ctx.foreign_semas.get(id);
+    fn moduleOf(p: *Pass, id: u32) Error!?*const SemContext {
+        if (id == p.ctx.module_id) return p.ctx;
+        if (p.ctx.foreign_semas.get(id)) |m| return m;
+        try p.doubt("what module {d} declares", .{id});
+        return null;
     }
 
     /// The module that declares `r`; a built-in's table is in every module.
-    fn homeOf(p: *Pass, r: SymbolRef) ?*const SemContext {
+    fn homeOf(p: *Pass, r: SymbolRef) Error!?*const SemContext {
         return if (r.module_id == sema.builtin_module) p.ctx else p.moduleOf(r.module_id);
     }
 
@@ -470,7 +566,7 @@ const Pass = struct {
     }
 
     fn paramsOf(p: *Pass, generic: SymbolRef) Error![]const SymbolRef {
-        const home = p.homeOf(generic) orelse return &.{};
+        const home = (try p.homeOf(generic)) orelse return &.{};
         return p.refs(home, home.symbols.items[generic.sym].type_params orelse return &.{});
     }
 
@@ -486,7 +582,7 @@ const Pass = struct {
     }
 
     fn apiShown(p: *Pass, api: ApiRef) []const u8 {
-        const home = p.moduleOf(api.module_id) orelse return "?";
+        const home = if (api.module_id == p.ctx.module_id) p.ctx else p.ctx.foreign_semas.get(api.module_id) orelse return "?";
         return home.symbols.items[api.sym].name;
     }
 };
@@ -500,6 +596,13 @@ fn varOf(ctx: *const SemContext, ty: TypeId) ?SymbolRef {
 
 fn methodOf(fields: []const sema.Field, name: []const u8) ?sema.Field {
     for (fields) |f| if (f.is_method and std.mem.eql(u8, f.name, name)) return f;
+    return null;
+}
+
+/// The associated type of `base`, a parameter of `home`, that is of the same
+/// declaration as `of`, of another.
+fn likeIn(home: *const SemContext, base: sema.Symbol, of: sema.Symbol) ?SymbolId {
+    for (base.assoc) |a| if (sameQuestion(home.symbols.items[a].assoc_of, of.assoc_of)) return a;
     return null;
 }
 
@@ -564,6 +667,15 @@ const test_source =
     \\  fun give(?@) -> String
     \\    String("a")
     \\
+    \\api Ln
+    \\  fun of[n: Int, m: Int](?@, a: ?[n]Int, b: Simd[I32, m], c: Slot[n]) -> Int
+    \\
+    \\obj L: Ln
+    \\  n: Int
+    \\
+    \\  fun of[n: Int, m: Int](?@, a: ?[n]Int, b: Simd[I32, m], c: Slot[n]) -> Int
+    \\    a.len + Int(b[0]) + Int(c)
+    \\
     \\obj P: Go
     \\  n: Int
     \\
@@ -604,10 +716,10 @@ const test_source =
     \\
 ;
 
-const Broken = enum { none, call_tables, call_missing, call_answers, type_tables, default_tables, default_missing, other_type, self_mode, once, assoc_type, result, unnamed, entry, member, member_missing };
+const Broken = enum { none, call_tables, call_missing, call_answers, type_tables, default_tables, default_missing, other_type, self_mode, once, assoc_type, result, length, unnamed, bound, bound_assoc, bound_own, entry, member, member_missing, untold };
 
 /// What `wrong` says of `test_source` with fault `b` made in its facts.
-fn found(b: Broken) !?[]const u8 {
+fn found(b: Broken) !?Found {
     const gpa = std.testing.allocator;
     var tree = parser.Parser.init(gpa, test_source);
     defer tree.deinit();
@@ -641,6 +753,10 @@ fn found(b: Broken) !?[]const u8 {
                     ws[0].witness.conformance.ty = o.ty;
                     made = true;
                 };
+            },
+            .untold => {
+                c.type_args = &.{};
+                made = true;
             },
             .call_answers => if (c.plain.len == 2) {
                 const bits = try a.dupe(sema.PlainArg, c.plain);
@@ -703,6 +819,25 @@ fn found(b: Broken) !?[]const u8 {
         o.assoc = g;
         made = true;
     };
+    if (b == .length) for (ctx.symbols.items) |*s| if (std.mem.eql(u8, s.name, "L")) {
+        // `n` where `Ln.of` has `m`, and `m` where it has `n`.
+        const fields = try a.dupe(sema.Field, s.fields.?);
+        for (fields) |*f| if (f.is_method) {
+            var g = ctx.types.get(f.ty).function;
+            g.ct_syms = try a.dupe(SymbolRef, &.{ g.ct_syms[1], g.ct_syms[0] });
+            f.ty = try ctx.internCopy(.{ .function = g });
+            made = true;
+        };
+        s.fields = fields;
+    };
+    if (b == .bound or b == .bound_assoc or b == .bound_own) for (ctx.symbols.items) |s| {
+        // `P`'s own `go` asks for more than `Go.go` says.
+        if (!std.mem.eql(u8, s.name, "P")) continue;
+        const m = varOf(ctx, ctx.types.get(methodOf(s.fields orelse continue, "go").?.ty).function.ct_params[0]).?.sym;
+        const at = &ctx.symbols.items[if (b == .bound_assoc) ctx.symbols.items[m].assoc[0] else m];
+        if (b == .bound_own) at.user_apis = at.user_apis[0..1] else at.apis.insert(.Sends);
+        made = true;
+    };
     if (b == .entry) {
         var reached = ctx.facts.dispatch.iterator();
         while (reached.next()) |at| if (at.value_ptr.* == .dynamic and std.mem.eql(u8, at.value_ptr.dynamic.method, "far")) {
@@ -732,8 +867,10 @@ test "what a call hands on: a module with no fault, and each fault made in one" 
             std.debug.print("{t}: {t}\n", .{ b, err });
             return err;
         };
-        defer if (said) |t| std.testing.allocator.free(t);
-        errdefer std.debug.print("{t}: {?s}\n", .{ b, said });
+        defer if (said) |f| std.testing.allocator.free(f.text);
+        errdefer std.debug.print("{t}: {s}\n", .{ b, if (said) |f| f.text else "nothing" });
         try std.testing.expectEqual(b == .none, said == null);
+        // What the pass cannot tell is no fault of the program's.
+        if (said) |f| try std.testing.expectEqual(b != .untold, f.sure);
     }
 }

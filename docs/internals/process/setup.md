@@ -55,6 +55,7 @@ the compiler's:
 | `NEXUS`, `ZIG`, `TRIG` | the Nexus binary, the Zig binary `rig` runs, a Trig checkout |
 | `RIG_SANITIZE=1`, `RIG_LEAK_TRACE=1`, `RIG_SEED=N` | crash on freed memory, leaks with stacks, a test seed |
 | `RIG_PROJECTION_VERIFY=1`, `RIG_PROJECTION_STATS=1` | the read-view projection checked, or its redundant `?`s printed |
+| `RIG_SELF_CHECK_HANDED=empty`, `=written` | a fault for `test/cli/hands_on.sh`: the list of what a call hands on (`sema.handedFor`) is empty for each parameter with a bound, or in the order that the bounds are written, which `src/handed.zig` must catch; with `-unchecked` after it that check is left out, and Zig must stop the build; only a self-check build reads it |
 | `RIG_SELF_CHECK_NEST=1` | a fault for `test/cli/older_views.sh`: each younger name that an older one views is declared in a Zig block of its own, which emit's own check must catch; only a self-check build reads it |
 | `RIG_SELF_CHECK_PROJECTION=0` | the projection off; only a self-check build reads it: `-Dself-check=true`, as the suite's rig, or a debug build, which is one by default (`tools/emit-equal`, gates.md "Rule off"); `tools/no-projection-switch RIG` shows that a plain build does not |
 | `RIG_NO_CRASH_REPORT=1` | no crash report (scripts that expect crashes) |

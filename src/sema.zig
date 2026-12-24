@@ -1587,7 +1587,7 @@ pub fn reachedApis(ctx: *const SemContext, a: std.mem.Allocator, named: []const 
         } else false;
         if (!seen) try out.append(a, c);
     };
-    std.mem.sort(ApiRef, out.items, {}, ApiRef.before);
+    if (!handedFault(.written)) std.mem.sort(ApiRef, out.items, {}, ApiRef.before);
     return out.items;
 }
 
@@ -1606,12 +1606,30 @@ pub const Handed = union(enum) {
 /// every call, type, witness, and default, and what a method takes against
 /// what its API's method takes (`unanswered`) are all read from it.
 pub fn handedFor(ctx: *const SemContext, a: std.mem.Allocator, param: SymbolId) std.mem.Allocator.Error![]const Handed {
+    const named = headerApis(ctx, param);
+    // Most parameters: no bound to reach an API by, and nothing asked.
+    if (named.len == 0 and ctx.symbols.items[param].assoc.len == 0 and !needsPlainBit(ctx, param)) return &.{};
     var out: std.ArrayList(Handed) = .empty;
-    for (try reachedApis(ctx, a, headerBounds(ctx, param).user_apis)) |api| try out.append(a, .{ .table = api });
+    for (try reachedApis(ctx, a, named)) |api| try out.append(a, .{ .table = api });
     if (needsPlainBit(ctx, param)) try out.append(a, .{ .plain = param });
     for (ctx.symbols.items[param].assoc) |assoc| if (needsPlainBit(ctx, assoc)) try out.append(a, .{ .plain = assoc });
     return out.items;
 }
+
+/// Whether the list has fault `f`: the parameter's bounds taken for none
+/// (`empty`), or the APIs in the order that each bound reaches them
+/// (`written`), which differs where two write one in another order. A
+/// self-check build makes it on purpose (`RIG_SELF_CHECK_HANDED`), with
+/// `handed.zig`'s check left out or not (`handed_unchecked`), for
+/// test/cli/hands_on.sh, which shows that this check and Zig's each stop
+/// the build. In any other build this is `false` at compile time.
+inline fn handedFault(f: HandedFault) bool {
+    return if (comptime handed_can_be_wrong) handed_fault == f else false;
+}
+pub const HandedFault = enum { none, empty, written };
+pub const handed_can_be_wrong = @import("build_options").self_check;
+pub var handed_fault: if (handed_can_be_wrong) HandedFault else void = if (handed_can_be_wrong) .none else {};
+pub var handed_unchecked: if (handed_can_be_wrong) bool else void = if (handed_can_be_wrong) false else {};
 
 /// The built-in APIs `refs` and every API they build on name (`api Job:
 /// Sends`), with what those imply.
@@ -1816,6 +1834,15 @@ fn headerBounds(ctx: *const SemContext, param: SymbolId) Symbol {
         sym.apis = sym.apis.differenceWith(b.apis);
     };
     return sym;
+}
+
+/// The APIs of a program's own that `headerBounds` names. A method's
+/// bounds only add to them, so where the parameter names none now, its
+/// declaration names none.
+fn headerApis(ctx: *const SemContext, param: SymbolId) []const ApiRef {
+    const named = ctx.symbols.items[param].user_apis;
+    if (named.len == 0 or handedFault(.empty)) return &.{};
+    return if (ownerWidened(ctx, param)) headerBounds(ctx, param).user_apis else named;
 }
 
 /// The generic type of this module that `param` is a parameter of.
@@ -3979,7 +4006,7 @@ fn reachesNamesake(ctx: *const SemContext, a: std.mem.Allocator, named: []const 
 /// or one no body names, where the type takes that one itself.
 pub fn ownerTableName(ctx: *const SemContext, a: std.mem.Allocator, sym: SymbolId, api: ApiRef) std.mem.Allocator.Error![]const u8 {
     const name = try witnessParamName(ctx, a, sym, api);
-    for (try reachedApis(ctx, a, headerBounds(ctx, sym).user_apis)) |r| if (r.eql(api)) return a.print("{s}_again", .{name});
+    for (try reachedApis(ctx, a, headerApis(ctx, sym))) |r| if (r.eql(api)) return a.print("{s}_again", .{name});
     return name;
 }
 
@@ -4537,30 +4564,14 @@ pub fn plainArgs(ctx: *SemContext, params: []const SymbolRef, args: []const Type
 /// What emit reads of `$plain`, once the module is checked: the bits each
 /// generic type's instance (`type_plain_bits`) and each generic call
 /// (`GenericCall.plain`) passes, and what each tested type gives
-/// (`plain_test_bits`).
+/// (`plain_test_bits`). To find an answer may name a type for the first
+/// time, and so may a type's witness: each type gets both here, its
+/// witnesses and its bits, until none is new.
 fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
     for (ctx.plain_tests.items) |t| try ctx.plain_test_bits.put(ctx.allocator, t.ty, try plainBitOf(ctx, t.ty));
     if (!ctx.uses_plain_bits) return;
-    var i: usize = 0;
-    while (i < ctx.interned.items.len) : (i += 1) {
-        const ty = ctx.interned.items[i];
-        const pn = switch (ctx.types.get(ty)) {
-            .parameterized_nominal => |pn| pn,
-            else => continue,
-        };
-        if (symbolAt(ctx, pn.sym).type_params == null) continue;
-        const bits = try plainArgs(ctx, paramRefs(ctx, pn.sym), pn.args);
-        if (bits.len > 0) try ctx.type_plain_bits.put(ctx.allocator, ty, bits);
-    }
     var it = ctx.facts.generic_calls.valueIterator();
     while (it.next()) |call| call.plain = try plainArgs(ctx, call.params, call.type_args);
-    i = 0;
-    while (i < ctx.witness_bits.count()) : (i += 1) {
-        const w = ctx.witness_bits.keys()[i];
-        const params = try conformanceParams(ctx, w.module_id, w.index);
-        const bits = try plainArgs(ctx, params, try conformanceArgs(ctx, ctx.arena.allocator(), w.ty));
-        ctx.witness_bits.values()[i] = bits;
-    }
     for (ctx.conformances.items, 0..) |conf, c| for (conf.members, 0..) |m, k| switch (m.from) {
         .default => |api| {
             const bits = try defaultBits(ctx, conf, api);
@@ -4568,6 +4579,47 @@ fn recordPlainFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
         },
         .own, .added => if (try unanswered(ctx, conf, m)) |u| try ctx.unanswered.put(ctx.allocator, .{ .index = @intCast(c), .member = @intCast(k) }, u),
     };
+    var t: usize = 0;
+    var w: usize = 0;
+    while (true) {
+        if (t < ctx.interned.items.len) {
+            try recordTypeWitness(ctx, ctx.interned.items[t]);
+            try recordTypeBits(ctx, ctx.interned.items[t]);
+            t += 1;
+        } else if (w < ctx.witness_bits.count()) {
+            const of = ctx.witness_bits.keys()[w];
+            const params = try conformanceParams(ctx, of.module_id, of.index);
+            const bits = try plainArgs(ctx, params, try conformanceArgs(ctx, ctx.arena.allocator(), of.ty));
+            ctx.witness_bits.values()[w] = bits;
+            w += 1;
+        } else break;
+    }
+}
+
+fn recordTypeBits(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
+    const pn = switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| pn,
+        else => return,
+    };
+    if (symbolAt(ctx, pn.sym).type_params == null) return;
+    const bits = try plainArgs(ctx, paramRefs(ctx, pn.sym), pn.args);
+    if (bits.len > 0 and writtenHere(ctx, ty)) try ctx.type_plain_bits.put(ctx.allocator, ty, bits);
+}
+
+/// Whether emit may write `ty` in this module: not one made of a type no
+/// program has (`X[StandIn.plain]`, of which `plainLeafRefs` asks), nor one
+/// of another module's type parameter, which only that module's bodies
+/// write. What such a type passes is recorded nowhere.
+fn writtenHere(ctx: *const SemContext, ty: TypeId) bool {
+    const t = ctx.types.get(ty);
+    switch (t) {
+        .stand_in => return false,
+        .type_var, .ct_param => |r| return ctx.owns(r),
+        else => {},
+    }
+    var it: TypeChildren = .{ .ty = t };
+    while (it.next()) |c| if (!writtenHere(ctx, c)) return false;
+    return true;
 }
 
 /// A method of a conformance whose own type parameter `param` asks
@@ -8854,7 +8906,8 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     ctx.seal(.lower);
     timing.stop(opts.timing, .lower, t0);
     try indexAllMembers(&ctx);
-    if (!ctx.hasErrors()) try recordTypeWitnesses(&ctx);
+    // With an answer to record too, `recordPlainFacts` does both.
+    if (!ctx.hasErrors() and !ctx.uses_plain_bits) try recordTypeWitnesses(&ctx);
     if (!ctx.hasErrors()) try recordDefaultTables(&ctx);
     if (!ctx.hasErrors()) try recordPlainFacts(&ctx);
     if (token_fixes > 0) try placeTokenFixes(&ctx, token_fixes);
@@ -13265,7 +13318,7 @@ pub fn argWitnesses(ctx: *SemContext, home: *const SemContext, params: []const S
     var out: std.ArrayList(ArgWitness) = .empty;
     for (params, 0..) |p, i| {
         if (p == symbol_invalid or i >= args.len) continue;
-        for (try reachedApis(home, ctx.arena.allocator(), headerBounds(home, p).user_apis)) |api| {
+        for (try reachedApis(home, ctx.arena.allocator(), headerApis(home, p))) |api| {
             const w = (try witnessFor(ctx, args[i], api)) orelse return null;
             try out.append(ctx.arena.allocator(), .{ .arg = @intCast(i), .api = api, .witness = w });
         }
@@ -13291,28 +13344,26 @@ pub fn typeWitnesses(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!?[]co
 /// them after the arguments they follow.
 pub fn recordTypeWitnesses(ctx: *SemContext) std.mem.Allocator.Error!void {
     var i: usize = 0;
-    while (i < ctx.interned.items.len) : (i += 1) {
-        const ty = ctx.interned.items[i];
-        const pn = switch (ctx.types.get(ty)) {
-            .parameterized_nominal => |pn| pn,
-            else => continue,
-        };
-        const params = symbolAt(ctx, pn.sym).type_params orelse continue;
-        const home = homeOf(ctx, pn.sym);
-        const bounded = for (params) |p| {
-            if (p != symbol_invalid and home.symbols.items[p].user_apis.len > 0) break true;
-        } else false;
-        if (!bounded or ctx.type_witnesses.contains(ty)) continue;
-        // A type whose parameters carry a method's bounds just now
-        // (`widenOwnerBounds`) takes the witnesses its declaration names,
-        // which the record after that method's check gives it.
-        const widened = for (params) |p| {
-            if (p != symbol_invalid and ownerWidened(home, p)) break true;
-        } else false;
-        if (widened) continue;
-        const ws = (try typeWitnesses(ctx, ty)) orelse continue;
-        try ctx.type_witnesses.put(ctx.allocator, ty, ws);
-    }
+    while (i < ctx.interned.items.len) : (i += 1) try recordTypeWitness(ctx, ctx.interned.items[i]);
+}
+
+fn recordTypeWitness(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error!void {
+    const pn = switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| pn,
+        else => return,
+    };
+    const params = symbolAt(ctx, pn.sym).type_params orelse return;
+    const home = homeOf(ctx, pn.sym);
+    const bounded = for (params) |p| {
+        if (p != symbol_invalid and home.symbols.items[p].user_apis.len > 0) break true;
+    } else false;
+    if (!bounded or ctx.type_witnesses.contains(ty) or !writtenHere(ctx, ty)) return;
+    // A type whose parameters carry a method's bounds just now
+    // (`widenOwnerBounds`) takes the witnesses its declaration names,
+    // which the record after that method's check gives it.
+    for (params) |p| if (p != symbol_invalid and ownerWidened(home, p)) return;
+    const ws = (try typeWitnesses(ctx, ty)) orelse return;
+    try ctx.type_witnesses.put(ctx.allocator, ty, ws);
 }
 
 // =============================================================================
