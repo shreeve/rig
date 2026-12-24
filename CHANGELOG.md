@@ -18,12 +18,22 @@ the `rig` to check with).
 [HANDOFF](HANDOFF.md) says where the work stands, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what is planned.
 
-## v0.7.11 (unreleased)
+## Unreleased (0.7.11)
+
+> **Safety release.** 0.7.11 closes [[OPEN D: how many]] memory-safety holes,
+> in programs with an API built on two others that each declare a method of one
+> name. A type's method was held against the first of the two only, so a call
+> through the second could read freed memory, or free it twice.
+> [[OPEN D: which releases]]
+> ([advisory](docs/advisories/2026-12-24-two-apis-one-method.md)).
+
+The summary is in [docs/releases/v0.7.11.md](docs/releases/v0.7.11.md).
 
 ### Breaking
 
 - **`compare_swap`, `add`, and `sub` on a `Cell[T]` are asked of what `T` is.** In a generic body `(!c).compare_swap(<a, <b)` was accepted for every `T`, though it is a Cell of one word's (`Int`, `Bool`, `Float`, or a plain enum), and `add` and `sub`, a `Cell[Int]`'s. At a handle such as `*Int`, `compare_swap` leaked the value it stored over; at a `String` or an object, Zig stopped the build. The call that makes such an instance is now an error, `` `put[*Int]` cannot use `T = *Int` ``, and so is one at a type where it happened to work, as `compare_swap` at a `U8` or `add` at a `Float`, which the same code without a type parameter was refused already: use `set` or `swap`. Where tasks share a `Cell[Float]`, add to it with `compare_swap` in a loop, since a `get` and then a `set` can lose a change. A method no code calls is not asked, nor is what `$plain(T)` keeps out of an instance.
 - **A task that can fail, given to a generic body as a `T`, no longer loses its error.** `sub eat[T](x: T)` that only lets `x` go out of scope dropped a `Task[Int!]`, and its error with it, with no message; written out for that type, the same body was refused. Now the call is, `` `eat[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail ``, and so for a set of tasks; a generic type's method that loses one is refused where it is called. Wait for the task before the call and pass what it gives, or throw it away in the body, `_ = <x`.
+- **A type's method is held against every API that declares it.** Under `api Both: First + Second`, where both declare a method of one name, a type's method was held against `First` alone. A call through `Second` could then give back a view of memory already freed, or, where the two ask different `$plain` questions, copy a value that owns memory, which is freed twice ([advisory](docs/advisories/2026-12-24-two-apis-one-method.md)). Such a type is an error now, also where every call goes through `First`; [docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md#a-method-meets-every-api-that-declares-it-0711) has the ways out.
 - **An API's default no longer gives a method that another API requires.** Where `A` requires `area` and `B` gives it a default, `obj X: C` with no `area` of its own was an error under `api C: A + B`, and took `B`'s default under `api C: B + A`. Both are the error now, as `obj X: A + B` was. Write `area` in the type ([docs/MIGRATING-0.7.md](docs/MIGRATING-0.7.md)).
 - **An API declares no associated type that one it builds on gives it already.** `api Mb: Mk` with a `type Item` of its own, where `Mk` declares one, compiled until a type provided it, and `api Mb: Iter` with one compiled and left `M.Item` ambiguous. Both are rejected where the second is declared. Drop it, or give it another name.
 
@@ -38,7 +48,7 @@ the `rig` to check with).
 - **Advice to write a loop's header another way keeps the loop's index.** Over a List the header makes, `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`. Where the body writes an element, `p.n = i` under `for i, p in ps`, it said `for p in !ps`, and now says `for i, p in !ps`.
 - `api Mb: Mk + Mj`, where each declares a `type Item`, means what `M: Mk + Mj` means. A type that provided `Mb` passed `rig check` and did not build, a known limit of 0.7.10. The same goes for two APIs that each declare a method of one name: an API that builds on both did not build either.
 - `obj X: A + B`, where `B` builds on `A` and `A` declares a `type Item`, builds under every bound. A call of a function bounded by `B + A` that names `M.Item` failed in Zig, and so did a default of `B` that uses `Self.Item`: a known limit of 0.7.10.
-- A method two APIs declare is checked against both. Under an API that builds on the two, only the first was, and a type that broke the second failed in Zig. Where the two differ so that no one method meets both, the error names both; for a type that provides the two, it said to write what one of them asks for, which broke the other.
+- Where two APIs declare a method so differently that no one method meets both, the error names both. It said to write what one of them asks for, which broke the other.
 - The error for an `M.Item` that could be either of two names both APIs, with a note at each declaration, and says how to name one.
 
 ## v0.7.10 (2026-12-23)
