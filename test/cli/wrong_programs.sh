@@ -2,8 +2,8 @@
 # `rig check` of wrong programs (tools/wrong-programs.py). First that the tool
 # finds what it is for, with stand-ins for two compilers: each fault is RED
 # where the base has none or a lesser one, and never where it has the same;
-# a check that did not end is run once more; a program newly accepted is
-# listed whole; and a part that died, or too few programs, is RED. Then about
+# a check that did not end is run once more; a program newly accepted or
+# newly refused is listed; and a part that died, or too few programs, is RED. Then about
 # one in a hundred of the programs a release checks, with this compiler.
 source "$ROOT/test/cli/_lib.sh"
 W=$ROOT/tools/wrong-programs.py
@@ -39,7 +39,7 @@ compiler status <<<'exit 7'
 compiler silent <<<'exit 1'
 compiler hangs <<<'exec sleep 30'
 compiler hangs_once <<<"[ -e \"$PWD/hung\" ] || { touch \"$PWD/hung\"; exec sleep 30; }; $refuse"
-compiler names_it <<<'printf "main.rig:1:1: error: no function \`f\`\n  f(\"internal error: x\")\n" >&2; exit 1'
+compiler names_it <<<'printf "main.rig:1:1: error: no function \`f\`\nX = f(\"a: internal error: b: 0x1f in x (\")\n" >&2; exit 1'
 
 python3 "$W" seeds seeds --root repo >seeds.log || fail $? "seeds"
 expect_eq "$(cat seeds.log)" "seeds: 4" "the seeds"
@@ -75,6 +75,12 @@ run r 0 "newly accepted, for a person to read: 8 programs of 1 kinds" "newly acc
 expect_has "$out" "8 refuses: no \`_\` here" "newly accepted, by the base's error"
 expect_has "$out" "    sub main()" "newly accepted, a whole program"
 run r 0 "newly accepted, for a person to read: 8 programs" "newly accepted, where the base crashed" accepts signals
+run r 0 "newly refused, for a person to read: 0 programs" "newly accepted, where the base crashed" accepts signals
+run r 0 "newly refused, for a person to read: 8 programs of 1 kinds" "newly refused" refuses accepts
+expect_has "$out" "8 no \`_\` here" "newly refused, by the new error"
+expect_has "$out" "wrong-programs GREEN" "newly refused"
+expect_eq "$(grep -c "^    id: " <<<"$out")" 8 "newly refused, every id"
+run r 0 "newly refused, for a person to read: 0 programs" "refused, where the base crashed" refuses signals
 run r 1 "wrong-programs RED: 8 programs checked, fewer than 9" "too few" refuses refuses --floor 9
 
 # No end: once more, alone. One program is enough, as each costs its second twice.

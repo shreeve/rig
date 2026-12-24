@@ -18,13 +18,15 @@ prints what they found, and the verdict last: `wrong-programs GREEN` (exit 0)
 or `wrong-programs RED: ...` (exit 1). `show` prints one broken program.
 
 DIR is a tree of Rig with bin/rig and std, best a self-check build. The base
-is the last release's. It checks a program only when the new compiler has a
-fault on it or accepts it:
+is the last release's:
 
   - a fault that the base has too, or a worse one, is counted, not red;
   - a program the base refuses and the new compiler accepts is listed, never
-    red, one whole program for each error the base gave: a hole in a rule
-    shows here first, so a person reads the list.
+    red, by the error the base gave: a hole in a rule shows here first;
+  - so is one the base accepts and the new compiler refuses, by its new
+    error: a right program refused by mistake shows here.
+
+A person reads both lists. Each kind has one whole program, and every id.
 
 A program's id is its seed's name and a number, and the number alone decides
 how it is broken, so an id gives the same program while its seed's text is
@@ -341,7 +343,11 @@ def broken(name, files):
 
 # From harmless to worst. A fault is red when it is worse than the base's.
 RANK = ["accepts", "refuses", "shows no error", "does not end", "internal error", "ends with a strange status", "crashes"]
-FRAME = re.compile(r"^\S.*: 0x[0-9a-f]+ in (\S+) \(", re.M)
+# The compiler's own lines: a place and a word or two, each ending in a colon,
+# come before what it says, so no line of the program, which it shows, is one.
+FRAME = re.compile(r"^(?:\S+: )*0x[0-9a-f]+ in (\S+) \(", re.M)
+INTERNAL = re.compile(r"^(?:\S+: )*(internal error: .*)", re.M)
+ERROR = re.compile(r"^(?:\S+: )*error: (\S.*)", re.M)
 
 
 class Compiler:
@@ -367,10 +373,7 @@ class Compiler:
         except subprocess.TimeoutExpired:
             return "does not end", "no end in %g s" % self.seconds
         said = (p.stderr + p.stdout).decode("utf-8", "replace")
-        # The compiler's own lines start at the margin; the program's, which it shows, never do.
-        frames = FRAME.findall(said)
-        internal = re.search(r"^(?:\S.*: )?(internal error: .*)", said, re.M)
-        error = re.search(r"^(?:\S.*: )?error: (\S.*)", said, re.M)
+        frames, internal, error = FRAME.findall(said), INTERNAL.search(said), ERROR.search(said)
         why = " < ".join(frames[:4]) or (internal or error or ["", ""])[1]
         if p.returncode < 0 or frames:
             return "crashes", why or "signal %d" % -p.returncode
@@ -389,13 +392,14 @@ def kind(text):
 
 
 def judge(files, new, base, folder):
-    """What `new` does, and None or the finding: a fault, or a program newly
-    accepted, each beside what `base` does (None without one)."""
+    """What `new` does, and None or the finding: a fault, or a program that
+    one of the two accepts and the other does not, each beside what `base`
+    does."""
     does, why = new.check(files, folder)
-    if does == "refuses" or does == "accepts" and not base:
+    if not base and does in ("accepts", "refuses"):
         return does, None
     was, was_why = base.check(files, folder) if base else ("refuses", "no base")
-    if does == "accepts" and was == "accepts":
+    if does == was == "accepts" or does == "refuses" and was != "accepts":
         return does, None
     return does, dict(does=does, why=why, was=was, was_why=was_why, files=files)
 
@@ -445,15 +449,18 @@ def show(files):
 
 
 def listed(title, findings, key):
-    """One line a kind, the most frequent first, and one whole program of it."""
+    """One line a kind, the most frequent first, its ids, and the shortest of
+    its programs whole."""
     kinds = collections.defaultdict(list)
     for f in findings:
         kinds[key(f)].append(f)
     print("\n%s: %d programs of %d kinds" % (title, len(findings), len(kinds)))
     for k, fs in sorted(kinds.items(), key=lambda x: (-len(x[1]), x[0])):
-        f = min(fs, key=lambda f: (sum(map(len, f["files"].values())), f["id"]))
-        print("\n  %d %s\n    id: %s" % (len(fs), k, f["id"]))
-        show(f["files"])
+        fs.sort(key=lambda f: (sum(map(len, f["files"].values())), f["id"]))
+        print("\n  %d %s" % (len(fs), k))
+        show(fs[0]["files"])
+        for f in fs:
+            print("    id: " + f["id"])
 
 
 def join(out, new, base, floor):
@@ -482,10 +489,11 @@ def join(out, new, base, floor):
     if again:
         print("run once more, alone, for not ending: %d programs" % len(again))
 
-    faults = [f for f in findings if f["does"] != "accepts"]
+    faults = [f for f in findings if f["does"] not in ("accepts", "refuses")]
     worse = [f for f in faults if RANK.index(f["does"]) > RANK.index(f["was"])]
-    accepted = [f for f in findings if f["does"] == "accepts"]
+    accepted, refused = ([f for f in findings if f["does"] == d] for d in ("accepts", "refuses"))
     listed("newly accepted, for a person to read", accepted, lambda f: "%s: %s" % (f["was"], f["was_why"]))
+    listed("newly refused, for a person to read", refused, lambda f: f["why"])
     listed("faults that the base has too", [f for f in faults if f not in worse], lambda f: "%s: %s" % (f["does"], f["why"]))
     listed("FAULTS", worse, lambda f: "%s: %s" % (f["does"], f["why"]))
     if worse:
