@@ -1665,6 +1665,78 @@ test "method bounds, an item: `$plain` of a field declared as one", "22 11 22\n2
     print(v.made(), v.listed(), v.deep())
     print(Near(m: Os(k: 1)).made(), Near(m: In(k: 1)).made(), Near(m: Lo(k: 1)).made(), Near(m: Vi(s: ?t)).made())
 
+fail "method bounds, an item: `$plain` of an item says nothing of what stands beside it", "33:10: `fun both[M: Mk]` copies a `M`: write `[M: Mk + Copy]`", "42:9: `P.Item` has no bound, so it does not give a copy; give it one: `[P.Item: Copy]`", "50:7: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", "57:9: `M.Item` has no bound, so it does not give a copy; give it one: `[M.Item: Copy]`", errors: 4
+  # `$plain` of an item says only that the item copies: not the `M` beside it,
+  # nor another item, nor the code after the test; and `$plain(M)` says
+  # nothing of the items `M` gives.
+
+  api Mk
+    type Item
+
+    fun mk(?@) -> Item from @
+
+  obj Os: Mk
+    k: Int
+
+    fun mk(?@) -> String
+      String("made text that lives on the heap")
+
+  obj In: Mk
+    k: Int
+
+    fun mk(?@) -> Int
+      @k
+
+  obj Of[N: Mk]
+    h: N.Item
+
+  obj Both[N: Mk]
+    h: N.Item
+    m: N
+
+  obj Pr[N: Mk, P: Mk]
+    h: N.Item
+    k: P.Item
+
+  fun both[M: Mk](z: Both[M]) -> Int
+    if $plain(M.Item)
+      a = z
+      _ = ?a
+      _ = ?z
+    1
+
+  fun pair[M: Mk, P: Mk](z: Pr[M, P]) -> Int
+    if $plain(M.Item)
+      a = z
+      _ = ?a
+      _ = ?z
+    1
+
+  fun after[M: Mk](z: Of[M]) -> Int
+    if $plain(M.Item)
+      return 1
+    a = z
+    _ = ?a
+    _ = ?z
+    2
+
+  fun of_base[M: Mk](z: Of[M]) -> Int
+    if $plain(M)
+      a = z
+      _ = ?a
+      _ = ?z
+    1
+
+  obj Vw: Mk
+    s: ?String
+
+    fun mk(?@) -> ?String from @
+      @s
+
+  sub main()
+    print(both(Both[In](h: 3, m: In(k: 1))), pair(Pr[In, Os](h: 3, k: Os(k: 1).mk())))
+    print(after(Of[Os](h: Os(k: 1).mk())), of_base(Of[Os](h: Os(k: 1).mk())))
+
 test "method bounds, an item: `$plain` of a field declared as one, in another module", "22 11 22\n22 11 22\n22 11 22\n22 22 22\n2 1 2 2"
   use lib
 

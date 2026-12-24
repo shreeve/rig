@@ -6065,6 +6065,118 @@ fail "apis three defaults given apart, turned", errors: 2, "18:1: `Int` provides
   sub main()
     print(1)
 
+test "apis a default beside an addition that writes its own, as named", "1 3 1 3 1 3 4 4"
+  # `Second`'s addition writes `f`, so `First`'s is the one default taken.
+  # Each API runs its own `f`, wherever the additions stand.
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  obj V: First + Second
+    s: ?String
+
+    fun f(?@) -> Int
+      @s.len
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    v = V(s: "abcd")
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f(), one(v), two(v))
+
+test "apis a default beside an addition that writes its own, turned", "1 3 1 3 1 3 4 4"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  obj V: First + Second
+    s: ?String
+
+    fun f(?@) -> Int
+      @s.len
+
+  fun one[T: First](x: ?T) -> Int
+    x.f()
+
+  fun two[T: Second](x: ?T) -> Int
+    x.f()
+
+  sub main()
+    n = 0
+    a: ?{First} = ?n
+    b: ?{Second} = ?n
+    v = V(s: "abcd")
+    print(First.f(n), Second.f(n), one(n), two(n), a.f(), b.f(), one(v), two(v))
+
+fail "apis a default beside an addition that writes its own, called by neither API, as named", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: First
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  sub main()
+    n = 0
+    print(n.f())
+
+fail "apis a default beside an addition that writes its own, called by neither API, turned", errors: 1, "`n.f()` could call `First.f` or `Second.f`, which both apply to `Int`; name the API: `First.f(n)`"
+
+  api First
+    fun f(?@) -> Int
+      1
+
+  api Second
+    fun f(?@) -> Int
+      2
+
+  add Int: Second
+    fun f(?@) -> Int
+      3
+
+  add Int: First
+
+  sub main()
+    n = 0
+    print(n.f())
+
 fail "apis two defaults, the header the other way", errors: 1, "`X` provides `First` and `Second`, which both give `f` a default: declare `f` in `X` to choose"
 
   api First
@@ -7667,6 +7779,79 @@ test "apis object called by the API's name", "4.0 6.0"
 
   sq = Square(side: 1.0)
   print(Shape.area(?sq) * 4.0, show(!sq))
+
+test "apis a closure written in a call by the API's name", "2 3 4 5 6 6"
+  # `Go.go(x, |q| q + 1)` names a function, not a value the call holds
+  # before its arguments: for a type, under a bound, and for an object.
+
+  api Go
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  obj V: Go
+    s: ?String
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@s.len)
+
+  fun under[T: Go](x: ?T) -> Int
+    Go.go(x, |q| q + 2)
+
+  x = P(n: 1)
+  o: ?{Go} = ?x
+  v = V(s: "abcd")
+  k = 4
+  print(Go.go(x, |q| q + 1), under(?x), Go.go(o, |q| q + 3), Go.go(?x, |+k, q: Int| q + k), Go.go(v, |q| q + 2), under(?v))
+
+test "apis a closure written in a call by the name of another module's API", "2 3"
+  use lib
+
+  obj P: lib.Go
+    n: Int
+
+    fun go(?@, f: ?fun(Int) -> Int) -> Int
+      f(@n)
+
+  fun under[T: lib.Go](x: ?T) -> Int
+    lib.Go.go(x, |q| q + 2)
+
+  sub main()
+    x = P(n: 1)
+    print(lib.Go.go(x, |q| q + 1), under(?x))
+
+  file "lib.rig"
+    pub api Go
+      fun go(?@, f: ?fun(Int) -> Int) -> Int
+
+test "apis a closure in a call by the API's name keeps the arguments' order", "a 1\nb 2\n112\nb 3\n113"
+  # The arguments run in the order written, the closure among them, and
+  # one that can fail leaves before those after it.
+
+  api Go
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+
+  obj P: Go
+    n: Int
+
+    fun go(?@, a: Int, f: ?fun(Int) -> Int, b: Int) -> Int
+      f(a * 10 + b) + @n
+
+  fun said(name: String, n: Int) -> Int
+    print(name, n)
+    n
+
+  fun may(n: Int) -> Int!
+    n
+
+  sub main()!
+    x = P(n: 99)
+    print(Go.go(x, said("a", 1), |q| q + 1, said("b", 2)))
+    print(Go.go(x, may(1)!, |q| q + 1, said("b", 3)))
 
 test "apis object of a read view of plain data, in its block", "8.0 2.0"
   # A read view of plain data may be held as a copy, with no address of

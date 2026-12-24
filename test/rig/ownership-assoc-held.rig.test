@@ -920,6 +920,89 @@ test "assoc held under a method's own bound, an item past a change of its base, 
     print(x.g.s)
     print(x.kept().x)
 
+fail "assoc held under a method's own bound, an item past a change of its base, by each way to call it", errors: 7, "41:14: `Bg[X[Int]].swap` cannot use `M.Item = ?String`", "45:21: `Bg[X[Bool]].swap` cannot use `M.Item = ?String`", "49:12: `Bg[X[Float]].swap` cannot use `M.Item = ?String`", "53:11: `Bg[X[I32]].swap` cannot use `M.Item = ?String`", "57:28: `Bg[X[I16]].swap` cannot use `M.Item = ?String`", "62:3: `Bg[X[I8]].swap` cannot use `M.Item = ?String`", "66:8: `Bg[X[U8]].swap` cannot use `M.Item = ?String`"
+  # The type alone asks nothing of `swap` (the test above), and each call of
+  # it does, however it is written. Each is at a type of its own, since an
+  # instance is reported once.
+
+  api Mk
+    type Item
+
+    fun make(?@) -> Item from @
+
+  obj Q[J: Mk]
+    x: J.Item
+
+  obj X[T]: Mk
+    s: String
+    t: T
+
+    fun make(?@) -> ?String from @
+      @s
+
+  obj Bg[M]
+    g: M
+
+  fun Bg[M: Mk].swap(!@, m: M) -> Q[M] from @
+    a = Q[M](x: ?@g.make())
+    @g = <m
+    a
+
+  sub Bg[M: Mk].again(!@, m: M)
+    _ = (!@).swap(<m)
+
+  sub generic[M: Mk](b: !Bg[M], m: M)
+    _ = (!b).swap(<m)
+
+  type B = Bg[X[I32]]
+
+  fun new[T](t: T) -> X[T]
+    X(s: String("a text long enough for the heap"), t: <t)
+
+  sub direct()
+    x = Bg(g: new(1))
+    print((!x).swap(new(2)).x)
+
+  sub by_type()
+    x = Bg(g: new(true))
+    print(Bg[X[Bool]].swap(!x, new(false)).x)
+
+  sub by_name()
+    x = Bg(g: new(1.0))
+    print(Bg.swap(!x, new(2.0)).x)
+
+  sub by_alias(a: I32, b: I32)
+    x = Bg(g: new(a))
+    print(B.swap(!x, new(b)).x)
+
+  sub in_a_closure(a: I16, b: I16)
+    x = Bg(g: new(a))
+    f = |!x, m: X[I16]| (!x).swap(<m).x.len
+    print(f(new(b)))
+
+  sub by_a_generic(a: I8, b: I8)
+    x = Bg(g: new(a))
+    generic(!x, new(b))
+
+  sub by_a_method(a: U8, b: U8)
+    x = Bg(g: new(a))
+    (!x).again(new(b))
+
+  obj V: Mk
+    s: ?String
+
+    fun make(?@) -> ?String from @
+      @s
+
+  sub main()
+    direct()
+    by_type()
+    by_name()
+    by_alias(1, 2)
+    in_a_closure(1, 2)
+    by_a_generic(1, 2)
+    by_a_method(1, 2)
+
 # Where the program can write no bound on an associated type, the error of a
 # body that needs one says what it can do: each edit it names is made in the
 # tests after it.
