@@ -22,7 +22,7 @@ the `rig` to check with).
 
 ### Fixed
 
-- **The advice for a `?` on a List a loop's header makes keeps the loop's index.** `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`.
+- **Advice to write a loop's header another way keeps the loop's index.** Over a List the header makes, `for i, x in ?names()` was told to write `for x in names()`, which has no `i`; it is now told `for i, x in names()`. Where the body writes an element, `p.n = i` under `for i, p in ps`, it said `for p in !ps`, and now says `for i, p in !ps`.
 
 ## v0.7.10 (2026-12-23)
 

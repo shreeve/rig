@@ -382,6 +382,8 @@ pub fn hasGroup(def: Sexp) bool {
 pub const CopySource = struct {
     place: Sexp,
     kind: enum { loop, as, match_copy, match_read },
+    /// The name a loop gives the element's index, or none.
+    index: Sexp = .nil,
     whole: bool = false,
     /// A match binding of a field that is itself a read or write view,
     /// which `match <` of the place gives as that view, not an owner.
