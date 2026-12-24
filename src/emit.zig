@@ -7786,6 +7786,25 @@ pub const Emitter = struct {
         };
     }
 
+    /// The type parameter whose value the branch `e` gives, each of its
+    /// parts literals; null for any other. (No branch gives a literal
+    /// beside a `T`, so its first leaf tells.)
+    fn literalBranchTy(self: *Emitter, e: Sexp) ?TypeId {
+        const t = self.typeOf(e) orelse return null;
+        if (self.facts.types.get(t) != .type_var) return null;
+        var leaf = e;
+        while (true) leaf = switch (leaf.kind() orelse break) {
+            .@"if", .match, .block => blk: {
+                var parts = facts.syntax.valueParts(leaf);
+                break :blk (parts.next() orelse return null).node;
+            },
+            .neg => ir.Neg.operand(leaf),
+            .@"+", .@"-", .@"*", .@"/", .@"%", .@"+%", .@"-%", .@"*%", .@"+|", .@"-|", .@"&", .@"|", .@"^", .@"<<", .@"<<%", .@">>" => ir.get(leaf, .left),
+            else => return null,
+        };
+        return if (leaf == .src and isNumberText(self.srcText(leaf))) t else null;
+    }
+
     fn hasPayloadVariants(self: *Emitter, ty: TypeId) bool {
         const decl = self.facts.nominalDecl(ty) orelse return false;
         for (decl.symbol().fields orelse return false) |f| {
@@ -8222,6 +8241,55 @@ pub const Emitter = struct {
         try self.emitBare(inner);
     }
 
+    /// The value of constant arithmetic `e` on integer literals, where a
+    /// part of it is not surely a value of every integer type that holds
+    /// the whole (`300 - 250`, `3 - 5 + 7`); null for any other.
+    fn passesItsType(self: *Emitter, e: Sexp) ?Wide {
+        const v = self.facts.constIntOf(e) orelse return null;
+        for (rig.children(e)) |c| if (c != .nil) {
+            const part = self.facts.constIntOf(c) orelse return null;
+            if (part < 0 or part > std.math.maxInt(i8) or self.passesItsType(c) != null) return v;
+        };
+        return null;
+    }
+
+    /// Constant arithmetic `e`, of value `v`, as type parameter `ty`'s: an
+    /// integer type is given the value, as a concrete one is, and a float
+    /// type computes it, each operation rounded.
+    fn emitConstantOf(self: *Emitter, ty: TypeId, e: Sexp, v: Wide) Error!void {
+        try self.w.writeAll("(if (@typeInfo(");
+        try self.emitTypeTy(ty);
+        try self.w.writeAll(") == .float) ");
+        try self.emitRounded(ty, e);
+        try self.w.writeAll(" else ");
+        try self.writeAsOpen(ty);
+        try self.w.print("{d}))", .{v});
+    }
+
+    /// Constant arithmetic `e` computed in float type `ty`. (One with
+    /// another operator is an integer's: `Requirement.whole_division`,
+    /// `.integer`.)
+    fn emitRounded(self: *Emitter, ty: TypeId, e: Sexp) Error!void {
+        if (e == .src) return self.writeTypedNumber(ty, self.srcText(e));
+        switch (e.kind().?) {
+            .neg => {
+                try self.w.writeAll("-");
+                try self.emitRounded(ty, ir.Neg.operand(e));
+            },
+            .@"+", .@"-", .@"*" => {
+                try self.w.writeAll("(");
+                try self.emitRounded(ty, ir.get(e, .left));
+                try self.w.print(" {s} ", .{@tagName(e.kind().?)});
+                try self.emitRounded(ty, ir.get(e, .right));
+                try self.w.writeAll(")");
+            },
+            else => {
+                try self.writeAsOpen(ty);
+                try self.w.print("{d})", .{self.facts.constIntOf(e) orelse return self.unsupported(e, "a constant of a type parameter")});
+            },
+        }
+    }
+
     fn emitList(self: *Emitter, sexp: Sexp, tail: bool, bare: bool, literal_ty: ?TypeId) Error!void {
         const head = sexp.kind().?;
         const saved_rt = self.rt_names;
@@ -8230,6 +8298,7 @@ pub const Emitter = struct {
             // Literal operands of float or type-parameter arithmetic take
             // its type.
             .@"+", .@"-", .@"*", .@"/", .@"%", .neg => if (literal_ty orelse self.literalTypeOf(sexp)) |f| {
+                if (self.facts.types.get(f) == .type_var) if (self.passesItsType(sexp)) |v| return self.emitConstantOf(f, sexp, v);
                 self.literal_ty = f;
             },
             else => {},
@@ -8568,7 +8637,7 @@ pub const Emitter = struct {
             .@"if", .match => {
                 // Literal branches under a run-time condition need the
                 // result's type spelled out.
-                const num = self.numericValueTy(sexp);
+                const num = self.numericValueTy(sexp) orelse self.literalBranchTy(sexp);
                 if (num) |t| {
                     try self.writeAsOpen(t);
                 } else if (!bare and head == .@"if") try self.w.writeAll("(");

@@ -2210,6 +2210,107 @@ test "generic literal operands", '''
   print(u.doubled())
   print(a.mixed(2, none, true), a.mixed(2, 3, false), f.mixed(1.5, none, true))
 
+test "generic literal that branches", '''
+  arm
+  5 11 5 4 true 4 9
+  arm
+  5 11 5 4 true 4 9
+  arm
+  5.0 11.0 5.0 4.0 true 4.0 9.0
+  6.0 6.0 0.0 5.0 false 8.0 9.0
+  4 4 68 5
+  4 260 68 261
+  3 -4
+  3.0 -4.0
+  0.030000001 4.0
+  0.030000000000000006 4.0
+'''
+  # Beside a `T`, literal arithmetic is a `T`'s: a branch that gives
+  # literals, in an operand, an arm, or a block, and a constant whose own
+  # parts a `T` may not hold (`3 - 5 + 7`).
+  use std.os
+
+  obj H[T: Copy]
+    v: T
+
+  sub calc[T: Copy + Eq + Num + Print](a: T, c: Bool)
+    h = H(v: a)
+    h.v += (1 if c else 2)
+    z = a
+    z *= match c
+      true => 1 + 2
+      false => 1 if a < 1 else 2
+    z -= if c
+      print("arm")
+      300 - 299
+    else
+      2
+    print(h.v, z, (3 if c else 2) * (3 if c else 2) - a, max((1 if c else 5), a), a == (4 if c else 2), (2 if c else 4) / 2 * a, a + (3 - 5 + 7))
+
+  sub bits[T: Copy + Print + Integer](a: T, c: Bool)
+    z = a
+    z &= (6 if c else 1)
+    print(z, ((1 if c else 2) +% 255) +% a, ((1 if c else 2) << 6) | a, a ^ (255 +% 2))
+
+  sub signed[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + -(1 if c else 2), a * (-1 if c else 2))
+
+  sub main()
+    c = os.args().len > 0
+    calc(U8(4), c)
+    calc(4, c)
+    calc(F32(4), c)
+    calc(4.0, not c)
+    bits(U8(4), c)
+    bits(4, c)
+    signed(I8(4), c)
+    signed(F32(4), c)
+    x: F32 = 3
+    scaled(x, c)
+    scaled(3.0, c)
+
+  # An F32 is worked out as an F32, not as a Float.
+  sub scaled[T: Copy + Num + Print](a: T, c: Bool)
+    print(a * (0.1 if c else 2.5) * (0.1 if c else 2.5), a + (1 if c else 0.5))
+
+bomb "generic literal that branches overflows as its type", "panic: integer overflow"
+  # Two branching literals beside a `U8` were multiplied as `Int`s, and
+  # this printed -3.
+  sub less[T: Copy + Num + Print](a: T, c: Bool)
+    print((1 if c else 2) * (1 if c else 2) - a)
+
+  less(U8(4), true)
+
+fail "generic literal that branches must fit", "17:1: `add[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `300`, which `U8` cannot hold", "18:1: `sub_[U8]` cannot use `T = U8`: the generic body applies `+` to a `T` and the literal `-1`, which `U8` cannot hold", "19:1: `wide[F32]` cannot use `T = F32`: the generic body applies `*` to a `T` and a float literal past `F32`'s range, which `F32` cannot hold", "20:1: `exact[F32]` cannot use `T = F32`: the generic body applies `+` to a `T` and the literal `16777217`, which `F32` cannot hold", "21:1: `shift[U8]` cannot use `T = U8`: the generic body shifts a `T` by 9 bits, which `U8` is too narrow for", errors: 5
+  # Each value it may give is a `T`, as each must be of a concrete type.
+  sub add[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + (3 if c else 300))
+
+  sub sub_[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + -(1 if c else 2))
+
+  sub wide[T: Copy + Num + Print](a: T, c: Bool)
+    print(a * (1e39 if c else 2.0))
+
+  sub exact[T: Copy + Num + Print](a: T, c: Bool)
+    print(a + (16777217 if c else 2))
+
+  sub shift[T: Copy + Integer + Print](a: T, c: Bool)
+    print(a + ((1 if c else 2) << 9))
+
+  add(U8(4), true)
+  sub_(U8(4), true)
+  wide(F32(4), true)
+  exact(F32(4), true)
+  shift(U8(4), true)
+
+fail "literal that branches negated beside an unsigned number", "3:15: cannot negate a value of unsigned type `U8`", errors: 1
+  # Zig refused it.
+  sub neg(a: U8, c: Bool)
+    print(a + -(1 if c else 2))
+
+  neg(U8(4), true)
+
 test "generic literal order", '''
   3.0 3.0 2
   3.0 2.5 2.5 3.0

@@ -1497,13 +1497,15 @@ pub fn extremeCall(self: *Checker, call: Sexp, callee: Sexp, op: sema.Extreme, a
     if (self.ctx.types.get(ty) == .type_var) for (args, params) |a, *p| {
         const at = try CallCheck.argType(self, a);
         if (at != self.t().int_literal_id and at != self.t().float_literal_id) continue;
-        try ExprCheck.requireHoldsLiteral(self, ty, at, a, self.startOf(a), name);
         p.* = at;
     };
     const f: FunctionType = .{ .params = params, .returns = ty, .is_sub = false };
     try noteCallee(self, f);
     self.expect.view_call = true;
     try CallCheck.checkArgs(self, args, f, info, name, pos, .{ .origins = .{ .stores = 0 }, .declared = params });
+    for (args, params) |a, p| {
+        if (p != ty) try ExprCheck.requireHoldsLiteral(self, ty, p, a, self.startOf(a), name);
+    }
     return ty;
 }
 
