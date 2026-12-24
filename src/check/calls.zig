@@ -2115,7 +2115,8 @@ fn fallibleHabit(self: *Checker, call: Sexp, member: ?Sexp) ?*const fixits.Row {
 }
 
 /// A call whose type is `T!` must be the operand of `!` or `catch`:
-/// the failure path is never implicit.
+/// the failure path is never implicit. After that error the call gives
+/// `invalid`, so nothing that uses it has an error that only follows.
 pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     const handled = CompatCheck.sameNode(node, self.expect.handled);
     const saved = self.expect.current_call;
@@ -2149,6 +2150,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
     if (!handled and self.ctx.types.get(ty) == .fallible and rig.isWaitCall(node)) {
         const written = sourceText(self, node);
         try self.errAt(node, "the task `{s}` can fail: pass its failure on, `{s}!`, or handle it, `{s} catch ...`", .{ written[1..], written, written });
+        return self.t().invalid_id;
     } else if (!handled and self.ctx.types.get(ty) == .fallible) {
         const callee = ir.Call.callee(node);
         const name = try StdFormCheck.calleeName(self, callee);
@@ -2166,6 +2168,7 @@ pub fn synthCall(self: *Checker, node: Sexp) Error!TypeId {
             const sym = self.ctx.symbols.items[id];
             if (sym.decl_pos != sema.builtin_decl_pos) try self.note(sym.decl_pos, "`{s}` declared as fallible here", .{name});
         }
+        return self.t().invalid_id;
     }
     return if (ty == self.t().void_id) NeverCheck.checkCall(self, node, ty) else ty;
 }
