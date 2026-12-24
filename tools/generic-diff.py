@@ -1088,6 +1088,7 @@ def method_test(rig, text):
         return copies, "not copied"
     with tempfile.TemporaryDirectory(prefix="generic-diff-") as tmp:
         f = os.path.join(tmp, "main.rig")
+        open(f, "w").write("\n".join(lines) + "\n")
         flags, unjudged = judge_methods(rig, {"dir": tmp, "root": f, "file": f}, lines, [], at, {})
     if unjudged:
         return copies[0], None

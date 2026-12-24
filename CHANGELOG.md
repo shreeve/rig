@@ -22,7 +22,7 @@ the `rig` to check with).
 
 ### Added
 
-- **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own.
+- **A method may bound its type's parameters by any API.** `fun Bag[T: Copy].out(?@) -> T`, declared outside the type's body, was an error for `Copy`, `Clone`, `Owned`, `Sends` and `Syncs`, which only the type could state, and then no `Bag` could hold what lacks them. Now `Bag[String]` is a type like any other, and only a use of `out` on it is refused, where it is made. An error that a type lacks a bound also offers the method's own. An array too large for the stack, or a frame too large, in a method under bounds is now told where the method is used, and no more at every instance of its type.
 
 ### Fixed
 
