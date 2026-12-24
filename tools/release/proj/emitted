@@ -1,0 +1,3 @@
+# tools/release/proj/emitted: the programs of examples/ and bench/ for which this release's `rig emit` writes other Zig than the last
+# release's, each with its exact difference (emitted.py says how it is written). proj is red for a program that is not here, for an entry
+# that is not exactly so, and while the owner has not signed the list (emitted.sig; docs/internals/process/release.md, "Other Zig").

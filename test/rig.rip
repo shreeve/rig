@@ -754,17 +754,28 @@ setup = ->
   compiler = Bun.CryptoHasher.new('sha256').update(readFileSync(rig)).update(settings.join('\n')).update("\nzig #{zigExe} #{zigVersion}").digest('hex')
   # Write case `i` of an area as its program, setting its path. A case's
   # program is named for it, so what it prints about itself (a panic's
-  # place) names the case.
+  # place) names the case. Its folder holds nothing of another case, whose
+  # number it was before a test was added above, in a checkout used again: a
+  # module left there would answer a `use` this case gives no file for. The
+  # folder of a case that has not changed keeps what its runs left.
   place = (area, c, i) ->
     n = String(i).padStart(3, '0')
+    home = join(work, area, 'cases', n)
+    laid = "#{home}.sum"
+    sum = sumOf("#{c.name}\0#{c.opts.file ?? ''}\0#{c.source}", c.files)
+    same = existsSync(laid) and readFileSync(laid, 'utf8') is sum
+    unless same
+      rmSync(laid, { force: true })
+      rmSync(home, { recursive: true, force: true })
     slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') or 'case'
     slug = 't_' + slug if /^[0-9]/.test(slug)
     if c.files.length > 0
-      c.path = join(work, area, 'cases', n, 'main.rig')
-      put(join(work, area, 'cases', n, f.path), f.text) for f in c.files
+      c.path = join(home, 'main.rig')
+      put(join(home, f.path), f.text) for f in c.files
     else
-      c.path = join(work, area, 'cases', n, c.opts.file ?? "#{slug}.rig")
+      c.path = join(home, c.opts.file ?? "#{slug}.rig")
     put(c.path, c.source)
+    writeFileSync(laid, sum) unless same
   # Each file is read on every run (all of them take well under a second):
   # each case is written out as its program, and its `test` and `bomb`
   # cases go into packs. A pack holds the cases of files of one family
@@ -1816,7 +1827,7 @@ checkUnit = (c) ->
   jobRuns.push({ cmd: r.cmd, launched: r.cmd, cwd: root, env: {}, seconds: Number(c.opts.timeout), expect: 0, took: r.took, code: (if ended? then null else r.code), ended, scheduler: '', out: '', err: r.text })
   throw Error.new("the unit tests' build was #{ended} (output: #{log})") if ended?
   text = r.text.trim()
-  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed/.test(l)).slice(0, 5).map((l) -> l.trim())
+  failed = text.split('\n').filter((l) -> /\.\.\.FAIL\b|error: '.*' failed|^\s*huge pages: /.test(l)).slice(0, 10).map((l) -> l.trim())
   shown = if failed.length then failed.join(' / ') else text.split('\n').slice(-3).join(' / ')
   throw Error.new("zig build test failed: #{shown} (output: #{log})")
 
