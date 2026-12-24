@@ -990,6 +990,7 @@ pub fn checkPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov: *Chec
                     }
                     try self.ctx.recordType(pattern, scrutinee);
                     try recordCovered(self, if (self.isPoison(scrutinee)) self.text(name) else try memberWord(self, scrutinee, self.text(name)), null, self.startOf(pattern), cov);
+                    if (!self.isPoison(scrutinee)) if (try sema.lookupVariant(self.ctx, scrutinee, self.text(name))) |v| try recordUnnamed(self, pattern, null, null, v.payload);
                 },
                 // `:name`: one value of the program's symbols, which
                 // no set of arms covers.
@@ -1532,6 +1533,7 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
     } else if (self.ctx.payloadValues(pattern) != null) {
         try recordTested(self, key, tests, pattern, vpos, cov);
     } else try recordCovered(self, key, tests, vpos, cov);
+    try recordUnnamed(self, pattern, binds, tests, resolved.payload);
     for (binds, resolved.payload, 0..) |b, f, i| {
         // A field the pattern leaves out is read as a `_` field is.
         if (b == .nil) {
@@ -1552,6 +1554,22 @@ pub fn checkVariantPattern(self: *Checker, pattern: Sexp, scrutinee: TypeId, cov
             if (self.expect.arm_local and mode == .read and view and sema.copies(self.ctx, field_ty) != .yes) (try self.ctx.symbolMut(sym)).flags.arm_view = true;
         }
     }
+}
+
+/// The fields of its variant that `pattern` gives no name, which the ownership
+/// checker asks about where the match takes its value
+/// (`Facts.payload_unnamed`).
+fn recordUnnamed(self: *Checker, pattern: Sexp, binds: ?[]const Sexp, tests: ?[]const sema.PayloadTest, fields: []const sema.Field) Error!void {
+    var any = false;
+    const tys = try self.ctx.arena.allocator().alloc(TypeId, fields.len);
+    for (tys, fields, 0..) |*ty, f, i| {
+        const b: Sexp = if (binds) |bs| bs[i] else .nil;
+        const named = b == .src and !std.mem.eql(u8, self.text(b), "_");
+        const none = tests != null and tests.?[i] == .none;
+        ty.* = if (named or none or self.isPoison(f.ty)) sema.type_invalid else f.ty;
+        if (ty.* != sema.type_invalid) any = true;
+    }
+    if (any) try self.ctx.record(.payload_unnamed, pattern, tys);
 }
 
 /// The bindings `written` of variant pattern `pattern`, in the order

@@ -349,8 +349,9 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
         const id: VarId = @intCast(i);
         const h = self.vars.items[i];
         const ty = h.ty orelse continue;
-        // A temporary is reported where it is made (`checkUnnamed`).
-        if (!self.mayDrop(id) or h.temp_value) continue;
+        // A temporary is reported where it is made, and a parameter named `_`
+        // where it is declared (`checkUnnamed`).
+        if (!self.mayDrop(id) or h.temp_value or std.mem.eql(u8, h.name, "_")) continue;
         const partly = !self.flowLive(id);
         // What another place owns is not dropped here.
         if (!h.standsInPlace() and try again.mayFail(self, ty)) {
@@ -393,7 +394,7 @@ fn checkLeft(self: *Checker, start: u32, node: Sexp, way: []const u8) Error!void
         const id: VarId = @intCast(i);
         const v = self.vars.items[i];
         const ty = v.ty orelse continue;
-        if (!self.mayDrop(id) or v.temp_value or v.standsInPlace()) continue;
+        if (!self.mayDrop(id) or v.temp_value or v.standsInPlace() or std.mem.eql(u8, v.name, "_")) continue;
         const partly = !self.flowLive(id);
         if (try again.mayFail(self, ty)) {
             const held = if (partly) ", which some path there still holds," else "";
@@ -485,8 +486,10 @@ fn holds(node: Sexp, target: Sexp) bool {
 }
 
 /// How the value `checkUnnamed` asks about is dropped: with the temporaries of
-/// its statement, by `_ = e`, or by a `_` among the names several results get.
-const Unnamed = enum { statement, discarded, result };
+/// its statement, by `_ = e`, by a `_` among the names several results get, by
+/// the `_` of a loop, an `as`, or a parameter, or as a payload field a pattern
+/// gives no name.
+const Unnamed = enum { statement, discarded, result, bound, field };
 
 /// The value of `node`, of type `ty`, which no name holds, is dropped as `how`
 /// says: a task or a set of tasks that can fail would lose its error.
@@ -494,22 +497,32 @@ pub fn checkUnnamed(self: *Checker, node: Sexp, ty: sema.TypeId, comptime how: U
     const ctx = self.sema;
     const pos = notes.startOf(self, node);
     const text = notes.spanText(self, node);
-    const task = if (how == .result) "the task `{s}` takes can fail" else "the task `{s}` can fail";
-    const tasks = if (how == .result) "the tasks `{s}` takes can fail" else "the tasks of `{s}` can fail";
+    const task = switch (how) {
+        .statement, .discarded => "the task `{s}` can fail",
+        .result, .bound => "the task `{s}` takes can fail",
+        .field => "a task `{s}` gives no name can fail",
+    };
+    const tasks = switch (how) {
+        .statement, .discarded => "the tasks of `{s}` can fail",
+        .result, .bound => "the tasks `{s}` takes can fail",
+        .field => "the tasks of a set `{s}` gives no name can fail",
+    };
+    const name_task = if (how == .bound or how == .field) "name it, `t`," else "name it, `t = ...`,";
+    const name_set = if (how == .bound or how == .field) "name the set, `ts`," else "name the set, `ts = ...`,";
     const drop = switch (how) {
         .statement => "dropped where its statement ends",
         .discarded => "dropped by `_ =`",
-        .result => "dropped at once",
+        .result, .bound, .field => "dropped at once",
     };
     if (try again.mayFail(self, ty)) {
-        try notes.err(self, pos, "`{s}` is " ++ drop ++ " without being waited for, so its error would be lost: name it and throw it away, `<t`, or " ++ lost_call, .{text});
+        try notes.err(self, pos, (if (how == .field) "what `{s}` gives no name is " else "`{s}` is ") ++ drop ++ " without being waited for, so its error would be lost: name it and throw it away, `<t`, or " ++ lost_call, .{text});
         if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, pos, .{ .name = text, .where = .earlier, .discard = false });
         return;
     }
     if (!sema.losesError(ctx, ty)) return;
     if (sema.isTaskSet(ctx, ty)) {
-        try notes.err(self, pos, tasks ++ ", and the set is " ++ drop ++ " without being waited for, so their errors would be lost: name the set, `ts = ...`, and wait for them, `>ts!`, or throw them away, `<ts`", .{text});
-    } else try notes.err(self, pos, task ++ ", and it is " ++ drop ++ " without being waited for, so its error would be lost: name it, `t = ...`, and wait for it, `>t!`, or throw it away, `<t`", .{text});
+        try notes.err(self, pos, tasks ++ ", and the set is " ++ drop ++ " without being waited for, so their errors would be lost: " ++ name_set ++ " and wait for them, `>ts!`, or throw them away, `<ts`", .{text});
+    } else try notes.err(self, pos, task ++ ", and it is " ++ drop ++ " without being waited for, so its error would be lost: " ++ name_task ++ " and wait for it, `>t!`, or throw it away, `<t`", .{text});
 }
 
 /// A new value written over var `id` at `pos` drops the old one: a task or a

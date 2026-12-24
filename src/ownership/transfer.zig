@@ -297,6 +297,7 @@ pub fn bindParam(self: *Checker, p: Sexp) Error!void {
         // Written `f: once ?fun() -> T`, as the function's origins record.
         .once = self.func.binding_params and index < @bitSizeOf(sema.ParamMask) and self.func.origins.once & sema.paramBit(index) != 0,
     }, .{});
+    if (ty) |t| if (std.mem.eql(u8, types.text(self, name_node), "_")) try exits.checkUnnamed(self, name_node, t, .bound);
     // Views handed in by the caller: an external loan on the param
     // itself marks them as returnable and conflict-free. It is a
     // write loan when the param holds a write view, as `!T` or
@@ -4131,7 +4132,9 @@ pub fn walkConditionPart(self: *Checker, ce: lowered.Expr, body: Sexp) Error!voi
     const bound = if (header != null) try walkView(self, value, .read) else try walkConsumedE(self, value, .binding);
     self.temps.shrinkRetainingCapacity(@min(temps_start, self.temps.items.len));
     try self.pushScopeFor(.block, body);
-    try bindNew(self, ir.As.name(cond), false, .nil, bound);
+    const name = ir.As.name(cond);
+    try bindNew(self, name, false, .nil, bound);
+    if (header == null) try checkUnnamedBinding(self, name);
     // The binding holds the value from the part's own point on.
     if (live.ptOf(self, ce)) |p| self.point = p;
     try endTemps(self, try lowered.endsAt(self, value, vars_mark, .header));
@@ -4195,6 +4198,9 @@ pub const Scrutinee = struct {
     write: bool = false,
     /// The subject carries `?` or `!` (`match ?e`, `match !e`).
     marked: bool = false,
+    /// The match drops the subject: a value made there or taken with `<`,
+    /// and no view.
+    takes: bool = false,
 };
 
 /// Whether a `match` reads the value its subject `e` gives where
@@ -4400,6 +4406,7 @@ fn walkSubject(self: *Checker, match: Sexp, scrut_e: lowered.Expr) Error!Subject
         };
         info.shown = notes.spanText(self, node);
     }
+    info.takes = !viewed and info.root == null and !types.isView(self, types.exprType(self, scrut));
     const scrut_temps = self.temps.items.len;
     const vars_mark: VarId = @intCast(self.vars.items.len);
     const in_place = !viewed and hasGuard(match) and lowering.rereadsSubject(self.sema, match);
@@ -4448,6 +4455,13 @@ fn walkReadInPlace(self: *Checker, e: lowered.Expr, read: *[]const Loan) Error!V
     return v;
 }
 
+/// A match that takes its value drops the payload fields the variant pattern
+/// `pattern` gives no name (`exits.checkUnnamed`).
+fn checkUnnamedFields(self: *Checker, pattern: Sexp, info: Scrutinee) Error!void {
+    if (!info.takes) return;
+    for (self.sema.payloadUnnamed(pattern)) |t| if (types.known(self, t)) |ty| try exits.checkUnnamed(self, pattern, ty, .field);
+}
+
 /// Bind a pattern's names. Returns true for a catch-all pattern.
 pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: Value) Error!bool {
     switch (pattern) {
@@ -4464,6 +4478,7 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             return true;
         },
         .list => {
+            try checkUnnamedFields(self, pattern, info);
             if (pattern.isKind(.variant_pattern)) {
                 const ctx = self.sema;
                 for (ctx.payloadBindings(pattern) orelse &.{}) |b| {
@@ -4481,11 +4496,17 @@ pub fn bindPattern(self: *Checker, pattern: Sexp, info: Scrutinee, scrut_value: 
             // first alternative that binds it; every alternative binds
             // the same names with the same types, so they are bound
             // as that one binds them.
-            if (pattern.isKind(.alt_pattern)) for (ir.AltPattern.alts(pattern)) |alt| {
-                if (!alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) continue;
-                _ = try bindPattern(self, alt, info, scrut_value);
-                break;
-            };
+            if (pattern.isKind(.alt_pattern)) {
+                var bound = false;
+                for (ir.AltPattern.alts(pattern)) |alt| {
+                    if (bound or !alt.isKind(.variant_pattern) or !sema.matchesBinds(self.sema, alt)) {
+                        try checkUnnamedFields(self, alt, info);
+                        continue;
+                    }
+                    _ = try bindPattern(self, alt, info, scrut_value);
+                    bound = true;
+                }
+            }
             // `g: E =>` binds the whole error, narrowed to a set, as a
             // payload is bound: a view of the matched value under
             // `match e`, the value itself under `match <e`.
@@ -4944,6 +4965,14 @@ pub fn walkStep(self: *Checker, spec: LoopSpec) Error!void {
     _ = try walkStmtValueE(self, lowered.bodyStmt(self, step, spec.lir_step orelse lowered.uncovered(self, step)), null);
 }
 
+/// The `_` that `name`, a loop's or an `as`'s, may be takes a value it drops
+/// (`exits.checkUnnamed`): no symbol holds its type, which the type checker
+/// records where it takes one.
+fn checkUnnamedBinding(self: *Checker, name: Sexp) Error!void {
+    if (name != .src or !std.mem.eql(u8, types.text(self, name), "_")) return;
+    if (types.exprType(self, name)) |ty| try exits.checkUnnamed(self, name, ty, .bound);
+}
+
 pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
     var elem_loans: []const Loan = &.{};
     if (spec.source_root) |root| if (self.flowLive(root)) {
@@ -4975,6 +5004,7 @@ pub fn bindLoopElems(self: *Checker, spec: LoopSpec) Error!void {
             .elem_of = if (elem_loans.len > 0) spec.source_root else null,
             .in_slot = if (spec.in_place) try self.unionLoans(elem_loans, spec.moved) else null,
         }, .{ .loans = if (types.mayCarryLoan(self, ty)) try self.unionLoans(elem_loans, spec.moved) else generic.taintedNone(self, ty, .{ .loans = try self.unionLoans(elem_loans, spec.moved) }) });
+        if (!spec.elem_view) try checkUnnamedBinding(self, spec.elem1);
     }
     if (spec.elem2 == .src) {
         const pos = spec.elem2.src.pos;

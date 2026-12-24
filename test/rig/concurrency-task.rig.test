@@ -3259,6 +3259,206 @@ fail "task fallible with no name", "33:7: the task `f(1)&` can fail, and it is d
     viewed_there(?make)
     discarded(?make)
 
+fail "task fallible that a pattern gives no name", "49:13: the task `_` takes can fail, and it is dropped at once without being waited for", "54:7: the task `_` takes can fail, and it is dropped at once without being waited for", "56:10: the task `_` takes can fail, and it is dropped at once without being waited for", "58:7: the task `_` takes can fail, and it is dropped at once without being waited for", "60:7: the task `_` takes can fail, and it is dropped at once without being waited for", "64:15: the task `_` takes can fail, and it is dropped at once without being waited for", "67:12: the task `_` takes can fail, and it is dropped at once without being waited for", "70:21: the task `_` takes can fail, and it is dropped at once without being waited for", "76:5: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "79:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "82:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "85:5: a task `.one` gives no name can fail, and it is dropped at once without being waited for", "87:17: a task `.one(:n)` gives no name can fail, and it is dropped at once without being waited for", "90:8: the task `_` takes can fail, and it is dropped at once without being waited for", "94:3: `each[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "95:3: `inside[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: `_` is dropped at once without being waited for", "96:3: `part[Task[Int!]]` breaks a rule in the generic body, where `T = Task[Int!]` is a task that can fail: what `.one(:n)` gives no name is dropped at once without being waited for", errors: 17
+  error E
+    bad
+
+  enum Held
+    one(n: Int, t: Task[Int!])
+    two(k: Int)
+
+  enum Any[T]
+    one(n: Int, x: T)
+    two
+
+  obj Steps
+    n: Int
+
+    fun next(!@) -> Task[Int!]?
+      return none if @n == 0
+      @n -= 1
+      f(@n)&
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun held() -> Held
+    Held.one(n: 2, t: f(1)&)
+
+  fun may() -> Task[Int!]?
+    f(1)&
+
+  fun both() -> List[Task[Int!]]
+    l = List[Task[Int!]]()
+    !l.push(f(1)&)
+    !l.push(f(0)&)
+    l
+
+  sub each[T](l: List[T])
+    for _ in <l
+      print("each")
+
+  sub inside[T](o: T?)
+    if <o as _
+      print("inside")
+
+  sub part[T](a: Any[T])
+    match <a
+      .one(:n) => print(n)
+      .two => print("two")
+
+  sub ignored(_: Task[Int!])
+    print("ignored")
+
+  sub looped()
+    l = both()
+    for _ in <l
+      print("one")
+    for i, _ in both()
+      print(i)
+    for _ in [f(1)&, f(0)&]
+      print("made")
+    for _ in Steps(n: 2)
+      print("step")
+
+  sub bound(n: Int)
+    if may() as _ and n > 0
+      print("some")
+    o = may()
+    if <o as _
+      print("moved")
+    l = both()
+    while !l.pop() as _
+      print("popped")
+    <l
+
+  sub matched()
+    match held()
+      .one(:n) => print(n)
+      .two(k) => print(k)
+    h = held()
+    if <h matches .one(:n)
+      print(n)
+    match held()
+      .one => print("one")
+      .two => print("two")
+    match held()
+      .one, .two => print("either")
+    match held()
+      .two(k: n), .one(:n) => print(n)
+
+  sub closed()
+    g = |_: Task[Int!]| print("closed")
+    g(f(1)&)
+
+  sub main()
+    each(both())
+    inside(may())
+    part(Any[Task[Int!]].one(n: 1, x: f(1)&))
+    ignored(f(1)&)
+    looped()
+    bound(1)
+    matched()
+    closed()
+
+test "task fallible in a pattern, viewed or named", seeds: 20, '''
+  a view of each
+  a view of each
+  a view of each
+  a view of each
+  -1
+  0
+  a view
+  -2
+  2
+  2
+  each
+  inside
+  5
+  7
+'''
+  error E
+    bad
+
+  enum Held
+    one(n: Int, t: Task[Int!])
+    two(k: Int)
+
+  enum Any[T]
+    one(n: Int, x: T)
+    two
+
+  obj Steps
+    n: Int
+
+    fun next(!@) -> Task[Int!]?
+      return none if @n == 0
+      @n -= 1
+      f(@n)&
+
+  fun f(n: Int) -> Int!
+    return E.bad if n > 0
+    n
+
+  fun held() -> Held
+    Held.one(n: 2, t: f(1)&)
+
+  fun may() -> Task[Int!]?
+    f(1)&
+
+  fun both() -> List[Task[Int!]]
+    l = List[Task[Int!]]()
+    !l.push(f(1)&)
+    !l.push(f(0)&)
+    l
+
+  sub each[T](l: List[T])
+    for _ in <l
+      print("each")
+
+  sub inside[T](o: T?)
+    if <o as _
+      print("inside")
+
+  sub part[T](a: Any[T])
+    match <a
+      .one(:n) => print(n)
+      .two => print("two")
+
+  sub main()
+    l = both()
+    for _ in l
+      print("a view of each")
+    for _ in ?l
+      print("a view of each")
+    for x in <l
+      print(>x catch -1)
+    for x in both()
+      <x
+    o = may()
+    if o as _
+      print("a view")
+    if <o as t
+      print(>t catch -2)
+    h = held()
+    match h
+      .one(:n) => print(n)
+      .two(k) => print(k)
+    match <h
+      .one(:n, :t) =>
+        print(n)
+        <t
+      .two(k) => print(k)
+    ns = List[Int]()
+    !ns.push(3)
+    each(<ns)
+    inside(4)
+    part(Any[Int].one(n: 5, x: 6))
+    b = both()
+    part(Any[?Task[Int!]].one(n: 7, x: ?b[0]))
+    <b
+
 test "task fallible with no name, thrown away or waited for", seeds: 20, '''
   -1
   2 -1

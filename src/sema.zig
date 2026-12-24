@@ -2845,6 +2845,10 @@ pub const Facts = struct {
     /// Variant pattern node -> what it tests of each payload field, in
     /// field order (`PayloadTest`).
     payload_tests: FastMap(NodeKey, []const PayloadTest) = .empty,
+    /// The type of each payload field a variant pattern gives no name, left
+    /// out or written `_`, in field order, with `type_invalid` for one it
+    /// names or tests holds `none`. Absent where it names each.
+    payload_unnamed: FastMap(NodeKey, []const TypeId) = .empty,
     /// Variant pattern node -> the value each payload field is tested
     /// against, in field order, `.nil` for a field it does not test
     /// so (`SemContext.payloadValues`).
@@ -4078,6 +4082,10 @@ fn writeFactValue(ctx: *const SemContext, a: std.mem.Allocator, w: *std.Io.Write
     }
     if (comptime std.mem.eql(u8, name, "types") or std.mem.eql(u8, name, "payload_fields") or std.mem.eql(u8, name, "string_nums") or std.mem.eql(u8, name, "splats") or std.mem.eql(u8, name, "const_makers"))
         return w.print(" {s}", .{try formatTypeIn(ctx, a, v)});
+    if (comptime std.mem.eql(u8, name, "payload_unnamed")) {
+        for (v) |ty| try w.print(" {s}", .{if (ty == type_invalid) "_" else try formatTypeIn(ctx, a, ty)});
+        return;
+    }
     if (comptime std.mem.eql(u8, name, "scopes")) return w.print(" scope {d}", .{v});
     if (comptime std.mem.eql(u8, name, "task_joins")) return w.writeAll(if (v) " values" else " nothing");
     switch (V) {
@@ -8089,6 +8097,12 @@ pub const SemContext = struct {
     /// Whether alternatives `pattern` bind names (`armPayloadBindings`).
     pub fn altsBind(self: *const SemContext, pattern: Sexp) bool {
         return pattern.isKind(.alt_pattern) and self.armPayloadBindings(pattern).len > 0;
+    }
+
+    /// The type of each payload field of the variant `pattern` it gives no
+    /// name (`Facts.payload_unnamed`).
+    pub fn payloadUnnamed(self: *const SemContext, pattern: Sexp) []const TypeId {
+        return self.facts.payload_unnamed.get(nodeKey(pattern) orelse return &.{}) orelse &.{};
     }
 
     /// The test of each payload field of the variant `pattern`
