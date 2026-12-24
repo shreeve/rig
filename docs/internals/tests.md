@@ -280,7 +280,17 @@ release, and optionally before a patch, never on a schedule. `proofs`,
 the differential run of the proven checks, builds each program that has
 one three times, and runs only when named: by hand after a change to the
 proofs, and as a gate of its own in every release
-([gates.md](process/gates.md)):
+([gates.md](process/gates.md)). The three builds must do the same. Where
+they differ by design, a comment line in the test says what each does, and
+each build is held to exactly that:
+
+```text
+# proofs: debug panics "MESSAGE"; release prints "TEXT"; plain panics "MESSAGE"
+```
+
+(`plain` is the release build with every check made.) Any other outcome
+fails, and so does a line that leaves out a build, gives all three the
+same, or stands in a program with no proven check:
 
 ```bash
 swarm test/rig.rip              # core, the scripts of test/cli among it
