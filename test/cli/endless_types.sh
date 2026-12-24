@@ -220,15 +220,15 @@ sub main()
   z = Z(n: 1)
   print(f(?z, 3))
 END
-refused iterator 25:7 'G[Up]' types 'G[Two[I]]' <<END
+refused iterator 21:11 'G[Up]' types 'G[Two[I]]' <<END
 $pair
-obj Up: Iter
+obj Up
   n: Int
 
   fun next(!@) -> Int?
     @n
 
-obj Two[I: Iter]: Iter
+obj Two[I: Iter]
   i: I
 
   fun next(!@) -> Pair[I.Item, I.Item]?
@@ -238,9 +238,10 @@ obj G[I: Iter]
   x: I.Item?
   next: *G[Two[I]]?
 
+sub h(g: ?G[Up])
+  _ = g
+
 sub main()
-  g = G[Up](x: none, next: none)
-  _ = ?g
   print(1)
 END
 
@@ -290,7 +291,8 @@ sub main()
   print(f(?x, 3))
 END
 
-# At the limit, 24 levels, of function types and of Lists alike.
+# At the limit, 24 levels, of function types and of Lists alike: `Q` is one,
+# and so is `H` in its place.
 levels() {
     awk -v n="$1" -v first="$2" -v each="$3" 'BEGIN { printf "type D1 = " first "\n", "Int"; for (i = 2; i <= n; i++) printf "type D%d = " each "\n", i, "D" (i - 1) }'
     printf '\nobj H[T]\n  n: Int = 0\n\nobj Q[T]\n  n: Int = 0\n\n  fun h(?@) -> Int\n    x = H[T]()\n    x.n\n\nsub main()\n  q = Q[%s]()\n  print(q.h())\n' "$4"
@@ -303,11 +305,10 @@ over() {
     expect_has "$out" 'leads to instances of generic types whose type arguments nest more than 24 deep (through `H[T]`)' "$1"
     ran=$((ran + 1))
 }
-# A `*` is one level, and so is each function.
-levels 23 'fun(%s) -> Int' 'fun(%s) -> Int' '*D23' | accepted functions_at_the_limit
-over functions_over_the_limit 24 'fun(%s) -> Int' 'fun(%s) -> Int' '*D24'
-levels 24 'List[%s]' 'List[%s]' D24 | accepted lists_at_the_limit
-over lists_over_the_limit 25 'List[%s]' 'List[%s]' D25
+accepted functions_at_the_limit < <(levels 23 'fun(%s) -> Int' 'fun(%s) -> Int' D23)
+over functions_over_the_limit 24 'fun(%s) -> Int' 'fun(%s) -> Int' D24
+accepted lists_at_the_limit < <(levels 23 'List[%s]' 'List[%s]' D23)
+over lists_over_the_limit 24 'List[%s]' 'List[%s]' D24
 
 # One that names itself at its own arguments is no deeper type, and one whose
 # deeper instance no program makes is not asked for.

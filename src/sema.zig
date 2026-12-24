@@ -16147,9 +16147,18 @@ fn isHeldWriteView(ctx: *const SemContext, ty: TypeId) bool {
 /// through views, handles, optionals, elements, and type arguments. A
 /// declared type's fields are decided where they are declared.
 pub fn nestsWriteView(ctx: *const SemContext, ty: TypeId) bool {
-    var seen: std.ArrayList(TypeId) = .empty;
-    defer seen.deinit(ctx.allocator);
-    return findWriteView(ctx, ty, &seen) catch std.debug.panic("out of memory", .{});
+    const t = ctx.types.get(ty);
+    if (t == .write_view or ty == type_unresolved) return true;
+    // A low type is walked as it is written, which costs less.
+    if (t == .parameterized_nominal and ctx.program_types.info.items[ty].height > 5) {
+        var seen: std.ArrayList(TypeId) = .empty;
+        defer seen.deinit(ctx.allocator);
+        return findWriteView(ctx, ty, &seen) catch std.debug.panic("out of memory", .{});
+    }
+    var parts: TypeChildren = .heldOrWritten(ctx, ty);
+    defer parts.close();
+    while (parts.next()) |part| if (nestsWriteView(ctx, part)) return true;
+    return false;
 }
 
 /// `nestsWriteView`, walking each instance once: `seen` has those met, and
