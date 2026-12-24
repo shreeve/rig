@@ -1296,7 +1296,8 @@ main.rig:13:11: error: argument 1 would make `T` of `lib.Held` a `String!`; a ty
 END
 
 # A call that can fail where a parameter names `T` in a type says to handle
-# the failure, each once, whatever `T` would be, and nothing else.
+# the failure, each once, whatever `T` would be. The task in the last call is
+# an error of its own.
 cat >values/main.rig <<'END'
 fun g(n: Int) -> String!
   String("t ", n)
@@ -1331,5 +1332,6 @@ main.rig:23:11: error: fallible call to `g` must be wrapped with `!` (propagate)
 main.rig:24:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
 main.rig:24:14: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
 main.rig:25:8: error: fallible call to `g` must be wrapped with `!` (propagate) or `catch` (handle)
+main.rig:25:3: error: argument 2 would make `T` of `both` a `String!`; a type parameter stands for a value, never for a value or an error: declare `Task[T!]` where `both` declares `Task[T]`
 END
 expect_eq "$l" 8 "the programs that ask a task that can fail"
