@@ -10550,9 +10550,12 @@ fn holdsIn(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool)
         .array => |a| holdsIn(ctx, a.elem, params, held),
         // Lanes of a number or `Bool`: one plain value.
         .simd => .{ .plain = true, .vector = true },
+        // A value or an error: it owns what either does, and moves as an
+        // error does, whatever its set holds.
         .fallible => |f| blk: {
             const h = try holdsIn(ctx, f.ok, params, held);
-            break :blk .{ .type_var = h.type_var, .vector = h.vector };
+            const e = try holdsIn(ctx, f.set, params, held);
+            break :blk .{ .glue = h.glue or e.glue, .type_var = h.type_var, .vector = h.vector, .any_error = true };
         },
         .shared, .weak => .{ .glue = true },
         // An API object's type is erased, so it may hold anything, and
@@ -10729,7 +10732,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
         // erasure checks on the value's type.
         .api_object => |o| if (objectBounds(ctx, o).contains(.Owned)) .{ .cell = true, .unique = true, .views = .{ .string = true } } else .{ .cell = true, .unique = true, .views = .{ .marked = true, .string_view = true, .string = true } },
         .optional => |inner| return reachOf(ctx, inner, mask, into),
-        .fallible => |inner| return reachOf(ctx, inner.ok, mask, into),
+        .fallible => |f| (try reachOf(ctx, f.ok, mask, into)).with(try reachOf(ctx, f.set, mask, into)),
         .array => |a| return reachOf(ctx, a.elem, mask, into),
         // A `*{A + Syncs}` holds a frozen value, which holds no view.
         .shared, .weak => |inner| return if (frozenObject(ctx, inner)) .{} else reachOf(ctx, inner, mask.within(Reach.views_only), into),
@@ -12637,6 +12640,9 @@ pub const Lack = struct {
 /// lacks nothing here.
 pub fn lacks(ctx: *SemContext, ty: TypeId, api: Api) std.mem.Allocator.Error!?Lack {
     if (containsPoison(ctx, ty)) return null;
+    // A value or an error is no value yet, so it provides nothing: what it
+    // owns is not told by either alone (`holdsIn`).
+    if (ctx.types.get(ty) == .fallible) return .{ .ty = ty };
     // Whether an object crosses is the crossing walk's (`blockerOf`).
     if (api != .Sends and api != .Syncs and mentionsObject(ctx, ty)) {
         if (apiObject(ctx, ty) != null) return .{ .ty = ty };
@@ -18594,6 +18600,7 @@ fn deepCloneable(ctx: *const SemContext, ty: TypeId, frame: ?*const CloneFrame, 
         if (apiObject(ctx, ty) != null) return false;
     }
     switch (ctx.types.get(ty)) {
+        .fallible => return false,
         .type_var => |sym| {
             // A set parameter's value is an error, which clones.
             if (symbolAt(ctx, sym).flags.set_param) return true;
