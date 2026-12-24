@@ -2992,8 +2992,12 @@ parameters (a generic body using `Opt[T]` or calling `max(x, y)` with
 `x: T`) goes in `generic_uses` or `generic_fn_uses` instead, and
 `expandInstantiations` makes it concrete for each instance of the body
 it is in, at that instance's site, until nothing new appears; an
-instance nesting deeper than 24 levels is reported as ever deeper
-instances. One spelled in a method of a generic type, in its signature
+instance nesting deeper than 24 levels, a function type's among them, is
+reported as ever deeper instances, and no pass looks at that module's
+instances after it. `Pair[T, T]` in the place of `T` is written with 2^24
+types at 24 levels, but interned as 24, so what is asked of every type is
+read from the facts of its parts (`TypeInfo`, `factsFinal`), and an
+instance's name is written only for a message. One spelled in a method of a generic type, in its signature
 or body, records the method (`generic_uses_in`, `generic_fn_uses_in`,
 from `Checker.bodyRef` and `TypeResolver.body`): a type's instance
 makes only the uses outside its methods, and a method's are made where

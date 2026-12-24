@@ -5253,12 +5253,26 @@ fn plainDiffers(ctx: *SemContext, generic: TypeId, concrete: TypeId, subst: Type
     return if (owner) |o| try ctx.arena.allocator().print("`{s}`", .{symbolAt(ctx, o).name}) else "each type parameter";
 }
 
+/// What a message names, written only for one: a name may be far longer than
+/// the type is large (`Pair[T, T]` writes `T` twice).
+const Shown = union(enum) {
+    type: TypeId,
+    func: FnInstance,
+
+    fn text(s: Shown, ctx: *SemContext) std.mem.Allocator.Error![]const u8 {
+        return switch (s) {
+            .type => |ty| formatType(ctx, ty),
+            .func => |f| formatFnInstance(ctx, f),
+        };
+    }
+};
+
 /// An instance `callee_params` at `args` made from a body whose instance
 /// binds `subst`, where the body gives it `generic_args`: each parameter
 /// that takes a bit (`needsPlainBit`) is passed what the body makes of its
 /// own, which must be the instance's own `$plain` (`plainDiffers`): where it
 /// is not, reported at `site`. Whether they agree.
-fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_args: []const TypeId, args: []const TypeId, subst: TypeSubst, site: u32, shown: []const u8) std.mem.Allocator.Error!bool {
+fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_args: []const TypeId, args: []const TypeId, subst: TypeSubst, site: u32, shown: Shown) std.mem.Allocator.Error!bool {
     if (callee_params.len == 0 or generic_args.len != args.len) return true;
     const generic_all = try withAssoc(ctx, callee_params, generic_args);
     const all = try withAssoc(ctx, callee_params, args);
@@ -5269,7 +5283,7 @@ fn plainBitsAgree(ctx: *SemContext, callee_params: []const SymbolRef, generic_ar
         const generic = (TypeSubst{ .params = generic_all.params, .args = generic_all.args }).lookup(p) orelse type_unresolved;
         const named = generic != type_unresolved;
         const leaf = if (named) (try plainDiffers(ctx, generic, all.args[i], subst)) orelse continue else "each type parameter";
-        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether {s} is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", .{ shown, symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), if (named) try formatType(ctx, generic) else symbolAt(ctx, p).name, leaf });
+        try ctx.err(site, "`{s}` cannot use `{s} = {s}`: `$plain({s})` depends on more than whether {s} is plain, so the generic body that makes it cannot pass the answer on: ask it where the type is known", .{ try shown.text(ctx), symbolAt(ctx, p).name, try formatType(ctx, all.args[i]), if (named) try formatType(ctx, generic) else symbolAt(ctx, p).name, leaf });
         return false;
     }
     return true;
@@ -5311,7 +5325,7 @@ fn witnessBitsAgree(ctx: *SemContext, generic: TypeId, concrete: TypeId, api: Ap
     const over = try conformanceArgs(ctx, a, generic);
     const args = try conformanceArgs(ctx, a, concrete);
     if (params.len == 0 or over.len != args.len) return true;
-    if (!try plainBitsAgree(ctx, params, over, args, subst, site, try formatType(ctx, concrete))) return false;
+    if (!try plainBitsAgree(ctx, params, over, args, subst, site, .{ .type = concrete })) return false;
     return argWitnessBitsAgree(ctx, params, over, args, subst, site);
 }
 
@@ -5941,6 +5955,8 @@ pub const SemContext = struct {
     bound_methods: std.AutoArrayHashMapUnmanaged(struct { param: SymbolRef, api: ApiRef, to: FnRef }, []const u8) = .empty,
     generic_reaches: std.ArrayList(BodyReach) = .empty,
     /// `expandInstantiations` is done (`stillExpanding`).
+    /// A generic was refused for nesting itself (`deepInstance`).
+    nests_deep: bool = false,
     expanded: bool = false,
     /// The values erased to API objects, every type known (`BodyReach.erase`).
     erase_reaches: std.ArrayList(BodyReach) = .empty,
@@ -8699,6 +8715,8 @@ pub const SemContext = struct {
             while (parts < t.info.items.len) : (parts += 1) try recordAssocParts(self, parts);
             const id: TypeId = @intCast(t.facts_done);
             t.info.items[id] = try computeTypeInfo(self, id);
+            if (id >= t.stacked.bit_length) try t.stacked.resize(self.allocator, @max(id + 1, t.stacked.bit_length * 2), false);
+            t.stacked.setValue(id, partHeapStacked(self, id) != null);
         }
     }
 
@@ -9206,14 +9224,19 @@ pub fn check(allocator: std.mem.Allocator, source: []const u8, tree: Sexp, opts:
     try typecheck.checkDeclaredApis(&ctx);
     try computePlainBits(&ctx);
     try expandInstantiations(&ctx);
-    if (try completeInstances(&ctx, tree)) try expandInstantiations(&ctx);
+    if (!ctx.nests_deep and try completeInstances(&ctx, tree)) try expandInstantiations(&ctx);
     ctx.expanded = true;
-    try recordInstancePlain(&ctx);
-    try typecheck.checkGenericInstantiations(&ctx);
+    // Refused for a generic that nests itself: its instances are not all
+    // made, and those that are grow to a size no pass can go through.
+    if (!ctx.nests_deep) {
+        try recordInstancePlain(&ctx);
+        try typecheck.checkGenericInstantiations(&ctx);
+    }
     try reportStrays(&ctx);
     try reportUnresolved(&ctx);
     ctx.seal(.check);
     if (self_check) try checkBindingAccess(&ctx);
+    if (self_check) try checkTypeFacts(&ctx);
     try checkTypedClean(&ctx, tree);
     timing.stop(opts.timing, .typecheck, t0);
     t0 = timing.start(opts.timing);
@@ -9668,6 +9691,7 @@ fn trailFrom(ctx: *SemContext, item: ExpandItem) std.mem.Allocator.Error!*const 
 /// expand forever; otherwise the chain of distinct generics is only too
 /// deep.
 fn deepInstance(ctx: *SemContext, item: ExpandItem, callee: []const SymbolRef, kind: []const u8, through: []const u8, why: []const u8) std.mem.Allocator.Error!void {
+    ctx.nests_deep = true;
     const root = try rootName(ctx, item.root);
     const body: Trail = .{ .params = item.subst.params, .up = item.trail };
     const head: Trail = .{ .params = callee, .up = &body };
@@ -9681,6 +9705,26 @@ fn deepInstance(ctx: *SemContext, item: ExpandItem, callee: []const SymbolRef, k
     } else false;
     if (!nests) return ctx.err(item.site, "`{s}` leads to instances of generic {s} whose type arguments nest more than {d} deep (through `{s}`)", .{ root, kind, max_instance_depth, through });
     try ctx.err(item.site, "`{s}` leads to ever deeper instances of generic {s} (through `{s}`); {s}", .{ root, kind, through, why });
+}
+
+/// The callee of `inst` at its own parameters, `walk[K]`: how a message names
+/// one nested too deep, whose own name is as long as its arguments are deep,
+/// or, where they name a type twice, twice as long for each level.
+fn calleeName(ctx: *SemContext, inst: FnInstance) std.mem.Allocator.Error![]const u8 {
+    const args = try ctx.arena.allocator().alloc(TypeId, inst.params.len);
+    try ownParamArgs(ctx, inst.params, args);
+    var own = inst;
+    own.args = args;
+    return formatFnInstance(ctx, own);
+}
+
+/// Generic instance `ty`'s type at its own parameters, `Wrap[T]`, for the
+/// same reason.
+fn selfName(ctx: *SemContext, ty: TypeId) std.mem.Allocator.Error![]const u8 {
+    return switch (ctx.types.get(ty)) {
+        .parameterized_nominal => |pn| formatType(ctx, try genericSelfType(ctx, pn.sym)),
+        else => formatType(ctx, ty),
+    };
 }
 
 /// The instances an expansion over type parameters has reached
@@ -9795,7 +9839,7 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
             for (concrete.args) |a| deepest = @max(deepest, ctx.typeInfo(a).depth);
             if (deepest > max_instance_depth) {
                 const why = if (item.root == .func and item.body == null) "a generic function cannot call itself with its own type parameters nested deeper" else "a generic type's body cannot nest itself in its own type arguments";
-                try deepInstance(ctx, item, concrete.params, "functions", try formatFnInstance(ctx, concrete), why);
+                try deepInstance(ctx, item, concrete.params, "functions", try calleeName(ctx, concrete), why);
                 return true;
             }
             _ = try ctx.recordImplInstance(concrete, site, item.root);
@@ -9804,7 +9848,7 @@ fn expand(ctx: *SemContext, work: *std.ArrayList(ExpandItem), reached: ?*Reached
         try queued.add(ctx, work, item);
     }
     const d = queued.deep orelse return false;
-    try deepInstance(ctx, d.from, d.reach.params, "types", try formatType(ctx, d.reach.recv), "a generic type's body cannot nest itself in its own type arguments");
+    try deepInstance(ctx, d.from, d.reach.params, "types", try selfName(ctx, d.reach.recv), "a generic type's body cannot nest itself in its own type arguments");
     return true;
 }
 
@@ -9868,7 +9912,7 @@ fn expandFnUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expand
         if (reached != null and isRenaming(ctx, args)) try ownParamArgs(ctx, use.params, args);
         const concrete: FnInstance = .{ .name = use.name, .params = use.params, .args = args, .own = use.own, .body = use.body, .shown = use.shown, .of = use.of };
         if (reached == null and ctx.uses_plain_bits) {
-            if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, try formatFnInstance(ctx, concrete))) return true;
+            if (!try plainBitsAgree(ctx, use.ownParams(), use.ownArgs(), concrete.ownArgs(), item.subst, item.site, .{ .func = concrete })) return true;
             if (!try argWitnessBitsAgree(ctx, use.params, use.args, args, item.subst, item.site)) return true;
         }
         const r = reached orelse {
@@ -9901,7 +9945,7 @@ fn expandApiCallsOver(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: 
         for (inst.args) |a| deepest = @max(deepest, ctx.typeInfo(a).depth);
         if (deepest > max_instance_depth) {
             const why = if (item.root == .func and item.body == null) "a generic function cannot call itself with its own type parameters nested deeper" else "a generic type's body cannot nest itself in its own type arguments";
-            try deepInstance(ctx, item, inst.params, "functions", try formatFnInstance(ctx, inst), why);
+            try deepInstance(ctx, item, inst.params, "functions", try calleeName(ctx, inst), why);
             return true;
         }
         if ((try reached.fns.getOrPut(ctx.allocator, inst)).found_existing) continue;
@@ -9962,7 +10006,7 @@ fn expandUses(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: ExpandIt
         };
         if (reached == null and ctx.uses_plain_bits) {
             const generic = ctx.types.get(use).parameterized_nominal;
-            if (!try plainBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site, try formatType(ctx, concrete))) return true;
+            if (!try plainBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site, .{ .type = concrete })) return true;
             // A second net: no program is known that only this rejects.
             if (!try argWitnessBitsAgree(ctx, paramRefs(ctx, inst.sym), generic.args, inst.args, item.subst, item.site)) return true;
         }
@@ -10025,7 +10069,7 @@ fn expandReaches(ctx: *SemContext, work: *std.ArrayList(ExpandItem), item: Expan
         }
         if (ctx.typeInfo(r.recv).has_type_var or argsHaveTypeVar(ctx, args)) continue;
         // A second net, as in `expandUses`.
-        if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, try formatType(ctx, r.recv))) return;
+        if (ctx.uses_plain_bits and !try plainBitsAgree(ctx, r.params, r.args, args, item.subst, item.site, .{ .type = r.recv })) return;
         if (r.erase) |api| if (try guardLive(ctx, e.home, r.guard, item.subst.params, item.subst.args)) {
             if (!try witnessBitsAgree(ctx, over, r.recv, api, item.subst, item.site)) return;
         };
@@ -10482,7 +10526,8 @@ pub const TypeInfo = packed struct(u32) {
     /// Is or holds inline an `error`, an error of any set, which is
     /// owning whatever the program's sets hold (see `moves`).
     any_error: bool = false,
-    /// How deeply wrappers and generic instances nest in it (saturating).
+    /// How deeply wrappers, functions, and generic instances nest in it
+    /// (saturating): what `max_instance_depth` bounds.
     depth: u8 = 0,
     /// How deeply every type built from others nests in it, a function's
     /// parameters and result too (saturating): what a walk over the type's
@@ -10896,10 +10941,15 @@ const Holds = struct { glue: bool = false, plain: bool = false, type_var: bool =
 /// whose parameters are `params` (empty elsewhere): each parameter it
 /// holds by value is marked in `held` and counts as plain.
 fn holdsIn(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool) std.mem.Allocator.Error!Holds {
-    if (params.len == 0 and ctx.contents_ready and ty < ctx.program_types.facts_done) {
+    if (params.len == 0 and factsFinal(ctx, ty)) {
         const info = ctx.program_types.info.items[ty];
         return .{ .glue = info.glue, .plain = info.plain, .type_var = info.holds_type_var, .vector = info.vector, .any_error = info.any_error };
     }
+    return findHolds(ctx, ty, params, held);
+}
+
+/// `holdsIn` from the parts of `ty`.
+fn findHolds(ctx: *SemContext, ty: TypeId, params: []const SymbolId, held: []bool) std.mem.Allocator.Error!Holds {
     return switch (ctx.types.get(ty)) {
         .bool, .int, .float, .string_view, .static, .symbol, .ct_value, .ct_param, .slot => .{ .plain = true },
         .stand_in => |s| switch (s) {
@@ -11036,6 +11086,9 @@ const ReachEdge = struct {
     }
 };
 
+/// Where `reachOf` adds the edges it meets: `owner` holds them.
+const ReachInto = struct { edges: *std.ArrayList(ReachEdge), owner: SymbolId };
+
 /// What each declared type's values hold (`Reach`): a type declared
 /// `unique` is unique, and a type holds what the declared types it
 /// holds do, a view even through a handle, and what any argument of a
@@ -11082,12 +11135,12 @@ fn computeReach(ctx: *SemContext) std.mem.Allocator.Error!void {
 /// contents; while they are computed (`computeReach`), an edge from it
 /// to `into.owner` is added instead. A type parameter reaches nothing here:
 /// who asks of a type that holds one asks its parameters too (`heldLack`).
-fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edges: *std.ArrayList(ReachEdge), owner: SymbolId }) std.mem.Allocator.Error!Reach {
+fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?ReachInto) std.mem.Allocator.Error!Reach {
     const r: Reach = switch (ctx.types.get(ty)) {
         .stand_in => |s| if (s == .unresolved) .all else .{},
         .slice => .{ .views = .{ .marked = true } },
-        .read_view => |inner| (Reach{ .views = .{ .marked = true } }).with(try reachOf(ctx, inner, mask.within(Reach.string_only), into)),
-        .write_view => |inner| (Reach{ .views = .{ .marked = true, .write = true } }).with(try reachOf(ctx, inner, mask.within(Reach.string_only), into)),
+        .read_view => |inner| (Reach{ .views = .{ .marked = true } }).with(try partReach(ctx, inner, mask.within(Reach.string_only), into)),
+        .write_view => |inner| (Reach{ .views = .{ .marked = true, .write = true } }).with(try partReach(ctx, inner, mask.within(Reach.string_only), into)),
         .string_view => .{ .views = .{ .string_view = true } },
         .string => .{ .views = .{ .string = true } },
         // An API object may hold anything its erased type held: a view,
@@ -11096,11 +11149,11 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
         // One whose braces or API name `Owned` holds no loan, which its
         // erasure checks on the value's type.
         .api_object => |o| if (objectBounds(ctx, o).contains(.Owned)) .{ .cell = true, .unique = true, .views = .{ .string = true } } else .{ .cell = true, .unique = true, .views = .{ .marked = true, .string_view = true, .string = true } },
-        .optional => |inner| return reachOf(ctx, inner, mask, into),
-        .fallible => |f| (try reachOf(ctx, f.ok, mask, into)).with(try reachOf(ctx, f.set, mask, into)),
-        .array => |a| return reachOf(ctx, a.elem, mask, into),
+        .optional => |inner| return partReach(ctx, inner, mask, into),
+        .fallible => |f| (try partReach(ctx, f.ok, mask, into)).with(try partReach(ctx, f.set, mask, into)),
+        .array => |a| return partReach(ctx, a.elem, mask, into),
         // A `*{A + Syncs}` holds a frozen value, which holds no view.
-        .shared, .weak => |inner| return if (frozenObject(ctx, inner)) .{} else reachOf(ctx, inner, mask.within(Reach.views_only), into),
+        .shared, .weak => |inner| return if (frozenObject(ctx, inner)) .{} else partReach(ctx, inner, mask.within(Reach.views_only), into),
         .nominal => |r| blk: {
             if (!ctx.owns(r)) break :blk Reach.of((nominalDecl(ctx, ty) orelse break :blk .all).symbol().contents);
             const e = into orelse break :blk Reach.of(ctx.symbols.items[r.sym].contents);
@@ -11116,7 +11169,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
             // keeps the loans of each.
             if (pn.sym == ctx.builtins.task or pn.sym == ctx.builtins.tasks) {
                 var r: Reach = .{ .unique = true, .views = .{ .marked = true } };
-                for (pn.args) |a| r = r.with(try reachOf(ctx, a, mask, into));
+                for (pn.args) |a| r = r.with(try partReach(ctx, a, mask, into));
                 break :blk r;
             }
             // A Signal, a channel, and an actor hold a Cell of their own,
@@ -11124,7 +11177,7 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
             // through a handle (`isCellBuiltin`).
             if (isCellBuiltin(ctx, pn.sym)) {
                 var r: Reach = .{ .cell = true };
-                for (pn.args) |a| r = r.with(try reachOf(ctx, a, mask.within(Reach.string_only), into));
+                for (pn.args) |a| r = r.with(try partReach(ctx, a, mask.within(Reach.string_only), into));
                 break :blk r;
             }
             const m = if (isHeapBuiltin(ctx, pn.sym)) mask.within(Reach.views_only) else mask;
@@ -11140,21 +11193,31 @@ fn reachOf(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?struct { edge
             const held = contentsOf(homeOf(ctx, pn.sym), pn.sym.sym).held;
             for (pn.args, 0..) |a, i| {
                 const by_value = i < held.len and held[i];
-                r = r.with(try reachOf(ctx, a, if (by_value) m else m.within(Reach.no_cell), into));
+                r = r.with(try partReach(ctx, a, if (by_value) m else m.within(Reach.no_cell), into));
             }
             var it = try assocParts(ctx, ty);
             defer it.close();
-            while (it.next()) |p| r = r.with(try reachOf(ctx, p.ty, m.within(p.reach), into));
+            while (it.next()) |p| r = r.with(try partReach(ctx, p.ty, m.within(p.reach), into));
             break :blk r;
         },
         .results => |parts| blk: {
             var r: Reach = .{};
-            for (parts) |part| r = r.with(try reachOf(ctx, part, mask, into));
+            for (parts) |part| r = r.with(try partReach(ctx, part, mask, into));
             break :blk r;
         },
         else => .{},
     };
     return r.within(mask);
+}
+
+/// `reachOf` a part of another type. A mask only takes away, so what `ty`
+/// holds as far as `mask` lets it reach is what it holds, cut by `mask`: read
+/// from its facts, where they are final (`factsFinal`), so a type written many
+/// times in another (`Pair[T, T]`) is walked once.
+fn partReach(ctx: *const SemContext, ty: TypeId, mask: Reach, into: ?ReachInto) std.mem.Allocator.Error!Reach {
+    if (into != null or !factsFinal(ctx, ty)) return reachOf(ctx, ty, mask, into);
+    const info = ctx.program_types.info.items[ty];
+    return (Reach{ .cell = info.cell, .unique = info.unique, .views = info.views }).within(mask);
 }
 
 /// The structural facts of a type, from those of the types it is built
@@ -11174,7 +11237,6 @@ fn typeStructure(ctx: *const SemContext, id: TypeId) TypeInfo {
         highest = @max(highest orelse 0, ci.height);
     }
     info.depth = switch (ty) {
-        .function => 0,
         .parameterized_nominal => (deepest orelse 0) +| 1,
         else => if (deepest) |d| d +| 1 else 0,
     };
@@ -11182,11 +11244,35 @@ fn typeStructure(ctx: *const SemContext, id: TypeId) TypeInfo {
     return info;
 }
 
+/// Whether the ownership facts of `ty` (`TypeInfo`, `program.Types.stacked`)
+/// may be read. They are worked out in the order of the types' ids, once
+/// what every declared type holds is known (`computeContents`), and
+/// `facts_done` passes a type only when all of its own are stored
+/// (`SemContext.syncTypeInfo`): one still being worked out, or a part it was
+/// interned before (an associated type's), is walked instead. A window that
+/// takes its facts back takes `facts_done` back with them (`resetTypeInfo`).
+fn factsFinal(ctx: *const SemContext, ty: TypeId) bool {
+    return ctx.contents_ready and ty < ctx.program_types.facts_done;
+}
+
+/// In a self-checking build: the facts of every type this module interned,
+/// worked out again now that all are known, are those that were stored, so
+/// none was stored, or read, before it was final.
+fn checkTypeFacts(ctx: *SemContext) std.mem.Allocator.Error!void {
+    const t = ctx.program_types;
+    var i: usize = ctx.types_start;
+    while (i < t.facts_done) : (i += 1) {
+        const id: TypeId = @intCast(i);
+        if (@as(u32, @bitCast(try computeTypeInfo(ctx, id))) != @as(u32, @bitCast(t.info.items[id])) or t.stacked.isSet(id) != (partHeapStacked(ctx, id) != null))
+            std.debug.panic("internal error: what `{s}` holds changed after it was stored", .{try formatType(ctx, id)});
+    }
+}
+
 /// `typeStructure` of a type, and what its values hold.
 fn computeTypeInfo(ctx: *SemContext, id: TypeId) std.mem.Allocator.Error!TypeInfo {
     var info = ctx.program_types.info.items[id];
     var no_params: [0]bool = .{};
-    const h = try holdsIn(ctx, id, &.{}, &no_params);
+    const h = try findHolds(ctx, id, &.{}, &no_params);
     info.glue = h.glue;
     info.plain = h.plain;
     info.holds_type_var = h.type_var;
@@ -12277,17 +12363,14 @@ pub fn callableOfFn(ctx: *SemContext, fn_ty: TypeId) !TypeId {
 /// optional, a handle, an array or slice, or a type argument). A
 /// callable view is only ever a parameter, a local, or a result.
 pub fn holdsCallable(ctx: *const SemContext, ty: TypeId) bool {
-    const t = ctx.program_types;
-    if (!ctx.contents_ready or ty >= t.facts_done) return findCallable(ctx, ty);
-    if (self_check) std.debug.assert(t.info.items[ty].callable == findCallable(ctx, ty));
-    return t.info.items[ty].callable;
+    return if (factsFinal(ctx, ty)) ctx.program_types.info.items[ty].callable else findCallable(ctx, ty);
 }
 
 fn findCallable(ctx: *const SemContext, ty: TypeId) bool {
     if (ctx.types.get(ty) == .callable or ty == type_unresolved) return true;
     var parts: TypeChildren = .heldOrWritten(ctx, ty);
     defer parts.close();
-    while (parts.next()) |part| if (findCallable(ctx, part)) return true;
+    while (parts.next()) |part| if (holdsCallable(ctx, part)) return true;
     return false;
 }
 
@@ -12371,6 +12454,12 @@ pub const boxed_function = "`^` boxes a value; a function has no box (`^fun` is 
 /// The first type among `ty` and the types it is made of that stacks
 /// two holdings (`heapStacked`), or null.
 pub fn findHeapStacked(ctx: *const SemContext, ty: TypeId) ?TypeId {
+    if (factsFinal(ctx, ty) and !ctx.program_types.stacked.isSet(ty)) return null;
+    return partHeapStacked(ctx, ty);
+}
+
+/// `findHeapStacked` from the parts of `ty`.
+fn partHeapStacked(ctx: *const SemContext, ty: TypeId) ?TypeId {
     switch (ctx.types.get(ty)) {
         .shared => |inner| if (heapStacked(ctx, inner)) return ty,
         .range, .callable => |inner| return findHeapStacked(ctx, inner),
@@ -23967,6 +24056,57 @@ test "heap holdings: a box prints as ^T, and a holding over a held value is stac
     try std.testing.expectEqual(@as(?TypeId, box_box), findHeapStacked(ctx, box_box));
     const slice = try ctx.intern(.{ .slice = .{ .elem = box_box } });
     try std.testing.expectEqual(@as(?TypeId, box_box), findHeapStacked(ctx, slice));
+}
+
+test "a type asked about while its facts are worked out is walked, not read" {
+    var r = try factsRun(
+        \\obj Pair[A, B]
+        \\  a: A
+        \\  b: B
+        \\
+    );
+    defer r.deinit();
+    const ctx = &r.ctx;
+    const t = ctx.program_types;
+    const pair = ctx.ref(ctx.lookup(module_scope, "Pair").?);
+    const boxed = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.builtins.box, .args = &.{ctx.types.int_id} } });
+    const box_box = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.builtins.box, .args = &.{boxed} } });
+    const cell = try ctx.intern(.{ .parameterized_nominal = .{ .sym = ctx.builtins.cell, .args = &.{ctx.types.int_id} } });
+    const call = try callableOfFn(ctx, try ctx.intern(.{ .function = .{ .params = &.{}, .returns = ctx.types.int_id, .is_sub = false } }));
+    const text = try ctx.intern(.{ .slice = .{ .elem = ctx.types.string_id } });
+    var no_params: [0]bool = .{};
+    for ([_]TypeId{ ctx.types.int_id, box_box, cell, call, text }) |part| {
+        const ty = try ctx.intern(.{ .parameterized_nominal = .{ .sym = pair, .args = try ctx.arena.allocator().dupe(TypeId, &.{ part, part }) } });
+        try std.testing.expect(factsFinal(ctx, ty));
+        const right = t.info.items[ty];
+        const holds = try holdsIn(ctx, ty, &.{}, &no_params);
+        const reach = try reachOf(ctx, ty, .all, null);
+        const stacked = findHeapStacked(ctx, ty);
+        try std.testing.expectEqual(part == box_box, stacked != null);
+        try std.testing.expectEqual(part == call, holdsCallable(ctx, ty));
+        // What a mask lets through is the same, read or walked.
+        for (0..64) |m| {
+            const mask: Reach = @bitCast(@as(u6, @intCast(m)));
+            try std.testing.expectEqual(try reachOf(ctx, ty, mask, null), try partReach(ctx, ty, mask, null));
+        }
+        // As it is while `syncTypeInfo` works on `ty`: its parts are done,
+        // and what is stored for `ty` itself is wrong.
+        const done = t.facts_done;
+        t.facts_done = ty;
+        t.info.items[ty].callable = !right.callable;
+        t.info.items[ty].glue = !right.glue;
+        t.info.items[ty].cell = !right.cell;
+        t.info.items[ty].unique = !right.unique;
+        t.stacked.toggle(ty);
+        try std.testing.expect(!factsFinal(ctx, ty));
+        try std.testing.expectEqual(right.callable, holdsCallable(ctx, ty));
+        try std.testing.expectEqual(holds, try holdsIn(ctx, ty, &.{}, &no_params));
+        try std.testing.expectEqual(reach, try partReach(ctx, ty, .all, null));
+        try std.testing.expectEqual(stacked, findHeapStacked(ctx, ty));
+        t.info.items[ty] = right;
+        t.stacked.toggle(ty);
+        t.facts_done = done;
+    }
 }
 
 test "view table: each row makes its view" {
