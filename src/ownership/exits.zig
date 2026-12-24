@@ -326,9 +326,14 @@ pub fn checkDropOrder(self: *Checker, start: u32) Error!void {
     }
 }
 
-/// What `checkLostTasks` says of a generic body's value: the end of that error
-/// alone, by which a walk at an instance knows it (`again.zig`).
-pub const lost_error = " is dropped where its scope ends without being waited for, so its error would be lost: wait for it before the call, and pass what it gives";
+/// What `checkLostTasks` says of a generic body's value, up to the way out: a
+/// method Rig calls by itself has another (`again.unwritten`).
+const lost_what = " is dropped where its scope ends without being waited for, so its error would be lost";
+/// The way out where the program writes the call.
+pub const lost_call = ": wait for it before the call, and pass what it gives";
+/// The end of that error alone, by which a walk at an instance knows it
+/// (`again.zig`).
+pub const lost_error = lost_what ++ lost_call;
 
 /// A task or a set of tasks that can fail, still held where its scope
 /// ends normally, would be dropped without being waited for, and its
@@ -344,6 +349,7 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
         // What another place owns is not dropped here.
         if (!h.standsInPlace() and try again.mayFail(self, ty)) {
             try notes.err(self, h.decl, "`{s}`" ++ lost_error, .{h.name});
+            if (self.quiet == 0) if (self.asks) |a| try a.lost.put(self.gpa, h.decl, .{ .name = h.name, .discard = canDiscard(self, @intCast(i), a.body) });
             continue;
         }
         if (!sema.losesError(ctx, ty)) continue;
@@ -351,6 +357,35 @@ pub fn checkLostTasks(self: *Checker, start: u32) Error!void {
             try notes.err(self, h.decl, "the tasks of `{s}` can fail, and they are dropped where its scope ends without being waited for, so their errors would be lost: wait for them, `>{s}!`, or handle the error with `catch`", .{ h.name, h.name });
         } else try notes.err(self, h.decl, "the task `{s}` can fail, and it is dropped where its scope ends without being waited for, so its error would be lost: wait for it, `>{s}!`, or handle its error with `catch`", .{ h.name, h.name });
     }
+}
+
+/// Whether `<x` is accepted for var `id`, which owns its value, as the last
+/// statement of its scope, which ends here in the generic body `body`: it is
+/// no closure's capture, nothing still in use views it, and no `defer` reads
+/// it, or a name declared after it that may view it.
+fn canDiscard(self: *Checker, id: VarId, body: Sexp) bool {
+    return !self.vars.items[id].capture_resource and
+        self.findLoan(id, state.whole_path, .any, null) == null and
+        !deferReads(self, body, self.vars.items[id], false);
+}
+
+/// Whether a `defer` in `node` reads `x`, or a name declared after it whose
+/// type may view it; `deferred`, whether `node` is in one.
+fn deferReads(self: *const Checker, node: Sexp, x: state.Var, deferred: bool) bool {
+    switch (node) {
+        .src => {
+            if (!deferred) return false;
+            const sym = self.sema.symbolOf(node) orelse return false;
+            if (x.sym == sym) return true;
+            const s = self.sema.symbols.items[sym];
+            return s.decl_pos > x.decl and types.mayCarryLoan(self, s.ty);
+        },
+        .list => for (node.items()) |c| {
+            if (deferReads(self, c, x, deferred or node.isKind(.@"defer") or node.isKind(.@"errdefer"))) return true;
+        },
+        else => {},
+    }
+    return false;
 }
 
 /// The index of the innermost scope var `id` is declared in.

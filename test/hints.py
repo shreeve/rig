@@ -159,6 +159,8 @@ ROWS = [
     (r'(?:\b[Ww]rite|: |, ) ?`(?P<subject>(?:pub )?(?:fun|sub|obj|enum|add|use) [^`]+)`', 'subject'),
     # A call that names both its meanings, rewritten whole.
     (r"^`(?P<old>[^`]+)` could be an? \S+'s own [^;]*; write `(?P<fix>[^`]+)`(?: or `(?P<other>[^`]+)`$)?", 'call'),
+    # A name dropped where its scope ends, in the method the message names.
+    (r'^`(?P<of>\w+)\[.*\]\.(?P<in>\w+)` breaks a rule in the generic body.*throw it away with `(?P<discard><\w+)` where that scope ends', 'discard'),
     # A sigil taken away; a name replaced.
     (r'remove the `(?P<sigil>[^`]+)`(?P<block> before the block)?', 'remove'),
     (r'^`(?P<old>\w+)` is (?:bound|assigned)[^;]*; name it `(?P<fix>_)`', 'rename'),
@@ -206,7 +208,7 @@ def shown(how, g):
         return f"{g['fixes']}, no ? before {g['shown']}"
     if how == 'bound':
         return f"[{g['param']}: {g['bound']}]"
-    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'other', 'code') if k in g)
+    return ', then '.join('use ' + g[k] if k == 'use' else g[k] for k in ('bind', 'temp', 'type', 'method', 'tail', 'use', 'subject', 'sigil', 'over', 'fix', 'other', 'discard', 'code') if k in g)
 
 
 # A token of a line: text, a name, a number, an operator, or a character.
@@ -412,6 +414,33 @@ def apply(lines, at, col, how, g, msg=''):
         s = 4 if lines[r - 1].startswith('pub ') else 0
         put(r, (lines[r - 1][:s] + g['type'], (s, s + len(g['type']))))
         put(at, (text[:m.start()] + g['method'] + text[m.end():], (m.start(), m.start() + len(g['method']))))
+    elif how == 'discard':
+        # The last line of the block that declares the name, in method `in`
+        # of type `of`; before a function's value, where that is the block.
+        name = g['discard'][1:]
+        top = next((r for r, t in enumerate(lines, 1) if re.match(rf"(pub )?(obj|enum) {g['of']}\b", t)), None)
+        def end(r):
+            k = r + 1
+            while k <= len(lines) and (not lines[k - 1].strip() or indent(lines[k - 1]) > indent(lines[r - 1])):
+                k += 1
+            while not lines[k - 2].strip():
+                k -= 1
+            return k
+        fun = top and next((r for r in range(top + 1, end(top)) if re.match(rf"\s+(pub )?(fun|sub) {g['in']}\b", lines[r - 1])), None)
+        rows = fun and [r for r in range(fun, end(fun)) if re.search(rf'\bas {name}\b|\bfor {name} in\b|^\s*{name} = |\b{name}: ', lines[r - 1])]
+        if not rows or len(rows) > 1:
+            return None
+        r = rows[0]
+        if re.match(rf'\s*{name} = ', lines[r - 1]):
+            head = next(h for h in headers(lines, r)[1:])
+            lead = lead_of(lines[r - 1])
+        else:
+            head, lead = r, lead_of(lines[r])
+        k = end(head)
+        if head == fun and '->' in lines[fun - 1]:
+            k -= 1
+        lines.insert(k - 1, lead + g['discard'])
+        edit[k] = (0, len(lead + g['discard']))
     elif how == 'use':
         top = max([i + 1 for i, t in enumerate(lines) if t.startswith('use ')], default=0)
         lines.insert(top, 'use ' + g['use'])
