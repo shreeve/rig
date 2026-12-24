@@ -3757,10 +3757,16 @@ pub fn actorCall(self: *Checker, callee: Sexp, obj: Sexp, value: TypeId, method:
         }
         const ty = try crossingTypeOf(self, arg, arg_ty);
         const k = self.ctx.types.get(ty);
-        if (k == .write_view) {
-            try self.errAt(arg, "a method an actor runs takes no write view: `{s}` makes a write view of `{s}`", .{ CallCheck.sourceText(self, arg), try ViewCheck.plainText(self, CompatCheck.stripSigil(arg)) });
+        if (sema.holdsWriteView(self.ctx, ty) and !sema.isNoneLeaf(self.ctx, arg)) {
+            if (k == .write_view)
+                try self.errAt(arg, "a method an actor runs takes no write view: `{s}` makes a write view of `{s}`", .{ CallCheck.sourceText(self, arg), try ViewCheck.plainText(self, CompatCheck.stripSigil(arg)) })
+            else
+                try self.errAt(arg, "a method an actor runs takes no write view: `{s}` is a `{s}`, which holds one", .{ CallCheck.sourceText(self, arg), try self.tyName(ty) });
             return self.t().invalid_id;
         }
+        var items: std.ArrayList(sema.SymbolId) = .empty;
+        try sema.reachedItems(self.ctx, ty, &items, self.ctx.arena.allocator());
+        for (items.items) |i| try ExprCheck.require(self, i, .actor_takes, self.startOf(arg), "");
         const how: sema.Crossing = if (k == .read_view or k == .slice) .shares else .moves;
         const inner = if (k == .read_view) sema.unwrapViews(self.ctx, ty) else ty;
         if (try sema.crossingBlocker(self.ctx, inner, how)) |blocker| {

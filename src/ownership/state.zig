@@ -160,9 +160,14 @@ pub const Loan = struct {
     /// view sees (Core sentence 7). So it is never reported as leaving
     /// its scope or the function.
     deref: bool = false,
+    /// Held by a task that may still run and writes through it. It stays what
+    /// it is wherever the task goes in the function (`origins.carryAs`), and
+    /// goes no further (`origins.checkRunning`): a caller keeps what a call
+    /// gives as read loans.
+    running: bool = false,
 
     pub fn sameAs(a: Loan, b: Loan) bool {
-        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref;
+        return a.root == b.root and a.path == b.path and a.kind == b.kind and a.ext == b.ext and a.frame == b.frame and a.deref == b.deref and a.running == b.running;
     }
 };
 

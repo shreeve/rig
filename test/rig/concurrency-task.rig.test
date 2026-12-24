@@ -1098,6 +1098,676 @@ fail "task write view stored by a function", "this task holds a write view while
   add(!ts, !xs)
   print(>ts)
 
+fail "task optional write view returned", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(some(!v))&`, then `>t`", errors: 1
+  # A value that holds a write view counts as one: the task's own type shows none.
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun start(v: !List[Int]) -> Task[Int] from v
+    fill(some(!v))&
+
+  xs: List[Int] = List()
+  t = start(!xs)
+  print(xs.len)
+  print(>t)
+
+fail "task optional write view passed on", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(<v)&`, then `>t`", errors: 1
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun start(v: (!List[Int])?) -> Task[Int] from v
+    return fill(<v)&
+
+  xs: List[Int] = List()
+  t = start(some(!xs))
+  print(xs.len)
+  print(>t)
+
+fail "task optional write view bound then returned", "`t` is a task that holds a write view while it runs, so it is only waited for or canceled where it is bound: `>t`", errors: 1
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun start(v: (!List[Int])?) -> Task[Int] from v
+    t = fill(<v)&
+    <t
+
+  xs: List[Int] = List()
+  t = start(some(!xs))
+  print(xs.len)
+  print(>t)
+
+fail "task optional write view given away", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(some(!xs))&`, then `>t`", errors: 1
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun keep[T](t: T) -> T from t
+    <t
+
+  xs: List[Int] = List()
+  t = keep(fill(some(!xs))&)
+  print(xs.len)
+  print(>t)
+
+fail "task optional write view in an object", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(some(!xs))&`, then `>t`", errors: 1
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  obj Job
+    t: Task[Int]
+
+  xs: List[Int] = List()
+  j = Job(t: fill(some(!xs))&)
+  print(xs.len)
+  t = <j.t
+  print(>t)
+
+fail "task optional write view as one of two results", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(some(!v))&`, then `>t`", errors: 1
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun start(v: !List[Int]) -> (Int, Task[Int]) from v
+    return 1, fill(some(!v))&
+
+  xs: List[Int] = List()
+  n, t = start(!xs)
+  print(n, xs.len)
+  print(>t)
+
+test "task optional write view bound", '''
+  1
+  1
+'''
+  # What the errors say is accepted; so is `none`, which holds no view.
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  xs: List[Int] = List()
+  t = fill(some(!xs))&
+  print(>t)
+  print(xs.len)
+
+test "task optional none returned", "0"
+  fun some(v: !List[Int]) -> (!List[Int])? from v
+    v
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  fun start() -> Task[Int]
+    fill(none)&
+
+  t = start()
+  print(>t)
+
+fail "task write view stored through a parameter", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(!v)&`, then `>t`", errors: 1
+  # A write view parameter names the caller's task: it is no local the task stays in.
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  fun one() -> Int
+    1
+
+  sub put(t: !Task[Int], v: !List[Int]) keeps v
+    t = fill(!v)&
+
+  fun start(v: !List[Int]) -> Task[Int] from v
+    t = one()&
+    put(!t, !v)
+    <t
+
+  xs: List[Int] = List()
+  t = start(!xs)
+  print(xs.len)
+  print(>t)
+
+fail "task write view stored by an API object's method", "this task holds a write view while it runs, so it stays where it is bound: `t = fill(!v)&`, then `>t`", errors: 1
+  # The caller sees only the signature; the method itself is refused.
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  fun one() -> Int
+    1
+
+  api Puts
+    sub put(?@, t: !Task[Int], v: !List[Int]) keeps v
+
+  obj P: Puts
+    n: Int
+
+    sub put(?@, t: !Task[Int], v: !List[Int]) keeps v
+      _ = @n
+      t = fill(!v)&
+
+  fun start(p: ?{Puts}, v: !List[Int]) -> Task[Int] from v
+    t = one()&
+    p.put(!t, !v)
+    <t
+
+  xs: List[Int] = List()
+  p = P(n: 1)
+  t = start(?p, !xs)
+  print(xs.len)
+  print(>t)
+
+fail "task item that is a write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  # The body knows only `S.Item`: each instance is asked, where the task goes.
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    use_up[S](!s.take(), f)&
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  t = start(!s, fill)
+  print(s.xs.len)
+  print(>t)
+
+test "task item that is a write view, what the task read of it given back once it has ended", seeds: 20, "bcd 4"
+  # What a wait gives holds no task here, so nothing runs that writes, though
+  # the body knows it only as a `T`, which could be one.
+  api Src
+    type Item
+
+    fun all(!@) -> Item from @
+
+  obj Line: Src
+    s: String
+
+    fun all(!@) -> !String from @
+      !@s
+
+  obj Word: Src
+    s: ?String
+
+    fun all(!@) -> ?String from @
+      @s
+
+  fun read[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    return >t
+
+  fun bound[S: Src, T](x: S.Item, f: fun(S.Item) -> T) -> T from x
+    t = read[S, T](<x, f)&
+    y = >t
+    <y
+
+  fun tail(x: !String) -> ?String
+    !x.append("bcd")
+    ?x[1..]
+
+  fun size(x: !String) -> Int
+    !x.append("bcd")
+    x.len
+
+  sub main()
+    a = Line(s: String("a"))
+    b = Line(s: String("a"))
+    print(start[Line, ?String](!a.all(), tail), bound[Line, Int](!b.all(), size))
+
+fail "task item that is a write view, given back in an item that is the task", "`start[Lines, Same]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `x` while it runs", errors: 1
+  # What `conv` gives is the task here, still running.
+  use std.time
+
+  api Src
+    type Item
+
+    fun all(!@) -> Item from @
+
+  obj Lines: Src
+    xs: List[Int]
+
+    fun all(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Src
+    s: ?String
+
+    fun all(!@) -> ?String from @
+      @s
+
+  api Conv
+    type To
+
+    fun conv(?@, t: Task[Int]) -> To from @, t
+
+  obj Same: Conv
+    n: Int
+
+    fun conv(?@, t: Task[Int]) -> Task[Int] from t
+      _ = @n
+      <t
+
+  obj Named: Conv
+    s: ?String
+
+    fun conv(?@, t: Task[Int]) -> ?String from @
+      _ = >t
+      @s
+
+  fun work[S: Src](x: S.Item, f: sub(S.Item)) -> Int
+    time.sleep(ms: 5) catch return 0
+    f(<x)
+    $size(S)
+
+  fun start[S: Src, C: Conv](x: S.Item, f: sub(S.Item), c: ?C) -> C.To from x, c
+    t = work[S](<x, f)&
+    c.conv(<t)
+
+  sub grow(xs: !List[Int])
+    !xs.push(2)
+
+  sub main()
+    a = Lines(xs: List([1]))
+    c = Same(n: 1)
+    t = start[Lines, Same](!a.all(), grow, ?c)
+    print(>t)
+
+fail "task item that is an optional write view returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = (!List[Int])?` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> (!List[Int])? from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    use_up[S](!s.take(), f)&
+
+  fun fill(v: (!List[Int])?) -> Int
+    if <v as w
+      !w.push(1)
+      return w.len
+    0
+
+  s = Lines(xs: List())
+  t = start(!s, fill)
+  print(s.xs.len)
+  print(>t)
+
+fail "task item that is a write view bound then returned", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    t = use_up[S](!s.take(), f)&
+    <t
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  t = start(!s, fill)
+  print(s.xs.len)
+  print(>t)
+
+fail "task item that is a write view through two generics", "`start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    use_up[S](!s.take(), f)&
+
+  fun outer[R: Source](r: !R, f: fun(R.Item) -> Int) -> Task[Int] from r
+    start[R](!r, f)
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  t = outer(!s, fill)
+  print(s.xs.len)
+  print(>t)
+
+fail "task item that is a write view in a method", "`Runs[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  obj Runs[S: Source]
+    s: S
+
+    fun start(!@, f: fun(S.Item) -> Int) -> Task[Int] from @
+      use_up[S](!@s.take(), f)&
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  r = Runs(s: Lines(xs: List()))
+  t = !r.start(fill)
+  print(r.s.xs.len)
+  print(>t)
+
+fail "task item that is a write view in an API's default", "`Lines.start`, which an API gives `Lines`, breaks a rule in the generic body, where `Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`; give `Lines` its own `start`", errors: 1
+  fun run_it[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+    fun start(!@, f: fun(Item) -> Int) -> Task[Int] from @
+      run_it[Self](!@take(), f)&
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  t = !s.start(fill)
+  print(s.xs.len)
+  print(>t)
+
+test "task item that is a read view returned", '''
+  0
+  0
+'''
+  # An instance whose item reads is accepted.
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> ?List[Int] from @
+      ?@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    use_up[S](!s.take(), f)&
+
+  fun size(v: ?List[Int]) -> Int
+    v.len
+
+  s = Lines(xs: List())
+  t = start(!s, size)
+  print(s.xs.len)
+  print(>t)
+
+test "task item waited for where it is bound", '''
+  1
+  1
+'''
+  # So is a write view waited for in the body, and a body no instance of which has one.
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  fun run[S: Source](s: !S, f: fun(S.Item) -> Int) -> Int
+    t = use_up[S](!s.take(), f)&
+    >t
+
+  fun unused[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+    use_up[S](!s.take(), f)&
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  s = Lines(xs: List())
+  print(run(!s, fill))
+  print(s.xs.len)
+
+fail "task item that is a write view in a method's own bound", "`Bag[Lines].start` breaks a rule in the generic body, where `T.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `@` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  api Source
+    type Item
+
+    fun take(!@) -> Item from @
+
+  obj Lines: Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  obj Word: Source
+    s: ?String
+
+    fun take(!@) -> ?String from @
+      @s
+
+  fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+    _ = $size(S)
+    f(<x)
+
+  obj Bag[T]
+    x: T
+
+  fun Bag[T: Source].start(!@, f: fun(T.Item) -> Int) -> Task[Int] from @
+    use_up[T](!@x.take(), f)&
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+  r = Bag(x: Lines(xs: List()))
+  t = !r.start(fill)
+  print(r.x.xs.len)
+  print(>t)
+
+fail "task item that is a write view in another module", "`lib.start[Lines]` breaks a rule in the generic body, where `S.Item = !List[Int]` is a write view, or holds one: this gives away a task that holds a write view of `s` while it runs, and such a task is only waited for or canceled where it is bound: `>t`", errors: 1
+  use lib
+
+  obj Lines: lib.Source
+    xs: List[Int]
+
+    fun take(!@) -> !List[Int] from @
+      !@xs
+
+  fun fill(v: !List[Int]) -> Int
+    !v.push(1)
+    v.len
+
+
+  sub main()
+    s = Lines(xs: List())
+    t = lib.start(!s, fill)
+    print(s.xs.len)
+    print(>t)
+
+  file "lib.rig"
+    pub api Source
+      type Item
+
+      fun take(!@) -> Item from @
+
+    obj Word: Source
+      s: ?String
+
+      fun take(!@) -> ?String from @
+        @s
+
+    pub fun use_up[S: Source](x: S.Item, f: fun(S.Item) -> Int) -> Int
+      _ = $size(S)
+      f(<x)
+
+    pub fun start[S: Source](s: !S, f: fun(S.Item) -> Int) -> Task[Int] from s
+      use_up[S](!s.take(), f)&
+
 test "task returned in a set", seeds: 20, "[3, 3]"
   # A set of tasks is returned as a task is, keeping each task's loans.
   fun total(v: ?List[Int]) -> Int
